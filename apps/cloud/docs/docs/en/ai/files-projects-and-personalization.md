@@ -262,9 +262,12 @@ administrators can use their existing access-recovery authority. Excessive
 lookups return a rate-limit error; the dialog keeps the handle for retry.
 Code accounts can receive View or Edit, never Manage.
 
-Resource-bound accounts behind object or app API keys have no handle in
-this contract. They cannot be added through this field. Their existing grants
-remain editable; the API and CLI can still grant their UUID.
+The accounts behind the API keys of objects and apps have no handle, so they cannot
+be added through this field. Their existing grants remain editable. To share a Skill
+with the account of an object, pass its UUID to the API or CLI. Cloud refuses to share
+a Skill with the account with which an app itself signs in, see
+[Reuse shared Skills](#reuse-shared-skills). Neither of these accounts can open a
+Project, also when somebody grants it access there.
 
 ## Reuse shared Skills
 

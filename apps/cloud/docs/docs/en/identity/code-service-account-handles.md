@@ -5,7 +5,7 @@ section: Identity and access
 order: 359
 description: Find Code accounts by their copyable handle and show owner titles only within managed target resources.
 tags: [code, identity, permissions, service-accounts]
-updated: 2026-12-16
+updated: 2026-12-30
 ---
 
 # Find a Code service account
@@ -23,7 +23,12 @@ never replaces a principal ID in a stored grant.
 
 ## Search with the target
 
-`GET /api/accounts/entities` accepts `target_type` and `target_id` together.
+`GET /api/accounts/entities` accepts `target_type` and `target_id` together. The search
+for a handle always needs both. Only `target_type=core.ai.skill` also works without
+`target_id`; every other target without its ID returns `400`. With or without the ID,
+this target leaves out the accounts with which apps sign in, because
+[a Skill cannot be shared with them](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+
 A Code account matches only its complete, case-sensitive handle in `search`.
 The server checks Manage through the target's own resource reader before
 including that account, so the target type needs a `reader`. No target, no Manage, a name, a UUID, or a partial

@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Resource authorization
@@ -141,6 +141,7 @@ queries retain disabled members so a group manager can remove them.
 | `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_owner` | `organization` | Every owner |
 | `service_account_status` | `active` or `disabled` | Both statuses |
+| `target_type` | `core.ai.skill` leaves out the accounts with which apps sign in, because a Skill cannot be shared with them. For other targets, see [Search with the target](/en/docs/identity/code-service-account-handles#search-with-the-target) | No target |
 
 These filters apply only to service-account rows, before totals and pagination;
 users and groups remain eligible. Unknown kinds or statuses return `400`.

@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Ship Assistant Skills
@@ -208,7 +208,8 @@ An app Skill is offered to a person who may open the app, according to its acces
 Cloud installs each new app Skill with `read` access for all signed-in
 accounts, within this audience. An administrator can still give a specific
 person, group, or service account access; such a grant does not depend on the
-app's audience. Like every Skill, an app Skill can be turned off personally.
+app's audience. Only the account with which an app itself signs in cannot get one.
+Like every Skill, an app Skill can be turned off personally.
 
 A Skill does not need a user. A service account without a user
 with kind `standalone` or `agent` counts as signed in but has no roles: it can
@@ -220,7 +221,9 @@ Skills of every app they may enter, not only of the app that owns the object. Wi
 an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
 requires app access and a Skill grant: one with the account of the key, or the
 audience of an app that is open to every signed-in caller. Broker access allows
-reads only and does not extend to Projects or user-owned Skills. Skill HTTP
+reads only and does not extend to Projects or to Skills of people. The key of an
+object uses a Skill of a person when it is shared with its account, with `write` at
+most. The account with which an app itself signs in never does. Skill HTTP
 management requires a user-backed actor and Core app access; see
 [Skill access](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 

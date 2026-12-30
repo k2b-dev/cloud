@@ -5,7 +5,7 @@ section: Platform services
 order: 595
 description: Expose application operations through the shared cld command-line interface.
 tags: [cli, cld, automation, plugins]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Application CLI modules
@@ -657,6 +657,7 @@ The adapter accepts:
 | `allowedPermissions` | No | Limit grants; defaults to `read`, `write`, and `admin` |
 | `allowPublic` | No | Add public-principal commands; defaults to `false` |
 | `allowServiceAccounts` | No | Include service-account commands; defaults to `true`. Set `false` only for a documented resource restriction |
+| `searchTargetType` | No | Resource type that `access search-principals` sends as `target_type`. Set it only for a type that the search accepts without an ID, which is `core.ai.skill` |
 | `scopes` | No | Parts of the resource a grant can cover, the whole resource first; adds `--scope` |
 | `resourceArgLabel` | No | Value label shown for resource arguments |
 | `resourceArgDescription` | No | Help text for resource arguments |
