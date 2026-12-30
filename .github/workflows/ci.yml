@@ -469,14 +469,13 @@ jobs:
     timeout-minutes: 28
     strategy:
       fail-fast: false
-      # Mail runs each integration file as its own suite (#2055). Maxima from
-      # runs 51448749420, 51445890280, 51442307889, 51440456656 and 51440208908
-      # total 99.8 min: 7 shards need 14.3 min.
+      # Mail runs each integration file as its own suite (#2055). As in the unit job, the
+      # measured times decide the number of shards, with 15 min as the target for each.
       # timeout-minutes follows the unit job: 20 for the tests, 5 for the end of the
       # job, and the setup with its services, usually about 1.5 min, which leaves
       # 6.5 min for the end. The longest setup seen took 5.6 min.
       matrix:
-        # The full set's 7 shards are fullShards.integration in scripts/affected-workspaces.ts.
+        # At least 7 full-set shards (fullShards in scripts/affected-workspaces.ts); measured weight adds shards automatically.
         shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
     services:
       clickhouse:
