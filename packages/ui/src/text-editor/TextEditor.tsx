@@ -542,7 +542,7 @@ export function TextEditor(props: TextEditorProps) {
         return actionDisabled(action);
       },
       immediate: true,
-      trailing: moveKeys[action] ? <Kbd keys={moveKeys[action]!} /> : action === "rowBelow" ? <Kbd keys="enter" /> : undefined,
+      trailing: moveKeys[action] ? <Kbd keys={moveKeys[action]!} /> : undefined,
       variant: action === "deleteRow" || action === "deleteCol" || action === "deleteTable" ? "danger" : undefined,
       closeOnSelect: !isMove(action),
       action: () => runAction(action),
