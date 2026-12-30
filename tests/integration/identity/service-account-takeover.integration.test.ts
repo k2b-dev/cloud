@@ -1171,7 +1171,7 @@ suiteFor(
         return { ...added, shelf: id, scopes: Object.fromEntries(Object.entries(account.keys).map(([name, key]) => [name, key.scopes])) };
       };
       const each = Object.fromEntries(SCOPES.map((scopes, index) => [scopes[0]!, { scopes, used: day(index + 1) }]));
-      const accounts = [];
+      const accounts: Awaited<ReturnType<typeof add>>[] = [];
       for (const [name, key] of Object.entries(each)) accounts.push(await add({ keys: { [name]: key } }, "read"));
       accounts.push(await add({ keys: each }, "admin"));
       const program = await add({ keys: each, client: true }, "admin");
@@ -1313,7 +1313,7 @@ suiteFor(
           const models = [...known, model].map((modelId) => ({ id: modelId, restricted: false }));
           await aiModelAccess.syncModels(models, [], tx);
           const expectedRevision = (await aiModelAccess.listForAdmin(tx))[model]!.revision;
-          await aiModelAccess.syncModels(models, [{ modelId: model, expectedRevision, entries: [{ principal }] }], tx);
+          await aiModelAccess.syncModels(models, [{ modelId: model, expectedRevision, entries: [{ principal, permission: "read" }] }], tx);
         });
         await aiSkills.admin.grantAccess(skill.id, { principal, permission: "read" });
       };
