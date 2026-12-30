@@ -146,7 +146,8 @@ else {
       },
     });
     try {
-      await Bun.sleep(0);
+      // Microtasks only: Happy DOM fires its own load event in a later task.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
       expect([loaded, page.asked]).toEqual([[], []]);
       state = "complete";
       page.dom.window.dispatchEvent(new page.dom.window.Event("load"));
