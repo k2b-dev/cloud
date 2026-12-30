@@ -209,13 +209,13 @@ export const MessageReadInputSchema = resourceReadInputSchema("mail.message", "L
     .boolean()
     .optional()
     .describe(
-      "Wait up to 30 seconds for the whole message, text and attachments. Repeat while hydrationStatus is not complete, within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
+      "Wait up to 30 seconds for the whole message. Repeat while pending within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
     ),
   waitForText: z
     .boolean()
     .optional()
     .describe(
-      "Wait up to 30 seconds for the text only. A large message has its text before its attachments; attachmentsState says whether they are loaded. waitForHydration takes precedence.",
+      "Wait up to 30 seconds for the text only; attachmentsState says whether the attachments still load. waitForHydration takes precedence.",
     ),
 });
 export const MessageContentReadInputSchema = MessageReadInputSchema.omit({ waitForHydration: true, waitForText: true })
@@ -512,9 +512,7 @@ export const AttachmentExtractionMetadataSchema = z
 const AttachmentsStateSchema = z.enum(["complete", "loading", "failed", "too_large"]);
 export const AttachmentReadDataSchema = AttachmentDataSchema.extend({
   extraction: AttachmentExtractionMetadataSchema,
-  state: AttachmentsStateSchema.optional().describe(
-    "Whether Mail has the file: loading until the message is complete, failed until a person loads it again, too_large when Mail never loads it.",
-  ),
+  state: AttachmentsStateSchema.optional().describe("The attachmentsState of its message."),
 }).strict();
 export const AttachmentContentReadInputSchema = z
   .object({
@@ -614,7 +612,7 @@ export const MessageDataSchema = MessageSummaryDataSchema.extend({
   attachments: z.array(AttachmentDataSchema).max(50),
   attachmentsTruncated: z.boolean(),
   attachmentsState: AttachmentsStateSchema.optional().describe(
-    "Whether the attachments can be opened. loading: they follow by themselves. failed: a person has to load them again. too_large: only the text is available.",
+    "loading: the attachments follow by themselves. failed: a person has to load them again. too_large: only the text is available.",
   ),
   delivery: z
     .object({
