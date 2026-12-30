@@ -3,7 +3,7 @@ import type { Browser, Locator, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { first, GARDEN, MINE, many, PLANS, PRICES, SPRING, thousands, usual } from "./files-scenes.fixture";
 import { type FakeFiles, idOf } from "./files-server.fixture";
-import { type OpenFiles, openFiles, prepareShell, press, SEEN_MS } from "./files-shell.fixture";
+import { comeBack, type OpenFiles, openFiles, prepareShell, press, stand } from "./files-shell.fixture";
 
 // What a person does in Files, in the real page with a server in memory behind it.
 
@@ -327,15 +327,21 @@ describe("The list", () => {
     });
   });
 
-  test("a change by somebody else keeps the focus, the place and every row that stays", async () => {
+  test("what others change waits until the person comes back, and keeps the focus, the place and every row that stays", async () => {
     const files = usual();
-    await inFiles(files, { path: garden }, async ({ tab }) => {
+    await inFiles(files, { path: garden }, async ({ tab, context }) => {
       const stays = idNamed(files, "Pachtvertrag.pdf");
       await entry(tab, stays).focus();
       await entry(tab, stays).evaluate((link) => link.setAttribute("data-kept", ""));
+      const [before, reads] = [await names(tab), files.reads.length];
       files.add(GARDEN, "Aushang.pdf", 100);
       files.entries.delete(idNamed(files, "Vortrag Kompost.pptx"));
       files.tell(GARDEN);
+      await Bun.sleep(500);
+      expect(await names(tab)).toEqual(before);
+      expect(files.reads.length).toBe(reads);
+      // the window beside another one gets the focus
+      await tab.evaluate(() => void window.dispatchEvent(new Event("focus")));
       await tab.getByRole("link", { name: "Aushang.pdf" }).waitFor();
       expect(await names(tab)).not.toContain("Vortrag Kompost.pptx");
       expect(await focused(tab)).toContain(stays);
@@ -344,9 +350,17 @@ describe("The list", () => {
       const order = files.items(GARDEN, { sort: "name", direction: "asc" });
       const next = order[order.findIndex(({ id }) => id === stays) + 1]!;
       files.entries.delete(stays);
-      files.tell(GARDEN);
+      // nothing told the page of it, because it had no connection
+      await context.setOffline(true);
+      await context.setOffline(false);
       await focusOn(tab, next.id);
       await tab.getByText("8 Einträge").waitFor();
+      // without a change, coming back to the window reads nothing
+      await settled(tab);
+      const now = files.reads.length;
+      await tab.evaluate(() => void window.dispatchEvent(new Event("focus")));
+      await Bun.sleep(300);
+      expect(files.reads.length).toBe(now);
     });
   });
 
@@ -359,7 +373,7 @@ describe("The list", () => {
       await tab.mouse.down();
       const reads = files.reads.length;
       files.add(GARDEN, "AAA zuerst", null);
-      files.tell(GARDEN);
+      await comeBack(tab);
       await until("the list read again", () => files.reads.length > reads);
       await Bun.sleep(300);
       await settled(tab);
@@ -383,7 +397,7 @@ describe("The list", () => {
       await rename.waitFor();
       const reads = files.reads.length;
       files.add(GARDEN, "AAA zuerst", null);
-      files.tell(GARDEN);
+      await comeBack(tab);
       await until("the list read again", () => files.reads.length > reads);
       await press(rename);
       await until("the new row", async () => (await names(tab)).includes("AAA zuerst"));
@@ -700,14 +714,23 @@ describe("The navigation", () => {
     });
   });
 
-  test("a storage that is shared or renamed appears without a reload", async () => {
+  test("a storage that is shared or renamed shows when the person comes back; one that is lost goes at once", async () => {
     const files = usual();
     await inFiles(files, { path: garden }, async ({ tab }) => {
+      const nav = tab.locator('[data-k2-part="Nav"]').first();
+      await nav.getByText("Vereinskasse").waitFor();
+      const labels = await nav.locator("a").allInnerTexts();
       files.storage(idOf(0x700), "Werkzeugverleih", "read");
       files.storages.find(({ id }) => id === GARDEN)!.name = "Stadtgarten Nord";
-      files.send({ type: "storage.changed", storageId: GARDEN });
-      await tab.locator("nav").getByText("Werkzeugverleih").first().waitFor();
-      await tab.getByText("Stadtgarten Nord").first().waitFor();
+      files.lose(PRICES);
+      files.send({ type: "storage.changed", storageId: PRICES });
+      await nav.getByText("Saatgut und Preise").waitFor({ state: "detached" });
+      await Bun.sleep(300);
+      expect(await nav.locator("a").allInnerTexts()).toEqual(labels.filter((label) => !label.includes("Saatgut")));
+      expect(await tab.title()).toBe("Stadtgarten");
+      await comeBack(tab);
+      await nav.getByText("Werkzeugverleih").waitFor();
+      await nav.getByText("Stadtgarten Nord").waitFor();
       await until("the title", async () => (await tab.title()) === "Stadtgarten Nord");
     });
   });
@@ -729,6 +752,10 @@ const topEntry = (tab: Page) =>
       scrolled: Math.round(area?.scrollTop ?? 0),
     };
   });
+const middleOf = async (what: Locator) => {
+  const box = (await what.boundingBox())!;
+  return [box.x + Math.min(30, box.width / 2), box.y + box.height / 2] as const;
+};
 /** The entry that a click at this point would hit. */
 const under = (tab: Page, x: number, y: number) =>
   tab.evaluate(
@@ -777,7 +804,7 @@ for (const [form, look, width] of [
   ["tiles", "?view=tiles", 1440],
   ["phone", "", 390],
 ] as const)
-  describe(`What arrives by itself, ${form}`, () => {
+  describe(`What arrives while somebody does something, ${form}`, () => {
     const path = `${garden}${look}`;
     const phone = form === "phone";
     const how = phone ? "tap" : "click";
@@ -811,8 +838,8 @@ for (const [form, look, width] of [
         // One entry more above: in the list the rows stand where they stood, tiles move on by one place in their row.
         if (form !== "tiles") expect(after).toMatchObject({ id: before.id, y: before.y });
         else expect(Math.abs(after.y - before.y)).toBeLessThan(2);
-        // What stayed where it was counts at once. `Files.presses` holds what a press on an entry that moved does.
         if (form !== "tiles") {
+          await stand(tab);
           await pressAt(tab, ...point);
           await until("the file", () => downloads.length > 0);
           expect(downloads.filter((id) => !aimed.includes(id))).toEqual([]);
@@ -867,7 +894,7 @@ for (const [form, look, width] of [
       const files = usual();
       await inFiles(files, { path, width }, async ({ tab, downloads }) => {
         const twice = async (id: string) => {
-          await Bun.sleep(SEEN_MS);
+          await stand(tab);
           const box = (await entry(tab, id).boundingBox())!;
           const point = [box.x + Math.min(20, box.width / 2), box.y + box.height / 2] as const;
           await pressAt(tab, ...point);
@@ -889,35 +916,112 @@ for (const [form, look, width] of [
       });
     });
 
-    test("while the mouse or the finger never rests: a change by somebody else shows soon", async () => {
-      const files = slips(60);
-      await inFiles(files, { path, width }, async ({ tab }) => {
-        const box = (await main(tab).boundingBox())!;
-        const move = async (step: number) => {
-          if (!phone) await tab.mouse.move(box.x + 60 + (step % 30) * 6, 400);
-          else await tab.locator('[data-scroll-preserve="files"]').evaluate((column) => column.scrollBy(0, 6));
-          await Bun.sleep(50);
+    test("while others add, rename and delete: nothing moves for somebody who looks, presses and types, until they come back", async () => {
+      const files = slips(40);
+      await inFiles(files, { path, width }, async ({ tab, downloads }) => {
+        const shown = () =>
+          main(tab)
+            .locator("tbody tr:has(a[href]), [role=listitem]")
+            .evaluateAll((rows) => rows.map((row) => `${row.querySelector("a[href]")?.getAttribute("href")} ${row.textContent}`));
+        const [pressed, before] = [idNamed(files, "Pachtvertrag.pdf"), [await shown(), await topEntry(tab)]];
+        const others = async (round: number) => {
+          files.add(GARDEN, `AAA ${round}.txt`, 5);
+          files.entries.get(slip(round))!.name = `AAB ${round}.txt`;
+          files.entries.delete(slip(10 + round));
+          files.storages.find(({ id }) => id === PRICES)!.name = `Preise ${round}`;
+          files.tell(GARDEN);
+          files.send({ type: "storage.changed", storageId: GARDEN });
+          await Bun.sleep(400);
+          expect([await shown(), await topEntry(tab)]).toEqual(before);
         };
-        // It moves already when the change comes.
-        for (let step = 0; step < 5; step++) await move(step);
-        files.add(GARDEN, "AAA zuerst.txt", 5);
-        files.tell(GARDEN);
-        const [started, wanted] = [performance.now(), entry(tab, idNamed(files, "AAA zuerst.txt"))];
-        for (let step = 5; (await wanted.count()) === 0; step++) {
-          if (performance.now() - started > 2_000) throw new Error("The change never showed");
-          await move(step);
-        }
+        await others(1);
+        await pressAt(tab, ...(await middleOf(entry(tab, pressed))));
+        await until("the file", () => downloads.length > 0);
+        expect(downloads).toEqual([pressed]);
+        await settled(tab);
+        await others(2);
+        await openMenu(tab, pressed);
+        await press(tab.getByRole("menuitem", { name: "Umbenennen" }), how);
+        await field(tab).fill("Halb getippt");
+        await settled(tab);
+        await others(3);
+        expect(await field(tab).inputValue()).toBe("Halb getippt");
+        expect(await field(tab).evaluate((input) => input === document.activeElement)).toBe(true);
+        await tab.keyboard.press("Escape");
+        await field(tab).waitFor({ state: "detached" });
+        await others(4);
+        await comeBack(tab);
+        const order = files.items(GARDEN, { sort: "name", direction: "asc" });
+        await until("what is there now", async () => {
+          const now = await shown();
+          // A list draws only the rows near its window.
+          return (
+            now.length > 5 && now.every((row, index) => row.includes(order[index]!.id) && row.includes(order[index]!.name.slice(0, 5)))
+          );
+        });
+        if (!phone) await tab.locator("nav").getByText("Preise 4").first().waitFor();
       });
     });
 
-    test("while a button is down: uploads, live changes and a failure leave the entry under it", async () => {
+    test("losing access while a button is down takes the entries away at once, and the press does nothing", async () => {
+      const files = slips(40);
+      await inFiles(files, { path, width }, async ({ tab, downloads }) => {
+        await stand(tab);
+        await tab.mouse.move(...(await middleOf(entry(tab, idNamed(files, "Pachtvertrag.pdf")))));
+        await tab.mouse.down();
+        files.lose(GARDEN);
+        files.revoke(GARDEN);
+        files.send({ type: "storage.changed", storageId: GARDEN });
+        await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
+        await tab.locator(`nav a[href^="${garden}"]`).first().waitFor({ state: "detached" });
+        expect(await tab.locator("body").innerText()).not.toContain("Zettel");
+        await tab.mouse.up();
+        await Bun.sleep(300);
+        expect(downloads).toEqual([]);
+        expect(await tab.evaluate(() => JSON.stringify({ ...sessionStorage, state: history.state }))).not.toContain("Zettel");
+      });
+    });
+
+    test.skipIf(phone)("after a drag, or a press whose end the page does not hear, an upload and a folder still show", async () => {
+      const files = slips(40);
+      await inFiles(files, { path, width }, async ({ tab, downloads }) => {
+        const drag = async () => {
+          const [x, y] = await middleOf(entry(tab, idNamed(files, "Pachtvertrag.pdf")));
+          await tab.mouse.move(x, y);
+          await tab.mouse.down();
+          await tab.mouse.move(x + 30, y + 30, { steps: 3 });
+          await tab.mouse.move(x + 60, y + 60, { steps: 3 });
+          await tab.mouse.up();
+        };
+        await stand(tab);
+        const end = await slowUpload(tab, files, "AAA neu.txt");
+        await drag();
+        await end();
+        await entry(tab, idNamed(files, "AAA neu.txt")).waitFor({ timeout: 2_000 });
+        // The menu of the browser keeps the end of its press.
+        await entry(tab, slip(5)).evaluate((link) =>
+          link.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 2, buttons: 2 })),
+        );
+        const wait = Promise.withResolvers<void>();
+        files.before = ({ path: asked }) => (asked.endsWith("/view") ? wait.promise : undefined);
+        await entry(tab, PLANS).evaluate((link) => (link as HTMLElement).click());
+        wait.resolve();
+        await Bun.sleep(400);
+        expect(await entry(tab, SPRING).count()).toBe(0);
+        await tab.mouse.move(700, 500);
+        await entry(tab, SPRING).waitFor({ timeout: 2_000 });
+        expect(downloads).toEqual([]);
+      });
+    });
+
+    test("while a button is down: an upload that ends and a folder that is read again leave the entry under it", async () => {
       const files = slips(300);
       // Held for so long, a finger opens the menu of its row, so the phone's list is pressed with the mouse here. A finger
       // that is held for a shorter time has its own test in Files.presses-held.
       await inFiles(files, { path, width }, async ({ tab, downloads }) => {
         const end = await slowUpload(tab, files);
         await scroll(tab, 1200);
-        await Bun.sleep(SEEN_MS);
+        await stand(tab);
         const box = (await main(tab).boundingBox())!;
         const point = [box.x + 60, 500] as const;
         const [aimed, before] = [await under(tab, ...point), await topEntry(tab)];
@@ -925,14 +1029,11 @@ for (const [form, look, width] of [
         await tab.mouse.down();
         files.add(GARDEN, "AAA zuerst.txt", 5);
         await end();
-        files.tell(GARDEN);
-        files.before = ({ path: asked }) => (asked.endsWith("/view") ? "offline" : undefined);
-        files.tell(GARDEN);
+        await comeBack(tab);
         await Bun.sleep(700);
         await settled(tab);
         expect(await under(tab, ...point)).toBe(aimed);
         expect(await topEntry(tab)).toEqual(before);
-        files.before = () => {};
         await tab.mouse.up();
         await until("the download", () => downloads.length === 1);
         expect(aimed).toContain(downloads[0]!);
@@ -950,7 +1051,7 @@ for (const [form, look, width] of [
       });
     });
 
-    test("with the focus on an entry: a live change keeps it, its element and its place; when it goes, its neighbor has it", async () => {
+    test("with the focus on an entry: the folder read again keeps it, its element and its place; when it goes, its neighbor has it", async () => {
       const files = slips(300);
       await inFiles(files, { path, width }, async ({ tab }) => {
         const [stays, next] = [slip(270), slip(271)];
@@ -965,7 +1066,7 @@ for (const [form, look, width] of [
         const before = (await entry(tab, stays).boundingBox())!;
         const reads = files.reads.length;
         files.add(GARDEN, "AAA zuerst.txt", 5);
-        files.tell(GARDEN);
+        await comeBack(tab);
         await until("the list read again", () => files.reads.length > reads);
         await Bun.sleep(200);
         await settled(tab);
@@ -973,7 +1074,7 @@ for (const [form, look, width] of [
         expect(await entry(tab, stays).getAttribute("data-kept")).toBe("");
         expect(Math.abs((await entry(tab, stays).boundingBox())!.y - before.y)).toBeLessThan(form === "tiles" ? 300 : 2);
         files.entries.delete(stays);
-        files.tell(GARDEN);
+        await comeBack(tab);
         await focusOn(tab, next);
       });
     });
@@ -987,7 +1088,7 @@ for (const [form, look, width] of [
         await rename.waitFor();
         const reads = files.reads.length;
         files.add(GARDEN, "AAA zuerst.txt", 5);
-        files.tell(GARDEN);
+        await comeBack(tab);
         await until("the list read again", () => files.reads.length > reads);
         await Bun.sleep(200);
         expect(await entry(tab, idNamed(files, "AAA zuerst.txt")).count()).toBe(0);
@@ -995,7 +1096,7 @@ for (const [form, look, width] of [
         await entry(tab, idNamed(files, "AAA zuerst.txt")).waitFor();
         await field(tab).fill("Zettel drei.txt");
         files.add(GARDEN, "AAB danach.txt", 5);
-        files.tell(GARDEN);
+        await comeBack(tab);
         await entry(tab, idNamed(files, "AAB danach.txt")).waitFor();
         expect(await field(tab).evaluate((input) => input === document.activeElement)).toBe(true);
         expect(await field(tab).inputValue()).toBe("Zettel drei.txt");
@@ -1273,7 +1374,7 @@ describe("The whole way", () => {
       await tab.getByRole("link", { name: "a.txt" }).waitFor();
       await focusOn(tab, idNamed(files, "a.txt"));
       // The focus came by itself: a key counts there once somebody could see it.
-      await Bun.sleep(SEEN_MS);
+      await stand(tab);
       const saved = tab.waitForEvent("download");
       await tab.keyboard.press("Enter");
       expect((await saved).suggestedFilename()).toBe("a.txt");

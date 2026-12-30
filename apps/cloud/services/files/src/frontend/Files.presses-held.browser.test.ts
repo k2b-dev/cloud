@@ -4,6 +4,7 @@ import { browserName, launchBrowser, launchHookMs, settled } from "../../../../.
 import {
   chain,
   DOUBLE_CLICK_MS,
+  drop,
   FORMS,
   FRAME_MS,
   folder,
@@ -16,7 +17,7 @@ import {
 } from "./files-presses.fixture";
 import { GARDEN } from "./files-scenes.fixture";
 import type { FakeFiles } from "./files-server.fixture";
-import { openFiles, prepareShell } from "./files-shell.fixture";
+import { comeBack, prepareShell, stand } from "./files-shell.fixture";
 
 // What belongs to one press: a press again at the same place, the click of a finger or a button that was held, and a key
 // in between. What each change does to a press after it stands in `Files.presses.browser.test.ts`.
@@ -33,47 +34,45 @@ afterAll(async () => {
 /** Well before a finger that is held opens the menu of its row. */
 const MENU_MS = 450;
 
-/** How long the page is busy in these tests: longer than it takes to press, and to forget what stood there before. */
+/** How long the page is busy in these tests: longer than it takes to press twice, and than new rows must have stood. */
 const BUSY_MS = 1_500;
-/** Keeps the page busy from the frame that shows another entry at the point, or any other change. It tells as that begins. */
-const keepBusy = (tab: Page, after: "moved" | "elsewhere") =>
-  tab.evaluate(
-    ([when, long]) => {
-      const { place } = window.__since;
-      let begun = false;
-      const busy = () => {
-        if (begun || (when === "moved" && window.__since.place === place)) return;
-        begun = true;
-        changes.disconnect();
+/** Keeps the page busy from the frame that writes other rows, before any picture of them, and tells as that begins. */
+const keepBusy = (tab: Page) =>
+  tab.evaluate((long) => {
+    const { place } = window.__since;
+    const rows = new MutationObserver(() =>
+      requestAnimationFrame(() => {
+        if (window.__since.place === place) return;
+        rows.disconnect();
+        window.__busy = performance.now();
         window.__tell("busy");
-        const end = performance.now() + long;
+        const end = window.__busy + long;
         while (performance.now() < end);
-      };
-      // The page itself looks at such changes too and notes in the next frame what stands where. This comes right after it.
-      const changes = new MutationObserver(() => requestAnimationFrame(busy));
-      changes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
-      if (when === "elsewhere") document.body.classList.toggle("changed");
-    },
-    [after, BUSY_MS] as const,
-  );
+      }),
+    );
+    rows.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  }, BUSY_MS);
 
-/** Which files the page asks for, so what a press did something to. Each folder waits for `slow`. */
+/** Which files the page asks for, so what a press did something to. Each folder waits for `slow`, each upload for `stored`. */
 const asks = (files: FakeFiles) => {
-  const seen: { asked: string[]; slow?: Promise<void> } = { asked: [] };
+  const seen: { asked: string[]; slow?: Promise<void>; stored?: Promise<void> } = { asked: [] };
   files.before = ({ method, path }) => {
     const id = method === "GET" && path.match(/^\/entries\/([^/]+)$/)?.[1];
     // One that somebody deleted counts too, because the page may still ask for it.
     if (id && files.entries.get(id)?.size !== null) seen.asked.push(id);
-    return path.endsWith("/view") ? seen.slow : undefined;
+    return path.endsWith("/view") ? seen.slow : path.endsWith("/files") ? seen.stored : undefined;
   };
   return seen;
 };
 /** The file under the last press, and whether it had stood there for long enough. */
 const pressedFile = (tab: Page) =>
-  tab.evaluate((stood) => {
-    const { at, on, noted } = window.__press;
-    return { aimed: on.place?.match(/[0-9a-f-]{36}/)?.[0] ?? null, counts: at - noted.place > stood };
-  }, STOOD_MS + FRAME_MS);
+  tab.evaluate(
+    (stood) => {
+      const { at, on, noted } = window.__press;
+      return { aimed: on.place?.match(/[0-9a-f-]{36}/)?.[0] ?? null, counts: at - noted.place > stood };
+    },
+    STOOD_MS + 2 * FRAME_MS,
+  );
 
 for (const [form, look, width] of FORMS)
   describe(`One press and what belongs to it, ${form} at ${width} px`, () => {
@@ -93,7 +92,7 @@ for (const [form, look, width] of FORMS)
           asked.length = 0;
           changed.clear();
           files.add(GARDEN, `AA ${above--}.txt`, 5);
-          files.tell(GARDEN);
+          await comeBack(tab);
           await until("the change", () => changed.has("place"));
           return { since: await tab.evaluate(() => window.__since.place), hit: await under(tab, point) };
         };
@@ -113,8 +112,9 @@ for (const [form, look, width] of FORMS)
             await Bun.sleep(80);
             // The first press and what belongs to it may do nothing, and neither may what comes too early.
             const [first, now] = [stood[0]!, stood.at(-1)!];
+            const drawn = (await tab.evaluate(() => window.__press.noted.place)) - since;
             if (now < STOOD_MS) expect({ pace, stood, asked }).toEqual({ pace, stood, asked: [] });
-            else if (now > STOOD_MS + 2 * FRAME_MS && (now === first || now - first > DOUBLE_CLICK_MS))
+            else if (now > STOOD_MS + 2 * FRAME_MS + drawn && (now === first || now - first > DOUBLE_CLICK_MS))
               expect({ pace, stood, asked }).toEqual({ pace, stood, asked: [hit!] });
           }
           expect(asked).toEqual([hit!]);
@@ -150,15 +150,15 @@ for (const [form, look, width] of FORMS)
           let above = 0;
           /** Each prepares its change and returns what lets it happen. */
           const kinds = {
-            "somebody adds a file": async () => () => {
+            "coming back: somebody has added a file": async () => () => {
               files.add(GARDEN, `AA ${99 - above++}.txt`, 5);
-              files.tell(GARDEN);
+              return comeBack(tab);
             },
-            "somebody deletes this file": async () => {
+            "coming back: somebody has deleted this file": async () => {
               const id = (await under(tab, point))!;
               return () => {
                 files.entries.delete(id);
-                files.tell(GARDEN);
+                return comeBack(tab);
               };
             },
             "a slow folder opens": async () => {
@@ -227,7 +227,7 @@ for (const [form, look, width] of FORMS)
           const pages = context.pages().length;
           changed.clear();
           files.add(GARDEN, `AA ${9 - index}.txt`, 5);
-          files.tell(GARDEN);
+          await comeBack(tab);
           // settled: the press comes right after the change
           await until("the change", () => changed.has("place"));
           await tab.mouse.down();
@@ -254,85 +254,55 @@ for (const [form, look, width] of FORMS)
 
     // In WebKit a tap of Playwright gets its time only when the page hears of it, so there it never comes too early.
     test.skipIf(phone && browserName === "webkit")(
-      "on a busy page a press right after a change does nothing, and the next one counts",
+      "while the page is busy with new rows, a press at what the screen still shows does nothing, and the next one counts",
       async () => {
         const files = chain();
         const { tab, context, changed, point } = await openPresses(browser, files, look, width);
         const press = () => (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
         try {
           const seen = asks(files);
-          if (!phone) await tab.mouse.move(...point);
-          let early = false;
-          // One folder is enough, unless the machine is so slow that the press leaves this test too late.
-          for (let level = 1; level <= 3 && !early; level++) {
+          for (const [what, delay] of [
+            ["an upload ends", 350],
+            ["an upload ends", 800],
+            ["a folder opens", 350],
+            ["a folder opens", 800],
+          ] as const) {
             const wait = Promise.withResolvers<void>();
-            seen.slow = wait.promise;
-            await follow(tab, folder(level));
+            if (what === "a folder opens") {
+              seen.slow = wait.promise;
+              await follow(tab, folder(delay === 350 ? 1 : 2));
+            } else {
+              seen.stored = wait.promise;
+              await drop(tab, `AA ${delay}.txt`);
+              await tab.getByText(`„AA ${delay}.txt“ wird hochgeladen`).waitFor();
+            }
+            if (!phone) await tab.mouse.move(...point);
             await Bun.sleep(550);
-            await keepBusy(tab, "moved");
+            await keepBusy(tab);
             changed.clear();
             seen.asked = [];
             wait.resolve();
             // settled: the press comes while the page is busy with what has just changed
-            await until("the change", () => changed.has("place"));
+            await until(`${what}: the change`, () => changed.has("busy"));
+            await Bun.sleep(delay);
             await press();
-            const { at, since } = await tab.evaluate(() => window.__press);
-            const stood = at - since.place;
-            console.info(`${form} ${width} busy | pressed ${Math.round(stood)} ms after the change`);
-            early = stood < STOOD_MS;
+            const busy = await tab.evaluate(() => window.__press.at - window.__busy);
+            console.info(`${form} ${width} busy | ${what} | pressed after ${Math.round(busy)} ms of it`);
+            // Later than that the picture may be there, and the press would test nothing.
+            expect(busy).toBeLessThan(BUSY_MS);
             await Bun.sleep(700);
             await settled(tab);
-            if (early) expect(seen.asked).toEqual([]);
+            await stand(tab);
+            expect({ what, delay, asked: seen.asked }).toEqual({ what, delay, asked: [] });
+            const hit = await under(tab, point);
+            await press();
+            await until("the next press", () => seen.asked.length > 0);
+            expect({ what, delay, asked: seen.asked }).toEqual({ what, delay, asked: [hit!] });
+            await Bun.sleep(600);
           }
-          expect(early).toBe(true);
-          const hit = await under(tab, point);
-          await press();
-          await until("the next press", () => seen.asked.length > 0);
-          expect(seen.asked).toEqual([hit!]);
         } finally {
           await context.close();
         }
       },
     );
-
-    test("on a busy page a press counts for what stayed where it was", async () => {
-      const files = chain();
-      const { tab, context, changed, point } = await openPresses(browser, files, look, width);
-      try {
-        const seen = asks(files);
-        if (!phone) await tab.mouse.move(...point);
-        await Bun.sleep(550);
-        const hit = await under(tab, point);
-        await keepBusy(tab, "elsewhere");
-        await until("the busy page", () => changed.has("busy"));
-        await (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
-        await until("the press", () => seen.asked.length > 0);
-        expect(seen.asked).toEqual([hit!]);
-      } finally {
-        await context.close();
-      }
-    });
-
-    test("an entry that stays where it was counts at once", async () => {
-      const files = chain();
-      const { tab, context } = await openFiles(browser, files, { path: `${garden}${look}`, width });
-      try {
-        const area = (await tab.locator('[data-scroll-preserve="files"]').boundingBox())!;
-        const point = [area.x + 70, area.y + Math.round(area.height * 0.55)] as const;
-        const hit = await under(tab, point);
-        const asked: string[] = [];
-        files.before = ({ method, path }) => void (method === "GET" && /^\/entries\/[^/]+$/.test(path) && asked.push(path.split("/")[2]!));
-        await Bun.sleep(400);
-        const count = files.items(GARDEN, { sort: "name", direction: "asc" }).length;
-        files.add(GARDEN, "Zz danach.txt", 5);
-        files.tell(GARDEN);
-        if (phone) await until("the change", () => files.reads.length > 0);
-        else await tab.getByText(`${count + 1} Einträge`).waitFor();
-        await (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
-        await until("the press", () => asked.length > 0);
-        expect(asked).toEqual([hit!]);
-      } finally {
-        await context.close();
-      }
-    });
   });

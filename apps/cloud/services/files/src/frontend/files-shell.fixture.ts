@@ -173,14 +173,21 @@ const startServer = () => {
   return server.url.origin;
 };
 
-/** Longer than something must have stood at its place before Files takes a press on it. */
-export const SEEN_MS = 400;
+/**
+ * Waits until what the page shows has stood long enough for Files to take a press on it. Files counts from the second
+ * frame after a change, so a fixed time is too short on a machine that draws slowly.
+ */
+export const stand = (tab: Page) =>
+  tab.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 400)))));
 /** A press by a person, who needs a moment to see what is there. */
 export const press = async (what: Locator, how: "click" | "dblclick" | "tap" = "click", options?: { button?: "right" }) => {
   await what.scrollIntoViewIfNeeded();
-  await Bun.sleep(SEEN_MS);
+  await stand(what.page());
   await what[how](options);
 };
+
+/** The person comes back to the page. Only then it shows what others have changed. */
+export const comeBack = (tab: Page) => tab.evaluate(() => void document.dispatchEvent(new Event("visibilitychange")));
 
 export type OpenFiles = { tab: Page; context: BrowserContext; errors: string[]; downloads: string[] };
 

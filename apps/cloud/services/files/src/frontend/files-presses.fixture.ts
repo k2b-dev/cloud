@@ -8,7 +8,7 @@ import { openFiles } from "./files-shell.fixture";
 
 export const STOOD_MS = 300;
 export const DOUBLE_CLICK_MS = 500;
-/** A browser tells of a scroll a frame after it has moved the rows, so the page notes them that much later than this test. */
+/** The page counts from a little after the frame that draws the rows, when their picture is on the screen. */
 export const FRAME_MS = 50;
 export const DELAYS = [0, 200, 400];
 export const FORMS = [
@@ -38,7 +38,7 @@ declare global {
     __point: { x: number; y: number };
     /** When something else came to stand at the point, or the focus came to another entry. */
     __since: { place: number; focus: number };
-    /** The end of the frame after that. By then the page has noted it too, however busy it is. */
+    /** The second frame after that. By then the page has noted it too, however slowly the machine draws. */
     __noted: { place: number; focus: number };
     /** The last press as it reached the page: what it was on, and when that had come there. */
     __press: {
@@ -48,6 +48,8 @@ declare global {
       since: Window["__since"];
       noted: Window["__since"];
     };
+    /** When the page began to be busy, in the test that keeps it so. */
+    __busy: number;
     __note?: (at: number) => void;
     /** Tells the test of a change in the frame it shows, also when the page is busy after that. */
     __tell: (what: string) => void;
@@ -82,7 +84,7 @@ const watch = (tab: Page, x: number, y: number) =>
             window.__since[what] = performance.now();
             window.__noted[what] = Number.POSITIVE_INFINITY;
             window.__tell(what);
-            requestAnimationFrame(() => setTimeout(() => (window.__noted[what] = performance.now())));
+            requestAnimationFrame(() => requestAnimationFrame(() => (window.__noted[what] = performance.now())));
           }
         before = now;
         requestAnimationFrame(look);
@@ -116,6 +118,17 @@ export const follow = (tab: Page, id: string) =>
     const links = [...document.querySelectorAll<HTMLElement>(`[data-scroll-preserve="files"] a[href^="/app/files/${wanted}"]`)];
     links.find((link) => link.getClientRects().length)!.click();
   }, id);
+
+/** Drops a file into the window, which uploads it. */
+export const drop = (tab: Page, name: string) =>
+  tab.evaluate((fileName) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["text"], fileName));
+    for (const type of ["dragenter", "dragover", "drop"])
+      document
+        .querySelector("[data-k2-workspace]")!
+        .dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, name);
 
 /** Opens the folder and tells of each change at a point in the middle of the list, and of the last press there. */
 export const openPresses = async (browser: Browser, files: FakeFiles, look: string, width: number) => {

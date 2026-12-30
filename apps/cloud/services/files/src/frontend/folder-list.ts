@@ -1,7 +1,7 @@
 import { live } from "@k2b/cloud/browser/live";
 import { createNavigation } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
-import { type Accessor, batch, createComputed, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
+import { type Accessor, batch, createComputed, createEffect, createMemo, createSignal, onMount, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { FolderItem, FolderView } from "../contracts";
 import { type FilesLiveEvent, FilesLiveEventSchema } from "../live-events";
@@ -36,9 +36,9 @@ const keepSame = (before: readonly FolderItem[], pages: readonly Loaded[]): Fold
   const rows = new Map<string, FolderItem>();
   for (const { view } of pages)
     for (const item of view?.items ?? []) {
+      // An entry that somebody moves to a later page while the pages load stays where it already stands.
+      if (rows.has(item.id)) continue;
       const old = known.get(item.id);
-      // An entry that moved between two pages while they loaded stands where it was read last.
-      rows.delete(item.id);
       rows.set(item.id, old && sameItem(old, item) ? old : item);
     }
   return [...rows.values()];
@@ -59,8 +59,9 @@ export type FolderListOptions = {
 
 /**
  * The folder on the screen. Three things stay apart here: the place somebody asked for, the pages as the server sent
- * them, and what is shown. An answer reaches the screen only when it belongs to the place asked for last, and a live
- * change only while no pointer is down and no menu is open.
+ * them, and what is shown. An answer reaches the screen only when it belongs to the place asked for last, and while no
+ * pointer is down and no menu is open. What others change shows with the next answer: when the person opens something,
+ * does something here, or comes back to the page. Only what they may no longer see goes at once.
  */
 export const createFolderList = (options: FolderListOptions) => {
   // A reload and Back find the entry they left; a first visit starts a new one.
@@ -111,7 +112,7 @@ export const createFolderList = (options: FolderListOptions) => {
     };
   };
   const [shown, setShown] = createSignal<Shown | null>(showOf(pages.pages(), untrack(place), []));
-  /** The server has said something newer about this list than what is shown, because a pointer is down or a menu is open. */
+  /** An answer about this list waits, because a pointer is down or a menu is open. */
   const [behind, setBehind] = createSignal(false);
   /** Whether the person has done anything since they asked for this place. */
   let untouched = options.calm.since();
@@ -133,18 +134,24 @@ export const createFolderList = (options: FolderListOptions) => {
         const shrinks = !other && before.folder && !next.complete && next.items.length < before.items.length;
         if (still || shrinks) return setBehind(true);
       }
+      // The rest of a folder joins the end, and what was read again may be the same. Then nothing has moved.
+      const kept = !other && before.place.tiles === at.tiles && (before.items.length > 0 || next.items.length === 0);
+      if (!kept || before.items.some((item, index) => item !== next.items[index])) options.calm.changed("list");
       if (other && before) options.onLeave(before.place, next);
       setBehind(false);
       setShown(next);
     });
   });
 
+  /** Somebody has changed what this list shows since it was asked for. */
+  let old = false;
   const arrived = () => shown()?.key === key();
   const navigation = createNavigation<Visit>({
     source: place,
     setSource: (next) =>
       batch(() => {
         untouched = options.calm.since();
+        old = false;
         setEnabled(true);
         setPlace(next);
       }),
@@ -170,14 +177,10 @@ export const createFolderList = (options: FolderListOptions) => {
     void pages.loadMore().catch(() => {});
   });
   const refresh = () => {
+    old = false;
     setEnabled(true);
     return pages.refresh().catch(() => {});
   };
-  onMount(() => {
-    const online = () => pages.error() && !navigation.failed() && void refresh();
-    window.addEventListener("online", online);
-    onCleanup(() => window.removeEventListener("online", online));
-  });
 
   const storageId = createMemo(() => shown()?.folder?.storage.id ?? null);
   /** The place of the live updates that belongs to the first page. Another storage starts where its own answer stands. */
@@ -185,8 +188,9 @@ export const createFolderList = (options: FolderListOptions) => {
   const concerns = (event: FilesLiveEvent) => {
     if (event.type === "storage.changed") return true;
     const path = untrack(shown)?.folder?.path ?? [];
-    const folder = path.at(-1)?.id;
-    return (folder !== undefined && event.folders.includes(folder)) || path.some(({ id }) => event.entries.includes(id));
+    // The folder on the screen, and the one that is on its way.
+    const folders = [path.at(-1)?.id, untrack(place).id];
+    return event.folders.some((id) => folders.includes(id)) || path.some(({ id }) => event.entries.includes(id));
   };
   live.create<FilesLiveEvent>({
     url: "/api/files/live",
@@ -196,14 +200,15 @@ export const createFolderList = (options: FolderListOptions) => {
     enabled: () => storageId() !== null,
     parse: (data) => FilesLiveEventSchema.parse(data),
     async apply(events) {
-      if (events.some(({ data }) => concerns(data))) await pages.invalidate();
+      if (events.some(({ data }) => concerns(data))) old = true;
     },
     async resync() {
-      await pages.invalidate();
+      old = true;
     },
     revoked() {
       const before = untrack(shown);
       lost = untrack(pages.pages)[0];
+      options.calm.changed("list");
       if (before) setShown({ ...before, folder: null, items: [], complete: true });
       // The pages the browser still holds go too: the server's answer replaces them.
       void refresh();
@@ -227,6 +232,10 @@ export const createFolderList = (options: FolderListOptions) => {
     },
     failed: navigation.failed,
     refresh,
+    /** The person comes back to the page. With `missed` it may not have heard of every change meanwhile. */
+    back: (missed: boolean) => {
+      if ((missed || old) && !navigation.failed()) void refresh();
+    },
     /** The shown list could not be read again. */
     stale: () => !navigation.failed() && pages.error() !== null && pages.stale(),
     /** The rest of the shown list could not be read. */

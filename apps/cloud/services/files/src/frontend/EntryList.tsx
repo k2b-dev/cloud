@@ -155,7 +155,7 @@ export const EntryList = (props: EntryListProps) => {
     on(
       () => props.shown.place.visit,
       (now, before) => {
-        // A live change of the same folder keeps the tiles somebody has scrolled to.
+        // The same folder read again keeps the tiles somebody has scrolled to.
         if (now !== before) setDrawn(TILES);
       },
       { defer: true },
@@ -234,7 +234,7 @@ export const EntryList = (props: EntryListProps) => {
   };
   /** Gives an entry the focus: with `own` by a key the person has just pressed, otherwise by itself. */
   const focus = (id: string, reveal: boolean, own = false) => {
-    if (!own) props.calm.gives(id);
+    if (!own) props.calm.changed("list");
     if (!props.tiles) return void (reveal ? table()?.reveal(id) : table()?.focus(id));
     const index = props.shown.items.findIndex((item) => item.id === id);
     if (index < 0) return;
@@ -252,7 +252,7 @@ export const EntryList = (props: EntryListProps) => {
       focus: (id, reveal) => focus(id, reveal),
     }),
   );
-  // A live change leaves the place and the focus where they are. The table keeps its own place; tiles stand here.
+  // A folder that is read again leaves the place and the focus where they are. The table keeps its own place; tiles stand here.
   let held: Spot | undefined;
   /** The place the tiles are on their way to, until its entry has loaded or the person goes on by themselves. */
   let wanted: { top: NonNullable<Spot["top"]>; untouched: () => boolean } | undefined;

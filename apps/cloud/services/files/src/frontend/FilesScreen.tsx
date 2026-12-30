@@ -23,7 +23,7 @@ import {
   useToast,
   Workspace,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { BlankFile, FolderItem, FolderView, Storage } from "../contracts";
 import { MAX_REQUEST_BYTES } from "../contracts";
 import { FilesLiveEventSchema } from "../live-events";
@@ -64,6 +64,8 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const toast = useToast();
   const start: Place = props.place ?? { id: NOWHERE, sort: "name", direction: "asc", tiles: false };
 
+  const calm = createCalm();
+
   // ── The storages ──
   const storages = query.create<string, Storage[]>({
     source: () => "all",
@@ -71,7 +73,26 @@ export const FilesScreen = (props: FilesScreenProps) => {
     load: (_source, { abortSignal }) => loadStorages(abortSignal),
   });
   const home = createMemo(() => storages.data()?.find((storage) => storage.personal)?.id ?? null);
-  const readStorages = () => void storages.refresh().catch(() => {});
+  /** What the sidebar shows. One the person may no longer see goes at once, and everything else waits until it is `due`. */
+  const [inNav, setInNav] = createSignal<readonly Storage[]>(props.storages ?? []);
+  const [due, setDue] = createSignal(false);
+  createComputed(() => {
+    const [read, take] = [storages.data(), due() && !calm.still()];
+    if (!read) return;
+    untrack(() => {
+      if (take) setDue(false);
+      const next = take ? read : inNav().filter(({ id }) => read.some((storage) => storage.id === id));
+      if (JSON.stringify(next) === JSON.stringify(inNav())) return;
+      calm.changed("nav");
+      setInNav(next);
+    });
+  });
+  createEffect(on(storages.error, () => calm.changed("nav"), { defer: true }));
+  const readStorages = () =>
+    void storages.refresh().then(
+      () => setDue(true),
+      () => {},
+    );
   live.create({
     url: "/api/files/live",
     channel: "all",
@@ -87,11 +108,9 @@ export const FilesScreen = (props: FilesScreenProps) => {
   });
 
   // ── The folder ──
-  const calm = createCalm();
   const [rows, setRows] = createSignal<EntryListHandle>();
   /** The entry that stands out: a file the address names, or one the person has just made. */
   const [marked, setMarked] = createSignal<string | null>(props.view?.fileId ?? null);
-  const markedNow = calm.hold(marked);
   /**
    * What shall get the focus as soon as it is there. The list moves for it only while the person has done nothing since
    * they asked (`untouched`): what comes late is there and waits to be looked at.
@@ -116,6 +135,22 @@ export const FilesScreen = (props: FilesScreenProps) => {
     },
   });
   const shown = list.shown;
+  // A hidden page hears of no change, and neither does one without a connection.
+  onMount(() => {
+    const back = ({ type }: Event) => {
+      if (document.visibilityState !== "visible") return;
+      const missed = type !== "focus";
+      list.back(missed);
+      if (missed) readStorages();
+      else setDue(true);
+    };
+    document.addEventListener("visibilitychange", back);
+    for (const type of ["focus", "online"]) window.addEventListener(type, back);
+    onCleanup(() => {
+      document.removeEventListener("visibilitychange", back);
+      for (const type of ["focus", "online"]) window.removeEventListener(type, back);
+    });
+  });
   const folder = () => shown()?.folder ?? null;
   const here = () => folder()?.path.at(-1);
   const above = () => folder()?.path.at(-2);
@@ -162,15 +197,16 @@ export const FilesScreen = (props: FilesScreenProps) => {
   createEffect(
     on([shown, list.behind], ([now], previous) => {
       const before = previous?.[0];
-      if (!now || !before || now === before) return grant();
-      if (now.place.visit !== before.place.visit) {
-        const other = now.place.id !== before.place.id;
+      if (!previous || !now || now === before) return grant();
+      if (now.place.visit !== before?.place.visit) {
+        setDue(true);
+        const other = now.place.id !== before?.place.id;
         const spot = placeMemory.get(now.place.visit);
         if (other) setMarked(now.folder?.fileId ?? null);
         if (spot) wish = spot.focus.length ? { ids: spot.focus, reveal: false, untouched: list.untouched() } : null;
         else if (other) {
           // Out of a folder the focus stands on it, elsewhere on the first row.
-          const left = before.folder?.path.at(-1)?.id;
+          const left = before?.folder?.path.at(-1)?.id;
           const id = now.folder?.fileId ?? now.items.find((item) => item.id === left)?.id ?? now.items[0]?.id;
           wish = id ? { ids: [id], reveal: true, untouched: list.untouched() } : null;
         }
@@ -203,8 +239,9 @@ export const FilesScreen = (props: FilesScreenProps) => {
   const reasonOf = (problem: Problem) => problem.message ?? t().noConnection;
   const failedToast = (message: string, retry?: () => unknown) =>
     toast(message, { status: "bad", keep: true, ...(retry ? { retry } : {}) });
+  /** What Cloud refuses, such as a name that is taken, has its reason in what others have changed. */
   const refreshed = (problem: Problem) => {
-    if (isGone(problem.status)) void list.refresh();
+    if (problem.status) void list.refresh();
   };
   const [task, setTask] = createSignal<NameTask | null>(null);
   /** Shows what a deed has made, unless the person has gone on to another folder meanwhile. */
@@ -227,13 +264,14 @@ export const FilesScreen = (props: FilesScreenProps) => {
     else go(id);
   };
 
-  /** Files whose download was asked for and has not begun: a second press adds none. */
+  /** Files whose download was asked for just now: a second press adds none. */
   const saving = new Set<string>();
   const download = async (item: Pick<FolderItem, "id" | "name">) => {
     if (saving.has(item.id)) return;
     saving.add(item.id);
     const found = await readEntry(item.id);
-    saving.delete(item.id);
+    // The second press of a double click adds none either, also when the answer was quick.
+    setTimeout(() => saving.delete(item.id), found.ok ? 500 : 0);
     if (!found.ok) {
       refreshed(found.problem);
       return void failedToast(reasonOf(found.problem), isGone(found.problem.status) ? undefined : () => void download(item));
@@ -272,11 +310,13 @@ export const FilesScreen = (props: FilesScreenProps) => {
       const said = stored.length === 1 ? t().uploaded({ name: last.name ?? "" }) : t().uploadedMany({ count: stored.length });
       // The list stays where somebody has gone meanwhile, so the notice leads to the file.
       const show = { label: t().show, onClick: () => void leadTo(last.id) };
-      toast(said, { status: "ok", ...(untouched() && here()?.id === target.id ? {} : { action: show }) });
-      void showEntry(target.id, last.id, untouched, true);
+      const [waited, after] = [untouched() && here()?.id === target.id, calm.since()];
+      toast(said, { status: "ok", ...(waited ? {} : { action: show }) });
+      void showEntry(target.id, last.id, () => waited && after(), true);
     }
     for (const { job, problem } of failed) {
       if (problem !== "too large" && problem.code === "NAME_TAKEN") {
+        refreshed(problem);
         void askForName(job.target, job.file, job.name);
         continue;
       }
@@ -525,9 +565,9 @@ export const FilesScreen = (props: FilesScreenProps) => {
     if (list.stale()) return { text: t().stale, retry: () => void list.refresh() };
     return list.cut() ? { text: t().cut, retry: list.loadRest } : null;
   });
-  // Both come and go by themselves and change the height of the list, so they wait for the hand too.
-  const notice = calm.hold(failure);
-  const uploading = calm.hold(uploads.current);
+  // Where one of them stood under the list, there may be an entry when it goes.
+  const below = createMemo(() => [failure(), uploads.current()].map(Boolean).join());
+  createEffect(on(below, () => calm.changed("list"), { defer: true }));
   /** My files is not known: the storages are unread, or the account has none of its own. */
   const nowhere = () => list.place().id === NOWHERE;
   const retryStart = () => (nowhere() ? readStorages() : void list.refresh());
@@ -544,7 +584,7 @@ export const FilesScreen = (props: FilesScreenProps) => {
         collapsible={navRail}
         sidebar={
           <FilesNav
-            storages={storages.data() ?? []}
+            storages={inNav()}
             retry={storages.error() ? readStorages : null}
             timeZone={props.timeZone}
             title={title()}
@@ -561,14 +601,14 @@ export const FilesScreen = (props: FilesScreenProps) => {
           head={<Show when={folder()}>{head()}</Show>}
           below={
             <>
-              <Show when={notice()}>
+              <Show when={failure()}>
                 {(found) => (
                   <Notice tone="warn" announce actions={[{ label: t().retry, onClick: found().retry }]}>
                     {found().text}
                   </Notice>
                 )}
               </Show>
-              <Show when={uploading()}>
+              <Show when={uploads.current()}>
                 {(now) => (
                   <Bar
                     start={
@@ -611,9 +651,9 @@ export const FilesScreen = (props: FilesScreenProps) => {
                   <EntryList
                     ref={setRows}
                     shown={now()}
-                    tiles={list.place().tiles}
+                    tiles={now().place.tiles}
                     sort={list.place()}
-                    marked={markedNow()}
+                    marked={marked()}
                     calm={calm}
                     top={placeMemory.get(now().place.visit)?.top ?? null}
                     opening={opening()}
