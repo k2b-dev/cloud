@@ -8024,8 +8024,9 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   padding: 0;
 }
 
-/* Buttons that moved to their own line stay at its end. */
-.k2b-ui .k2b-command-outcome__text + button {
+/* Buttons that moved to their own line stay at its end. The list above is named, so the browser tries the rule only
+   there and not on every button that follows something. */
+.k2b-ui .k2b-command-outcome > :where(.k2b-command-outcome__text) + button {
   margin-left: auto;
 }
 
