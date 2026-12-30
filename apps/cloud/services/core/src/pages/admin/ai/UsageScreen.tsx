@@ -274,10 +274,10 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   label(row)
                 ),
             },
-            { title: t().runs, width: { min: 80, default: 96 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
+            { title: t().runs, width: { min: 80, default: 84 }, align: "end", sort: sortBy("runs"), cell: (row) => n(row.runs) },
             {
               title: t().tokens,
-              width: { min: 90, default: 110 },
+              width: { min: 90, default: 106 },
               align: "end",
               drop: true,
               sort: sortBy("tokens"),
@@ -285,14 +285,14 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: `${t().cost} (${unit()})`,
-              width: { min: 100, default: 120 },
+              width: { min: 100, default: 114 },
               align: "end",
               sort: sortBy("cost"),
               cell: (row) => cost(row.cost),
             },
             {
               title: t().errors,
-              width: { min: 90, default: 110 },
+              width: { min: 90, default: 102 },
               align: "end",
               drop: true,
               sort: sortBy("errors"),
@@ -325,7 +325,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: t().negativeShare,
-              width: { min: 100, default: 130 },
+              width: { min: 100, default: 128 },
               align: "end",
               drop: true,
               sort: sortBy("negativeRate"),

@@ -565,7 +565,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                 {
                   title: words().sourceStatusColumn,
                   // as wide as its longest word, "● Noch keine Daten", so no state is ever cut
-                  width: { min: 160, default: 168 },
+                  width: { min: 160, default: 163 },
                   cell: (source) => stateWord(source, t(), store.down()),
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
@@ -583,7 +583,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                 {
                   title: words().dataColumn,
                   align: "end",
-                  width: { min: 110, default: 124 },
+                  width: { min: 100, default: selected() ? 124 : 113 },
                   drop: true,
                   // one figure for every kind of source, so the column compares like with like; none today is a dash
                   cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
@@ -596,7 +596,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                       {
                         title: words().hourlyColumn,
                         // 24 bars, and the room at the end of the row
-                        width: { min: 152, default: 160 },
+                        width: { min: 151, default: 151 },
                         // its bars stand at the end of the row
                         align: "end" as const,
                         drop: true,

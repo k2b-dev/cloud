@@ -319,7 +319,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 },
                 {
                   title: t().costShort,
-                  width: { min: 100, default: 120 },
+                  width: { min: 100, default: 112 },
                   align: "end",
                   sort: sorted("cost"),
                   cell: (row) => amount(row.cost),
@@ -334,7 +334,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 },
                 {
                   title: t().tokens,
-                  width: { min: 130, default: 200 },
+                  width: { min: 130, default: 164 },
                   drop: true,
                   align: "end",
                   cell: (row) => `${n(row.input)} / ${n(row.output)}`,

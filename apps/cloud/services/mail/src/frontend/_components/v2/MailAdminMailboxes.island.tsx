@@ -305,10 +305,10 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
                   <Text muted>{t().never}</Text>
                 ),
             },
-            { title: t().storage, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
+            { title: t().storage, width: { min: 90, default: 94 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
             {
               title: t().attentionShort,
-              width: { min: 100, default: 110 },
+              width: { min: 90, default: 94 },
               align: "end",
               cell: (row) =>
                 row.attention > 0 ? (
@@ -321,7 +321,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().access,
-              width: { min: 170, default: 250 },
+              width: { min: 170, default: 222 },
               // the access repair is the row's one deed: a mailbox nobody can manage gets its people back here
               cell: (row) => (
                 <Inline>

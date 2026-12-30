@@ -236,7 +236,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                   [
                     {
                       title: t().account,
-                      width: { min: 160, default: 220 },
+                      width: { min: 160, default: props.entry ? 248 : 220 },
                       cell: (row) => ({
                         lines: [
                           <Inline>

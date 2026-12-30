@@ -218,16 +218,16 @@ export default function NatsScreen(props: NatsScreenProps) {
               columns={
                 props.stream
                   ? [
-                      { title: t().name, width: { min: 120, default: 130 }, cell: (row) => row.name },
-                      { title: t().metadataStatus, width: { min: 140, default: 190 }, cell: (row) => worded(row.state) },
-                      { title: t().storage, width: { min: 120, default: 190 }, cell: (row) => row.storage },
+                      { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
+                      { title: t().metadataStatus, width: { min: 140, default: 162 }, cell: (row) => worded(row.state) },
+                      { title: t().storage, width: { min: 120, default: 189 }, cell: (row) => row.storage },
                     ]
                   : [
                       { title: t().name, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.name, row.version] }) },
-                      { title: t().metadataStatus, width: { min: 140, default: 190 }, cell: (row) => worded(row.state) },
-                      { title: t().leader, width: { min: 90, default: 110 }, cell: (row) => row.leader, drop: true },
+                      { title: t().metadataStatus, width: { min: 140, default: 184 }, cell: (row) => worded(row.state) },
+                      { title: t().leader, width: { min: 90, default: 98 }, cell: (row) => row.leader, drop: true },
                       { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().memory, width: { min: 80, default: 120 }, align: "end", cell: (row) => row.memory, drop: true },
+                      { title: t().memory, width: { min: 80, default: 118 }, align: "end", cell: (row) => row.memory, drop: true },
                       { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
                     ]
               }
@@ -302,10 +302,10 @@ export default function NatsScreen(props: NatsScreenProps) {
                         cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
                       },
                       { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().retention, width: { min: 80, default: 120 }, cell: (row) => row.retention, drop: true },
+                      { title: t().retention, width: { min: 80, default: 112 }, cell: (row) => row.retention, drop: true },
                       {
                         title: t().replicas,
-                        width: { min: 170, default: 190 },
+                        width: { min: 150, default: 166 },
                         cell: (row) => (row.replicaState ? worded(row.replicaState) : row.replicas),
                         drop: true,
                       },

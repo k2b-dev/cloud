@@ -425,7 +425,7 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
                 </>
               ),
             },
-            { title: t().allowedGroups, width: { min: 140, default: 260 }, cell: (client) => groupLine(client), drop: true },
+            { title: t().allowedGroups, width: { min: 140, default: 220 }, cell: (client) => groupLine(client), drop: true },
             ...(props.open
               ? []
               : [{ title: t().created, width: { min: 110, default: 120 }, cell: (client: ClientRow) => client.created, drop: true }]),
