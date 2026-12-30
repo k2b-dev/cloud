@@ -1,6 +1,7 @@
 import { isPromise, isProxy } from "node:util/types";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQLQuery } from "bun";
+import { isAccountOfObject } from "../../access/service-account-facts";
 import { CapabilityAppIdSchema } from "../../contracts/capability-calls";
 import { sql } from "../../runtime/clients";
 import { actorCredentialScopeCeiling } from "../credential-scope";
@@ -113,7 +114,7 @@ export function grantRule<const Name extends string>(input: {
       input.canonicalize ??
       ((id) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null)),
     load: async (scope, ids, db) => {
-      const bound = scope.actor.kind === "service_account" && scope.actor.serviceAccount.kind === "resource_bound";
+      const bound = scope.actor.kind === "service_account" && isAccountOfObject(scope.actor.serviceAccount);
       const entries = ids.filter((id) => !bound || input.binding?.(scope, id) === true).map((id) => ({ id, pre: input.pre?.(scope, id) }));
       const open = entries.filter((entry) => !entry.pre || !("deny" in entry.pre));
       const levels = await getEffectivePermissions(

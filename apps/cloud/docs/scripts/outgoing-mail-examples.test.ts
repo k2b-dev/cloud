@@ -121,7 +121,7 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
     expect(await read(record.id, authority, "request")).toEqual(hidden);
     list.mockResolvedValue({ ok: true, data: { items: [record], page: 1, perPage: 1, total: 1, hasNext: false } });
     expect(await read(record.id, { ...authority, credentialKind: "oauth", scopes: [] }, "request")).toEqual(hidden);
-    const actor: import("@k2b/cloud/contracts").RequestActor = {
+    const actor: Extract<import("@k2b/cloud/contracts").RequestActor, { kind: "service_account" }> = {
       kind: "service_account",
       delegatedUser: null,
       scopes: ["read"],
@@ -134,12 +134,28 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
         appId: "backoffice",
         resourceType: "invoice",
         resourceId: "other",
+        owner: { kind: "resource", ref: { type: "backoffice.invoice", id: "other" } },
+        access: "own",
+        managedBy: null,
         createdAt: "2026-10-21T00:00:00Z",
         createdBy: null,
       },
     };
-    expect(await read(record.id, { ...authority, actor, credentialKind: "api_key", scopes: ["read"] }, "request")).toEqual(hidden);
+    const byAccount = (serviceAccount: Partial<typeof actor.serviceAccount>) =>
+      read(
+        record.id,
+        {
+          ...authority,
+          actor: { ...actor, serviceAccount: { ...actor.serviceAccount, ...serviceAccount } },
+          credentialKind: "api_key",
+          scopes: ["read"],
+        },
+        "request",
+      );
+    expect(await byAccount({})).toEqual(hidden);
+    await expect(byAccount({ owner: undefined })).rejects.toThrow("does not name its object");
     expect(content).not.toHaveBeenCalled();
+    expect(await byAccount({ owner: { kind: "resource", ref: { type: "backoffice.invoice", id: "42" } } })).toMatchObject({ ok: true });
     expect(await read(record.id, authority, "request")).toMatchObject({ ok: true, data: { text: "approved" } });
     expect(content).toHaveBeenCalledWith(record.id, { actor: authority.actor, requestId: "request" });
     expect(mayRead).toHaveBeenLastCalledWith(authority.accessSubject, "42");

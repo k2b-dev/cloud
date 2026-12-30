@@ -14,6 +14,11 @@ export type AuditActor = {
   uid?: string | null;
   provider?: UserProvider | string | null;
   roles?: readonly string[] | null;
+  /**
+   * The account that acted, where the writer knows it. Without it the entry takes the account of the running request, and
+   * work outside a request has none. `auditActorOf` fills it.
+   */
+  account?: AuditAccount;
 };
 
 export type AuditTarget = {
@@ -229,11 +234,12 @@ const NAMES_ACCOUNT_ITSELF = new Set(["service_account_credential.authenticate"]
  * purpose, such as work in the name of another person or a part of Cloud. It then stays without an account.
  */
 const actingAccount = (entry: AuditRecordParams) => {
+  const userId = asString(entry.actor?.userId);
+  const uid = asString(entry.actor?.uid);
+  if (entry.actor?.account) return { ...entry.actor.account, personId: userId, signInName: userId ? uid : null, names: [] };
   const account = requestAccount();
   // Cloud or an app acted by itself, also when a request was the occasion.
   if (!account || entry.metadata?.provenance === "system" || NAMES_ACCOUNT_ITSELF.has(entry.action)) return null;
-  const userId = asString(entry.actor?.userId);
-  const uid = asString(entry.actor?.uid);
   if (userId) return userId === account.personId ? account : null;
   if (!uid) return asString(entry.actor?.provider) ? null : account;
   // Writers that know no person name the account by its id, some with a prefix such as `service-account:`, or by its name.

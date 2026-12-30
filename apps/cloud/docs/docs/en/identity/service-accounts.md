@@ -66,10 +66,12 @@ with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
 `@k2b/cloud/services` on the server.
 
-Application code that treats "not user-delegated" as "an API key at a
-resource" is wrong: check `serviceAccount.kind === "resource_bound"` before
-reading `appId`, `resourceType`, or `resourceId`. See
-[Request identity](/en/docs/identity/authentication).
+Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
+account it is: `{ kind: "resource", ref }` names the object of an account by its type,
+such as `inventory.item`, and its ID. See
+[Limit resource-bound credentials](/en/docs/identity/authorization#limit-resource-bound-credentials)
+for the check, and [Request identity](/en/docs/identity/authentication#ask-who-calls) for
+who calls.
 
 ## Which shares count
 

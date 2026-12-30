@@ -375,7 +375,7 @@ A user ID alone cannot establish authority.
 
 A resource-bound service account must pass three checks:
 
-1. its `appId`, `resourceType`, and `resourceId` match the requested resource;
+1. its `owner.ref` names the requested resource, by type and ID;
 2. its service-account principal has a matching access grant;
 3. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.
@@ -391,7 +391,7 @@ effective: read
 
 Scopes never grant access.
 
-Define `binding(authority, id)` on the grant rule. A resource-bound account
+Define [`binding(authority, id)`](/en/docs/identity/permission-context#define-a-resource-rule) on the grant rule. A resource-bound account
 fails closed without it. The context applies the credential ceiling to the
 result, including any floor.
 

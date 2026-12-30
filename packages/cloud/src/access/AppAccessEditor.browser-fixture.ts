@@ -106,6 +106,16 @@ export const fixtureSnapshot = (mode = "normal"): AppAccessSnapshot => {
     snapshot.entries.unshift({ ...inherited });
     snapshot.ownEntryIds.push(inherited.id);
   }
+  if (mode === "at-rest")
+    snapshot.entries.push({
+      id: "00000005-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      principal: { type: "service_account", serviceAccountId: fixtureProgram.serviceAccount.id },
+      displayName: fixtureProgram.serviceAccount.name,
+      permission: "read",
+      atRest: true,
+      effectiveManager: false,
+      createdAt: "2026-10-22T12:00:00.000Z",
+    });
   if (mode === "self-group") {
     snapshot.entries[0] = {
       ...snapshot.entries[0]!,
@@ -124,6 +134,20 @@ export const fixtureEntity = {
     displayName: "Lea Fiktiv",
     mail: "lea@example.test",
     avatarHash: null,
+  },
+};
+/** The viewer's own account with rights of its own, which only they find. It has no kind. */
+export const fixtureProgram = {
+  kind: "service_account",
+  serviceAccount: {
+    id: "77777777-7777-4777-8777-777777777777",
+    name: "Nachtlauf",
+    kind: null,
+    status: "active",
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
   },
 };
 
@@ -384,9 +408,11 @@ export async function appAccessBrowserFixture() {
       }
       if (url.pathname === "/api/accounts/entities" && request.method === "GET")
         return Response.json({
-          items: fixtureEntity.user.displayName.toLowerCase().includes((url.searchParams.get("search") ?? "").toLowerCase())
-            ? [fixtureEntity]
-            : [],
+          items: [fixtureEntity, fixtureProgram].filter((item) => {
+            const { id, name } = "user" in item ? { id: item.user.id, name: item.user.displayName } : item.serviceAccount;
+            const excluded = `${url.searchParams.get("exclude_user_ids")},${url.searchParams.get("exclude_service_account_ids")}`;
+            return !excluded.includes(id) && name.toLowerCase().includes((url.searchParams.get("search") ?? "").toLowerCase());
+          }),
         });
       if (url.pathname === "/_cloud/app-access/invoices") {
         const id = request.headers.get("cookie")?.match(/(?:^|;\s*)app-access-fixture=(\d+)/)?.[1];
