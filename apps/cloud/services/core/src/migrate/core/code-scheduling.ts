@@ -1,10 +1,8 @@
 import { sql } from "@k2b/cloud";
-import { addColumns } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /** Durable admission, outbox and fleet telemetry. No ownership lives in a Core process. */
 export async function migrate(db: SQL = sql): Promise<void> {
-  await addColumns(db, "code.runs", { event_service_account_id: "UUID" });
   await db.begin(async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('core.code.scheduling.migrate',0))`;
     await tx`ALTER TABLE code.codes ADD COLUMN IF NOT EXISTS last_dispatched_at TIMESTAMPTZ`;
