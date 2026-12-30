@@ -142,6 +142,43 @@ const pressed =
       }),
     );
 
+/**
+ * Beside a search the pointer marks nothing: it only shows its row, so nobody gets a row because a mouse rests on the
+ * page, and Enter takes what typing or the keys marked. A press marks nothing either, so an Enter after it changes
+ * nothing. But the keys go on from the row that was pressed, until something else is marked or the list closes.
+ */
+const keysMark = (
+  { internal }: Handle<typeof selectPrimitive>["api"] | Handle<typeof comboboxPrimitive>["api"],
+  /** Whether the focus is in a search now. Without one the mark is the focus, and the pointer moves it. */
+  searching: () => boolean,
+) => {
+  const { store, listbox, hover, choose } = internal;
+  const { highlight, move } = listbox;
+  let pressed: string | null = null;
+  internal.hover = (key, event) => {
+    if (!searching()) hover(key, event);
+  };
+  internal.choose = (key, event) => {
+    if (searching() && !store.get().focusInList && !listbox.isItemDisabled(key)) {
+      listbox.highlight(null);
+      pressed = key;
+    }
+    choose(key, event);
+  };
+  listbox.highlight = (key, details) => {
+    pressed = null;
+    highlight(key, details);
+  };
+  listbox.move = (step, event) => {
+    if (pressed !== null && listbox.entries().some(({ key }) => key === pressed)) store.set({ highlighted: pressed });
+    pressed = null;
+    move(step, event);
+  };
+  store.subscribe(() => {
+    if (!store.get().open) pressed = null;
+  });
+};
+
 type EmptyProps = { [key: string]: unknown; children?: JSX.Element };
 
 const emptyComponent =
@@ -203,11 +240,7 @@ export function useSelect(
   const filter = (item: { value: unknown }, query: string) => options().matches?.(String(item.value), query) ?? true;
   const handle = usePrimitive(selectPrimitive, () => ({ ...options(), matches: undefined, filter, announcement }));
   prepareLabels(handle);
-  // Beside a search the pointer marks nothing, as in a combobox: Enter takes what typing or the keys marked.
-  const { hover, searchElement } = handle.api.internal;
-  handle.api.internal.hover = (key, event) => {
-    if (!searchElement()) hover(key, event);
-  };
+  keysMark(handle.api, () => handle.api.internal.searchElement() !== undefined);
   return {
     Input: slotComponent(handle, "input", "input"),
     show: (by) => handle.api.internal.show({ by, reason: "trigger-press" }),
@@ -245,10 +278,8 @@ export type ComboboxParts = SelectParts & {
 };
 
 /**
- * A combobox: a search field that filters its list. Several values show as chips. The pointer marks nothing: it only
- * shows its row, and a click takes the row that was clicked. Enter takes what typing or the keys marked, so nobody gets
- * a row because a mouse rests on the page. `rows` are the presses on the list, for an owner that keeps more than the
- * options during one.
+ * A combobox: a search field that filters its list. Several values show as chips. Only typing and the keys mark a row
+ * (`keysMark`). `rows` are the presses on the list, for an owner that keeps more than the options during one.
  */
 export function useCombobox(
   options: () => (SelectOptions | MultiSelectOptions) & {
@@ -280,8 +311,7 @@ export function useCombobox(
   };
   const items = steadyItems(rows, () => options().items);
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), items: items(), announcement }));
-  // the one way by which a pointer marks an option in core
-  handle.api.internal.hover = () => {};
+  keysMark(handle.api, () => true);
   const list = (Part: SlotComponent) => listPopup(pressed(Part, rows, handle.api.internal.anchorElement), items);
   // names given by the owner need no items in the page
   if (!options().itemToLabel) prepareLabels(handle);

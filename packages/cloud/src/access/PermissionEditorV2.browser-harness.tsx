@@ -12,7 +12,7 @@ import { PermissionEditor, type PickedPrincipal, PrincipalPicker } from "./v2";
  * `?worst` lists the worst case (long, unbreakable and non-Latin names, many rows), `?members=N` gives the group N members, 20 a page. Below it, a picker of several
  * principals (`PrincipalPicker` of v2), as a new chat asks for its people: what it holds is on `window.picked`;
  * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail. A search for
- * "quarz" or "quitte" finds one person, any other the same three.
+ * "quarz" or "quitte" finds one person, one for "falk" eight, any other the same three.
  */
 const params = new URLSearchParams(location.search);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -95,12 +95,17 @@ globalThis.fetch = Object.assign(
       });
     }
     const search = url.searchParams.get("search") ?? "";
-    const only = ["Ada Quarz", "Ben Quitte"].filter((name) => search && name.toLowerCase().endsWith(search));
+    const known = [
+      "Ada Quarz",
+      "Ben Quitte",
+      ...["Ada", "Ben", "Clara", "Dario", "Edda", "Finn", "Greta", "Henri"].map((name) => `${name} Falk`),
+    ];
+    const only = known.filter((name) => search && name.toLowerCase().endsWith(search));
     if (only.length)
       return Response.json({
         items: only.map((displayName) => ({
           kind: "user",
-          user: { id: `10000000-0000-4000-8000-0000000000${displayName === "Ada Quarz" ? 41 : 42}`, displayName, uid: search },
+          user: { id: `10000000-0000-4000-8000-0000000000${41 + known.indexOf(displayName)}`, displayName, uid: search },
         })),
         pagination: { page: 1, per_page: 20, total: only.length, total_pages: 1, has_next: false },
       });

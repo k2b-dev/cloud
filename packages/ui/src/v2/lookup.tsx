@@ -247,15 +247,21 @@ export const Lookup = (incoming: LookupProps) => {
         ref={box}
         class="k2-lookup-body"
         onKeyDown={(event) => {
-          // Arrow up from the first entry goes back to the search, where typing goes on
-          if (event.key !== "ArrowUp") return;
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           // the listbox moves the focus before the key reaches this box, so the option the key was pressed on is
           // the event's target, not the focused element
           const options = [...(box?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-          if (options[0] && event.target === options[0]) {
-            event.preventDefault();
-            field?.focus();
-          }
+          const free = (option: HTMLElement) => option.matches('[aria-selected="false"]:not([aria-disabled="true"])');
+          const [first, last] = [options[0], options.at(-1)];
+          let next: HTMLElement | undefined;
+          // Arrow up from the first entry goes back to the search, where typing goes on
+          if (event.key === "ArrowUp" && event.target === first) next = field;
+          // Arrow down from the last entry stays there. Once that one is chosen, the next Enter would take it out again,
+          // so the arrow starts over with the first one that is not
+          if (event.key === "ArrowDown" && event.target === last && last?.ariaSelected === "true") next = options.find(free);
+          if (!next) return;
+          event.preventDefault();
+          next.focus();
         }}
       >
         {/* A list holds options: while they load its head stands alone, in the same place. Without a match and after a

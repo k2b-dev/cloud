@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { Browser, Locator, Page } from "playwright";
+import type { Browser, CDPSession, Locator, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Part } from "../../test/v2-second-press.client";
@@ -36,6 +36,8 @@ type Options = {
   width?: number;
   /** A finger presses instead of a mouse, as in every narrow window. */
   touch?: boolean;
+  /** A pen presses, which only Chromium can play. */
+  pen?: boolean;
   chosen?: readonly string[];
   dialog?: boolean;
   long?: boolean;
@@ -44,12 +46,15 @@ type Options = {
 };
 /** The pages on which a finger presses. */
 const fingers = new WeakSet<Page>();
+/** The pages on which a pen presses. */
+const pens = new WeakMap<Page, CDPSession>();
 const withPage = async (
-  { part, width = 1440, touch = width === 390, chosen = [], dialog, long, dark, height = 900 }: Options,
+  { part, width = 1440, touch = width === 390, pen, chosen = [], dialog, long, dark, height = 900 }: Options,
   run: (page: Page) => Promise<void>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
   if (touch) fingers.add(page);
+  if (pen) pens.set(page, await page.context().newCDPSession(page));
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   try {
@@ -116,6 +121,23 @@ const READ = 240;
 /** A press at this point; `count` is what the browser of a real mouse says for the second one of a double click: 2. */
 const press = async (page: Page, { x, y }: Point, count = 1) => {
   if (fingers.has(page)) return page.touchscreen.tap(x, y);
+  const pen = pens.get(page);
+  if (pen) {
+    for (const [type, buttons] of [
+      ["mouseMoved", 0],
+      ["mousePressed", 1],
+      ["mouseReleased", 0],
+    ] as const)
+      await pen.send("Input.dispatchMouseEvent", {
+        x,
+        y,
+        type,
+        buttons,
+        pointerType: "pen",
+        ...(type === "mouseMoved" ? {} : { button: "left", clickCount: count }),
+      });
+    return;
+  }
   await page.mouse.move(x, y);
   await page.mouse.down({ clickCount: count });
   await page.mouse.up({ clickCount: count });
@@ -127,6 +149,7 @@ const middle = async (target: Locator): Promise<Point> => {
 /** Opens the list with its first page. */
 const enter = async (page: Page, part: Part) => {
   if (part === "picker") await page.getByRole("button", { name: /Team/ }).click();
+  else if (part === "eight") await page.locator("[data-k2-part=Select]").click();
   else if (part !== "lookup" && part !== "one") await input(page).click();
   if (part !== "closing") await page.getByRole("option").first().waitFor();
   await settled(page);
@@ -528,16 +551,96 @@ for (const part of MANY)
     });
   }, 30_000);
 
-test("tags: after a press the arrow down marks the first suggestion that is not taken", async () => {
-  await withPage({ part: "tags" }, async (page) => {
-    await enter(page, "tags");
-    const [first, second] = (await names(page)) as [string, string];
-    await press(page, await middle(row(page, first)));
-    await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    expect(await chosen(page)).toEqual([first, second]);
-  });
-}, 30_000);
+// The mouse marks nothing, but after a press the keys go on from the row that was pressed. Each line is what Enter changes
+// after five times the arrow down, the arrow up, Home and End, by the initials: AC is Ada Conrad, + chosen, - taken out.
+// These are the rows of `main` after a press with the mouse. Three differ there: a Picker began with the second row after
+// a search, Lookup moved a chosen row to the top at once, and TagsInput had no row to take out.
+const UNMOVED = "+AC +AE +AF +BA +BB -BA +BA -BA";
+const FROM_THE_TOP = "+AA +AB +AC +AE +AF -AE";
+const KEYS = {
+  select: {
+    first: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    search: `${FROM_THE_TOP} -AA +BC`,
+    out: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    last: `${FROM_THE_TOP} -AA -BC`,
+  },
+  options: {
+    first: "+AC +AE +AF +BA +BB -BA +AA +JF",
+    search: `${FROM_THE_TOP} -AA +JF`,
+    out: "+AC +AE +AF +BA +BB -BA +AA +JF",
+    last: `${FROM_THE_TOP} -AA -JF`,
+  },
+  // Home and End move the caret in its search
+  eight: { first: UNMOVED, search: "+CA +CB +CC +CE +CF -CE +CE -CE", out: UNMOVED, last: `${FROM_THE_TOP} +AE -AE` },
+  picker: {
+    first: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    search: `${FROM_THE_TOP} -AA +BC`,
+    out: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    last: `${FROM_THE_TOP} -AA -BC`,
+  },
+  lookup: {
+    first: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    search: "+CF +DF +EF +FF +GF -FF +AF +HF",
+    out: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    last: `${FROM_THE_TOP} -AA -BC`,
+  },
+  // a taken entry leaves this list, so the keys start with the first one that is left
+  tags: {
+    first: "+AA +AC +AE +AF +BA +JF . .",
+    search: "+AA +AB +AC +AE +AF +JF . .",
+    out: "+AA +AB +AC +AE +AF +JF . .",
+    last: "+AA +AB +AC +AE +AF +JE . .",
+  },
+} as const satisfies Partial<Record<Part, Record<"first" | "search" | "out" | "last", string>>>;
+const initials = (name: string) => name.replace(/(\w)\w* (\w)\w*/, "$1$2");
+
+for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as const) : (["mouse", "finger"] as const))
+  for (const [part, scenes] of Object.entries(KEYS) as [keyof typeof KEYS, (typeof KEYS)[keyof typeof KEYS]][])
+    test(`${part}, ${hand}: after a press nothing is marked, and the keys go on from the pressed row`, async () => {
+      await Promise.all(
+        (["first", "search", "out", "last"] as const).map((scene) =>
+          withPage({ part, touch: hand === "finger", pen: hand === "pen" }, async (page) => {
+            await enter(page, part);
+            if (scene === "search") await search(page, "falk");
+            const all = await names(page);
+            const name = scene === "last" ? all.at(-1)! : all[1]!;
+            await row(page, name).scrollIntoViewIfNeeded();
+            await settled(page);
+            await press(page, await middle(row(page, name)));
+            if (scene === "out") {
+              await later(page);
+              await press(page, await middle(row(page, name)));
+            }
+            let before = await chosen(page);
+            expect({ scene, before }).toEqual({ scene, before: scene === "out" ? [] : [name] });
+            // the first page is there again
+            await wait(page, 60);
+            await settled(page);
+            // in Lookup the focus itself is on the pressed row
+            if (part !== "lookup" && !(part === "eight" && scene === "search")) {
+              await page.keyboard.press("Enter");
+              expect({ scene, enter: await chosen(page) }).toEqual({ scene, enter: before });
+            }
+            const changes: string[] = [];
+            for (const key of [...Array<string>(5).fill("ArrowDown"), "ArrowUp", "Home", "End"]) {
+              await page.keyboard.press(key);
+              await settled(page);
+              await page.keyboard.press("Enter");
+              await settled(page);
+              const after = await chosen(page);
+              changes.push(
+                [
+                  ...after.filter((each) => !before.includes(each)).map((each) => `+${initials(each)}`),
+                  ...before.filter((each) => !after.includes(each)).map((each) => `-${initials(each)}`),
+                ].join("") || ".",
+              );
+              before = after;
+            }
+            expect({ scene, changes: changes.join(" ") }).toEqual({ scene, changes: scenes[scene] });
+          }),
+        ),
+      );
+    }, 30_000);
 
 // What stood there at the last press already is no second tap, however near it is.
 test("lookup: a button right below the list counts for a finger at once after the last row", async () => {

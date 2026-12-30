@@ -1816,6 +1816,11 @@ For mutation outcomes follow [Changes](data.md#changes).
   removed, so a double click counts once; a press on another row counts at
   once, however near it is. Only a row that came to its place less than
   200 ms ago takes no press, because nobody can have seen it there.
+  After a press no row has the ring, so Enter changes nothing, and the arrow
+  keys go on from the pressed row. In `Lookup` that row has the focus. Where
+  the list starts over (after a search, and in `TagsInput` after every
+  choice), the arrow keys start at its top. Only a long `Select` without
+  `search` marks the row that a search found, and goes on from it.
   After a choice the old rows stay until the next answer is there.
   So `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and

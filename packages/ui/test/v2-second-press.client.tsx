@@ -23,7 +23,7 @@ import {
 // answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
 // field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
 
-export type Part = "select" | "closing" | "options" | "picker" | "lookup" | "one" | "tags" | "chips";
+export type Part = "select" | "closing" | "options" | "eight" | "picker" | "lookup" | "one" | "tags" | "chips";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
@@ -68,6 +68,8 @@ const Fields = () => {
     select: () => <Select multiple openOnFocus {...common} value={chosen()} known={known()} onChange={choose} />,
     closing: () => <Select multiple {...common} value={chosen()} known={known()} onChange={choose} />,
     options: () => <Select multiple search placeholder="Search people" value={chosen()} options={people} onChange={choose} />,
+    // eight options or more open with a search at the top of their list
+    eight: () => <Select multiple placeholder="Search people" value={chosen()} options={people} onChange={choose} />,
     picker: () => (
       <Picker label="Team" {...common} value={chosen()} known={known()} onChange={choose}>
         Team
