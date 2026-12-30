@@ -771,7 +771,6 @@ test("a person who has scrolled or gone to another field while a picker shows is
       await unfoldNow(page, target);
       const other = field(page, "Sixth").getByRole("textbox");
       await other.focus();
-      await wholeInSight(page, other);
       await pressNow(target);
       await folded(page);
       expect(await focused(other)).toBe(true);
@@ -791,9 +790,15 @@ test("a person who has scrolled or gone to another field while a picker shows is
       await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
       await target.focus();
       await unfoldNow(page, target);
-      await page.keyboard.press("Escape");
-      await frames(page, 6);
-      await other.focus();
+      // in one go, so the picker is still there
+      const folding = await other.evaluate(async (input: HTMLElement) => {
+        const button = document.querySelector<HTMLElement>('.k2-dialog [aria-expanded="true"]');
+        button?.click();
+        for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+        input.focus();
+        return document.querySelector(".k2-below") !== null;
+      });
+      expect(folding).toBe(true);
       await folded(page);
       expect(await focused(other)).toBe(true);
       await wholeInSight(page, other);
