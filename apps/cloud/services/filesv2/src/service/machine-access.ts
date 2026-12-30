@@ -136,6 +136,8 @@ const principalCondition = (actor: RequestActor) =>
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // A storage is shared with people, groups and accounts, never with everyone.
+      permission: null,
     },
   });
 /** Own Cloud bindings share the storage-grants read; backend selection adds no hot-path statement. */

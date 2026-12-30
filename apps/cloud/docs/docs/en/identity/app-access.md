@@ -126,7 +126,7 @@ const workspace = {
         authenticatedOnly: db`a.authenticated_only`,
         basisId: db`a.basis_id`,
         basisInherited: db`a.basis_inherited`,
-        // Without it, the key of a workspace does not enter through a public grant.
+        // With `null`, the key of a workspace does not enter through a public grant.
         permission: db`a.permission`,
       },
     });
@@ -158,6 +158,12 @@ export const access = appAccess.resources({
   adapters: { workspace },
 });
 ```
+
+The type requires `permission`. This query may read `a.permission` itself, because it
+only asks whether there is any level. A query that needs more than `read` takes the
+level from `buildAccessPrincipalPermission()`, because the condition also matches a
+public grant with `write` for an account that may only read it; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
 
 Use an indexed existence query and the same effective-right semantics as the
 resource service, including inherited rights, domain eligibility and nested

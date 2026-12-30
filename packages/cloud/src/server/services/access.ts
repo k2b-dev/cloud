@@ -74,13 +74,15 @@ export type AccessPrincipalColumns = {
    */
   resourceAccessIds?: SQLQuery;
   /**
-   * The level of the entry. With it the predicates also match public entries for the accounts that may only read them,
-   * whatever level they give: Code, an account of an object, and an account of a person with rights of its own. So read
-   * every level through `buildAccessPrincipalPermission()` and never from this column. Without it, these accounts match no
-   * public entry: nothing fails, but the key of an object gets no answer about what is public. So leave it out only where
-   * no entry can be public, or where the query never meets such an account.
+   * The level of the entry, which says that public entries count for the accounts that may only read them: Code, an
+   * account of an object, and an account of a person with rights of its own. Two things belong together. Pass the column,
+   * and read the level only through `buildAccessPrincipalPermission()`: the predicates match a public entry whatever level
+   * it gives, so a query that compares, sorts by or returns this column itself gives such an account more than `read`.
+   *
+   * With `null`, these accounts get nothing through public entries, and the key of an object does not find what is public.
+   * Pass it only where no entry can be public, or where the query never meets such an account.
    */
-  permission?: SQLQuery;
+  permission: SQLQuery | null;
 };
 
 export type AccessPrincipalTierConditions = {
@@ -639,7 +641,8 @@ export type ResourceAccessAdapter<TResourceId = string> = {
    * Whether any resource in this adapter has an effective read/write/admin right.
    * Use an existence query, never enumerate resources. Preserve domain eligibility,
    * principal semantics, resource binding and credential ceilings. Use db and signal. With
-   * `buildAccessPrincipalCondition()` pass `columns.permission`, or the key of a public object cannot enter.
+   * `buildAccessPrincipalCondition()` pass the level of the entry as `columns.permission`, because with `null` the key of a
+   * public object cannot enter. A query that needs more than `read` takes the level from `buildAccessPrincipalPermission()`.
    * The key of another app's object can ask too: its binding counts only when `appId` is this app.
    * Optional for existing adapters; required when selected by appAccess.resources().
    */
@@ -735,9 +738,10 @@ const principalPermission = (
  * Resource binding, credential scopes, and permission precedence remain the
  * responsibility of the app using the predicate. An entry for an account of a
  * person with rights of its own counts only while its basis does, which
- * `columns.basisId` names. Pass `columns.permission` to let Code, an account of
- * an object, and such an account of a person read what is public, and read the
- * level of an entry through `buildAccessPrincipalPermission()` then.
+ * `columns.basisId` names. Pass the level of the entry as `columns.permission`
+ * to let Code, an account of an object, and such an account of a person read
+ * what is public, and read the level only through
+ * `buildAccessPrincipalPermission()`. With `null` they get nothing public.
  */
 export const buildAccessPrincipalTierConditions = (params: {
   subject: AccessSubject | null;

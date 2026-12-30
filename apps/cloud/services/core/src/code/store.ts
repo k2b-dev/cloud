@@ -163,6 +163,8 @@ export const listCodes = async (
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // Code is shared with people and groups only.
+      permission: null,
     },
   });
   const owner = input.owner;

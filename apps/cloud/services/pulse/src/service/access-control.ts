@@ -21,6 +21,7 @@ import {
   type Result,
 } from "@k2b/cloud/server";
 import { serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
+import type { SQLQuery } from "bun";
 
 type Entry = { authority: RequestAuthority; ctx: PermissionContext; signal?: AbortSignal };
 export type UserScope = Entry & { id: string; user: User };
@@ -101,7 +102,7 @@ export const readableScopeFilter = (scope: AccessScope) => (canRequestPermission
 
 /** Whether a joined `auth.access a` row applies to the subject, and the level it gives. */
 export const grantOf = (subject: AccessSubject) => {
-  const columns: AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> = {
+  const columns: AccessPrincipalColumns & { permission: SQLQuery } = {
     userId: sql`a.user_id`,
     groupId: sql`a.group_id`,
     serviceAccountId: sql`a.service_account_id`,

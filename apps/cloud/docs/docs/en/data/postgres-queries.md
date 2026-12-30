@@ -233,9 +233,9 @@ pagination.
 
 Use `buildAccessPrincipalCondition()` instead of loading every row and checking
 it in JavaScript. Reject a resource-bound credential or restrict the query to
-its exact resource. Pass the column `permission` if a resource can be public, or the
-key of an object does not find it. When the query also returns the level of the caller,
-read it with `buildAccessPrincipalPermission()`. See
+its exact resource. Pass the column `permission` if a resource can be public; with
+`null`, the key of an object does not find it. A query that compares or returns the level
+of the caller reads it only with `buildAccessPrincipalPermission()`. See
 [Resource authorization](/en/docs/identity/authorization#filter-lists-in-sql).
 
 Use [Pagination and filtering](/en/docs/server/pagination-and-filtering) for
