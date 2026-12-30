@@ -10,6 +10,7 @@ import { PWA_API_PATH, PWA_AUTH_PATH } from "../../contracts/pwa";
 import { sql } from "../../runtime/clients";
 import { type AuthContext, auth } from "../../server";
 import { requestCaller } from "../../server/caller";
+import { SIGN_IN_OF_A_PERSON } from "../../server/in-person";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
 import { delegateSessionToAccount } from "../../services/identity";
@@ -19,7 +20,6 @@ import { useTestSettings } from "../../services/settings/settings.test-fixture";
 import { prepareAgents } from "./agents.test-fixture";
 import { chatAccess } from "./chat-access";
 import { addChat, passedOn } from "./chat-access.test-fixture";
-import { SIGN_IN_OF_A_PERSON } from "./in-person";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("chat_sign_in");

@@ -285,6 +285,12 @@ the full version then has it. The last test in `tests/example-app.test.ts` lists
 these fields, so add the new one there too. If the app does not start without
 the field, it is not voluntary.
 
+The beds of the full version have service accounts, and who may do what with a bed stands
+in tables of the app. `startExampleApp("full")` creates them. If your test mounts the
+routes itself, call `prepareBedAccess(sql, app.id, bedIds)` first. Nobody can see or manage
+a bed until your test adds an entry to `greenhouse_bed_access`, as
+`tests/integration/identity/object-service-account-access.integration.test.ts` does.
+
 ### Keep code for agents free of app names
 
 `bun scripts/check.ts app-neutral-agents` reads the code for agents in the

@@ -2,11 +2,7 @@ import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
 import { withTransaction } from "../_internal/sql-transaction";
 import { type CloudResourceRef, CloudResourceRefSchema, cloudResourceRefAppId } from "../contracts/capabilities";
-import type {
-  ObjectServiceAccountLevel,
-  ObjectServiceAccountsDeclaration,
-  ServiceAccountObject,
-} from "../contracts/object-service-accounts";
+import type { ObjectServiceAccountLevel, ServiceAccountObject } from "../contracts/object-service-accounts";
 import type { SaveServiceAccountAvatar } from "../contracts/profile";
 import type { ApiKeyState, PaginationParams, User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -14,9 +10,9 @@ import { sql } from "../runtime/clients";
 import { connections } from "../runtime/connections";
 import { requestCaller } from "../server/caller";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
-import type { RequestAuthority } from "../server/middleware/auth";
 import { clearServiceAccountAvatarIn, getServiceAccountAvatarState, updateServiceAccountAvatarIn } from "./accounts/avatar";
 import { audit } from "./audit";
+import type { ManagedObject, ObjectServiceAccountCaller, ObjectServiceAccountType } from "./object-service-account-grants";
 import { busyOnLockConflict, isLockConflict, isObjectEndedError } from "./resource-end";
 import {
   authorizeKeyOwner,
@@ -31,10 +27,6 @@ import {
   type ServiceAccountCredential,
 } from "./service-account-credentials";
 import type { ServiceAccountStatus } from "./service-accounts";
-
-/** One type of an application, from its declaration. Nothing of it comes from a request. */
-export type ObjectServiceAccountType = { appId: string; localType: string; declaration: ObjectServiceAccountsDeclaration };
-export type ObjectServiceAccountCaller = { authority: RequestAuthority; locale?: string; requestId?: string | null };
 
 /** What a person who manages the object sees of one account. Never a secret or a hash of one. */
 export type ObjectServiceAccount = {
@@ -56,8 +48,8 @@ export type ObjectServiceAccount = {
 };
 
 /** The same answer for an object that does not exist, has ended, or is hidden from the caller. */
-const objectNotFound = () => err.notFound("Object");
-const accountNotFound = () => err.notFound("Service account");
+export const objectNotFound = () => err.notFound("Object");
+export const accountNotFound = () => err.notFound("Service account");
 const mustManage = () => err.forbidden("Only a person who manages this object can use its service accounts.");
 const managedElsewhere = (): ServiceError => ({
   code: "SERVICE_ACCOUNT_MANAGED",
@@ -69,7 +61,7 @@ const keyCannotChangeKeys = (): ServiceError => ({
   status: 403,
   message: "An API key cannot create, replace or delete an API key, and it cannot delete a service account. Sign in as a person.",
 });
-const levelNotOffered = () => err.badInput("This level is not available for service accounts of this object.");
+export const levelNotOffered = () => err.badInput("This level is not available for service accounts of this object.");
 
 /**
  * Only a person who signs in directly, with a sign-in that may manage. A service account never gets this far, whatever it
@@ -88,7 +80,7 @@ const personWhoAsks = (
   return ok(person);
 };
 
-const objectOf = ({ appId, localType }: ObjectServiceAccountType, id: string): ServiceAccountObject => ({
+export const objectOf = ({ appId, localType }: ObjectServiceAccountType, id: string): ServiceAccountObject => ({
   id,
   ref: { type: `${appId}.${localType}`, id },
 });
@@ -98,23 +90,32 @@ const authorizeObject = async (
   type: ObjectServiceAccountType,
   object: ServiceAccountObject,
   caller: ObjectServiceAccountCaller,
-): Promise<Result<void>> => {
-  const found = await type.declaration.authorize(tx, object, { authority: caller.authority, locale: caller.locale });
-  if (!found.ok) return fail(found.error.status === 404 ? objectNotFound() : found.error);
-  // A uuid column also finds an id in capitals. An account with that spelling would not end with its object.
-  if (!found.data || found.data.id !== object.id || found.data.level === "none") return fail(objectNotFound());
-  return found.data.level === "admin" ? ok() : fail(mustManage());
+): Promise<Result<ManagedObject>> => {
+  const locked = await type.lock(tx, object, caller);
+  if (!locked.ok) return locked;
+  if (!locked.data) return fail(objectNotFound());
+  return locked.data.managed ? ok(locked.data.managed) : fail(mustManage());
 };
 
-const ownerFor = (type: ObjectServiceAccountType, object: ServiceAccountObject, caller: ObjectServiceAccountCaller, actor: User) => ({
-  type: "resource" as const,
-  appId: type.appId,
-  resourceType: type.localType,
-  resourceId: object.id,
-  actor,
-  accessSubject: caller.authority.accessSubject,
-  authorize: (tx: TransactionSQL) => authorizeObject(tx, type, object, caller),
-});
+const ownerFor = (type: ObjectServiceAccountType, object: ServiceAccountObject, caller: ObjectServiceAccountCaller, actor: User) => {
+  let managed: ManagedObject | undefined;
+  return {
+    type: "resource" as const,
+    appId: type.appId,
+    resourceType: type.localType,
+    resourceId: object.id,
+    actor,
+    accessSubject: caller.authority.accessSubject,
+    authorize: async (tx: TransactionSQL): Promise<Result<void>> => {
+      const allowed = await authorizeObject(tx, type, object, caller);
+      if (!allowed.ok) return allowed;
+      managed = allowed.data;
+      return ok();
+    },
+    /** The object as `authorize` locked it, for the rest of the same transaction. */
+    managed: (): ManagedObject => managed ?? refuse(mustManage()),
+  };
+};
 
 type AccountRow = {
   id: string;
@@ -139,7 +140,7 @@ type AccountRow = {
  */
 const readAccounts = async (
   tx: TransactionSQL,
-  { declaration }: ObjectServiceAccountType,
+  type: ObjectServiceAccountType,
   object: ServiceAccountObject,
   only: { id: string } | PaginationParams,
 ): Promise<ObjectServiceAccount[]> => {
@@ -165,14 +166,16 @@ const readAccounts = async (
     ORDER BY sa.created_at, sa.id
     ${"id" in only ? tx`` : tx`LIMIT ${only.perPage} OFFSET ${only.offset}`}
   `;
-  const ids = rows.map((row) => row.id);
-  const grants = declaration.grants && ids.length ? await declaration.grants.read(tx, object, ids) : [];
-  const levels = new Map(grants.map((grant) => [grant.serviceAccountId, grant.level]));
+  const levels = await type.readLevels(
+    tx,
+    object,
+    rows.map((row) => row.id),
+  );
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
     avatarHash: row.avatar_hash,
-    level: declaration.grants ? (levels.get(row.id) ?? null) : declaration.levels[0],
+    level: levels.get(row.id) ?? null,
     status: row.status,
     key: row.key_id
       ? {
@@ -202,7 +205,7 @@ const READ_ATTEMPTS = 3;
  * A read waits for the lock on the object too, so Postgres can end it when two changes block each other. It has written
  * nothing, so it runs again.
  */
-const readAgain = <T>(read: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
+export const readAgain = <T>(read: (tx: TransactionSQL) => Promise<T>): Promise<T> =>
   busyOnLockConflict(async () => {
     for (let attempt = 1; ; attempt++) {
       try {
@@ -265,16 +268,16 @@ const create = async (
 ): Promise<Result<Omit<NewKey, "key"> & { key: NewKey["key"] | null }>> => {
   const person = personWhoAsks(type, caller, input.key !== null);
   if (!person.ok) return person;
-  const { grants, levels } = type.declaration;
-  if (!levels.includes(input.level)) return fail(levelNotOffered());
+  if (!type.levels.includes(input.level)) return fail(levelNotOffered());
   const object = objectOf(type, objectId);
   const { name, picture } = input;
+  const manager = ownerFor(type, object, caller, person.data);
   const owner = {
-    ...ownerFor(type, object, caller, person.data),
+    ...manager,
     // In the transaction that creates the account: a picture that cannot be saved leaves no account and no key behind.
     grant: async (tx: TransactionSQL, account: { id: string }) => {
       if (picture) await savePicture(tx, account.id, picture);
-      return grants ? grants.write(tx, object, { serviceAccountId: account.id, level: input.level }) : ok();
+      return manager.managed().setLevel(account.id, input.level);
     },
   };
   const { requestId } = caller;
@@ -298,9 +301,7 @@ const change = async <T>(
   options: { action: string; changesKeys?: boolean },
   run: (
     tx: TransactionSQL,
-    account: ObjectServiceAccount,
-    object: ServiceAccountObject,
-    person: User,
+    at: { account: ObjectServiceAccount; object: ServiceAccountObject; person: User; managed: ManagedObject },
   ) => Promise<{ data: T; metadata?: Record<string, unknown> }>,
 ): Promise<Result<T>> => {
   const person = personWhoAsks(type, caller, options.changesKeys);
@@ -315,10 +316,12 @@ const change = async <T>(
       requestId: caller.requestId,
     },
     async (tx) => {
-      await authorizeKeyOwner(tx, ownerFor(type, object, caller, person.data), accountId);
+      const owner = ownerFor(type, object, caller, person.data);
+      await authorizeKeyOwner(tx, owner, accountId);
       const account = await readAccount(tx, type, object, accountId);
       if (account.managedBy) return refuse(managedElsewhere());
-      return { target: { id: accountId, label: account.name }, ...(await run(tx, account, object, person.data)) };
+      const done = await run(tx, { account, object, person: person.data, managed: owner.managed() });
+      return { target: { id: accountId, label: account.name }, ...done };
     },
   );
   if (changed.ok) wakeIdentityAccessChanged();
@@ -332,11 +335,11 @@ const update = (
   caller: ObjectServiceAccountCaller,
   input: { name?: string; level?: ObjectServiceAccountLevel },
 ) =>
-  change(type, objectId, accountId, caller, { action: "service_account.update" }, async (tx, _account, object) => {
+  change(type, objectId, accountId, caller, { action: "service_account.update" }, async (tx, { object, managed }) => {
     const { name, level } = input;
     if (level !== undefined) {
-      if (!type.declaration.levels.includes(level)) return refuse(levelNotOffered());
-      if (type.declaration.grants) orRefuse(await type.declaration.grants.write(tx, object, { serviceAccountId: accountId, level }));
+      if (!type.levels.includes(level)) return refuse(levelNotOffered());
+      orRefuse(await managed.setLevel(accountId, level));
     }
     if (name !== undefined) {
       // The key carries the name of its account.
@@ -349,11 +352,18 @@ const update = (
 
 /** Also ends its key, so a key cannot do it. */
 const remove = (type: ObjectServiceAccountType, objectId: string, accountId: string, caller: ObjectServiceAccountCaller) =>
-  change<void>(type, objectId, accountId, caller, { action: "service_account.delete", changesKeys: true }, async (tx, account, object) => {
-    if (type.declaration.grants) orRefuse(await type.declaration.grants.remove(tx, object, accountId));
-    await tx`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
-    return { data: undefined, metadata: { hadKey: account.key !== null } };
-  });
+  change<void>(
+    type,
+    objectId,
+    accountId,
+    caller,
+    { action: "service_account.delete", changesKeys: true },
+    async (tx, { account, managed }) => {
+      orRefuse(await managed.removeLevel(accountId));
+      await tx`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+      return { data: undefined, metadata: { hadKey: account.key !== null } };
+    },
+  );
 
 const pictureOf = async (type: ObjectServiceAccountType, objectId: string, accountId: string, caller: ObjectServiceAccountCaller) => {
   const object = objectOf(type, objectId);
@@ -437,7 +447,7 @@ const removeKey = (
     accountId,
     caller,
     { action: "service_account_credential.revoke", changesKeys: true },
-    async (tx, _account, object, person) => {
+    async (tx, { object, person }) => {
       const ended = await tx`
         UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now(), revoked_by = ${person.id}::uuid
         WHERE id = ${keyId}::uuid AND service_account_id = ${accountId}::uuid AND kind = 'api_token' AND status = 'active'

@@ -6,6 +6,7 @@ import { appEvents } from "@k2b/cloud/events";
 import { err, fail, ok } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
+import { bedServiceAccounts } from "./bed-access";
 
 /**
  * An app that Cloud does not know: a small greenhouse with beds and plants. It exists in tests only.
@@ -27,7 +28,7 @@ export type ExampleAppVersion = (typeof EXAMPLE_APP_VERSIONS)[number];
 
 export type Bed = { id: string; name: string };
 export type Plant = { id: string; bed: string; name: string; waterings: number };
-/** What the app holds. Every app has its own, in memory, so nothing is left after a test. */
+/** What the app holds, in memory, so nothing is left after a test. Only who may do what with a bed stands in tables. */
 export type Garden = { beds: Bed[]; plants: Plant[]; helpers: string[] };
 const newGarden = (): Garden => ({
   beds: [
@@ -43,7 +44,6 @@ const newGarden = (): Garden => ({
 });
 
 type Declared<Kind extends "types" | "events"> = NonNullable<CapabilityDefinitions[Kind]>[string];
-type ServiceAccounts = NonNullable<Declared<"types">["serviceAccounts"]>;
 
 const eventData = z.strictObject({ name: z.string().max(200) });
 type ExampleEvent = Omit<Declared<"events">, "schema" | "place" | "group"> & { schema: typeof eventData };
@@ -166,13 +166,6 @@ export const exampleApp = (
   } satisfies BlockView;
   const read = (title: string, open: string) => ({ links: [{ rel: "open" as const, href: open, title }] });
 
-  const serviceAccounts: ServiceAccounts = {
-    levels: ["write"],
-    // The beds stand in memory, so there is nothing to lock. Everyone who is signed in manages them.
-    authorize: async (_tx, object) =>
-      ok(garden.beds.some((bed) => bed.id === object.id) ? { id: object.id, level: "admin" as const } : null),
-  };
-
   const capabilities = defineCapabilities({
     protocolVersion: 2,
     types: {
@@ -184,7 +177,7 @@ export const exampleApp = (
           icon: "ti ti-shovel",
           color: "orange" as const,
           count: { one: "bed", other: "beds" },
-          serviceAccounts,
+          serviceAccounts: bedServiceAccounts(id),
         }),
       },
       plant: {

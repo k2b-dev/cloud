@@ -55,6 +55,8 @@ const actionSections = [
       ["service_account.update", "updateServiceAccountAudit", "ti ti-pencil"],
       ["service_account.avatar.update", "updateServiceAccountAvatarAudit", "ti ti-photo"],
       ["service_account.avatar.clear", "clearServiceAccountAvatarAudit", "ti ti-photo-off"],
+      ["service_account.access.set", "setServiceAccountAccessAudit", "ti ti-user-plus"],
+      ["service_account.access.remove", "removeServiceAccountAccessAudit", "ti ti-user-minus"],
       ["service_account.disable", "disableServiceAccountAudit", "ti ti-ban"],
       ["service_account.delete", "deleteServiceAccountAudit", "ti ti-trash"],
       ["service_account_credential.authenticate", "useApiKeyAudit", "ti ti-login"],
