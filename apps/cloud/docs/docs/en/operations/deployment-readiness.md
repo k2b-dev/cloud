@@ -828,7 +828,8 @@ Forms in capability views gain a field for a day and one for a day with a time.
 Core and applications may be updated in any order, and no configuration or
 database migration is needed. Until Core and the page that shows the form run
 the release with these fields, such a form reads as text: its title, its labels
-and its first values. Every other form stays a form. See
+and its first values. A browser tab that was open during the update shows the
+text until it is reloaded. Every other form stays a form. See
 [View levels](/en/docs/platform/capability-views#view-levels).
 
 ### Bound and expire workflow events

@@ -1,6 +1,6 @@
 import { CAPABILITY_MAX_RESULT_BYTES } from "../contracts/capability-limits";
 import { bindView } from "./bind";
-import { type Block, type BlockInput, type BlockView, BlockViewSchema, type ViewFormField } from "./schema";
+import { type Block, type BlockInput, type BlockView, BlockViewSchema, type BoundBlockView, type ViewFormField } from "./schema";
 import { blocksText } from "./text";
 
 /** The first view level that knows a kind; every kind not named here is level 1. */
@@ -24,6 +24,16 @@ const fit = (blocks: readonly BlockInput[], bound: readonly Block[], level: numb
       return { ...block, children: fit(block.children, drawn.children, level, locale) };
     return block;
   });
+
+const fitBound = (blocks: readonly Block[], level: number, locale: string): Block[] =>
+  blocks.map((block) => {
+    if (levelOf(block) > level) return { kind: "Text", text: blocksText([block], { locale }) };
+    return block.kind === "Section" ? { ...block, children: fitBound(block.children, level, locale) } : block;
+  });
+
+/** A view Core already filled with its data, for a page that draws up to `level`. */
+export const boundViewForLevel = (view: BoundBlockView, level: number, locale: string): BoundBlockView =>
+  needs(view.blocks, level) ? { ...view, blocks: fitBound(view.blocks, level, locale) } : view;
 
 /**
  * A checked capability result for a caller that knows blocks up to `level`. The data stays as it is. When the words

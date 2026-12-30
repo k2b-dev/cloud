@@ -14,7 +14,7 @@ export const capabilityViewLevel = (headers: Headers): number => {
 };
 
 /**
- * The level of the page that draws what Core fetched for it: a search preview, a dashboard tile or a form's answer. The
- * page is built with its app, which can be older than Core. Pages name their level since level 3; before, they drew 2.
+ * The level of the page that draws what Core fetched for it: a search preview, a dashboard tile, a form's answer or
+ * a chat. The page is built with its app, which can be older than Core. Pages name their level since level 3; before, they drew 2.
  */
 export const pageViewLevel = (headers: Headers): number => (headers.has(CAPABILITY_VIEW_LEVEL_HEADER) ? capabilityViewLevel(headers) : 2);

@@ -192,8 +192,11 @@ Level 1 is every release before the level existed; level 2 adds `Timeline`,
   what it draws itself (Gustav, choices, MCP, search previews, dashboard tiles), the capability
   client for a page. Core never asks for more than it knows, and passes on the
   level of any other caller. A page also names its level when it asks Core for a
-  search preview, a dashboard tile or a form's answer, because it can be older
-  than Core. A page that names none gets level 2.
+  search preview, a dashboard tile, a form's answer or a chat, because it can be
+  older than Core. A page that names none gets level 2.
+- **A chat keeps the whole result.** Core stores what the app returned and sends
+  each page the blocks of its level. A tab that was open during an update shows a
+  newer block as text and draws it after a reload.
 - **A caller of a lower level gets text.** The app sends a newer block as a
   `Text` with the words a terminal reads, in the same place; `data`, summary and
   older blocks stay. A form with one field of a newer level becomes text as a
