@@ -25,6 +25,7 @@ import { serviceAccountCredentials } from "../../../packages/cloud/src/services/
 import { endMissingAccounts, startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import {
   accountsToEnd,
+  type MissingAccount,
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
   takeovers,
@@ -546,25 +547,41 @@ suiteFor(
     });
   });
 
-  test.each(["bookcase", "shelf"])("a key that works never ends, if the type was called %s before", async (type) => {
-    // This lookup knows only the ids from before.
-    const before: ServiceAccountsBefore = { ...shelvesBefore, type };
-    const shelf = await addShelf();
-    const works = [
-      await addAccount(shelf.id, { status: "active", at: [LIBRARY, type] }),
-      await addAccount(crypto.randomUUID(), { status: "active", at: [LIBRARY, type] }),
-      await addDeclared(type, shelf.id),
-      await addDeclared(type, crypto.randomUUID()),
-    ];
-    const gone = await addAccount(crypto.randomUUID(), { at: [LIBRARY, type] });
-    await startLibrary(before);
-    expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
-    // Also if it got into the list.
-    accountsToEnd[0]!.accounts.push(...works.map(({ id }) => ({ id, object_before: shelf.id, awaits_app: true })));
-    const all = await living([gone]);
-    await pass();
-    expect(await living()).toEqual(all);
-    for (const { token } of works) expect(await signsIn(token)).toBe(true);
+  // The type kept its name, or it has another one since.
+  describe.each(["shelf", "bookcase"])("accounts created since the conversion under the name %s", (type) => {
+    /** Runs the job beside an account from before that ends. The lookup knows only the ids from before. */
+    const stay = async (accounts: Account[]) => {
+      const gone = await addAccount(crypto.randomUUID(), { at: [LIBRARY, type] });
+      for (const { token } of accounts) expect(await signsIn(token)).toBe(true);
+      const all = await living([gone]);
+      await startLibrary({ ...shelvesBefore, type });
+      // The warning counts only the one from before.
+      expect(await logged(async () => startEndingServiceAccounts()())).toEqual([[ANNOUNCED, { type: "library.shelf", accounts: 1 }]]);
+      // The job asks the database again, so nothing ends either if they got onto its list.
+      const [{ objects }] = await sql<[{ objects: MissingAccount[] }]>`
+        SELECT jsonb_agg(jsonb_build_object('id', id, 'object_before', resource_id, 'awaits_app', true)) AS objects
+        FROM auth.service_accounts WHERE id IN ${sql(accounts.map(({ id }) => id))}`;
+      accountsToEnd[0]!.accounts.push(...objects);
+      await pass();
+      expect(await existing([gone])).toBe(0);
+      expect(await living()).toEqual(all);
+      for (const { token } of accounts) expect(await signsIn(token)).toBe(true);
+    };
+
+    test("stay with their keys if they have the id of today of an object that is there", async () => {
+      const { id } = await addShelf();
+      await stay([await addAccount(id, { status: "active", at: [LIBRARY, type] }), await addDeclared(type, id)]);
+    });
+
+    test("stay with their keys if their object is gone", async () => {
+      const [byOldId, byNewId] = [await addShelf(), await addShelf()];
+      const accounts = [
+        await addAccount(byOldId.oldId, { status: "active", at: [LIBRARY, type] }),
+        await addAccount(byNewId.id, { status: "active", at: [LIBRARY, type] }),
+      ];
+      for (const { id } of [byOldId, byNewId]) await removeShelf(id);
+      await stay(accounts);
+    });
   });
 
   test("a lookup that also knows the ids of today keeps the keys that somebody created with them", async () => {
