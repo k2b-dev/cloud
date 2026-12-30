@@ -3,13 +3,20 @@
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { z } from "zod";
+import { conversationPermissions } from "../../../apps/cloud/services/chat/src/service/access";
+import { mentions } from "../../../apps/cloud/services/chat/src/service/mentions";
+import { listEligibleAssignees } from "../../../apps/cloud/services/mail/src/service/collaborators";
+import { listServiceAccountsWithAccess } from "../../../apps/cloud/services/spaces/src/service/items";
 import { deletePersonalAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
+import { createAdminAiQuotaRoutes } from "../../../packages/cloud/src/api/admin-ai-quotas";
+import { createAdminAiUsageRoutes } from "../../../packages/cloud/src/api/admin-ai-usage";
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { createAccess } from "../../../packages/cloud/src/server";
 import { accountsAppService } from "../../../packages/cloud/src/services";
 import { directoryShares } from "../../../packages/cloud/src/services/accounts/directory-shares";
+import { audit } from "../../../packages/cloud/src/services/audit";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestBrowserSignIn, createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
@@ -17,6 +24,7 @@ import { loadCurrentUser } from "../../../packages/cloud/src/services/session/us
 import { prepareAgents } from "../../../scripts/fixtures/agents";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../scripts/fixtures/test-short-id";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("agent_account_lists");
@@ -34,9 +42,11 @@ suiteFor(
   const agents = prepareAgents();
   const admin = createAdminIdentityRoutes();
   const directory = createAccountsEntitiesRoutes();
+  const quotas = createAdminAiQuotaRoutes();
   let anna = "";
   let administrator = "";
   let organization = "";
+  let keyAccount = "";
   let accounts: { gustav: string; helper: string; former: string };
   const everyAccount = () => Object.entries(accounts);
 
@@ -84,6 +94,7 @@ suiteFor(
       expiresAt: null,
     });
     if (!key.ok) throw new Error(key.error.message);
+    keyAccount = key.data.credential.serviceAccountId;
     const created = await serviceAccounts.createStandalone({ name: "Agent of the organization", kind: "agent" });
     if (!created.ok) throw new Error(created.error.message);
     organization = created.data.id;
@@ -124,6 +135,111 @@ suiteFor(
         expect(agentsIn(answer.body), query).toEqual([]);
       }
     }
+  });
+
+  test("the costs and limits of AI find the person called Gustav, but neither their agent nor a deleted one", async () => {
+    const gustav = await agents.addPerson("Gustav Berger");
+    await agents.addPersonal(gustav, { name: "Gustav" });
+    const former = await agents.addPersonal(gustav, { name: "Gustav" });
+    const deleted = await deletePersonalAgent({ userId: gustav, shortId: former.shortId });
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    const List = z.object({ total: z.number(), items: z.array(z.object({ type: z.string(), id: z.string() })) });
+    for (const path of ["/users", "/report"]) {
+      const find = async (search: string) => {
+        const { status, body } = await ask(administrator, quotas, `${path}?search=${search}`);
+        expect(status, `${path} ${search}`).toBe(200);
+        return List.parse(body);
+      };
+      expect(await find("gustav"), path).toEqual({ total: 1, items: [{ type: "user", id: gustav }] });
+      for (const [, id] of everyAccount()) expect(await find(id), path).toEqual({ total: 0, items: [] });
+      // The account of a personal key and one of the organization are found as before.
+      const others = await find("Agent");
+      expect(others.total, path).toBe(2);
+      expect(others.items.map(({ id }) => id).sort(), path).toEqual([keyAccount, organization].sort());
+    }
+  });
+
+  test("the lists of who used AI show the person and no agent", async () => {
+    const call = (userId: string | null, accountId: string | null) =>
+      sql`INSERT INTO ai.inference_calls (id, user_id, service_account_id, model_profile_id, kind, task, provider_model, lease_expires_at)
+        VALUES (${crypto.randomUUID()}::uuid, ${userId}::uuid, ${accountId}::uuid, 'example', 'chat', 'chat', 'example', now())`;
+    await call(anna, null);
+    await call(null, organization);
+    for (const path of ["/users", "/report"]) {
+      const { body } = await ask(administrator, quotas, path);
+      expect(body, path).toMatchObject({ total: 2 });
+      expect(JSON.stringify(body), path).toContain(anna);
+      expect(agentsIn(body), path).toEqual([]);
+    }
+    const facets = await ask(administrator, createAdminAiUsageRoutes(), "/facets?field=userId&search=Agent%20of");
+    expect(facets).toMatchObject({ status: 200, body: { items: [{ id: organization }] } });
+    await sql`DELETE FROM ai.inference_calls WHERE user_id = ${anna}::uuid OR service_account_id = ${organization}::uuid`;
+  });
+
+  test("the lists of the administration and of a group show the account of the organization and no agent", async () => {
+    const actor = { userId: administrator, uid: "example", provider: "local" as const, roles: ["admin" as const, "user" as const] };
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, source, name, label, synced_at)
+      VALUES ('local:example-list', 'core', 'example-list', 'Example', now()) RETURNING id`;
+    const added = await accountsAppService.group.member.add({ actor, id: group!.id, provider: "local", serviceAccountId: organization });
+    expect(added.ok).toBe(true);
+    const lists = {
+      accounts: await accountsAppService.account.directory({ actor, search: "Agent" }),
+      people: await accountsAppService.people.list({ actor, query: { search: "Agent" } }),
+      members: await accountsAppService.group.member.list({ id: group!.id }),
+    };
+    for (const [name, list] of Object.entries(lists)) {
+      expect(JSON.stringify(list), name).toContain(organization);
+      expect(agentsIn(list), name).toEqual([]);
+    }
+    await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
+  });
+
+  test("Spaces, Mail and Chat offer the account of the organization and no agent", async () => {
+    const grant = async (id: string) => {
+      const access = await createAccess({ principal: { type: "service_account", serviceAccountId: id }, permission: "write" });
+      if (!access.ok) throw new Error(access.error.message);
+      return access.data.id;
+    };
+    const place = async (row: Promise<{ id: string }[]>) => (await row)[0]!.id;
+    const space = await place(sql`INSERT INTO spaces.spaces (short_id, name) VALUES (${testShortId()}, 'Example') RETURNING id`);
+    await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space}::uuid, ${await grant(organization)}::uuid)`;
+    const mailbox = await place(sql`INSERT INTO mail.mailboxes (short_id, name) VALUES (${testShortId()}, 'Example') RETURNING id`);
+    await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailbox}::uuid, ${await grant(organization)}::uuid)`;
+
+    const shortId = testShortId();
+    const chat = await place(sql`INSERT INTO chat.conversations (short_id, created_by_type, created_by_id)
+      VALUES (${shortId}, 'user', ${anna}::uuid) RETURNING id`);
+    const own = await createAccess({ principal: { type: "user", userId: anna }, permission: "admin" });
+    if (!own.ok) throw new Error(own.error.message);
+    for (const accessId of [own.data.id, await grant(organization)])
+      await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+        VALUES (${chat}::uuid, ${accessId}::uuid, 'member', 'user', ${anna}::uuid)`;
+    // Whoever wrote something in a chat can be mentioned there, so the agent writes something.
+    await sql`INSERT INTO chat.messages (short_id, conversation_id, seq, rev, kind, author_type, author_id, author_name, client_id, body_md)
+      VALUES (${testShortId(10)}, ${chat}::uuid, 1, 1, 'text', 'service_account', ${accounts.gustav}::uuid, 'Agent Gustav', 'example', 'Hello')`;
+    const reader = {
+      actor: { kind: "user" as const, user: await userOf(anna) },
+      accessSubject: { type: "user" as const, userId: anna },
+    };
+    const context = { ...reader, authority: { ...reader, credentialKind: "session" as const, scopes: [] }, conversationId: shortId };
+
+    const lists = {
+      spaces: await listServiceAccountsWithAccess({ spaceId: space, search: "Agent" }),
+      mail: await listEligibleAssignees({ mailboxId: mailbox, search: "Agent" }),
+      chat: await mentions.candidates({ ...context, permissions: conversationPermissions(context), query: { q: "Agent" } }),
+    };
+    for (const [name, list] of Object.entries(lists)) {
+      expect(JSON.stringify(list), name).toContain(organization);
+      expect(agentsIn(list), name).toEqual([]);
+    }
+  });
+
+  test("only the search of the audit log finds one by its name, because the log shows the name anyway", async () => {
+    const action = `test.agent.${crypto.randomUUID().slice(0, 8)}`;
+    await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id)
+      VALUES (${action}, 'allowed', ${anna}::uuid, 'anna', 'service_account', ${accounts.former}::uuid)`;
+    const found = await audit.list({ filter: { search: "Agent Former" } });
+    expect(found.items.map((event) => event.action)).toContain(action);
   });
 
   test("an administrator reads one as an account that Core keeps for the agent of this person", async () => {

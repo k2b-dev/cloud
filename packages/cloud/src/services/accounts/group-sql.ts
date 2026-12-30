@@ -117,6 +117,14 @@ export const organizationAccountSql = () =>
 /** An account to which a person gave rights of its own, for a query that calls `auth.service_accounts` `sa`. */
 export const ownAccountOfPersonSql = () => sql`(sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own')`;
 
+/**
+ * An account of a person that no search by name offers, for a query that calls `auth.service_accounts` `sa`: one with rights of
+ * its own, and one that Core keeps for something of the person, such as a personal agent. A search for the person would otherwise
+ * find an account beside them that has the name of their agent. The account of a personal key is not one of them.
+ */
+export const unlistedAccountOfPersonSql = () =>
+  sql`(sa.owned_by_user_id IS NOT NULL AND (sa.account_access = 'own' OR sa.managed_by_app IS NOT NULL))`;
+
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`
   WITH RECURSIVE account_subject AS (
