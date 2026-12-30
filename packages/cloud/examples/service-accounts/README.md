@@ -11,7 +11,8 @@ for its objects:
 - `resourceEnded()` in the transaction that deletes a board
 
 You write no route for accounts or keys. Cloud adds them, and `cld service-accounts`
-works for the boards as well.
+works for the boards as well, after a
+[sign-in with the scope `admin`](https://github.com/k2b-dev/cloud/blob/main/apps/cloud/docs/docs/en/frontend/service-accounts-example.md#try-it).
 
 ## Prepare the application
 

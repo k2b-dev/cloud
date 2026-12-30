@@ -5,7 +5,7 @@ section: Frontend
 order: 838
 description: Run a small standalone application whose objects have service accounts and API keys.
 tags: [example, service-accounts, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Build an app with service accounts
@@ -40,7 +40,13 @@ Open `/app/notice-boards` as a signed-in person.
 6. Delete the board. The key stops working at once.
 
 `cld service-accounts ls notice-boards.board <board>` shows the same accounts on the
-command line.
+command line. It needs a sign-in with the scope `admin`, which `cld login` does not ask for
+by itself:
+
+```bash
+cld login --server https://cloud.example.org \
+  --scope 'openid profile email offline_access read write admin'
+```
 
 ## Find each part
 
