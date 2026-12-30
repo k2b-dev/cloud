@@ -61,13 +61,17 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     (nextOf(from) ?? back ?? clicks.nearest(from.id, from.day))?.focus({ preventScroll: true });
   };
   const isLost = () => !document.activeElement || document.activeElement === document.body;
-  /** What had the focus instead can be gone. Whoever opened it has the first word, so the calendar waits for one frame. */
+  /**
+   * What had the focus instead can be gone. Whoever opened it has the first word, so the calendar waits for one frame. What
+   * is only hidden can still have the focus by then: the browser takes it away when it draws.
+   */
   const ended = () => {
-    if (!instead || stopWaiting || !isLost() || isShown(instead)) return;
+    if (!instead || stopWaiting || isShown(instead)) return;
     stopWaiting = calendar.clock.frame(() => {
       stopWaiting = undefined;
       // A hidden calendar has it back when it appears.
-      if (held && instead && isLost() && !isShown(instead) && !calendar.isHidden()) comeBack(held);
+      const isFree = isLost() || document.activeElement === instead;
+      if (held && instead && isFree && !isShown(instead) && !calendar.isHidden()) comeBack(held);
     });
   };
   /**
@@ -79,7 +83,7 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       if (document.activeElement === target && !from.element.isConnected && !calendar.isHidden()) comeBack(from);
     });
   const restore = (changes: readonly MutationRecord[]) => {
-    if (instead) return ended();
+    if (instead) return isLost() ? ended() : undefined;
     // What comes after it in a list can change while it stands.
     if (held?.window && document.activeElement === held.element) hold(held.element);
     if (!held || document.activeElement !== document.body) return;
@@ -117,7 +121,9 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     });
   const elsewhere = ({ target }: FocusEvent) => {
     if (!held || !(target instanceof Element) || root.contains(target)) return;
-    const next = target.closest(LAYERS);
+    const around = target.closest(LAYERS);
+    // A dialog that the calendar itself stands in is its page.
+    const next = around?.contains(root) ? null : around;
     if (layer && !next) strayed(target, held);
     instead = target;
     layer = next;
@@ -131,7 +137,8 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
   return {
     /** The page shows the calendar again. */
     appear() {
-      if (held && isLost()) comeBack(held);
+      // Something else that still shows had the focus last: someone left it for nothing.
+      if (held && isLost() && !(instead && isShown(instead))) comeBack(held);
     },
     dispose() {
       drop();

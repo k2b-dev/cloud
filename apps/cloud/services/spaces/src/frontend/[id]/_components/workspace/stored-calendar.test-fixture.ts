@@ -22,7 +22,7 @@ export const gate = () => {
 /** What the week shows, as "title day hour": every entry once for each place it stands at. */
 export const shownEvents = (tab: Page) =>
   tab.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day[data-day]")]
+    [...document.querySelectorAll<HTMLElement>("[data-front] > [data-day]")]
       .flatMap((day) => {
         const { y, height } = day.getBoundingClientRect();
         return [...day.querySelectorAll<HTMLElement>("[data-entry]")].map((entry) => {
@@ -42,7 +42,7 @@ export const grip = async (tab: Page, { title, day, hour }: Shown) => {
   await settled(tab);
   const found = await tab.evaluate(
     ({ title, key, hour }) => {
-      const column = document.querySelector<HTMLElement>(`[data-front] > .k2-tcal-hour-day[data-day="${key}"]`);
+      const column = document.querySelector<HTMLElement>(`[data-front] > [data-day="${key}"]`);
       if (!column) return undefined;
       const box = column.getBoundingClientRect();
       for (const entry of column.querySelectorAll<HTMLElement>("[data-entry]")) {
@@ -175,7 +175,7 @@ export const focusEvent = async (tab: Page, event: Shown) => {
 /** Opens the small window at a time of the week and types a title. */
 export const newAt = async (tab: Page, { day, hour }: { day: number; hour: number }, title: string) => {
   await settled(tab);
-  const column = (await tab.locator(`[data-front] > .k2-tcal-hour-day[data-day="${DAYS[day]}"]`).boundingBox())!;
+  const column = (await tab.locator(`[data-front] > [data-day="${DAYS[day]}"]`).boundingBox())!;
   await tab.mouse.dblclick(column.x + column.width / 2, column.y + (column.height / 24) * (hour + 0.1));
   const window = tab.locator('.k2-tcal-window[data-kind="new"]');
   await window.waitFor();

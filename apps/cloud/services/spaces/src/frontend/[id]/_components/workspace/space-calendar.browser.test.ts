@@ -199,19 +199,19 @@ describe("changing entries", () => {
     try {
       // The first picture is the fixture's; the series comes with the next read, as one that someone else made.
       await changedElsewhere(tab);
-      await tab.locator('[data-entry="Weekly:2026-10-13"]').first().waitFor();
+      await tab.locator('[data-entry="Weekly"]').first().waitFor();
       const { hour } = await grid(tab);
-      const before = (await entry(tab, "Weekly:2026-10-13")).box;
-      await drag(tab, "Weekly:2026-10-13", { x: 0, y: hour });
+      const before = (await entry(tab, "Weekly")).box;
+      await drag(tab, "Weekly", { x: 0, y: hour });
       const question = tab.getByRole("dialog", { name: "Edit recurring event" });
       await question.waitFor();
-      expect((await entry(tab, "Weekly:2026-10-13")).box.y).toBeCloseTo(before.y + hour, 0);
+      expect((await entry(tab, "Weekly")).box.y).toBeCloseTo(before.y + hour, 0);
       await question.getByRole("button", { name: "Cancel" }).click();
       await question.waitFor({ state: "hidden" });
-      expect((await entry(tab, "Weekly:2026-10-13")).box).toEqual(before);
+      expect((await entry(tab, "Weekly")).box).toEqual(before);
       expect(server.writes).toEqual([]);
       // The answer for this and later events splits the series there.
-      await drag(tab, "Weekly:2026-10-13", { x: 0, y: hour });
+      await drag(tab, "Weekly", { x: 0, y: hour });
       await question.waitFor();
       await question.getByRole("button", { name: /This and future/ }).click();
       await until(() => server.writes.length === 1);

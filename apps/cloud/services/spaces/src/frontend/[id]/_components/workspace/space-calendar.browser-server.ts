@@ -4,7 +4,7 @@ import type { Api, createScreenBrowser, View } from "../../../../../test/v2-scre
 import { parseCalendarFilter } from "../calendar/filter";
 import { spaceOpener } from "./space-screen.browser-open";
 import { type SpaceFixtureState, spaceScreenProps } from "./space-screen.fixture";
-import { SPACES_DATA_INVALIDATED_EVENT } from "./workspace-events";
+import { SPACES_DATA_INVALIDATED_EVENT, type SpacesDataDomain } from "./workspace-events";
 import type { CalendarTray } from "./workspace-types";
 
 export type CalendarWrite = { method: string; path: string; body: unknown };
@@ -101,8 +101,9 @@ export const calendarOpener =
     spaceOpener(screen)(view, `${HREF}&${address}`, state, { api: server.api });
 
 /** Another person changed something: the page reads the Space again. */
-export const changedElsewhere = (tab: Page) =>
+export const changedElsewhere = (tab: Page, domains: SpacesDataDomain[] = ["view"]) =>
   tab.evaluate(
-    (name) => window.dispatchEvent(new CustomEvent(name, { detail: { domains: ["view"], cursor: null, itemId: null, cover: () => {} } })),
-    SPACES_DATA_INVALIDATED_EVENT,
+    ({ name, domains }) =>
+      window.dispatchEvent(new CustomEvent(name, { detail: { domains, cursor: null, itemId: null, cover: () => {} } })),
+    { name: SPACES_DATA_INVALIDATED_EVENT, domains },
   );

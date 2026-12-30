@@ -358,20 +358,17 @@ suite("what a person is in the middle of, before the real server", () => {
       }
     });
 
-  /** The event that has the focus, as "title day hour". */
+  /** Waits until the focus is on this event at the place where the calendar shows it. A glide ends in its own time. */
   const focused = async (tab: Page, event: Shown) => {
-    const read = () =>
-      tab.evaluate(() => {
-        const entry = document.activeElement?.closest<HTMLElement>("[data-entry]");
-        const day = entry?.closest<HTMLElement>("[data-day]");
-        if (!entry || !day) return `nothing: ${document.activeElement?.outerHTML.slice(0, 120)}`;
-        const [box, own] = [day.getBoundingClientRect(), entry.getBoundingClientRect()];
-        const hour = Math.round(((own.y - box.y) / box.height) * 96) / 4;
-        return `${entry.querySelector(".k2-tcal-title")?.textContent} ${day.dataset.day} ${hour}`;
-      });
     const wanted = words([event])[0]!;
-    for (let tries = 0; tries < 60 && (await read()) !== wanted; tries++) await Bun.sleep(50); // real clock: a glide ends in its own time
-    expect(await read()).toBe(wanted);
+    await tab.waitForFunction((wanted) => {
+      const entry = document.activeElement?.closest<HTMLElement>("[data-entry]");
+      const day = entry?.closest<HTMLElement>("[data-day]");
+      if (!entry || !day) return false;
+      const [box, own] = [day.getBoundingClientRect(), entry.getBoundingClientRect()];
+      const hour = Math.round(((own.y - box.y) / box.height) * 96) / 4;
+      return `${entry.querySelector(".k2-tcal-title")?.textContent} ${day.dataset.day} ${hour}` === wanted;
+    }, wanted);
   };
   test("after every answer to the question the focus is on the event where it stands, and the next key moves it on", async () => {
     for (const choice of [ONE, FOLLOWING, ALL, undefined]) {
@@ -427,7 +424,7 @@ suite("what a person is in the middle of, before the real server", () => {
         });
         expect(moved.status).toBe(200);
         for (const event of standup) event.day++;
-        await changedElsewhere(tab);
+        await changedElsewhere(tab, ["view", "detail"]);
         await saved(tab, control);
         await shows(tab, standup);
       };
@@ -448,15 +445,20 @@ suite("what a person is in the middle of, before the real server", () => {
         await tab.getByRole("menuitem", { name: "Delete" }).waitFor({ state: "hidden" });
         await focused(tab, standup[1]!);
 
-        // The details of an event close by themselves when its series moves, because that date is no event any more.
+        // The details name a date. A daily series that moved by a day still has an event there, so they stay open.
         await openDetails(tab, standup[1]!);
-        const close = tab.getByRole("link", { name: "Close item details" });
-        await close.focus();
+        await tab.getByRole("link", { name: "Close item details" }).focus();
         if (cause === "moved") await later();
-        else await tab.keyboard.press("Enter");
+        await tab.keyboard.press("Enter");
         await tab.waitForURL((url) => !url.searchParams.has("item"));
         await focused(tab, standup[1]!);
       }
+      // The date of the first event is none any more, so its details close by themselves.
+      await openDetails(tab, standup[0]!);
+      await tab.getByRole("link", { name: "Close item details" }).focus();
+      await later();
+      await tab.waitForURL((url) => !url.searchParams.has("item"));
+      await focused(tab, standup[0]!);
       // The form of something new, given up: the chosen day has it.
       await (await newAt(tab, { day: 0, hour: 14 }, "Plan")).getByRole("button", { name: "More details" }).click();
       const form = tab.getByRole("dialog");

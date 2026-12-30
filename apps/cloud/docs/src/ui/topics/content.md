@@ -519,7 +519,7 @@ const show = (next: TimeCalendarPlace) => setPlace({ ...next, go: ++go });
 #### Let people change events
 
 - **Your answer:** each callback returns a promise. The change shows at once. When the promise resolves, it stays until your `events` show it, also when other events arrive before that. If the promise is rejected, the change goes back and the message of the error shows. Resolve with `false` when the person gave up, such as in your question about a series. Then it goes back in silence.
-- **IDs of a series:** a change ends when the event with its ID has other times, or when that ID is gone. If your IDs are made of dates, a daily series that moves by a day brings the old ID back with the old times. So give the events of a series new IDs once it has moved.
+- **IDs of a series:** whatever someone drags, presses or reads goes on as long as its ID is there. So give each event of a series an ID that it keeps when the series moves, whoever moved it. Dates are no such IDs: a daily series that moves by a day gives the ID of one event to the next one. A change ends when the event with its ID has other times, or when that ID is gone, so show the new times before you resolve.
 - **Move, stretch and copy:** with `onMove`, `onResize` and `onCopy` people drag an event, pull its ends, and drop a copy with Alt. A message offers "Undo", also with Ctrl+Z. Undo calls your callback again with the old times. Events with `repeats` and copies offer none.
 - **Quick changes:** a second change of the same event reaches you once your answer to the first one is there. Changes of other events do not wait.
 - **Create:** with `onCreate` people draw a time, double-click, press the "+" of a day, or hold a finger on it. A small window asks for the title and stays open until the promise settles. What someone typed is lost only through Escape. Offer tasks with `createKinds`, and a form of your own with `onCreateMore`.
@@ -531,6 +531,7 @@ const show = (next: TimeCalendarPlace) => setPlace({ ...next, go: ++go });
 #### Keys and your own buttons
 
 - **Commands:** `onCommandsChange` hands you the commands of the calendar with their names and keys, such as Today, Go to and New event. Register them with the shortcuts of your page, so that they also work while the focus is outside of the calendar.
+- **Focus:** when a question, a menu or a panel of your page closes, the focus goes back to the event it came from, where that stands now. You do not have to do anything for it.
 - **Controller:** `controller` hands you `create()` for a button of your own, `createTimes()` for your own form, `dragIn()` for things that people drag in from a list beside the calendar, and `openShortcuts()` for the help.
 - **Keyboard in the calendar:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step, and `1` to `4` show the day, the week, the month and the year. Alt and the arrow keys move an event, and with Shift its end. Enter or `n` on a day creates. Shift+F10 opens the menu.
 
