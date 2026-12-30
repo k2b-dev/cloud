@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { LiveConnection, LiveSubscriptionHandlers } from "@k2b/cloud/browser/live";
-import { ConversationSchema, MessageSchema, readStart } from "../service/contracts";
+import { ConversationSchema, MESSAGE_PAGE_SIZE, MessageSchema, readStart } from "../service/contracts";
 import { chatLiveUpdates } from "../service/live-updates";
-import { ChatRequestError, type ChatStoreApi, createChatStore, createChatStoreApi } from "./chat-store";
+import { ChatRequestError, type ChatStoreApi, createChatStore, createChatStoreApi, HELD_CHATS } from "./chat-store";
 
 const noThreads = { general: { unread: 0, lastMessage: null }, items: [] };
 
@@ -943,6 +943,7 @@ test("openChat 404 replaces the current chat without leaking its details", async
     membershipRev: 0,
     historyRev: expect.any(Number),
     status: "no-access",
+    held: false,
     caughtUp: false,
     conversation: null,
     messages: [],
@@ -2603,3 +2604,274 @@ for (const [kind, originalLoaded] of [
       store.dispose();
     }
   });
+
+const otherChat = (id: string) => ({ ...conversation, id, title: id });
+const chatMessage = (id: string, seq: number, changes: object = {}) =>
+  MessageSchema.parse({
+    ...message(seq),
+    id: `${id}${String(seq).padStart(4, "0")}`,
+    conversationId: id,
+    body: `${id} ${seq}`,
+    ...changes,
+  });
+const answerOf = (id: string, items: ReturnType<typeof chatMessage>[]) => {
+  const last = items.at(-1)?.seq ?? 0;
+  return {
+    threads: noThreads,
+    cursor: `cursor:${id}`,
+    conversation: otherChat(id),
+    page: { items: items.map((item) => ({ ...item, systemText: null })), rev: last, seqHead: last, from: items[0]?.seq ?? 1, to: last },
+    focus: null,
+  };
+};
+type Answer = Awaited<ReturnType<ChatStoreApi["snapshot"]>>;
+/** A store whose requests for a chat wait until the test answers them. */
+const heldFixture = (overrides: Partial<ChatStoreApi> = {}) => {
+  const asked: { id: string; view: string | undefined; answer: ReturnType<typeof Promise.withResolvers<Answer>> }[] = [];
+  const result = fixture({
+    conversation: async (id) => otherChat(id),
+    snapshot: (id, _message, view) => {
+      const answer = Promise.withResolvers<Answer>();
+      asked.push({ id, view, answer });
+      return answer.promise;
+    },
+    ...overrides,
+  });
+  const { store } = result;
+  const texts = () => store.openConversation?.messages.map((item) => item.body);
+  const visit = async (id: string, items = [chatMessage(id, 1), chatMessage(id, 2)]) => {
+    const opened = store.openChat(id);
+    asked.at(-1)!.answer.resolve(answerOf(id, items));
+    await opened;
+  };
+  return { ...result, asked, texts, visit };
+};
+
+test("a chat opened before shows its last known messages at once, and the answer brings the news", async () => {
+  const { store, connection, asked, texts, visit } = heldFixture();
+  await visit("chatA1");
+  await visit("chatB1");
+  const live = connection.get("conversation");
+  let changes = 0;
+  store.subscribe(() => changes++);
+  const opened = store.openChat("chatA1");
+  expect(changes).toBe(1);
+  expect(store.openConversation).toMatchObject({ id: "chatA1", held: true, caughtUp: false, status: "live" });
+  expect(texts()).toEqual(["chatA1 1", "chatA1 2"]);
+  // The chat it came from stays the live one until the answer; the held one has no connection of its own.
+  expect(live.closed).toBe(false);
+  expect(connection.get("conversation")).toBe(live);
+  // Deleted, edited and new since then.
+  asked
+    .at(-1)!
+    .answer.resolve(
+      answerOf("chatA1", [
+        chatMessage("chatA1", 1, { rev: 3, body: null, deletedAt: "2026-10-12T00:01:00.000Z" }),
+        chatMessage("chatA1", 2, { rev: 4, body: "edited", contentRevision: 1, editedAt: "2026-10-12T00:01:00.000Z" }),
+        chatMessage("chatA1", 5),
+      ]),
+    );
+  expect(await opened).toEqual({ status: "opened", focus: null });
+  expect(store.openConversation).toMatchObject({ id: "chatA1", held: false });
+  expect(texts()).toEqual([null, "edited", "chatA1 5"]);
+  expect(live.closed).toBe(true);
+  expect(connection.get("conversation")).toMatchObject({ closed: false, cursor: "cursor:chatA1" });
+  store.dispose();
+});
+
+test("a held chat whose access is gone disappears with the answer, in all its threads, and does not come back", async () => {
+  const { store, asked, visit } = heldFixture();
+  await visit("chatA1");
+  const thread = store.openChat("chatA1", undefined, "general");
+  asked.at(-1)!.answer.resolve(answerOf("chatA1", [chatMessage("chatA1", 2)]));
+  await thread;
+  await visit("chatB1");
+  const opened = store.openChat("chatA1");
+  expect(store.openConversation?.messages).toHaveLength(2);
+  asked.at(-1)!.answer.resolve(null);
+  expect(await opened).toEqual({ status: "no-access" });
+  expect(store.openConversation).toMatchObject({ id: "chatA1", status: "no-access", conversation: null, threads: null, messages: [] });
+  await visit("chatB1");
+  for (const view of ["all", "general"] as const) {
+    void store.openChat("chatA1", undefined, view).catch(() => {});
+    expect(store.openConversation?.id).toBe("chatB1");
+  }
+  store.dispose();
+});
+
+test("access lost while a chat is held drops it before anyone opens it again", async () => {
+  let gone = false;
+  const { store, connection, visit } = heldFixture({ conversation: async (id) => (gone && id === conversation.id ? null : otherChat(id)) });
+  await visit("chatB1");
+  const back = store.openChat(conversation.id);
+  expect(store.openConversation?.id).toBe(conversation.id);
+  gone = true;
+  await connection.get("list").apply({ type: "membership", conversationId: conversation.id });
+  // Also while it already shows and its answer is still on the way.
+  expect(store.openConversation).toMatchObject({ id: conversation.id, status: "no-access", conversation: null, messages: [] });
+  void back.catch(() => {});
+  await visit("chatB1");
+  void store.openChat(conversation.id).catch(() => {});
+  expect(store.openConversation?.id).toBe("chatB1");
+  store.dispose();
+});
+
+test("a failed request leaves the reader in the chat they came from, which stayed live", async () => {
+  const { store, connection, asked, texts, visit } = heldFixture();
+  await visit("chatA1");
+  await visit("chatB1");
+  const opened = store.openChat("chatA1");
+  await connection.get("conversation").apply({ type: "message", message: chatMessage("chatB1", 3) });
+  expect(store.openConversation?.id).toBe("chatA1");
+  asked.at(-1)!.answer.reject(new ChatRequestError("offline", undefined, 503));
+  await expect(opened).rejects.toThrow("offline");
+  expect(store.openConversation).toMatchObject({ id: "chatB1", held: false, status: "live" });
+  expect(texts()).toEqual(["chatB1 1", "chatB1 2", "chatB1 3"]);
+  // A request refused because the session ended takes everything held back with it.
+  const signedOut = store.openChat("chatA1");
+  expect(store.openConversation?.id).toBe("chatA1");
+  asked.at(-1)!.answer.reject(new ChatRequestError("signed out", undefined, 401));
+  await expect(signedOut).rejects.toThrow("signed out");
+  void store.openChat("chatA1").catch(() => {});
+  expect(store.openConversation?.id).toBe("chatB1");
+  // Somebody else signs in on the same page: the chat that was open at the end of the last session does not show first.
+  await visit("chatC1");
+  void store.openChat("chatB1").catch(() => {});
+  expect(store.openConversation?.id).toBe("chatC1");
+  store.dispose();
+});
+
+test("back in the chat the reader came from before the answer: it was live all the time, so nothing is asked and nothing changes", async () => {
+  const { store, connection, asked, texts, visit } = heldFixture();
+  await visit("chatA1");
+  await visit("chatB1");
+  const live = connection.get("conversation");
+  const late = store.openChat("chatA1");
+  expect(store.behind?.id).toBe("chatB1");
+  await live.apply({ type: "message", message: chatMessage("chatB1", 3) });
+  const asks = asked.length;
+  let steps = 0;
+  const back = store.openChat("chatB1", undefined, "all", (change, result) => {
+    expect(result).toEqual({ status: "opened", focus: null });
+    expect(store.openConversation?.id).toBe("chatA1");
+    change();
+    steps++;
+    expect(store.openConversation).toMatchObject({ id: "chatB1", held: false });
+  });
+  expect(steps).toBe(1);
+  expect(await back).toEqual({ status: "opened", focus: null });
+  expect(asked).toHaveLength(asks);
+  expect(store.behind).toBeNull();
+  expect(texts()).toEqual(["chatB1 1", "chatB1 2", "chatB1 3"]);
+  asked.at(-1)!.answer.resolve(answerOf("chatA1", [chatMessage("chatA1", 1)]));
+  expect(await late).toEqual({ status: "superseded" });
+  expect(store.openConversation?.id).toBe("chatB1");
+  expect(connection.get("conversation")).toBe(live);
+  expect(live.closed).toBe(false);
+  store.dispose();
+});
+
+test("quick clicks through ten chats end in the last one, whatever order the answers take", async () => {
+  const ids = Array.from({ length: 10 }, (_, index) => `chat0${index}`);
+  for (const order of [(count: number) => count, (count: number) => -count]) {
+    const { store, asked, texts, visit } = heldFixture();
+    for (const id of ids) await visit(id);
+    // The person is in another chat: a click back into that one would ask nothing.
+    await visit("chat10");
+    const from = asked.length;
+    const opens = ids.map((id) => {
+      const opened = store.openChat(id);
+      expect(store.openConversation?.id).toBe(id);
+      expect(texts()).toEqual([`${id} 1`, `${id} 2`]);
+      return opened;
+    });
+    const last = ids.at(-1)!;
+    for (const [, request] of [...asked.slice(from).entries()].sort(([a], [b]) => order(a) - order(b))) {
+      if (request.id === "chat03") request.answer.reject(new Error("broken off"));
+      else if (request.id === "chat04") request.answer.resolve(null);
+      else
+        request.answer.resolve(answerOf(request.id, [chatMessage(request.id, 1), chatMessage(request.id, 2), chatMessage(request.id, 3)]));
+      await Bun.sleep(0);
+      expect(store.openConversation?.id).toBe(last);
+    }
+    const results = await Promise.all(opens);
+    expect(results.map((result) => result.status)).toEqual([...Array(9).fill("superseded"), "opened"]);
+    expect(texts()).toEqual([`${last} 1`, `${last} 2`, `${last} 3`]);
+    store.dispose();
+  }
+});
+
+test("only the last ten chats are held, each with one page of its newest messages", async () => {
+  const { store, visit } = heldFixture();
+  const ids = Array.from({ length: HELD_CHATS + 2 }, (_, index) => `long${String(index).padStart(2, "0")}`);
+  for (const id of ids)
+    await visit(
+      id,
+      Array.from({ length: 120 }, (_, index) => chatMessage(id, index + 1)),
+    );
+  // The last chat is open; the ten before it are held, the first one is not.
+  const shown = ids.map((id) => {
+    void store.openChat(id).catch(() => {});
+    const open = store.openConversation;
+    return open?.id === id ? open : null;
+  });
+  expect(shown[0]).toBeNull();
+  for (const open of shown.slice(1, -1)) {
+    expect(open).toMatchObject({ held: true, hasOlder: true, hasNewer: false });
+    expect(open?.messages).toHaveLength(MESSAGE_PAGE_SIZE);
+    expect(open?.messages.at(-1)?.seq).toBe(120);
+  }
+  expect(shown.at(-1)?.held).toBe(false);
+  store.dispose();
+});
+
+test("nothing is held for a linked message, after the live updates ended, or after the page is gone", async () => {
+  const { store, connection, visit } = heldFixture();
+  await visit("chatA1");
+  await visit("chatB1");
+  void store.openChat("chatA1", "0000000001").catch(() => {});
+  expect(store.openConversation?.id).toBe("chatB1");
+  await visit("chatB1");
+  connection.get("list").unavailable();
+  void store.openChat("chatA1").catch(() => {});
+  expect(store.openConversation?.id).toBe("chatB1");
+  store.dispose();
+  const next = heldFixture();
+  await next.visit("chatA1");
+  await next.visit("chatB1");
+  next.store.dispose();
+  void next.store.openChat("chatA1");
+  expect(next.store.openConversation?.id).toBe("chatB1");
+});
+
+test("a held chat loads older messages after its answer, and never those of the chat it came from", async () => {
+  let pages = 0;
+  const { store, asked, visit } = heldFixture({
+    messages: async () => {
+      pages++;
+      return page(1);
+    },
+  });
+  await visit("chatA1", [chatMessage("chatA1", 8), chatMessage("chatA1", 9)]);
+  await visit("chatB1", [chatMessage("chatB1", 8), chatMessage("chatB1", 9)]);
+  const opened = store.openChat("chatA1");
+  expect(store.openConversation?.hasOlder).toBe(true);
+  const older = store.loadOlder();
+  expect(await store.loadNewer()).toBe(false);
+  await store.loadLatest();
+  expect(pages).toBe(0);
+  asked.at(-1)!.answer.resolve(answerOf("chatA1", [chatMessage("chatA1", 8), chatMessage("chatA1", 9)]));
+  await opened;
+  await older;
+  expect(pages).toBe(1);
+  // The reader went back before the answer: the page is not loaded into the chat they are in.
+  void store.openChat("chatB1");
+  const late = store.loadOlder();
+  const gone = asked.at(-1)!;
+  await store.openChat("chatA1");
+  expect(asked.at(-1)).toBe(gone);
+  gone.answer.resolve(answerOf("chatB1", [chatMessage("chatB1", 8), chatMessage("chatB1", 9)]));
+  expect(await late).toBe(false);
+  expect(pages).toBe(1);
+  store.dispose();
+});

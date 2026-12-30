@@ -124,7 +124,10 @@ export default ssr<AuthContext>(async (c) => {
   if (embedded)
     return () => (
       <PanelLayout c={c} ui="v2" title={title ?? t.appName}>
-        <ChatPanelV2 {...workspace} />
+        {/* As on the full page: a view transition would hold the click, and the last known messages, until the server answers. */}
+        <div class="contents" data-nav-transition="none">
+          <ChatPanelV2 {...workspace} />
+        </div>
       </PanelLayout>
     );
   return () => (
