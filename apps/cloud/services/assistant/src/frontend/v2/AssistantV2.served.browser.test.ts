@@ -144,6 +144,78 @@ test("a press before a view's code is there takes effect when it comes, once", a
     }
 }, 120_000);
 
+test("in a Project the last of several presses wins, also when a live update changes the count of its tab meanwhile", async () => {
+  for (const size of [wide, phone])
+    for (const update of [false, true]) {
+      const start = gate();
+      const parts = gate();
+      const h = await open(size, "/app/assistant?project=Prj03", { served: served({ start: start.held, parts: parts.held }) });
+      try {
+        const live = Promise.withResolvers<() => void>();
+        await h.page.routeWebSocket("**/api/ai/live*", (socket) => {
+          socket.onMessage((raw) => {
+            const { t, id, channel } = JSON.parse(String(raw));
+            if (t !== "sub" || channel !== "user") return;
+            const data = {
+              type: "ai.invalidated",
+              changeId: "0193b2f0-0000-7000-8000-000000000001",
+              conversationId: null,
+              projectId: "Prj03",
+              domains: ["project-context"],
+              at: "2026-11-26T09:30:00.000Z",
+            };
+            socket.send(JSON.stringify({ t: "ready", id, cursor: "1" }));
+            live.resolve(() => socket.send(JSON.stringify({ t: "event", id, cursor: "2", data })));
+          });
+        });
+        const file = (index: number) => ({
+          id: `fi${index}`,
+          shortId: `fi${index}`,
+          projectId: "Prj03",
+          path: `Belege/${index}.pdf`,
+          mediaType: "application/pdf",
+          size: 48_000,
+          updatedAt: "2026-11-20T08:00:00.000Z",
+        });
+        await h.page.route("**/api/assistant/workspace/projects/*/context", (route) =>
+          route.fulfill({
+            json: {
+              projectId: "Prj03",
+              knowledge: [],
+              files: [1, 2, 3, 4, 5].map(file),
+              references: [],
+              skills: { items: [], page: 1, hasNext: false },
+            },
+          }),
+        );
+        const tabs = h.page.getByRole("navigation", { name: "Ansichten des Projekts" });
+        const context = tabs.getByRole("button", { name: /^Kontext/ });
+        await tabs.getByRole("button", { name: "Kontext 4", exact: true }).waitFor();
+        start.release();
+        await alive(h.page);
+        await context.click();
+        await tabs.getByRole("button", { name: /^Chats/ }).click();
+        await context.click();
+        if (update) {
+          const send = await live.promise;
+          const read = h.page.waitForResponse("**/api/assistant/workspace/projects/*/context");
+          send();
+          await (await read).finished();
+        }
+        parts.release();
+        await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
+        await tabs.getByRole("button", { name: update ? "Kontext 5" : "Kontext 4", exact: true }).waitFor();
+        await h.page.locator(".gp-context").waitFor();
+        expect(await context.getAttribute("aria-current")).toBe("page");
+        expect(h.errors).toEqual([]);
+      } finally {
+        start.release();
+        parts.release();
+        await h.context.close();
+      }
+    }
+}, 120_000);
+
 test("what a person typed, chose and scrolled in the settings before their code came stays, with the caret", async () => {
   for (const size of [wide, phone])
     for (const moment of ["start", "parts"] as const) {

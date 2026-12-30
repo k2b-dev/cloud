@@ -285,9 +285,12 @@ Let the `imports` field of your `package.json` choose between the two files:
 
 The drawing stays usable. When the code arrives, the view takes over what the
 person typed, focused, opened, or scrolled in it, and repeats each button they
-pressed once. If the code cannot load, a toast offers a reload, and the next
-press tries again. Call `preload` after the page works, so a later opening
-waits for nothing. What registers with its surroundings, such as a `Pane`,
+pressed once, the last pressed one last. It finds a button by its name or its
+words, and a checkbox by its label. Put a count beside the words in an element of
+its own, or a time in a `time` element: then a live update may change it in the
+meantime. A press on something that is gone by then does nothing. If the code cannot load, a toast offers a reload,
+and the next press tries again. Call `preload` after the page works, so a later
+opening waits for nothing. What registers with its surroundings, such as a `Pane`,
 stays outside the view. That includes a `Canvas` with `height="fill"`, because
 a narrow split takes the height of a pane from the canvas right in it. The view
 stands on the page at most once, and both files use the same `name`.

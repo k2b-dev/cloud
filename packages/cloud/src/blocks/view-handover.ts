@@ -5,7 +5,7 @@
 
 /** What `watch` keeps on the drawing. */
 type Drawing = HTMLElement & {
-  k2bPresses?: HTMLElement[];
+  k2bPresses?: Set<HTMLElement>;
   k2bScrolled?: Map<Element, Place>;
   k2bAround?: Element[];
 };
@@ -21,11 +21,11 @@ const HELD = `${PRESSED},${FIELDS},a[href],summary,[tabindex]`;
 const DRAWING_PRESS = "k2b-press";
 
 /**
- * Remembers each button pressed in the drawing once, in order, and where the person scrolled in it and around it. It runs
- * as an inline script from the first picture on, so it uses nothing but its arguments.
+ * Remembers each button pressed in the drawing once, in the order of its last press, and where the person scrolled in it
+ * and around it. It runs as an inline script from the first picture on, so it uses nothing but its arguments.
  */
 const watch = (drawing: Drawing, pressed: string, event: string) => {
-  const presses: HTMLElement[] = [];
+  const presses = new Set<HTMLElement>();
   const scrolled = new Map<Element, Place>();
   const around: Element[] = [];
   for (let area = drawing.parentElement; area && area.localName !== "solid-island"; area = area.parentElement) around.push(area);
@@ -38,7 +38,8 @@ const watch = (drawing: Drawing, pressed: string, event: string) => {
       const button = click.target instanceof Element ? click.target.closest<HTMLElement>(pressed) : null;
       if (!button || !drawing.contains(button)) return;
       click.preventDefault();
-      if (!presses.includes(button)) presses.push(button);
+      presses.delete(button);
+      presses.add(button);
       drawing.dispatchEvent(new Event(event));
     },
     true,
@@ -70,22 +71,93 @@ const changed = (field: Field): boolean =>
       ? field.checked !== field.defaultChecked
       : field.type !== "file" && field.value !== field.defaultValue;
 
-/** What a person knows an element by. */
-const identity = (element: Element): string =>
-  [
-    element.localName,
-    ...["role", "type", "name", "href"].map((name) => element.getAttribute(name)),
-    element.getAttribute("aria-label") ?? (element.matches(FIELDS) ? "" : element.textContent?.trim()),
-  ].join("\u0000");
+/** Everything an element says. */
+const words = (element: Element): string => element.textContent ?? "";
+/** The same without what changes by itself: a time, and a number in an element of its own, such as the count of a tab. */
+const lastingWords = (element: Element): string =>
+  [...element.childNodes]
+    .map((node) => {
+      // Solid leaves comments between the words.
+      if (!(node instanceof Element)) return node.nodeType === Node.TEXT_NODE ? node.nodeValue : "";
+      return node.localName === "time" || /^\P{L}*\p{N}\P{L}*$/u.test(words(node)) ? "" : lastingWords(node);
+    })
+    .join("");
 
-/** Finds the element that took the place of another: the same place in an equal list, else the same place among equals. */
-const counterparts = <Kind extends Element>(before: readonly Kind[], after: readonly Kind[], key: (element: Element) => string) => {
-  const equal = before.length === after.length && before.every((element, index) => element.localName === after[index]?.localName);
-  return (element: Kind): Kind | undefined => {
-    if (equal) return after[before.indexOf(element)];
-    const peers = before.filter((entry) => key(entry) === key(element));
-    const matches = after.filter((entry) => key(entry) === key(element));
-    return peers.length === matches.length ? matches[peers.indexOf(element)] : undefined;
+type Key = (element: Element) => string;
+/** The elements that say what an element is: a box goes by its label, `details` by their summary, other fields by nothing. */
+const namedBy = (element: Element): Element[] => {
+  const ids = element.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
+  const names = ids.flatMap((id) => document.getElementById(id) ?? []);
+  if (names.length) return names;
+  if (checkable(element)) return [...(element.labels ?? [])];
+  if (element.localName === "details") return [...element.querySelectorAll(":scope > summary")];
+  return element.matches(FIELDS) ? [] : [element];
+};
+/** What a person knows an element by. */
+const identity =
+  (say: Key): Key =>
+  (element) => {
+    const label = element.hasAttribute("aria-labelledby") ? null : element.getAttribute("aria-label");
+    const said = (how: Key) => namedBy(element).map(how).join(" ").trim();
+    return [
+      element.localName,
+      ...["role", "type", "name", "href"].map((name) => element.getAttribute(name)),
+      label ?? (said(say) || said(words)),
+    ].join("\u0000");
+  };
+const byWords = identity(words);
+const byLastingWords = identity(lastingWords);
+
+const grouped = <Kind extends Element>(elements: Iterable<Kind>, key: Key): Map<string, Kind[]> => {
+  const groups = new Map<string, Kind[]>();
+  for (const element of elements) {
+    const name = key(element);
+    const group = groups.get(name);
+    if (group) group.push(element);
+    else groups.set(name, [element]);
+  }
+  return groups;
+};
+
+/**
+ * Finds the elements that take the place of others. Called before the change, it returns what finds them after it. `same`
+ * pairs equals in their order if there are as many of them as before, and by the `lasting` key what is the only one of its
+ * kind both times: "Files 5" is "Files 4" of before, but in a list of runs "Run 6" is not "Run 5". `placed` also takes what
+ * stands in the same place of a list of the same shape, if nothing else belongs there. A press and a box ask for `same`
+ * only: another one in that place would do what the person never asked for.
+ */
+const counterparts = <Kind extends Element>(read: () => Kind[], key: Key, lasting?: Key) => {
+  const before = read();
+  const named = grouped(before, key);
+  const kinds = lasting && grouped(before, lasting);
+  return () => {
+    const after = read();
+    const found = new Map<Kind, Kind>();
+    const free = new Set(after);
+    const pair = (element: Kind | undefined, next: Kind | undefined) => {
+      if (!element || !next || found.has(element) || !free.has(next)) return;
+      found.set(element, next);
+      free.delete(next);
+    };
+    const equals = grouped(after, key);
+    for (const [name, peers] of named) {
+      const next = equals.get(name);
+      if (next?.length === peers.length) peers.forEach((element, index) => pair(element, next[index]));
+    }
+    if (lasting && kinds) {
+      const alone = grouped(after, lasting);
+      for (const [name, peers] of kinds) {
+        const next = alone.get(name);
+        if (peers.length === 1 && next?.length === 1) pair(peers[0], next[0]);
+      }
+    }
+    const alike = before.length === after.length && before.every((element, index) => element.localName === after[index]?.localName);
+    const same = (element: Kind): Kind | undefined => found.get(element);
+    const placed = (element: Kind): Kind | undefined => {
+      const next = alike ? after[before.indexOf(element)] : undefined;
+      return same(element) ?? (next && free.has(next) ? next : undefined);
+    };
+    return { same, placed };
   };
 };
 
@@ -151,11 +223,14 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
   const handOver = (replace: () => void) => {
     const parent = drawing.parentElement;
     if (!parent) return replace();
-    const all = () => [...parent.querySelectorAll("*")];
-    const held = () => [...parent.querySelectorAll(HELD)];
-    const details = () => [...parent.querySelectorAll("details")];
-    const before = { all: all(), held: held(), details: details() };
-    const places = [...areasAround(drawing), ...before.all].flatMap((area) => {
+    const held = counterparts(() => [...parent.querySelectorAll(HELD)], byWords, byLastingWords);
+    const details = counterparts(() => [...parent.querySelectorAll("details")], byWords, byLastingWords);
+    const areas = counterparts(
+      () => [...parent.querySelectorAll("*")],
+      (area) => area.getAttribute("class") ?? "",
+    );
+    const drawn = [...drawing.querySelectorAll("details")];
+    const places = [...areasAround(drawing), ...parent.querySelectorAll("*")].flatMap((area) => {
       const place = placeOf(area);
       return place[0] || place[1] ? [{ area, place }] : [];
     });
@@ -166,15 +241,17 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
         : undefined;
     replace();
 
-    const nextHeld = counterparts(before.held, held(), identity);
+    const nextHeld = held();
     // Found before anything is repeated, since each change can redraw a part.
-    const pressed = (drawing.k2bPresses ?? []).map(nextHeld);
-    const fields = [...drawing.querySelectorAll<Field>(FIELDS)].filter(changed).map((field) => [field, nextHeld(field)] as const);
-    const nextDetails = counterparts(before.details, details(), identity);
-    const opened = before.details.map((entry) => [entry.open, nextDetails(entry)] as const);
-    const focus = focused && nextHeld(focused);
-    const nextArea = counterparts(before.all, all(), (area) => area.className.toString());
-    const scrolled = places.map(({ area, place }) => [area.isConnected ? area : nextArea(area), place] as const);
+    const pressed = [...(drawing.k2bPresses ?? [])].map(nextHeld.same);
+    const fields = [...drawing.querySelectorAll<Field>(FIELDS)]
+      .filter(changed)
+      .map((field) => [field, checkable(field) ? nextHeld.same(field) : nextHeld.placed(field)] as const);
+    const nextDetails = details();
+    const opened = drawn.map((entry) => [entry.open, nextDetails.placed(entry)] as const);
+    const focus = focused && nextHeld.placed(focused);
+    const nextArea = areas();
+    const scrolled = places.map(({ area, place }) => [area.isConnected ? area : nextArea.placed(area), place] as const);
     for (const [field, next] of fields) repeatChange(field, next);
     for (const [open, next] of opened) if (next) next.open = open;
     for (const [area, place] of scrolled) if (area) scrollBack(area, place);
