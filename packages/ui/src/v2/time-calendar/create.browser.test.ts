@@ -308,6 +308,8 @@ test("an application adds tasks and more details, and its page can open the wind
     await page.getByRole("button", { name: "Mehr Angaben" }).click();
     expect(await page.evaluate(() => window.calendarPage.heard)).toEqual(["more Lang event 2027-03-11T17:00:00.000Z"]);
     expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
+    // a form of the page gives the focus back to where it was when it opened
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area [data-day]") !== null)).toBe(true);
     await page.evaluate(() => window.calendarPage.controller!.create("task"));
     expect(await page.locator(".k2-tcal-new-title").getAttribute("placeholder")).toBe("Neue Aufgabe");
     // the choice is there on a phone as well

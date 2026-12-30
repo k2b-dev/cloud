@@ -182,12 +182,12 @@ export const createCreating = (
         if (typeof outcome === "object") setError(outcome.failed);
       });
     },
-    /** The page goes on with what was typed. */
+    /** The page goes on with what was typed. The focus is on the day by then, so the form of the page gives it back there. */
     more() {
       const sent = current();
       // One that is on its way would be there twice.
       if (!sent || untrack(busy)) return;
-      close();
+      close(true);
       calendar.props.onCreateMore?.(sent);
     },
     /** The times in one line, as the window says them. */

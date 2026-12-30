@@ -519,10 +519,11 @@ describe("calendar of all Spaces and apps", () => {
           await readAround(page);
           for (const { appId } of SOURCES) failing.add(appId);
           const both = [page.locator(NOTICE), page.locator(".k2-tcal-head", { hasText: "Not loaded" })];
-          // A phone reads eleven weeks ahead, so it takes that many until the first week that nobody read.
+          // A phone reads eleven weeks ahead, so it takes that many until the first week that nobody read. The calendar
+          // reads only once it has rested.
           while (!(await both[1]!.isVisible())) {
             await page.locator(".k2-tcal-head").getByRole("button", { name: "Next week" }).click();
-            await settled(page);
+            await readAround(page);
           }
           for (const message of both) await message.waitFor();
           // While they still fail, both messages stay.

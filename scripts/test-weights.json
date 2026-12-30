@@ -372,7 +372,7 @@
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/workspace/space-screen.browser.test.ts": 386.5,
     "@k2b/cloud-app-spaces src/frontend/[id]/_components/workspace/view-navigation.browser.test.ts": 39.7,
     "@k2b/cloud-app-spaces src/frontend/_components/AdminSpacesScreen.browser.test.ts": 28.1,
-    "@k2b/cloud-app-spaces src/frontend/calendar/cloud-calendar.browser.test.ts": 90,
+    "@k2b/cloud-app-spaces src/frontend/calendar/cloud-calendar.browser.test.ts": 105,
     "@k2b/cloud-app-spaces src/frontend/create-space-dialog.browser.test.ts": 57.1,
     "@k2b/cloud-app-spaces src/frontend/overview.browser.test.ts": 94.6,
     "@k2b/cloud-app-spaces src/frontend/page-swap.browser.test.ts": 62.8,
