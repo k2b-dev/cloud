@@ -40,6 +40,8 @@ const ScopesSchema = z
   .array(ScopeSchema)
   .max(100)
   .refine((scopes) => new Set(scopes).size === scopes.length, "Scopes must be unique");
+/** The form of a `SignInLimit`, in a signed call and wherever Cloud stores one. */
+export const SignInLimitSchema = z.object({ kind: z.enum(["oauth", "api_key"]), scopes: ScopesSchema }).strict();
 const BoundedIdentifierSchema = z
   .string()
   .min(1)
@@ -78,10 +80,7 @@ const InvocationPayloadBaseSchema = z
      * The limit of the sign-in from which a lasting order came, only beside its mandate. An empty list allows nothing,
      * and without this claim there is no limit. An older application refuses such a call.
      */
-    sign_in_limit: z
-      .object({ kind: z.enum(["oauth", "api_key"]), scopes: ScopesSchema })
-      .strict()
-      .optional(),
+    sign_in_limit: SignInLimitSchema.optional(),
     op: OperationSchema,
     schema_hash: SchemaHashSchema,
     ver: z.literal(CLOUD_INVOCATION_PROTOCOL_VERSION),
