@@ -3,13 +3,13 @@ import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import { type MarkdownInfoBlockType, NOTICE_CARD_CLASSES, renderMarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
 import {
-  blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
   placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { HtmlWidget } from "./_lib/html-widget";
 import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
@@ -168,5 +168,5 @@ export const infoBlocksExtension = (locale: string, decorateBody?: DecorateBody)
     },
   });
 
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

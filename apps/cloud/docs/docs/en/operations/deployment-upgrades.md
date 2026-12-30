@@ -407,9 +407,8 @@ Notebook, or application-schema upgrade checks.
    [snapshot cutover check](/en/docs/operations/notebooks-snapshot-cutover).
    That NATS check does not inspect Redis-backed Sync v5 history; a v5 upgrade
    needs snapshot coverage established against the old release first.
-5. Stop all old application processes after their drain checks pass. Take a
-   consistent recovery backup of Postgres, the applicable broker state, file
-   storage, and the independent deployment secrets. Verify the restore path
+5. Stop all old application processes after their drain checks pass. Make a
+   [complete backup](/en/docs/operations/back-up-and-restore). Verify the restore path
    before allowing new migrations to run. Keep ingress restricted.
 
 ### Start the new release and verify it
@@ -690,9 +689,10 @@ configuration uses `ghcr.io/k2b-dev/filegate:7.1.0`; production operators update
 their independently managed Filegate service.
 
 Stop Filegate and take a coordinated backup of its roots, including `.filegate`,
-and its complete `state_dir`, preserving ownership, ACLs, extended attributes,
-and inode identity. Keep the root paths, configuration, token and state directory
-in place. The first 7.1.0 startup rebuilds each index still stored in format 2
+and its complete `state_dir`, preserving ownership, ACLs, and extended attributes.
+A file copy
+[does not bring back links and saved versions](/en/apps/filesv2/automation#check-root-capabilities-and-transfers).
+Keep the root paths, configuration, token and state directory in place. The first 7.1.0 startup rebuilds each index still stored in format 2
 once; allow additional startup time for large roots. File IDs, managed revisions,
 versions and upload sessions are retained. Do not delete the state directory to
 force a rebuild.
