@@ -255,6 +255,9 @@ class Reader {
     const visit = (node: ts.Node): void => {
       if (ts.isTypeNode(node) || ts.isAwaitExpression(node) || (isFunction(node) && isAsync(node))) return;
       if (ts.isTaggedTemplateExpression(node) && ENTRY.test(node.template.getText())) facts.entry = true;
+      // `permission: null` says something about entries, too.
+      if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && nameText(node.name) === "permission")
+        facts.entry = true;
       if (ts.isPropertyAssignment(node)) return visit(node.initializer);
       if (!ts.isPropertyAccessExpression(node) && !ts.isIdentifier(node)) return ts.forEachChild(node, visit);
       const shared = this.#sharedName(node);
