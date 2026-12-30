@@ -173,6 +173,9 @@ pauses it, and writes the reason to the audit log, when:
 - an administrator disables the account
 - the account gets another owner or other rights
 
+When the end date of a person simply passes, the mandate stops working at that moment
+but still shows as active. Cloud pauses it when the person gets more time.
+
 If the person or the account is deleted, the mandate is deleted too. A call that
 Core has already signed is refused as well.
 

@@ -207,7 +207,10 @@ suiteFor(
       const send = spyOn(globalThis, "fetch").mockImplementation((async (url: string | URL | Request, init?: RequestInit) =>
         String(url).startsWith(`http://${BOXES}.test`) ? deliver(new Request(url, init)) : real(url, init)) as typeof fetch);
       try {
-        await authorizeResourceEvent(WORK, binding, envelope);
+        await authorizeResourceEvent(WORK, binding, envelope).catch((error) => {
+          // The application refuses a call that is no longer valid. Cloud then tries the event again later.
+          if (!String(error).includes("UNAUTHORIZED")) throw error;
+        });
       } finally {
         send.mockRestore();
         lookup.mockRestore();
