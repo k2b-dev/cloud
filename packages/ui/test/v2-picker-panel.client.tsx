@@ -14,6 +14,7 @@ declare global {
     __k2Close?: () => void;
     __k2Built?: number;
     __k2Say?: (words: string | undefined) => void;
+    __k2Under?: (words: { hint?: string; error?: string }) => void;
   }
 }
 
@@ -81,7 +82,10 @@ const App = () => {
   const [corner, setCorner] = createSignal(false);
   const [more, setMore] = createSignal(false);
   const [status, setStatus] = createSignal<string>();
+  const [under, setUnder] = createSignal<{ hint?: string; error?: string }>({});
+  const [last, setLast] = createSignal(false);
   window.__k2Say = setStatus;
+  window.__k2Under = setUnder;
   window.__k2Close = () => {
     setCorner(false);
     setDialog(undefined);
@@ -168,17 +172,35 @@ const App = () => {
             <Field label="Short name">
               <Input value="" />
             </Field>
-            <Field label="Half icon">
+            <Field label="Half icon" {...under()}>
               <IconInput value="" onChange={pick} />
             </Field>
           </Field.Row>
+          <Field.Row>
+            <Field label="Half colour" {...under()}>
+              <ColorInput value="#2563eb" onChange={pick} />
+            </Field>
+            <Field label="Long name of the other half, which needs two lines" {...under()}>
+              <Input value="" />
+            </Field>
+          </Field.Row>
         </Show>
-        <Field label="Rule icon">
+        <Field label="Rule icon" {...under()}>
           <IconInput value="" onChange={pick} />
         </Field>
         <Field label="Rule colour">
           <ColorInput swatches={swatches} value="#2563eb" onChange={pick} />
         </Field>
+        <Check label="Even more" checked={last()} onChange={setLast} />
+        <Show when={last()}>
+          <For each={["Fourth", "Fifth", "Sixth"]}>
+            {(name) => (
+              <Field label={name}>
+                <Input value="" />
+              </Field>
+            )}
+          </For>
+        </Show>
       </Dialog>
       <Dialog title="Settings" open={dialog() === "settings"} onOpenChange={(open) => setDialog(open ? "settings" : undefined)} foot={null}>
         <Setting label="Accent" hint="On every page" name="accent">

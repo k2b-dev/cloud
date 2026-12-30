@@ -19016,6 +19016,28 @@
 .k2-ui .k2-field > .k2-below {
   margin-top: -4px;
 }
+/* a hint or an error of the field goes down with the picker over it, and keeps its 4 px, which are the picker's then */
+.k2-ui .k2-field:where(:not([data-setting])) > .k2-below:not(:last-child) > :last-child {
+  margin-bottom: 4px;
+}
+.k2-ui .k2-field:where(:not([data-setting])) > .k2-below:where(:not([hidden])) ~ .k2-field-message {
+  margin-top: -4px;
+}
+/* The fields of a row share their lines. While a picker shows in one of them the row has a line more, so the picker and
+   the message have one each (`behavior/steps.ts`); the gap of that line is taken back below the row and in it. */
+.k2-ui .k2-frow[data-unfolded] {
+  grid-template-rows: minmax(20px, auto) auto auto 1fr;
+  margin-bottom: -4px;
+}
+.k2-ui .k2-frow[data-unfolded] > .k2-field > .k2-field-message {
+  grid-row-end: span 2;
+}
+.k2-ui .k2-frow[data-unfolded] .k2-field > .k2-below:where(:not([hidden])) ~ .k2-field-message {
+  grid-row-end: auto;
+  position: relative;
+  top: -4px;
+  margin-top: 0;
+}
 .k2-ui :is(.k2-scroll, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-below {
   margin: -12px var(--k2-edge) 0;
 }
@@ -22520,7 +22542,7 @@
     grid-column: 1 / -1;
   }
   .k2-ui .k2-frow:has(> .k2-frow-end) > .k2-frow > .k2-field:first-child {
-    grid-area: 1 / 1 / 4;
+    grid-area: 1 / 1 / -1;
     grid-template-rows: subgrid;
   }
   .k2-ui .k2-frow:where(:not([data-pair])) > * {
