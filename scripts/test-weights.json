@@ -864,7 +864,6 @@
     "@k2b/ui src/v2/islands-phone.browser.test.ts": 266.2,
     "@k2b/ui src/v2/islands.browser.test.ts": 298.8,
     "@k2b/ui src/v2/kbd.browser.test.ts": 10.6,
-    "@k2b/ui src/v2/lightbox-bars.browser.test.ts": 361,
     "@k2b/ui src/v2/lightbox-gestures.browser.test.ts": 107.4,
     "@k2b/ui src/v2/lightbox-panel.browser.test.ts": 189.4,
     "@k2b/ui src/v2/lightbox-states.browser.test.ts": 189.7,
