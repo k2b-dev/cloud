@@ -204,7 +204,10 @@ suiteFor(
   };
 
   /** A message above 1 MB: a text and a file of `fileBytes`, generated. */
-  const largeMail = (label: string, options: { fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {}): Mail => {
+  const largeMail = (
+    label: string,
+    options: { text?: string; fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {},
+  ): Mail => {
     const messageId = `<${label}-${suffix}@example.test>`;
     const file: MimePart = {
       type: "application/pdf",
@@ -213,7 +216,12 @@ suiteFor(
       encoding: "base64",
       content: base64Lines(Buffer.alloc(options.fileBytes ?? 900_000, label)),
     };
-    const text: MimePart = { type: "text/plain", parameters: { charset: "utf-8" }, encoding: "8bit", content: `Text of ${label}` };
+    const text: MimePart = {
+      type: "text/plain",
+      parameters: { charset: "utf-8" },
+      encoding: "8bit",
+      content: options.text ?? `Text of ${label}`,
+    };
     const built = buildMimeMessage(
       [`Message-ID: ${messageId}`, "From: sender@example.test", "To: owner@example.test", `Subject: Subject ${label}`],
       { type: "multipart/mixed", parameters: { boundary: "large" }, children: [text, file] },
@@ -499,6 +507,14 @@ suiteFor(
     ]);
     expect(await read()).toMatchObject({ ok: true, data: { hydrationStatus: "complete", attachmentsState: "complete" } });
     expect(await received(fixture)).toHaveLength(1);
+  });
+
+  test("a large message without any text stays the same once its attachment is there", async () => {
+    const fixture = await createFixture("no-text");
+    expect(await arrive(fixture.folders.INBOX, largeMail("no-text", { text: "" }))).toMatchObject({ withoutText: 0, attachmentsFollow: 1 });
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "body", plain_text: "" }]);
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", plain_text: "" }]);
   });
 
   test("nothing goes out without an attachment that still loads", async () => {

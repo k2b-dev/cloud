@@ -1235,8 +1235,8 @@ export const storeMessageText = async (
     UPDATE mail.message_contents
     SET
       -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
-      -- A first text is never NULL either: its presence is what tells that the text is here.
-      plain_text = ${text.plainText || (sanitizedHtml !== null || !source ? "" : null)},
+      -- A first text is never NULL either, because its presence tells that the text is here, and it stays the same later.
+      plain_text = ${text.plainText || (sanitizedHtml !== null || !source || replacesFirstText ? "" : null)},
       sanitized_html = ${sanitizedHtml},
       selected_headers = selected_headers || ${text.selectedHeaders}::jsonb,
       protocol_facts = ${text.protocolFacts}::jsonb,
