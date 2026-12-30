@@ -5,7 +5,7 @@ import { type AuthContext, createAccess, type PermissionLevel } from "@k2b/cloud
 import { accounts, serviceAccountCredentials, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
-import { withRequestSql } from "../../../../../../packages/cloud/src/runtime/request-sql";
+import { withRequestSql } from "../../../../../../scripts/fixtures/app-runtime";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";

@@ -6,7 +6,7 @@ import { type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contra
 import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createAppEventBroker, subscribeResourceEvent } from "@k2b/cloud/services/app-events";
-import { type AppEventOutboxRow, appEventFromOutbox } from "../../../../../../packages/cloud/src/events/app-event-delivery";
+import { type AppEventOutboxRow, appEventFromOutbox } from "../../../../../../scripts/fixtures/app-runtime";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { chatEvents } from "../app-events";
 import { chatCapabilities } from "../capabilities";

@@ -452,7 +452,11 @@ test("the account beside an event does not count, wherever the event is checked"
   const receiver = defineCapabilities({
     protocolVersion: 2,
     subscribes: {
-      "core.user.created": { version: 1, schema: z.object({ text: z.string() }), run: async ({ cause }) => void seen.push(cause) },
+      "core.user.created": {
+        version: 1,
+        schema: z.object({ text: z.string().max(5000) }),
+        run: async ({ cause }) => void seen.push(cause),
+      },
     },
   });
   bindAppEvents("account-receiver", receiver);

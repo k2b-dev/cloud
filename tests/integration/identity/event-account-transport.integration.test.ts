@@ -129,16 +129,19 @@ suiteFor(
     });
     return result!.value;
   };
+  type JsonEvent = z.infer<typeof AppEventEnvelopeSchema>;
   type Sent = { event?: "changed" | "moved"; text?: string; requestId?: string; id?: string };
-  const publish = ({ event = "changed", text = "", requestId, id }: Sent) =>
-    sql.begin((tx) => {
+  const publish = async ({ event = "changed", text = "", requestId, id }: Sent): Promise<JsonEvent> => {
+    const published = await sql.begin((tx) => {
       const input = { subject: "item-1", data: { text }, requestId };
       return event === "changed"
         ? appEvents(producer).publish(tx, event, { ...input, group: "shelf-1" }, { id })
         : appEvents(producer).publish(tx, event, { ...input, place: "shelf-1" }, { id });
     });
+    return AppEventEnvelopeSchema.parse(published);
+  };
   /** Takes the waiting events out of the outbox as their delivery reads them, and gives Core what arrives over NATS. */
-  const messages = async (): Promise<AppEventMessage[]> => {
+  const messages = async (): Promise<(JsonEvent & Pick<AppEventMessage, "serviceAccountId">)[]> => {
     const rows = await sql<AppEventOutboxRow[]>`WITH taken AS (DELETE FROM events.outbox WHERE app_id = ${PRODUCER} RETURNING *)
       SELECT * FROM taken ORDER BY seq`;
     return rows.map((row) => JSON.parse(JSON.stringify(appEventFromOutbox(row))));
@@ -216,13 +219,13 @@ suiteFor(
     "an event at the size limit arrives with its account, and one byte more never (%s)",
     async (event) => {
       const account = await robot();
-      const [atLimit, tooLarge] = await requestOf("service_account", account, async (requestId) => {
+      const { atLimit, tooLarge, text } = await requestOf("service_account", account, async (requestId) => {
         const { event: small } = splitAppEventAccount(await publish({ event, requestId }));
         await sql`DELETE FROM events.outbox WHERE id = ${small.id}::uuid`;
         const room = 4096 - appEventJsonbBytes(small);
         const text = "x".repeat(room);
         await expect(publish({ event, requestId, text: `${text}x` })).rejects.toThrow(APP_EVENT_TOO_LARGE);
-        return [await publish({ event, requestId, text }), { ...small, data: { text: `${text}x` } }];
+        return { atLimit: await publish({ event, requestId, text }), tooLarge: { ...small, data: { text: `${text}x` } }, text };
       });
       expect(appEventJsonbBytes({ ...atLimit, cause: { requestId: atLimit.cause!.requestId } })).toBe(4096);
       expect(atLimit.cause?.serviceAccountId).toBe(account);
@@ -239,10 +242,22 @@ suiteFor(
 
       // The same limit, whoever looks: the outbox, its delivery, Core and `cld`.
       const oversized = { ...tooLarge, id: crypto.randomUUID() };
-      const row = { id: oversized.id, app_id: PRODUCER, created_at: oversized.time, attempts: 0, ordering_key: "k", payload: oversized };
-      expect(() => appEventFromOutbox({ ...row, service_account_id: account })).toThrow(APP_EVENT_TOO_LARGE);
+      // The delivery writes the time in milliseconds instead of microseconds, which makes the event three bytes shorter.
+      const asDelivered = (more: string) =>
+        appEventFromOutbox({
+          id: oversized.id,
+          app_id: PRODUCER,
+          created_at: oversized.time,
+          attempts: 0,
+          ordering_key: "k",
+          payload: { ...oversized, data: { text: `${text}xxx${more}` } },
+          service_account_id: account,
+        });
+      expect(appEventJsonbBytes(splitAppEventAccount(asDelivered("")).event)).toBe(4096);
+      expect(() => asDelivered("x")).toThrow(APP_EVENT_TOO_LARGE);
       await expect(
-        (async () => sql`SELECT events.enqueue(${row.id}::uuid, ${PRODUCER}, 'event', 'k', ${JSON.stringify(oversized)}::text::jsonb)`)(),
+        (async () =>
+          sql`SELECT events.enqueue(${oversized.id}::uuid, ${PRODUCER}, 'event', 'k', ${JSON.stringify(oversized)}::text::jsonb)`)(),
       ).rejects.toThrow("check constraint");
       await accept({ ...oversized, serviceAccountId: account });
       expect(await stored(oversized.id)).toMatchObject({ state: "rejected", code: "event_too_large", account: null });
@@ -373,7 +388,7 @@ suiteFor(
       expect(heard).toHaveLength(1);
       expect(heard[0]).toMatchObject({ id: event.id, cause: { requestId: event.cause!.requestId }, group: { id: "shelf-1" } });
       expect(heard[0]!.cause).not.toHaveProperty("serviceAccountId");
-      expect(await sql`SELECT state, attempts FROM events.app_deliveries`).toMatchObject([{ state: "done", attempts: 1 }]);
+      expect([...(await sql`SELECT state, attempts FROM events.app_deliveries`)]).toEqual([{ state: "done", attempts: 1 }]);
     });
 
     test("takes the events that it publishes", async () => {

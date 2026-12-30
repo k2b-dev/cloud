@@ -278,14 +278,14 @@ test("the account that Cloud adds does not count toward the size of a fixture", 
     const provider = "x".repeat(4096 - appEventJsonbBytes(empty) + more);
     return { ...empty, cause, data: { ...empty.data, provider } };
   };
-  const record = (event: unknown) =>
-    context(["record", fixture.type], { "shape-only": true, limit: "1" }, "json", () => new Response(`${JSON.stringify(event)}\n`));
+  const record = (event: unknown, limit = "1") =>
+    context(["record", fixture.type], { "shape-only": true, limit }, "json", () => new Response(`${JSON.stringify(event)}\n`));
   const recording = record(sized());
   await events.run(recording.ctx);
   expect(recording.printed).toEqual([[sized()]]);
   await expect(events.run(record(sized(1)).ctx)).rejects.toThrow(`line 1: ${APP_EVENT_TOO_LARGE}`);
   // Without an end of line too, so the command never keeps more than one event.
-  await expect(events.run(record({ ...sized(), data: "x".repeat(9000) }).ctx)).rejects.toThrow(`line 1: ${APP_EVENT_TOO_LARGE}`);
+  await expect(events.run(record({ ...sized(), data: "x".repeat(9000) }, "5").ctx)).rejects.toThrow(`line 1: ${APP_EVENT_TOO_LARGE}`);
 });
 
 test("acknowledge-gap calls the audited administrator endpoint only after confirmation", async () => {

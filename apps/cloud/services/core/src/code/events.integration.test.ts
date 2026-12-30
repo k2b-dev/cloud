@@ -876,7 +876,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       // Started again after a failure, it still names the account. Nobody can put another one into the input.
       const [failed] = await runs();
       await sql`UPDATE code.runs SET state = 'failed', outcome = 'failed', ended_at = clock_timestamp() WHERE id = ${failed!.id}::uuid`;
-      const again = (input: AppEventEnvelope, idempotencyKey: string) =>
+      const again = (input: AppEventEnvelope<{ text: string }>, idempotencyKey: string) =>
         startCodeRun(
           { codeId, entrypoint: "event:fixture.noted@1", input, rerunOf: failed!.id, idempotencyKey },
           createCodeResourceContext(editor),
