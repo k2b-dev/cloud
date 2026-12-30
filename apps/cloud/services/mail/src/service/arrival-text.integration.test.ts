@@ -612,7 +612,6 @@ suiteFor(
         },
       },
     });
-    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "loading" } } });
     expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject(loading);
     expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).toMatchObject(loading);
 
@@ -621,7 +620,6 @@ suiteFor(
       ok: true,
       data: { data: { hydrationStatus: "complete", attachmentsState: "complete", attachments: [{ id: attachment!.short_id }] } },
     });
-    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "complete" } } });
     expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).not.toMatchObject(loading);
   });
 

@@ -219,16 +219,6 @@ exports[`Code SDK generation Mail content paths distinguish inline text from ori
           "minimum": 0,
           "type": "integer",
         },
-        "state": {
-          "description": "The attachmentsState of its message.",
-          "enum": [
-            "complete",
-            "loading",
-            "failed",
-            "too_large",
-          ],
-          "type": "string",
-        },
         "totalBytes": {
           "anyOf": [
             {

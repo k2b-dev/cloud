@@ -40,9 +40,9 @@ const NullableTimestampSchema = TimestampSchema.nullable();
 const NullableTextSchema = z.string().nullable();
 const UuidSchema = z.uuid();
 const ConversationIdInputSchema = ResourceShortIdSchema.describe(
-  "Exact mail.conversation ID returned by a conversation list, search, focus result, or typed conversation ref.",
+  "Exact mail.conversation ID. Returned by a conversation list, search, focus result, or typed conversation ref.",
 );
-const DraftIdInputSchema = ResourceShortIdSchema.describe("Exact mail.draft ID returned by List drafts or a typed draft ref.");
+const DraftIdInputSchema = ResourceShortIdSchema.describe("Exact mail.draft ID. Returned by List drafts or a typed draft ref.");
 const ExpectedRevisionInputSchema = z.number().int().positive().describe("Current resource revision used for optimistic concurrency.");
 const CursorSchema = z.string().min(1).max(2048).optional().describe("Opaque cursor returned by the previous page.");
 const LimitSchema = z.number().int().min(1).max(100).default(25).describe("Maximum number of results to return.");
@@ -201,7 +201,7 @@ export const MailboxBrowseDataSchema = z
   )
   .max(100);
 const resourceReadInputSchema = (type: string, source: string) =>
-  z.object({ id: ResourceShortIdSchema.describe(`Exact ${type} ID returned by ${source} or a typed resource ref.`) }).strict();
+  z.object({ id: ResourceShortIdSchema.describe(`Exact ${type} ID. Returned by ${source} or a typed resource ref.`) }).strict();
 export const MailboxReadInputSchema = resourceReadInputSchema("mail.mailbox", "List mailboxes");
 export const ConversationReadInputSchema = resourceReadInputSchema("mail.conversation", "a conversation list, search, or focus result");
 export const MessageReadInputSchema = resourceReadInputSchema("mail.message", "List conversation messages or Search mail").extend({
@@ -209,13 +209,13 @@ export const MessageReadInputSchema = resourceReadInputSchema("mail.message", "L
     .boolean()
     .optional()
     .describe(
-      "Wait up to 30 seconds for the whole message. Repeat while pending within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
+      "Wait for the whole message. Takes up to 30 seconds. Repeat while pending within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
     ),
   waitForText: z
     .boolean()
     .optional()
     .describe(
-      "Wait up to 30 seconds for the text only; attachmentsState says whether the attachments still load. waitForHydration takes precedence.",
+      "Wait for the text only. Takes up to 30 seconds; attachmentsState says whether the attachments still load. waitForHydration takes precedence.",
     ),
 });
 export const MessageContentReadInputSchema = MessageReadInputSchema.omit({ waitForHydration: true, waitForText: true })
@@ -509,11 +509,7 @@ export const AttachmentExtractionMetadataSchema = z
     updatedAt: TimestampSchema.nullable(),
   })
   .strict();
-const AttachmentsStateSchema = z.enum(["complete", "loading", "failed", "too_large"]);
-export const AttachmentReadDataSchema = AttachmentDataSchema.extend({
-  extraction: AttachmentExtractionMetadataSchema,
-  state: AttachmentsStateSchema.optional().describe("The attachmentsState of its message."),
-}).strict();
+export const AttachmentReadDataSchema = AttachmentDataSchema.extend({ extraction: AttachmentExtractionMetadataSchema }).strict();
 export const AttachmentContentReadInputSchema = z
   .object({
     id: ResourceShortIdSchema.describe("Stable attachment ID."),
@@ -611,9 +607,7 @@ export const MessageDataSchema = MessageSummaryDataSchema.extend({
   bodyTruncated: z.boolean(),
   attachments: z.array(AttachmentDataSchema).max(50),
   attachmentsTruncated: z.boolean(),
-  attachmentsState: AttachmentsStateSchema.optional().describe(
-    "loading: the attachments follow by themselves. failed: a person has to load them again. too_large: only the text is available.",
-  ),
+  attachmentsState: z.enum(["complete", "loading", "failed", "too_large"]).optional(),
   delivery: z
     .object({
       id: ResourceShortIdSchema,
@@ -767,7 +761,7 @@ export const DraftListInputSchema = z.object({ ...PageInputShape }).strict();
 export const DraftSendReviewInputSchema = z.object({ draftId: DraftIdInputSchema, expectedRevision: ExpectedRevisionInputSchema }).strict();
 /** Outcome checks retain their domain-only call shape, as required by Cloud's review contract. */
 export const DraftSendCheckInputSchema = DraftSendReviewInputSchema.extend({
-  mailboxId: ResourceShortIdSchema.describe("Exact mail.mailbox ID returned by List mailboxes or a typed mailbox ref."),
+  mailboxId: ResourceShortIdSchema.describe("Exact mail.mailbox ID. Returned by List mailboxes or a typed mailbox ref."),
 });
 export const DraftSendReviewDataSchema = draftSendReviewSchema;
 

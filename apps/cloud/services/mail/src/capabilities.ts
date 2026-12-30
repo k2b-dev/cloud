@@ -2112,7 +2112,7 @@ const queryDefinitions = {
   "message.read": {
     title: "Read message",
     description:
-      "Read message addresses, attachment refs and bounded plain text. Set waitForHydration to wait up to 30 seconds for the whole message; repeat while pending within your deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED. Set waitForText when the text is enough. When bodyTruncated is true, use message.content.read from offset 0 and follow nextOffset for the complete text. Use attachment.text.read for attachments. Raw source and HTML are excluded.",
+      "Read message addresses, attachment refs and bounded plain text. Set waitForText to wait up to 30 seconds for the text, or waitForHydration for the whole message; repeat while pending within your deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED. When bodyTruncated is true, use message.content.read from offset 0 and follow nextOffset. Use attachment.text.read for attachments. Raw source and HTML are excluded.",
     input: c.MessageReadInputSchema,
     data: c.MessageDataSchema,
     openWorld: true,
@@ -2286,7 +2286,6 @@ const queryDefinitions = {
         sizeBytes: attachment.sizeBytes,
         downloadHref: `/api/mail/mailboxes/${requirePublicId(mailboxIds, parent.mailboxId)}/messages/${requirePublicId(messageIds, parent.messageId)}/attachments/${input.id}`,
         extraction,
-        state: result.data.attachmentsState,
       };
       return ok({
         data,
