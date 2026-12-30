@@ -569,31 +569,34 @@ databaseSuite()("jobs of agents", () => {
       UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ 'agent_job'
       ORDER BY 1, 2`.values();
   const settled = async () => expect(await settleBackgroundIndexBuilds(20_000)).toBe(true);
+  /** The database of cloud-v0.102.0 has neither the table nor the two columns. */
+  const dropJobs = async () => {
+    await sql`ALTER TABLE ai.queued_messages DROP COLUMN job_id; ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
+      DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete()`.simple();
+    expect(await objects()).toHaveLength(0);
+  };
+  const send = async (conversationId: string, text: string) => {
+    const id = crypto.randomUUID();
+    await enqueueChatMessage(
+      id,
+      {
+        conversationId,
+        modelId: "fixture",
+        runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        expectedProjectId: null,
+      },
+      [{ type: "text", text }],
+    );
+    return id;
+  };
 
   test("a database of the newest release gets jobs, and an older Core starts beside them and sends messages as before", async () => {
     await settled();
     const fresh = (await objects()).map(([sort, name]) => [sort, name]);
-    // cloud-v0.102.0 has neither the table nor the two columns, and dropping them takes their indexes along.
-    await sql`ALTER TABLE ai.queued_messages DROP COLUMN job_id; ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
-      DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete()`.simple();
-    expect(await objects()).toHaveLength(0);
+    await dropJobs();
 
     const ownerUserId = await agents.addPerson();
-    const send = async (conversationId: string, text: string) => {
-      const id = crypto.randomUUID();
-      await enqueueChatMessage(
-        id,
-        {
-          conversationId,
-          modelId: "fixture",
-          runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
-          userMessage: { role: "user", content: [{ type: "text", text }] },
-          expectedProjectId: null,
-        },
-        [{ type: "text", text }],
-      );
-      return id;
-    };
     const chat = (await aiConversations.createConversation({ ownerUserId })).id;
     const early = await send(chat, "Before the update");
 
@@ -639,5 +642,31 @@ databaseSuite()("jobs of agents", () => {
     }
     await settled();
     expect(await objects()).toEqual(made);
+  }, 90_000);
+
+  test("after the update the next Core starts and chats go on, also beside a transaction that began before", async () => {
+    await settled();
+    await dropJobs();
+    const chat = (await aiConversations.createConversation({ ownerUserId: await agents.addPerson() })).id;
+    const dump = await sql.reserve();
+    try {
+      // It touches no chat. An index that is built next to live writes still waits for it, and holds its table meanwhile.
+      // If something here waits for that, the database ends this transaction, and the COMMIT below fails.
+      await dump`SET idle_in_transaction_session_timeout = '30s'`.simple();
+      await dump`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await dump`SELECT 1`.simple();
+      await migrateCloudAgents();
+      await migrateCloudAi();
+      const message = await send(chat, "During the start");
+      expect((await listQueuedMessages(chat)).map(({ id }) => id)).toEqual([message]);
+      const building =
+        await sql`SELECT relid::regclass::text FROM pg_stat_progress_create_index WHERE datname = current_database()`.values();
+      expect(building).toEqual([]);
+      await dump`COMMIT`.simple();
+    } finally {
+      await dump`ROLLBACK; RESET idle_in_transaction_session_timeout`.simple().catch(() => {});
+      dump.release();
+    }
+    await settled();
   }, 90_000);
 });

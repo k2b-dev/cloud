@@ -75,8 +75,7 @@ the person or the service account that gave it is deleted, and keeps only their 
 
 `ai.queued_messages` and `ai.turns` get the column `job_id`. It is empty in every message and
 turn until a later release, and it can only name a job of the same chat. Core adds both
-columns without reading the tables. It builds their indexes after the start, while people
-keep writing in their chats.
+columns without reading the tables, and builds no index for them yet.
 
 Only Core uses these tables. An application with a database role of its own needs no
 rights on them.

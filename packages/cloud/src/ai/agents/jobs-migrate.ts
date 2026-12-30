@@ -1,6 +1,4 @@
 import type { SQL } from "bun";
-import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "../../services/concurrent-index";
-import { logger } from "../../services/logging";
 import { addColumns, createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { JOB_ENDS, JOB_STATE_CHANGES, JOB_STATES } from "./job-states";
 import { JOB_GIVER_KINDS, JOB_RESULT_MAX_BYTES, JOB_SOURCES } from "./jobs";
@@ -114,14 +112,15 @@ const TRIGGERS: Record<string, string> = {
   agent_job_kept: "AFTER DELETE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_delete()",
 };
 
-/** What can point to a job, with the constraint that lets it point only to a job of its own chat. */
+/**
+ * What can point to a job, with the constraint that lets it point only to a job of its own chat.
+ *
+ * `job_id` has no index yet, so deleting a job reads both tables. The first part that creates jobs has to bring the indexes.
+ * They cannot be built in the background today: a build holds its table until every older transaction has ended, and
+ * `migrateCloudAi` changes both tables at each start without asking the catalog. The next Core, also one of an older
+ * release, would wait behind the build, and everybody who writes in a chat behind that Core.
+ */
 const LINKS = { "ai.queued_messages": "ai_queued_messages_job_fkey", "ai.turns": "ai_turns_job_fkey" };
-
-/** The messages and turns of a job. The rows of today have none and enter no index. */
-export const JOB_LINK_INDEXES: readonly ConcurrentIndex[] = [
-  { name: "idx_ai_queued_messages_job", table: "ai.queued_messages", definition: "(job_id) WHERE job_id IS NOT NULL" },
-  { name: "idx_ai_turns_job", table: "ai.turns", definition: "(job_id) WHERE job_id IS NOT NULL" },
-];
 
 const linkToJob = async (db: SQL, table: string, constraint: string) => {
   const linked = async (on: SQL) =>
@@ -165,5 +164,4 @@ export const migrateAgentJobs = async (db: SQL): Promise<void> => {
   for (const [name, definition] of Object.entries(TRIGGERS))
     await replaceTrigger(db, "ai.agent_jobs", name, `CREATE TRIGGER ${name} ${definition}`);
   for (const [table, constraint] of Object.entries(LINKS)) await linkToJob(db, table, constraint);
-  void buildConcurrentIndexesInBackground(JOB_LINK_INDEXES, { db, log: logger("ai:agents"), purpose: "jobs of agents" });
 };
