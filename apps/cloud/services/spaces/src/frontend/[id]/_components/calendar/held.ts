@@ -162,8 +162,9 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
       const [had, has] = [dates(before), dates(list)];
       const lost = Math.min(...had.filter((date) => !has.includes(date)));
       if (!Number.isFinite(lost) || has.some((date) => date > lost)) continue;
-      // It began before everything that was shown, so nobody can tell which of its events was which.
-      if (Date.parse(next.start) < Math.min(...had)) continue;
+      // Nothing of the other one is left and this began before all of it, so the cut can lie before what was shown. Then nobody
+      // can tell which of its events was which.
+      if (has.length === 0 && Date.parse(next.start) < Math.min(...had)) continue;
       return moved(names, new Date(lost).toISOString(), next.start, next);
     }
   };
@@ -201,7 +202,7 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
     });
     for (const item of rest) {
       const [names, date] = [series.get(rootOf(item)), item.recurrenceId ?? item.startsAt];
-      if (names && date) name(item, names.by === 0 && item.isRecurringInstance && date !== names.first ? item.id : nameOf(names, date));
+      if (names && date) name(item, nameOf(names, date));
       else name(item, item.recurrenceId ? `${rootOf(item)}:${item.recurrenceId}` : item.id);
     }
   };

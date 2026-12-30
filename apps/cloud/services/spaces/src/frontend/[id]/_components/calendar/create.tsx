@@ -2,6 +2,7 @@ import { type DateContext, dates } from "@k2b/stdlib";
 import type { MenuEntry, ShowToast, TimeCalendarDraft, TimeCalendarTimes } from "@k2b/ui/v2";
 import type { SpaceColumn, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
+import { AlreadyThereError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { type CreateMenuChoice, createMenuEntries } from "../shared/create-menu";
@@ -104,18 +105,28 @@ export const createCalendarCreate = (params: {
     /** What the calendar's small window sends. */
     draft: async (draft: TimeCalendarDraft) => {
       const { columnId = params.columns[0]?.id ?? "", tagIds } = fromFilter();
+      // Field for field what the full form sends, also what is empty: whoever goes on there and changes nothing tries the same again.
       const data = {
         title: draft.title,
         columnId,
-        tagIds,
+        tagIds: tagIds.length > 0 ? tagIds : undefined,
+        recurrence: null,
         ...(draft.kind === "task"
-          ? { deadline: deadlineAt(draft, dateConfig) }
+          ? { allDay: false, deadline: deadlineAt(draft, dateConfig) }
           : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
       };
       try {
         const { id } = await createOf(draft)(data, t.createItemFailed);
         drafts.delete(draft.id);
         return { id };
+      } catch (error) {
+        // The small window has only words for it. What was typed there stays, also when the other one opens.
+        if (error instanceof AlreadyThereError) {
+          const { title, href } = error.item;
+          const onClick = () => void window.open(href, "_blank", "noopener");
+          params.toast(t.earlierTryInCalendar({ title }), { action: { label: t.calendarOpenTab, onClick } });
+        }
+        throw error;
       } finally {
         // Also after a failure: the server can have it although its answer was lost.
         await params.refresh();

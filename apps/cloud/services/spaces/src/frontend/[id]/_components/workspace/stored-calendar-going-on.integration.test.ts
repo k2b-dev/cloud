@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { databaseSuite } from "../../../../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../../../../scripts/fixtures/authorization-preload";
+import { create as createTemplate } from "@/service/item-templates";
 import { changedElsewhere } from "./space-calendar.browser-server";
 import {
   ALL,
@@ -29,7 +30,7 @@ import {
   thisWeek,
   words,
 } from "./stored-calendar.test-fixture";
-import { at, createStoredSpaces, TOAST } from "./stored-space.test-fixture";
+import { at, createStoredSpaces, DAYS, TOAST } from "./stored-space.test-fixture";
 
 // One action of a person is one entry. What they hold, press or read goes on when its series moves, and after every window of
 // the page the next key counts for the event where it stands now. All of it before the real API and its database.
@@ -164,48 +165,56 @@ suite("what a person is in the middle of, before the real server", () => {
       },
     })),
   ])
-    test(`the title is corrected after a lost answer in ${where}: the same entry gets it, and nothing of someone else goes away`, async () => {
-      for (const meanwhile of ["nobody", "someone else"]) {
-        const space = await spaces.createSpace();
-        const kim = await space.person();
-        const { tab, context, errors, control } = await (await space.person()).open(address);
-        try {
-          await settled(tab);
-          const form = await start(tab);
-          const send = () => form.getByRole("button", { name: /^(Create|Create Event|Create Task|Retry|Try again)$/ }).click();
-          control.lost = true;
+    test(`something is corrected after a lost answer in ${where}: the entry stays as it is, and the way to it is there`, async () => {
+      const space = await spaces.createSpace();
+      const kim = await space.person();
+      const { tab, context, errors, control } = await (await space.person()).open(address);
+      try {
+        await settled(tab);
+        const form = await start(tab);
+        const send = () => form.getByRole("button", { name: /^(Create|Create Event|Create Task|Retry|Try again)$/ }).click();
+        const title = form.getByRole("textbox", { name: "Title" });
+        control.lost = true;
+        await send();
+        await form.getByText("The connection was lost").first().waitFor();
+        const path = `/${space.shortId}/items/${await space.newest()}`;
+        // Someone goes on with it meanwhile.
+        const wrote = await kim.ask(path, { method: "PATCH", body: JSON.stringify({ location: "Hall 2", priority: "high" }) });
+        expect(wrote.status).toBe(200);
+        const there = await (await kim.ask(path)).json();
+        await title.fill("Again");
+        for (let attempt = 0; attempt < 2; attempt++) {
           await send();
-          await form.getByText("The connection was lost").first().waitFor();
-          const id = await space.newest();
-          const path = `/${space.shortId}/items/${id}`;
-          if (meanwhile === "someone else") {
-            const wrote = await kim.ask(path, {
-              method: "PATCH",
-              body: JSON.stringify({ description: "Bring the plans", expectedDescription: null }),
-            });
-            expect(wrote.status).toBe(200);
-          }
-          await form.getByRole("textbox", { name: "Title" }).fill("Again");
-          await send();
-          if (meanwhile === "nobody") await form.waitFor({ state: "detached" });
-          else
-            await form
-              .getByText(/is already there from an earlier try/)
-              .first()
-              .waitFor();
+          await form.getByText("“Agian” is already there from an earlier try. Open it to change it.").waitFor();
           await saved(tab, control);
-          const left = (await (await kim.ask(path)).json()) as { title: string; description: string | null };
-          expect([meanwhile, await space.newest(), left.title, left.description]).toEqual([
-            meanwhile,
-            id,
-            ...(meanwhile === "nobody" ? ["Again", null] : ["Agian", "Bring the plans"]),
-          ]);
-          expect((await space.rows()).length).toBe(1);
-          expect(control.writes.filter(({ method }) => method === "DELETE")).toEqual([]);
-          expect(errors).toEqual([]);
-        } finally {
-          await context.close();
+          expect(await title.inputValue()).toBe("Again");
         }
+        // What was typed stays here, and the entry opens beside it.
+        await tab.evaluate(() => {
+          window.open = (address) => {
+            document.body.dataset.opened = String(address);
+            return null;
+          };
+        });
+        await tab.getByRole("button", { name: "Open in new tab" }).last().click();
+        expect(await tab.locator("body").getAttribute("data-opened")).toBe(`/app/spaces/${space.shortId}?item=${there.id}`);
+        expect(await title.inputValue()).toBe("Again");
+        expect(await (await kim.ask(path)).json()).toEqual(there);
+        expect((await space.rows()).length).toBe(1);
+        expect(control.writes.filter(({ method }) => method !== "POST")).toEqual([]);
+        // The first words again are the first try again, and once the entry is gone every try makes a new one.
+        await title.fill("Agian");
+        if (where !== "the small window") {
+          await space.wipe();
+          await title.fill("Again");
+        }
+        await send();
+        await form.waitFor({ state: "detached" });
+        await saved(tab, control);
+        expect((await space.rows()).map((row) => row.split(":")[0])).toEqual([where === "the small window" ? "Agian" : "Again"]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
       }
     });
 
@@ -402,6 +411,163 @@ suite("what a person is in the middle of, before the real server", () => {
       } finally {
         await context.close();
       }
+    }
+  });
+
+  /** The event of this day as the server has it. */
+  const onDay = async (space: Awaited<ReturnType<typeof spaces.createSpace>>, day: number) =>
+    thisWeek(await space.events()).find((event) => event.day === day)!;
+  for (const { ways, first, second } of [
+    { ways: "whole and then from one event on", first: ALL, second: FOLLOWING },
+    { ways: "from one event on, twice", first: FOLLOWING, second: FOLLOWING },
+    { ways: "from one event on and then whole", first: FOLLOWING, second: ALL },
+  ])
+    test(`a series moves on and back to its old time, ${ways}: the keys stay with the event`, async () => {
+      const space = await spaces.createSpace();
+      await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=5");
+      const { tab, context, errors, control } = await (await space.person()).open();
+      try {
+        const before = await space.events();
+        await shows(tab, thisWeek(before));
+        await focusEvent(tab, await onDay(space, 2));
+        for (const [key, choice] of [
+          ["Alt+ArrowDown", first],
+          ["Alt+ArrowUp", second],
+        ] as const) {
+          await tab.keyboard.press(key);
+          await answer(tab, MOVE, choice);
+          await saved(tab, control);
+          await shows(tab, thisWeek(await space.events()));
+          await focused(tab, await onDay(space, 2));
+        }
+        const back = await space.events();
+        // What the way back left out stays where the way there put it.
+        const left = first === ALL && second === FOLLOWING ? 2 : 0;
+        expect(back.filter((event) => before.includes(event))).toEqual(before.slice(left));
+        expect(back.length).toBe(5);
+        await tab.keyboard.press("Alt+ArrowDown");
+        await answer(tab, MOVE, ONE);
+        await saved(tab, control);
+        expect((await space.events()).filter((event) => !back.includes(event)).length).toBe(1);
+        expect(control.refused).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  test("the later part of a series goes back to its old time while one of its events is carried or has its card open: it goes on", async () => {
+    for (const hand of hands.filter(({ what }) => what === "is being carried" || what === "has its card open")) {
+      const space = await spaces.createSpace();
+      await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=5");
+      const { tab, context, errors, control } = await (await space.person()).open();
+      try {
+        const standup: InSeries[] = [0, 1, 2, 3, 4].map((day) => ({ title: "Standup", day, hour: 9, part: 0 }));
+        await shows(tab, standup);
+        await drop(tab, standup[0]!, { day: 0, hour: 12 });
+        await answer(tab, MOVE, ALL);
+        movedInSeries(standup, 0, 3, ALL);
+        await saved(tab, control);
+        await shows(tab, standup);
+        const second = gate();
+        control.hold = second.held;
+        await drop(tab, standup[2]!, { day: 2, hour: 9 });
+        await answer(tab, MOVE, FOLLOWING);
+        const goOn = await hand.begin(tab, standup[3]!);
+        control.hold = undefined;
+        second.release();
+        await answered(tab, control);
+        const before = await space.events();
+        movedInSeries(standup, 2, -3, FOLLOWING);
+        expect(before).toEqual(stored(standup));
+        await goOn();
+        if (hand.asks) {
+          await answer(tab, hand.asks, ONE);
+          await saved(tab, control);
+          const after = await space.events();
+          expect([hand.what, before.filter((event) => !after.includes(event)).length, after.length]).toEqual([hand.what, 1, 5]);
+          await shows(tab, thisWeek(after));
+        }
+        expect(control.refused).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test("every window that a menu of the calendar opens gives the focus back to where the menu was opened", async () => {
+    const space = await spaces.createSpace();
+    for (const [kind, name] of [
+      ["event", "Weekly"],
+      ["task", "Report"],
+    ] as const) {
+      const made = await createTemplate({
+        spaceId: space.id,
+        createdBy: null,
+        data: { kind, name, title: name, assignCreator: false, allDay: false, dateRule: { type: "none" } },
+      });
+      if (!made.ok) throw new Error(made.error);
+    }
+    await space.add("Review", at(1, 9), 1);
+    await space.add("Standup", at(0, 7), 1, "FREQ=DAILY;COUNT=3");
+    const { tab, context, errors, control } = await (await space.person()).open();
+    try {
+      const events = [{ title: "Review", day: 1, hour: 9 }, ...[0, 1, 2].map((day) => ({ title: "Standup", day, hour: 7 }))];
+      await shows(tab, events);
+      const free = async (day: number, hour: number) => {
+        const column = (await tab.locator(`[data-front] > [data-day="${DAYS[day]}"]`).boundingBox())!;
+        await tab.mouse.click(column.x + column.width / 2, column.y + (column.height / 24) * (hour + 0.2), { button: "right" });
+      };
+      const stands = (day: number, hour: number) =>
+        tab.waitForFunction((wanted) => {
+          const { day, hour } = (document.activeElement as HTMLElement | null)?.dataset ?? {};
+          return `${day} ${hour}` === wanted;
+        }, `${DAYS[day]} ${hour}`);
+      // Each at a place of its own, and never under the message about the one before.
+      for (const [row, entry] of ["New all-day event", "New task with deadline", "Weekly", "Report"].entries())
+        for (const [column, end] of ["Escape", "Cancel", "saved"].entries()) {
+          const [day, hour] = [2 + column, 10 + row];
+          await free(day, hour);
+          await tab.getByRole("menuitem", { name: entry }).click();
+          const form = tab.getByRole("dialog");
+          await form.waitFor();
+          await form.getByRole("textbox", { name: "Title" }).fill(end === "saved" ? `${entry} is there` : "Not this one");
+          if (end === "Escape") await tab.keyboard.press("Escape");
+          else await form.getByRole("button", { name: end === "Cancel" ? "Cancel" : /^Create (Event|Task)$/ }).click();
+          await form.waitFor({ state: "detached" });
+          await stands(day, hour);
+          await saved(tab, control);
+          await stands(day, hour);
+        }
+      expect((await space.rows()).filter((row) => row.includes("is there")).length).toBe(4);
+      // The small window, and the menu that someone only looked at.
+      for (const entry of ["New event at", "New task at", undefined]) {
+        await free(2, 15);
+        if (entry) await tab.getByRole("menuitem", { name: entry }).click();
+        else await tab.getByRole("menuitem", { name: "Weekly" }).waitFor();
+        await tab.keyboard.press("Escape");
+        await stands(2, 15);
+      }
+      // On an entry: the question before a deletion, given up in both ways and answered.
+      for (const end of ["Escape", "Cancel", "This occurrence"]) {
+        const { x, y } = await grip(tab, events[2]!);
+        await tab.mouse.click(x, y, { button: "right" });
+        await tab.getByRole("menuitem", { name: "Delete" }).click();
+        const question = tab.getByRole("dialog", { name: DELETE });
+        await question.waitFor();
+        if (end === "Escape") await tab.keyboard.press("Escape");
+        else await question.getByRole("button", { name: end }).click();
+        await question.waitFor({ state: "hidden" });
+        if (end !== "This occurrence") await focused(tab, events[2]!);
+        // It is gone, so its day has the focus.
+        else await tab.waitForFunction(() => document.activeElement?.closest(".k2-tcal-area [data-day]"));
+      }
+      await gone(tab, control);
+      expect(control.refused).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
   });
 

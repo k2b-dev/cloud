@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { dates } from "@k2b/stdlib";
 import type { CalendarItem } from "@/contracts";
 import { createHeld, movedAlong, movedWith } from "./held";
 
@@ -225,6 +226,72 @@ describe("the ids of the events of a series in the calendar", () => {
     const months = (day: string) => ["01", "02", "03", "04"].map((month) => nine(`2026-${month}-${day}`));
     const [before, after] = idsAfter(seriesOf("Series", months("10"), "FREQ=MONTHLY"), seriesOf("Series", months("12"), "FREQ=MONTHLY"));
     expect(after).toEqual(before!);
+  });
+
+  test("every event keeps its own through moves that come back to earlier times, whoever makes them and over a change of the clock", () => {
+    let seed = 6940;
+    const random = (below: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % below;
+    };
+    const HOUR = 3_600_000;
+    /** A time as the clock in Berlin shows it, as an instant. */
+    const instant = (clock: number) =>
+      new Date(dates.zonedDateTimeToInstant(new Date(clock).toISOString().slice(0, 19), BERLIN.timeZone)).toISOString();
+    const nth = {
+      "FREQ=DAILY": (index: number) => Date.UTC(2026, 9, 22 + index, 9),
+      "FREQ=WEEKLY": (index: number) => Date.UTC(2026, 9, 12 + 7 * index, 9),
+      "FREQ=MONTHLY": (index: number) => Date.UTC(2026, 7 + index, 12, 9),
+    };
+    const places = [-48, -24, -2, 0, 0, 0, 1, 4, 24, 25];
+    let [returns, cuts] = [0, 0];
+    for (let round = 0; round < 300; round++) {
+      const rule = (["FREQ=DAILY", "FREQ=WEEKLY", "FREQ=MONTHLY"] as const)[random(3)]!;
+      /** A series, which of the first events it has, and how many hours it stands beside where they were. */
+      let parts = [{ id: "Series", from: 0, count: 4 + random(4), by: 0 }];
+      const read = () =>
+        parts.flatMap(({ id, from, count, by }) => {
+          const times = Array.from({ length: count }, (_, index) => instant(nth[rule](from + index) + by * HOUR));
+          return seriesOf(id, times, `${rule};COUNT=${count}`);
+        });
+      let items = read();
+      const held = createHeld(() => items, BERLIN);
+      const names = items.map(held.idOf);
+      expect(new Set(names).size).toBe(names.length);
+      const steps = 2 + random(5);
+      for (let step = 0; step < steps; step++) {
+        const before = items;
+        const inHand = random(names.length);
+        held.take();
+        const index = random(names.length);
+        const part = parts.find(({ from, count }) => index >= from && index < from + count)!;
+        const others = places.filter((place) => place !== part.by);
+        const by = others[random(others.length)]!;
+        // From its first event on, a series stays the same one.
+        const cut = random(2) === 0 && index > part.from;
+        const moved = cut ? { id: `Later${step}`, from: index, count: part.from + part.count - index, by } : { ...part, by };
+        parts = parts.flatMap((other) => (other !== part ? [other] : cut ? [{ ...part, count: index - part.from }, moved] : [moved]));
+        if (cut) cuts++;
+        if (by === 0) returns++;
+        const after = read();
+        if (random(2) === 0)
+          // This person made the change, so it counts before the calendar has read it.
+          held.saved(new Map(), (entry) =>
+            entry.seriesId === part.id && Date.parse(entry.recurrenceId!) >= Date.parse(before[moved.from]!.recurrenceId!)
+              ? {
+                  ...movedWith(entry, before[index]!.recurrenceId!, new Date(after[index]!.recurrenceId!), BERLIN),
+                  seriesId: moved.id,
+                }
+              : entry,
+          );
+        items = after;
+        const chain = JSON.stringify({ round, step, rule, parts });
+        expect([chain, items.map(held.idOf)]).toEqual([chain, names]);
+        const entry = held.find(names[inHand]!);
+        expect([chain, entry && held.current(entry).recurrenceId]).toEqual([chain, items[inHand]!.recurrenceId]);
+      }
+    }
+    expect([returns > 100, cuts > 100]).toEqual([true, true]);
   });
 
   test("an event that is held is the same one after its series moved, and the save starts from where it is now", () => {

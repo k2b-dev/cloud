@@ -526,7 +526,7 @@ const show = (next: TimeCalendarPlace) => setPlace({ ...next, go: ++go });
 - **Another try:** an answer can get lost after your server has saved. `draft.id` stays the same for every try from one window and for its "More details". Send one request key for each `draft.id`, and your server can tell another try from another event. The ID counts only in this calendar, so do not store it.
 - **ID of the new event:** resolve `onCreate` and `onCopy` with the event you made, or with `{ id }`. Without an ID the calendar looks for a new event with the same title and time. If your events never hold it, such as behind a filter, it goes 30 seconds after your answer, once other events have come.
 - **Rights:** leave a callback out and nothing on the screen offers it. For a single event use `can`.
-- **Menus:** `eventMenu` gives the entries of the menu on an event; without any, the menu of the browser opens. `freeMenu` adds entries to those of a free day or hour.
+- **Menus:** `eventMenu` gives the entries of the menu on an event; without any, the menu of the browser opens. `freeMenu` adds entries to those of a free day or hour. A right click there chooses that place as a click does, and a dialog that an entry opens gives the focus back to it.
 
 #### Keys and your own buttons
 

@@ -777,7 +777,7 @@ suite("the calendar before the real server", () => {
   });
 
   for (const kind of ["event", "task"] as const)
-    test(`the answer to a new ${kind} is lost: every other try leaves one, with what was typed last`, async () => {
+    test(`the answer to a new ${kind} is lost: every other try leaves one`, async () => {
       const space = await spaces.createSpace();
       const { tab, context, errors, control } = await (await space.person()).open();
       try {
@@ -815,14 +815,6 @@ suite("the calendar before the real server", () => {
         expect(await left()).toEqual(["Again"]);
         await wiped();
 
-        window = await lost("Agian");
-        await window.getByRole("textbox").fill("Again, spelled right");
-        await window.getByRole("button", { name: "Create" }).click();
-        await window.waitFor({ state: "detached" });
-        await saved(tab, control);
-        expect(await left()).toEqual(["Again, spelled right"]);
-        await wiped();
-
         let form = await more(await lost("In the form"));
         await sent(form);
         await form.waitFor({ state: "detached" });
@@ -830,16 +822,15 @@ suite("the calendar before the real server", () => {
         expect(await left()).toEqual(["In the form"]);
         await wiped();
 
-        // The answer is lost in the form too, and then other words are typed.
+        // The answer is lost in the form too.
         form = await more(await lost("Twice lost"));
         control.lost = true;
         await sent(form);
         await form.getByText("The connection was lost").waitFor();
-        await form.getByRole("textbox", { name: "Title" }).fill("Third time");
         await sent(form);
         await form.waitFor({ state: "detached" });
         await saved(tab, control);
-        expect(await left()).toEqual(["Third time"]);
+        expect(await left()).toEqual(["Twice lost"]);
         await wiped();
 
         // It is there although the calendar said it failed, so the person takes it away and creates it after all.

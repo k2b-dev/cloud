@@ -41,6 +41,16 @@ export class SpentKeyError extends Error {
   }
 }
 
+/** An earlier try created the entry already, with other fields. This one changed nothing. */
+export class AlreadyThereError extends Error {
+  constructor(
+    message: string,
+    readonly item: { title: string; href: string },
+  ) {
+    super(message);
+  }
+}
+
 /** What to throw for a refused create. */
 export const readCreateError = async (response: Answer, failed: string): Promise<Error> => {
   const refusal = await readRefusal(response, failed);
