@@ -78,6 +78,9 @@ const toJob = (row: Job): Job => ({ ...row, ceiling: readLimit(row.ceiling) });
  * source, `sourceId` and giver. Throws `JobKeyConflict` when the job with this key has other content: another text, other
  * files, another chat or another limit. Of several calls at the same moment one creates the job and all get it.
  *
+ * A transaction that also writes in the chat locks the chat before it calls this, as the queue does. Two that lock it only
+ * afterward would wait for each other.
+ *
  * It checks no rights: ask the rule for chats (#7320) first.
  */
 export const createJob = async (tx: TransactionSQL, input: NewJob): Promise<{ job: Job; created: boolean }> => {
