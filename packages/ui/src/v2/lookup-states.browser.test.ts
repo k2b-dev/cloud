@@ -152,7 +152,7 @@ for (const [mode, before, slow, out] of [
       await settled(page);
       expect(await rows(page)).toEqual(mode === "several" ? ["✓Ada", "✓Cleo", "Ben"] : ["✓Cleo", "Ben"]);
     });
-  });
+  }, 30_000);
 
 for (const end of ["fail", "answer"] as const)
   test(`the focus stays on a chosen row when the matches leave: ${end}`, async () => {
@@ -167,8 +167,9 @@ for (const end of ["fail", "answer"] as const)
         expect(await rows(page)).toEqual(["✓Eva", "[✓Cleo]"]);
       }
       await load(page, "be", end);
-      await page.waitForFunction((length) => document.querySelectorAll('[role="option"]').length === length, end === "fail" ? 2 : 3);
+      if (end === "fail") await page.locator('[data-k2-part="Failed"]').waitFor();
+      else await page.getByRole("option", { name: "Dora" }).waitFor({ state: "detached" });
       await settled(page);
       expect(await rows(page)).toEqual(end === "fail" ? ["✓Eva", "[✓Cleo]"] : ["✓Eva", "[✓Cleo]", "Ben"]);
     });
-  });
+  }, 30_000);

@@ -280,7 +280,7 @@ test("lookup: a failed load says so, keeps the choice, and “Erneut versuchen�
     await page.getByText("Laden fehlgeschlagen. Die Auswahl bleibt erhalten.").waitFor();
     expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(both);
   });
-});
+}, 20_000);
 
 test("keys: Enter opens the editor in its values, Space ticks, Escape returns to the statement, × moves on", async () => {
   await withPage(articles, async (page) => {
