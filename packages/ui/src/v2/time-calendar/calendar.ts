@@ -145,7 +145,7 @@ export type Calendar = CalendarWindows & {
    * Nothing is asked twice: a step that shows already only goes to the day.
    */
   open: (step: TimeCalendarStep, options?: { at?: Point; day?: Day }) => void;
-  /** Chooses a day where it stands. */
+  /** Chooses a day where it stands. In the hours and in the year one of another page is the same one of the page that shows. */
   choose: (day: Day) => void;
   setHourHeight: (height: number) => void;
   /** Weeks while the rows are stretched, or nothing once they rest. */
@@ -203,10 +203,6 @@ export type Calendar = CalendarWindows & {
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
   appear: () => void;
-  /** Grows whenever the page hides the calendar. */
-  readonly vanished: Accessor<number>;
-  /** The frame says with it that the page hides the calendar. */
-  vanish: () => void;
 
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
@@ -327,7 +323,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const [appeared, setAppeared] = createSignal(0);
-  const [vanished, setVanished] = createSignal(0);
   const [changedRest, setChangedRest] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const index = createMemo((last: EntryIndex | undefined) => {
     // Nobody sees them, so they are read once when the calendar shows again and not with every change.
@@ -637,10 +632,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         target = undefined;
         touch();
       }),
-    choose: (next) => {
-      setDay(next);
-      touch();
-    },
+    choose: (next) =>
+      untrack(() => {
+        const { from: first, to } = visible();
+        // One that glides away belongs to a page that is gone. In the band the days only roll on.
+        setDay(next >= first && next < to ? next : along(lens(), { from: first, day: next }, first).day);
+        touch();
+      }),
     setHourHeight: (height) => {
       setHourHeightSignal(height);
       touch();
@@ -702,8 +700,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     isHidden: () => false,
     isResizing: () => false,
     appeared,
-    vanished,
-    vanish: () => setVanished((count) => count + 1),
     appear: () => {
       setTicked(passed());
       setAppeared((count) => count + 1);

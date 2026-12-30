@@ -61,7 +61,6 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
       if (!width || !height) {
         missed = true;
-        calendar.vanish();
         return;
       }
       measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
