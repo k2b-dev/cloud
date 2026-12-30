@@ -251,30 +251,86 @@ describe("Service accounts in Grids", () => {
     return { ...live, ...inTrash, purge: status(await purgeBase(open.id, { deletionId: again }, caller())) };
   };
 
-  accountTest(
-    "a person and the program with all rights of the person get what they always got",
-    async () => {
-      const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
-      const differing: Level[] = [];
-      for (const level of ["none", "read", "write", "admin"] as const) {
-        const seen = [];
-        for (const caller of [() => browserOf(ben), () => programOf(program, ben)]) {
+  type Answers = Awaited<ReturnType<typeof answers>>;
+  /** What a person and a program with all their rights got before service accounts could be shared with, and still get. */
+  const stranger: Answers = {
+    list: [],
+    search: [],
+    managed: [],
+    managedByName: [],
+    base: 404,
+    records: 404,
+    record: 404,
+    views: 404,
+    saveView: 404,
+    query: 404,
+    saveQuery: 404,
+    queries: 404,
+    create: 404,
+    copyFromShut: 404,
+    copyIntoShut: 404,
+    export: 404,
+    transfers: false,
+    import: 200,
+    importPart: 200,
+    upload: 404,
+    trashedRecords: 404,
+    remove: 404,
+    createBase: 200,
+    trashedBase: 404,
+    trash: [],
+    restore: 404,
+    purge: 404,
+  };
+  const reader: Answers = {
+    ...stranger,
+    list: ["open"],
+    search: ["open"],
+    base: 200,
+    records: 200,
+    record: 200,
+    views: 200,
+    saveView: 403,
+    query: 200,
+    saveQuery: 200,
+    queries: 200,
+    create: 403,
+    export: 200,
+    transfers: true,
+    upload: 403,
+    trashedRecords: 200,
+    remove: 403,
+    trashedBase: "read",
+    trash: ["open"],
+    restore: 403,
+    purge: 403,
+  };
+  const writer: Answers = { ...reader, saveView: 200, create: 200, upload: 200, trashedBase: "write" };
+  const manages: Answers = {
+    ...writer,
+    managed: ["open"],
+    managedByName: ["open"],
+    remove: 200,
+    trashedBase: "admin",
+    restore: 200,
+    purge: 200,
+  };
+  const asPerson: Record<Level, Answers> = { none: stranger, read: reader, write: writer, admin: manages };
+
+  for (const by of ["the browser", "a program with all their rights"])
+    accountTest(
+      `a person gets with ${by} what they always got`,
+      async () => {
+        const program = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+        for (const level of ["none", "read", "write", "admin"] as const) {
           const open = await fixture(`Open ${level}`);
           await grant(open.id, { type: "user", userId: ben.id }, level);
-          seen.push(await answers(open, caller));
+          const seen = await answers(open, () => (by === "the browser" ? browserOf(ben) : programOf(program, ben)));
+          expect({ level, ...seen }).toEqual({ level, ...asPerson[level] });
         }
-        console.log("ANSWERS", level, JSON.stringify(seen[0]), JSON.stringify(seen[1]));
-        asPerson.set(level, seen[0]!);
-        if (JSON.stringify(seen[0]) !== JSON.stringify(seen[1])) differing.push(level);
-      }
-      expect(differing).toEqual([]);
-    },
-    240_000,
-  );
-
-  type Answers = Awaited<ReturnType<typeof answers>>;
-  /** What a person gets with the same access, as the test above holds it. */
-  const asPerson = new Map<Level, Answers>();
+      },
+      240_000,
+    );
 
   const newAccount = async (made: Promise<Answer<ServiceAccount>>) => must(await made);
   let names = 0;
@@ -303,8 +359,8 @@ describe("Service accounts in Grids", () => {
     purge: 404,
   };
   const founds = (sort: Sort) => sort === "organization";
-  /** Only an account of the base itself, of the organization or of Code may manage it. */
-  const manages = (sort: Sort) => sort !== "own" && sort !== "other base";
+  /** Only an account of the base itself or of the organization may manage it. */
+  const mayManage = (sort: Sort) => sort === "base" || sort === "organization";
 
   for (const sort of Object.keys(sorts) as Sort[])
     accountTest(
@@ -314,14 +370,14 @@ describe("Service accounts in Grids", () => {
           const open = await fixture(`Open ${level}`);
           const account = await sorts[sort](open);
           const principal = { type: "service_account" as const, serviceAccountId: account.id };
-          if (level === "admin" && !manages(sort)) {
+          if (level === "admin" && !mayManage(sort)) {
             expect(await grantBaseAccess({ baseId: open.id, principal, permission: level, caller: manager })).toMatchObject({ ok: false });
             continue;
           }
           await grant(open.id, principal, level);
           expect({ level, ...(await answers(open, () => programOf(account, null))) }).toEqual({
             level,
-            ...asPerson.get(level)!,
+            ...asPerson[level],
             ...(founds(sort) ? {} : cannotFound),
           });
         }
@@ -341,7 +397,7 @@ describe("Service accounts in Grids", () => {
         for (const sort of ["program", "own", "base", "organization", "code"] as const) {
           const open = await fixture(`Open ${sort} ${level}`);
           const account = sort === "program" ? program : await sorts[sort](open);
-          const access = sort === "own" ? "write" : "admin";
+          const access = sort === "own" || sort === "code" ? "write" : "admin";
           await grant(
             open.id,
             sort === "program" ? { type: "user", userId: ben.id } : { type: "service_account", serviceAccountId: account.id },
@@ -349,7 +405,7 @@ describe("Service accounts in Grids", () => {
           );
           const seen = await answers(open, () => programOf(account, ben, { scopes: [...scopes] }));
           const { list, search, managed, managedByName, base, records, create, query, remove, restore, purge, trashedRecords } = seen;
-          const person = asPerson.get(level)!;
+          const person = asPerson[level];
           expect({ sort, level, list, search, managed, managedByName, base, records, create, query, remove, trashedRecords }).toEqual({
             sort,
             level,
@@ -371,114 +427,126 @@ describe("Service accounts in Grids", () => {
     240_000,
   );
 
-  accountTest("an account of a person rests while the person does not manage the base, and wakes with a new grant", async () => {
-    const open = await fixture("Shared");
-    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
-    const account = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Ben's script", userId: ben.id })));
-    const principal = { type: "service_account" as const, serviceAccountId: account.id };
-    expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: manager })).toMatchObject({ ok: true });
-    const entry = async () => (await listBaseAccess(open.id)).find((row) => row.principal.type === "service_account")!;
-    const bens = async () => (await listBaseAccess(open.id)).find(({ principal: p }) => p.type === "user" && p.userId === ben.id)!;
-    const reached = async () => status(await getBase(open.id, programOf(account, null)));
-    const first = await entry();
-    expect(first).toMatchObject({ permission: "read" });
-    expect(first).not.toHaveProperty("atRest");
-    expect(await reached()).toBe(200);
+  accountTest(
+    "an account of a person rests while the person does not manage the base, and wakes with a new grant",
+    async () => {
+      const open = await fixture("Shared");
+      must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+      const account = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Ben's script", userId: ben.id })));
+      const principal = { type: "service_account" as const, serviceAccountId: account.id };
+      expect(await grantBaseAccess({ baseId: open.id, principal, permission: "read", caller: manager })).toMatchObject({ ok: true });
+      const entry = async () => (await listBaseAccess(open.id)).find((row) => row.principal.type === "service_account")!;
+      const bens = async () => (await listBaseAccess(open.id)).find(({ principal: p }) => p.type === "user" && p.userId === ben.id)!;
+      const reached = async () => status(await getBase(open.id, programOf(account, null)));
+      const first = await entry();
+      expect(first).toMatchObject({ permission: "read" });
+      expect(first).not.toHaveProperty("atRest");
+      expect(await reached()).toBe(200);
 
-    must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "read", caller: manager }));
-    expect(await entry()).toMatchObject({ id: first.id, atRest: true });
-    expect(await reached()).toBe(404);
-    must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "admin", caller: manager }));
-    expect(await reached()).toBe(200);
+      must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "read", caller: manager }));
+      expect(await entry()).toMatchObject({ id: first.id, atRest: true });
+      expect(await reached()).toBe(404);
+      must(await updateBaseAccess({ baseId: open.id, accessId: (await bens()).id, permission: "admin", caller: manager }));
+      expect(await reached()).toBe(200);
 
-    // The entry on which the access rests goes away for good, and Ben manages the base again by another one.
-    must(await revokeBaseAccess({ baseId: open.id, accessId: (await bens()).id, caller: manager }));
-    expect(await reached()).toBe(404);
-    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
-    expect(await reached()).toBe(404);
-    const again = must(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: browserOf(ben) }));
-    expect(again).toMatchObject({ permission: "write" });
-    expect(again).not.toHaveProperty("atRest");
-    expect((await listBaseAccess(open.id)).filter((row) => row.principal.type === "service_account")).toHaveLength(1);
-    expect(status(await createRecord(open.id, "entry", { body: "Awake" }, programOf(account, null)))).toBe(200);
-  });
+      // The entry on which the access rests goes away for good, and Ben manages the base again by another one.
+      must(await revokeBaseAccess({ baseId: open.id, accessId: (await bens()).id, caller: manager }));
+      expect(await reached()).toBe(404);
+      must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+      expect(await reached()).toBe(404);
+      const again = must(await grantBaseAccess({ baseId: open.id, principal, permission: "write", caller: browserOf(ben) }));
+      expect(again).toMatchObject({ permission: "write" });
+      expect(again).not.toHaveProperty("atRest");
+      expect((await listBaseAccess(open.id)).filter((row) => row.principal.type === "service_account")).toHaveLength(1);
+      expect(status(await createRecord(open.id, "entry", { body: "Awake" }, programOf(account, null)))).toBe(200);
+    },
+    120_000,
+  );
 
-  accountTest("what one program of a person began, the person goes on with in the browser, and the other way round", async () => {
-    const open = await fixture("Shared work");
-    must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
-    const script = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
-    const own = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Alone", userId: ben.id })));
-    await grant(open.id, { type: "service_account", serviceAccountId: own.id }, "write");
-    const browser = () => browserOf(ben);
-    const program = () => programOf(script, ben);
-    const alone = () => programOf(own, null);
-    const body = () => new Response(new Uint8Array([1, 2, 3])).body!;
+  accountTest(
+    "what one program of a person began, the person goes on with in the browser, and the other way round",
+    async () => {
+      const open = await fixture("Shared work");
+      must(await grantBaseAccess({ baseId: open.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller: manager }));
+      const script = must(await asCore(() => serviceAccounts.createUserDelegated({ name: "Script", delegatedUserId: ben.id })));
+      const own = await newAccount(asCore(() => serviceAccounts.createOwnOfPerson({ name: "Alone", userId: ben.id })));
+      await grant(open.id, { type: "service_account", serviceAccountId: own.id }, "write");
+      const browser = () => browserOf(ben);
+      const program = () => programOf(script, ben);
+      const alone = () => programOf(own, null);
+      const body = () => new Response(new Uint8Array([1, 2, 3])).body!;
 
-    for (const [begins, goesOn] of [
-      [program, browser],
-      [browser, program],
-    ]) {
-      const key = testUuid();
-      const begun = must(await upload.run(scan, contextOf(begins!(), open.id, key)));
-      // The same request in the other place is the same upload.
-      expect(must(await upload.run(scan, contextOf(goesOn!(), open.id, key))).data.uploadId).toBe(begun.data.uploadId);
-      expect(must(await upload.run(scan, contextOf(alone(), open.id, key))).data.uploadId).not.toBe(begun.data.uploadId);
-      await expect(upload.stream.status(begun.stream, contextOf(alone(), open.id))).rejects.toMatchObject({ status: 404 });
-      await expect(
-        upload.stream.write(begun.stream, body(), contextOf(programOf(script, ben, { scopes: ["read"] }), open.id)),
-      ).rejects.toMatchObject({ status: 403 });
-      const written = await upload.stream.write(begun.stream, body(), contextOf(goesOn!(), open.id));
-      const [row] = await sql<{ actor_id: string }[]>`SELECT actor_id FROM grids.file_uploads WHERE id=${begun.data.uploadId}::uuid`;
-      expect(row!.actor_id).toBe(begins === program ? `service_account:${script.id}` : `account:${ben.id}`);
-      const file = { scan: written.data.file!.ref };
-      expect(await createRecord(open.id, "entry", file, alone())).toMatchObject({ ok: false, error: { code: "FILE_UNCLAIMED" } });
-      expect(status(await createRecord(open.id, "entry", file, begins!()))).toBe(200);
-    }
+      for (const [begins, goesOn] of [
+        [program, browser],
+        [browser, program],
+      ]) {
+        const key = testUuid();
+        const begun = must(await upload.run(scan, contextOf(begins!(), open.id, key)));
+        // The same request in the other place is the same upload.
+        expect(must(await upload.run(scan, contextOf(goesOn!(), open.id, key))).data.uploadId).toBe(begun.data.uploadId);
+        expect(must(await upload.run(scan, contextOf(alone(), open.id, key))).data.uploadId).not.toBe(begun.data.uploadId);
+        await expect(upload.stream.status(begun.stream, contextOf(alone(), open.id))).rejects.toMatchObject({ status: 404 });
+        await expect(
+          upload.stream.write(begun.stream, body(), contextOf(programOf(script, ben, { scopes: ["read"] }), open.id)),
+        ).rejects.toMatchObject({ status: 403 });
+        const written = await upload.stream.write(begun.stream, body(), contextOf(goesOn!(), open.id));
+        const [row] = await sql<{ actor_id: string }[]>`SELECT actor_id FROM grids.file_uploads WHERE id=${begun.data.uploadId}::uuid`;
+        expect(row!.actor_id).toBe(begins === program ? `service_account:${script.id}` : `account:${ben.id}`);
+        const file = { scan: written.data.file!.ref };
+        expect(await createRecord(open.id, "entry", file, alone())).toMatchObject({ ok: false, error: { code: "FILE_UNCLAIMED" } });
+        expect(status(await createRecord(open.id, "entry", file, begins!()))).toBe(200);
+      }
 
-    // An upload from before this rule carries the account and its subject in its key. The same request still finds it.
-    const old = contextOf(program(), open.id);
-    const before = must(await upload.run(scan, old));
-    const digest = createHash("sha256")
-      .update(JSON.stringify(["file.upload", old.target, `service_account:${script.id}`, old.accessSubject, old.idempotencyKey]))
-      .digest("hex");
-    await sql`UPDATE grids.file_uploads SET operation_key=${digest} WHERE id=${before.data.uploadId}::uuid`;
-    expect(must(await upload.run(scan, contextOf(program(), open.id, old.idempotencyKey))).data.uploadId).toBe(before.data.uploadId);
+      // An upload from before this rule carries the account and its subject in its key. The same request still finds it.
+      const old = contextOf(program(), open.id);
+      const before = must(await upload.run(scan, old));
+      const digest = createHash("sha256")
+        .update(JSON.stringify(["file.upload", old.target, `service_account:${script.id}`, old.accessSubject, old.idempotencyKey]))
+        .digest("hex");
+      await sql`UPDATE grids.file_uploads SET operation_key=${digest} WHERE id=${before.data.uploadId}::uuid`;
+      expect(must(await upload.run(scan, contextOf(program(), open.id, old.idempotencyKey))).data.uploadId).toBe(before.data.uploadId);
 
-    const query = must(await saveSql(open.id, { name: "Both", sql: "SELECT 1" }, program()));
-    must(await saveSql(open.id, { name: "Alone", sql: "SELECT 2" }, alone()));
-    const saved = async (caller: BaseCaller) => must(await listSaved(open.id, caller)).items.map(({ name }) => name);
-    expect([await saved(browser()), await saved(program()), await saved(alone())]).toEqual([["Both"], ["Both"], ["Alone"]]);
-    expect(status(await deleteSaved(open.id, query.id, alone()))).toBe(404);
-    expect(status(await deleteSaved(open.id, query.id, browser()))).toBe(200);
-    // The limit of saved queries holds for both places together, also at the same time.
-    await sql`INSERT INTO grids.sql_saved (base_id,owner,name,sql)
+      const query = must(await saveSql(open.id, { name: "Both", sql: "SELECT 1" }, program()));
+      must(await saveSql(open.id, { name: "Alone", sql: "SELECT 2" }, alone()));
+      const saved = async (caller: BaseCaller) => must(await listSaved(open.id, caller)).items.map(({ name }) => name);
+      expect([await saved(browser()), await saved(program()), await saved(alone())]).toEqual([["Both"], ["Both"], ["Alone"]]);
+      expect(status(await deleteSaved(open.id, query.id, alone()))).toBe(404);
+      expect(status(await deleteSaved(open.id, query.id, browser()))).toBe(200);
+      // The limit of saved queries holds for both places together, also at the same time.
+      await sql`INSERT INTO grids.sql_saved (base_id,owner,name,sql)
       SELECT ${open.id}::uuid, ${`account:${ben.id}`}, 'Saved ' || n, 'SELECT 1' FROM generate_series(1,${SAVED_MAX - 1}) n`;
-    const last = await Promise.all([browser(), program()].map((by) => saveSql(open.id, { name: "Last", sql: "SELECT 1" }, by)));
-    expect(last.map(status).sort()).toEqual([200, 409]);
+      const last = await Promise.all([browser(), program()].map((by) => saveSql(open.id, { name: "Last", sql: "SELECT 1" }, by)));
+      expect(last.map(status).sort()).toEqual([200, 409]);
 
-    const imported = { kind: "import", key: testUuid(), name: "Import", fileName: "base.sqlite", bytes: 512 } as const;
-    const begun = must(await createTransfer(imported, program()));
-    expect(must(await createTransfer(imported, browser())).id).toBe(begun.id);
-    expect(status(await uploadTransferChunk(begun.id, 0, new Uint8Array(512), browser()))).toBe(200);
-    // A sign-in that may only read does not finish it.
-    expect(status(await finishTransferUpload(begun.id, programOf(script, ben, { scopes: ["read"] })))).toBe(403);
-    must(await cancelTransfer(begun.id, browser()));
-  });
+      const imported = { kind: "import", key: testUuid(), name: "Import", fileName: "base.sqlite", bytes: 512 } as const;
+      const begun = must(await createTransfer(imported, program()));
+      expect(must(await createTransfer(imported, browser())).id).toBe(begun.id);
+      expect(status(await uploadTransferChunk(begun.id, 0, new Uint8Array(512), browser()))).toBe(200);
+      // A sign-in that may only read does not finish it.
+      expect(status(await finishTransferUpload(begun.id, programOf(script, ben, { scopes: ["read"] })))).toBe(403);
+      must(await cancelTransfer(begun.id, browser()));
+    },
+    120_000,
+  );
 
-  accountTest("a deleted account keeps its name at the record it made, and one of the base ends with the base", async () => {
-    const open = await fixture("Named");
-    const account = await sorts.base(open);
-    await grant(open.id, { type: "service_account", serviceAccountId: account.id }, "write");
-    const made = must(await createRecord(open.id, "entry", { body: "Weighed" }, programOf(account, null)));
-    must(await serviceAccounts.delete({ id: account.id }));
-    const history = must(await recordHistory(open.id, "entry", String(made.record.id), {}, manager));
-    expect(history.entries[0]!.by).toMatchObject({ id: `service_account:${account.id}`, name: "Scale", kind: "service_account" });
+  accountTest(
+    "a deleted account keeps its name at the record it made, and one of the base ends with the base",
+    async () => {
+      const open = await fixture("Named");
+      const account = await sorts.base(open);
+      await grant(open.id, { type: "service_account", serviceAccountId: account.id }, "write");
+      const made = must(await createRecord(open.id, "entry", { body: "Weighed" }, programOf(account, null)));
+      must(await serviceAccounts.delete({ id: account.id }));
+      const history = must(await recordHistory(open.id, "entry", String(made.record.id), {}, manager));
+      expect(history.entries[0]!.by).toMatchObject({ id: `service_account:${account.id}`, name: "Scale", kind: "service_account" });
 
-    const next = await sorts.base(open);
-    must(await deleteBase(open.id, manager));
-    expect(await serviceAccounts.get({ id: next.id })).not.toBeNull();
-    const { deletion } = must(await getTrashedBase(open.id, manager));
-    must(await purgeBase(open.id, { deletionId: deletion.deletionId }, manager));
-    expect(await serviceAccounts.get({ id: next.id })).toBeNull();
-  });
+      const next = await sorts.base(open);
+      must(await deleteBase(open.id, manager));
+      expect(await serviceAccounts.get({ id: next.id })).not.toBeNull();
+      const { deletion } = must(await getTrashedBase(open.id, manager));
+      must(await purgeBase(open.id, { deletionId: deletion.deletionId }, manager));
+      expect(await serviceAccounts.get({ id: next.id })).toBeNull();
+    },
+    120_000,
+  );
 });

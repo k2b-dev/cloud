@@ -15,7 +15,11 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
   const grids = (...files: string[]) => files.map((file) => join(packageRoot, file));
   const viewsRoute = grids("src/frontend/v2/views/views-route.integration.test.ts");
   const entryRoute = grids("src/frontend/v2/bases/entry-route.integration.test.ts");
-  const ownSync = grids("src/v2/file-sweep.integration.test.ts", "src/v2/file-capabilities.integration.test.ts");
+  const ownSync = grids(
+    "src/v2/file-sweep.integration.test.ts",
+    "src/v2/file-capabilities.integration.test.ts",
+    "src/v2/service-accounts.integration.test.ts",
+  );
   const transfers = grids("src/v2/transfers.integration.test.ts");
   const destructions = grids("src/v2/destruction-jobs.integration.test.ts");
   const all = (await listTestFiles(packageRoot)).map((file) => join(packageRoot, file));
@@ -44,7 +48,7 @@ export const verificationPhases = async (root: string): Promise<VerificationPhas
     { name: "browser-navigation", files: grids(navigation), flags: [...standardFlags] },
     // Transfer tests bind and drain their own Sync; the standard preload must not own that process.
     { name: "transfers", files: transfers, flags: ["--timeout", "30000"] },
-    // File sweeps and file capabilities bind and drain their own Sync.
+    // File sweeps, file capabilities and the matrix of service accounts bind and drain their own Sync.
     { name: "files", files: ownSync, flags: ["--timeout", "30000"] },
     { name: "browser-data", files: grids(...browser.filter(dataFlow)), flags: [...standardFlags] },
     { name: "browser-workspace", files: grids(...browser.filter((file) => !dataFlow(file))), flags: [...standardFlags] },
