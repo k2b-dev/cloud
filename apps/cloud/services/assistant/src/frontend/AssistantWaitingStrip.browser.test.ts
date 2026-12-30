@@ -490,6 +490,7 @@ const changed = (page: Page, conversationId: string | null) =>
             type: "ai.invalidated",
             changeId: crypto.randomUUID(),
             conversationId,
+            projectId: null,
             domains: ["conversation-list", "conversation-detail"],
             at,
           },

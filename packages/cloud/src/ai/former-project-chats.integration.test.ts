@@ -173,14 +173,24 @@ suiteFor(
     const { revision } = await draft(chat, [{ type: "text", text }]);
     await accepted(await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: revision, queueId }));
   };
+  const alarmAllowance = {
+    inputTokens: 200_000,
+    modelCalls: 5,
+    unknownInputTokens: 10_000,
+    automation: { codeId: "alarm", ownerKey: "alarm", timeZone: "UTC", codeLimit: 1, ownerLimit: 1 },
+  };
   const executor = () =>
     new AiTurnExecutor({
       leaseOwner: "former-project",
       heartbeatMs: 5_000,
       enqueueContinuation: async () => {},
       providerRetryDelaysMs: [1],
-      // Core checks here whether an automation may still run; that has nothing to do with a Project.
-      beforeChatTurn: async () => undefined,
+      // Core admits an alarm here and gives it an allowance; without one no request leaves.
+      beforeChatTurn: async ({ turnId, runConfig }) => {
+        if (runConfig.wakeup)
+          await sql`UPDATE ai.turns SET run_config=run_config||${JSON.stringify({ inferenceBudget: alarmAllowance })}::text::jsonb
+            WHERE id=${turnId}::uuid`;
+      },
     });
   /** Runs what waits in the chat, as the worker does, and gives the state in which its turn ended. */
   const settle = async (chat: Chat, from: "queue" | "waiting" = "queue") => {

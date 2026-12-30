@@ -2846,6 +2846,7 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
     expect(after.at(-1)?.data).toMatchObject({
       type: "ai.invalidated",
       conversationId: null,
+      projectId: null,
       domains: ["code-versions"],
     });
   });
