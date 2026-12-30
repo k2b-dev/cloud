@@ -57,17 +57,28 @@ export const appEventFromOutbox = (row: AppEventOutboxRow): AppEventMessage => {
   return row.service_account_id ? { ...envelope, serviceAccountId: row.service_account_id } : envelope;
 };
 
-let accountsReady = false;
-/** Core makes the table for the accounts when it is updated. Until then an event goes without its account. */
-export const canKeepAppEventAccounts = async (db: SQL): Promise<boolean> => {
-  if (accountsReady) return true;
-  const [core] = await db<{ ready: boolean }[]>`SELECT to_regclass('events.outbox_accounts') IS NOT NULL AS ready`;
-  accountsReady = core?.ready ?? false;
-  return accountsReady;
+const warned = new Set<string>();
+/**
+ * Whether this connection may use the table of the accounts. Core makes it when it is updated, and an application with a
+ * database role of its own gets its right afterwards. No event waits or fails for that: it goes without its account. So
+ * ask before each use, because a refused statement ends the transaction of the application. Nothing is remembered, so a
+ * grant counts at once.
+ */
+export const canUseAppEventAccounts = async (db: SQL, right: "SELECT" | "INSERT", appId: string): Promise<boolean> => {
+  const [table] = await db<{ exists: boolean; allowed: boolean | null }[]>`
+    SELECT accounts IS NOT NULL AS exists, has_table_privilege(accounts, ${right}) AS allowed
+    FROM to_regclass('events.outbox_accounts') AS accounts`;
+  if (table?.allowed) return true;
+  const problem = table?.exists
+    ? "Cloud keeps no service account for app events: the database role of this application needs SELECT and INSERT on events.outbox_accounts, see https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles"
+    : "Cloud keeps no service account for app events until Cloud Core is updated";
+  if (!warned.has(problem)) logger("events:app").warn(problem, { appId });
+  warned.add(problem);
+  return false;
 };
 
 const withAccount = async (row: AppEventOutboxRow): Promise<AppEventOutboxRow> => {
-  if (!row.payload.cause || !(await canKeepAppEventAccounts(sql))) return row;
+  if (!row.payload.cause || !(await canUseAppEventAccounts(sql, "SELECT", row.app_id))) return row;
   const [account] = await sql<{ service_account_id: string }[]>`
     SELECT service_account_id FROM events.outbox_accounts WHERE event_id = ${row.id}::uuid`;
   return { ...row, service_account_id: account?.service_account_id ?? null };

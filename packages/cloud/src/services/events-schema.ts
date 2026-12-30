@@ -29,19 +29,32 @@ export const migrateEventsSchema = async (tx: TransactionSQL): Promise<void> => 
   // `RETURNING outbox.*` on each of its connections, and PostgreSQL refuses that statement once per connection as soon as
   // the outbox gets another column: its events and live updates would wait. So never change the columns of events.outbox.
   await tx`CREATE TABLE IF NOT EXISTS events.outbox_accounts (event_id UUID PRIMARY KEY, service_account_id UUID NOT NULL)`.simple();
-  // A trigger instead of a foreign key, so an application's tests can still empty the outbox with TRUNCATE.
+  // Triggers instead of a foreign key, so an application's tests can still empty the outbox with TRUNCATE. An account that
+  // stayed behind would belong to the next event with the same ID. With the rights of the owner, because an application with
+  // a database role of its own deletes its sent events as before and has no right on the new table.
   await tx`
-    CREATE OR REPLACE FUNCTION events.forget_outbox_account() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE OR REPLACE FUNCTION events.forget_outbox_account() RETURNS trigger AS $$
     BEGIN
-      DELETE FROM events.outbox_accounts WHERE event_id = OLD.id;
+      IF TG_OP = 'TRUNCATE' THEN
+        DELETE FROM events.outbox_accounts;
+      ELSE
+        DELETE FROM events.outbox_accounts WHERE event_id = OLD.id;
+      END IF;
       RETURN NULL;
-    END $$
+    END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION events.forget_outbox_account() FROM PUBLIC
   `.simple();
   await replaceTrigger(
     tx,
     "events.outbox",
     "forget_account",
     "CREATE TRIGGER forget_account AFTER DELETE ON events.outbox FOR EACH ROW WHEN (((old.kind = 'event'::text) AND (old.payload ? 'cause'::text))) EXECUTE FUNCTION events.forget_outbox_account()",
+  );
+  await replaceTrigger(
+    tx,
+    "events.outbox",
+    "forget_all_accounts",
+    "CREATE TRIGGER forget_all_accounts AFTER TRUNCATE ON events.outbox FOR EACH STATEMENT EXECUTE FUNCTION events.forget_outbox_account()",
   );
   await tx`DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='events.outbox'::regclass

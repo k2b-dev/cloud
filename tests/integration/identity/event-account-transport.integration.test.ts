@@ -146,8 +146,9 @@ suiteFor(
   };
   /** The outbox as the newest release before this change made it. */
   const dropAccounts = async () => {
-    await sql`DROP TRIGGER forget_account ON events.outbox`.simple();
-    await sql`DROP TABLE events.outbox_accounts`.simple();
+    await sql`DROP TRIGGER forget_account ON events.outbox;
+      DROP TRIGGER forget_all_accounts ON events.outbox;
+      DROP TABLE events.outbox_accounts`.simple();
   };
   const accept = async (...arrived: unknown[]) => {
     for (const message of arrived) await broker.accept(message, ++sequence);
@@ -183,7 +184,6 @@ suiteFor(
     await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
   });
 
-  // First in this file: a process looks for the table of the accounts until it finds it.
   test("a new application beside an earlier Core loses no event, and Cloud keeps the account as soon as Core is updated", async () => {
     const account = await robot();
     await publish({ text: "before the update" });
@@ -244,6 +244,22 @@ suiteFor(
     expect(await account()).toHaveLength(1);
     await messages();
     expect(await account()).toHaveLength(0);
+  });
+
+  test("an emptied outbox keeps no account for the next event with the same ID", async () => {
+    const [account, other] = [await robot(), await robot()];
+    const id = "named-again";
+    const byRobot = (robotId: string) => requestOf("service_account", robotId, (requestId) => publish({ requestId, id }));
+    const empty = () => sql`TRUNCATE events.outbox`.simple();
+    await byRobot(account);
+    await empty();
+    await byRobot(other);
+    expect((await messages()).map((message) => message.serviceAccountId)).toEqual([other]);
+    await byRobot(account);
+    await empty();
+    // With a request, because Cloud looks for an account only then.
+    await publish({ id, requestId: "req-2" });
+    expect((await messages()).map((message) => message.serviceAccountId)).toEqual([undefined]);
   });
 
   test("the audit log has the ID that the caller sent", async () => {

@@ -9,3 +9,4 @@ Cloud knows which service account caused an app event. When your application pas
 - Events, the audit log and the history of capabilities have the ID without the ending, so you find a call with the ID that the caller sent. What your application stores itself has the ending.
 - An event at the limit of 4096 bytes is accepted, and one that is a byte larger is refused with the same message, in `publish()`, `cld events` and the catch-up of Code.
 - You can update Core and your applications in any order. No event waits or gets lost.
+- If your applications have separate database roles, grant each of them `SELECT` and `INSERT` on the new table `events.outbox_accounts`. Without the grant, events go on as before, but Cloud does not know the account of an event, and the application logs one warning. See [Grant access to separate database roles](https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).

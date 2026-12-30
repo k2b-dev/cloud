@@ -579,8 +579,10 @@ that runs at this moment, in this process. It keeps nothing in every other case:
   that uses OAuth.
 - `publish()` gets no `requestId`, or the ID of another request.
 - The request is not signed in yet, or its answer is already there.
-- Core is older than `@k2b/cloud` in the application. The event is not held
-  back, and the application logs a warning.
+- Core is older than `@k2b/cloud` in the application, or the application has a
+  database role of its own without the
+  [right on the new table](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+  The event is not held back, and the application logs a warning.
 
 `publish()` has no field for the account. An application that passes `cause` or
 `serviceAccountId` gets a type error, and `publish()` throws.

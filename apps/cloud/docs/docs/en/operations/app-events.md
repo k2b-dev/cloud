@@ -398,7 +398,9 @@ While the event waits in the outbox, the account has a row in
 You can update Core and the applications in any order. An application that keeps
 running while Core is updated sends its events without a pause. An application
 that is newer than Core publishes its events without the account and logs one
-warning.
+warning. So does an application with a database role of its own until you
+[grant it access](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles)
+to `events.outbox_accounts`. No event waits or fails for this right.
 
 JetStream reserves the byte limit on every replica; replication multiplies
 physical storage. The stream buffers events until Core stores them, so this

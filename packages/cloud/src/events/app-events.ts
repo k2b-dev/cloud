@@ -13,8 +13,7 @@ import {
 } from "../contracts/app-events";
 import { CapabilityAppIdSchema, type CapabilityDefinitions, CloudResourceRefSchema } from "../contracts/capabilities";
 import { runningServiceAccount, sentRequestId } from "../runtime/request-sql";
-import { logger } from "../services/logging";
-import { canKeepAppEventAccounts, registerAppEventPublisher, wakeAppEventDelivery } from "./app-event-delivery";
+import { canUseAppEventAccounts, registerAppEventPublisher, wakeAppEventDelivery } from "./app-event-delivery";
 
 type EventBinding = { appId: string; compiled: CompiledCapabilities };
 const bindings = new WeakMap<CapabilityDefinitions, EventBinding>();
@@ -104,14 +103,6 @@ export const scopedAppEventId = (appId: string, id: string) => {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
 
-let warned = false;
-const canStoreAccount = async (tx: SQL, appId: string): Promise<boolean> => {
-  if (await canKeepAppEventAccounts(tx)) return true;
-  if (!warned) logger("events:app").warn("Cloud keeps no service account for app events until Cloud Core is updated", { appId });
-  warned = true;
-  return false;
-};
-
 /**
  * Writes in the domain transaction; wake only after commit. Delivery is at least once. `options.id` names the event,
  * unique per app: publishing the same fact again with the same ID (a retry after a crash) adds no second event.
@@ -140,7 +131,7 @@ export const appEvents = <const T extends CapabilityDefinitions>(definitions: T 
     assertAppEventSize(envelope);
     // A full valid resource ref can exceed the existing outbox's 600-character key bound.
     const orderingKey = capabilityHash(envelope.subject);
-    if (actingAccount !== null && (await canStoreAccount(tx, envelope.source))) {
+    if (actingAccount !== null && (await canUseAppEventAccounts(tx, "INSERT", envelope.source))) {
       await tx`WITH event AS (
           INSERT INTO events.outbox (id, app_id, kind, ordering_key, payload)
           VALUES (${envelope.id}::uuid, ${envelope.source}, 'event', ${orderingKey}, ${JSON.stringify(envelope)}::text::jsonb)
