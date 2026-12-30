@@ -260,18 +260,20 @@ export const Lookup = (incoming: LookupProps) => {
           // the listbox moves the focus before the key reaches this box, so the option the key was pressed on is
           // the event's target, not the focused element
           const options = [...(box?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-          const free = (option: HTMLElement) => option.matches('[aria-selected="false"]:not([aria-disabled="true"])');
-          const [first, last] = [options[0], options.at(-1)];
+          const at = options.findIndex((option) => option === event.target);
+          const chosen = options[at]?.ariaSelected;
+          // the arrows pass over a row that nobody can choose, so the list ends with the last one that somebody can
+          const open = (option: HTMLElement) => option.ariaDisabled !== "true";
           let next: HTMLElement | undefined;
           // Arrow up from the first entry goes back to the search, where typing goes on. With Shift the key can choose
           // that entry, and then it stays there.
-          if (event.key === "ArrowUp" && event.target === first && first?.ariaSelected === before) next = field;
+          if (event.key === "ArrowUp" && at >= 0 && chosen === before && !options.slice(0, at).some(open)) next = field;
           // Arrow down from the last entry stays there. Once that one is chosen, the next Enter would take it out again,
           // so the arrow starts over with the first one that is not. Only the arrow alone, pressed anew: Shift extends a
           // range, which ends with the list, and a key held down ends there too.
           const alone = !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey || event.repeat);
-          if (event.key === "ArrowDown" && alone && event.target === last && last?.ariaSelected === "true") {
-            next = options.find(free);
+          if (event.key === "ArrowDown" && alone && chosen === "true" && !options.slice(at + 1).some(open)) {
+            next = options.find((option) => open(option) && option.ariaSelected === "false");
             // a range from the last entry up to here would hold the whole list
             if (next) list.forgetRange();
           }

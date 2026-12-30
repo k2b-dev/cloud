@@ -18,10 +18,11 @@ import {
 } from "../src/v2";
 
 // One field that searches while a person types, alone on a page or in a dialog (`#dialog`), or at the end of a long one
-// (`#dialog&long`), where its list opens above it: `#part=` names it. The name of
-// each entry is its value too. `__chosen` holds what is chosen, `__ms` how long the next answers take. With `__hold` an
-// answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
-// field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
+// (`#dialog&long`), where its list opens above it: `#part=` names it. The name of each entry is its value too. Nobody
+// can choose the people in `#away=`. `__chosen` holds what is chosen, `__ms` how long the next answers take. With
+// `__hold` an answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes,
+// also one that the field no longer waits for. Time stands still between two presses until the test moves `__clock`,
+// however busy the machine is.
 
 export type Part = "select" | "closing" | "options" | "eight" | "picker" | "lookup" | "one" | "tags" | "chips";
 declare global {
@@ -42,11 +43,18 @@ window.__ms = 0;
 window.__clock = 10_000;
 performance.now = () => window.__clock;
 window.__pressAnswers = [];
+const options = new URLSearchParams(location.hash.slice(1));
+const away = options.get("away")?.split(",") ?? [];
 const load: LookupLoad = (query, { limit }) => {
   const found = people.filter((name) => name.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
   // new objects every time, as an answer of a server has
   const answer = () => ({
-    items: found.map((name) => ({ value: name, label: name, meta: `${name.toLowerCase().replace(" ", ".")}@werk.example` })),
+    items: found.map((name) => ({
+      value: name,
+      label: name,
+      meta: `${name.toLowerCase().replace(" ", ".")}@werk.example`,
+      ...(away.includes(name) ? { unavailable: "On leave" } : {}),
+    })),
   });
   return new Promise((done) => {
     if (window.__hold) window.__pressAnswers.push({ query, give: () => done(answer()) });
@@ -54,7 +62,6 @@ const load: LookupLoad = (query, { limit }) => {
   });
 };
 
-const options = new URLSearchParams(location.hash.slice(1));
 const Fields = () => {
   const [chosen, setChosen] = createSignal<string[]>(options.get("chosen")?.split(",").filter(Boolean) ?? []);
   window.__chosen = chosen();

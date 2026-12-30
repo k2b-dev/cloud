@@ -291,6 +291,34 @@ describe("the permission editor on v2", () => {
         }
       });
 
+  // The picker shows who is taken already, here the last two, and nobody can choose them: the list ends before them.
+  test("after the last person who can be chosen the arrow down starts over with the first who is not chosen yet", async () => {
+    const { context, tab, errors } = await open(views[0]!, "?taken");
+    try {
+      await tab.getByRole("region", { name: "New chat" }).getByRole("button", { name: /Add/ }).click();
+      const panel = tab.getByRole("dialog", { name: "People" });
+      await panel.getByRole("searchbox").fill("falk");
+      const last = panel.getByRole("option", { name: /Henri Falk/ });
+      await last.waitFor();
+      await settled(tab);
+      expect(await last.getAttribute("aria-disabled")).toBe("true");
+      expect(await last.textContent()).toContain("Already in the chat");
+      await panel.getByRole("option", { name: /Finn Falk/ }).focus();
+      for (const key of ["Enter", "ArrowDown", "Enter", "ArrowDown", "Enter"]) {
+        await tab.keyboard.press(key);
+        await settled(tab);
+      }
+      expect(await tab.evaluate(() => [...(window as unknown as { picked: string[] }).picked])).toEqual([
+        "Finn Falk",
+        "Ada Falk",
+        "Ben Falk",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   for (const view of [views[0]!, views[2]!])
     test(`${view.name} px: a picker of several holds chips, offers service accounts, and works from the keyboard`, async () => {
       const { context, tab, errors } = await open(view);

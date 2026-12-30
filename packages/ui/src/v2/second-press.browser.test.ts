@@ -39,6 +39,8 @@ type Options = {
   /** A pen presses, which only Chromium can play. */
   pen?: boolean;
   chosen?: readonly string[];
+  /** The people whom nobody can choose. */
+  away?: readonly string[];
   dialog?: boolean;
   long?: boolean;
   dark?: boolean;
@@ -49,7 +51,7 @@ const fingers = new WeakSet<Page>();
 /** The pages on which a pen presses. */
 const pens = new WeakMap<Page, CDPSession>();
 const withPage = async (
-  { part, width = 1440, touch = width === 390, pen, chosen = [], dialog, long, dark, height = 900 }: Options,
+  { part, width = 1440, touch = width === 390, pen, chosen = [], away = [], dialog, long, dark, height = 900 }: Options,
   run: (page: Page) => Promise<void>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
@@ -65,7 +67,7 @@ const withPage = async (
       }),
     );
     await page.goto(
-      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}`,
+      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}&away=${encodeURIComponent(away.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -665,6 +667,52 @@ for (const [from, keys, people, at] of RANGES)
     await withPage({ part: "lookup" }, async (page) => {
       await row(page, from).focus();
       for (const key of keys.split(" ")) await page.keyboard.press(key);
+      await settled(page);
+      const focus = await page.evaluate(() => document.activeElement?.textContent ?? "");
+      expect([(await chosen(page)).map(initials).sort().join(" "), initials(focus).slice(0, 2)]).toEqual([people, at]);
+    });
+  });
+
+// The same where nobody can choose some of the people: the arrows pass over them, so the list begins and ends with the
+// people whom somebody can choose. "held" is the arrow down that repeats.
+const [LAST, TWO, FIRST, MIDDLE] = [["Ben Conrad"], ["Ben Brandt", "Ben Conrad"], ["Ada Albers"], ["Ada Conrad"]];
+const REST = ["Ada Albers", "Ada Brandt", "Ada Ebert", "Ada Falk", "Ben Albers", "Ben Brandt", "Ben Conrad"];
+const AWAY = [
+  [LAST, "Ben Brandt", "Enter ArrowDown Enter ArrowDown Enter ArrowDown Enter", "AA AB AC BB", "AC"],
+  [LAST, "Ben Brandt", "press ArrowDown Enter ArrowDown Enter ArrowDown Enter", "AA AB AC BB", "AC"],
+  [LAST, "Ben Brandt", "Enter Shift+ArrowDown Shift+ArrowDown", "BB", "BB"],
+  [LAST, "Ben Brandt", "Enter ArrowUp held", "BB", "BB"],
+  [LAST, "Ben Brandt", "ArrowDown", "", "BB"],
+  [LAST, "Ben Albers", "Enter ArrowDown", "BA", "BB"],
+  [TWO, "Ben Albers", "Enter ArrowDown Enter", "AA BA", "AA"],
+  [TWO, "Ben Albers", "press ArrowDown Enter", "AA BA", "AA"],
+  [TWO, "Ben Albers", "Enter Shift+ArrowDown", "BA", "BA"],
+  [TWO, "Ben Albers", "Enter ArrowUp held", "BA", "BA"],
+  [TWO, "Ben Albers", "Enter ArrowDown Shift+ArrowDown", "AA AB BA", "AB"],
+  [FIRST, "Ada Brandt", "ArrowUp", "", ""],
+  [FIRST, "Ada Brandt", "press ArrowUp", "AB", ""],
+  [FIRST, "Ada Brandt", "Shift+ArrowUp", "AB", "AB"],
+  [FIRST, "Ben Conrad", "Enter ArrowDown Enter", "AB BC", "AB"],
+  [MIDDLE, "Ada Brandt", "Enter ArrowDown Enter", "AB AE", "AE"],
+  [MIDDLE, "Ada Brandt", "Enter Shift+ArrowDown", "AB AE", "AE"],
+  [MIDDLE, "Ada Ebert", "press ArrowUp", "AE", "AB"],
+  [REST, "Ada Conrad", "Enter ArrowDown", "AC", "AC"],
+  [REST, "Ada Conrad", "press ArrowDown Shift+ArrowDown", "AC", "AC"],
+  [REST, "Ada Conrad", "Enter ArrowUp", "AC", ""],
+] as const;
+for (const [away, from, keys, people, at] of AWAY)
+  test(`lookup where nobody can choose ${away.map(initials).join(" ")}, ${from}: ${keys}`, async () => {
+    await withPage({ part: "lookup", away }, async (page) => {
+      await row(page, from).focus();
+      for (const key of keys.split(" ")) {
+        if (key === "press") {
+          await settled(page);
+          await press(page, await middle(row(page, from)));
+        } else if (key === "held") {
+          for (let turn = 1; turn <= 4; turn += 1) await page.keyboard.down("ArrowDown");
+          await page.keyboard.up("ArrowDown");
+        } else await page.keyboard.press(key);
+      }
       await settled(page);
       const focus = await page.evaluate(() => document.activeElement?.textContent ?? "");
       expect([(await chosen(page)).map(initials).sort().join(" "), initials(focus).slice(0, 2)]).toEqual([people, at]);

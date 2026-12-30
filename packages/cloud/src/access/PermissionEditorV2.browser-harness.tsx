@@ -12,7 +12,8 @@ import { PermissionEditor, type PickedPrincipal, PrincipalPicker } from "./v2";
  * `?worst` lists the worst case (long, unbreakable and non-Latin names, many rows), `?members=N` gives the group N members, 20 a page. Below it, a picker of several
  * principals (`PrincipalPicker` of v2), as a new chat asks for its people: what it holds is on `window.picked`;
  * `?late` gives it a value after it mounted (a draft restored), `?failgrant` lets the first grant fail. A search for
- * "quarz" or "quitte" finds one person, one for "falk" eight, any other the same three.
+ * "quarz" or "quitte" finds one person, one for "falk" eight, any other the same three. With `?taken` the last two of
+ * the eight are in the chat already, so the picker shows them and nobody can choose them.
  */
 const params = new URLSearchParams(location.search);
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -142,6 +143,9 @@ globalThis.fetch = Object.assign(
   { preconnect: originalFetch.preconnect },
 );
 
+const taken = params.has("taken")
+  ? ["49", "50"].map((end) => ({ type: "user" as const, userId: `10000000-0000-4000-8000-0000000000${end}` }))
+  : undefined;
 const [picked, setPicked] = createSignal<PickedPrincipal[]>([]);
 // a draft restored after the page is live: a principal no search of this page has found
 if (params.has("late"))
@@ -208,6 +212,8 @@ render(
                 page.picked = next.map((entry) => entry.display.displayName);
               }}
               allowAuthenticated={false}
+              existing={taken}
+              takenReason={() => "Already in the chat"}
             />
           </Section>
         </Pane>
