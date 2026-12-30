@@ -105,7 +105,11 @@ export const programOf = async ({ id }: Person, scope: string): Promise<{ bearer
   return { bearer };
 };
 /** What the dialog "Access" of an app does. The example has none, so a test shares a board this way. */
-export const share = async (boardId: string, to: Pick<Person, "id"> | { serviceAccountId: string }, permission: "none" | "read" | "write") => {
+export const share = async (
+  boardId: string,
+  to: Pick<Person, "id"> | { serviceAccountId: string },
+  permission: "none" | "read" | "write",
+) => {
   const [userId, serviceAccountId] = "id" in to ? [to.id, null] : [null, to.serviceAccountId];
   const [access] = await sql<{ id: string }[]>`
     INSERT INTO auth.access (user_id, service_account_id, permission)
