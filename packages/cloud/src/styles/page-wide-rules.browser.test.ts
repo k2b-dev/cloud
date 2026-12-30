@@ -224,7 +224,7 @@ test.skipIf(browserName !== "chromium").each(lists)(
     try {
       await settled(page);
       expect(await page.locator("*").count()).toBeGreaterThan(2400);
-      expect(await page.locator(".probe-row").first().isVisible()).toBe(true);
+      await page.locator(".probe-row").first().waitFor({ state: "visible" });
       expect(await styledBy(page, () => document.querySelectorAll(".probe-row")[10]!.remove()), "a row goes").toBeLessThan(100);
       expect(await styledBy(page, () => document.querySelector("#page")!.classList.add("other")), "a class changes").toBeLessThan(100);
       const added = await styledBy(page, () => {
