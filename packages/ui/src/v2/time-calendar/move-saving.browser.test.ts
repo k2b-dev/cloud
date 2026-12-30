@@ -120,6 +120,22 @@ test("Undo after two quick changes of which the first was refused asks for the p
       expect([await dayOf(page, "tour"), await leftovers(page)]).toEqual(["2027-03-13", []]);
     });
   }
+  // A move after Undo counts more than that, and taking it back asks for no refused place either.
+  await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
+    const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+    for (const to of ["2027-03-18", "2027-03-16"]) await drag(page, await inside(page, "tour"), await inDay(page, to));
+    await undo();
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-25"));
+    for (const [at, stands] of [false, true, true, true].entries()) {
+      if (at === 3) await undo();
+      await answer(page, at, stands ? undefined : false);
+      await nextFrames(page);
+    }
+    expect((await changes(page)).slice(2)).toEqual([first, "move tour 2027-03-25T08:30 2027-03-25T09:15", first]);
+    await answer(page, 4);
+    await nextFrames(page);
+    expect([await dayOf(page, "tour"), await leftovers(page)]).toEqual(["2027-03-13", []]);
+  });
   // a first change that stands is where the second one goes back to, as before
   await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
     await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));

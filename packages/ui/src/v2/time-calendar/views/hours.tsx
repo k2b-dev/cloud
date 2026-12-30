@@ -342,8 +342,8 @@ const Hours = (props: ViewProps) => {
         return (by !== 0 && engine.rollBy(by)) || turns;
       },
       reveal({ day, minute }) {
-        // What still glides to a time stands there first, and does not take the picture away from this one.
-        calendar.begin(true);
+        // A glide that also rolls to a time would take the picture away from this one, so it ends. One to a page goes on.
+        calendar.begin(engine.rollsToTime());
         if (day < calendar.from() || day >= calendar.from() + days) calendar.goTo(day);
         if (minute === undefined) return;
         setCursor(clamp(Math.floor(minute / 60), 0, 23));

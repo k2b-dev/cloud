@@ -275,6 +275,47 @@ for (const step of ["week", "day"] as const) {
   }, 60_000);
 }
 
+for (const step of ["week", "day"] as const) {
+  test(`${step}: a page that was turned glides on when an arrow comes at once, and the focus is right`, async () => {
+    for (const turn of ["j", "k", "next"] as const)
+      for (const arrow of ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"]) {
+        await pages.open(scene({ step, date: "2027-03-10", manual: true }), { width: 1440, height: 900 }, async (page) => {
+          const run = (ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+          const left = () => page.evaluate(() => document.querySelector(".k2-tcal-hours-scroll")!.scrollLeft);
+          await run(2000);
+          await page.locator(".k2-tcal-area [data-hour]").focus();
+          await WAYS[turn](page);
+          await run(40);
+          const before = await left();
+          await page.keyboard.press(arrow);
+          const places = [before, await left()];
+          for (let frame = 0; frame < 16; frame++) {
+            await run(16);
+            places.push(await left());
+          }
+          const ways = places.slice(1).map((place, at) => Math.abs(place - places[at]!));
+          const day = dayOfKey("2027-03-10") + (step === "week" ? 7 : 1) * (turn === "k" ? -1 : 1);
+          // An arrow that leaves the page leads to the next one at once, as ever.
+          const by = arrow === "ArrowRight" ? 1 : arrow === "ArrowLeft" ? -1 : 0;
+          if (step === "week" || !by) {
+            // The arrow itself moves nothing sideways, and the glide goes on after it.
+            expect({ turn, arrow, jumps: ways[0]! > 1, glides: ways.filter((way) => way > 1).length > 5 }).toEqual({
+              turn,
+              arrow,
+              jumps: false,
+              glides: true,
+            });
+          }
+          const focus = await page.evaluate(() => {
+            const element = document.activeElement!;
+            return { day: element.closest<HTMLElement>("[data-day]")?.dataset.day, hidden: element.closest("[aria-hidden]") !== null };
+          });
+          expect({ turn, arrow, ...focus }).toEqual({ turn, arrow, day: keyOfDay(day + by), hidden: false });
+        });
+      }
+  }, 60_000);
+}
+
 test("after something new was begun and given up, the focus is on the chosen day, also when the place changed meanwhile", async () => {
   for (const [step, width] of [
     ["month", 390],

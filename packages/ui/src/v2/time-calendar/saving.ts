@@ -1,7 +1,7 @@
 import { announce } from "../announce";
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
-import type { SaveChange } from "./changes";
+import type { PutElsewhere, SaveChange } from "./changes";
 import { editMessages } from "./edit-messages";
 import { changedTimes, type Entry, readEntry } from "./entries";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
@@ -18,10 +18,13 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
   ...((sized || event.end !== undefined) && { end: times.end }),
 });
 
-/** A change that waits for its answer: the entry before it, and the change that had put it there and waits as well. */
-type Asked = { readonly entry: Entry; readonly before: Asked | undefined; refused: boolean };
+/** A change that was sent: the entry before it, the one before it that had no answer yet, and for an Undo what it takes back. */
+type Asked = { readonly entry: Entry; readonly before: Asked | undefined; readonly undoes?: Asked; refused: boolean };
 /** Where the entry stood before a change, for all that is known: a place that was refused was never one. */
-const stoodAt = ({ entry, before }: Asked): Entry => (before?.refused ? stoodAt(before) : entry);
+const stoodAt = ({ entry, before }: Asked): Entry => {
+  if (before?.refused) return stoodAt(before);
+  return before?.undoes ? stoodAt(before.undoes) : entry;
+};
 
 /**
  * Sends a change to the application: it shows at once, a message offers to take it back, and a refused one glides to
@@ -66,11 +69,30 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     });
   };
   /** Shows `next` until the application answers; true once it stands. */
-  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer, listed?: TimeCalendarEvent): Promise<boolean> => {
+  const send = async (
+    mine: Asked,
+    next: TimeCalendarEvent,
+    ask: (put: PutElsewhere) => TimeCalendarAnswer,
+    listed?: TimeCalendarEvent,
+  ): Promise<boolean> => {
     let left: DOMRect | undefined;
-    const asked = async () => {
+    asking.set(next.id, mine);
+    /** The next one in turn already knows how this one went. */
+    const noted = async (put: PutElsewhere) => {
       try {
-        const answer = await inTurn(next.id, ask);
+        const answer = await ask(put);
+        mine.refused = answer === false;
+        return answer;
+      } catch (error) {
+        mine.refused = true;
+        throw error;
+      } finally {
+        if (asking.get(next.id) === mine) asking.delete(next.id);
+      }
+    };
+    const asked = async (put: PutElsewhere) => {
+      try {
+        const answer = await inTurn(next.id, () => noted(put));
         if (answer === false) left = find(next.id)?.getBoundingClientRect();
         return answer;
       } catch (error) {
@@ -120,27 +142,24 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       dismiss();
       calendar.setMoved(next.id);
       const mine: Asked = { entry, before: asking.get(next.id), refused: false };
-      asking.set(next.id, mine);
-      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event).then((stands) => {
-        mine.refused = !stands;
-        if (asking.get(next.id) === mine) asking.delete(next.id);
-        return stands;
-      });
+      const sent = send(mine, next, () => ask(event, times), kind === "copy" ? undefined : event);
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {
         if (await sent) toast(text);
         return;
       }
+      // A request like every other: it has its turn, and a later one counts more.
       const undo = () => {
         const old = stoodAt(mine);
-        const { start, end, allDay } = old.event;
+        const placeOf = ({ event: { start, end, allDay } }: Entry) => ({ start, end, allDay });
         const current = calendar.index().get(event.id);
-        void send(current ? { ...current.event, start, end, allDay } : old.event, async () => {
-          if (!(await sent)) return false;
-          if (stoodAt(mine) === old) return ask(shown, timesAt(old, old));
-          // The change before this one was refused only now, so the entry goes to where it really stood.
-          undo();
-          return false;
+        const back: Asked = { entry: readEntry(shown, zone) ?? entry, before: asking.get(event.id), undoes: mine, refused: false };
+        void send(back, { ...(current ?? old).event, ...placeOf(old) }, async (put) => {
+          if (mine.refused) return false;
+          // The change before may have been refused only now. Then the entry goes to where it really stood.
+          const now = stoodAt(mine);
+          if (now !== old) put(placeOf(now));
+          return ask(shown, timesAt(now, now));
         });
       };
       const offer = toast(text, { undo });
