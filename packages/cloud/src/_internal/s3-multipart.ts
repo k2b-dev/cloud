@@ -25,6 +25,14 @@ const transfer = (bytes: number, rate = MIN_BYTES_PER_SECOND) => Math.ceil((byte
 // Copies stay inside the store; budget them at 1 MiB/s, far below any disk.
 const STORE_BYTES_PER_SECOND = MiB;
 
+/** What Bun's S3 client calls the errors of a connection that `fetch` reports with the names of the system. */
+const CONNECTION_CODES: Record<string, string> = {
+  ECONNREFUSED: "ConnectionRefused",
+  ENOTFOUND: "DNSResolveFailed",
+  ECONNRESET: "ConnectionClosed",
+  EPROTO: "TLSHandshakeFailed",
+};
+
 /** A request that got an answer (`answered`) proves the store refused it; without an answer the effect is unknown. */
 export class S3RequestFailure extends Error {
   constructor(
@@ -39,6 +47,14 @@ export class S3RequestFailure extends Error {
   }
   get answered(): boolean {
     return this.status !== undefined;
+  }
+  /** The `code` that Bun's S3 client gives the same failure, so that callers of `storage` meet one set of codes. */
+  get code(): string {
+    if (this.s3Code) return this.s3Code;
+    const { cause } = this;
+    if (this.answered || !(cause instanceof Error) || !("code" in cause)) return "UnknownError";
+    const code = String(cause.code);
+    return CONNECTION_CODES[code] ?? code;
   }
 }
 
@@ -212,11 +228,28 @@ export const headObject = async (connection: S3Connection, path: string, signal:
   if (!response.ok) throw new S3RequestFailure("lookup", response.status, undefined);
   const etag = response.headers.get("etag");
   if (!etag) throw new S3RequestFailure("lookup", response.status, "MissingETag");
-  return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined, etag };
+  return {
+    size: Number(response.headers.get("content-length")),
+    type: response.headers.get("content-type") ?? undefined,
+    etag,
+    lastModified: new Date(response.headers.get("last-modified") ?? Number.NaN),
+  };
 };
 
-/** A partial read must not silently turn into a full download or a shorter interval. */
-export async function readObjectRange(connection: S3Connection, path: string, start: number, endExclusive: number, signal: AbortSignal) {
+export const deleteObject = async (connection: S3Connection, path: string, signal: AbortSignal) => {
+  await send(connection, "delete", { method: "DELETE", key: path, signal: within(signal) });
+};
+
+/**
+ * One interval of an object, with the ETag of the answer. With `etag`, only from the object that has it. A partial read
+ * must not silently turn into a full download or a shorter interval. Only `signal` limits its time.
+ */
+export async function openObjectRange(
+  connection: S3Connection,
+  path: string,
+  { start, endExclusive, etag }: { start: number; endExclusive: number; etag?: string },
+  signal: AbortSignal,
+) {
   const length = endExclusive - start;
   const interval = `${start}-${endExclusive - 1}`;
   let response: Response;
@@ -224,11 +257,10 @@ export async function readObjectRange(connection: S3Connection, path: string, st
     response = await s3Request(connection, {
       method: "GET",
       key: path,
-      signal: within(signal, transfer(length)),
-      headers: { range: `bytes=${interval}`, "accept-encoding": "identity" },
+      signal,
+      headers: { range: `bytes=${interval}`, "accept-encoding": "identity", ...(etag === undefined ? {} : { "if-match": etag }) },
     });
   } catch (error) {
-    signal.throwIfAborted();
     throw new S3RequestFailure("range read", undefined, undefined, { cause: error });
   }
   const range = /^bytes (\d+-\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
@@ -245,5 +277,21 @@ export async function readObjectRange(connection: S3Connection, path: string, st
     await response.body?.cancel();
     throw new S3RequestFailure("range read", response.status, "InvalidRangeResponse");
   }
-  return response.body;
+  return { body: response.body, etag: response.headers.get("etag") };
 }
+
+/** The same as one stream, with a limit for the whole time it may take. */
+export const readObjectRange = async (
+  connection: S3Connection,
+  path: string,
+  start: number,
+  endExclusive: number,
+  signal: AbortSignal,
+): Promise<ReadableStream<Uint8Array>> => {
+  try {
+    return (await openObjectRange(connection, path, { start, endExclusive }, within(signal, transfer(endExclusive - start)))).body;
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
+  }
+};

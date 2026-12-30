@@ -1,3 +1,4 @@
+import type { SQL } from "bun";
 import type { Context, Env, MiddlewareHandler } from "hono";
 import { createMiddleware } from "hono/factory";
 import { matchedRoutes } from "hono/route";
@@ -15,6 +16,7 @@ import {
 } from "../../contracts/shared";
 import { connections } from "../../runtime/connections";
 import { isAccountExpired } from "../../services/account-model";
+import { isAdmittedSourceCurrent } from "../../services/identity/nested-invocation";
 import { isReservedWorkloadApiCredential } from "../../services/identity/workload-auth";
 import { oauthTokens } from "../../services/oauth-tokens";
 import { serviceAccountCredentials } from "../../services/service-account-credentials";
@@ -324,14 +326,26 @@ export const loadAuthenticatedActor = (
  * that credential still authenticates the same actor; pass the same
  * `oauthAudience` the route admitted with. Invocation credentials are bound to
  * one call and always fail.
+ *
+ * A long change asks again before it commits: pass its READ COMMITTED
+ * transaction as `db`; any other isolation level throws, because it would only
+ * see how things were when the transaction began. Everything is then read on
+ * that connection, because a second one could wait for a pool whose connections
+ * all wait for the same. The token itself, with its audience, was verified when
+ * the request was admitted, so `oauthAudience` cannot be passed along.
  */
 export const isRequestCredentialCurrent = async (
   c: Context<AuthContext>,
-  options: Pick<RoleOptions, "oauthAudience"> = {},
+  options: (Pick<RoleOptions, "oauthAudience"> & { db?: undefined }) | { db: SQL; oauthAudience?: undefined } = {},
 ): Promise<boolean> => {
   const actor = c.get("actor");
   if (!actor) return false;
   const credentialKind = c.get("credentialKind");
+  if (options.db) {
+    const proof = c.get("credentialProof");
+    if (!proof || proof.kind !== credentialKind) return false;
+    return isAdmittedSourceCurrent({ proof, actor, bearer: session.getBearerToken(c) }, options.db);
+  }
   if (credentialKind === "session") {
     const token = c.get("sessionToken");
     if (!token || actor.kind !== "user") return false;

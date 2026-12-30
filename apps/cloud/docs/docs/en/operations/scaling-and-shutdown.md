@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-25
+updated: 2026-12-28
 ---
 
 # Scaling and shutdown
@@ -171,7 +171,9 @@ handler calls `setRequestTimeout(c, seconds)` before the work, then restores
 `REQUEST_IDLE_TIMEOUT_SECONDS` in `finally`. The timer is coarse; elapsed time
 can exceed the configured interval. The gateway's separate 240-second response-header
 deadline starts after the upload (immediately for bodyless requests) and
-does not raise the app's timeout. Code routes also bound the upload phase to
+does not raise the app's timeout. While an answer with
+`Content-Disposition: attachment` flows, the gateway waits up to 240 seconds
+for a reader who takes no bytes, and closes the client connection afterwards. Code routes also bound the upload phase to
 240 seconds before that header budget begins. See [Answer slow requests](/en/docs/server/http#answer-slow-requests)
 for the public helper and a GET example. Stream with regular traffic or use a
 background job when the work exceeds the 240-second synchronous budget.

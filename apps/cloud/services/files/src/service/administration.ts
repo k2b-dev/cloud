@@ -2,8 +2,8 @@ import { sql } from "@k2b/cloud";
 import { isManagerEntry, userFromActor } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { fail, ok, type Result } from "@k2b/stdlib";
-import { type PageQuery, type StorageOverviewList, type StoragePrincipal, StoragePrincipalSchema } from "../contracts";
-import { requireAdministrator, type StorageCaller } from "../permissions";
+import { type PageQuery, type StorageOverviewList, type StoragePrincipal, StoragePrincipalSchema, type StorageUsage } from "../contracts";
+import { canonicalId, requireAdministrator, type StorageCaller, storageNotFound } from "../permissions";
 import { administerStorage, appointManager, described, personalStorageRefused, readEntries } from "./access";
 import { recordActivity } from "./activity";
 import { storageName } from "./names";
@@ -51,6 +51,24 @@ export const listAllStorages = async (caller: StorageCaller, query: PageQuery): 
     })),
     nextCursor: rows.length > page.length ? (page.at(-1)?.id ?? null) : null,
   });
+};
+
+/**
+ * How much one storage holds, for administrators. It reads every file of the storage, so it answers for one storage when
+ * somebody asks and never for each row of the list above.
+ */
+export const storageUsage = async (caller: StorageCaller, id: string): Promise<Result<StorageUsage>> => {
+  const admitted = requireAdministrator(caller.authority);
+  if (!admitted.ok) return admitted;
+  const [usage] = await sql<{ files: number; size: number; earlier: number }[]>`
+    SELECT COUNT(version.id) FILTER (WHERE version.id = entry.version_id)::int AS files,
+      COALESCE(SUM(version.size) FILTER (WHERE version.id = entry.version_id), 0)::float8 AS size,
+      COALESCE(SUM(version.size) FILTER (WHERE version.id <> entry.version_id), 0)::float8 AS earlier
+    FROM files.storages storage
+    LEFT JOIN files.entries entry ON entry.storage_id = storage.id AND entry.version_id IS NOT NULL
+    LEFT JOIN files.versions version ON version.entry_id = entry.id
+    WHERE storage.id = ${canonicalId(id)}::uuid GROUP BY storage.id`;
+  return usage ? ok({ files: usage.files, size: usage.size, earlierVersions: usage.earlier }) : storageNotFound();
 };
 
 const recordAdministration = async (

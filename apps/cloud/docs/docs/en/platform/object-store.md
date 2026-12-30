@@ -348,6 +348,10 @@ parts (see [Object store operations](/en/docs/operations/object-store)).
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
 `stat()` or `await file.size` to inspect metadata without downloading data.
+`stat({ signal })` and `delete({ signal })` end their request to S3 when the
+signal aborts, so a store that never answers does not keep the connection. S3
+may still carry out a delete that was sent before. Other failures have the same
+`code` as without a signal.
 For a preview or a resumable download, request an exact interval. The start
 is zero-based and the end is exclusive. For example, this reads 512 bytes
 in a single S3 request after the app has checked access.
@@ -358,8 +362,55 @@ const preview = file.stream({ range: { start: 1024, endExclusive: 1536 }, signal
 
 An interval must be nonempty and fit both byte budgets. A missing byte, a
 different interval or a full response in place of HTTP 206 fails the read.
+The whole read may take one minute and one more second for each 64 KiB, also
+when the reader is the slow side. For a reader who may take longer, use
+[`download`](#pass-a-file-on-to-a-person).
 Use `file.stream()` for an empty object. Only send range headers to the caller
 after validating the requested interval against the size of the authorized object.
+
+### Pass a file on to a person
+
+`stream()` keeps one request to S3 open until the reader has everything. A
+person may have a slow line or pause a download for minutes. Use `download()`
+for them. It returns the same bytes as `stream({ range })`:
+
+```ts
+const body = file.download({ range: { start: 0, endExclusive: size }, signal: c.req.raw.signal });
+```
+
+It asks S3 for pieces of 1 MiB, at most two ahead of the reader, and passes a
+piece on when it is complete. While the reader pauses, no request to S3 is open. One
+download holds less than 4 MiB in memory.
+
+A download has no limit for its whole time, nor for a piece. It ends early only when:
+
+- `signal` aborts or the reader cancels the stream. Open requests to S3 end with it.
+- S3 sends no byte for 30 seconds while a piece is missing. `silentMs` changes
+  this time. A slow line that keeps sending is no failure, and time in which the
+  reader pauses and nothing is missing does not count.
+- S3 gives an answer that asking again cannot change: the object is gone, access is
+  denied, or the bytes are not the ones asked for.
+- The object was replaced meanwhile. All pieces come from the same object, which
+  S3 checks with `If-Match`.
+
+When S3 is busy (HTTP 5xx, 408, or 429) or a connection breaks, the download asks
+again for the missing bytes, after 250 ms at first and later every 4 seconds,
+until those 30 seconds are over. Only a failure of the very first request is
+reported at once, because you can still answer with an error then. Read the first
+bytes before you send the headers.
+
+After that, a failure breaks the stream. The person's connection then breaks as
+well, so a part of a file never looks complete.
+
+If the reader has waited 10 seconds for the next piece, a third of `silentMs`, they
+get the bytes of it that are there. If none are there, the download asks for no other
+piece until this one is complete. It stops the requests for the pieces ahead, and
+keeps what has arrived of them. So S3 causes at most about 40 seconds without traffic. Then the reader gets
+bytes, or the download ends.
+
+The interval has to be nonempty and fit the operator's limit. Your HTTP
+connection has a limit of its own for a reader who takes nothing, see
+[Let a download take its time](/en/docs/server/http#let-a-download-take-its-time).
 
 The wrapper exposes no raw S3 client, credentials, ACL controls, or transport
 overrides.

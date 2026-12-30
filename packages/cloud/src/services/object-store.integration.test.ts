@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { distinctBytes } from "../../../../scripts/fixtures/paced-object-store";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { objectStoreArea } from "../_internal/object-store-area";
 import { objectStoreBackend } from "../_internal/object-store-config";
@@ -75,6 +76,56 @@ suite("platform object store against S3", () => {
       expect(await read(4, 5)).toEqual(new Uint8Array([255]));
       await expect(read(4, 6)).rejects.toThrow();
       await expect(read(5, 6)).rejects.toThrow();
+    });
+
+    test("a download brings exactly the interval, and never bytes of two versions", async () => {
+      inApp(`download-${suffix}`);
+      const file = tracked("large.bin");
+      const [content, other] = [distinctBytes(9 * 1024 ** 2 + 3), distinctBytes(18 * 1024 ** 2).slice(9 * 1024 ** 2 - 3)];
+      await file.write(content);
+      const end = content.length;
+      for (const [start, endExclusive] of [
+        [0, end],
+        [1_000_001, 7_654_321],
+        [end - 1, end],
+      ] as const) {
+        const bytes = await new Response(file.download({ range: { start, endExclusive } })).bytes();
+        expect(Buffer.from(bytes).equals(content.subarray(start, endExclusive))).toBe(true);
+      }
+      await expect(new Response(file.download({ range: { start: 0, endExclusive: end + 1 } })).bytes()).rejects.toThrow();
+      const parts: Uint8Array[] = [];
+      let replaced = false;
+      const reading = (async () => {
+        for await (const part of file.download({ range: { start: 0, endExclusive: end } })) {
+          parts.push(part);
+          if (!replaced) await file.write(other);
+          replaced = true;
+        }
+      })();
+      // S3 checks the ETag itself. A store that did not would be caught by the ETag of its answer.
+      await expect(reading).rejects.toMatchObject({ status: 412 });
+      const got = Buffer.concat(parts);
+      expect(got.length).toBeLessThan(end);
+      expect(got.equals(content.subarray(0, got.length))).toBe(true);
+    });
+
+    test("stat and delete answer the same with a signal as without one", async () => {
+      inApp(`signal-${suffix}`);
+      const { signal } = new AbortController();
+      const [typed, untyped, missing] = [tracked("typed.txt"), tracked("untyped"), tracked("missing")];
+      await typed.write("typed", { type: "text/plain" });
+      await untyped.write("");
+      for (const file of [typed, untyped]) {
+        const [without, withSignal] = [await file.stat(), await file.stat({ signal })];
+        // Bun answers with a native object, whose values do not count as its own fields.
+        expect(withSignal).toEqual({ size: without.size, etag: without.etag, type: without.type, lastModified: without.lastModified });
+        await file.delete({ signal });
+        expect(await file.exists()).toBe(false);
+      }
+      // Deleting what is gone is not an error, asking for it is.
+      await missing.delete();
+      await missing.delete({ signal });
+      for (const options of [undefined, { signal }]) await expect(missing.stat(options)).rejects.toMatchObject({ code: "NoSuchKey" });
     });
 
     test("isolates two apps, both visibility parts, metadata, copying, listing, and signed requests", async () => {

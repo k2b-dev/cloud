@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { type AuthContext, auth, type PermissionLevel, type Principal } from "@k2b/cloud/server";
+import { type AuthContext, auth, type PermissionLevel, type Principal, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
@@ -14,21 +14,39 @@ const server = new Hono<AuthContext>()
   .use(requireAppAccess(app.meta, async () => new Response("denied", { status: 403 })))
   .route("/api/files", api);
 
+/** The same behind a real HTTP server with the idle limit of a running application, for tests of connections. `limit` changes what a route asks for. */
+export const listen = (limit = (seconds: number) => seconds) =>
+  Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+    fetch: (incoming, connection) =>
+      server.fetch(incoming, { timeout: (of: Request, seconds: number) => connection.timeout(of, limit(seconds)) }),
+  });
+
 export type Caller = { id: string; name: string; principal: Principal; headers: Record<string, string> };
 export type Level = Exclude<PermissionLevel, "none">;
 type Answer = { status: number; body: any };
 
 const unique = () => crypto.randomUUID().slice(0, 8);
 
+/** A request as it is, for tests that look at headers and bytes. `connection` stands for the server that answers it. */
+export const request = async (caller: Caller, path: string, init: RequestInit = {}, connection?: object): Promise<Response> =>
+  server.request(
+    `https://cloud.example.test/api/files${path}`,
+    { ...init, headers: { "x-forwarded-for": uniqueCallerAddress(), ...caller.headers, ...Object.fromEntries(new Headers(init.headers)) } },
+    connection,
+  );
+
+/** Sends bytes as they are, and everything else as JSON. */
 export const send = async (caller: Caller, method: string, path: string, body?: unknown): Promise<Answer> => {
-  const response = await server.request(`https://cloud.example.test/api/files${path}`, {
+  const response = await request(caller, path, {
     method,
-    headers: {
-      "x-forwarded-for": uniqueCallerAddress(),
-      ...caller.headers,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(body === undefined
+      ? {}
+      : body instanceof Uint8Array
+        ? { body: new Blob([new Uint8Array(body)]), headers: { "content-type": "application/octet-stream" } }
+        : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
   });
   const text = await response.text();
   return { status: response.status, body: text.startsWith("{") || text.startsWith("[") ? JSON.parse(text) : text };

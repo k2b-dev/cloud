@@ -7,20 +7,32 @@ import {
   createPermissionContext,
   getLocale,
   grantRule,
+  isRequestCredentialCurrent,
   type PermissionLevel,
   type RequestAuthority,
   respond,
   userFromActor,
 } from "@k2b/cloud/server";
-import { accounts, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
+import { accounts, canUseApp, serviceAccountUsesOwnGrants, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
+import { app } from "./config";
+import { refuse } from "./service/messages";
 
 export const FILES_APP_ID = "files";
 
 /** Who asks, with the credential they ask with. */
-export type StorageCaller = { authority: RequestAuthority; locale: string; signal?: AbortSignal };
+export type StorageCaller = {
+  authority: RequestAuthority;
+  locale: string;
+  signal?: AbortSignal;
+  /**
+   * Whether a new request of this caller would still get in: the account, the credential, and the access to Files. The
+   * platform decides that. A change asks before it commits, on its own connection.
+   */
+  stillAdmitted(tx: typeof sql): Promise<Result<void>>;
+};
 export type StorageLevel = Exclude<PermissionLevel, "none">;
 
 /** The one answer for everything a caller may not know about. Never say more, such as that a storage is deleted. */
@@ -68,6 +80,76 @@ export const requireStorage = async (
   return ok({ id: authorizedId(allowed.data, storageGrant, minimum), permission });
 };
 
+/** A file or folder as it was when its permission was read, with the current version of a file. */
+export type TreeEntry = {
+  id: string;
+  storage_id: string;
+  parent_id: string | null;
+  name: string | null;
+  created_at: Date;
+  version_id: string | null;
+  content_id: string | null;
+  size: number | null;
+  fingerprint: string | null;
+  version_created_at: Date | null;
+};
+/** The columns of `TreeEntry`, for a statement with `files.entries entry LEFT JOIN files.versions version`. */
+export const entryColumns = () => sql`entry.id, entry.storage_id, entry.parent_id, entry.name, entry.created_at, entry.version_id,
+  version.content_id, version.size::float8 AS size, encode(version.fingerprint, 'hex') AS fingerprint, version.created_at AS version_created_at`;
+
+/**
+ * What the caller may do with these files and folders, read now, in the order of `wanted`. The storage an entry is in
+ * decides. An entry that does not exist, one of a storage the caller cannot read, and one of a deleted storage get the
+ * same answer after the same two statements. Pass the transaction that changes them as `db`, after locking the storages.
+ */
+export const requireEntries = async (
+  caller: StorageCaller,
+  wanted: readonly { id: string; minimum: StorageLevel }[],
+  db = sql,
+): Promise<Result<TreeEntry[]>> => {
+  const ids = wanted.map(({ id }) => canonicalId(id));
+  const rows = await db<TreeEntry[]>`
+    SELECT ${entryColumns()} FROM files.entries entry
+    JOIN files.storages storage ON storage.id = entry.storage_id AND storage.deleted_at IS NULL
+    LEFT JOIN files.versions version ON version.entry_id = entry.id AND version.id = entry.version_id
+    WHERE entry.id = ANY(${toPgUuidArray(ids)}::uuid[])`;
+  const found = ids.map((id) => rows.find((row) => row.id === id));
+  const storages = found.map((entry) => entry?.storage_id ?? NO_STORAGE);
+  const context = createPermissionContext(caller.authority, { app: FILES_APP_ID, db, signal: caller.signal });
+  // One statement reads the levels of all storages; the context keeps them for the answers below.
+  await context.requireMany(storageGrant, storages, "read");
+  const entries: TreeEntry[] = [];
+  for (const [index, { minimum }] of wanted.entries()) {
+    const entry = found[index];
+    const storage = storages[index] ?? NO_STORAGE;
+    if (!entry || !(await context.require(storageGrant, storage, "read")).ok) return refuse(caller.locale, "NOT_FOUND");
+    if (!(await context.require(storageGrant, storage, minimum)).ok) return refuse(caller.locale, "FORBIDDEN");
+    entries.push(entry);
+  }
+  return ok(entries);
+};
+
+/** Reads once more, right before a change is stored, whether the caller gets in and has the permission in the storages that `requireEntries` found. */
+export const requireStillAllowed = async (
+  caller: StorageCaller,
+  storages: readonly { storageId: string; minimum: StorageLevel }[],
+  db: typeof sql,
+): Promise<Result<void>> => {
+  const admitted = await caller.stillAdmitted(db);
+  if (!admitted.ok) return admitted;
+  const context = createPermissionContext(caller.authority, { app: FILES_APP_ID, db, signal: caller.signal });
+  await context.requireMany(
+    storageGrant,
+    storages.map(({ storageId }) => storageId),
+    "read",
+  );
+  for (const { storageId, minimum } of storages) {
+    if (!(await context.require(storageGrant, storageId, "read")).ok) return refuse(caller.locale, "NOT_FOUND");
+    if (!(await context.require(storageGrant, storageId, minimum)).ok) return refuse(caller.locale, "FORBIDDEN");
+  }
+  return ok();
+};
+
 /** The most this credential may do in Files, whatever its account may do. */
 export const credentialLevel = (authority: RequestAuthority): PermissionLevel => actorCredentialScopeCeiling(authority, FILES_APP_ID);
 
@@ -105,8 +187,15 @@ export const admitCaller: MiddlewareHandler<AuthContext> = auth.readOnlyMiddlewa
   await next();
 });
 
-export const callerOf = (c: Context<AuthContext>): StorageCaller => ({
-  authority: auth.getAuthority(c),
-  locale: getLocale(c),
-  signal: c.req.raw.signal,
-});
+export const callerOf = (c: Context<AuthContext>): StorageCaller => {
+  const [authority, locale, signal] = [auth.getAuthority(c), getLocale(c), c.req.raw.signal];
+  return {
+    authority,
+    locale,
+    signal,
+    async stillAdmitted(tx) {
+      if (!(await isRequestCredentialCurrent(c, { db: tx }))) return refuse(locale, "SIGNED_OUT");
+      return (await canUseApp(authority, app.meta, { db: tx, signal })) ? ok() : refuse(locale, "NO_ACCESS");
+    },
+  };
+};
