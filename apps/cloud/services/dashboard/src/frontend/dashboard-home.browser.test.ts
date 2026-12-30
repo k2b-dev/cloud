@@ -586,12 +586,12 @@ describe("the dashboard on v2 in a browser", () => {
         const time = pickup.getByRole("textbox", { name: "Time" });
         await time.fill("12:30 PM");
         await time.press("Tab");
+        await settled(page);
         // every part shows all it holds, beside each other or, in a narrow tile, one below the other
         const cutOff = (input: HTMLInputElement) => input.scrollWidth > input.clientWidth;
         for (const part of [day, pickup.getByRole("textbox", { name: "Day" }), time]) expect(await part.evaluate(cutOff)).toBeFalse();
         const parts = await pickup.locator(".k2-input").evaluateAll((all) => all.map((part) => part.getBoundingClientRect().top));
         expect(parts[1]! > parts[0]!).toBe(size === "small" && view.touch);
-        await settled(page);
         await shoot(page, name("filled"));
         await day.fill("01/01/2027");
         const send = widget.getByRole("button", { name: "Rent", exact: true });

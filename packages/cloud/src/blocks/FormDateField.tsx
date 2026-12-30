@@ -87,8 +87,8 @@ export function FormDateField(props: {
 
   /**
    * The words of a corrected value keep their room until the form is sent again: the press that left the field may be on
-   * its button. The room is taken before the words go: WebKit scrolls a chat that is at its end as soon as
-   * it measures the shorter page, and does not scroll back.
+   * its button. The room is taken before the words go: WebKit scrolls a chat that is at its end as soon as it measures
+   * the shorter page, and does not scroll back.
    */
   const take = (value: string, wall?: string) => {
     if (root) root.style.minHeight = `${root.getBoundingClientRect().height}px`;
