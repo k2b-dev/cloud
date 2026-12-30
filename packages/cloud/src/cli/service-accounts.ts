@@ -25,8 +25,21 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PAGE_SIZE = 100;
 const NAME_MAX = 120;
 
+/** What `cld login` asks for by default, and `admin`. It names the profile in use, so no other one gets the wider sign-in. */
+const signInCommand = ({ options: { profile } }: CloudCliContext): string => {
+  const name = /^[\w.@-]+$/.test(profile) ? profile : `'${profile.replaceAll("'", "'\\''")}'`;
+  return `cld login ${name} --scope 'openid profile email offline_access read write admin'`;
+};
+
 /** The application or the gateway answered no, so nothing changed. */
-class Refused extends Error {}
+class Refused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
 
 /** The answer, or what it refuses in words that say what to do. */
 const accepted = async <T extends Answer>(ctx: CloudCliContext, type: string, answer: Promise<T>): Promise<Extract<T, { ok: true }>> => {
@@ -36,7 +49,7 @@ const accepted = async <T extends Answer>(ctx: CloudCliContext, type: string, an
 };
 const refusalOf = async (ctx: CloudCliContext, type: string, response: Answer): Promise<Error> => {
   const words = refusalWords(ctx, type, response, RefusalSchema.safeParse(await response.json().catch(() => null)).data);
-  return response.status < 500 ? new Refused(words) : new Error(words);
+  return response.status < 500 ? new Refused(words, response.status) : new Error(words);
 };
 /** A gateway without the application answers without JSON. */
 const refusalWords = (
@@ -66,10 +79,15 @@ const refusalWords = (
         en: "Cloud or the application takes care of this service account, so it cannot be changed here.",
         de: "Um dieses Dienstkonto kümmert sich Cloud oder die Anwendung. Hier lässt es sich nicht ändern.",
       });
+    case "ADMIN_SCOPE_REQUIRED":
+      return cliText(ctx, {
+        en: `This sign-in cannot manage service accounts, because it does not have the scope "admin". If you manage the object, sign in with: ${signInCommand(ctx)}`,
+        de: `Mit dieser Anmeldung lassen sich keine Dienstkonten verwalten, weil ihr der Scope „admin“ fehlt. Wenn du das Objekt verwaltest, melde dich an mit: ${signInCommand(ctx)}`,
+      });
     case "API_KEY_CANNOT_CHANGE_KEYS":
       return cliText(ctx, {
-        en: "An API key cannot create, replace or delete a key, and it cannot delete a service account. Sign in with: cld login. An API key can create an account without a key: add --no-key.",
-        de: "Ein API-Schlüssel kann keinen Schlüssel erzeugen, ersetzen oder löschen und kein Dienstkonto löschen. Melde dich an mit: cld login. Ein Konto ohne Schlüssel kann er erstellen: add --no-key.",
+        en: `An API key cannot create, replace or delete a key, and it cannot delete a service account. It can create an account without a key: add --no-key. For everything else sign in with: ${signInCommand(ctx)}`,
+        de: `Ein API-Schlüssel kann keinen Schlüssel erzeugen, ersetzen oder löschen und kein Dienstkonto löschen. Ein Konto ohne Schlüssel kann er erstellen: add --no-key. Für alles andere melde dich an mit: ${signInCommand(ctx)}`,
       });
     case "API_KEY_END_IN_PAST":
       return cliText(ctx, {
@@ -84,8 +102,8 @@ const refusalWords = (
   }
   if (status === 401)
     return cliText(ctx, {
-      en: "You are not signed in, or your sign-in has ended. Sign in with: cld login",
-      de: "Du bist nicht angemeldet, oder deine Anmeldung ist abgelaufen. Melde dich an mit: cld login",
+      en: `You are not signed in, or your sign-in has ended. Sign in with: ${signInCommand(ctx)}`,
+      de: `Du bist nicht angemeldet, oder deine Anmeldung ist abgelaufen. Melde dich an mit: ${signInCommand(ctx)}`,
     });
   if (status === 409)
     return cliText(ctx, {
@@ -207,19 +225,23 @@ const readPage = async (ctx: CloudCliContext, { type, client, objectId }: Target
   ).json();
 type Account = Awaited<ReturnType<typeof readPage>>["items"][number];
 
-const readAccount = async (ctx: CloudCliContext, target: Target): Promise<Account> => {
+const findAccount = async (ctx: CloudCliContext, target: Target): Promise<Account | null> => {
   for (let page = 1; ; page++) {
     const { items, pagination } = await readPage(ctx, target, page, PAGE_SIZE);
     const account = items.find(({ id }) => id === target.accountId);
     if (account) return account;
-    if (!pagination.has_next)
-      throw new Error(
-        cliText(ctx, {
-          en: `This object has no service account with the ID "${target.accountId}".`,
-          de: `Dieses Objekt hat kein Dienstkonto mit der ID „${target.accountId}“.`,
-        }),
-      );
+    if (!pagination.has_next) return null;
   }
+};
+const readAccount = async (ctx: CloudCliContext, target: Target): Promise<Account> => {
+  const account = await findAccount(ctx, target);
+  if (account) return account;
+  throw new Error(
+    cliText(ctx, {
+      en: `This object has no service account with the ID "${target.accountId}".`,
+      de: `Dieses Objekt hat kein Dienstkonto mit der ID „${target.accountId}“.`,
+    }),
+  );
 };
 
 /** The name as the server takes it, so nobody reads the words of a validator. */
@@ -556,7 +578,8 @@ const build = (locale?: string): CloudCliModule => {
         flags: { yes: confirmFlag(t("Delete the service account", "Das Dienstkonto löschen")) },
         examples: ["cld service-accounts rm inventory.item 42 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes"],
         async run({ ctx, args, flags }) {
-          const { type, client, objectId, accountId } = await findObject(ctx, args.account, 1);
+          const target = await findObject(ctx, args.account, 1);
+          const { type, client, objectId, accountId } = target;
           if (!flags.yes)
             throw new Error(
               t(
@@ -564,10 +587,26 @@ const build = (locale?: string): CloudCliModule => {
                 "Das Programm verliert sofort jeden Zugriff. Bestätige mit --yes.",
               ),
             );
-          await changed(ctx, LOST_CHANGE, () =>
-            accepted(ctx, type, client[":objectId"][":accountId"].$delete({ param: { objectId, accountId } })),
-          );
-          if (!printStructured(ctx, { id: accountId, deleted: true })) ctx.print(t("Service account deleted.", "Dienstkonto gelöscht."));
+          await readAccount(ctx, target);
+          const deleted = await changed(ctx, LOST_CHANGE, async () => {
+            try {
+              await accepted(ctx, type, client[":objectId"][":accountId"].$delete({ param: { objectId, accountId } }));
+              return true;
+            } catch (cause) {
+              // It was there a moment ago. When a connection breaks, Bun sends the request a second time by itself, and that
+              // one finds nothing. Only the list of an object that the person still sees proves that the account is gone.
+              if (cause instanceof Refused && cause.status === 404 && !(await findAccount(ctx, target))) return false;
+              throw cause;
+            }
+          });
+          const words = deleted
+            ? t("Service account deleted.", "Dienstkonto gelöscht.")
+            : t(
+                "The service account is gone already. This command deleted it and the answer got lost, or somebody else deleted it at the same time.",
+                "Das Dienstkonto ist schon gelöscht. Entweder hat es dieser Befehl gelöscht und die Antwort ging verloren, oder jemand anderes hat es gleichzeitig gelöscht.",
+              );
+          if (!printStructured(ctx, { id: accountId, deleted: true })) ctx.print(words);
+          else if (!deleted) ctx.error(words);
         },
       }),
     ],

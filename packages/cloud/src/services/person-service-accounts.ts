@@ -135,7 +135,7 @@ const create = async (
 const change = async <T>(
   { user, requestId }: Caller,
   accountId: string,
-  action: string,
+  { action, deletes }: { action: string; deletes?: boolean },
   run: (tx: TransactionSQL, account: PersonServiceAccount) => Promise<{ data: T; metadata?: Record<string, unknown> }>,
 ): Promise<Result<T>> => {
   const changed = await inAuditedTransaction(
@@ -143,7 +143,7 @@ const change = async <T>(
     async (tx) => {
       // Before any lock: whoever has no such account does not wait for the one who has it.
       await readAccount(tx, user.id, accountId);
-      if (!(await lockAccountChange(tx, { type: "user", userId: user.id }, accountId)))
+      if (!(await lockAccountChange(tx, { type: "user", userId: user.id }, accountId, { deletes })))
         return refuse(err.forbidden("This account cannot change service accounts."));
       const account = await readAccount(tx, user.id, accountId);
       return { target: { id: accountId, label: account.name }, ...(await run(tx, account)) };
@@ -154,7 +154,7 @@ const change = async <T>(
 };
 
 const rename = (caller: Caller, accountId: string, name: string) =>
-  change(caller, accountId, "service_account.update", async (tx) => {
+  change(caller, accountId, { action: "service_account.update" }, async (tx) => {
     await tx`UPDATE auth.service_accounts SET name = ${name} WHERE id = ${accountId}::uuid`;
     // The key carries the name of its account.
     await tx`UPDATE auth.service_account_credentials SET name = ${name}
@@ -167,7 +167,7 @@ const rename = (caller: Caller, accountId: string, name: string) =>
  * its name for histories and whose account it was, so a request that was repeated does not act a second time.
  */
 const remove = (caller: Caller, accountId: string) =>
-  change<void>(caller, accountId, "service_account.delete", async (tx, account) => {
+  change<void>(caller, accountId, { action: "service_account.delete", deletes: true }, async (tx, account) => {
     await tx`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
     return { data: undefined, metadata: { access: account.access, hadKey: account.key !== null } };
   });
@@ -179,10 +179,15 @@ const pictureOf = async (userId: string, accountId: string) => {
 };
 
 const changePicture = (caller: Caller, accountId: string, picture: SaveServiceAccountAvatar | "clear") =>
-  change(caller, accountId, picture === "clear" ? "service_account.avatar.clear" : "service_account.avatar.update", async (tx) => {
-    const data = await savePicture(tx, accountId, picture);
-    return { data, metadata: { kind: data.kind } };
-  });
+  change(
+    caller,
+    accountId,
+    { action: picture === "clear" ? "service_account.avatar.clear" : "service_account.avatar.update" },
+    async (tx) => {
+      const data = await savePicture(tx, accountId, picture);
+      return { data, metadata: { kind: data.kind } };
+    },
+  );
 
 /** Creates the key of an account that has none, or replaces the one that `replaces` names. */
 const addKey = async (
@@ -211,7 +216,7 @@ const addKey = async (
 
 /** The account keeps its name, its access and a block by an administrator. Nobody signs in with it until it has a new key. */
 const removeKey = (caller: Caller, accountId: string, keyId: string) =>
-  change(caller, accountId, "service_account_credential.revoke", async (tx) => {
+  change(caller, accountId, { action: "service_account_credential.revoke" }, async (tx) => {
     // A key that has expired ends with it. Otherwise the account would show that one next.
     const ended = await tx<{ id: string }[]>`
       UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now(), revoked_by = ${caller.user.id}::uuid

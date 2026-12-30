@@ -44,6 +44,7 @@ import { useTestSettings } from "../../../packages/cloud/src/services/settings/s
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
 import { tinyPng } from "../../../scripts/fixtures/image-metadata";
+import { inLockOrder } from "../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
@@ -218,8 +219,8 @@ suiteFor(
   };
   const create = async (path: string, level: string, credential = managerSession, key: { expiresAt?: string } | null = {}) =>
     answered(CreatedSchema, await send(credential, "POST", path, { name: `Import ${++count}`, level, key }), 201);
-  const createWithKey = async (path: string, level = "write") => {
-    const { account, key } = await create(path, level);
+  const createWithKey = async (path: string, level = "write", credential = managerSession) => {
+    const { account, key } = await create(path, level, credential);
     if (!key) throw new Error("The key is missing");
     return { account, key };
   };
@@ -532,10 +533,10 @@ suiteFor(
       if (!made.ok) throw new Error(made.error.message);
       return { id: row!.id, token: made.data.token };
     };
-    const limited = async (scopes: ("openid" | "read" | "write" | "admin")[]): Promise<Credential> => {
+    const limited = async (scopes: ("openid" | "read" | "write" | "admin")[], userId = manager): Promise<Credential> => {
       const client = await clients.getByClientId({ clientId: "cloud-cli" });
       const refresh = await refreshTokens.reserve({
-        userId: manager,
+        userId,
         authEpoch: 0,
         client: client!,
         scopes,
@@ -589,6 +590,62 @@ suiteFor(
       expect(await sql`SELECT id, name, status FROM auth.service_accounts ORDER BY id`).toEqual(before);
       expect([await signsIn(own.key.token), await signsIn(other.key.token)]).toEqual([true, true]);
       expect((await send(managerSession, "GET", path)).status).toBe(200);
+    });
+
+    test.each(
+      (["read", "read write"] as const).flatMap((scope) =>
+        (["manager", "editor", "stranger"] as const).map((who) => [scope, who] as const),
+      ),
+    )("a sign-in with only %s reads what it lacks, whatever is there: %s", async (scope, who) => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const own = await createWithKey(path);
+      const before = await listOf(path);
+      const credential = await limited(
+        ["openid", "read", ...(scope === "read" ? [] : ["write" as const])],
+        { manager, editor, stranger }[who],
+      );
+      for (const at of [path, `${SHELF_ROUTES}/not-there`])
+        for (const [method, route, body] of requests(at, own.account, own.key.id)) {
+          const answer = await send(credential, method, route, body);
+          expect({ method, route, status: answer.status, body: await answer.json() }).toEqual({
+            method,
+            route,
+            status: 403,
+            body: {
+              code: "ADMIN_SCOPE_REQUIRED",
+              message: "This sign-in cannot manage service accounts. Sign in with the OAuth scope admin.",
+            },
+          });
+        }
+      expect(await listOf(path)).toEqual(before);
+    });
+
+    test("with the scope admin everybody gets the answer that a browser gets", async () => {
+      const id = await shelf();
+      const path = `${SHELF_ROUTES}/${id}`;
+      const own = await createWithKey(path);
+      const list = requests(path, own.account, own.key.id);
+      const signedIn = (userId: string) => limited(["openid", "read", "write", "admin"], userId);
+      const refused = await answersOf(await signedIn(editor), list);
+      expect(refused).toEqual(list.map(() => ({ status: 403, code: "FORBIDDEN" })));
+      const hidden = await answersOf(await signedIn(stranger), list);
+      expect(hidden).toEqual(await answersOf(strangerSession, list));
+      const managing = await signedIn(manager);
+      expect(hidden).toEqual(await answersOf(managing, requests(`${SHELF_ROUTES}/not-there`, own.account, own.key.id)));
+      expect((await send(managing, "GET", path)).status).toBe(200);
+      const second = await createWithKey(path, "read", managing);
+      expect((await send(managing, "PATCH", `${path}/${second.account.id}`, { level: "write" })).status).toBe(200);
+      expect((await send(managing, "DELETE", `${path}/${second.account.id}`)).status).toBe(200);
+    });
+
+    test("an administrator without access to the object gets no more than anybody else", async () => {
+      const id = await shelf();
+      const own = await createWithKey(`${SHELF_ROUTES}/${id}`);
+      const list = requests(`${SHELF_ROUTES}/${id}`, own.account, own.key.id);
+      const administrator = await person(true);
+      expect(await statuses(await sessionOf(administrator), list)).toEqual([404]);
+      expect(await statuses(await limited(["openid", "read", "write", "admin"], administrator), list)).toEqual([404]);
     });
 
     test("a personal key manages accounts, but no key makes, replaces or ends a key", async () => {
@@ -695,6 +752,89 @@ suiteFor(
       go.resolve();
       return Promise.all([one, two]);
     };
+
+    // Both changes wait for an object that somebody else holds, each with every lock that it takes before. Whoever takes
+    // less than it needs there asks for the rest later, and the two then block each other.
+    describe("a deletion and another change of accounts, in both orders", () => {
+      let colleague: string;
+      let colleagueSession: Credential;
+      beforeAll(async () => {
+        colleague = await person();
+        colleagueSession = await sessionOf(colleague);
+      });
+      const shared = async () => {
+        const id = await shelf();
+        await share(id, colleague, "admin");
+        const path = `${SHELF_ROUTES}/${id}`;
+        return { id, path, account: (await createWithKey(path)).account.id };
+      };
+      type Shared = Awaited<ReturnType<typeof shared>>;
+      const remove =
+        (credential: Credential, { path }: Shared, account: string) =>
+        () =>
+          send(credential, "DELETE", `${path}/${account}`);
+      const answersInOrder = async (objects: Shared[], changes: (() => Promise<Response>)[]) => {
+        const ids = objects.map(({ id }) => id);
+        const answers = await inLockOrder((holder) => holder`SELECT 1 FROM shelves WHERE id IN ${sql(ids)} FOR UPDATE`, changes);
+        return Promise.all(answers.map(async (answer) => ({ status: answer.status, body: await answer.json() })));
+      };
+      const done = { status: 200, body: { deleted: true } };
+      const orders = [
+        ["the first person before the second", false],
+        ["the second person before the first", true],
+      ] as const;
+
+      test.each(orders)(
+        "of two deletions of one account one deletes it, and the other one reads that it is gone: %s",
+        async (_, turned) => {
+          const object = await shared();
+          const people = [managerSession, colleagueSession];
+          const changes = (turned ? people.reverse() : people).map((credential) => remove(credential, object, object.account));
+          const [first, second] = await answersInOrder([object], changes);
+          expect(first).toEqual(done);
+          expect(second).toMatchObject({ status: 404, body: { code: "NOT_FOUND" } });
+          expect(await writtenAt(shelfRef(object.id))).toEqual({ accounts: 0, keys: 0 });
+        },
+      );
+
+      test.each(orders)("two people delete two accounts, of one object and of two: %s", async (_, turned) => {
+        const [one, two] = [await shared(), await shared()];
+        const next = (await createWithKey(one.path)).account.id;
+        for (const pair of [
+          [remove(managerSession, one, one.account), remove(colleagueSession, one, next)],
+          [remove(managerSession, one, (await createWithKey(one.path)).account.id), remove(colleagueSession, two, two.account)],
+        ])
+          expect(await answersInOrder([one, two], turned ? pair.reverse() : pair)).toEqual([done, done]);
+        for (const { id } of [one, two]) expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+      });
+
+      test.each([
+        [
+          "an account is created",
+          (object: Shared) => () => send(colleagueSession, "POST", object.path, { name: "Late", level: "write", key: {} }),
+          201,
+        ],
+        [
+          "another account changes",
+          (object: Shared, next: string) => () => send(colleagueSession, "PATCH", `${object.path}/${next}`, { level: "read" }),
+          200,
+        ],
+        [
+          "another account gets a key",
+          (object: Shared, next: string) => () => send(colleagueSession, "POST", `${object.path}/${next}/key`, {}),
+          201,
+        ],
+      ] as const)("while one account is deleted, %s", async (_, change, status) => {
+        for (const turned of [false, true]) {
+          const object = await shared();
+          const next = (await create(object.path, "write", managerSession, null)).account.id;
+          const pair = [remove(managerSession, object, object.account), change(object, next)];
+          const answers = await answersInOrder([object], turned ? pair.reverse() : pair);
+          expect(answers.map((answer) => answer.status)).toEqual(turned ? [status, 200] : [200, status]);
+          expect((await listOf(object.path)).map(({ id }) => id)).not.toContain(object.account);
+        }
+      });
+    });
 
     test("an object that ends while an account is created leaves none", async () => {
       const id = await shelf();
@@ -1633,6 +1773,17 @@ suiteFor(
       const first = await createWithKey(path, "admin");
       // The list names the last run of a Code, and the end of an object is on record.
       expect((await asApplication(() => send(managerSession, "GET", path))).status).toBe(500);
+      // An answer that cannot be built takes back what it is about: nobody would have the key, or know of the account.
+      const bare = (await create(path, "write", managerSession, null)).account.id;
+      const before = await writtenAt(shelfRef(id));
+      for (const [route, body] of [
+        [path, { name: "Lost", level: "write", key: {} }],
+        [path, { name: "Lost", level: "write", key: null }],
+        [`${path}/${bare}/key`, {}],
+        [`${path}/${first.account.id}/key/${first.key.id}/replace`, {}],
+      ] as const)
+        expect((await asApplication(() => send(managerSession, "POST", route, body))).status).toBe(500);
+      expect(await writtenAt(shelfRef(id))).toEqual(before);
       expect(await asApplication(() => deleteShelf(id)).catch((error) => error.errno)).toBe("42501");
       expect(await signsIn(first.key.token)).toBe(true);
 

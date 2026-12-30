@@ -21,6 +21,7 @@ import {
   ServiceAccountKeySchema,
 } from "../contracts/shared";
 import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, respond, v } from "../server";
+import { oauthScopeByOperation } from "../server/middleware/auth";
 import { type ObjectServiceAccountCaller, type ObjectServiceAccountType, objectServiceAccounts } from "../services/object-service-accounts";
 
 /** Below the first routed prefix of the application, beside the other routes that Cloud adds to it. */
@@ -66,7 +67,10 @@ const ReplaceInput = z
 
 const errors = {
   401: jsonResponse(ErrorResponseSchema, "Nobody is signed in"),
-  403: jsonResponse(ErrorResponseSchema, "The caller is not a person who manages the object, or this sign-in may not do it"),
+  403: jsonResponse(
+    ErrorResponseSchema,
+    "The caller is not a person who manages the object, or this sign-in may not do it. `ADMIN_SCOPE_REQUIRED`: the sign-in lacks the scope `admin`",
+  ),
   404: jsonResponse(ErrorResponseSchema, "The object, the account or the key does not exist, or the caller may not see the object"),
   409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
 };
@@ -99,6 +103,8 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     requestId: c.req.header("x-request-id"),
   });
 
+  // Every change says `oauthScopeByOperation`, because the service checks the scope: a sign-in that is too weak gets the same
+  // answer for reading and for changing. A route without it needs the scope `write` at least, as everywhere.
   return new Hono<AuthContext>()
     .use("*", async (c, next) => {
       c.header("Cache-Control", "private, no-store");
@@ -125,6 +131,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .post(
       "/:objectId",
+      oauthScopeByOperation,
       // An API key outlives the phone: the mobile app cannot create one.
       auth.rejectAppSession,
       describe("Create a service account", "Creates the account with its level and, if `key` is set, with an API key.", {
@@ -138,6 +145,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .patch(
       "/:objectId/:accountId",
+      oauthScopeByOperation,
       describe("Change a service account", "Changes the name, the level at this object, or both.", {
         ...writeErrors,
         200: jsonResponse(ObjectServiceAccountSchema, "Service account changed"),
@@ -152,6 +160,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .delete(
       "/:objectId/:accountId",
+      oauthScopeByOperation,
       auth.rejectAppSession,
       describe("Delete a service account", "Deletes the account with its key and all its access.", {
         ...writeErrors,
@@ -178,6 +187,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .put(
       "/:objectId/:accountId/avatar",
+      oauthScopeByOperation,
       describe("Change the picture of a service account", "A photo, a customised robot, or which of them shows.", {
         ...writeErrors,
         200: jsonResponse(AvatarStateSchema, "Picture changed"),
@@ -192,6 +202,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .delete(
       "/:objectId/:accountId/avatar",
+      oauthScopeByOperation,
       describe("Delete the photo of a service account", "Its robot shows again.", {
         ...writeErrors,
         200: jsonResponse(AvatarStateSchema, "Photo deleted"),
@@ -204,6 +215,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .post(
       "/:objectId/:accountId/key",
+      oauthScopeByOperation,
       auth.rejectAppSession,
       describe("Create the API key of a service account", "Each account has at most one key.", {
         ...writeErrors,
@@ -219,6 +231,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .post(
       "/:objectId/:accountId/key/:keyId/replace",
+      oauthScopeByOperation,
       auth.rejectAppSession,
       describe(
         "Replace the API key of a service account",
@@ -240,6 +253,7 @@ const createTypeRoutes = (type: ObjectServiceAccountType) => {
     )
     .delete(
       "/:objectId/:accountId/key/:keyId",
+      oauthScopeByOperation,
       auth.rejectAppSession,
       describe("Delete the API key of a service account", "The account and its access stay. It only cannot sign in.", {
         ...writeErrors,
