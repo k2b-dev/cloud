@@ -318,7 +318,7 @@ export default function LogScreen(props: LogScreenProps) {
                 // three columns fit beside an open message at 1024; recipients, app and profile stand in its facts
                 // a date is never cut: its column is as wide as "24.11.2026, 09:00"
                 { title: t().created, width: { min: 140, default: 140 }, drop: true, cell: (row) => time(row.createdAt) },
-                { title: t().statusLabel, width: { min: 120, default: 140 }, cell: (row) => <MailChip status={row.status} /> },
+                { title: t().statusLabel, width: { min: 120, default: 160 }, cell: (row) => <MailChip status={row.status} /> },
               ]}
             />
           </Show>

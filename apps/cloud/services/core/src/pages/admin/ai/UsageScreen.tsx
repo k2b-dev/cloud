@@ -325,7 +325,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: t().negativeShare,
-              width: { min: 100, default: 120 },
+              width: { min: 100, default: 130 },
               align: "end",
               drop: true,
               sort: sortBy("negativeRate"),

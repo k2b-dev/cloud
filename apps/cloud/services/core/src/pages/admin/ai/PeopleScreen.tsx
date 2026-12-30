@@ -332,7 +332,13 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                   sort: sorted("lastUsed"),
                   cell: (row) => (row.lastUsed ? date(row.lastUsed) : "—"),
                 },
-                { title: t().tokens, drop: true, align: "end", cell: (row) => `${n(row.input)} / ${n(row.output)}` },
+                {
+                  title: t().tokens,
+                  width: { min: 130, default: 200 },
+                  drop: true,
+                  align: "end",
+                  cell: (row) => `${n(row.input)} / ${n(row.output)}`,
+                },
               ]}
             />
           </Section>
