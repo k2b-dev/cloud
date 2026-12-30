@@ -1,7 +1,9 @@
 import { describe, expect, jest, spyOn, test } from "bun:test";
 import { createServer } from "node:http";
 import { createConnection } from "node:net";
+import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.ts";
 import * as services from "@k2b/cloud/services";
+import { pausing, readAtPace } from "../../../../../scripts/fixtures/slow-reader";
 import { createProxyStats, type ProxyAvailability, proxyRequest } from "./proxy";
 import { buildRouteTable } from "./trie";
 
@@ -97,6 +99,73 @@ describe("upstream delivery", () => {
       telemetry.mockRestore();
     }
   });
+
+  test("a reader that pauses for longer than the idle limit gets the whole download", async () => {
+    const content = new Uint8Array(24 * 1024 ** 2).fill(7);
+    const app = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+      fetch(req, server) {
+        server.timeout(req, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+        return new Response(new Blob([content]).stream(), {
+          headers: { "Content-Disposition": "attachment", "Cache-Control": "no-transform" },
+        });
+      },
+    });
+    const table = buildRouteTable([{ prefix: "/", appId: "download", baseUrl: app.url.href }]);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+      fetch: (req, server) => proxyRequest(req, table, createProxyStats(), () => {}, null, server.timeout.bind(server)),
+    });
+    try {
+      // fixed wait: the idle timer of Bun is native and coarse, so the pause has to be longer than its ten seconds.
+      const arrived = await readAtPace(gateway.url, {}, pausing(1024 ** 2, 20_000));
+      expect({ size: arrived.byteLength, same: Bun.hash(arrived) === Bun.hash(content) }).toEqual({ size: content.byteLength, same: true });
+    } finally {
+      await gateway.stop(true);
+      await app.stop(true);
+      telemetry.mockRestore();
+    }
+  }, 40_000);
+
+  test("an upload is not cut off while the app is busy with the first bytes for longer than the idle limit", async () => {
+    const content = new Uint8Array(24 * 1024 ** 2).fill(7);
+    const app = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+      async fetch(req, server) {
+        server.timeout(req, REQUEST_IDLE_TIMEOUT_MAX_SECONDS);
+        let size = 0;
+        for await (const part of req.body ?? []) {
+          // fixed wait: the idle timer of Bun is native and coarse, so the app has to be busy for longer than its ten seconds.
+          if (size === 0) await Bun.sleep(20_000);
+          size += part.byteLength;
+        }
+        return new Response(String(size));
+      },
+    });
+    const table = buildRouteTable([{ prefix: "/", appId: "upload", baseUrl: app.url.href }]);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: REQUEST_IDLE_TIMEOUT_SECONDS,
+      fetch: (req, server) => proxyRequest(req, table, createProxyStats(), () => {}, null, server.timeout.bind(server)),
+    });
+    try {
+      const response = await fetch(gateway.url, { method: "POST", body: content });
+      expect({ status: response.status, size: await response.text() }).toEqual({ status: 200, size: String(content.byteLength) });
+    } finally {
+      await gateway.stop(true);
+      await app.stop(true);
+      telemetry.mockRestore();
+    }
+  }, 40_000);
 
   test("closing a response after its first chunk fails the stream without replay", async () => {
     let runs = 0;

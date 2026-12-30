@@ -1,4 +1,4 @@
-import { BottomSheet, Button, Navigation, SegmentedControl, useLocale } from "@k2b/ui";
+import { BottomSheet, Button, Navigation, SegmentedControl, TextInput, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, Show } from "solid-js";
 import { pageOwnsSearch } from "../browser/page-search";
 import { type AppLaunchpadContext, AppLaunchpadPanel } from "./AppLaunchpadPanel";
@@ -100,6 +100,19 @@ function MobileNavigation(props: {
         >
           {/* The sheet opens outside the app canvas, so the app menu takes the app's accent here, as the canvas does. */}
           <div class="app-accent-scope" style={appAccentStyle(readShellData()?.accent)}>
+            <Show when={workspace()!.filter}>
+              {(filter) => (
+                <TextInput
+                  type="search"
+                  icon="ti ti-search"
+                  class="cloud-mobile-menu__search"
+                  aria-label={filter().label}
+                  placeholder={filter().label}
+                  value={filter().value}
+                  onValueChange={(value) => filter().onInput(value)}
+                />
+              )}
+            </Show>
             <Navigation
               navigation={workspace()!.navigation}
               label={workspace()!.label || t().appMenu}

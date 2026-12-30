@@ -99,9 +99,42 @@ describe("upstream response wait", () => {
     }
   });
 
-  test("POST raises only after the client body ends", async () => {
+  test.each([
+    { disposition: "attachment; filename=a.bin", waits: [255, 10, 240], connection: "close" },
+    { disposition: "inline", waits: [255, 10], connection: null },
+    { disposition: undefined, waits: [255, 10], connection: null },
+  ])("an answer with disposition $disposition leaves the client the limits $waits", async ({ disposition, waits, connection }) => {
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const calls: number[] = [];
+    const upstream = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(
+        async (_url: RequestInfo | URL, _init?: BunFetchRequestInit) =>
+          new Response("content", { headers: new Headers(disposition ? { "Content-Disposition": disposition } : undefined) }),
+        { preconnect: fetch.preconnect },
+      ),
+    );
+    try {
+      const response = await proxyRequest(
+        new Request("http://cloud.test/file"),
+        buildRouteTable([{ prefix: "/", appId: "download", baseUrl: "http://127.0.0.1:3100" }]),
+        createProxyStats(),
+        () => {},
+        null,
+        (_request, seconds) => void calls.push(seconds),
+      );
+      expect(await response.text()).toBe("content");
+      expect(calls).toEqual([...waits]);
+      expect(response.headers.get("Connection")).toBe(connection);
+    } finally {
+      upstream.mockRestore();
+      telemetry.mockRestore();
+    }
+  });
+
+  test("POST has the normal limit only while the client is expected to send", async () => {
     const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
     const started = Promise.withResolvers<void>();
+    const askedAgain = Promise.withResolvers<void>();
     const bodyController = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>();
     const events: (string | number)[] = [];
     const body = new ReadableStream<Uint8Array>({
@@ -117,8 +150,11 @@ describe("upstream response wait", () => {
           expect(init?.timeout).toBe(240_000);
           if (!(init?.body instanceof ReadableStream)) throw new Error("Missing forwarded body");
           events.push("fetch");
+          const reader = init.body.getReader();
+          expect(new TextDecoder().decode((await reader.read()).value)).toBe("request body");
+          events.push("app is busy");
           started.resolve();
-          expect(await new Response(init.body).text()).toBe("request body");
+          expect((await reader.read()).done).toBe(true);
           events.push("upstream headers");
           return new Response("ok");
         },
@@ -132,14 +168,19 @@ describe("upstream response wait", () => {
         createProxyStats(),
         () => {},
         null,
-        (_req, seconds) => events.push(seconds),
+        (_req, seconds) => {
+          events.push(seconds);
+          if (events.length === 5) askedAgain.resolve();
+        },
       );
       await started.promise;
-      expect(events).toEqual(["fetch"]);
+      expect(events.slice(0, 4)).toEqual(["fetch", 10, 255, "app is busy"]);
+      // The app asks for more, so it is the turn of the client again.
+      await askedAgain.promise;
       events.push("body end");
       (await bodyController.promise).close();
       expect((await response).status).toBe(200);
-      expect(events).toEqual(["fetch", "body end", 255, "upstream headers", 10]);
+      expect(events.slice(4)).toEqual([10, "body end", 255, "upstream headers", 10]);
     } finally {
       upstream.mockRestore();
       telemetry.mockRestore();

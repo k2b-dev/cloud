@@ -2,9 +2,11 @@ import { sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { KEPT_DAYS } from "../contracts";
 import { recordActivity } from "./activity";
+import { useIndexes } from "./transaction";
 
 const log = logger("files:maintenance");
 const BATCH = 500;
+const ENTRY_BATCH = 2000;
 
 export type MaintenanceRun = { now: Date; signal: AbortSignal; heartbeat: () => Promise<unknown> };
 
@@ -57,11 +59,47 @@ const removeStorage = async (id: string, before: Date): Promise<boolean> =>
   });
 
 /**
+ * Removes the files and folders of storages that are gone for good. From the moment its storage goes, nobody finds an
+ * entry any more, so this may take its time and stop anywhere. Each step takes entries that nothing is in, so it never
+ * takes a folder from under its files; the top folder is the last. The database queues the content of every version that
+ * goes with them. ARRAY and OFFSET keep each step to the entries it looks at, however many other storages there are.
+ */
+const removeEntriesWithoutStorage = async ({ signal, heartbeat }: MaintenanceRun, result: { entries: number; failed: number }) => {
+  const tops = await sql<{ id: string }[]>`
+    SELECT top.id FROM files.entries top
+    WHERE top.parent_id IS NULL AND NOT EXISTS (SELECT 1 FROM files.storages storage WHERE storage.id = top.id) ORDER BY top.id`;
+  for (const { id } of tops) {
+    try {
+      for (let found = ENTRY_BATCH; found > 0; ) {
+        if (signal.aborted) return;
+        found = await sql.begin(async (tx) => {
+          await tx`SELECT ${useIndexes()}`;
+          const removed = await tx`
+            DELETE FROM files.entries WHERE id = ANY(ARRAY(
+              SELECT entry.id FROM files.entries entry
+              WHERE entry.storage_id = ${id}::uuid AND NOT EXISTS (
+                SELECT 1 FROM files.entries inside WHERE inside.storage_id = ${id}::uuid AND inside.parent_id = entry.id OFFSET 0)
+              LIMIT ${ENTRY_BATCH}))
+            RETURNING id`;
+          return removed.length;
+        });
+        result.entries += found;
+        await heartbeat();
+      }
+    } catch (error) {
+      result.failed++;
+      log.error("Removing the files of a removed storage failed; the next daily run goes on", { storageId: id, error });
+    }
+  }
+};
+
+/**
  * The daily work. Every storage has its own transaction, so the run may stop at any moment, and the next one goes on
  * where it stopped. A storage that fails does not hold up the others; it is reported and tried again the next day.
  */
-export const maintainStorages = async ({ now, signal, heartbeat }: MaintenanceRun) => {
-  const result = { abandoned: 0, removed: 0, failed: 0 };
+export const maintainStorages = async (run: MaintenanceRun) => {
+  const { now, signal, heartbeat } = run;
+  const result = { abandoned: 0, removed: 0, entries: 0, failed: 0 };
   if (signal.aborted) return result;
   await refreshOwners();
   while (!signal.aborted) {
@@ -88,5 +126,6 @@ export const maintainStorages = async ({ now, signal, heartbeat }: MaintenanceRu
     }
     if (due.length < BATCH) break;
   }
+  if (!signal.aborted) await removeEntriesWithoutStorage(run, result);
   return result;
 };

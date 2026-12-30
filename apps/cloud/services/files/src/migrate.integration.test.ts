@@ -16,13 +16,48 @@ const tables = async () =>
 suiteFor("database")("The database schema of Files", () => {
   test("runs again on its own schema, and in an empty one that somebody prepared", async () => {
     const own = await tables();
-    expect(own).toHaveLength(3);
+    expect(own).toHaveLength(6);
     await migrate();
     expect(await tables()).toEqual(own);
     await sql`DROP SCHEMA files CASCADE`;
     await sql`CREATE SCHEMA files`;
     await migrate();
     expect(await tables()).toEqual(own);
+  });
+
+  test("gives storages from before there were folders their top folder", async () => {
+    const id = crypto.randomUUID();
+    await sql`ALTER TABLE files.storages DISABLE TRIGGER create_top_folder`;
+    await sql`INSERT INTO files.storages (id, name) VALUES (${id}::uuid, 'From before')`;
+    await sql`ALTER TABLE files.storages ENABLE TRIGGER create_top_folder`;
+    expect(await sql`SELECT 1 FROM files.entries WHERE id = ${id}::uuid`).toHaveLength(0);
+    await migrate();
+    await migrate();
+    expect([...(await sql`SELECT id, storage_id, parent_id, name, version_id FROM files.entries WHERE storage_id = ${id}::uuid`)]).toEqual([
+      { id, storage_id: id, parent_id: null, name: null, version_id: null },
+    ]);
+    await sql`DELETE FROM files.storages`;
+    await sql`DELETE FROM files.entries`;
+  });
+
+  test("gives storages from before there were icons the usual one, and writes no row for it", async () => {
+    const id = crypto.randomUUID();
+    await sql`ALTER TABLE files.storages DROP COLUMN icon, DROP COLUMN creator_id, DROP COLUMN creation_key`;
+    await sql`INSERT INTO files.storages (id, name) VALUES (${id}::uuid, 'From before')`;
+    const state = async () =>
+      (
+        await sql<{ file: string; row: string; name: string }[]>`
+          SELECT pg_relation_filenode('files.storages')::text AS file, xmin::text || ' ' || ctid::text AS row, name
+          FROM files.storages WHERE id = ${id}::uuid`
+      )[0];
+    const before = await state();
+    await migrate();
+    expect(await state()).toEqual(before!);
+    expect([...(await sql`SELECT icon, creator_id, creation_key FROM files.storages WHERE id = ${id}::uuid`)]).toEqual([
+      { icon: "folders", creator_id: null, creation_key: null },
+    ]);
+    await sql`DELETE FROM files.storages`;
+    await sql`DELETE FROM files.entries`;
   });
 
   for (const [kind, table] of [
@@ -42,7 +77,7 @@ suiteFor("database")("The database schema of Files", () => {
       await sql`DROP SCHEMA IF EXISTS my_files CASCADE`;
       await sql`ALTER SCHEMA files RENAME TO my_files`;
       await migrate();
-      expect(await tables()).toHaveLength(3);
+      expect(await tables()).toHaveLength(6);
     });
   }
 });

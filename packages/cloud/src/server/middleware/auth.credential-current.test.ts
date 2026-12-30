@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { Hono } from "hono";
+import type { SQL } from "bun";
+import { type Context, Hono } from "hono";
 import type { User } from "../../contracts/shared";
 import { type AuthenticatedOAuthToken, oauthTokens } from "../../services/oauth-tokens";
 import {
@@ -148,6 +149,16 @@ describe("isRequestCredentialCurrent", () => {
     const response = await probe.request("/", { headers: bearer("oauth-access") });
     expect(await response.json()).toEqual({ current: true });
     expect(oauthLookup.mock.calls.map((call) => call[1])).toEqual(["app:assistant", "app:assistant"]);
+  });
+
+  test("takes either an OAuth audience or a transaction", () => {
+    const ask = (c: Context<AuthContext>, db: SQL) => [
+      isRequestCredentialCurrent(c, { oauthAudience: "app:assistant" }),
+      isRequestCredentialCurrent(c, { db }),
+      // @ts-expect-error The audience was checked when the request was admitted; beside a transaction it would be ignored.
+      isRequestCredentialCurrent(c, { db, oauthAudience: "app:assistant" }),
+    ];
+    expect(ask).toBeFunction();
   });
 
   test("fails closed for invocations and requests without an actor", async () => {

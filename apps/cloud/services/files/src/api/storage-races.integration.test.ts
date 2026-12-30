@@ -98,6 +98,43 @@ suite("Two requests at the same moment", () => {
     }
   });
 
+  test("an account whose sign-in ends while its change of a storage waits is refused", async () => {
+    const owner = await createPerson();
+    const { id } = await createStorageOf(owner);
+    const { id: abandoned } = await createStorageOf(await createPerson());
+    await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM files.storage_access WHERE storage_id = ${abandoned}::uuid)`;
+    const [reader, successor] = [await createPerson(), await createPerson()];
+    const shared = await send(owner, "POST", `/storages/${id}/access`, { principal: reader.principal, permission: "read" });
+    const changes: Record<string, (caller: Caller) => ReturnType<typeof send>> = {
+      rename: (caller) => send(caller, "PATCH", `/storages/${id}`, { name: "Too late" }),
+      delete: (caller) => send(caller, "DELETE", `/storages/${id}`),
+      share: (caller) => send(caller, "POST", `/storages/${id}/access`, { principal: successor.principal, permission: "read" }),
+      "change access": (caller) => send(caller, "PATCH", `/storages/${id}/access/${shared.body.id}`, { permission: "write" }),
+      "name a manager": (caller) => send(caller, "POST", `/admin/storages/${abandoned}/manager`, { principal: successor.principal }),
+    };
+    for (const [change, run] of Object.entries(changes)) {
+      const manager = await createPerson("Mara Lind", { admin: true });
+      expect((await send(owner, "POST", `/storages/${id}/access`, { principal: manager.principal, permission: "admin" })).status).toBe(201);
+      const before = [await accessOf(id), await accessOf(abandoned)];
+      const [answer] = await inLockOrder<{ status: number; body: any }>(
+        async (holder) => {
+          await holdStorage(id)(holder);
+          await holdStorage(abandoned)(holder);
+        },
+        [
+          () => run(manager),
+          async () => {
+            await sql`UPDATE auth.session_families SET revoked_at = now() WHERE user_id = ${manager.id}::uuid`;
+            return { status: 0, body: {} };
+          },
+        ],
+      );
+      expect({ change, status: answer!.status, code: answer!.body.code }).toEqual({ change, status: 401, code: "SIGNED_OUT" });
+      expect([await accessOf(id), await accessOf(abandoned)]).toEqual(before);
+      expect((await send(owner, "GET", `/storages/${id}`)).body).toMatchObject({ name: "Shared work", deletedAt: null });
+    }
+  });
+
   test("deleting a storage and changing its access list happen one after the other", async () => {
     for (const round of rounds) {
       const [owner, guest] = [await createPerson(), await createPerson()];

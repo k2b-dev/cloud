@@ -5,6 +5,7 @@ import {
   type MenuEntry,
   type NavGroup,
   type NavItem,
+  type NavSearch,
   type NavTree,
   type NavTreeNode,
   type OnNavigate,
@@ -171,6 +172,11 @@ export type V2WorkspaceNavigationProps = {
    * of a public page, whose bar has none, it heads the menu's entries.
    */
   search?: NavItem;
+  /**
+   * The search under the name of the page's `Nav` (`Nav search`), which narrows the groups. The phone menu shows its
+   * field above the entries. Pass the groups as the search leaves them, as the `Nav` gets them.
+   */
+  filter?: NavSearch;
 };
 
 /** The island an element stands in (the nearest one: an island inside another is its own), or the page outside any. */
@@ -225,7 +231,15 @@ export default function V2WorkspaceNavigation(props: V2WorkspaceNavigationProps)
     };
     return { label: own.label, items, open, run: (action) => click.get(action)?.() };
   });
-  const provided = <WorkspaceNavigationProvider navigation={navigation} label={props.label} entries={SNAPSHOT_ENTRIES} menu={menu} />;
+  const provided = (
+    <WorkspaceNavigationProvider
+      navigation={navigation}
+      label={props.label}
+      entries={SNAPSHOT_ENTRIES}
+      menu={menu}
+      filter={() => props.filter}
+    />
+  );
   // after the provider's own mount, which tells the shell which navigation it shows
   onMount(() => {
     const shown = window.__cloudWorkspaceNavigation;

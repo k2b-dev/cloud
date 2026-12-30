@@ -86,3 +86,41 @@ test("the portaled workspace menu inherits the shell accent only when supplied",
     }
   }
 });
+
+test("the search of a page's navigation stands above the menu's entries and narrows them", async () => {
+  const dom = createDomTestHarness();
+  const { createSignal } = await import("solid-js");
+  const { render } = await import("solid-js/web");
+  const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
+  const [wanted, setWanted] = createSignal("");
+  const all = ["Garden", "Harbour"].map((label) => ({ label, icon: "folder", href: `#${label}` }));
+  const host = document.createElement("div");
+  dom.root.append(host);
+  const dispose = render(
+    () => (
+      <V2WorkspaceNavigation
+        label="Files"
+        groups={[{ items: all.filter(({ label }) => label.toLowerCase().includes(wanted())) }]}
+        filter={{ label: "Find a storage", value: wanted(), onInput: setWanted }}
+      />
+    ),
+    host,
+  );
+  const { menu } = await openAndSettle(apps);
+  try {
+    const dialog = document.querySelector("dialog")!;
+    const field = dialog.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const entries = () => [...dialog.querySelectorAll(".k2b-navigation__list a")].map((link) => link.textContent?.trim());
+    expect(field.getAttribute("aria-label")).toBe("Find a storage");
+    expect(entries()).toEqual(["Garden", "Harbour"]);
+    field.value = "harb";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await Bun.sleep(20);
+    expect(wanted()).toBe("harb");
+    expect(entries()).toEqual(["Harbour"]);
+  } finally {
+    await closeAndSettle(menu);
+    dispose();
+    dom.cleanup();
+  }
+});

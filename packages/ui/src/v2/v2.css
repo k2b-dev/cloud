@@ -1059,6 +1059,22 @@
 .k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *))::-webkit-scrollbar {
   display: none;
 }
+/* What comes and goes by itself under the column (`Pane below`): it takes its room from the end of the scroller. */
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+  display: block;
+  flex: none;
+  padding-bottom: var(--k2-below-bar, 0px);
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-pane > .k2-slot[data-slot="below"] > .k2-bar:last-child {
+  border-bottom: 0;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-pane > .k2-slot[data-slot="below"] {
+    /* above what stands at the bottom of the window: the marked foot, a floating bar, the floating main action (below) */
+    padding-bottom: var(--k2-below-room, env(safe-area-inset-bottom, 0px));
+  }
+}
 /* A pane's foot (`Pane foot`): the buttons that end its form, the main one last, as in a dialog's foot (its height). On
    a wide screen a bar at the end of the content, its buttons at the end of the form's one column (600 px, as its
    fields), so the main action stands under the last field and not across the pane; as the column's last part it draws
@@ -3127,6 +3143,13 @@
   margin-left: auto;
   font-size: 14px;
 }
+/* the "…" of a media tile ends its quiet line, which keeps its height */
+.k2-ui .k2-tile-line > .k2-btn {
+  margin: -8px -6px -8px auto;
+}
+.k2-ui .k2-tile-line > .k2-icon + .k2-btn {
+  margin-left: 0;
+}
 .k2-ui .k2-tile[data-open] :is(a, button):not(.k2-row-open) {
   position: relative;
   z-index: 1;
@@ -4871,7 +4894,7 @@
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) > tbody > :where(tr:not([data-group])) > td {
   height: var(--k2-h-row-mark);
 }
-.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td {
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td:where(:not([data-row-menu])) {
   padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
@@ -6603,6 +6626,19 @@
 }
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
   grid-area: marks;
+}
+/* A row whose marks hold its "…" shows it always, beside both lines, so the one of the table's own `menu` stays away. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) {
+  grid-template-areas: "lead l1 marks" "lead l2 marks";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-marks {
+  grid-area: marks;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-l2 {
+  grid-column-end: auto;
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end-hover]:not([data-time]):has(> .k2-row-marks > .k2-tools > .k2-btn[aria-haspopup="menu"]) > .k2-row-end {
+  display: none;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
 .k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):active,
@@ -10961,13 +10997,16 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  /* a space where the two parts meet belongs to the name: it stays */
+  white-space: pre;
 }
 .k2-ui .k2-ends-start {
   flex: 0 1000 auto;
 }
+/* it gives nothing away while the start has room left: a share of a pixel already costs its last letter */
 .k2-ui .k2-ends-end {
-  flex: 0 1 auto;
+  flex: none;
+  max-width: 100%;
 }
 .k2-ui .k2-input-value[data-placeholder] {
   color: var(--k2-subtle);
@@ -15318,6 +15357,32 @@
   }
 }
 
+/* the counterpart: a menu that only the phone has, such as the order of a list without column heads there */
+.k2-ui .k2-btn[data-phone-only] {
+  display: none;
+}
+/* and a bar of the phone, such as who has access under the head; its slot has no height of its own */
+.k2-ui .k2-bar[data-phone-only] {
+  display: none;
+}
+@media not all and (min-width: 1024px) {
+  .k2-ui .k2-bar[data-phone-only] {
+    display: flex;
+  }
+  .k2-ui .k2-btn[data-phone-only] {
+    display: inline-flex;
+  }
+}
+/* A thing that opens: its own sign turns, in a row, a tile and the sidebar, so the person sees what they wait for. */
+.k2-ui :is(.k2-mk, .k2-ni) > .k2-icon[data-name="loader-2"] {
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui :is(.k2-mk, .k2-ni) > .k2-icon[data-name="loader-2"] {
+    animation: none;
+  }
+}
+
 /* A head that scrolls away (`Pane headScrolls`; a consuming app's mockup, v46, approved as a v2 pattern on
    03.12.): the record's head stands first in the column and scrolls with it; on a wide screen its line (56 px) stands
    over the pane's top, unseen and out of reach until no more of the head is in sight than the line covers
@@ -16547,6 +16612,25 @@
   font-weight: 600;
   margin: 0;
 }
+/* A long title, such as one with a name in it, wraps beside the close button, also inside a word, and the head grows
+   with it: nothing of it is cut or lies under the button. The room above and below is what the head's height leaves
+   around the button, and the first line stands in the button's middle, so a title of one line looks as in any bar. */
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where(:not([data-sign]))) {
+  height: auto;
+  min-height: var(--k2-h-head);
+  align-items: flex-start;
+  padding-block: calc((var(--k2-h-head) - var(--k2-h-control-small)) / 2);
+}
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar > .k2-bar-start:not([data-sign]) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar > .k2-bar-start:not([data-sign]) > .k2-dialog-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-block: calc((var(--k2-h-control-small) - 1lh) / 2);
+  overflow-wrap: anywhere;
+}
 /* A dialog about one thing carries its sign (32 px, as leading a row of two lines) and one quiet line of facts under
    the title; the head then grows with them and starts at their top, never cut to the bar's height. */
 .k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where([data-sign])) {
@@ -16563,7 +16647,7 @@
   min-width: 0;
 }
 /* the close button keeps its room at the top right, beside the first line of the name */
-.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start:where([data-sign])) > .k2-bar-end {
+.k2-ui .k2-dialog > [data-slot="head"] > .k2-bar:has(> .k2-bar-start) > .k2-bar-end {
   flex: none;
   align-self: flex-start;
 }
@@ -20696,6 +20780,13 @@
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar) {
   --k2-selbar-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
 }
+/* with a row under the column (`Pane below`) the bar stands under that row, which keeps the room for it while it shows */
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):has(> .k2-slot[data-slot="below"]) {
+  --k2-selbar-room: 0px;
+}
+.k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar[data-on]:not([data-k2-pinned])):not(:has(> .k2-scroll > .k2-unsaved)) {
+  --k2-below-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px + 12px);
+}
 .k2-ui .k2-pane:has(> .k2-scroll > .k2-selbar):not(:has(> .k2-scroll > :is(.k2-table-scroll[data-virtual], .k2-table-scroll[data-grid]))) > .k2-scroll {
   padding-bottom: var(--k2-selbar-room);
 }
@@ -22276,6 +22367,10 @@
     --k2-stack-bar: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 8px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
   }
+  /* beside an UnsavedBar the SelectionBar does not show, and the pane keeps the room itself */
+  .k2-ui .k2-ws:has(.k2-selbar[data-on]:not([data-k2-pinned])):not(:has(.k2-scroll > .k2-unsaved)) {
+    --k2-below-room: calc(16px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + env(safe-area-inset-bottom, 0px));
+  }
   /* A SelectionBar that is fixed to the window (selection-pin.ts) may stand higher than one bar: above the bars it would
      cover. It says itself what it takes at the lower edge (`--k2-stack-selbar`, from the window's bottom, the safe area
      in it); the toasts and the tray stand on that where it is more than the stack below. */
@@ -22294,21 +22389,25 @@
     --k2-stack-bar: calc(64px + 1px + 8px - 16px);
     --k2-stack-edge: env(safe-area-inset-bottom, 0px);
     --k2-foot-room: calc(24px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-below-room: calc(64px + 1px + env(safe-area-inset-bottom, 0px));
     --k2-foot-up: calc(64px + 1px + 8px - 16px);
   }
   /* a SelectionBar that keeps its place in the pane stands on the fixed foot too: what floats stands on both */
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)):has(.k2-selbar[data-on]:not([data-k2-pinned])) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
+    --k2-below-room: calc(8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed="unsaved"]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) {
     --k2-stack-bar: calc(64px + 1px + 8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px - 16px);
     --k2-foot-room: calc(24px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
+    --k2-below-room: calc(8px + var(--k2-bars-tall, var(--k2-bars-height)) + 8px + 64px + 1px + env(safe-area-inset-bottom, 0px));
   }
   .k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *)) > .k2-fab {
     display: none;
   }
   .k2-ui .k2-ws:has(> .k2-fab):not(:has(.k2-selbar[data-on], .k2-scroll > [data-foot-fixed]:not([hidden] *, .k2-split[data-detail-open] > .k2-pane:not([data-detail]) *, .k2-pane[data-wide-only] *, .k2-pane[data-detail-default] *))) {
     --k2-stack-fab: calc(48px + 8px);
+    --k2-below-room: calc(16px + 48px + 16px + var(--k2-stack-edge, 0px));
   }
   .k2-ui .k2-ws > .k2-fab {
     bottom: calc(16px + var(--k2-stack-bar, 0px) + var(--k2-stack-edge, 0px));

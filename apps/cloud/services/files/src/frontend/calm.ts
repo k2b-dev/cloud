@@ -1,0 +1,184 @@
+import { type Accessor, createComputed, createSignal, onCleanup, onMount } from "solid-js";
+import { entriesInSight, entryOf, listColumn } from "./list-place";
+
+/** How long something must have stood at its place, or had the focus, before a press on it counts. */
+const STOOD_MS = 300;
+/** A busy page hears of a press only later, so what stood where is kept for longer than that. */
+const KEPT_MS = 1_000;
+/** How long after a press its place still belongs to it: a second one there is the rest of a double click. */
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_PX = 8;
+
+/** What a press can do something to: an entry by its ID, a link by its address, anything else by its element. */
+type Thing = { is: string | Element; box: { left: number; top: number; right: number; bottom: number } };
+const nameOf = (control: Element) => control.getAttribute("href") ?? control;
+
+/** What else can be pressed beside the entries, and what may lie over them. */
+const CONTROLS = ':is(nav, [data-slot="head"], [data-slot="below"], [data-k2-part="Empty"], [data-k2-part="Failed"]) :is(a[href], button)';
+const OVERLAYS = '[role=dialog], [role=menu], [data-k2-part="Toast"] li';
+
+export type Calm = {
+  /** A pointer is down or a menu is open. Nothing in the list may change now. */
+  still: Accessor<boolean>;
+  /** The same value, but a change of it waits until no pointer is down. */
+  hold: <T>(value: Accessor<T>) => Accessor<T>;
+  /** The page itself is about to give this entry the focus, so nobody has seen it there yet. */
+  gives: (id: string) => void;
+  /**
+   * Remembers this moment. The answer says whether the person has done nothing since: no press, no key, no typing, no
+   * scrolling. Only then may something that arrives late move the list or the focus. With `aim`, moving the mouse over
+   * the list counts too, because it would pull away what somebody looks at.
+   */
+  since: (options?: { aim?: boolean }) => () => boolean;
+};
+
+/**
+ * One rule for a mouse, a finger and a key, in the list and in the tiles: a press counts only for something that has
+ * stood at this place, or had the focus, for `STOOD_MS`. Otherwise it does nothing, because the person aimed at what was
+ * there before. What stayed where it was counts at once, whatever changed around it.
+ */
+export const createCalm = (): Calm => {
+  const [pressed, setPressed] = createSignal(false);
+  const [choosing, setChoosing] = createSignal(false);
+  let deeds = 0;
+  let aims = 0;
+  /** What stood where, one layout after the other. */
+  let layouts: { at: number; things: Thing[] }[] = [];
+  /** The press that is going on: whether it counts, and what it hit. */
+  let press: { is: Thing["is"] | null; counts: boolean; at: number; x: number; y: number } | undefined;
+  let focus: { is: string | null; element: Element; since: number } | undefined;
+  let given: string | undefined;
+
+  const look = () => {
+    const at = performance.now();
+    const column = listColumn()?.getBoundingClientRect();
+    const rows = entriesInSight().flatMap((row): Thing[] => {
+      const [is, { left, right, top, bottom }] = [entryOf(row), row.getBoundingClientRect()];
+      return is && column ? [{ is, box: { left, right, top: Math.max(top, column.top), bottom: Math.min(bottom, column.bottom) } }] : [];
+    });
+    // What comes later lies further up.
+    const others = [CONTROLS, OVERLAYS].flatMap((parts) =>
+      [...document.querySelectorAll(parts)].map((each): Thing => ({ is: nameOf(each), box: each.getBoundingClientRect() })),
+    );
+    layouts.push({ at, things: [...rows, ...others] });
+    // A layout stood until the next one came.
+    layouts = layouts.filter((_, index) => (layouts[index + 1]?.at ?? at) > at - KEPT_MS);
+  };
+  /** What a press on this element is for; `null` where a press has no wrong target. */
+  const thingOf = (target: EventTarget | null) => {
+    if (!(target instanceof Element) || target.closest("[role=menu]")) return null;
+    const overlay = target.closest(OVERLAYS);
+    // A field in a dialog takes every press: a double click selects a word there.
+    if (overlay) return target.closest("a[href], button") && overlay;
+    const control = target.closest(CONTROLS);
+    return entryOf(target) ?? (control && nameOf(control));
+  };
+  const stood = (is: Thing["is"], { clientX: x, clientY: y, timeStamp }: PointerEvent) =>
+    layouts.every(({ things }, index) => {
+      if ((layouts[index + 1]?.at ?? Number.POSITIVE_INFINITY) <= timeStamp - STOOD_MS) return true;
+      return things.findLast(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.is === is;
+    });
+  const scrolled = () => {
+    for (let element: Element | null = listColumn(); element; element = element.parentElement)
+      if (element.scrollTop) return element.scrollTop;
+    return 0;
+  };
+
+  onMount(() => {
+    const drop = (event: Event) => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const down = (event: PointerEvent) => {
+      deeds++;
+      setPressed(true);
+      look();
+      const [is, before] = [thingOf(event.target), press];
+      const { timeStamp: at, clientX: x, clientY: y } = event;
+      const again = before && at - before.at < DOUBLE_CLICK_MS && Math.hypot(x - before.x, y - before.y) <= DOUBLE_CLICK_PX;
+      // The second press of a double click does nothing more. Only the same button may be pressed again.
+      const twice = again && !(is === before.is && event.target instanceof Element && event.target.closest("button"));
+      press = { is, counts: is === null || (!twice && stood(is, event)), at, x, y };
+      if (!press.counts) drop(event);
+    };
+    // The click comes after the pointer is up: what it hits must still be there.
+    const up = () => void setTimeout(() => setPressed(false));
+    const click = (event: MouseEvent) => {
+      // A key or a screen reader makes a click too, without a place on the screen.
+      if (event.type === "click" && event.detail === 0) return;
+      if (press && !press.counts) drop(event);
+    };
+    const key = (event: KeyboardEvent) => {
+      deeds++;
+      press = undefined;
+      if (!focus?.is || !["Enter", " ", "F2", "ContextMenu", "F10"].includes(event.key) || event.target !== focus.element) return;
+      // A key that is held down presses again and again: on an entry one press is one deed.
+      if (event.repeat || event.timeStamp - focus.since < STOOD_MS) drop(event);
+    };
+    const focused = ({ target, timeStamp }: FocusEvent) => {
+      const is = target instanceof Element ? entryOf(target) : null;
+      // The focus moved by itself where the page gave it, or where the entry that had it went away.
+      const itself = is !== null && (is === given || (focus !== undefined && !focus.element.isConnected));
+      given = undefined;
+      if (target instanceof Element)
+        focus = { is, element: target, since: is !== null && is === focus?.is ? focus.since : itself ? timeStamp : 0 };
+      menu();
+    };
+    // An open menu holds the focus. Read once the focus has arrived, because it stands nowhere on its way.
+    const menu = () => void setTimeout(() => setChoosing(!!document.activeElement?.closest("[role=menu]")));
+    const deed = () => void deeds++;
+    const aim = (event: PointerEvent) => {
+      if (event.pointerType !== "touch" && event.target instanceof Element && listColumn()?.contains(event.target)) aims++;
+    };
+    let frame = 0;
+    const later = () => {
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        look();
+      });
+    };
+    const changes = new MutationObserver(later);
+    changes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+    look();
+    const ends = new AbortController();
+    const on = <Name extends keyof WindowEventMap>(names: Name[], listener: (event: WindowEventMap[Name]) => void, passive = false) => {
+      // On the window, before anything on the page answers.
+      for (const name of names) window.addEventListener(name, listener, { capture: true, passive, signal: ends.signal });
+    };
+    on(["pointerdown"], down);
+    // A drag that leaves the window ends without a pointerup.
+    on(["pointerup", "pointercancel", "blur"], (event) => (event.type !== "blur" || event.target === window) && up());
+    on(["mousedown", "click", "auxclick", "dblclick", "contextmenu"], click);
+    on(["keydown"], key);
+    on(["input"], deed);
+    on(["wheel", "touchmove"], deed, true);
+    on(["pointermove"], aim, true);
+    on(["scroll", "resize", "animationend", "transitionend"], later, true);
+    on(["focusin"], focused);
+    // A focus that goes with its menu tells nobody, so what closes a menu looks too.
+    on(["focusout", "click", "keyup"], menu);
+    onCleanup(() => {
+      ends.abort();
+      changes.disconnect();
+      cancelAnimationFrame(frame);
+    });
+  });
+  return {
+    still: () => pressed() || choosing(),
+    hold<T>(value: Accessor<T>) {
+      const [held, setHeld] = createSignal(value());
+      createComputed(() => {
+        const next = value();
+        if (!pressed()) setHeld(() => next);
+      });
+      return held;
+    },
+    gives(id) {
+      given = id;
+    },
+    since({ aim = false } = {}) {
+      const [done, aimed, place] = [deeds, aims, aim ? scrolled() : 0];
+      return () => deeds === done && (!aim || (aims === aimed && scrolled() === place));
+    },
+  };
+};

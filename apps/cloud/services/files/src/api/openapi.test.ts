@@ -9,7 +9,8 @@ test("the generated API reference describes every route", async () => {
     Object.entries(methods ?? {}).map(([method, operation]) => ({ route: `${method.toUpperCase()} ${path}`, operation })),
   );
   const served = api.routes
-    .filter(({ method }) => method !== "ALL")
+    // The socket of the live updates speaks a protocol of its own, which the reference cannot describe.
+    .filter(({ method, path }) => method !== "ALL" && path !== "/live")
     .map(({ method, path }) => `${method} ${path.replace(/:(\w+)/g, "{$1}")}`);
   expect(described.map(({ route }) => route).sort()).toEqual([...new Set(served)].sort());
   for (const { route, operation } of described) {
@@ -31,13 +32,13 @@ test("the generated API reference describes every route", async () => {
   }
 });
 
-test("the application has an API and shows nowhere to a person", () => {
+test("one entry in the navigation leads to the pages, and nothing else to pages that do not exist yet", () => {
   const { nav, adminHref, widgets, searchLinks } = app.meta as Record<string, unknown>;
   expect({ nav, adminHref, widgets, searchLinks }).toEqual({
-    nav: undefined,
+    nav: expect.objectContaining({ href: "/app/files", requiresAuth: true, requiresRoles: ["user"] }),
     adminHref: undefined,
     widgets: undefined,
     searchLinks: undefined,
   });
-  expect(app.meta.routes?.every((route) => route.startsWith("/api/files") || route.startsWith("/public/files"))).toBe(true);
+  expect(app.meta.routes).toEqual(["/api/files", "/app/files", "/public/files"]);
 });

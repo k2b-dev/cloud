@@ -15,6 +15,7 @@ import {
   abortUpload,
   completeUpload,
   createUpload,
+  deleteObject,
   headObject,
   MAX_PART_BYTES,
   partSizeFor,
@@ -65,13 +66,13 @@ export type ObjectListResult = Pick<S3ListObjectsResponse, "contents" | "isTrunc
 export interface ObjectStoreFile {
   readonly key: string;
   readonly size: Promise<number>;
-  stat(): Promise<S3Stats>;
+  stat(options?: { signal?: AbortSignal }): Promise<S3Stats>;
   write(data: ObjectWriteData, options?: ObjectWriteOptions): Promise<number>;
   text(): Promise<string>;
   bytes(): Promise<Uint8Array>;
   stream(options?: ObjectReadOptions): ReadableStream<Uint8Array>;
   exists(): Promise<boolean>;
-  delete(): Promise<void>;
+  delete(options?: { signal?: AbortSignal }): Promise<void>;
   copy(destinationKey: string, options?: ObjectCopyOptions): Promise<number>;
   presign(options?: ObjectPresignOptions): Promise<string>;
   /** Write this object in parts across separate calls, for example one browser request per part. */
@@ -231,8 +232,18 @@ const file = (
     get size() {
       return backend().then(({ client }) => client.size(path));
     },
-    async stat() {
-      return (await backend()).client.stat(path);
+    async stat({ signal }: { signal?: AbortSignal } = {}) {
+      signal?.throwIfAborted();
+      const { client, config } = await backend();
+      // Bun's client has no abort option, so only a call without a signal goes through it.
+      if (!signal) return client.stat(path);
+      const found = await headObject(config, path, signal).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw error;
+      });
+      if (!found) throw Object.assign(new Error("Object store object does not exist."), { code: "NoSuchKey" });
+      const { size, etag, type = "", lastModified } = found;
+      return { size, etag, type, lastModified };
     },
     async write(data: ObjectWriteData, options: ObjectWriteOptions = {}) {
       options.signal?.throwIfAborted();
@@ -281,8 +292,14 @@ const file = (
     async exists() {
       return (await backend()).client.file(path).exists();
     },
-    async delete() {
-      return (await backend()).client.file(path).delete();
+    async delete({ signal }: { signal?: AbortSignal } = {}) {
+      signal?.throwIfAborted();
+      const { client, config } = await backend();
+      if (!signal) return client.file(path).delete();
+      await deleteObject(config, path, signal).catch((error: unknown) => {
+        signal.throwIfAborted();
+        throw error;
+      });
     },
     async copy(destinationKey: string, options: ObjectCopyOptions = {}) {
       validateKey(destinationKey, prefix);
