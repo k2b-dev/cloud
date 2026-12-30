@@ -588,10 +588,15 @@ databaseSuite()("agents in the database", () => {
   test("an account that is enabled while its agent is deleted ends disabled, whoever comes first", async () => {
     const anna = await agents.addPerson();
     await agents.addPersonal(anna);
+    const stopped = async () => {
+      const agent = await agents.addPersonal(anna);
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${agent.accountId}::uuid`;
+      return agent;
+    };
     for (const isolation of ["READ COMMITTED", "REPEATABLE READ"]) {
-      for (const deleteFirst of [true, false]) {
-        const agent = await agents.addPersonal(anna);
-        await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${agent.accountId}::uuid`;
+      // With an older view of the data nobody enables such an account, so there only the deletion can come first.
+      for (const deleteFirst of isolation === "READ COMMITTED" ? [true, false] : [true]) {
+        const agent = await stopped();
         const one = await sql.reserve();
         const other = await sql.reserve();
         const label = `${isolation}, ${deleteFirst ? "deleted" : "enabled"} first`;
@@ -615,12 +620,16 @@ databaseSuite()("agents in the database", () => {
           one.release();
           other.release();
         }
-        const [left] = await sql`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid`;
-        // Only where the deletion had to give up is there still an agent.
-        expect(await statusOf(agent), label).toBe(left ? "active" : "disabled");
-        expect(Boolean(left), label).toBe(isolation === "REPEATABLE READ" && !deleteFirst);
+        expect(await sql`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid`, label).toHaveLength(0);
+        expect(await statusOf(agent), label).toBe("disabled");
       }
     }
+    const agent = await stopped();
+    const enabling = sql.begin("ISOLATION LEVEL REPEATABLE READ", async (db) => {
+      await enable(agent, db);
+    });
+    await expect(enabling).rejects.toMatchObject({ errno: "25000" });
+    expect(await statusOf(agent)).toBe("disabled");
   });
 
   test("a deleted person takes the personal agents and their accounts along, and a shared agent stays", async () => {

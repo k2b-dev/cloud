@@ -112,6 +112,14 @@ const KINDS = {
     owned_by_user_id: `'${person}'`,
     account_access: "'owner'",
   }),
+  "of a personal agent": () => ({
+    name: "'Agent'",
+    owned_by_user_id: `'${person}'`,
+    account_access: "'owner'",
+    managed_by_app: "'core'",
+    managed_for_type: "'core.agent'",
+    managed_for_id: `'agent-${++count}'`,
+  }),
 } satisfies Record<string, () => Columns>;
 type Kind = keyof typeof KINDS;
 const kinds = Object.keys(KINDS) as Kind[];
@@ -164,16 +172,18 @@ const MANAGED: Kind = "that an app looks after";
 const CODE: Kind = "of Code";
 const APP: Kind = "with which an app signs in";
 const PERSONAL: Kind = "with all rights of its person";
+/** No account becomes one of these later, so every change to it is refused. */
+const AGENT: Kind = "of a personal agent";
 const notOfApp = kinds.filter((kind) => kind !== APP);
 /** What can refer to an account: how a statement adds it, and at which accounts the database refuses it. */
 const REFERENCES: Record<string, { add: () => Step; refusedAt: readonly Kind[] }> = {
-  "a key without scopes": { add: () => key("NULL"), refusedAt: [MANAGED, CODE] },
-  "a key with scopes": { add: () => key("'{read}'"), refusedAt: [OWN, MANAGED, CODE] },
+  "a key without scopes": { add: () => key("NULL"), refusedAt: [MANAGED, CODE, AGENT] },
+  "a key with scopes": { add: () => key("'{read}'"), refusedAt: [OWN, MANAGED, CODE, AGENT] },
   "the key of an app": { add: () => appKey, refusedAt: notOfApp },
-  "Edit without a basis": { add: () => grant("write"), refusedAt: [OWN] },
-  Manage: { add: () => grant("admin"), refusedAt: [OWN, MANAGED, APP] },
+  "Edit without a basis": { add: () => grant("write"), refusedAt: [OWN, AGENT] },
+  Manage: { add: () => grant("admin"), refusedAt: [OWN, MANAGED, APP, AGENT] },
   "a mandate": { add: () => mandate(person), refusedAt: [OWN] },
-  "a mandate that another person created": { add: () => mandate(otherPerson), refusedAt: [OWN, PERSONAL] },
+  "a mandate that another person created": { add: () => mandate(otherPerson), refusedAt: [OWN, PERSONAL, AGENT] },
 };
 const references = Object.keys(REFERENCES);
 const pairs = kinds.flatMap((kind) => references.map((reference) => [reference, kind] as const));
@@ -435,7 +445,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
   });
 
   test("an account that changes in a transaction with an older view of the data", async () => {
-    for (const [reference, kind] of races)
+    for (const [reference, kind] of races.filter(([, kind]) => kind !== AGENT))
       for (const level of ["REPEATABLE READ", "SERIALIZABLE"] as const) {
         const id = await create(before(kind));
         const account = await session(level);
@@ -544,6 +554,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
       { reference: "Manage", kind: OWN },
     ],
     "auth.access.managed_account_permission": [{ reference: "Manage", kind: MANAGED }],
+    "auth.access.personal_agent_account_refused": [{ reference: "Edit without a basis", kind: AGENT }],
     "auth.mandates.own_account_without_mandate": [{ reference: "a mandate", kind: OWN }],
     "auth.mandates.owner_mandate_active": [{ reference: "a mandate that another person created", kind: PERSONAL }],
     "auth.service_accounts.access_basis_transition": [{ reference: "Edit without a basis", kind: OWN, changes: true }],
@@ -574,6 +585,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     "auth.service_account_credentials.room_credential_changed": TELLS,
     "auth.service_accounts.agent_account_kept": "keeps the owner, the access and the agent of the account of an agent",
     "auth.service_accounts.owner_mandates_with_account": "pauses the mandates of an account that changes, and refuses none",
+    "auth.service_accounts.personal_agent_account_kept": "keeps the person, the access and the agent of the account of a personal agent",
     "auth.service_accounts.room_access_changed": TELLS,
     "auth.service_accounts.room_own_account_deadline": TELLS,
     "auth.service_accounts.service_account_facts": "says who owns an account and who looks after it",
