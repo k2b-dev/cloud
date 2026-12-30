@@ -36,17 +36,17 @@ import {
   authorizedId,
   createPermissionContext,
   grantRule,
+  objectOfAccount,
   type RequestAuthority,
 } from "@k2b/cloud/server";
 import { ok } from "@k2b/stdlib";
 
 const document = grantRule({
   name: "inventory.document",
-  binding: ({ actor }, id) =>
-    actor.kind === "service_account" &&
-    actor.serviceAccount.appId === "inventory" &&
-    actor.serviceAccount.resourceType === "document" &&
-    actor.serviceAccount.resourceId === id,
+  binding: (authority, id) => {
+    const object = objectOfAccount(authority);
+    return object?.type === "inventory.document" && object.id === id;
+  },
   accessIds: (id) => sql`SELECT access_id FROM inventory.document_access WHERE document_id = ${id}::uuid`,
 });
 

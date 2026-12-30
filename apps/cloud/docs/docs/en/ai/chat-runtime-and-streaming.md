@@ -851,11 +851,12 @@ authority must name the same person.
 
 ```ts
 import { listAiOpenQuestions } from "@k2b/cloud/ai";
-import { expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { auth, getLocale, getTimeZone } from "@k2b/cloud/server";
 
-const user = expectUserBackedActor(c);
+const { person } = auth.getCaller(c);
+if (!person) return c.json({ message: "Questions belong to a person" }, 403);
 const questions = await listAiOpenQuestions({
-  ownerUserId: user.id,
+  ownerUserId: person.id,
   locale: getLocale(c),
   timeZone: getTimeZone(c),
   caller: {

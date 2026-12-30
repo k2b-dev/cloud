@@ -746,10 +746,9 @@ const account = await serviceAccounts.get({ id: serviceAccountId });
 if (
   !account ||
   account.status !== "active" ||
-  account.kind !== "resource_bound" ||
-  account.appId !== "inventory" ||
-  account.resourceType !== "item" ||
-  account.resourceId !== item.id
+  account.owner?.kind !== "resource" ||
+  account.owner.ref.type !== "inventory.item" ||
+  account.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("Resource service account"));
 }
@@ -789,7 +788,6 @@ List keys with resource filters:
 const page = await serviceAccountCredentials.listOverview({
   pagination: { page: 1, perPage: 100 },
   filter: {
-    serviceAccountKind: "resource_bound",
     credentialStatus: "active",
     appId: "inventory",
     resourceType: "item",
@@ -819,10 +817,9 @@ const credential = await serviceAccountCredentials.getOverview({
 
 if (
   !credential ||
-  credential.serviceAccount.kind !== "resource_bound" ||
-  credential.serviceAccount.appId !== "inventory" ||
-  credential.serviceAccount.resourceType !== "item" ||
-  credential.serviceAccount.resourceId !== item.id
+  credential.serviceAccount.owner?.kind !== "resource" ||
+  credential.serviceAccount.owner.ref.type !== "inventory.item" ||
+  credential.serviceAccount.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("API key"));
 }
@@ -895,11 +892,16 @@ one-time token and revoke confirmation appear in place. Keep the token
 out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
-only the resource-bound entries that `ResourceApiKeys` manages:
+only the entries of the accounts that `ResourceApiKeys` shows. Compare the
+account of each key:
 
 ```tsx
+const keyAccounts = new Set(apiKeys.map((key) => key.serviceAccountId));
+
 <PermissionEditor
-  initialEntries={entries.filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+  initialEntries={entries.filter(
+    ({ principal }) => principal.type !== "service_account" || !keyAccounts.has(principal.serviceAccountId),
+  )}
   grantAccess={grantAccess}
   updateAccess={updateAccess}
   revokeAccess={revokeAccess}
