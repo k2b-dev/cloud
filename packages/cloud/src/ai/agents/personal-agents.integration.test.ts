@@ -8,6 +8,7 @@ import * as localUsers from "../../services/providers/local/users";
 import { serviceAccounts } from "../../services/service-accounts";
 import { prepareAgents } from "./agents.test-fixture";
 import type { Agent } from "./contracts";
+import { prepareJobs } from "./jobs.test-fixture";
 import { createPersonalAgent, deletePersonalAgent, ensureDefaultAgent, hasDefaultAgent, makeDefaultAgent } from "./personal-agents";
 
 type Answer = { ok: true; data: unknown } | { ok: false; error: { status?: number; message: string } };
@@ -16,10 +17,11 @@ const said = (answer: Answer) => (answer.ok ? "ok" : (answer.error.status ?? 0))
 databaseSuite()("the personal agents of a person", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   const agents = prepareAgents();
+  const jobs = prepareJobs(agents);
   beforeAll(async () => {
     database = await useMigratedDatabase("personal_agents");
   });
-  afterEach(() => agents.cleanUp());
+  afterEach(() => jobs.cleanUp());
   afterAll(async () => {
     await database?.drop();
   });
@@ -193,6 +195,38 @@ databaseSuite()("the personal agents of a person", () => {
       [`chat-${one.shortId}`],
     ]);
     expect(await accountOf(two)).toMatchObject({ status: "disabled" });
+  });
+
+  test("the jobs of an agent end with it, and a job that it gave to another agent stays", async () => {
+    const anna = await agents.addPerson();
+    const [first, second] = [await create(anna, "First"), await create(anna, "Second")];
+    const team = await agents.addTeam();
+    const byAnna = { kind: "person", id: anna } as const;
+    const states = ["queued", "running", "waiting", "done"] as const;
+    const jobsOf = async (agent: Agent) => {
+      const ids: string[] = [];
+      for (const state of states) {
+        const job = await jobs.add({ agentId: agent.id, givenBy: byAnna, state });
+        await jobs.addMessage(job);
+        await jobs.addTurn(job);
+        ids.push(job.id);
+      }
+      return ids;
+    };
+    const ofFirst = await jobsOf(first);
+    await jobsOf(second);
+    const given = await jobs.add({ agentId: team.id, source: "agent", givenBy: { kind: "service_account", id: second.accountId } });
+    const left = async () => (await sql`SELECT id FROM ai.agent_jobs ORDER BY id`.values()).flat();
+
+    expect(said(await deletePersonalAgent({ userId: anna, shortId: first.shortId }))).toBe(409);
+    expect(await deletePersonalAgent({ userId: anna, shortId: second.shortId })).toMatchObject({ ok: true });
+    expect(await left()).toEqual([...ofFirst, given.id].sort());
+    expect(await accountsOf(anna)).toEqual(["First active", "Second disabled"]);
+
+    expect(await removePerson(anna)).toMatchObject({ ok: true });
+    expect(await left()).toEqual([given.id]);
+    expect(await accountsOf(anna)).toEqual([]);
+    expect(await sql`SELECT given_by_id FROM ai.agent_jobs`.values()).toEqual([[second.accountId]]);
   });
 
   test("removing a person ends their agents and all accounts of these, and a shared agent continues", async () => {
