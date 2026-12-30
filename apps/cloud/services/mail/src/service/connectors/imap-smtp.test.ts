@@ -1339,6 +1339,7 @@ describe("Parts and pieces of one large message", () => {
     const queries: Query[] = [];
     const client = {
       mailbox,
+      usable: true,
       queries,
       search: async () => (content.listed ? [7] : []),
       fetchOne: async (_uid: unknown, query: Query) => {

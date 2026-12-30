@@ -502,8 +502,8 @@ suiteFor(
   });
 
   test("nothing goes out without an attachment that still loads", async () => {
-    const fixture = await createFixture("waiting");
-    await arrive(fixture.folders.INBOX, largeMail("waiting"));
+    const fixture = await createFixture("held");
+    await arrive(fixture.folders.INBOX, largeMail("held"));
     const [message] = await stored(fixture);
     const [attachment] = await attachmentsOf(message!.id);
     const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
@@ -529,7 +529,7 @@ suiteFor(
             to: [],
             cc: [],
             bcc: [],
-            subject: "Fwd: waiting",
+            subject: "Fwd: held",
             body: "",
             conversationId: conversation!.conversation_id,
             intent: "forward",
@@ -543,7 +543,7 @@ suiteFor(
       prepareDraftSeed({
         context,
         mailboxId: fixture.mailboxId,
-        origin: { kind: "derive", messageId: message!.id, input: { kind: "editable", senderIdentityId: identity, includeAttachments } },
+        origin: { kind: "derive", messageId: message!.id, input: { kind: "edit_as_new", senderIdentityId: identity, includeAttachments } },
       });
     expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject(loading);
     expect(await openMessageSource(parent)).toMatchObject(loading);
@@ -562,7 +562,7 @@ suiteFor(
     expect(await forward(false)).toMatchObject({ ok: true, data: { attachments: [] } });
 
     await runJob(fixture);
-    expect(await forward(true)).toMatchObject({ ok: true, data: { attachments: [{ filename: "waiting.pdf" }] } });
+    expect(await forward(true)).toMatchObject({ ok: true, data: { attachments: [{ filename: "held.pdf" }] } });
     expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({ ok: true });
   });
 
@@ -598,7 +598,7 @@ suiteFor(
     });
     expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "loading" } } });
     expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject(loading);
-    expect(await queries["attachment.text.read"].run(file, agent)).toMatchObject(loading);
+    expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).toMatchObject(loading);
 
     await runJob(fixture);
     expect(await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, agent)).toMatchObject({
@@ -606,7 +606,7 @@ suiteFor(
       data: { data: { hydrationStatus: "complete", attachmentsState: "complete", attachments: [{ id: attachment!.short_id }] } },
     });
     expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "complete" } } });
-    expect(await queries["attachment.text.read"].run(file, agent)).not.toMatchObject(loading);
+    expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).not.toMatchObject(loading);
   });
 
   test("a large message without its structure is loaded as a whole", async () => {

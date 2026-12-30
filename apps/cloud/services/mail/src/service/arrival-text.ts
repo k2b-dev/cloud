@@ -83,9 +83,9 @@ export const loadFirstText = async (params: {
 
 /**
  * The messages whose text this turn fetches: small ones whole, and of a large one the text without
- * the attachments, unless its parts do not name the text. It leaves out a message Mail already holds with
- * its text, such as one that another program moved here. A wrong guess only leaves the text to the
- * hydration job. The commit decides exactly.
+ * the attachments, unless its parts do not name the text. It leaves out a message Mail already holds
+ * with its text, such as one that another program moved here. A wrong guess only leaves the text to
+ * the hydration job. The commit decides exactly.
  */
 const arrivalsToFetch = async (mailboxId: string, folderId: string, messages: ConnectorEnvelope[]): Promise<Arrival[]> => {
   const messageIds = messages.flatMap((message) => (message.messageId ? [message.messageId.toLowerCase()] : []));
@@ -251,8 +251,9 @@ export const loadArrivalTexts = async (params: {
 
 /**
  * Stores the texts of messages that this transaction just projected, and returns the messages the
- * hydration job still has to load: those without their text, and those whose attachments follow. One text the database refuses is left to that job, where it
- * counts as a failed attempt, instead of holding back the others.
+ * hydration job still has to load: those without their text, and those whose attachments follow. One
+ * text the database refuses is left to that job, where it counts as a failed attempt, instead of
+ * holding back the others.
  */
 export const storeArrivalTexts = async (
   tx: TransactionSQL,
