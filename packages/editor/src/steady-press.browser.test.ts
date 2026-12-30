@@ -89,6 +89,15 @@ const press = async (page: Page, place: string, offset = 0) => {
   await page.mouse.down();
   return at;
 };
+const click = async (page: Page, place: string) => {
+  await press(page, place);
+  await page.mouse.up();
+};
+/** One click chooses a cell, and Enter opens it for its letters. */
+const openCell = async (page: Page, place: string) => {
+  await click(page, place);
+  await page.keyboard.press("Enter");
+};
 const written = (before: string, insert: string, into = doc) => into.replace(before, () => insert + before);
 
 /** Every kind of text that Ada presses in, and what Grace writes meanwhile. */
@@ -145,6 +154,8 @@ for (const mode of ["formatted", "source"] as const)
         test(`a click in ${kind} stays a click when Grace writes ${where}`, async () => {
           const page = await open(mode);
           try {
+            // One click chooses a cell of the table; the press after it goes into its text.
+            if (kind === "a table" && mode === "formatted") await click(page, into);
             const at = await press(page, into);
             await graceWrites(page, before, insert);
             await page.mouse.move(at.x + 1, at.y);
@@ -342,9 +353,10 @@ describe("beyond a click", () => {
   );
 
   test(
-    "in a cell, a slow drag selects letter by letter",
+    "in an open cell, a slow drag selects letter by letter",
     () =>
       withPage(async (page) => {
+        await openCell(page, "Station");
         const at = await press(page, "Station");
         for (const letters of [1, 2, 3]) {
           const end = await point(page, "Station", letters);
@@ -357,10 +369,11 @@ describe("beyond a click", () => {
   );
 
   test(
-    "in a cell, a drag that is under way keeps its letters until the pointer goes on",
+    "in an open cell, a drag that is under way keeps its letters until the pointer goes on",
     () =>
       withPage(async (page) => {
         const letters = () => page.evaluate(() => window.twoPeople.selectedInPage());
+        await openCell(page, "Station");
         await press(page, "Station");
         const on = await point(page, "Station", 3);
         await page.mouse.move(on.x, on.y, { steps: 6 });
@@ -377,9 +390,10 @@ describe("beyond a click", () => {
   );
 
   test(
-    "in a cell, a drag that begins after the text moved selects from the pressed place",
+    "in an open cell, a drag that begins after the text moved selects from the pressed place",
     () =>
       withPage(async (page) => {
+        await openCell(page, "Station");
         const at = await press(page, "Station", 2);
         await graceWrites(page, ...above);
         await page.mouse.move(at.x + 2, at.y);
@@ -396,6 +410,7 @@ describe("beyond a click", () => {
     () =>
       withPage(async (page) => {
         await page.evaluate(() => window.twoPeople.openTableSource());
+        await page.locator(".k2b-ste-table-source .cm-line").first().waitFor();
         await settled(page);
         const at = await press(page, "tion | South");
         await graceWrites(page, ...above);

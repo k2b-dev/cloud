@@ -604,7 +604,9 @@ describe("k2b notes · Produktions-SPA", () => {
     const place = await box(insert);
     await insert.click();
     const header = page.locator('.k2b-ste-cell[data-r="0"][data-c="0"]');
-    await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="0"]'));
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.k2b-ste-table[data-active-r="0"][data-active-c="0"] > .k2b-ste-field'),
+    );
     // In a cell the same place opens the shared cell menu, as in Notebooks.
     const menu = bar.getByRole("button", { name: "Tabelle bearbeiten", exact: true });
     expect(await box(menu)).toEqual(place);
@@ -614,7 +616,9 @@ describe("k2b notes · Produktions-SPA", () => {
     await sheet.getByRole("menuitemcheckbox", { name: "Kopfzeile" }).waitFor();
     await page.getByRole("button", { name: "Fertig", exact: true }).click();
     await sheet.waitFor({ state: "detached" });
-    await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="0"]'));
+    await page.waitForFunction(() =>
+      document.activeElement?.matches('.k2b-ste-table[data-active-r="0"][data-active-c="0"] > .k2b-ste-field'),
+    );
     expect(await header.isVisible()).toBe(true);
   }, 20_000);
 });

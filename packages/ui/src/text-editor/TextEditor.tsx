@@ -702,6 +702,11 @@ export function TextEditor(props: TextEditorProps) {
       { capture: true, signal: current.signal },
     );
   };
+  /** The keys go to the table's one input field; a reader's go to the cell itself. */
+  const tableFocus = () => {
+    const field = cell()?.closest(".k2b-ste-table")?.querySelector<HTMLElement>(":scope > .k2b-ste-field");
+    return field?.tabIndex === 0 ? field : cell();
+  };
   const menuClose = () => {
     menuOpen = false;
     tableMenuOpen = false;
@@ -712,7 +717,7 @@ export function TextEditor(props: TextEditorProps) {
     queueMicrotask(() => {
       if (disposed) return;
       const focused = document.activeElement;
-      if (focused instanceof HTMLElement && focused.matches(".k2b-ste-copy-menu, .k2b-ste-table-tool")) cell()?.focus();
+      if (focused instanceof HTMLElement && focused.matches(".k2b-ste-copy-menu, .k2b-ste-table-tool")) tableFocus()?.focus();
       checkFocus();
     });
   };
@@ -1005,7 +1010,7 @@ export function TextEditor(props: TextEditorProps) {
       focus(event);
       // Focus returns to the menu's cell as it closes; moving a row or column moves that cell.
       queueMicrotask(() => {
-        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, () => cell());
+        if (!disposed && cell()?.isConnected) openCellMenu?.(anchor, tableFocus);
       });
     };
     const mutations = new MutationObserver(schedulePosition);

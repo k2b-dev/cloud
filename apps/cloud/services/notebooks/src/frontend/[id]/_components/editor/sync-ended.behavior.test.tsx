@@ -6,6 +6,7 @@ import { Show } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
+import { chooseCell, tableField } from "../../../../../../../../../packages/ui/test/table-field";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import type { YjsProviderError } from "../../../lib/yjs/provider";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -560,7 +561,7 @@ describe("sync ended editor recovery", () => {
       expect(editor.view().state.doc.toString()).toBe(initialContent);
       expect(structure().available()).toBe(false);
 
-      tableCell(editor).focus();
+      chooseCell(tableCell(editor));
       await flush();
       expect(instance.connect).toHaveBeenCalledTimes(1);
       expect(beforeUnloadPrevented()).toBe(false);
@@ -571,7 +572,7 @@ describe("sync ended editor recovery", () => {
       runMenuAction(editor.view(), tableCell(editor).closest<HTMLElement>(".k2b-ste-table")!, "colRight");
       expect(instance.beginAction).not.toHaveBeenCalled();
       expect(tablePost).not.toHaveBeenCalled();
-      tableCell(editor, 1, 1).focus();
+      chooseCell(tableCell(editor, 1, 1));
       await flush();
       expect(instance.connect).toHaveBeenCalledTimes(1);
 
@@ -597,7 +598,7 @@ describe("sync ended editor recovery", () => {
     using editor = await mountNoteEditor({ pending: false, initialContent: tableMarkdown, initialRichMode: "rich" });
     const instance = editor.providers[0]!;
     await flush();
-    tableCell(editor).focus();
+    chooseCell(tableCell(editor));
     await flush();
     expect(instance.connect).toHaveBeenCalledTimes(1);
     expect(beforeUnloadPrevented()).toBe(false);
@@ -613,12 +614,12 @@ describe("sync ended editor recovery", () => {
     using editor = await mountNoteEditor({ pending: false, initialContent: tableMarkdown, initialRichMode: "rich" });
     const instance = editor.providers[0]!;
     await flush();
-    const cell = tableCell(editor);
-    cell.focus();
+    chooseCell(tableCell(editor));
     await flush();
     expect(beforeUnloadPrevented()).toBe(false);
-    cell.textContent = "Paper draft";
-    cell.dispatchEvent(new Event("input", { bubbles: true }));
+    const field = tableField(editor.dom.root);
+    field.textContent = "Paper draft";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
     expect(beforeUnloadPrevented()).toBe(true);
     expect(editor.view().state.doc.toString()).toBe(tableMarkdown.replace("Paper", "Paper draft"));
     const live = `Added by Ada\n\n${tableMarkdown}`;
@@ -646,6 +647,7 @@ describe("sync ended editor recovery", () => {
     await flush();
     if (state === "ended") editor.end();
     tableCell(editor).focus();
+    chooseCell(tableCell(editor));
     await flush();
     expect(editor.view().state.readOnly).toBe(true);
     for (const instance of editor.providers) expect(instance.connect).not.toHaveBeenCalled();

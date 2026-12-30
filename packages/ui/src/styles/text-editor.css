@@ -42,7 +42,8 @@
 .k2b-ui .k2b-ste-table th { font-weight: 650; text-align: left; }
 .k2b-ui .k2b-ste-cell { padding: 8px 12px; min-height: 1.45em; outline: none; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
 .k2b-ui .k2b-ste-cell:hover { background: var(--k2b-hover); }
-.k2b-ui .k2b-ste-cell:focus, .k2b-ui .k2b-ste-cell[data-active] { background: var(--k2b-selected); outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
+.k2b-ui .k2b-ste-cell:focus, .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell[data-active] { background: var(--k2b-selected); outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
+.k2b-ui .k2b-ste-table [aria-selected] > .k2b-ste-cell { background: var(--k2b-selected); }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell:hover { background: transparent; }
 
 /* Remote cursors from y-codemirror.next */
@@ -126,14 +127,14 @@
 .k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child::before { opacity: 1; }
 .k2b-ui .k2b-ste-table[data-more] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .k2b-ui .k2b-ste-table :is(tr[data-marked] > :is(th, td), th[data-marked], td[data-marked]) { background-image: linear-gradient(var(--k2b-selected), var(--k2b-selected)); }
-.k2b-ui .k2b-ste-grip { position: absolute; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 0; border: 0; border-radius: var(--k2b-radius-control); background: transparent; color: var(--k2b-text-muted); visibility: hidden; cursor: pointer; }
+.k2b-ui .k2b-ste-grip { position: absolute; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 0; border: 0; border-radius: var(--k2b-radius-control); background: var(--k2b-surface); color: var(--k2b-text-muted); visibility: hidden; cursor: pointer; }
 .k2b-ui .k2b-ste-grip .ti { font-size: 14px; }
-.k2b-ui .k2b-ste-grip:hover { background: var(--k2b-hover); color: var(--k2b-text-secondary); }
-.k2b-ui .k2b-ste-grip[data-open] { visibility: visible; background: var(--k2b-selected); color: var(--k2b-action); }
+.k2b-ui .k2b-ste-grip:hover { background: linear-gradient(var(--k2b-hover), var(--k2b-hover)) var(--k2b-surface); color: var(--k2b-text-secondary); }
+.k2b-ui .k2b-ste-grip[data-open] { visibility: visible; background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); color: var(--k2b-action); }
 .k2b-ui .k2b-ste-table:has(.k2b-ste-grip[data-open]) .k2b-ste-grip:not([data-open]) { visibility: hidden; }
 .k2b-ui .k2b-ste-rowMenu { left: -24px; top: 5px; width: 20px; height: 26px; }
 .k2b-ui .k2b-ste-columnMenu { top: -20px; left: calc(50% - 15px); width: 30px; height: 18px; }
-.k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table tr:focus-within .k2b-ste-rowMenu,
+.k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table .k2b-ste-rowMenu[data-current],
 .k2b-ui .k2b-ste-table :is(th, td):hover .k2b-ste-columnMenu, .k2b-ui .k2b-ste-table .k2b-ste-columnMenu:is([data-hovered], [data-current]) { visibility: visible; }
 .k2b-ui .k2b-ste-grip:focus-visible, .k2b-ui .k2b-ste-table-add button:focus-visible, .k2b-ui .k2b-ste-table-source button:focus-visible { outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
 /* Quieter than the table text; the column strip shows only while the table is hovered, in reserved space. */
@@ -174,7 +175,7 @@
  /* No hover on a phone: the focused cell's row and column show their grips, with 30 x 44 px targets in the gutters. */
  .k2b-ui .k2b-ste-table { --k2b-ste-gutter: 30px; --k2b-ste-gutter-top: 30px; grid-template-columns: max-content; }
  .k2b-ui .k2b-ste-table tr:hover .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table :is(th, td):hover .k2b-ste-columnMenu, .k2b-ui .k2b-ste-table .k2b-ste-columnMenu[data-hovered] { visibility: hidden; }
- .k2b-ui .k2b-ste-table tr:focus-within .k2b-ste-rowMenu, .k2b-ui .k2b-ste-table tr .k2b-ste-columnMenu[data-current], .k2b-ui .k2b-ste-table tr .k2b-ste-grip[data-open] { visibility: visible; }
+ .k2b-ui .k2b-ste-table tr .k2b-ste-grip[data-current], .k2b-ui .k2b-ste-table tr .k2b-ste-grip[data-open] { visibility: visible; }
  .k2b-ui .k2b-ste-rowMenu { left: -30px; top: 0; width: 30px; height: 44px; }
  .k2b-ui .k2b-ste-columnMenu { top: -30px; left: calc(50% - 22px); width: 44px; height: 30px; }
  .k2b-ui .k2b-ste-copy-menu { visibility: visible; width: auto; height: auto; min-height: 44px; padding: 6px 12px; }
@@ -186,6 +187,10 @@
  .k2b-ui .k2b-ste-table-source :is(button, .k2b-button) { min-height: 44px; }
 }
 .k2b-ui .k2b-ste-table table[data-sized] .k2b-ste-cell { width: 100%; }
+/* The table's one input field. It lies over the chosen cells, below the grips, and has the box and the font of its cell. */
+.k2b-ui .k2b-ste-field { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; width: 1px; height: auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; outline: none; opacity: 0; pointer-events: none; caret-color: transparent; color: var(--k2b-text); font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
+.k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
+.k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); }
 .k2b-ui .k2b-ste-table-tool:has(.ti-chevron-down) { width: auto; display: inline-flex; gap: 6px; }
 .k2b-ui .k2b-ste-size-picker { display: grid; gap: 16px; }
 .k2b-ui .k2b-ste-size-grid { display: flex; flex-direction: column; gap: 4px; }

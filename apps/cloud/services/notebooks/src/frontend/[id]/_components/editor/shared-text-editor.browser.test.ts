@@ -65,14 +65,17 @@ const waitForText = async (page: Page, expected: string) => {
     throw new Error(`Expected document to contain ${JSON.stringify(expected)}; received ${JSON.stringify(await text(page))}`, { cause });
   }
 };
+/** The one input field of the table; it stands over the chosen cell and has the focus. */
+const field = (page: Page) => page.locator(".k2b-ste-field");
 const activeCell = (page: Page) =>
   page.evaluate(() => {
     const active = document.activeElement;
-    return active instanceof HTMLElement && active.matches(".k2b-ste-cell") ? `${active.dataset.r},${active.dataset.c}` : null;
+    const wrap = active?.matches(".k2b-ste-field") ? active.closest<HTMLElement>(".k2b-ste-table") : null;
+    return wrap ? `${wrap.dataset.activeR},${wrap.dataset.activeC}` : null;
   });
 /** A closing sheet can detach before the dialog's next-frame focus return. Wait for the cell, not the sheet's picture. */
 const waitForCellFocus = (page: Page, row: number, column: number) =>
-  cell(page, row, column).and(page.locator(":focus")).waitFor({ state: "attached" });
+  page.locator(`.k2b-ste-table[data-active-r="${row}"][data-active-c="${column}"] .k2b-ste-field:focus`).waitFor({ state: "attached" });
 const notice = (page: Page) => page.locator(".k2b-ste-notice");
 const checkAlignmentGlyphs = async (page: Page) => {
   const glyphs = await page.locator(".k2b-ste-align-choice:visible > i:not(.k2b-dropdown__check)").evaluateAll((icons) =>
@@ -312,7 +315,6 @@ describe("Notebook on the shared text editor", () => {
       const before = await text(page);
       await cell(page, 1, 1).click();
       expect(await activeCell(page)).toBe("1,1");
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("4");
       await waitForText(page, "| Design | 4 |");
       expect(await text(page)).toBe(before.replace("| Design | 2 |", "| Design | 4 |"));
@@ -320,9 +322,10 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => document.querySelector('.k2b-ste-cell[data-r="1"][data-c="2"]')?.textContent?.includes("200"));
       expect(await text(page)).toContain("=Hours*50");
 
-      // The active formula cell shows its source; leaving it shows the result again.
+      // The open formula cell shows its source; leaving it shows the result again.
       await cell(page, 1, 2).click();
-      expect(await cell(page, 1, 2).textContent()).toBe("=Hours*50");
+      await page.keyboard.press("F2");
+      expect(await field(page).textContent()).toBe("=Hours*50");
       await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector('.k2b-ste-cell[data-r="1"][data-c="2"]')?.textContent?.includes("200"));
       expect(errors).toEqual([]);
@@ -331,7 +334,7 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
-  test("Tab, Shift+Tab and Enter move and append rows; appending works offline and is one undo step", async () => {
+  test("Tab and Shift+Tab move, and Tab in the last cell appends a row; appending works offline and is one undo step", async () => {
     const { page, close } = await open();
     try {
       await page.evaluate(() => window.noteHarness.setOnline(false));
@@ -347,6 +350,10 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.type("Test");
       await waitForText(page, "| Test  |");
       await page.keyboard.press("Enter");
+      // Enter in the last row finishes the cell and adds nothing; Tab in the last cell adds the row.
+      expect(await activeCell(page)).toBe("3,0");
+      await page.keyboard.press("End");
+      await page.keyboard.press("Tab");
       await page.waitForFunction(() => document.querySelectorAll(".k2b-ste-table tr").length === 5);
       expect(await activeCell(page)).toBe("4,0");
       await page.keyboard.press("ControlOrMeta+z");
@@ -397,7 +404,6 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open();
     try {
       await cell(page, 1, 0).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.press("ControlOrMeta+Shift+h");
       await waitForText(page, "| ==Design== |");
       expect(await activeCell(page)).toBe("1,0");
@@ -429,7 +435,7 @@ describe("Notebook on the shared text editor", () => {
         }, selector);
       await cell(page, 1, 0).click();
       await settled(page);
-      expect(await color(".k2b-ste-cell:focus")).toBe("Highlight");
+      expect(await color(".k2b-ste-field:focus")).toBe("Highlight");
       expect(await color(".cm-line")).toBe("rgba(0, 0, 0, 0)");
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
@@ -466,7 +472,6 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open();
     try {
       await cell(page, 1, 0).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await toolbarButton(page, "Bold").click();
       await waitForText(page, "| **Design** |");
       expect(await activeCell(page)).toBe("1,0");
@@ -717,7 +722,6 @@ describe("Notebook on the shared text editor", () => {
       expect(await cell(page, 3, 3).textContent()).toContain("26");
       // Type at once after the click, and act at once after typing.
       await cell(page, 2, 2).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("10");
       await page.evaluate(() => window.noteHarness.peerType("| Oak", " board"));
       await menuAction(page, 2, 1, "Insert column left");
@@ -745,7 +749,6 @@ describe("Notebook on the shared text editor", () => {
     try {
       const renamed = "| Item | Cost | Count | Sum |\n| --- | --- | --- | --- |\n| Oak | 3 | 4 | =Cost*Count |";
       await cell(page, 0, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Cost");
       // Longer than the pause that starts a new step while typing.
       await page.waitForTimeout(900);
@@ -765,7 +768,6 @@ describe("Notebook on the shared text editor", () => {
 
       // At once after typing: the server gets the title before it moves the column.
       await cell(page, 0, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Cost");
       await page.keyboard.press("Alt+ArrowRight");
       await waitForText(page, "| Item | Count | Cost | Sum |");
@@ -805,14 +807,12 @@ describe("Notebook on the shared text editor", () => {
       expect(await cell(page, 3, 3).textContent()).toContain("26");
 
       await cell(page, 2, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("6");
       await page.keyboard.press("Alt+ArrowUp");
       await waitForText(page, `${header}| Ash | 6 | 4 | =B2*C2 |`);
       await page.evaluate(() => window.noteHarness.settle());
       const moved = await text(page);
       await cell(page, 0, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Net price");
       await cell(page, 1, 0).click();
       await waitForText(page, "| Net price |");
@@ -829,7 +829,6 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open({ doc: titleDoc });
     try {
       await cell(page, 0, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Co");
       await page.evaluate(() => window.noteHarness.peerTable("colLeft", 0));
       await waitForText(page, "| Item | Co | Count | Sum |");
@@ -859,13 +858,11 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open();
     try {
       await cell(page, 0, 1).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("Hours spent");
       await cell(page, 2, 0).click();
       await waitForText(page, "=`Hours spent`*50");
       expect(await cell(page, 1, 2).textContent()).toContain("100");
       await cell(page, 1, 2).click();
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("=PRODU");
       await page.getByRole("option", { name: /^PRODUCT.*PRODUCT\(D2:D5\)/ }).waitFor();
       await page.waitForTimeout(100);
@@ -884,7 +881,7 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open();
     try {
       await cell(page, 1, 0).click();
-      await page.keyboard.press("End");
+      await page.keyboard.press("F2");
       await page.keyboard.type("X");
       await waitForText(page, "| DesignX |");
       await page.evaluate(() => window.noteHarness.peerType("| Build", "PEER"));
@@ -990,7 +987,7 @@ describe("Notebook on the shared text editor", () => {
     try {
       await page.evaluate(() => window.noteHarness.placeCaret("Intro", 5));
       await page.evaluate(() => window.noteHarness.insertTable(2, 2));
-      await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="0"][data-c="0"]'));
+      await waitForCellFocus(page, 0, 0);
       expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("Header 1");
       await page.keyboard.type("Hours");
       await waitForText(page, "| Hours |");
@@ -1073,7 +1070,8 @@ describe("Notebook on the shared text editor", () => {
     try {
       await page.evaluate(() => window.noteHarness.setReadOnly(true));
       await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.getAttribute("data-readonly") === "1");
-      expect(await cell(page, 1, 2).getAttribute("contenteditable")).toBe("false");
+      expect(await field(page).getAttribute("contenteditable")).toBe("false");
+      expect(await page.locator('.k2b-ste-cell[contenteditable]:not([contenteditable="false"])').count()).toBe(0);
       expect(await cell(page, 1, 2).textContent()).toContain("100");
     } finally {
       await close();
@@ -1114,28 +1112,30 @@ describe("Notebook on the shared text editor", () => {
       await close();
     }
   });
-  test("approved WAVE1 Enter goes down, appends once and leaves an empty final row", async () => {
+  test("Enter goes down after typing and adds no row; the table keeps one tab stop", async () => {
     const { page, close } = await open();
     try {
       const before = await text(page);
       await cell(page, 1, 1).click();
+      // The first Enter opens the cell, the second one finishes it.
+      await page.keyboard.press("Enter");
+      expect(await activeCell(page)).toBe("1,1");
+      await page.keyboard.press("Enter");
+      expect(await activeCell(page)).toBe("2,1");
+      await page.keyboard.press("Enter");
       await page.keyboard.press("Enter");
       expect(await activeCell(page)).toBe("2,1");
       expect(await text(page)).toBe(before);
-      await page.keyboard.press("Enter");
-      expect(await activeCell(page)).toBe("3,1");
-      await page.keyboard.press("Enter");
-      // Leaving deletes the empty row on the server; its result must not pull the caret back into the table.
-      await page.waitForFunction((before) => window.noteHarness.text() === before, before);
-      await settled(page);
+      // Down in the last row goes into the text below.
+      await page.keyboard.press("ArrowDown");
       expect(await activeCell(page)).toBeNull();
       await cell(page, 1, 0).click();
       await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("2");
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("7");
       await waitForText(page, "| Design | 7 |");
-      expect(await page.locator('.k2b-ste-table .k2b-ste-cell[tabindex="0"]').count()).toBe(1);
+      expect(await page.locator('.k2b-ste-table > .k2b-ste-field[tabindex="0"], .k2b-ste-table .k2b-ste-cell[tabindex="0"]').count()).toBe(
+        1,
+      );
     } finally {
       await close();
     }
@@ -1150,7 +1150,6 @@ describe("Notebook on the shared text editor", () => {
       const result = page.locator(".cm-notebook-active-result");
       await result.waitFor();
       expect(await result.textContent()).toContain("100");
-      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("=Hours*75");
       await page.waitForFunction(() => document.querySelector(".cm-notebook-active-result")?.textContent?.includes("150"));
       expect(await prose.evaluate((element) => element.getBoundingClientRect().top)).toBe(top);
@@ -1161,12 +1160,12 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => document.querySelector(".cm-notebook-active-result[data-error]")?.textContent?.includes("SUMM"));
       const chip = await page.evaluate(() => {
         const result = document.querySelector<HTMLElement>(".cm-notebook-active-result")!;
-        const cell = document.activeElement as HTMLElement;
+        const field = document.activeElement as HTMLElement;
         const style = getComputedStyle(result);
         return {
           text: result.textContent,
-          described: cell.getAttribute("aria-describedby") === result.id,
-          below: result.getBoundingClientRect().top >= cell.parentElement!.getBoundingClientRect().bottom,
+          described: !!field.getAttribute("aria-describedby")?.split(" ").includes(result.id),
+          below: result.getBoundingClientRect().top >= field.getBoundingClientRect().bottom - 1,
           open: result.matches(":popover-open"),
           flat: style.boxShadow === "none" && style.borderTopWidth === "0px",
           wraps: style.whiteSpace === "normal",

@@ -5,6 +5,7 @@ import type { TableHost } from "@k2b/ui/text-editor";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
+import { chosenCell } from "../../../../../../../../packages/ui/test/table-field";
 
 // The public browser entry defines Solid controls at import time; install the DOM first.
 const bootstrap = createDomTestHarness();
@@ -96,7 +97,7 @@ describe("Notebook shared editor adapter", () => {
       view.dispatch({ selection: { anchor: from, head: from + "Paper".length } });
       await Promise.resolve();
       await Promise.resolve();
-      expect(dom.document.activeElement).toBe(cell(dom.root, 1, 0));
+      expect(chosenCell(dom.root)).toBe(cell(dom.root, 1, 0));
       expect(dom.document.getSelection()?.toString()).toBe("Paper");
     } finally {
       view.destroy();

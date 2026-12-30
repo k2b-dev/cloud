@@ -231,6 +231,18 @@ Use **Ctrl/⌘+Shift+7/8/9** for numbered lists, bullets, and checklists;
 with its children. Each formatting action and Enter is its own undo step;
 undo preserves other people's concurrent text.
 
+### Write in a table
+
+Click a cell to select it, then type to replace its content. To change the
+content instead, click the cell again, or press **Enter** or **F2**. **Esc**
+brings the old content back. Arrow keys, **Tab** and **Enter** take you to other
+cells; **Tab** in the last cell adds a row. Hold **Shift** or drag to select
+several cells. You can copy, cut, paste and empty them together. Everything you
+write in one cell is one undo step.
+
+If somebody removes the cell you are writing in, your text appears in a separate
+field so you can copy it.
+
 ### Calculate in a table
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the

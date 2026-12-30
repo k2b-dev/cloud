@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { findTables, gridLine } from "../src/text-editor/markdown-table";
 import { runTableAction, type TableFocusTarget, tableGrid, tableHost } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
+import { chooseCell, chosenCell } from "./table-field";
 
 const initial = "Before\n\n| Item |\n| --- |\n| Paper |\n\nAfter";
 const expanded = "Remote preface\n\nBefore\n\n| Item | New |\n| --- | --- |\n| Paper | Here |\n\nAfter";
@@ -31,7 +32,7 @@ const mount = () => {
     }),
   });
   const cell = (r: number, c: number) => dom.root.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`)!;
-  cell(1, 0).focus();
+  chooseCell(cell(1, 0));
   runTableAction(view, findTables(initial)[0]!.from, 1, 0, "colRight");
   const resolve: TableFocusTarget = () => {
     const t = findTables(view.state.doc.toString())[0]!;
@@ -61,7 +62,7 @@ test("server actions focus their freshly resolved cell after intervening documen
     h.view.dispatch({ changes: { from: 0, to: h.view.state.doc.length, insert: expanded } });
     h.pending.resolve(h.resolve);
     await flush();
-    expect(h.dom.document.activeElement).toBe(h.cell(1, 1));
+    expect(chosenCell(h.dom.root)).toBe(h.cell(1, 1));
     expect(h.view.state.doc.toString()).toBe(expanded);
   } finally {
     h.cleanup();

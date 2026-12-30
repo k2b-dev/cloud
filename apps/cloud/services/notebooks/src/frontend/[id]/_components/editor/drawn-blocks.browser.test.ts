@@ -504,7 +504,9 @@ test("no key reaches what is hidden beside a block: a table, and a folded sectio
     await caret(page, "Above", 5);
     await page.keyboard.press("ArrowDown");
     await page.evaluate(() => window.noteHarness.settle());
-    expect(await page.evaluate(() => document.activeElement?.closest(".k2b-ste-cell")?.textContent)).toBe("a");
+    expect(
+      await page.evaluate(() => document.activeElement?.matches(".k2b-ste-table[data-active-r='0'][data-active-c='0'] > .k2b-ste-field")),
+    ).toBe(true);
     expect((await at(page)).drawn).toBe(1);
 
     await folded.locator(".cm-line", { hasText: "One" }).locator(".note-section-arrow").click({ force: true });

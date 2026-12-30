@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { loadHtmlClipboard } from "../src/text-editor/clipboard";
 import { findTables, gridLine } from "../src/text-editor/markdown-table";
 import { editTableSource, type TableFocusTarget, type TableHost, tableGrid, tableHost } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
+import { chooseCell, chosenCell } from "./table-field";
 
 const initial = "Before\n\n| Item |\n| --- |\n| Paper |\n\nAfter";
 const replacement = "| Item | Price |\n| --- | ---: |\n| Paper | 4 |";
@@ -35,7 +37,7 @@ const mount = () => {
     state: EditorState.create({ doc: initial, extensions: [tableHost.of(host), tableGrid()] }),
   });
   const wrap = dom.root.querySelector<HTMLElement>(".k2b-ste-table")!;
-  wrap.querySelector<HTMLElement>('.k2b-ste-cell[data-r="1"][data-c="0"]')!.focus();
+  chooseCell(wrap.querySelector<HTMLElement>('.k2b-ste-cell[data-r="1"][data-c="0"]')!);
   editTableSource(view, wrap);
   const source = EditorView.findFromDOM(wrap.querySelector<HTMLElement>(".k2b-ste-table-source .cm-editor")!)!;
   source.dispatch({ changes: { from: 0, to: source.state.doc.length, insert: replacement } });
@@ -55,6 +57,7 @@ const mount = () => {
     },
   };
 };
+beforeAll(loadHtmlClipboard);
 const flush = async () => {
   await Promise.resolve();
   await Promise.resolve();
@@ -89,7 +92,7 @@ test("structural Markdown remains a frozen local draft until the server update i
     expect(h.wrap.querySelector(".k2b-ste-table-source")).toBeNull();
     expect(h.view.state.doc.toString()).toContain(replacement);
     expect(h.recovered).toEqual([]);
-    expect(h.dom.document.activeElement).toBe(h.wrap.querySelector('.k2b-ste-cell[data-r="1"][data-c="1"]'));
+    expect(chosenCell(h.dom.root)).toBe(h.wrap.querySelector('.k2b-ste-cell[data-r="1"][data-c="1"]'));
   } finally {
     h.cleanup();
   }

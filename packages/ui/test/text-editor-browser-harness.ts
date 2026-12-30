@@ -1,9 +1,9 @@
 import { history, historyKeymap, redo, undo } from "@codemirror/commands";
-import { ChangeSet } from "@codemirror/state";
+import { ChangeSet, Transaction } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { createTextEditor } from "../src/text-editor/engine";
 import { commands, type InlineFormat } from "../src/text-editor/format";
-import { deleteColumn, findTables, insertColumn } from "../src/text-editor/markdown-table";
+import { deleteColumn, deleteRow, findTables, insertColumn, insertRow, moveColumn, moveRow } from "../src/text-editor/markdown-table";
 import { textEditorMessages } from "../src/text-editor/messages";
 import { formatActiveCell, type MenuAction, runMenuAction } from "../src/text-editor/table";
 
@@ -67,7 +67,22 @@ window.sharedEditorHarness = {
   calls: () => [...calls],
   mode: (mode: "source" | "formatted" | "plain") => editor.setMode(mode),
   readOnly: (on: boolean) => editor.setReadOnly(on),
-  remote: (from: number, insert: string, to = from) => editor.view.dispatch({ changes: { from, to, insert } }),
+  remote: (from: number, insert: string, to = from) =>
+    editor.view.dispatch({ changes: { from, to, insert }, annotations: Transaction.addToHistory.of(false) }),
+  remoteStructure: (change, at, to = 0) => {
+    const source = editor.view.state.doc.toString();
+    const table = findTables(source)[0]!;
+    const changes = {
+      insertRow: () => insertRow(table, at),
+      deleteRow: () => deleteRow(table, at),
+      moveRow: () => moveRow(source, table, at, to),
+      insertColumn: () => insertColumn(table, at),
+      deleteColumn: () => deleteColumn(table, at),
+      moveColumn: () => moveColumn(table, at, to),
+    }[change]();
+    editor.view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+  },
+  focus: () => editor.view.focus(),
   action: (action: MenuAction) => {
     const wrap = root.querySelector<HTMLElement>(".k2b-ste-table");
     if (wrap) runMenuAction(editor.view, wrap, action);
@@ -110,6 +125,13 @@ declare global {
       mode: (mode: "source" | "formatted" | "plain") => void;
       readOnly: (on: boolean) => void;
       remote: (from: number, insert: string, to?: number) => void;
+      /** Another person changes the first table: rows count from the titles. */
+      remoteStructure: (
+        change: "insertRow" | "deleteRow" | "moveRow" | "insertColumn" | "deleteColumn" | "moveColumn",
+        at: number,
+        to?: number,
+      ) => void;
+      focus: () => void;
       action: (action: MenuAction) => void;
       selection: (from: number, to?: number) => void;
       remoteColumn: (column: number) => void;

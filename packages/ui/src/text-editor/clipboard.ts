@@ -1,11 +1,11 @@
 import { findTables, parseTsv } from "./markdown-table";
 
-type HtmlClipboard = typeof import("./clipboard-html");
-let parser: HtmlClipboard | undefined;
+type Deferred = typeof import("./deferred");
+let parser: Deferred | undefined;
 let loading: Promise<void> | undefined;
 export const htmlClipboardReady = () => parser !== undefined;
 export const loadHtmlClipboard = (): Promise<void> =>
-  (loading ??= import("./clipboard-html").then(
+  (loading ??= import("./deferred").then(
     (module) => {
       parser = module;
     },
@@ -14,11 +14,13 @@ export const loadHtmlClipboard = (): Promise<void> =>
       throw error;
     },
   ));
-const loaded = (): HtmlClipboard => {
+const loaded = (): Deferred => {
   if (!parser) throw new Error("HTML clipboard parser is not loaded");
   return parser;
 };
 export const parseClipboardHtml = (html: string) => loaded().parseClipboardHtml(html);
+/** Edits a table as Markdown; ready as soon as `htmlClipboardReady` says so. */
+export const openTableSource = (...args: Parameters<Deferred["openTableSource"]>) => loaded().openTableSource(...args);
 export const convertClipboardHtml = (html: string, code: boolean) => loaded().convertHtml(html, code);
 
 /** All clipboard entry paths share one preflight, before insertion or conversion. */

@@ -112,7 +112,7 @@ for (const outcome of [
       await page.goto(server.url.href);
       const cell = page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]');
       await cell.click();
-      await page.keyboard.press("End");
+      await page.keyboard.press("F2");
       if (outcome === "pending-selection") {
         await page.keyboard.press("Home");
         await page.waitForFunction(() => window.sharedEditorHarness.caret() === window.sharedEditorHarness.text().indexOf("Paper"));
@@ -178,10 +178,10 @@ test("focus preloads the HTML sanitizer before plain paste", async () => {
   try {
     await page.goto(server.url.href);
     await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
-    await page.keyboard.press("End");
+    await page.keyboard.press("F2");
     await paste(page, "");
     expect(await page.evaluate(() => window.sharedEditorHarness.text())).toContain("Paperpasted");
-    await page.waitForFunction(() => document.activeElement?.classList.contains("k2b-ste-cell"));
+    await page.waitForFunction(() => document.activeElement?.classList.contains("k2b-ste-field"));
     expect(requests).toContain(sanitizerPath);
   } finally {
     await context.close();
@@ -195,7 +195,7 @@ test("public tableGrid composition lazily loads its HTML paste parser", async ()
   try {
     await page.goto(new URL("grid", server.url).href);
     await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
-    await page.keyboard.press("End");
+    await page.keyboard.press("F2");
     await paste(page);
     await page.waitForFunction(() => window.clipboardGrid.text().includes("pasted") || window.clipboardGrid.errors().length > 0);
     expect(await page.evaluate(() => window.clipboardGrid.errors())).toEqual([]);

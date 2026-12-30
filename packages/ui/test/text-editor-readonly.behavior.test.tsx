@@ -6,6 +6,7 @@ import { isServer, render } from "solid-js/web";
 import type { TextEditorController } from "../src/text-editor/engine";
 import { editTableSource, formatActiveCell, type MenuAction, runMenuAction, runTableAction } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
+import { chooseCell, chosenCell, pressInTable, tableField } from "./table-field";
 
 const doc = "Before\n\n| Value |\n| --- |\n| =SUM(1,2) |\n\nAfter";
 
@@ -180,8 +181,8 @@ else
     test("an open phone sheet closes on permission loss even without a toolbar, then offers only copy", async () => {
       const h = await mount(true, false, false);
       try {
-        h.cell().focus();
-        h.key("F10", { shiftKey: true });
+        chooseCell(h.cell());
+        pressInTable(h.dom.root, "F10", { shiftKey: true });
         await Promise.resolve();
         expect(h.menu().textContent).toContain("Edit as Markdown");
         h.setReadOnly(true);
@@ -213,7 +214,6 @@ else
         expect(runScopeHandlers(h.editor.view, new KeyboardEvent("keydown", { key: "ArrowUp" }), "editor")).toBe(true);
         expect(h.dom.document.activeElement === h.cell()).toBe(true);
         expect(h.cell().textContent).toBe("3");
-        expect(h.cell().dataset.editing).toBe("0");
         expect(h.editor.view.state.doc.toString()).toBe(doc);
       } finally {
         h.editor.view.moveVertically = moveVertically;
@@ -275,11 +275,11 @@ else
         for (const inputType of ["insertText", "deleteContentBackward", "historyUndo", "historyRedo"]) {
           const event = new Event("beforeinput", { bubbles: true, cancelable: true });
           Object.defineProperty(event, "inputType", { value: inputType });
-          h.cell().dispatchEvent(event);
+          tableField(h.dom.root).dispatchEvent(event);
           expect(event.defaultPrevented).toBe(true);
         }
         for (const type of ["input", "paste", "compositionstart", "compositionend"])
-          h.cell().dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+          tableField(h.dom.root).dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
         const mutations: MenuAction[] = [
           "rowAbove",
           "rowBelow",
@@ -317,21 +317,24 @@ else
     test("losing edit access restores the computed value and regaining access restores controls", async () => {
       const h = await mount(false, false);
       try {
-        h.cell().focus();
-        expect(h.cell().textContent).toBe("=SUM(1,2)");
+        chooseCell(h.cell());
+        pressInTable(h.dom.root, "F2");
+        const field = tableField(h.dom.root);
+        expect(field.textContent).toBe("=SUM(1,2)");
+        expect(h.cell().textContent).toBe("3");
         h.setReadOnly(true);
         expect(h.cell().textContent).toBe("3");
-        expect(h.cell().contentEditable).toBe("false");
+        expect(field.contentEditable).toBe("false");
         expect(h.dom.root.querySelector(".k2b-ste-toolbar")).toBeNull();
         h.editor.view.dispatch({ changes: { from: doc.indexOf("=SUM(1,2)"), to: doc.indexOf("=SUM(1,2)") + 9, insert: "=SUM(2,1)" } });
         expect(h.cell().textContent).toBe("3");
         h.setReadOnly(false);
         expect(h.dom.root.querySelector(".k2b-ste-toolbar")).not.toBeNull();
-        expect(h.dom.document.activeElement === h.cell()).toBe(true);
-        expect(h.cell().textContent).toBe("=SUM(2,1)");
+        expect(chosenCell(h.dom.root) === h.cell()).toBe(true);
+        expect(field.textContent).toBe("=SUM(2,1)");
         for (const button of h.wrap().querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button"))
           expect(button.hidden).toBe(false);
-        expect(h.cell().contentEditable).not.toBe("false");
+        expect(field.contentEditable).not.toBe("false");
       } finally {
         await h.cleanup();
       }

@@ -45,9 +45,29 @@ set through `mode="source"` or opened by **Check Markdown**, shows a switch
 back to the formatted view. Neither view rewrites the document.
 `mode="plain"` shows unformatted text.
 
-Click a table cell to type. Tab and Shift+Tab move between cells; Tab from the
-last cell appends a row. Enter moves down, appends from a nonempty last row,
-or leaves an empty last row. Escape returns to the text after the table.
+One click selects a table cell, and typing replaces its content. A second
+click, a double click, Enter or F2 opens the cell with the caret in its text.
+These keys work in a table:
+
+| Key | Cell selected | Typing over a cell | Cell open |
+| --- | --- | --- | --- |
+| Arrow keys | Next cell; from the first or last row into the text | Finish and go to the next cell | Move in the text |
+| Shift+Arrow | Select several cells | Select letters | Select letters |
+| Ctrl/⌘+Arrow | Edge of the table | Move in the text | Move in the text |
+| Home, End | First or last cell of the row | Move in the text | Move in the text |
+| Tab, Shift+Tab | Next or previous cell | Finish and go on | Finish and go on |
+| Enter | Open the cell | Finish and go down | Finish and go down |
+| Delete, Backspace | Empty the selected cells | Delete a letter | Delete a letter |
+| Ctrl/⌘+A | Select the table | Select the text | Select the text |
+| Escape | Go to the text below the table | Bring the old content back | Bring the old content back |
+
+Tab from the last cell adds a row, above a row of totals. Dragging also selects
+several cells. Copy, cut, paste and Delete work on all of them. Copied cells
+hold their text for a spreadsheet and keep their formulas for a table in the
+editor. A paste that is larger than the table adds rows and columns. Writing in
+one cell is one undo step. Bold, italic and the other inline formats apply to
+the whole content of the selected cells, or to the letters selected in an open
+cell. Escape keeps what somebody else wrote in the cell meanwhile.
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
 Alt+ArrowUp/ArrowDown moves the active row; Alt+ArrowLeft/ArrowRight moves its
@@ -84,6 +104,10 @@ paragraphs when the host leaves room for the grip gutter.
 **Show as table** returns to the cell at the source caret after confirmation.
 Invalid or stale drafts remain editable and copyable. A collaborative host must
 authorize structural source changes; ordinary cell edits use its text binding.
+
+Text next to a table stays text: when a person types, pastes or deletes there,
+the editor keeps an empty line between the text and the table. A line that
+begins with `|` directly below a table becomes a row.
 `host.tabMovesFocus()` lets a host preserve a personal Tab-for-focus preference.
 
 Paste tab-separated cells from a spreadsheet or an HTML table. The first row
@@ -153,7 +177,9 @@ A collaborative host supplies these members in `host`:
   that cell after the confirmed replacement. Without this
   method, structural drafts remain local with a visible explanation.
 
-Cell focus does not set CodeMirror's `view.hasFocus`. A collaboration adapter
+Each table has one input field, which lies over the selected or open cell and
+keeps the focus. The cells are only drawn, so an extension must not write into
+them. Cell focus does not set CodeMirror's `view.hasFocus`. A collaboration adapter
 uses `host.onCellSelection(selection)` to publish the cell's mapped source
 selection; `null` means cell editing ended. The adapter then restores its
 normal prose focus behavior. Binding `view.state.selection` alone is not
@@ -249,8 +275,8 @@ authorization.
 The length limit refuses only edits that make an over-limit text longer, so a
 text above the limit can still be shortened.
 
-If a cell disappears during composition, an unmaterialized cell loses its
-position after another edit, or the length limit rejects input,
+If somebody else removes the cell while a person writes in it, or the length
+limit rejects input,
 the editor preserves that input in a read-only field for copying. Closing a
 notice does not discard it. Editing pauses until the person has copied and
 dismissed the preserved input, so another rejected edit cannot overwrite it.
@@ -272,8 +298,10 @@ server authorization, convergence checks or send ordering.
 Supply a descriptive `label`; the editor uses it as the accessible name of
 its text input. Formatting controls have labels, and the source view's switch
 back exposes its selected state. Table cells support the keyboard navigation described
-above; the context-menu key or Shift+F10 opens the cell menu, and each cell
-announces that key through `aria-keyshortcuts`. Tab from prose leaves the editor.
+above; the context-menu key or Shift+F10 opens the cell menu. The input field
+of the table says the column, the row and the content of the selected cell, and
+says them again when the selection moves. In a read-only table each cell
+announces the menu key through `aria-keyshortcuts`. Tab from prose leaves the editor.
 
 Loading and recovery messages use status regions. Rejected input remains in
 a read-only field so the person can copy it before continuing. Keep the

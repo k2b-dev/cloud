@@ -3,7 +3,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
-import { isolateYjsHistory, steadyPress } from "@k2b/editor/collab";
+import { groupUndoSteps, isolateYjsHistory, steadyPress } from "@k2b/editor/collab";
 import { Button, type Completion, useLocale } from "@k2b/ui";
 import { type TableHost, TextEditor, type TextEditorController, type TextEditorControls, textEditorCommands } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
@@ -238,6 +238,7 @@ export default function MailTextEditor(props: {
                   undo: () => runHistory("undo"),
                   redo: () => runHistory("redo"),
                   boundary: () => binding.undoManager.stopCapturing(),
+                  groupUndo: () => groupUndoSteps(binding.undoManager),
                   structure,
                   onCellSelection: host,
                 }

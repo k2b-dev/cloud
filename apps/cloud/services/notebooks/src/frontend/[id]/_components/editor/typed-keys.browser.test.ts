@@ -79,7 +79,7 @@ const shown = async (page: Page) => {
     const focused = document.activeElement;
     return {
       text: window.noteHarness.editorText(),
-      focus: focused?.matches(".k2b-ste-cell") ? "cell" : focused?.matches(".cm-content") ? "text" : "elsewhere",
+      focus: focused?.matches(".k2b-ste-field") ? "cell" : focused?.matches(".cm-content") ? "text" : "elsewhere",
       // The edge stands for the line break beside a drawn block and has no height.
       drawn: [...document.querySelectorAll(".cm-content > :not(.cm-line, .cm-gap, .cm-drawn-block-edge)")].map(
         (block) => block.classList[0],

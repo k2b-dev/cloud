@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "./dom";
+import { chooseCell, pressInTable } from "./table-field";
 
 const doc = "Before\n\n| Name | Value |\n| --- | --- |\n| Paper | 4 |\n| Ink | 2 |\n\nAfter";
 
@@ -51,7 +52,7 @@ else
           (element) => element.querySelector(".k2b-dropdown__copy > span")?.textContent === label,
         )!;
       const open = () => {
-        cell(1, 0).focus();
+        chooseCell(cell(1, 0));
         dom.root.querySelector<HTMLButtonElement>(".k2b-ste-table-tool")!.click();
       };
       return {
@@ -140,11 +141,11 @@ else
         };
         expect(h.dom.root.querySelectorAll(".k2b-ste-table .k2b-dropdown__trigger, .k2b-ste-table .ti-dots")).toHaveLength(0);
         for (const trigger of ["row", "column", "context", "keyboard"]) {
-          h.cell(1, 0).focus();
+          chooseCell(h.cell(1, 0));
           if (trigger === "row") h.cell(1, 0).parentElement!.querySelector<HTMLButtonElement>(".k2b-ste-rowMenu")!.click();
           else if (trigger === "column") h.cell(0, 0).parentElement!.querySelector<HTMLButtonElement>(".k2b-ste-columnMenu")!.click();
           else if (trigger === "context") h.cell(1, 0).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
-          else h.cell(1, 0).dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+          else pressInTable(h.dom.root, "F10", { shiftKey: true });
           await Promise.resolve();
           expect(h.menu() !== undefined, trigger).toBe(true);
           expect(labels(), trigger).toEqual(scoped[trigger]!.entries);

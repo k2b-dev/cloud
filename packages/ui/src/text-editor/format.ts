@@ -12,6 +12,9 @@ export const formatLabels = Facet.define<
 
 /** Named Markdown marks or an app's single-line paired delimiter (for example Notebook's `==`). */
 export type InlineFormat = "bold" | "italic" | "code" | "strike" | "link" | { marker: string };
+/** What stands on both sides of formatted text; a link has no such sign. */
+export const formatMarker = (name: InlineFormat): string | undefined =>
+  typeof name === "string" ? { bold: "**", italic: "*", code: "`", strike: "~~", link: undefined }[name] : name.marker;
 /** Pure transaction spec, also used when a missing table cell must be materialized atomically. */
 export const inlineFormat = (state: EditorState, name: InlineFormat): TransactionSpec => {
   if (name === "link") {
@@ -23,7 +26,7 @@ export const inlineFormat = (state: EditorState, name: InlineFormat): Transactio
       userEvent: "input.format",
     };
   }
-  const marker = typeof name === "string" ? { bold: "**", italic: "*", code: "`", strike: "~~" }[name] : name.marker;
+  const marker = formatMarker(name);
   // A host inline delimiter must not split a cell or introduce another row.
   if (!marker || /[|\r\n]/.test(marker)) return {};
   return {
@@ -182,14 +185,8 @@ export const commands = {
       const table = [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find(
         (element) => view.posAtDOM(element) === line.to + lead.length,
       );
-      const cell = table?.querySelector<HTMLElement>('.k2b-ste-cell[data-r="0"][data-c="0"]');
-      if (!cell) return;
-      cell.focus();
-      const selection = cell.ownerDocument.getSelection();
-      const range = cell.ownerDocument.createRange();
-      range.selectNodeContents(cell);
-      selection?.removeAllRanges();
-      selection?.addRange(range);
+      // The first title is chosen, so typing replaces it.
+      table?.querySelector<HTMLElement>(".k2b-ste-field")?.focus();
     });
     return true;
   },

@@ -180,7 +180,7 @@ for (const width of [1440, 390])
             expect(heading?.below).toBeLessThan(1000);
           }
           // Nobody writes in a cell that the person does not see.
-          if (move !== "stays") expect(await page.locator(".k2b-ste-cell:focus").count()).toBe(0);
+          if (move !== "stays") expect(await page.locator(".k2b-ste-field:focus").count()).toBe(0);
           expect(await page.getByText(CHANGED).count()).toBe(0);
           await expectDocument(page, here);
           expect(errors).toEqual([]);

@@ -5,6 +5,7 @@ import { clipboard } from "@k2b/stdlib/browser";
 import type { TableHost } from "@k2b/ui/text-editor";
 import { findTables } from "@k2b/ui/text-editor/model";
 import { createDomTestHarness } from "../../../ui/test/dom";
+import { chooseCell, pressInTable, tableField } from "../../../ui/test/table-field";
 import { tableOptions } from "./table-options.fixture";
 
 // The public browser entry defines Solid controls at import time. Install the
@@ -65,19 +66,22 @@ afterEach(() => {
 });
 
 describe("Notebook shared table presentation", async () => {
-  test("untouched cells evaluate, the active cell shows source, and dependency edits refresh results", async () => {
+  test("untouched cells evaluate, the open field shows source, and dependency edits refresh results", async () => {
     const doc = "| Hours | Cost |\n| --- | --- |\n| 2 | =Hours*1.5 |";
     const h = mount(doc);
     try {
       expect(cell(h.dom.root, 1, 1).textContent).toBe("3");
-      const formula = cell(h.dom.root, 1, 1);
-      formula.focus();
-      expect(formula.textContent).toBe("=Hours*1.5");
-      expect(formula.querySelector(".md-formula-ok")).toBeNull();
-      const hours = cell(h.dom.root, 1, 0);
-      hours.focus();
-      hours.textContent = "4";
-      hours.dispatchEvent(new Event("input", { bubbles: true }));
+      const field = tableField(h.dom.root);
+      chooseCell(cell(h.dom.root, 1, 1));
+      pressInTable(h.dom.root, "F2");
+      expect(field.textContent).toBe("=Hours*1.5");
+      // The drawn cell below keeps the result and its size.
+      expect(cell(h.dom.root, 1, 1).textContent).toBe("3");
+      await Promise.resolve();
+      expect(h.dom.root.querySelector(".cm-notebook-active-result")?.id).toBe(field.getAttribute("aria-describedby")!);
+      chooseCell(cell(h.dom.root, 1, 0));
+      field.textContent = "4";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
       expect(cell(h.dom.root, 1, 1).textContent).toBe("6");
       expect(h.view.state.doc.toString()).toBe(doc.replace("| 2 |", "| 4 |"));
       expect(h.view.state.doc.toString()).toContain("=Hours*1.5");
@@ -309,7 +313,7 @@ describe("Notebook shared table presentation", async () => {
       link.dispatchEvent(press);
       expect(press.defaultPrevented).toBe(true);
       expect(link.getAttribute("href")).toBe("/notes/5ARr8F");
-      expect(cell(h.dom.root, 1, 0).dataset.editing).not.toBe("1");
+      expect(tableField(h.dom.root).dataset.state).toBeUndefined();
       expect(link.contentEditable).toBe("false");
     } finally {
       await h.destroy();

@@ -814,7 +814,8 @@ describe("shared Mail text editor", () => {
         await page.goto(server.url.href);
         await page.evaluate((body) => window.mountComposerEditor({ locale: "en", body, editorActive: true }), initial);
         const cell = page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]');
-        await cell.fill("Ink");
+        await cell.click();
+        await page.keyboard.type("Ink");
         const expected = initial.replace("Paper", "Ink");
         expect(await page.evaluate(() => window.editorBody())).toBe(expected);
         expect(await page.evaluate(() => window.editorSource())).toBe(expected);
