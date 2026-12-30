@@ -29,6 +29,6 @@ export const giveAgentOnOpen = async (
     // Somebody who closes the page has not met a failure.
     if (reported || caller.signal?.aborted) return;
     reported = true;
-    log.warn("A person has no agent yet, and Core did not create one. The next opening of the Assistant tries again.", { error });
+    log.warn("The Assistant could not find or create the agent of a person. The next opening tries again.", { error });
   }
 };

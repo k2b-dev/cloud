@@ -61,7 +61,7 @@ suiteFor(
       (agent) => ({ ...agent }),
     );
   const GUSTAV = { name: "Gustav", is_default: true };
-  const lines = () => warnings.mock.calls.filter((line) => line.join(" ").includes("has no agent yet")).length;
+  const lines = () => warnings.mock.calls.filter((line) => line.join(" ").includes("could not find or create the agent")).length;
 
   test("two windows at once lead to one agent, and nobody asks Core again", async () => {
     asked.length = 0;
