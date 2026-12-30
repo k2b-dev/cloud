@@ -10,7 +10,8 @@ const refused = (css: string) =>
   cssSelectors(css.includes("{") ? css : `${css} { margin: 0; }`).some(({ selector }) => isPageWide(selector));
 
 // The shapes were measured one at a time in Chromium, in lists of 60 rows with 2,600 elements: rows with and without a
-// `+` rule of their own, alone and beside the stylesheet of every page. A refused shape styles more than 2,500 elements
+// `+` rule of their own, alone and beside the stylesheet of every page, and once more inside every element that a shape
+// names, because a rule below a missing element costs nothing. A refused shape styles more than 2,500 elements
 // for one row that goes or one class that changes, an accepted one fewer than 100.
 test("refuses + and ~ with no name before it or on the styled part, at any depth of a selector", () => {
   for (const css of [
@@ -32,7 +33,7 @@ test("refuses + and ~ with no name before it or on the styled part, at any depth
   }
 });
 
-test("refuses + and ~ with no name after it and none above it, which the browser tries on every element", () => {
+test("refuses + and ~ with no name after it, which the browser tries on every element, also below a name", () => {
   for (const css of [
     ".fields + *",
     ".fields ~ *",
@@ -51,6 +52,47 @@ test("refuses + and ~ with no name after it and none above it, which the browser
     ".box + .fields + *",
     ".k2-ui .fields + *",
     ".a, .b { & + * { margin: 0; } }",
+    ".shell > .main ~ *",
+    ".box > .fields + :not(.foot)",
+    ":where(.box) .fields + *",
+    ".box > :not(.b ~ *)",
+    ".box .fields + div > *",
+    ".fields + :where(.box *)",
+    ".fields + :where(.box > *, .g *)",
+    ".fields + :where(div > *)",
+    ".a { > .b + * { margin: 0; } }",
+  ]) {
+    expect([css, refused(css)]).toEqual([css, true]);
+  }
+});
+
+test("refuses a tag after + or ~ below an element that holds the page", () => {
+  for (const css of [
+    ".k2b-mobile-shell > .main + div",
+    ".k2b-app-workspace .fields + div",
+    ".k2b-app-workspace[data-flat] .fields ~ div",
+    ".own.k2b-app-workspace .fields + div",
+    "html[data-x] .fields + div",
+    ".k2-ui .k2-pane .fields + div",
+  ]) {
+    expect([css, refused(css)]).toEqual([css, true]);
+  }
+});
+
+test("refuses the same inside :nth-child(… of …) and :has(), which ask other elements than the one they stand on", () => {
+  for (const css of [
+    ":nth-child(1 of .fields + *)",
+    ":nth-last-child(1 of .fields + *)",
+    ".x:nth-child(1 of * + *)",
+    ".x:nth-last-child(2n + 1 of * + *)",
+    ".x:nth-child(1 of .fields + *)",
+    ".x:nth-last-child(1 of .fields ~ :not(.foot))",
+    ".x:not(:nth-child(1 of :is(* + *)))",
+    ".box div:nth-child(1 of .fields + *)",
+    ".x:has(.fields + *)",
+    ".x:not(:has(.fields ~ :not(.foot)))",
+    ".x:has(:nth-child(1 of .fields + *))",
+    ":has(> .fields + *)",
   ]) {
     expect([css, refused(css)]).toEqual([css, true]);
   }
@@ -67,22 +109,26 @@ test("refuses an attribute selector on class before a part without a name", () =
   }
 });
 
-test("accepts a name on the part after + or ~ or above it, and a child that asks for its own place", () => {
+test("accepts a name on the part after + or ~ or on its parent, and a child that asks for its own place", () => {
   for (const css of [
     ".week > :where(:not(:first-child))",
     ":where(.k2b-ui .list > :not([hidden])):not(:nth-child(1 of :not([hidden])))",
     ".section:not([data-floating]):where(:nth-child(1 of :not(.notice)):nth-last-child(1 of :not(.notice)))",
     ".tick > input + .ti",
     ".tick > input + :where(.ti)",
-    ".shell > .main ~ *",
-    ".box > .fields + :not(.foot)",
-    ":where(.box) .fields + *",
-    ".a { > .b + * { margin: 0; } }",
+    ".shell > .main ~ :where(.shell > *)",
+    ".shell > .side ~ .main ~ :where(.shell > *):not(.side)",
+    ".fields + :is(.box > *, .g)",
+    ":where(.box > .fields + :where(.box > *))",
+    ".box .fields + button",
     ".fields + .x:not(.foot)",
     ".fields + * > .inner",
     ".box > * + .c .d",
     ".prose :where(h2 + :is(p, ul))",
     ".a:has(~ :not(.b))",
+    ".shell:has(> .main + *) > .body",
+    ".x:nth-child(1 of .fields + .foot)",
+    ":nth-child(2n + 1)",
     ".a:not(.b + *)",
     ".a > *",
     ".prose :where(p):not(:where(.plain, .plain *))",

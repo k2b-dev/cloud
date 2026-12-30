@@ -33,11 +33,16 @@ const KNOWN_PAGE_WIDE = new Set([
   "apps/cloud/services/mail/src/styles/app.css:.k2b-ui .mail-workspace > .k2b-app-workspace__head:has([data-mail-head-search], [data-mail-head-selection]) .k2b-app-workspace__head-actions >",
   // #2493: the navigation spinner's icon.
   "apps/cloud/services/filesv2/src/styles/app.css:.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon i",
+  // Applies only while printing, inside `@media print`.
+  "packages/ui/src/v2/v2.css:.k2-ui:has(.k2-band[data-print-region]) [class]:not(",
 ]);
 
-/** Elements that hold the page's content. A `:has()` on one of them that reaches any depth sees every change. */
-const PAGE_ANCHOR =
-  /^(?:html|body|:root|\.k2b-ui|\.cloud-app-canvas|\.layout-shell-content|\.layout-content-main|\.k2b-app-workspace(?:__content|__main)?|\.k2b-mobile-shell(?:__main)?|\.app-workspace|\.workspace-content)(?![\w-])/;
+/**
+ * Elements that hold the page's content. A `:has()` on one of them that reaches any depth sees every change, and its
+ * name says nothing about the place of a rule (`css-page-wide-rules`).
+ */
+export const PAGE_ANCHOR =
+  /^(?:html|body|:root|\.dark|\.k2b-dark|\.k2b-ui|\.k2-ui|\.k2-pane|\.cloud-app-canvas|\.layout-shell-content|\.layout-content-main|\.k2b-app-workspace(?:__content|__main)?|\.k2b-mobile-shell(?:__main)?|\.app-workspace|\.workspace-content)(?![\w-])/;
 /** Parts a page holds many times: shared controls and the tags of ordinary content. */
 const REPEATED_CLASS = /\.(?:k2b-button|k2b-button__label|k2b-icon-button|k2b-ui|ti)(?![\w-])/;
 const REPEATED_TAG = /^(?:a|button|i|span|div|p|li|ul|ol|input|svg|img|code|strong|small|label|td|tr|th)(?![\w-])/;
