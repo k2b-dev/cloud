@@ -22,6 +22,7 @@ import { aiRoutes } from "../ai/routes";
 import { aiSkillsRoutes } from "../ai/skills-routes";
 import { accountsAppService } from "../services";
 import { type AccountsEntitiesRouteDependencies, createAccountsEntitiesRoutes } from "./accounts-entities";
+import adminAgentsRoutes from "./admin-agents";
 import adminAiRoutes from "./admin-ai";
 import adminAiQuotaRoutes from "./admin-ai-quotas";
 import adminAiSkillsRoutes from "./admin-ai-skills";
@@ -109,6 +110,7 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/core/ai", adminAiRoutes)
     .route("/admin/core/ai-usage", adminAiUsageRoutes)
     .route("/admin/core/ai-quotas", adminAiQuotaRoutes)
+    .route("/admin/core/agents", adminAgentsRoutes)
     .route("/admin/core/ai-skills", adminAiSkillsRoutes)
     .route("/admin/core/announcements", adminAnnouncementRoutes)
     .route("/admin/core/outgoing-mail", adminOutgoingMailRoutes)

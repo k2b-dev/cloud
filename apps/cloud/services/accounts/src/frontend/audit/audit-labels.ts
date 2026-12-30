@@ -46,6 +46,10 @@ const actionSections = [
     ],
   },
   {
+    label: "agents",
+    entries: [["agent.manager.add", "addAgentManagerAudit", "ti ti-shield-plus"]],
+  },
+  {
     label: "serviceAccounts",
     entries: [
       ["service_account_credential.create", "createApiKeyAudit", "ti ti-key"],
