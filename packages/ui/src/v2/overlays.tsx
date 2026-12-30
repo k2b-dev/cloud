@@ -603,6 +603,11 @@ export type ConfirmOptions = {
    * The `confirm-danger` check finds a question that takes something away without it.
    */
   danger?: boolean;
+  /**
+   * Takes the question away and answers no, for a question about something that can leave the page while it asks. For
+   * example `onCleanup(() => controller.abort())` in the dialog that asks.
+   */
+  signal?: AbortSignal;
 };
 
 /**
@@ -636,12 +641,15 @@ export const overlayParent = (): Element => {
  * the shape of `Dialog`, without a close button: Escape and the other button answer no, focus starts on the other
  * button, a press outside does nothing, and it is never a sheet. The first `Workspace` on the page answers, also for
  * code in another island; without one, the question brings its own dialog to the end of the page until it is
- * answered. A question whose dialog leaves the page while it asks is answered no.
+ * answered. A question whose dialog leaves the page while it asks is answered no. A question with a `signal` always
+ * brings its own dialog, so it can go without the Workspace.
  */
 export const confirm = (options: ConfirmOptions): Promise<boolean> => {
+  const { signal } = options;
+  if (signal?.aborted) return Promise.resolve(false);
   const parent = overlayParent();
   // A Workspace outside the invoking popover or native modal cannot preserve its nesting; ask inside that parent.
-  const page = parent === document.body ? pageAnswer() : undefined;
+  const page = parent === document.body && !signal ? pageAnswer() : undefined;
   if (page) return page(options);
   // no Workspace answers: a dialog of its own, in a v2 scope of its own, for as long as the question is open
   const question = createQuestion<ConfirmOptions>();
@@ -650,7 +658,9 @@ export const confirm = (options: ConfirmOptions): Promise<boolean> => {
   host.style.display = "contents";
   parent.append(host);
   const stop = render(() => <ConfirmSurface question={question} />, host);
+  signal?.addEventListener("abort", stop, { once: true });
   return question.ask(options).finally(() => {
+    signal?.removeEventListener("abort", stop);
     stop();
     host.remove();
   });

@@ -43,6 +43,7 @@ for the complete binding, grant, and scope check.
 Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
+Show the accounts on your page with [one component](#show-the-section).
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.
@@ -155,7 +156,7 @@ of the OpenAPI document of your application.
 
 Write the ID of the object as one part of the path, for example with
 `encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
-`hono/client` does not encode a parameter. `cld` does this itself.
+`hono/client` does not encode a parameter. The section and `cld` do this themselves.
 An object whose ID is exactly `.` or `..` cannot have service accounts, because an
 address drops these parts even when they are encoded.
 
@@ -199,7 +200,55 @@ To find these routes from the type alone, ask Core with
 `/<object>` and the `levels` of the type. It is `404` with the code
 `RESOURCE_TYPE_UNKNOWN` if no running application has the type or the caller cannot use
 that application, and `404` with `SERVICE_ACCOUNTS_NOT_OFFERED` if the type has no service
-accounts. `cld` uses this address.
+accounts. The section and `cld` use this address.
+
+### Show the section
+
+Place `ServiceAccounts` from `@k2b/cloud/access/v2` on the page or in the settings of the
+object. The page must be built with `@k2b/ui/v2`:
+
+```tsx
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
+import { Show } from "solid-js";
+
+export function ItemAccounts(props: { item: { id: string; level: "read" | "write" | "admin" } }) {
+  return (
+    <Show when={props.item.level === "admin"}>
+      <ServiceAccounts type="inventory.item" id={props.item.id} />
+    </Show>
+  );
+}
+```
+
+`type` is the full type with the ID of your application, and `id` is the ID of the
+object. There are no other props. The section finds the routes and the levels itself. It
+loads the list in the browser, page by page, and says so when loading fails.
+
+People can do all of this in the section:
+
+- See each account with its level, the end of its key and its last use. An account that
+  Cloud or your application manages is in the same list and can only be read. An account of
+  Code shows its last run. Whether a key still works comes from the server, also if the
+  device of the person has the wrong date.
+- Create an account with a name, a robot, a level and a key. The key is valid for 90 days
+  unless the person chooses another end.
+- Copy a new key. The section shows it once, and asks before somebody closes it or goes
+  Back in the browser without a copy.
+- Change the name, the robot and the level, replace or delete the key, and delete the
+  account. If somebody took the access of an account away elsewhere, or if the type does
+  not offer its level, the dialog says so and lets the person choose an offered level.
+
+Show the section only to people with `admin` at the object. For everybody else the routes
+answer `403`, and the section then says who can see the accounts. If an administrator
+[disables an account](/en/docs/identity/service-accounts#disable-and-enable), the section
+shows that, and only an administrator can enable it again.
+
+The `id` may change while the page is open. The section then shows the accounts of the new
+object, and an open dialog closes, because it belongs to the object it was opened at. Keep
+the chosen object in the address and change it with `navigate()` or `listenPopState()` from
+`@k2b/ssr/nav`. Then Back asks first if a new key or something typed would be lost.
+
+Texts, dates and times follow the language and the time zone of the person.
 
 ### Use the command line
 
@@ -346,6 +395,171 @@ throw `AccessMutationBusyError` if another transaction gets in the way. Let it e
 transaction, and run the whole transaction again or answer with `409`. Never put
 the title of an object into the name, because the name
 [stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
+
+## Take over the accounts from before
+
+Skip this section if your application never created API keys for its objects before it
+declared `serviceAccounts`.
+
+At its first start, the new Core lets every account that belongs to an object wait for
+its application. Nobody can sign in with such an account, neither with a key nor with an
+OAuth client. Only your application knows its objects today, so only it can end the wait.
+[Declare the type](#offer-service-accounts-for-your-objects) and call
+`takeOverServiceAccounts()` for it:
+
+```ts
+import { takeOverServiceAccounts } from "@k2b/cloud";
+
+export const takeOverItemAccounts = () =>
+  takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
+    // The `resourceType` that your application used for these accounts until now.
+    type: "inventory_item",
+    objects: async (tx, ids) => {
+      const items = await tx<{ id: string; old_id: string }[]>`
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      const today = new Map(items.map((item) => [item.old_id, item.id]));
+      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+    },
+    // Only for scopes that Cloud does not know.
+    scopes: { "inventory:import": "write" },
+  });
+```
+
+Call it in [`lifecycle.setup`](/en/docs/build/lifecycle), after your own
+migrations and before your application answers requests:
+
+```ts
+await app.start({
+  fetch: router.fetch,
+  lifecycle: {
+    setup: async () => {
+      await migrate();
+      await takeOverItemAccounts();
+    },
+  },
+});
+```
+
+| Field | Required | What it says |
+| --- | --- | --- |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `scopes` | Without `grants` | The level that a scope of your own gave |
+
+`grants` and `levels` come from the declaration. Pass the definitions of all your types.
+The function throws before it changes anything if `type` names another one of them,
+because it cannot tell whose the accounts are.
+
+Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
+does in the example. The function does not touch its accounts. They go on waiting, their keys
+stay refused, and your application starts. Once somebody restores the object, the next start
+of your application takes them over. A missing answer stops the takeover.
+
+If your application gives the ID of a deleted object to a new one, answer `null` for the
+accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
+to use an ID again.
+
+Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
+`<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
+scope that opened the object, and give each one the level of the declaration. All other
+keys end.
+
+### Lock the objects that you look up
+
+End the query in `objects` with `ORDER BY id FOR SHARE`, as in the example. A person can
+delete an object while your application takes over its accounts. With the lock, the deletion
+waits until the package is done and then ends the new accounts with the object.
+
+Without it, the two can block each other if you delete the row before you call
+[`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
+with the error `40P01`. It can be the deletion, and the error comes from your own statement, so
+Cloud cannot turn it into "Try again" for you.
+
+### What happens to each account
+
+- **Every valid key** gets an account of its own at the object, with the name of the
+  key. The key that was used last keeps the old account with its ID.
+- **The access of a key** is the lower of the old grant and the old scopes. The key
+  then has no scopes, so people see and change its access at the object. A key whose
+  scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
+  A key that only opens AI models always ends.
+- **After the takeover, an account has access only at its own object, and it can still enter
+  its own application.** If the old account stood in the
+  [list of who may enter](/en/docs/identity/app-access) your application, every account that
+  comes from it stands there with `read`. Every other grant is removed, also at AI models
+  and Skills. If one key opened several objects in your application, somebody gives its
+  account this access again afterwards. Say so in your release notes, and link to
+  [where that is done](/en/docs/operations/deployment-upgrades#give-an-account-other-access-again).
+- **An OAuth client** keeps the old account with its grant at the object, and every key gets
+  a new one.
+- **An account that an administrator disabled** stays disabled. An account without a
+  valid key and without an OAuth client becomes disabled.
+- **An account of an object that is gone or in the trash** stays as it is. The last line in
+  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
+
+Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
+Two things can change, so say them in your release notes if your objects can have a public
+share:
+
+- A key that could write only through a public share can only read afterwards. It needs a
+  grant of its own.
+- Every old key can read what is public, also one whose scopes opened nothing.
+
+New names never contain the title of an object. Every new account, every key that ended
+and every account that became disabled has an entry in the audit log. So has every account
+that lost grants, with their number and the highest level among them.
+
+From then on, the account has the type and ID of today everywhere, also in `resourceType`
+and `resourceId`. If your application still compares these two, let it expect the new
+values in the same release. A manager of the object cannot enable a disabled account. An
+administrator can [disable and enable](/en/docs/identity/service-accounts#disable-and-enable) it.
+
+### Run it at every start
+
+An account that is taken over once stays as it is, also when a person changes its access
+later. Stop using `createResourceApiToken()` in the same release.
+
+If your application still creates a key the old way, for example in an older container that
+runs beside the new one, no key that is there gets more access. `getByResource()` and
+`getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
+an account of its own, and the next start takes it over. It must have the old type and the
+old ID, because your query gets this ID.
+
+There is one exception. A container with a version of `@k2b/cloud` from before this function
+still finds the account if neither the type nor the ID has changed. If it raises the access
+of the account for the new key, the key that is there gets this access, and creating the
+new one fails. So stop all containers of the older version before you start the new
+one, as the [update notes](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+say for the update to this version.
+
+The function works through 100 objects at a time, each time in one transaction. If one
+fails, this package changes nothing, the function throws, and your application does not
+start. The packages before stay. The next start goes on there. The error names the account
+and the object, or your application and the old type if the package failed outside of a
+single account, for example in `objects` or because the database was gone.
+
+Several applications can start at the same time, and none of them waits until another one
+is done. Two containers of your application take turns, one package at a time. If another
+transaction blocks a package, for example because somebody is changing access at that moment,
+the package waits and tries again. After five minutes the function throws, and the error
+names the application, the old type and the reason.
+
+If your application hangs in the middle of a package, PostgreSQL ends the transaction after
+five seconds without a statement. The package then changes nothing, what it had locked is
+free again, and the function throws. So use only the database in `objects` and in your
+`grants`, and do not wait for anything else. A slow query does not count.
+
+Your application is not ready until the function is done. With thousands of keys this can
+take minutes. The log shows the progress, and a restart meanwhile does no harm.
+
+It throws before it changes anything if Core has not converted the accounts yet, or if the
+database uses another isolation level than `READ COMMITTED`.
+
+### If you never call it
+
+The accounts wait forever. Their keys and OAuth clients are refused, and Accounts shows
+them as **Waiting for its app**. No administrator can end the wait. People can create new
+keys at the same object, and an administrator can revoke the old ones.
 
 ## Create a key with your own routes
 
@@ -598,8 +812,8 @@ in the service with a context created from the verified authority.
 
 ## Add the API-key UI
 
-There is no ready-made section for the declared routes yet. For routes of your own,
-use `ResourceApiKeys` in the resource's admin-only settings surface:
+For a declared type, [show the section](#show-the-section) and skip this chapter. For
+routes of your own, use `ResourceApiKeys` in the admin-only settings of the resource:
 
 ```tsx
 import {

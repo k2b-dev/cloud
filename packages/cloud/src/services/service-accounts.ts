@@ -253,6 +253,8 @@ const MAX_NAME_LENGTH = 120;
  * The account of an app, which is the one that it looks after, or the oldest account at an object that no app keeps for
  * it. An account at an object from before the changeover does not count until its app has taken it over: a key there would
  * open nothing. One that an administrator disabled counts, so that nobody gets around the block with a second account.
+ * After the app has taken it over, the account belongs to one key and never counts: whoever asks for an account that
+ * several keys share would raise the access of this key.
  */
 export const getByResource = async (params: {
   appId: string;
@@ -269,6 +271,7 @@ export const getByResource = async (params: {
       AND (sa.resource_type <> 'cloud.app' OR sa.managed_by_app = sa.app_id)
       AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
       AND sa.status <> 'waiting'
+      AND sa.taken_over_at IS NULL
       AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()})
     ORDER BY sa.created_at ASC, sa.id ASC
     LIMIT 1
@@ -555,9 +558,18 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
  */
 export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
   const change = async (tx: SQL): Promise<Result<ServiceAccountStatus>> => {
-    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
-      SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
+    const [seen] = await tx<{ taken_over: boolean }[]>`
+      SELECT taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid`;
+    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean; taken_over: boolean }[]>`
+      SELECT status, awaits_app, taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
     if (!account) return fail(err.notFound("Service account"));
+    // While this waited, its app gave the other keys accounts of their own. A block here would not reach them.
+    if (account.taken_over && !seen?.taken_over)
+      return fail(
+        err.conflict(
+          "The app of this account has just taken it over, and each of its keys now has its own account. Check them and try again.",
+        ),
+      );
     if (params.status === "active" && account.status === "waiting")
       return fail({
         code: "SERVICE_ACCOUNT_WAITING",
