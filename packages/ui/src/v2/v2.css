@@ -19016,8 +19016,9 @@
 .k2-ui .k2-field > .k2-below {
   margin-top: -4px;
 }
-/* a hint or an error of the field goes down with the picker over it, and keeps its 4 px, which are the picker's then */
-.k2-ui .k2-field:where(:not([data-setting])) > .k2-below:not(:last-child) > :last-child {
+/* a hint or an error of the field goes down with the picker over it, and keeps its 4 px, which are the picker's then
+   (without a message too: WebKit does not see one that comes later) */
+.k2-ui .k2-field:where(:not([data-setting])) > .k2-below > :last-child {
   margin-bottom: 4px;
 }
 .k2-ui .k2-field:where(:not([data-setting])) > .k2-below:where(:not([hidden])) ~ .k2-field-message {
