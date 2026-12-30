@@ -510,7 +510,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
     }
   });
 
-  test("no row from before breaks a rule for the keys, grants and mandates of an account", async () => {
+  test("after the changeover, every key, grant and mandate follows the rules for its account", async () => {
     expect(await brokenRules()).toEqual([]);
   });
 

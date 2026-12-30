@@ -20,6 +20,8 @@ export const FORBIDDEN_ROWS: Record<string, string> = {
   "a key with scopes for an account of a person with rights of its own": `auth.service_account_credentials WHERE ${OWN}
     AND (held.kind <> 'api_token' OR held.scopes IS NOT NULL)`,
   "a mandate for an account of a person with rights of its own": `auth.mandates WHERE ${OWN}`,
+  "an active mandate that another person created, for an account with all rights of its person": `auth.mandates WHERE account.account_access = 'owner'
+    AND held.state = 'active' AND held.created_by_user_id IS DISTINCT FROM account.owned_by_user_id`,
 };
 
 /** The rows that break one of {@link FORBIDDEN_ROWS}, as `rule: account`. */

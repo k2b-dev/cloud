@@ -56,8 +56,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           ) SELECT 1 FROM person_groups WHERE group_id = held.group_id
         );
       END $$ LANGUAGE plpgsql STABLE STRICT COST 1;
-      -- Runs before the write, because it also fills basis_inherited. An account that comes later in the same statement is not
-      -- there yet, so own_account_grant_with_basis in own-account-rules.ts asks again for a grant without a basis.
+      -- Checks the basis of a grant and fills basis_inherited, before the write. own_account_grant_with_basis in
+      -- own-account-rules.ts checks the grant after the write.
       CREATE OR REPLACE FUNCTION auth.check_access_basis() RETURNS trigger AS $$
       DECLARE person uuid; own_rows uuid[]; inherited_rows uuid[];
       BEGIN

@@ -15,7 +15,8 @@ const ofPersonWithOwnRights = (alias: string) => `(${alias}.owned_by_user_id IS 
  * All of this holds when a key, a mandate, a grant or an account is added and when one is changed, also when one statement
  * does several of these. The key, the mandate and the grant are checked at the end of their statement, after their foreign
  * key: only then is the account there for sure, whoever added it. They lock it, so of two changes at the same time the later
- * one sees the earlier one. An older Core writes the text of its own functions again at every start, so everything here has a
+ * one sees the earlier one. A grant that stays at its account needs no lock, because an account with grants keeps its owner
+ * and whose rights it uses. An older Core writes the text of its own functions again at every start, so everything here has a
  * name that no release knows.
  */
 export const migrate = async (db: SQL = sql): Promise<void> => {
@@ -48,8 +49,15 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
     REVOKE EXECUTE ON FUNCTION auth.refuse_mandate_of_own_account() FROM PUBLIC;
     CREATE OR REPLACE FUNCTION auth.refuse_grant_of_own_account_without_basis() RETURNS trigger AS $$
+    DECLARE own boolean;
     BEGIN
-      IF auth.own_account_of_person_locked(NEW.service_account_id) THEN
+      IF TG_OP = 'UPDATE' AND NEW.service_account_id IS NOT DISTINCT FROM OLD.service_account_id THEN
+        -- Without a lock: whoever deletes the account holds it already and waits for this grant.
+        SELECT ${ofPersonWithOwnRights("account")} INTO own FROM auth.service_accounts account WHERE account.id = NEW.service_account_id;
+      ELSE
+        own := auth.own_account_of_person_locked(NEW.service_account_id);
+      END IF;
+      IF own THEN
         IF NEW.permission = 'admin' THEN
           RAISE EXCEPTION 'An account of a person with rights of its own cannot receive admin access' USING ERRCODE = '23514';
         END IF;

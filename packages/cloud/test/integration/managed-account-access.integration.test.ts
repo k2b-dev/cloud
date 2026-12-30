@@ -20,7 +20,7 @@ databaseSuite()("the access of an account that an app looks after", () => {
     await database?.drop();
   });
 
-  test("an account that an app looks after keeps the access that it has, and nobody gives it Manage", async () => {
+  test("an app signs in after every start of Core, and nobody can give its account Manage", async () => {
     const [accountId, keyId, accessId] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     await sql.begin(async (tx) => {
       await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER USER`.simple();

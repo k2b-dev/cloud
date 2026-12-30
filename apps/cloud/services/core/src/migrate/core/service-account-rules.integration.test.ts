@@ -16,6 +16,7 @@ const RANDOM_PAIRS = 120;
 
 let count = 0;
 let person = "";
+let otherPerson = "";
 const idOf = (rows: { id: string }[]) => {
   const id = rows[0]?.id;
   if (!id) throw new Error("The row is missing");
@@ -133,6 +134,11 @@ const changed =
   (source) =>
     `UPDATE auth.service_accounts SET (${COLUMNS.join(", ")}) = ROW(${values(kind).join(", ")}) FROM ${source}
       WHERE service_accounts.id = source.id RETURNING service_accounts.id`;
+const addPerson = async () =>
+  idOf(
+    await sql`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`rules-${++count}`}, 'local', 'user', 'Example Person') RETURNING id`,
+  );
 const create = async (kind: Kind) => idOf(await sql.unsafe(added(kind)(the(crypto.randomUUID()))));
 
 const key = (scopes: "NULL" | "'{read}'"): Step => {
@@ -146,14 +152,18 @@ const grant =
   (permission: "write" | "admin"): Step =>
   (source) =>
     `INSERT INTO auth.access (service_account_id, permission) SELECT id, '${permission}' FROM ${source} RETURNING service_account_id AS id`;
-const mandate: Step = (source) => `INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type,
-    workload_id, policy) SELECT 'service_account', id, 'inventory', 'inventory.job', 'job-${++count}', '{"version": 1}' FROM ${source}
-  RETURNING subject_service_account_id AS id`;
+const mandate =
+  (creator: string): Step =>
+  (source) =>
+    `INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy,
+    created_by_user_id) SELECT 'service_account', id, 'inventory', 'inventory.job', 'job-${++count}', '{"version": 1}', '${creator}'::uuid
+    FROM ${source} RETURNING subject_service_account_id AS id`;
 
 const OWN: Kind = "of a person with rights of its own";
 const MANAGED: Kind = "that an app looks after";
 const CODE: Kind = "of Code";
 const APP: Kind = "with which an app signs in";
+const PERSONAL: Kind = "with all rights of its person";
 const notOfApp = kinds.filter((kind) => kind !== APP);
 /** What can refer to an account: how a statement adds it, and at which accounts the database refuses it. */
 const REFERENCES: Record<string, { add: () => Step; refusedAt: readonly Kind[] }> = {
@@ -162,14 +172,14 @@ const REFERENCES: Record<string, { add: () => Step; refusedAt: readonly Kind[] }
   "the key of an app": { add: () => appKey, refusedAt: notOfApp },
   "Edit without a basis": { add: () => grant("write"), refusedAt: [OWN] },
   Manage: { add: () => grant("admin"), refusedAt: [OWN, MANAGED, APP] },
-  "a mandate": { add: () => mandate, refusedAt: [OWN] },
+  "a mandate": { add: () => mandate(person), refusedAt: [OWN] },
+  "a mandate that another person created": { add: () => mandate(otherPerson), refusedAt: [OWN, PERSONAL] },
 };
 const references = Object.keys(REFERENCES);
 const pairs = kinds.flatMap((kind) => references.map((reference) => [reference, kind] as const));
 
 /** The kind that an account can have before a statement makes it one of `kind`. */
-const before = (kind: Kind): Kind =>
-  kind === OWN ? "with all rights of its person" : kind === MANAGED ? "of an object" : "of the organization";
+const before = (kind: Kind): Kind => (kind === OWN ? PERSONAL : kind === MANAGED ? "of an object" : "of the organization");
 /** The ways in which a statement can make an account of a kind. */
 const MAKING: { name: string; changes: boolean; step: (kind: Kind) => Step }[] = [
   { name: "INSERT", changes: false, step: added },
@@ -188,9 +198,8 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   beforeAll(async () => {
     database = await useMigratedDatabase("service_account_rules");
-    person = idOf(
-      await sql`INSERT INTO auth.users (uid, provider, profile, display_name) VALUES ('rules', 'local', 'user', 'Example Person') RETURNING id`,
-    );
+    person = await addPerson();
+    otherPerson = await addPerson();
   }, 60_000);
   afterAll(async () => {
     await database?.drop();
@@ -217,7 +226,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     const { refusedAt } = REFERENCES[reference]!;
     const [table, column] = reference.includes("key")
       ? ["auth.service_account_credentials", "service_account_id"]
-      : reference === "a mandate"
+      : reference.startsWith("a mandate")
         ? ["auth.mandates", "subject_service_account_id"]
         : ["auth.access", "service_account_id"];
     for (const level of LEVELS)
@@ -440,6 +449,23 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
       }
   });
 
+  test("the level of a grant to an account with all rights of its person changes while one of the two is deleted", async () => {
+    for (const level of LEVELS)
+      for (const personGoes of [true, false]) {
+        const owner = await addPerson();
+        const id = idOf(await sql.unsafe(added(PERSONAL)(the(crypto.randomUUID())).replaceAll(person, owner)));
+        await sql.unsafe(grant("write")(the(id)));
+        const [change, deletion] = [await session(level), await session("READ COMMITTED")];
+        // The change has the grant and the deletion has the account, before either of them goes on.
+        await change.run(`SELECT id FROM auth.access WHERE service_account_id = '${id}' FOR NO KEY UPDATE`);
+        await deletion.run(personGoes ? `DELETE FROM auth.users WHERE id = '${owner}'` : gone(id));
+        expect(await deletion.waits()).toBe(true);
+        await change.run(`UPDATE auth.access SET permission = 'read' WHERE service_account_id = '${id}'`);
+        expect([await change.finish(), await deletion.finish()], `${level}, person: ${personGoes}`).toEqual(["done", "done"]);
+        expect(await sql`SELECT 1 FROM auth.access WHERE service_account_id = ${id}::uuid`).toHaveLength(0);
+      }
+  });
+
   /** Two transactions of random statements at the same two accounts, in a random order. The seed names the case. */
   const randomPair = async (seed: number) => {
     let state = seed;
@@ -519,6 +545,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     ],
     "auth.access.managed_account_permission": [{ reference: "Manage", kind: MANAGED }],
     "auth.mandates.own_account_without_mandate": [{ reference: "a mandate", kind: OWN }],
+    "auth.mandates.owner_mandate_active": [{ reference: "a mandate that another person created", kind: PERSONAL }],
     "auth.service_accounts.access_basis_transition": [{ reference: "Edit without a basis", kind: OWN, changes: true }],
     "auth.service_accounts.managed_account_transition": [
       { reference: "a key without scopes", kind: MANAGED, changes: true },
@@ -542,7 +569,9 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     "auth.access.room_access_changed": TELLS,
     "auth.access.room_own_access_changed": TELLS,
     "auth.mandates.ai_retired_routine_mandate": "refuses a kind of work that ended, whatever account it names",
+    "auth.mandates.owner_mandate_policy": "says who changes the policy of a mandate, not which account has it",
     "auth.service_account_credentials.room_credential_changed": TELLS,
+    "auth.service_accounts.owner_mandates_with_account": "pauses the mandates of an account that changes, and refuses none",
     "auth.service_accounts.room_access_changed": TELLS,
     "auth.service_accounts.room_own_account_deadline": TELLS,
     "auth.service_accounts.service_account_facts": "says who owns an account and who looks after it",

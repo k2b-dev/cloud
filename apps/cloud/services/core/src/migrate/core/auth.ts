@@ -990,8 +990,8 @@ export const migrate = async (): Promise<void> => {
     REVOKE EXECUTE ON FUNCTION auth.refuse_account_that_does_not_fit_keys() FROM PUBLIC;
   `)
     .simple();
-  // An account of a person with rights of its own has no kind, so an older text of the first two checks above cannot say that
-  // it is not the account of an app. An older Core writes its text again at every start, so this stands in functions of its own.
+  // Refuses an app key for an account without a kind, as an account of a person with rights of its own is. An older Core writes
+  // the text of its functions again at every start, so these have names of their own.
   await sql`
     CREATE OR REPLACE FUNCTION auth.refuse_app_key_without_kind() RETURNS trigger AS $$
     BEGIN
