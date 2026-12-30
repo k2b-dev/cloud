@@ -2414,7 +2414,7 @@ export function ChatWorkspaceView(
     if (!id) return;
     const typed = readDraft(id);
     changeDraft(typed ? `${text}\n${typed}` : text, id);
-    toast.error(t().messageNotSent);
+    toast.error(t().messageNotSent, { title: t().messageNotSentTitle });
   };
 
   onMount(() => {
