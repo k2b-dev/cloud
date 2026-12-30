@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import type { AiResourceContext } from "./resource-authorization";
+import type { AiResourceContext } from "./projects-authorization";
 import type { AiChatTurnRunConfig } from "./types";
 import {
   AI_WAKEUP_CHAT_LIMIT,

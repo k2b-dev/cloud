@@ -9,7 +9,7 @@ import { noTransform } from "../server/middleware/no-transform";
 import { appAccessAuthority, canUseApp } from "../services/app-access";
 import { recordAppAccessDenied } from "../services/app-access-metrics";
 import { localizedAppName, registeredApp } from "../ssr/runtime";
-import { AiAccessRefusedError, AiResourceCredentialError } from "./resource-authorization";
+import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-authorization";
 import {
   AI_SKILL_DESCRIPTION_MAX_CHARS,
   AI_SKILL_EXTRA_FRONTMATTER_MAX_CHARS,

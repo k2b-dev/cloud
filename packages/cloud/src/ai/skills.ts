@@ -29,7 +29,7 @@ import {
   aiResourcePermissionCap,
   authorityFor,
   requireAiResourceCreation,
-} from "./resource-authorization";
+} from "./projects-authorization";
 import { AI_SHORT_ID_PATTERN, withAiShortIdForDb } from "./short-id";
 import { type AiSkillContent, appSkillStatus, contentHash } from "./skill-content";
 import {

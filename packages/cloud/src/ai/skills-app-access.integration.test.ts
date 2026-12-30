@@ -10,7 +10,7 @@ import * as appAccess from "../services/app-access";
 import * as appAccessMetrics from "../services/app-access-metrics";
 import { buildProjectedUser } from "../services/session/user";
 import { migrateCloudAi } from "./migrate";
-import { AiResourceCredentialError } from "./resource-authorization";
+import { AiResourceCredentialError } from "./projects-authorization";
 import { AiSkillAppForbiddenError, aiSkills } from "./skills";
 import { __buildAiSkillsRoutesForTest } from "./skills-routes";
 

@@ -1,6 +1,6 @@
 import type { User } from "../contracts";
 import type { AccessSubject } from "../server";
-import type { AiResourceContext } from "./resource-authorization";
+import type { AiResourceContext } from "./projects-authorization";
 
 /** Complete user actor for service fixtures; machine fixtures must supply their actual credential. */
 export const userResourceContext = (

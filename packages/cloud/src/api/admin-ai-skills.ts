@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { aiAppSkills } from "../ai/app-skill-store";
-import { AiAccessRefusedError } from "../ai/resource-authorization";
+import { AiAccessRefusedError } from "../ai/projects-authorization";
 import { AiSkillInputError, AiSkillLastAdminError, AiSkillRevisionConflictError, aiSkills } from "../ai/skills";
 import { AuthenticatedPrincipalSchema } from "../contracts/shared";
 import { type AuthContext, auth, err, fail, getLocale, ok, respond, v } from "../server";

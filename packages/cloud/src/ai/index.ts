@@ -302,6 +302,7 @@ export {
   aiPrefsUserId,
   aiUserPrefs,
 } from "./prefs";
+export { AiAccessRefusedError, type AiResourceContext, AiResourceCredentialError } from "./projects-authorization";
 export {
   AI_WIRE_VERSION,
   type AiStreamEvent,
@@ -326,7 +327,6 @@ export {
 } from "./queue-contracts";
 export { AiQuotaError } from "./quotas";
 export type { AiMessageQuote, AiQuoteDraft, AiQuoteSource } from "./quote-markers";
-export { AiAccessRefusedError, type AiResourceContext, AiResourceCredentialError } from "./resource-authorization";
 export { isConversationResourceCursor } from "./resource-refs";
 export { describeAiResourceTypeCounts } from "./resource-type-counts";
 export type { AiRoutes } from "./routes";

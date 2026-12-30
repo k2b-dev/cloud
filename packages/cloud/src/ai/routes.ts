@@ -97,6 +97,7 @@ import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
 import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
+import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
 import { type AiMessageQuote, aiQuoteModelText } from "./quote-markers";
@@ -104,7 +105,6 @@ import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
 import { RECENT_SENT_REF_LIMIT } from "./recent-sent-refs";
 import { type AiChatRequestContext, resolveAiChatRequestContext as resolveContext } from "./request-context";
-import type { AiResourceContext } from "./resource-authorization";
 import { isConversationResourceCursor } from "./resource-refs";
 import {
   AiTurnActionSchema,

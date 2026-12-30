@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { RequestAuthority } from "../server/middleware/auth";
 import { AI_TOOL_UNAVAILABLE_REASONS } from "./capabilities";
 import { AI_SKILL_FILE_MOUNT } from "./file-mount";
-import type { AiResourceContext } from "./resource-authorization";
+import type { AiResourceContext } from "./projects-authorization";
 import { AI_SHORT_ID_PATTERN } from "./short-id";
 import { type AiSkillCatalogEntry, mergeAiSkillCatalog, rankAiSkillCatalog, searchAiSkillCatalog } from "./skill-catalog";
 import { AI_SKILL_NAME_MAX_CHARS, AI_SKILL_NAME_PATTERN } from "./skill-format";
