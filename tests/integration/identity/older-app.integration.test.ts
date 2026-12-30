@@ -336,9 +336,12 @@ suiteFor(
       await appEventBroker.accept(byCore, 1_000);
       expect(await stored(byCore.id)).toMatchObject({ state: "accepted", account: agent });
       expect((await heard(byCore.id)).cause).toEqual({ requestId: "older-1" });
-      expect(await sql`SELECT state, attempts FROM events.app_deliveries WHERE event_id = ${byCore.id}::uuid`).toMatchObject([
-        { state: "done", attempts: 1 },
-      ]);
+      const delivered = async () => {
+        const [delivery] = await sql<{ state: string; attempts: number }[]>`
+          SELECT state, attempts FROM events.app_deliveries WHERE event_id = ${byCore.id}::uuid`;
+        return delivery?.state === "done" && delivery.attempts === 1;
+      };
+      await until(delivered, "the first attempt delivers the event", 20);
 
       // The other way round: Core of that version accepts what an application of today sends, without the account.
       const byOlderCore = message();

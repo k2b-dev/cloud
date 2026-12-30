@@ -253,7 +253,9 @@ suiteFor(
           payload: { ...oversized, data: { text: `${text}xxx${more}` } },
           service_account_id: account,
         });
-      expect(appEventJsonbBytes(splitAppEventAccount(asDelivered("")).event)).toBe(4096);
+      const { serviceAccountId, ...delivered } = asDelivered("");
+      expect(serviceAccountId).toBe(account);
+      expect(appEventJsonbBytes(AppEventEnvelopeSchema.parse(delivered))).toBe(4096);
       expect(() => asDelivered("x")).toThrow(APP_EVENT_TOO_LARGE);
       await expect(
         (async () =>
