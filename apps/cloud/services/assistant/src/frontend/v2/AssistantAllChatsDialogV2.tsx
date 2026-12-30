@@ -1,4 +1,4 @@
-import type { AiConversation, AiProject } from "@k2b/cloud/ai";
+import type { AiConversation } from "@k2b/cloud/ai";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale, VirtualFeed } from "@k2b/ui";
 import { Canvas, Dialog, Empty, Failed, Illustration, Input, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
@@ -8,9 +8,8 @@ import { type ChatView, createAllChatsFeed, emptyViewMotif, emptyViewWords } fro
 import { assistantConversationHref, type ConversationOpenResult, shouldCommitConversationNavigation } from "../assistant-navigation";
 import { contextBoxWhen } from "../chat-context-box";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
-import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
-import { ProjectChatState } from "./port-parts";
+import { ChatState } from "./ChatState";
 
 /** The day group of a chat, from the viewer's clock: today, yesterday, this week, then earlier. */
 const dayGroup = (iso: string, now: Date, timeZone: string): "today" | "yesterday" | "week" | "earlier" => {
@@ -22,8 +21,8 @@ const dayGroup = (iso: string, now: Date, timeZone: string): "today" | "yesterda
 
 /**
  * All chats on v2, ported from the approved mockup (cloud-dev/v2-assistant-mockup v2, screen 6 "Alle Chats": `.dlg`,
- * `.tabs`, `.grp2`, `.rows`, `.r`): its views Offen · Erledigt · Archiv, the search and the Project filter, then the
- * chats by day, each with its Project's mark (or a calm chat sign) and name (or "privat"), its state and its time. An
+ * `.tabs`, `.grp2`, `.rows`, `.r`): its views Offen · Erledigt · Archiv, the search and the filter, then the
+ * chats by day, each with a calm chat sign, "privat", its state and its time. An
  * archived chat is restored from its row; any other row opens its chat and closes the dialog. The chats are one list
  * without a bound: Cloud's `VirtualFeed` keeps the rendered rows few and asks for the next page of twenty as the person
  * scrolls (`createAllChatsFeed`); v1's other filters (new responses, running …) stand in the filter menu. Styles:
@@ -32,7 +31,6 @@ const dayGroup = (iso: string, now: Date, timeZone: string): "today" | "yesterda
 export default function AssistantAllChatsDialogV2(props: {
   basePath?: string;
   initialView?: ChatView;
-  projects: () => readonly AiProject[];
   openConversation: (conversation: AiConversation) => Promise<ConversationOpenResult>;
   onClose: () => void;
 }) {
@@ -50,8 +48,6 @@ export default function AssistantAllChatsDialogV2(props: {
     openConversation: props.openConversation,
   });
   const [restoring, setRestoring] = createSignal<string | null>(null);
-  const projectOf = (chat: AiConversation) =>
-    chat.projectId ? props.projects().find((project) => project.id === chat.projectId) : undefined;
   const archived = () => all.view() === "archived";
   const tab = (): "open" | "done" | "archived" => (all.view() === "done" ? "done" : archived() ? "archived" : "open");
   const tabs = () =>
@@ -74,13 +70,13 @@ export default function AssistantAllChatsDialogV2(props: {
       setRestoring(null);
     }
   };
-  // Each view's count (mockup screen 6): one bounded read per view (a page of one), for the chosen Project, not the search.
+  // Each view's count (mockup screen 6): one bounded read per view (a page of one), not for the search.
   const [counts] = createResource(
-    () => ({ project: all.project(), changed: all.feed.pages()[0] }),
-    async ({ project }) => {
+    () => ({ changed: all.feed.pages()[0] }),
+    async () => {
       const total = (input: { done?: boolean; archived?: boolean }) =>
         assistantApi
-          .listConversationsPage({ page: 1, perPage: 1, projectId: project ?? undefined, ...input })
+          .listConversationsPage({ page: 1, perPage: 1, ...input })
           .then((page) => page.total)
           .catch(() => undefined);
       const [open, done, archived] = await Promise.all([total({ done: false }), total({ done: true }), total({ archived: true })]);
@@ -93,11 +89,7 @@ export default function AssistantAllChatsDialogV2(props: {
   const ordered = () => all.items().toSorted((a, b) => Date.parse(when(b)) - Date.parse(when(a)));
   const now = new Date();
   const groupOf = (chat: AiConversation) => dayGroup(when(chat), now, timeZone());
-  const filterLabel = () => {
-    const project = props.projects().find((entry) => entry.id === all.project());
-    const state = states().find((entry) => entry.value === all.view());
-    return [project?.name ?? t().allProjects, state?.label].filter(Boolean).join(" · ");
-  };
+  const filterLabel = () => states().find((entry) => entry.value === all.view())?.label ?? t().allAnyState;
 
   return (
     <Dialog
@@ -137,15 +129,6 @@ export default function AssistantAllChatsDialogV2(props: {
             <Menu
               label={t().allFilter}
               items={[
-                {
-                  title: t().allProject,
-                  choice: all.project() ?? "",
-                  onChoose: (value) => all.selectProject(value || null),
-                  items: [
-                    { label: t().allProjects, value: "" },
-                    ...props.projects().map((project) => ({ label: project.name, value: project.id })),
-                  ],
-                },
                 {
                   title: t().allState,
                   choice: states().some((entry) => entry.value === all.view()) ? all.view() : "",
@@ -209,15 +192,14 @@ export default function AssistantAllChatsDialogV2(props: {
                 }
               >
                 {(chat) => {
-                  const project = () => projectOf(chat);
                   const row = (
                     <>
-                      <span class="gc-mark" data-project={project() ? "" : undefined} aria-hidden="true">
-                        <i class={`ti ti-${archived() ? "archive" : project() ? iconName(project()!.icon, "folder") : "message"}`} />
+                      <span class="gc-mark" aria-hidden="true">
+                        <i class={`ti ti-${archived() ? "archive" : "message"}`} />
                       </span>
                       <span class="gc-main">
                         <span class="gc-nm">{chat.title}</span>
-                        <span class="gc-meta">{project()?.name ?? t().allPrivate}</span>
+                        <span class="gc-meta">{t().allPrivate}</span>
                       </span>
                     </>
                   );
@@ -248,7 +230,7 @@ export default function AssistantAllChatsDialogV2(props: {
                           {row}
                         </Link>
                         <span class="gc-end">
-                          <ProjectChatState chat={chat} />
+                          <ChatState chat={chat} />
                           <span class="gc-time">{contextBoxWhen(when(chat), new Date().toISOString(), timeZone(), locale())}</span>
                         </span>
                       </Show>

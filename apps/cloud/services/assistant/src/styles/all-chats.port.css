@@ -72,7 +72,7 @@
   gap: 8px;
   padding: 20px 0 12px;
 }
-/* the search keeps v2's field height and focus, as the project menu beside it keeps its control height */
+/* the search keeps v2's field height and focus, as the filter menu beside it keeps its control height */
 .gc-search {
   flex: 1;
   min-width: 0;
@@ -135,10 +135,6 @@
   color: var(--k2-n600);
   background: var(--k2-n100);
 }
-.gc-mark[data-project] {
-  color: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 88%, var(--k2-ink-mix));
-  background: color-mix(in srgb, var(--k2-app, var(--k2-ai)) 13%, var(--k2-surface));
-}
 .gc-main {
   display: flex;
   align-items: baseline;
@@ -191,8 +187,8 @@
   cursor: default;
 }
 
-/* a chat's state at its row's end (the Project's parts: port-parts.tsx) */
-.gc .gp-badge {
+/* a chat's state at its row's end */
+.gc .gc-badge {
   display: inline-flex;
   align-items: center;
   height: 20px;
@@ -202,15 +198,15 @@
   font-weight: 500;
   white-space: nowrap;
 }
-.gc .gp-badge[data-tone="warn"] {
+.gc .gc-badge[data-tone="warn"] {
   background: var(--k2-warn-tint);
   color: var(--k2-warn-ink);
 }
-.gc .gp-badge[data-tone="bad"] {
+.gc .gc-badge[data-tone="bad"] {
   background: var(--k2-bad-tint);
   color: var(--k2-bad);
 }
-.gc .gp-spin {
+.gc .gc-spin {
   display: inline-block;
   width: 12px;
   height: 12px;
@@ -226,7 +222,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .gc .gp-spin {
+  .gc .gc-spin {
     animation: none;
   }
 }

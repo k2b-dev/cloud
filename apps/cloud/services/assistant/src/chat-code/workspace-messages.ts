@@ -1,6 +1,6 @@
 import { i18n } from "@k2b/stdlib";
 
-type Category = "apps" | "files" | "sources" | "knowledge" | "tasks" | "context";
+type Category = "apps" | "files" | "sources" | "tasks" | "context";
 
 /** Copy of the tabs beside the chat: the head of each pane and its menu "…". */
 export const workspaceMessages = i18n.define({
@@ -43,9 +43,8 @@ export const workspaceMessages = i18n.define({
         ({
           files: "Results, files, sources, and context of this chat",
           sources: "Pages, searches, and Cloud items this chat read",
-          context: "Project, skills, memories, and secrets",
+          context: "Skills, memories, and secrets",
           apps: "Studio apps and runs of this chat",
-          knowledge: "Knowledge of the Project",
           tasks: "Routines of this chat",
         })[category],
     },
@@ -86,9 +85,8 @@ export const workspaceMessages = i18n.define({
         ({
           files: "Ergebnisse, Dateien, Quellen und Kontext dieses Chats",
           sources: "Seiten, Suchen und Cloud-Einträge, die dieser Chat gelesen hat",
-          context: "Projekt, Skills, Erinnerungen und Secrets",
+          context: "Skills, Erinnerungen und Secrets",
           apps: "Studio-Apps und Läufe dieses Chats",
-          knowledge: "Wissen des Projekts",
           tasks: "Routinen dieses Chats",
         })[category],
     },

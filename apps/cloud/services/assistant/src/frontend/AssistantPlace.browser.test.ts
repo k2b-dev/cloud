@@ -219,10 +219,6 @@ const propsOf = (scenario: Scenario, url: URL) => {
     initialDetail: detail,
     initialContext: null,
     initialContextClosed: true,
-    projects: [],
-    initialProject: null,
-    initialProjectChats: null,
-    initialProjectContext: null,
     approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
     code: { has: false, open: false },
     // The place owns no Code: the "Code of …" block stays hidden, as for any place without Code.
@@ -399,7 +395,6 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
           conversations: chats,
           counts: { unread: 0, needsAttention: 0, places: { total: placeChats.length, unread: 0, needsAttention: 0 }, hasArchived: false },
           placeChats: { total: placeChats.length, items: placeChats },
-          projects: [],
           doneCount: 0,
           questions: { items: [], count: 0 },
         },

@@ -27,7 +27,6 @@ import { createEffect, createResource, createSignal, For, type JSX, Show, untrac
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
 import type { AiSkillImport } from "../assistant-skill-files";
-import { SkillProjectsSection } from "../SkillProjectsSection";
 import { useAssistantCopy, useAssistantText } from "../ui-copy";
 
 /**
@@ -36,15 +35,13 @@ import { useAssistantCopy, useAssistantText } from "../ui-copy";
  * it is and where it comes from, with Exportieren and its menu; sections B hold the Skill, its instructions, its extra
  * information and its use. The draft saves with Cloud's `UnsavedBar` (the page draws it); a Skill the person only reads
  * shows text and one switch that applies at once. The instructions use @k2b/ui's `MarkdownEditor` on purpose: v2 has no
- * Markdown field yet that fits the page's island budget. Styles: `styles/project.port.css` (`.gs-*`) and
- * `styles/prefs.port.css`.
+ * Markdown field yet that fits the page's island budget. Styles: `styles/prefs.port.css`.
  */
 
-/** What the editor reads for one Skill: the Skill, and for a person who manages it, its grants and its Projects. */
+/** What the editor reads for one Skill: the Skill, and for a person who manages it, its grants. */
 export type SkillEditorSeed = {
   skill: AiSkill;
   access: AiSkillAccess[] | null;
-  projects: { id: string | null; name: string | null }[] | null;
 };
 
 /** The editor's fields, saved together. */
@@ -123,9 +120,8 @@ export const createSkillEditor = (options: {
   const creating = options.skillId === "new";
   const read = async (skillId: string): Promise<SkillEditorSeed> => {
     const skill = await assistantApi.getSkill(skillId);
-    if (skill.permission !== "admin") return { skill, access: null, projects: null };
-    const [access, projects] = await Promise.all([assistantApi.listSkillAccess(skillId), assistantApi.linkedSkillProjects(skillId)]);
-    return { skill, access, projects };
+    if (skill.permission !== "admin") return { skill, access: null };
+    return { skill, access: await assistantApi.listSkillAccess(skillId) };
   };
   // `false` while the seed stands or for a new Skill: the first picture reads nothing. A seed without the grants of a
   // Skill the person manages (the Skill just created) shows at once and reads them.
@@ -217,7 +213,7 @@ export const createSkillEditor = (options: {
         ? await assistantApi.updateSkill(existing.id, base ?? existing.revision, fields)
         : await assistantApi.createSkill(fields);
       base = saved.revision;
-      setCurrent({ skill: saved, access: current()?.access ?? null, projects: current()?.projects ?? null });
+      setCurrent({ skill: saved, access: current()?.access ?? null });
       const form = draft();
       options.onSaved(saved, !existing, form ? { now: form.value(), sent: value } : undefined);
       return formOf(saved);
@@ -683,19 +679,6 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                     </li>
                   )}
                 </For>
-                <For each={e.current()?.projects ?? []}>
-                  {(project) => (
-                    <li class="gs-r">
-                      <span class="gs-mark" aria-hidden="true">
-                        <i class="ti ti-folder" />
-                      </span>
-                      <span class="gs-main gs-main--line">
-                        <span class="gs-nm">{project.name ?? text("Project without access to its details")}</span>
-                        <span class="gs-meta">{text("through the Project · can view and use")}</span>
-                      </span>
-                    </li>
-                  )}
-                </For>
               </Show>
             </ul>
             {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
@@ -740,16 +723,6 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                   updateAccess={(accessId, permission) => assistantApi.updateSkillAccess(id, accessId, permission)}
                   revokeAccess={(accessId) => assistantApi.revokeSkillAccess(id, accessId)}
                   afterSave={async () => e.retry()}
-                  extraSections={
-                    <Show when={e.current()?.projects?.length}>
-                      <SkillProjectsSection
-                        projects={e.current()?.projects ?? []}
-                        title={text("Access through projects")}
-                        summary={text("Members of these projects can read and use this Skill. Editing permissions stay unchanged.")}
-                        unnamed={text("Project without access to its details")}
-                      />
-                    </Show>
-                  }
                 />
               </div>
             </section>

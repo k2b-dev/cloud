@@ -5,14 +5,14 @@ section: AI
 order: 1035
 description: Run Cloud Assistant in T3 Code or Zed with cld acp.
 tags: [ai, assistant, editors, acp, cli]
-updated: 2026-11-04
+updated: 2026-12-29
 ---
 
 # Assistant in editors
 
 Run `cld acp` as an Agent Client Protocol (ACP) v1 agent in editors such as
 T3 Code and Zed. It uses your Cloud login, models, usage limits, personalization,
-Projects, Skills, and Cloud tools while working in the editor's project folder.
+Skills, and Cloud tools while working in the editor's project folder.
 Chats stay in Cloud, where you can continue them on the web.
 
 The local folder rules are the same as in the terminal: local tools, AGENTS.md,
@@ -131,7 +131,6 @@ for Cloud's approval rules.
 | `/web` | Show the link to this chat in Cloud |
 | `/usage` | Show usage shares and reset dates |
 | `/approvals [number]` | List remembered approvals or revoke one |
-| `/project [number]` | List Projects or choose one for this chat |
 | `/skills` | List local and Cloud Skills |
 | `/<skill> [message]` | Select a Skill for the next message, or use it immediately with a message |
 

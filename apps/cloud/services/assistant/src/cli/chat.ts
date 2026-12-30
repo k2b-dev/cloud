@@ -127,9 +127,9 @@ export const assistantChatCommands = [
   }),
   command("chats create", {
     summary: "Create an empty chat",
-    flags: { title: flag.string(), project: flag.string({ description: "Attach the chat to a Project ID" }) },
+    flags: { title: flag.string() },
     async run({ ctx, flags }) {
-      const chat = await resolveConversation(ctx, { title: flags.title, projectId: flags.project });
+      const chat = await resolveConversation(ctx, { title: flags.title });
       printValue(
         ctx,
         { ...chat, permalink: cloudResourceUrl(ctx, { type: "core.ai.chat", id: chat.shortId }) },

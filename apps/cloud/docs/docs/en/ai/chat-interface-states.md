@@ -5,7 +5,7 @@ section: AI
 order: 1071
 description: Render chat work, sources, and failed turns with the shared chat components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # Chat interface states
@@ -471,9 +471,9 @@ Selecting another detail replaces it. Close the detail to return to the
 overview. The chat menu and the information button open the same overview.
 
 The overview combines the three latest uploads, saved files and delivered
-results. A file and its delivery share a row. **Context used** shows the
-Project, recent sources, a memory and a Skill when available. Open a Project,
-memory or Skill to see the full context. Scripts and upcoming alarms have
+results. A file and its delivery share a row. **Context used** shows
+recent sources, a memory and a Skill when available. Open a memory or Skill
+to see the full context. Scripts and upcoming alarms have
 their own section. Missed alarms that you can catch up on appear first.
 
 While a response is running or waiting for a decision, the chat menu
@@ -537,7 +537,7 @@ over with `present` stays here), **Sources** (read web pages,
 each web search with its query, and the Cloud items a tool call read, bundled
 per call, without stored previews), **Working files** (everything below
 `/temp/`, grouped by folder, with the storage used once it passes 70 % of the
-limit), and **Context** (Project, Skills the chat used, memories remembered
+limit), and **Context** (Skills the chat used, memories remembered
 from it, and Secrets). Sources, Working files, and Context
 start collapsed; collapsed content is not rendered. The box's Sources line
 opens the tab **Sources**, its Context line the tab **Context**.
@@ -560,8 +560,7 @@ delivered it, scrolls to the delivery (`data-call-id` on the present row,
 entry. A search at the top of the tab queries `GET /api/assistant/workspace/conversations/:id/sources`, which
 takes the sources route's parameters and shows an app only while the viewer may
 read it, under its current title. It finds results by title, description, or
-path, and files and sources the chat read; Project context it never read stays
-under Context. **Sources** shows the newest 100 and loads older ones from the
+path, and files and sources the chat read. **Sources** shows the newest 100 and loads older ones from the
 same route; a new first page starts the loaded pages over. More than 200 working
 folders or 100 loose working files are counted, and search finds the rest.
 
@@ -572,7 +571,7 @@ confirmation, Assistant deletes the file through the conversation file route,
 closes the file's open workspace tab, reloads the list, and moves keyboard focus
 to the row that takes its place. A file that another tab or the CLI already
 deleted counts as deleted; other failures keep the file and show the server
-message. Shared Project files stay read-only under Context. A working folder
+message. A working folder
 can be deleted as a whole after confirmation; the confirmation names the
 results stored in it, because they go with it.
 Deletion never rewrites the chat history. Earlier messages keep their text; a

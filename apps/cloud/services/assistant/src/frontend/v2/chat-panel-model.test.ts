@@ -58,7 +58,7 @@ const wakeup = (id: string, status: "active" | "missed", at: string, cron: strin
   revision: 1,
   rhythm: "einmalig",
 });
-const build = (snapshot: Partial<AssistantChatContextSnapshot>, project = true) =>
+const build = (snapshot: Partial<AssistantChatContextSnapshot>) =>
   buildChatPanel(
     { ...empty, ...snapshot },
     {
@@ -67,8 +67,7 @@ const build = (snapshot: Partial<AssistantChatContextSnapshot>, project = true) 
       t: chatPanelMessages.resolve(["de"]).t,
       fromYou: "von dir",
       fromGustav: "von Gustav",
-      project: project ? { name: "Buchhaltung 2026", icon: "ti ti-receipt", meta: "2 Erinnerungen" } : null,
-      context: project ? null : { meta: "Secrets und Freigaben" },
+      contextMeta: "Secrets und Freigaben",
     },
   );
 
@@ -133,7 +132,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
       ["Zuletzt hinzugefügt", ["Ergebnis b", "Ergebnis c", "Notiz.txt"]],
-      ["Verwendeter Kontext", ["Buchhaltung 2026"]],
+      ["Verwendeter Kontext", ["Kontext"]],
       ["Wecker", ["Wecker w1"]],
     ]);
     // A result's row shows it in the chat while pointing; a file's downloads.
@@ -173,7 +172,7 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
         { key: "2026-11-26T09:27:00.000Z", path: "/chart.view.json", name: "chart.view.json", view: true, audio: false, mail: false },
       ],
       ["Foto.jpg", { key: "1:2026-11-26T09:20:00.000Z", path: "/Foto.jpg", name: "Foto.jpg", view: false, audio: false, mail: false }],
-      ["Buchhaltung 2026", null],
+      ["Kontext", null],
     ]);
   });
 
@@ -194,24 +193,21 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     expect(model.live.groups.map((group) => [group.label, group.rows.map((row) => row.title)])).toEqual([
       ["Zuletzt hinzugefügt", ["Ergebnis a", "Ergebnis link"]],
-      ["Verwendeter Kontext", ["Buchhaltung 2026", "Nur den aktuellen Monat"]],
+      ["Verwendeter Kontext", ["Nur den aktuellen Monat"]],
       ["Code", ["hello.ts"]],
     ]);
     expect(model.live.groups[0]!.rows[0]!.act?.kind).toBe("jump");
     expect(model.live.more).toBe(false);
   });
 
-  test("a missed alarm needs the person first, with the one way out; a chat without a Project names its context", () => {
-    const model = build(
-      {
-        wakeups: {
-          items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z", "0 17 * * *"), wakeup("w2", "missed", "2026-11-21T11:00:00.000Z")],
-          limit: 5,
-          paused: false,
-        },
+  test("a missed alarm needs the person first, with the one way out", () => {
+    const model = build({
+      wakeups: {
+        items: [wakeup("w1", "active", "2026-11-30T08:00:00.000Z", "0 17 * * *"), wakeup("w2", "missed", "2026-11-21T11:00:00.000Z")],
+        limit: 5,
+        paused: false,
       },
-      false,
-    );
+    });
     expect(model.live.groups.map((group) => group.label)).toEqual(["Braucht dich", "Verwendeter Kontext", "Wecker"]);
     const missed = model.live.groups[0]!.rows[0]!;
     expect(missed.end).toEqual({ kind: "catch-up", id: "w2", label: "Nachholen" });

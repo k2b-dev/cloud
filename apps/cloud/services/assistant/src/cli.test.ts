@@ -1413,151 +1413,22 @@ describe("assistant CLI", () => {
       expect(shown).toContain(escaped);
     }
   });
-
-  test("creates a Project", async () => {
-    const requests: Array<{ path: string; method: string; body: unknown }> = [];
-    const { ctx, stdout } = createContext(["projects", "create", "Release notes"], async (path, init) => {
-      requests.push({ path: String(path), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
-      return json({
-        project: {
-          id: "11111111-1111-4111-8111-111111111111",
-          name: "Release notes",
-          description: "Summarize releases",
-          instructions: "List user-visible changes.",
-          icon: "ti ti-folders",
-          permission: "admin",
-          revision: 1,
-          createdAt: "2026-08-04T00:00:00.000Z",
-          updatedAt: "2026-08-04T00:00:00.000Z",
-        },
-      });
-    });
-    ctx.flags.description = "Summarize releases";
-    ctx.flags.instructions = "List user-visible changes.";
-
-    expect(await assistantCli.run(ctx)).toBeUndefined();
-    expect(requests).toEqual([
-      {
-        path: "/api/ai/projects",
-        method: "POST",
-        body: {
-          name: "Release notes",
-          description: "Summarize releases",
-          icon: "ti ti-folders",
-          instructions: "List user-visible changes.",
-        },
-      },
-    ]);
-    expect(stdout.join("")).toContain("Release notes");
-  });
-
-  test("says how the Assistant reads added Project knowledge and references", async () => {
-    const fetcher: CloudCliContext["fetch"] = async (path) =>
-      String(path) === "/api/ai/projects" ? json({ projects: [{ shortId: "proj12", name: "Finance" }] }) : json({ id: "abc123" }, 201);
-    const knowledge = createContext(["projects", "knowledge", "add", "Finance", "Guidelines"], fetcher, "json");
-    knowledge.ctx.flags.content = "Use EUR.";
-    await assistantCli.run(knowledge.ctx);
-    expect(knowledge.stderr.join("")).toContain("Knowledge is a copy");
-
-    const reference = createContext(["projects", "references", "add", "Finance", "notebooks.note", "note-1"], fetcher, "json");
-    await assistantCli.run(reference.ctx);
-    expect(reference.stderr.join("")).toContain("reads this resource live with each member's own access");
-    expect(JSON.parse(reference.stdout.join(""))).toEqual({ id: "abc123" });
-  });
-
-  test("rejects ambiguous Project display names", async () => {
-    const project = (shortId: string) => ({
-      id: shortId,
-      shortId,
-      name: "Release notes",
-      description: "",
-      instructions: "",
-      icon: "ti ti-folders",
-      permission: "admin",
-      revision: 1,
-      defaultModel: null,
-      createdAt: "2026-08-04T00:00:00.000Z",
-      updatedAt: "2026-08-04T00:00:00.000Z",
-    });
-    const { ctx } = createContext(["projects", "get", "Release notes"], async () =>
-      json({ projects: [project("pRk234"), project("pRk235")] }),
-    );
-
-    await expect(assistantCli.run(ctx)).rejects.toThrow('Multiple Projects are named "Release notes"');
-  });
-
-  test("resolves Project display names exactly", async () => {
-    const project = (shortId: string, name: string) => ({
-      id: shortId,
-      shortId,
-      name,
-      description: "",
-      instructions: "",
-      icon: "ti ti-folders",
-      permission: "admin",
-      revision: 1,
-      defaultModel: null,
-      createdAt: "2026-08-04T00:00:00.000Z",
-      updatedAt: "2026-08-04T00:00:00.000Z",
-    });
-    const requests: string[] = [];
-    const { ctx } = createContext(["projects", "get", "release notes"], async (path) => {
-      requests.push(String(path));
-      if (path === "/api/ai/projects") return json({ projects: [project("pRk234", "Release notes"), project("pRk235", "release notes")] });
-      return json({ project: project("pRk235", "release notes") });
-    });
-
-    await assistantCli.run(ctx);
-    expect(requests).toEqual(["/api/ai/projects", "/api/ai/projects/pRk235"]);
-  });
-
-  test("creates a detached chat inside a Project", async () => {
-    const projectId = "11111111-1111-4111-8111-111111111111";
-    const requests: Array<{ path: string; method: string; body: unknown }> = [];
-    const { ctx } = createContext(["Summarize this"], async (path, init) => {
-      requests.push({ path: String(path), method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
-      if (path === "/api/ai/conversations") return json({ id: "chat-1", title: "Project chat", projectId }, 201);
-      if (path === "/api/ai/conversations/chat-1/turns") {
-        return json({ turn: { id: "turn-1", status: "queued" } }, 201);
-      }
-      return json({ message: "Not found" }, 404);
-    });
-    ctx.flags.project = projectId;
-    ctx.flags.print = true;
-    ctx.flags.detach = true;
-
-    expect(await assistantCli.run(ctx)).toBe(0);
-    expect(requests[0]).toEqual({
-      path: "/api/ai/conversations",
-      method: "POST",
-      body: { projectId },
-    });
-  });
 });
 
-test("Project Skill CLI searches available Skills and confirms link changes", async () => {
-  const requests: Array<{ path: string; body: unknown }> = [];
-  const fetcher: CloudCliContext["fetch"] = async (input, init) => {
-    const path = String(input);
-    if (path === "/api/ai/projects") return json({ projects: [{ shortId: "proj12", name: "Finance" }] });
-    requests.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null });
-    return json(path.includes("project-links") ? { items: [], page: 2, hasNext: false } : { linked: !path.includes("invalid") });
+test("Projects are gone: no command, no option, and an old call of a script fails before it asks the server", async () => {
+  const requests: string[] = [];
+  const fetcher: CloudCliContext["fetch"] = async (path) => {
+    requests.push(String(path));
+    return json({ message: "Not found" }, 404);
   };
-  const list = createContext(["projects", "skills", "list", "Finance"], fetcher);
-  list.ctx.flags = { available: true, search: "reconciliation", page: "2" };
-  await assistantCli.run(list.ctx);
-  expect(requests[0]!.path).toBe("/api/ai/skills/project-links/proj12?q=reconciliation&page=2&available=true");
-  await expect(assistantCli.run(createContext(["projects", "skills", "link", "Finance", "skill1"], fetcher).ctx)).rejects.toThrow("--yes");
-  expect(requests).toHaveLength(1);
-  for (const action of ["link", "unlink"]) {
-    const command = createContext(["projects", "skills", action, "Finance", "skill1"], fetcher);
-    command.ctx.flags.yes = true;
-    await assistantCli.run(command.ctx);
+  for (const args of [["--help"], ["chats", "create", "--help"], ["skills", "--help"]]) {
+    const { ctx, stdout } = createContext(args, fetcher);
+    await assistantCli.run(ctx);
+    expect(stdout.join("")).toContain("cld assistant");
+    expect(stdout.join("")).not.toMatch(/\bprojects?\b/i);
   }
-  expect(requests.slice(1)).toEqual([
-    { path: "/api/ai/skills/skill1/projects/proj12", body: { linked: true } },
-    { path: "/api/ai/skills/skill1/projects/proj12", body: { linked: false } },
-  ]);
+  await expect(assistantCli.run(createContext(["projects", "list"], fetcher, "json").ctx)).rejects.toThrow("require --print");
+  expect(requests).toEqual([]);
 });
 
 for (const output of ["text", "json", "jsonl"] as const) {

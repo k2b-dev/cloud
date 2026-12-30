@@ -1374,7 +1374,7 @@ Code with `app.schedule` and `core.ai.chat(chatId).send`.
 Routine grants do not transfer. Studio RSQL `database` grants are unavailable in
 runner `code_run`. Chat accepts inline `code` and optional `inputPaths` only;
 saved script `id`, published `version`, and Studio `resourceId` contexts are
-rejected. App KV/files storage is also unavailable; use chat or Project files.
+rejected. App KV/files storage is also unavailable; use chat files.
 Use an application's permission-aware capabilities for application data.
 Lasting Code has its own lazy database; Studio data and grants never transfer.
 

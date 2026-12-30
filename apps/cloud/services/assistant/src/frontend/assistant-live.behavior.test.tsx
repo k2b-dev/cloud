@@ -41,11 +41,11 @@ const settle = async () => {
   for (let index = 0; index < 20; index += 1) await Promise.resolve();
 };
 
-const change = (domains: AiInvalidationDomain[], ids: { conversationId?: string; projectId?: string } = {}): AiInvalidation => ({
+const change = (domains: AiInvalidationDomain[], ids: { conversationId?: string } = {}): AiInvalidation => ({
   type: "ai.invalidated",
   changeId: crypto.randomUUID(),
   conversationId: ids.conversationId ?? null,
-  projectId: ids.projectId ?? null,
+  projectId: null,
   domains,
   at: "2026-10-05T10:00:00.000Z",
 });
@@ -95,7 +95,7 @@ describe("Assistant live updates", () => {
   const follow = (cursor: string, gate: Promise<void> = Promise.resolve()) => {
     const hub = createAssistantLiveHub();
     const reloaded: string[] = [];
-    const view = (name: string, domains: AiInvalidationDomain[], ids: { conversationId?: string; projectId?: string } = {}) =>
+    const view = (name: string, domains: AiInvalidationDomain[], ids: { conversationId?: string } = {}) =>
       hub.register({
         matches: matchesAssistantInvalidation(domains, ids),
         invalidate: async () => {
@@ -103,9 +103,8 @@ describe("Assistant live updates", () => {
           reloaded.push(name);
         },
       });
-    view("sidebar", ["conversation-list", "project-list"]);
+    view("sidebar", ["conversation-list"]);
     view("files", ["conversation-files"], { conversationId: "Chat01" });
-    view("project", ["project-context"], { projectId: "Proj01" });
     for (const domain of AI_INVALIDATION_DOMAINS) view(domain, [domain]);
     const states: string[] = [];
     const subscription = followAssistantLive(hub, {
@@ -157,16 +156,13 @@ describe("Assistant live updates", () => {
     const hub = createAssistantLiveHub();
     const reloaded: string[] = [];
     for (const [name, domains] of [
-      ["sidebar", ["conversation-list", "project-list"]],
+      ["sidebar", ["conversation-list"]],
       ["context", ["project-context"]],
       ["files", ["conversation-files"]],
     ] as const) {
       hub.register({ matches: matchesAssistantInvalidation(domains), invalidate: async () => void reloaded.push(name) });
     }
-    await hub.apply([
-      change(["conversation-list"], { conversationId: "Chat01" }),
-      change(["project-list", "project-context"], { projectId: "Proj01" }),
-    ]);
+    await hub.apply([change(["conversation-list"], { conversationId: "Chat01" }), change(["project-list", "project-context"])]);
     expect(reloaded).toEqual(["sidebar", "context"]);
   });
 
@@ -176,7 +172,7 @@ describe("Assistant live updates", () => {
     const id = socket().sent[0]?.id;
     socket().message({ t: "resync", id, cursor: "s6t.live.40" });
     await settle();
-    expect(new Set(reloaded)).toEqual(new Set(["sidebar", "files", "project", ...AI_INVALIDATION_DOMAINS]));
+    expect(new Set(reloaded)).toEqual(new Set(["sidebar", "files", ...AI_INVALIDATION_DOMAINS]));
   });
 
   test("a failed reload is reported and tried again; an ended session stops the subscription", async () => {

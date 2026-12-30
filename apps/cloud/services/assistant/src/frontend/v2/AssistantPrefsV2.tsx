@@ -49,7 +49,8 @@ import { assistantV2Messages } from "./assistant-v2-messages";
  * address names the tab (`?prefs=<tab>`), so reload and Back keep it. Personalization is ported: its two switches save
  * with Cloud's `SettingsBar`, its memories are rows with their deeds in a menu, the learning activity one press away.
  * Chat, Skills, System prompt, Approvals and API access are sections of the same form (`assistant-prefs-tabs.port.tsx`);
- * the personal draft survives a tab change. A Skill and its grants share the same review and save action. Styles: `styles/project.port.css` (head `.gp-*`, sections `.gs-*`) and `styles/prefs.port.css`.
+ * the personal draft survives a tab change. A Skill and its grants share the same review and save action. Styles:
+ * `styles/prefs.port.css` (head `.gp-*`, sections `.gs-*`).
  */
 /** "Über dich" and the memory switches, saved together with Cloud's bar. */
 type PersonalizationForm = {
@@ -249,7 +250,7 @@ export default function AssistantPrefsV2(props: {
             // A new Skill gets its own address, so reload and Back find it. The address makes the editor anew, with
             // the stored Skill as its first picture, so what the person writes next lands in the editor that saves.
             if (!created) return;
-            skillSeed = { skill, access: null, projects: null };
+            skillSeed = { skill, access: null };
             skillCarry = form ? { id: skill.id, carry: form } : undefined;
             props.onSkill?.(skill.id, { replace: true });
           },

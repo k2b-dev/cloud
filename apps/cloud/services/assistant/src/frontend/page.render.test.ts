@@ -18,7 +18,6 @@ import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
 import * as chatContext from "../chat-context";
 import * as chatWorkspace from "../chat-workspace-service";
-import * as projectContext from "../project-context";
 import * as sidebar from "../sidebar";
 import type AssistantWorkspace from "./AssistantWorkspace.island";
 
@@ -87,19 +86,6 @@ const user = {
   manages: [],
   managesGroupIds: [],
 } satisfies User;
-const project = {
-  id: "22222222-2222-4222-8222-222222222222",
-  shortId: "project123",
-  name: "Selected project",
-  description: "",
-  icon: "ti ti-folders",
-  instructions: "",
-  defaultModel: null,
-  permission: "read",
-  revision: 1,
-  createdAt: "2026-09-04T00:00:00.000Z",
-  updatedAt: "2026-09-04T00:00:00.000Z",
-} satisfies ai.AiProject;
 const spies: Array<{ mockRestore(): void }> = [];
 afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
@@ -152,14 +138,14 @@ beforeEach(() => {
       suggestNextMessage: true,
       selection: null,
       about: { name: "", role: "", answerStyle: null },
-      updatedAt: project.updatedAt,
+      updatedAt: "2026-09-04T00:00:00.000Z",
     }),
   );
   spies.push(spyOn(services.coreSettings, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(services, "get").mockResolvedValue("https://cloud.example.test"));
 });
 
-const request = (href = "https://cloud.example.test/app/assistant?project=project123") => {
+const request = (href: string) => {
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
   app.use("*", async (c, next) => {
     c.set("actor", { kind: "user", user, sessionKind: "app" });
@@ -175,135 +161,6 @@ const request = (href = "https://cloud.example.test/app/assistant?project=projec
   app.get("/app/assistant/code/:codeId", ...handler);
   return app.request(href);
 };
-
-test("missing or revoked selected project returns opaque HTML404 despite a stale sidebar", async () => {
-  spies.push(
-    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
-      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [{ ...project, id: project.shortId }],
-      doneCount: 0,
-      questions: { items: [], count: 0 },
-      conversations: [],
-    }),
-  );
-  spies.push(spyOn(ai.aiProjects, "getByShortId").mockResolvedValue(null));
-  const chats = spyOn(ai.aiConversations, "listConversationsPage");
-  spies.push(chats);
-  const response = await request();
-  expect(response.status).toBe(404);
-  expect(response.headers.get("content-type")).toContain("text/html");
-  expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(response.headers.get("location")).toBeNull();
-  expect(await response.text()).not.toContain(project.name);
-  expect(chats).not.toHaveBeenCalled();
-});
-
-test("authorized project omitted by sidebar cap remains in the rendered workspace with public IDs", async () => {
-  spies.push(
-    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
-      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
-      doneCount: 0,
-      questions: { items: [], count: 0 },
-      conversations: [],
-    }),
-  );
-  const lookup = spyOn(ai.aiProjects, "getByShortId").mockResolvedValue(project);
-  const chats = spyOn(ai.aiConversations, "listConversationsPage").mockResolvedValue({
-    items: [],
-    total: 0,
-    page: 1,
-    perPage: 20,
-    hasNext: false,
-  });
-  spies.push(lookup, chats);
-  spies.push(
-    spyOn(projectContext, "loadAssistantProjectContextSnapshot").mockImplementation(async (authority) => {
-      expect(authority).toMatchObject({
-        actor: { kind: "user", sessionKind: "app" },
-        accessSubject: { type: "user", userId: user.id },
-        credentialKind: "session",
-        scopes: [],
-      });
-      return {
-        projectId: project.shortId,
-        knowledge: [],
-        files: [],
-        references: [],
-        skills: { items: [], page: 1, hasNext: false },
-      };
-    }),
-  );
-  const response = await request();
-  expect(response.status).toBe(200);
-  expect(lookup).toHaveBeenCalledWith(
-    project.shortId,
-    expect.objectContaining({
-      credentialKind: "session",
-      scopes: [],
-      actor: { kind: "user", user, sessionKind: "app" },
-      accessSubject: { type: "user", userId: user.id },
-    }),
-  );
-  expect(chats).toHaveBeenCalledWith({ ownerUserId: user.id, projectId: project.id, page: 1, perPage: 20 });
-  const html = await response.text();
-  expect(html).toContain(project.name);
-  expect(html).toContain(project.shortId);
-  expect(html).not.toContain(project.id);
-});
-
-test("a Project's settings at ?project=…&settings=1 draw their models and access on the first picture, without a loader", async () => {
-  spies.push(
-    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
-      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
-      doneCount: 0,
-      questions: { items: [], count: 0 },
-      conversations: [],
-    }),
-  );
-  const admin = {
-    ...project,
-    permission: "admin" as const,
-    description: "Belege und Rechnungen der Werkstatt",
-    instructions: "Prüfe jede Rechnung gegen ihr Angebot.",
-    defaultModel: { class: "balanced" as const },
-  };
-  const models = {
-    status: "ok" as const,
-    selection: null,
-    effectiveDefault: { class: "balanced" as const },
-    classes: [{ class: "balanced" as const, variantId: "standard" }],
-    options: [],
-  };
-  spies.push(
-    spyOn(ai.aiProjects, "getByShortId").mockResolvedValue(admin),
-    spyOn(ai.aiConversations, "listConversationsPage").mockResolvedValue({ items: [], total: 0, page: 1, perPage: 20, hasNext: false }),
-    spyOn(projectContext, "loadAssistantProjectContextSnapshot").mockResolvedValue({
-      projectId: admin.shortId,
-      knowledge: [],
-      files: [],
-      references: [],
-      skills: { items: [], page: 1, hasNext: false },
-    }),
-    spyOn(ai, "peopleAiModels").mockResolvedValue(models),
-  );
-  const access = spyOn(ai.aiProjects, "listAccess").mockResolvedValue([]);
-  spies.push(access);
-  const html = await (await request("https://cloud.example.test/app/assistant?project=project123&settings=1")).text();
-  expect(access).toHaveBeenCalledWith(admin.id, expect.objectContaining({ accessSubject: { type: "user", userId: user.id } }), "en");
-  expect(islandProps(html).initialProjectSettings).toBe(true);
-  expect(islandProps(html).initialProjectSettingsSeed).toEqual({ models, access: [] });
-  expect(html).toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"/);
-  expect(html).not.toMatch(/data-k2-part="Pane"[^>]*aria-label="Project settings"[\s\S]*?data-k2-part="Loading"/);
-  // The textareas carry the saved words as their content in the server's HTML, not only as a `value` attribute, which
-  // browsers ignore: no field stands empty until the page comes alive.
-  expect(html).toMatch(/<textarea[^>]*>\n?Belege und Rechnungen der Werkstatt<\/textarea>/);
-  expect(html).toMatch(/<textarea[^>]*>\n?Prüfe jede Rechnung gegen ihr Angebot.<\/textarea>/);
-  // The default model is v2's Select, with the saved class and its subtitle as the hint in the server's first picture.
-  expect(html).toMatch(/data-k2-part="Select"[\s\S]*?class="k2-input-value"[^>]*>[\s\S]*?Balanced[\s\S]*?For most tasks/);
-  expect(html).not.toContain("No Project default");
-});
 
 const chat = {
   id: "chat1",
@@ -347,7 +204,6 @@ test.each(["/app/assistant", "/app/assistant/panel"])(
     spies.push(
       spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
         counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-        projects: [],
         doneCount: 0,
         questions: { items: [], count: 0 },
         conversations: [chat],
@@ -374,6 +230,66 @@ test.each(["/app/assistant", "/app/assistant/panel"])(
   },
 );
 
+test.each(["/app/assistant", "/app/assistant/panel"])(
+  "an old Project address of %s shows the chat it names, or else the start",
+  async (path) => {
+    for (const [old, now] of [
+      ["?project=project123", ""],
+      ["?project=project123&settings=1", ""],
+      ["?project=project123&conversation=chat1&message=3", "?conversation=chat1&message=3"],
+    ]) {
+      const response = await request(`https://cloud.example.test${path}${old}`);
+      expect([response.status, response.headers.get("location")]).toEqual([302, `${path}${now}`]);
+    }
+  },
+);
+
+test("a chat of a former Project opens as any chat, and the project view of a Code stays", async () => {
+  // Nobody can read the Project any more; the page asks for none.
+  const former = { ...chat, projectId: "22222222-2222-4222-8222-222222222222" } satisfies ai.AiConversation;
+  const projects = [spyOn(ai.aiProjects, "get"), spyOn(ai.aiProjects, "getByShortId"), spyOn(ai.aiProjects, "list")];
+  spies.push(
+    ...projects,
+    spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
+      counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
+      doneCount: 0,
+      questions: { items: [], count: 0 },
+      conversations: [sidebar.sidebarChat(former)],
+    }),
+    spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(former),
+    spyOn(ai.aiConversations, "markConversationViewed").mockResolvedValue(true),
+    spyOn(ai.aiConversations, "listConversationTimeline").mockResolvedValue([]),
+    spyOn(chatContext, "loadAssistantChatContextSnapshot").mockResolvedValue(null),
+    spyOn(chatWorkspace, "loadAssistantChatWorkspace").mockResolvedValue({ state: { tabs: [], layout: null, front: null }, revision: 0 }),
+    spyOn(ai, "loadAiStreamState").mockResolvedValue({
+      type: "state",
+      conversation: former,
+      messages: [],
+      hasMoreMessages: false,
+      activeTurn: null,
+    }),
+  );
+  const response = await request(`https://cloud.example.test/app/assistant?conversation=${former.shortId}`);
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("Offer Q4");
+  expect(html.replace(/<!--[\s\S]*?-->|<(script|style)[\s\S]*?<\/\1>/g, "")).not.toMatch(/>[^<]*\bProjects?\b/);
+  for (const read of projects) expect(read).not.toHaveBeenCalled();
+
+  // A Code is a project too, of its own kind: its files, routes and runs have nothing to do with the Projects of chats.
+  spies.push(
+    spyOn(cloudSsr, "loadCodePage").mockResolvedValue({
+      ...codePageFixture("overview", "en"),
+      owner: { kind: "person", ref: null, title: "Weekly sales report", typeTitle: null },
+      href: "/app/assistant/code/c_woche1",
+    }),
+  );
+  const code = await (await request("https://cloud.example.test/app/assistant/code/c_woche1")).text();
+  expect(code).toMatch(/class="cp" data-tab="overview"/);
+  expect(code).toMatch(/<nav class="cp-tabs" aria-label="Parts of this Code"/);
+  expect(code).toMatch(/<h1[^>]*>Weekly sales report<\/h1>/);
+});
+
 test("the live cursor is read before any read of the first view, so no change between them is lost", async () => {
   // The contract of `aiLive` (packages/cloud/src/ai/live.ts): cursor first, then the snapshot. A cursor read beside the
   // snapshot would miss an event that lands between the two, and the sidebar and chat would stay stale.
@@ -395,7 +311,6 @@ test("the live cursor is read before any read of the first view, so no change be
       watch("sidebar");
       return {
         counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-        projects: [],
         doneCount: 0,
         questions: { items: [], count: 0 },
         conversations: [chat],
@@ -433,7 +348,6 @@ test("?approvals=1 renders Waiting for you without selecting a chat, and the row
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -498,7 +412,6 @@ test("My apps & automations shows only for a person with Code, and ?code=1 seeds
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -539,7 +452,6 @@ test("Gustav's settings at ?prefs=<tab> render as the page's own view, so a relo
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -573,7 +485,6 @@ test("a Skill's editor at ?prefs=skills&skill=… shows its instructions in the 
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -628,7 +539,6 @@ test('Personalization\'s "About you" comes filled from the server: name, role an
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -660,7 +570,6 @@ test("an unknown Code answer keeps the entry, and the list shows its error with 
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -687,7 +596,6 @@ test("an existing chat still loads at its old address under the name Gustav", as
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -718,7 +626,6 @@ test("a chat with stored tabs and no tab in its address opens on the chat: the s
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -753,7 +660,6 @@ test("the panel starts without selecting an unrelated recent chat and renders no
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -787,7 +693,6 @@ test("a panel conversation selector does not bypass ownership or fall back to an
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -805,7 +710,6 @@ test("the panel names the place's Code from the first paint, through the place's
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -905,7 +809,6 @@ const quietSidebar = () =>
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [chat],
@@ -1048,7 +951,6 @@ test("Waiting for you renders the row's own list: versions from the shared quest
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [version, automation], count: 2 },
       conversations: [chat],
@@ -1079,7 +981,6 @@ test("live dictation availability reaches the composer only when the platform al
   spies.push(
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
-      projects: [],
       doneCount: 0,
       questions: { items: [], count: 0 },
       conversations: [],

@@ -123,7 +123,6 @@ const Fixture = () => {
             ...(params.has("commands") ? appCommands().commands : []),
             ...assistantBuiltInCommands({
               copy,
-              projectComposer: false,
               running,
               recording: false,
               hasMessages: true,
@@ -152,8 +151,6 @@ const Fixture = () => {
               isRunning: () => running,
               signal,
               locale,
-              projects: [],
-              assignProject: async () => {},
               running,
               recent: recent.items(),
               recentAtOpening,

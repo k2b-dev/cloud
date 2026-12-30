@@ -1,4 +1,4 @@
-import { type AiConversation, aiConversations, aiProjects } from "@k2b/cloud/ai";
+import { type AiConversation, aiConversations } from "@k2b/cloud/ai";
 import { CodeResourceId } from "@k2b/cloud/ai/browser";
 import { z } from "zod";
 import { ArtifactError, type ArtifactIdentity } from "./identity";
@@ -16,12 +16,6 @@ export async function requireToolChat(
   const chat = z.uuid().safeParse(reference).success
     ? await aiConversations.getConversation({ conversationId: reference, ownerUserId })
     : await aiConversations.getConversationByShortId({ shortId: reference, ownerUserId });
-  if (
-    !chat ||
-    chat.archivedAt ||
-    (chat.allowedTools && !chat.allowedTools.includes(tool)) ||
-    (chat.projectId && !(await aiProjects.get(chat.projectId, identity, "read")))
-  )
-    throw new ArtifactError("ACCESS_DENIED");
+  if (!chat || chat.archivedAt || (chat.allowedTools && !chat.allowedTools.includes(tool))) throw new ArtifactError("ACCESS_DENIED");
   return chat;
 }

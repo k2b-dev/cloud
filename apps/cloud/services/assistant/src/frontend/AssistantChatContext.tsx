@@ -1,22 +1,11 @@
-import type { AiConversationSource, AiProject } from "@k2b/cloud/ai";
+import type { AiConversationSource } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  DetailPanel,
-  type DetailPanelActionSecondary,
-  MarkdownView,
-  Placeholder,
-  prompts,
-  TextInput,
-  toast,
-  useLocale,
-} from "@k2b/ui";
+import { Button, DetailPanel, type DetailPanelActionSecondary, Placeholder, prompts, TextInput, toast, useLocale } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { createMemo, createSignal, For, lazy, onCleanup, Show, Suspense } from "solid-js";
 import { assistantApi } from "../api/client";
 import type { AssistantChatContextSnapshot } from "../chat-context";
-import type { AssistantProjectContextSnapshot } from "../project-context";
 import {
   AssistantChatSidebarTab,
   ChatContextDetails,
@@ -32,13 +21,10 @@ import {
   AssistantContextViewAll,
   assistantContextCountTitle,
   assistantFileLightboxItem,
-  assistantProjectFileSource,
   confirmOpenAssistantLink,
   isAssistantContextImage,
   openAssistantCloudReference,
   openAssistantContextFiles,
-  openAssistantKnowledgeSearch,
-  openAssistantMarkdown,
 } from "./AssistantContextContent";
 import { AssistantFileGallery, AssistantFilePreview, type AssistantGallery } from "./AssistantFilePreview";
 import {
@@ -61,9 +47,9 @@ export { splitAssistantConversationSources } from "./assistant-context";
 const CONTEXT_PREVIEW_LIMIT = 3;
 /** The primary control of a focusable context row. */
 const CONTEXT_ROW_ACTION = ":is(a, button).k2b-detail-panel__action";
-export type ContextCategory = "files" | "sources" | "knowledge" | "context";
+export type ContextCategory = "files" | "sources" | "context";
 export type ContextView = {
-  context?: { conversationId: string; category: ContextCategory; project?: AiProject | null };
+  context?: { conversationId: string; category: ContextCategory };
   file?: { conversationId: string; path: string };
   key: string;
   title: string;
@@ -93,7 +79,6 @@ const openSourceSearch = async (title: string, sources: readonly AiConversationS
 
 type AssistantChatContextQueryProps = {
   chatId: string;
-  project?: AiProject | null;
   initial?: AssistantChatContextSnapshot | null;
 };
 
@@ -106,13 +91,6 @@ export const createAssistantChatContextState = (props: AssistantChatContextQuery
     source: () => props.chatId,
     initial: props.initial ? { source: props.initial.chatId, data: props.initial } : undefined,
     load: (chatId, { abortSignal }) => (chatId ? assistantApi.loadChatContext(chatId, abortSignal) : Promise.resolve(null)),
-  });
-  const projectSnapshot = query.create<string | null, AssistantProjectContextSnapshot | null, AssistantLiveInvalidation>({
-    source: () => props.project?.id ?? null,
-    load: (projectId, { abortSignal }) => {
-      if (!projectId) return Promise.resolve(null);
-      return assistantApi.loadProjectContext(projectId, abortSignal);
-    },
   });
   /**
    * The changes of one window load one snapshot. Every change in it settles with that load, so the live updates move
@@ -143,38 +121,22 @@ export const createAssistantChatContextState = (props: AssistantChatContextQuery
       return done;
     },
   });
-  const unregisterProject = live.register({
-    matches: (invalidation) =>
-      Boolean(props.project?.id) &&
-      matchesAssistantInvalidation(["project-detail", "project-context"], { projectId: props.project!.id })(invalidation),
-    invalidate: (invalidation) => projectSnapshot.invalidate(invalidation),
-  });
   onCleanup(() => {
     if (timer) clearTimeout(timer);
     // Nothing is left to reload.
     batch?.settle(Promise.resolve());
     unregisterChat();
-    unregisterProject();
   });
   const value = () => assistantChatContextFor(props.chatId, snapshot.data());
   const context = () => {
     const chat = value();
-    if (!chat || (props.project && !projectSnapshot.data())) return null;
-    const sources = splitAssistantConversationSources(chat.sources);
-    return {
-      chat: { ...chat, ...sources },
-      project: props.project ?? null,
-      projectContext: projectSnapshot.data() ?? null,
-    };
+    return chat ? { ...chat, ...splitAssistantConversationSources(chat.sources) } : null;
   };
   return {
     snapshot: value,
-    projectContext: () => projectSnapshot.data() ?? null,
     context,
-    error: () => snapshot.error() ?? projectSnapshot.error(),
-    refresh: async () => {
-      await Promise.all([snapshot.refresh(), props.project ? projectSnapshot.refresh() : Promise.resolve()]);
-    },
+    error: () => snapshot.error(),
+    refresh: () => snapshot.refresh(),
   };
 };
 
@@ -192,28 +154,17 @@ function AssistantChatContextView(
   const includes = (title: string) => !props.category || title.toLocaleLowerCase().includes(search().trim().toLocaleLowerCase());
   const section = (category: ContextCategory) => !props.category || props.category === category;
   const limit = () => (props.category ? Infinity : CONTEXT_PREVIEW_LIMIT);
-  /** What a tab without entries says; the knowledge tab has none only in a chat without a Project. */
   const emptyCategory = () =>
     props.category === "files"
       ? text("Files you attach and files Gustav creates appear here.")
-      : props.category === "sources"
-        ? text("Sources Gustav uses for its answers appear here.")
-        : text("This chat belongs to no Project.");
-  const openMarkdown = (title: string, markdown: string, icon?: string) =>
-    props.onOpenView
-      ? props.onOpenView({
-          key: `${props.state.context()?.chat.chatId}:markdown:${title}`,
-          title,
-          render: () => <MarkdownView markdown={markdown} headingScale="compact" />,
-        })
-      : openAssistantMarkdown(title, markdown, icon);
+      : text("Sources Gustav uses for its answers appear here.");
   const openFiles = (files: readonly AssistantContextFile[], selected?: AssistantContextFile) => {
     if (!props.onOpenView) return openAssistantContextFiles(files, selected);
     if (!selected) return overview("files", text("Files"));
     const file = selected;
     props.onOpenView({
-      file: file.scope === "chat" ? { conversationId: props.state.context()!.chat.chatId, path: file.path } : undefined,
-      key: `${props.state.context()!.chat.chatId}:${file.id}`,
+      file: { conversationId: props.state.context()!.chatId, path: file.path },
+      key: `${props.state.context()!.chatId}:${file.id}`,
       title: file.displayName ?? file.path.split("/").pop()!,
       render: () => <AssistantFilePreview item={assistantFileLightboxItem(file)} />,
     });
@@ -223,7 +174,7 @@ function AssistantChatContextView(
   const fileName = (file: AssistantContextFile) => file.displayName ?? file.path.replace(/^.*\//u, "");
   const deleting = new Set<string>();
   const deleteChatFile = async (file: AssistantContextFile) => {
-    const chatId = props.state.context()?.chat.chatId;
+    const chatId = props.state.context()?.chatId;
     if (!chatId || !file.source.remove || deleting.has(file.id)) return;
     // The refresh renders every row anew, so remember where keyboard focus was to hand it on afterwards.
     const focusedRow = root?.ownerDocument.activeElement
@@ -251,7 +202,7 @@ function AssistantChatContextView(
     await props.state.refresh();
     if (failure !== null) {
       // A file that is already gone, for example deleted from the CLI, ends up where the user wanted it.
-      const chat = props.state.context()?.chat;
+      const chat = props.state.context();
       if (chat && !chat.files.some((entry) => entry.path === file.path)) props.onFileDeleted?.(deleted);
       else toast.error(failure, { title: text("Could not delete file") });
     }
@@ -263,7 +214,7 @@ function AssistantChatContextView(
     }
   };
   const deleteAction = (file: AssistantContextFile): DetailPanelActionSecondary | undefined =>
-    file.scope === "chat" && file.source.remove
+    file.source.remove
       ? {
           icon: "ti ti-trash",
           label: copy().deleteFileNamed({ name: fileName(file) }),
@@ -275,17 +226,10 @@ function AssistantChatContextView(
     const context = props.state.context();
     if (!context || !props.onOpenView) return;
     props.onOpenView({
-      context: { conversationId: context.chat.chatId, category, project: context.project },
-      key: `${context.chat.chatId}:${category}`,
+      context: { conversationId: context.chatId, category },
+      key: `${context.chatId}:${category}`,
       title,
-      render: () => (
-        <AssistantChatContextContent
-          chatId={context.chat.chatId}
-          project={context.project}
-          category={category}
-          onOpenView={props.onOpenView}
-        />
-      ),
+      render: () => <AssistantChatContextContent chatId={context.chatId} category={category} onOpenView={props.onOpenView} />,
     });
   };
   const [lightbox, setLightbox] = createSignal<AssistantGallery | null>(null);
@@ -305,35 +249,20 @@ function AssistantChatContextView(
       }
     >
       {(value) => {
-        const chatSource = conversationFileSource("/api/ai", value().chat.chatId);
-        const projectSource = value().project
-          ? assistantProjectFileSource(value().project!.id, () => value().projectContext?.files ?? [])
-          : null;
-        const files = (): AssistantContextFile[] => [
-          ...value().chat.files.map((file) => ({
+        const chatSource = conversationFileSource("/api/ai", value().chatId);
+        const files = (): AssistantContextFile[] =>
+          value().files.map((file) => ({
             id: `chat:${file.path}`,
             dictationRecordedAt: file.dictationRecordedAt,
             displayName: file.dictationRecordedAt ? formatDictationTimestamp(file.dictationRecordedAt, locale()) : undefined,
             path: file.path,
             mediaType: file.mediaType,
             size: file.size,
-            scope: "chat" as const,
             source: chatSource,
-          })),
-          ...(value().projectContext?.files ?? []).map((file) => ({
-            id: `project:${file.id}`,
-            path: file.path,
-            mediaType: file.mediaType,
-            size: file.size,
-            scope: "project" as const,
-            source: projectSource!,
-          })),
-        ];
+          }));
         const images = () => files().filter(isAssistantContextImage);
         const regularFiles = () => files().filter((file) => !file.dictationRecordedAt && !isAssistantContextImage(file));
         const voiceInputs = () => files().filter((file) => file.dictationRecordedAt);
-        const hasMixedScope = (items: readonly AssistantContextFile[]) =>
-          items.some((file) => file.scope === "chat") && items.some((file) => file.scope === "project");
         // Each image reads itself when the Lightbox shows it, which also says when one cannot be loaded.
         const openImages = (selected?: AssistantContextFile) => {
           if (props.onOpenView) {
@@ -349,29 +278,18 @@ function AssistantChatContextView(
             ),
           });
         };
-        const chatSources = () => [...value().chat.sources, ...olderSources().sources];
-        const chatReferences = () => [...value().chat.references, ...olderSources().references];
-        const allReferences = () => [
-          ...visibleAssistantReferences(chatReferences(), value().chat.chatId).map((source) => ({
-            kind: "source" as const,
+        const chatSources = () => [...value().sources, ...olderSources().sources];
+        const chatReferences = () => [...value().references, ...olderSources().references];
+        const allReferences = () =>
+          visibleAssistantReferences(chatReferences(), value().chatId).map((source) => ({
             title: assistantReferenceTitle(source, text),
             description: source.preview || (source.ref ? assistantResourceTypeLabel(source.ref, text) : text("Cloud resource")),
             searchText: source.preview ?? "",
             icon: source.icon,
             source,
-          })),
-          ...(value().projectContext?.references ?? []).map((reference) => ({
-            kind: "project" as const,
-            title: reference.label || `${reference.ref.type} · ${reference.ref.id}`,
-            description: assistantResourceTypeLabel(reference.ref, text),
-            searchText: text("Project"),
-            icon: "ti ti-link",
-            reference,
-          })),
-        ];
-        const refOf = (item: ReturnType<typeof allReferences>[number]) => (item.kind === "source" ? item.source.ref : item.reference.ref);
+          }));
         const references = () =>
-          allReferences().filter((item) => !["assistant.artifact", "assistant.app"].includes(refOf(item)?.type ?? ""));
+          allReferences().filter((item) => !["assistant.artifact", "assistant.app"].includes(item.source.ref?.type ?? ""));
         const openReferences = async () => {
           const items = references();
           const selected = await prompts.search<(typeof items)[number]>(
@@ -384,10 +302,7 @@ function AssistantChatContextView(
                     `${reference.title} ${reference.description ?? ""} ${reference.searchText}`.toLocaleLowerCase().includes(normalized),
                 )
                 .map((reference) => ({
-                  id:
-                    reference.kind === "source"
-                      ? `source:${reference.source.key}`
-                      : `project:${reference.reference.ref.type}:${reference.reference.ref.id}`,
+                  id: `source:${reference.source.key}`,
                   value: reference,
                   label: reference.title,
                   desc: reference.description,
@@ -397,11 +312,9 @@ function AssistantChatContextView(
             { title: text("References"), icon: "ti ti-link", placeholder: text("Search references…"), minQueryLength: 0, size: "small" },
           );
           if (!selected?.value) return;
-          if (selected.value.kind === "source" && selected.value.source.href) {
+          if (selected.value.source.href) {
             if (props.onOpenWebPage) props.onOpenWebPage(selected.value.source.href, selected.value.title);
             else await confirmOpenAssistantLink(selected.value.title, selected.value.source.href);
-          } else if (selected.value.kind === "project") {
-            await openAssistantCloudReference(selected.value.title, selected.value.reference.ref);
           }
         };
         return (
@@ -420,12 +333,8 @@ function AssistantChatContextView(
                 props.category &&
                 !(props.category === "files"
                   ? files().filter((file) => includes(file.displayName ?? file.path)).length
-                  : props.category === "sources"
-                    ? references().filter((item) => includes(item.title)).length +
-                      chatSources().filter((item) => includes(item.title)).length
-                    : props.category === "knowledge"
-                      ? (value().project ? 1 : 0) + (value().projectContext?.knowledge.length ?? 0)
-                      : 0)
+                  : references().filter((item) => includes(item.title)).length +
+                    chatSources().filter((item) => includes(item.title)).length)
               }
             >
               <div role="status">
@@ -446,58 +355,6 @@ function AssistantChatContextView(
                 />
               </div>
             </Show>
-            <Show when={section("knowledge") && value().project}>
-              {(project) => (
-                <AssistantContextSection title={project().name} identity>
-                  <AssistantContextRow
-                    icon="ti ti-eye"
-                    title={text("View project")}
-                    onClick={() =>
-                      void openMarkdown(
-                        text("Project instructions"),
-                        project().instructions || text("No Project instructions yet."),
-                        "ti ti-adjustments-horizontal",
-                      )
-                    }
-                  />
-                </AssistantContextSection>
-              )}
-            </Show>
-
-            <Show when={props.category === "knowledge"}>
-              <For each={value().projectContext?.knowledge.filter((item) => includes(item.title))}>
-                {(item) => (
-                  <AssistantContextRow title={item.title} icon="ti ti-bulb" onClick={() => void openMarkdown(item.title, item.content)} />
-                )}
-              </For>
-            </Show>
-            <Show when={!props.category && section("knowledge") && value().projectContext}>
-              {(project) => (
-                <Show when={project().knowledge[0]}>
-                  {(item) => (
-                    <AssistantContextSection title={text("Project knowledge")}>
-                      <AssistantContextRows>
-                        <AssistantContextRow
-                          icon="ti ti-bulb"
-                          title={item().title}
-                          onClick={() => void openMarkdown(item().title, item().content, "ti ti-bulb")}
-                        />
-                        <Show when={!props.category && project().knowledge.length > 1}>
-                          <AssistantContextViewAll
-                            onClick={() =>
-                              props.onOpenView
-                                ? overview("knowledge", text("Project knowledge"))
-                                : void openAssistantKnowledgeSearch(project().knowledge)
-                            }
-                          />
-                        </Show>
-                      </AssistantContextRows>
-                    </AssistantContextSection>
-                  )}
-                </Show>
-              )}
-            </Show>
-
             <Show when={section("sources") && chatSources().length > 0}>
               <AssistantContextSection title={props.category === "sources" ? "" : text("Sources")}>
                 <AssistantContextRows>
@@ -547,16 +404,12 @@ function AssistantChatContextView(
                         icon={reference.icon}
                         title={reference.title}
                         description={reference.description}
-                        scope={reference.kind === "project" ? "project" : undefined}
-                        showScope={reference.kind === "project" && chatReferences().length > 0}
                         onClick={
-                          reference.kind === "project"
-                            ? () => void openAssistantCloudReference(reference.title, reference.reference.ref)
-                            : reference.source.href
-                              ? () => void confirmOpenAssistantLink(reference.title, reference.source.href!)
-                              : reference.source.ref
-                                ? () => void openAssistantCloudReference(reference.title, reference.source.ref!)
-                                : undefined
+                          reference.source.href
+                            ? () => void confirmOpenAssistantLink(reference.title, reference.source.href!)
+                            : reference.source.ref
+                              ? () => void openAssistantCloudReference(reference.title, reference.source.ref!)
+                              : undefined
                         }
                       />
                     )}
@@ -589,8 +442,6 @@ function AssistantChatContextView(
                       <AssistantContextRow
                         icon="ti ti-photo"
                         title={file.path.replace(/^.*\//u, "")}
-                        scope={file.scope}
-                        showScope={hasMixedScope(images())}
                         onClick={() => void openImages(file)}
                         secondaryAction={deleteAction(file)}
                       />
@@ -639,8 +490,6 @@ function AssistantChatContextView(
                       <AssistantContextRow
                         icon="ti ti-file"
                         title={file.path.replace(/^.*\//u, "")}
-                        scope={file.scope}
-                        showScope={hasMixedScope(regularFiles())}
                         onClick={() => void openFiles(regularFiles(), file)}
                         secondaryAction={deleteAction(file)}
                       />
@@ -664,54 +513,28 @@ function AssistantChatContextView(
 /** What the sidebar's rows do in the Assistant workspace: files and overviews open as workspace tabs. */
 export const assistantChatSidebarActions = (input: {
   chatId: string;
-  project: AiProject | null;
-  copy: { files: string; knowledge: string; sources: string };
   onOpenView: (view: ContextView) => void;
-
   onJump: (target: ChatSidebarJump) => void;
   onOpenSecrets?: () => void;
   onFileDeleted?: (file: { conversationId: string; path: string }) => void;
   onOpenWebPage?: (url: string, title: string) => void;
-}): ChatSidebarActions => {
-  const overview = (category: ContextCategory, title: string) =>
+}): ChatSidebarActions => ({
+  onOpenFile: (file) =>
     input.onOpenView({
-      context: { conversationId: input.chatId, category, project: input.project },
-      key: `${input.chatId}:${category}`,
-      title,
+      file: { conversationId: input.chatId, path: file.path },
+      key: `${input.chatId}:chat:${file.path}`,
+      title: file.title,
       render: () => null,
-    });
-  return {
-    onOpenFile: (file) =>
-      input.onOpenView({
-        file: { conversationId: input.chatId, path: file.path },
-        key: `${input.chatId}:chat:${file.path}`,
-        title: file.title,
-        render: () => null,
-      }),
-    onJump: input.onJump,
-    onOpenKnowledge: () => overview("knowledge", input.copy.knowledge),
-    onOpenReferences: () => overview("sources", input.copy.sources),
-    onOpenProjectFile: input.project
-      ? (file) => {
-          const project = input.project!;
-          const source = assistantProjectFileSource(project.id, () => [file]);
-          input.onOpenView({
-            key: `${input.chatId}:project:${file.id}`,
-            title: file.path.replace(/^.*\//u, ""),
-            render: () => <AssistantFilePreview item={assistantFileLightboxItem({ ...file, source, scope: "project" })} />,
-          });
-        }
-      : undefined,
-    onOpenSecrets: input.onOpenSecrets,
-    onFileDeleted: input.onFileDeleted,
-    onOpenWebPage: input.onOpenWebPage,
-  };
-};
+    }),
+  onJump: input.onJump,
+  onOpenSecrets: input.onOpenSecrets,
+  onFileDeleted: input.onFileDeleted,
+  onOpenWebPage: input.onOpenWebPage,
+});
 
 export function AssistantChatContextContent(
   props: ContextNavigation & {
     chatId: string;
-    project?: AiProject | null;
     initial?: AssistantChatContextSnapshot | null;
     onOpenApp?: (id: string, title: string, start?: boolean) => void;
     /** Jumps to a message in the chat; the Files tab offers it for results. */
@@ -722,12 +545,9 @@ export function AssistantChatContextContent(
   },
 ) {
   const state = createAssistantChatContextState(props);
-  const text = useAssistantText();
   const actions = (onOpenView: (view: ContextView) => void) =>
     assistantChatSidebarActions({
       chatId: props.chatId,
-      project: props.project ?? null,
-      copy: { files: text("Files"), knowledge: text("Project knowledge"), sources: text("Sources") },
       onOpenView,
       onJump: (target) => props.onJump?.(target),
       onOpenSecrets: props.onOpenSecrets,
@@ -740,12 +560,7 @@ export function AssistantChatContextContent(
       <Show when={state.snapshot()}>
         {(snapshot) => (
           <Suspense>
-            <ChatContextDetailsV2
-              snapshot={snapshot()}
-              project={props.project ?? null}
-              state={state}
-              actions={actions(props.onOpenView ?? (() => undefined))}
-            />
+            <ChatContextDetailsV2 snapshot={snapshot()} actions={actions(props.onOpenView ?? (() => undefined))} />
           </Suspense>
         )}
       </Show>
@@ -756,14 +571,7 @@ export function AssistantChatContextContent(
         <DetailPanel surface="plain">
           <DetailPanel.Body>
             <Show when={state.snapshot()}>
-              {(snapshot) => (
-                <ChatContextDetails
-                  snapshot={snapshot()}
-                  project={props.project ?? null}
-                  state={state}
-                  actions={actions(props.onOpenView ?? (() => undefined))}
-                />
-              )}
+              {(snapshot) => <ChatContextDetails snapshot={snapshot()} actions={actions(props.onOpenView ?? (() => undefined))} />}
             </Show>
           </DetailPanel.Body>
         </DetailPanel>
@@ -782,14 +590,7 @@ export function AssistantChatContextContent(
         />
       }
     >
-      {(onOpenView) => (
-        <AssistantChatSidebarTab
-          state={state}
-          project={props.project}
-          runCount={state.snapshot()?.runCount}
-          actions={actions(onOpenView())}
-        />
-      )}
+      {(onOpenView) => <AssistantChatSidebarTab state={state} runCount={state.snapshot()?.runCount} actions={actions(onOpenView())} />}
     </Show>
   );
 }

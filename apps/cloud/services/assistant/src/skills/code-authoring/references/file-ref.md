@@ -32,7 +32,7 @@ through Cloud while Code still holds no bytes. The generate loop offers
 | Read | `files.content.read({ id })` | A file in Files, up to 50 MiB. |
 | Read | `core.file.text.fromPieces.v1`, `core.file.sheet.rowsToCsv.v1` | Write a large text or CSV file from a generator, up to 50 MiB. |
 | Read | `core.file.text.fromText.v1`, `pdf.render`, `sheet.toCsv`, `sheet.toOds`, `finance.datev`, `finance.sepa`, `chart.render` | Generate a new temporary file. Read the `core` SDK declarations. |
-| Read | `assistant.chat.file.read.v1({ chatId, path })` | One of the person's chat files, with current chat and Project access checked again when redeemed. |
+| Read | `assistant.chat.file.read.v1({ chatId, path })` | One of the person's chat files, with current chat access checked again when redeemed. |
 | Write | `files.entry(root).file.save.v1({ path, file, onConflict?, expectedRevision?, idempotencyKey })` | Save in a writable Files folder; asks for approval. Existing names fail unless replacement is explicitly approved with a current revision. |
 | Write | `mail.mailbox(id).draft.attachment.import.v1({ draftId, expectedRevision, file, idempotencyKey })` | Attach to an editable draft, never send. Existing attachment limits and editor locks apply. |
 | Write | An Action with a write stream and a `file` input | The SDK types `file` as `FileRef` and returns the Action's ordinary data after the transfer. Find these in `code_sdk`; the example below uses a fictional `imports` app. |
@@ -187,8 +187,8 @@ expiring generated-file cache does not remove that retained input.
 
 Chat files use the same transfer. Get the exact chat ID and attachment path
 from the current chat, call `assistant.chat.file.read.v1`, then pass its
-FileRef to the receiving Action. Chat ownership, allowed tools and current
-Project access still apply; resource-owned Code cannot borrow a person's chat.
+FileRef to the receiving Action. Chat ownership and allowed tools still
+apply; resource-owned Code cannot borrow a person's chat.
 A chat-file stream is single-use and expires after ten minutes. A changed or
 deleted source fails visibly; inspect the destination before obtaining a
 fresh reference and retrying.

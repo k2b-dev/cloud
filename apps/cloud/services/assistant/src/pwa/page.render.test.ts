@@ -77,7 +77,6 @@ const cursorSpy = spyOn(aiLive, "cursor").mockResolvedValue("cursor-1");
 const sidebarSnapshot = (): Awaited<ReturnType<typeof sidebar.loadAssistantSidebarSnapshot>> => ({
   counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
   conversations: [{ ...own, id: own.shortId }],
-  projects: [],
   doneCount: 0,
   questions: { items: [], count: 0 },
 });

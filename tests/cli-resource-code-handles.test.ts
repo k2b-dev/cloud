@@ -20,7 +20,6 @@ for (const [name, module, args, type] of [
   ["notebooks", notebooks, ["access", "grant", "Resource"], "notebooks.notebook"],
   ["pulse", pulse, ["access", "grant", "Resource"], "pulse.base"],
   ["venue", venue, ["access", "grant", "Resource"], "venue.venue"],
-  ["projects", assistant, ["projects", "access", "grant", "Resource"], "core.ai.project"],
   ["skills", assistant, ["skills", "access", "grant", "Resource"], "core.ai.skill"],
 ] as const) {
   test(`${name} shares with a Code handle through targeted principal resolution`, async () => {
@@ -58,7 +57,7 @@ for (const [name, module, args, type] of [
         if (url.pathname === "/api/pulse/bases") return Response.json([item]);
         if (url.pathname.includes("/apps")) return Response.json([{ ...item, id: "Ap2345", shortId: "Ap2345" }]);
         if (url.pathname.endsWith("/access")) return Response.json({ access: [], entries: [] });
-        return Response.json({ ...item, data: [item], venues: [item], projects: [item], skills: [item], skill: item, items: [item] });
+        return Response.json({ ...item, data: [item], venues: [item], skills: [item], skill: item, items: [item] });
       },
       readJson: async (response) => response.json(),
       print: () => {},

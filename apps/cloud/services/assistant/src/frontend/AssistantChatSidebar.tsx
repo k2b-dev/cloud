@@ -1,4 +1,4 @@
-import type { AiConversationSource, AiFileStat, AiProject, AiProjectFile } from "@k2b/cloud/ai";
+import type { AiConversationSource, AiFileStat } from "@k2b/cloud/ai";
 import { type ConversationFileSource, conversationFileSource } from "@k2b/cloud/ai/solid";
 import { SAVE_FILES_ICON, type SaveFileSource, SaveFilesButton, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import {
@@ -33,14 +33,7 @@ import {
 } from "solid-js";
 import { assistantApi } from "../api/client";
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
-import type { AssistantProjectContextSnapshot } from "../project-context";
-import {
-  assistantFileLightboxItem,
-  confirmOpenAssistantLink,
-  openAssistantCloudReference,
-  openAssistantKnowledgeSearch,
-  openAssistantMarkdown,
-} from "./AssistantContextContent";
+import { assistantFileLightboxItem, confirmOpenAssistantLink, openAssistantCloudReference } from "./AssistantContextContent";
 import { AssistantFileGallery, type AssistantGallery } from "./AssistantFilePreview";
 import { assistantResourceTypeLabel } from "./assistant-context";
 import { type ChatSidebarCopy, chatSidebarMessages } from "./chat-sidebar-messages";
@@ -70,10 +63,6 @@ export type ChatSidebarActions = {
   onOpenFile: (file: { path: string; title: string }) => void;
   onJump: (target: ChatSidebarJump) => void;
   onOpenSecrets?: () => void;
-  onOpenKnowledge?: () => void;
-  onOpenReferences?: () => void;
-  /** Opens a shared Project file, read-only here. */
-  onOpenProjectFile?: (file: AiProjectFile) => void;
   onFileDeleted?: (file: { conversationId: string; path: string }) => void;
   /** Opens a web page of the chat in the reading view; without it, links open in the person's own browser. */
   onOpenWebPage?: (url: string, title: string) => void;
@@ -82,7 +71,6 @@ export type ChatSidebarActions = {
 /** The live chat snapshot with the controls the sidebar needs; see `createAssistantChatContextState`. */
 export type ChatSidebarState = {
   snapshot: Accessor<AssistantChatContextSnapshot | null>;
-  projectContext: Accessor<AssistantProjectContextSnapshot | null>;
   error: Accessor<Error | null | undefined>;
   refresh: () => Promise<void>;
 };
@@ -514,7 +502,6 @@ function ResultRow(props: {
 export function AssistantChatSidebarContent(props: {
   state: ChatSidebarState;
   actions: ChatSidebarActions;
-  project?: AiProject | null;
   frozen: Accessor<boolean>;
   search: ChatSidebarSearch;
   runCount?: number;
@@ -595,7 +582,7 @@ export function AssistantChatSidebarContent(props: {
         /** A chat file in the Lightbox; its Open button closes it and opens the file as a tab, as the row's Open does. */
         const lightboxItem = (file: { path: string; mediaType: string; size: number }, title = fileName(file.path)) =>
           assistantFileLightboxItem(
-            { id: file.path, path: file.path, mediaType: file.mediaType, size: file.size, scope: "chat", source: files() },
+            { id: file.path, path: file.path, mediaType: file.mediaType, size: file.size, source: files() },
             {
               name: title,
               open: () => {
@@ -930,7 +917,7 @@ export function AssistantChatSidebarContent(props: {
               </Section>
             </Show>
 
-            <ContextSection snapshot={snapshot()} project={props.project ?? null} state={props.state} actions={props.actions} />
+            <ContextSection snapshot={snapshot()} actions={props.actions} />
 
             <AssistantFileGallery selection={lightbox()} onChange={setLightbox} />
           </Show>
@@ -1227,71 +1214,12 @@ function SourcesSection(props: { snapshot: AssistantChatContextSnapshot; actions
   );
 }
 
-/** What the chat works with: Project, skills, memories, routines, and its secrets; the body of the tab "Context". */
-export function ChatContextDetails(props: {
-  snapshot: AssistantChatContextSnapshot;
-  project: AiProject | null;
-  state: ChatSidebarState;
-  actions: ChatSidebarActions;
-}) {
+/** What the chat works with: skills, memories, and its secrets; the body of the tab "Context". */
+export function ChatContextDetails(props: { snapshot: AssistantChatContextSnapshot; actions: ChatSidebarActions }) {
   const copy = useSidebarCopy();
-  const projectContext = () => {
-    const context = props.state.projectContext();
-    return context && props.project && context.projectId === props.project.id ? context : null;
-  };
   const Heading = (headingProps: { children: JSX.Element }) => <p class="assistant-sidebar-timegroup__label">{headingProps.children}</p>;
   return (
     <>
-      <Show when={props.project}>
-        {(project) => (
-          <div class="assistant-sidebar-timegroup">
-            <Heading>{project().name}</Heading>
-            <DetailPanel.Action
-              class="assistant-sidebar-row"
-              leading={<i class="ti ti-adjustments-horizontal" aria-hidden="true" />}
-              title={copy().projectInstructions}
-              onClick={() =>
-                void openAssistantMarkdown(
-                  copy().projectInstructions,
-                  project().instructions || copy().noProjectInstructions,
-                  "ti ti-adjustments-horizontal",
-                )
-              }
-            />
-            <Show when={projectContext()?.knowledge.length}>
-              <DetailPanel.Action
-                class="assistant-sidebar-row"
-                leading={<i class="ti ti-bulb" aria-hidden="true" />}
-                title={`${copy().projectKnowledge} · ${projectContext()!.knowledge.length}`}
-                onClick={() =>
-                  props.actions.onOpenKnowledge
-                    ? props.actions.onOpenKnowledge()
-                    : void openAssistantKnowledgeSearch(projectContext()!.knowledge)
-                }
-              />
-            </Show>
-            <For each={props.actions.onOpenProjectFile ? (projectContext()?.files ?? []) : []}>
-              {(file) => (
-                <DetailPanel.Action
-                  class="assistant-sidebar-row"
-                  leading={<i class={kindIcon[fileKind(file.mediaType, file.path)]} aria-hidden="true" />}
-                  title={fileName(file.path)}
-                  description={formatFileViewSize(file.size)}
-                  onClick={() => props.actions.onOpenProjectFile?.(file)}
-                />
-              )}
-            </For>
-            <Show when={projectContext()?.references.length && props.actions.onOpenReferences}>
-              <DetailPanel.Action
-                class="assistant-sidebar-row"
-                leading={<i class="ti ti-link" aria-hidden="true" />}
-                title={`${copy().projectReferences} · ${projectContext()!.references.length}`}
-                onClick={() => props.actions.onOpenReferences?.()}
-              />
-            </Show>
-          </div>
-        )}
-      </Show>
       <Show when={props.snapshot.skills.length}>
         <div class="assistant-sidebar-timegroup">
           <Heading>{copy().skillsUsed}</Heading>
@@ -1335,16 +1263,10 @@ export function ChatContextDetails(props: {
   );
 }
 
-function ContextSection(props: {
-  snapshot: AssistantChatContextSnapshot;
-  project: AiProject | null;
-  state: ChatSidebarState;
-  actions: ChatSidebarActions;
-}) {
+function ContextSection(props: { snapshot: AssistantChatContextSnapshot; actions: ChatSidebarActions }) {
   const copy = useSidebarCopy();
   const summary = () =>
     [
-      props.project ? copy().project({ name: props.project.name }) : null,
       props.snapshot.skills.length ? copy().skills({ count: props.snapshot.skills.length }) : null,
       props.snapshot.memories.length ? copy().memories({ count: props.snapshot.memories.length }) : null,
     ]
@@ -1400,7 +1322,7 @@ function SidebarSearchResults(props: {
     const timer = setTimeout(() => setDebounced(value), 200);
     onCleanup(() => clearTimeout(timer));
   });
-  // Project context the chat never read with a tool belongs to Context, not to what the search finds as sources.
+  // Only what a tool read in this chat is a source here.
   const [hits] = createResource(
     () => (debounced().length >= SEARCH_MIN_CHARS ? { chatId: props.snapshot.chatId, q: debounced() } : null),
     async ({ chatId, q }) =>
@@ -1536,12 +1458,7 @@ export const createReadingFreeze = () => {
 };
 
 /** The whole list as the workspace tab "In this chat", with the search field always at hand. */
-export function AssistantChatSidebarTab(props: {
-  state: ChatSidebarState;
-  actions: ChatSidebarActions;
-  project?: AiProject | null;
-  runCount?: number;
-}) {
+export function AssistantChatSidebarTab(props: { state: ChatSidebarState; actions: ChatSidebarActions; runCount?: number }) {
   const [query, setQuery] = createSignal("");
   const search: ChatSidebarSearch = {
     active: () => query().trim().length > 0,
@@ -1561,7 +1478,6 @@ export function AssistantChatSidebarTab(props: {
           <AssistantChatSidebarContent
             state={props.state}
             actions={props.actions}
-            project={props.project}
             frozen={freeze.frozen}
             search={search}
             runCount={props.runCount}

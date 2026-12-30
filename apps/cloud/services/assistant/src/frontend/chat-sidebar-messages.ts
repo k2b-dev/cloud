@@ -88,13 +88,8 @@ export const chatSidebarMessages = i18n.define({
       kindOther: ({ count }: { count: number }) => plural(count, "other file", "other files"),
 
       context: "Context",
-      project: ({ name }: { name: string }) => `Project ${name}`,
       skills: ({ count }: { count: number }) => plural(count, "skill", "skills"),
       memories: ({ count }: { count: number }) => plural(count, "memory", "memories"),
-      projectInstructions: "Project instructions",
-      noProjectInstructions: "No Project instructions yet.",
-      projectKnowledge: "Project knowledge",
-      projectReferences: "Project references",
       skillsUsed: "Skills used",
       skillTurns: ({ count }: { count: number }) => `${count}×`,
       memoriesFromChat: "Remembered from this chat",
@@ -135,19 +130,8 @@ export const chatSidebarMessages = i18n.define({
         ]
           .filter(Boolean)
           .join(", "),
-      boxContextSummary: ({
-        project,
-        skills,
-        memories,
-        routines,
-      }: {
-        project: string | null;
-        skills: number;
-        memories: number;
-        routines: number;
-      }) =>
+      boxContextSummary: ({ skills, memories, routines }: { skills: number; memories: number; routines: number }) =>
         [
-          project ? `Project ${project}` : null,
           skills ? plural(skills, "skill", "skills") : null,
           memories ? plural(memories, "memory", "memories") : null,
           routines ? plural(routines, "routine", "routines") : null,
@@ -235,13 +219,8 @@ export const chatSidebarMessages = i18n.define({
       kindOther: ({ count }: { count: number }) => `${count} ${count === 1 ? "weitere Datei" : "weitere Dateien"}`,
 
       context: "Kontext",
-      project: ({ name }: { name: string }) => `Projekt ${name}`,
       skills: ({ count }: { count: number }) => `${count} ${count === 1 ? "Skill" : "Skills"}`,
       memories: ({ count }: { count: number }) => `${count} ${count === 1 ? "Erinnerung" : "Erinnerungen"}`,
-      projectInstructions: "Projektanweisungen",
-      noProjectInstructions: "Noch keine Projektanweisungen.",
-      projectKnowledge: "Projektwissen",
-      projectReferences: "Projektreferenzen",
       skillsUsed: "Verwendete Skills",
       skillTurns: ({ count }: { count: number }) => `${count}×`,
       memoriesFromChat: "Aus diesem Chat gemerkt",
@@ -286,19 +265,8 @@ export const chatSidebarMessages = i18n.define({
         ]
           .filter(Boolean)
           .join(", "),
-      boxContextSummary: ({
-        project,
-        skills,
-        memories,
-        routines,
-      }: {
-        project: string | null;
-        skills: number;
-        memories: number;
-        routines: number;
-      }) =>
+      boxContextSummary: ({ skills, memories, routines }: { skills: number; memories: number; routines: number }) =>
         [
-          project ? `Projekt ${project}` : null,
           skills ? plural(skills, "Skill", "Skills") : null,
           memories ? plural(memories, "Erinnerung", "Erinnerungen") : null,
           routines ? plural(routines, "Routine", "Routinen") : null,

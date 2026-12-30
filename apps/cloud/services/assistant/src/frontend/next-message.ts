@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 export type AssistantNextMessageInput = {
   conversationId: () => string | null;
   messages: () => readonly Pick<AiStoredMessage, "id" | "kind" | "message" | "suggestedNextMessage">[];
-  /** A response runs, a question or approval waits, messages are queued, or this is a Project composer. */
+  /** A response runs, a question or approval waits, or messages are queued. */
   blocked: () => boolean;
   dismiss: (conversationId: string, messageId: string) => Promise<unknown>;
   /** Recording a dismissal failed; `retry` records it again. Until then a reload would bring the suggestion back. */

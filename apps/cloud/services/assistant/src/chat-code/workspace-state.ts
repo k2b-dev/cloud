@@ -1,17 +1,16 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { type CloudResourceRef, CloudResourceRefSchema } from "@k2b/cloud/contracts/resource-reference";
 import type { JSX } from "solid-js";
 import type { ContextCategory } from "../frontend/AssistantChatContext";
 import { isWebAddress } from "../web-address";
 export type WorkspaceTab =
-  | { key: string; kind: "context"; conversationId: string; category: ContextCategory; title: string; project?: AiProject | null }
+  | { key: string; kind: "context"; conversationId: string; category: ContextCategory; title: string }
   | { key: string; kind: "view"; title: string; render: () => JSX.Element }
   | { key: string; kind: "file"; conversationId: string; path: string; title: string }
   | { key: string; kind: "resource"; conversationId: string; ref: CloudResourceRef; title: string }
   | { key: string; kind: "web"; conversationId: string; url: string; title: string };
 
-export function contextTab(conversationId: string, category: ContextCategory, title: string, project?: AiProject | null): WorkspaceTab {
-  return { key: JSON.stringify(["context", conversationId, category]), kind: "context", conversationId, category, title, project };
+export function contextTab(conversationId: string, category: ContextCategory, title: string): WorkspaceTab {
+  return { key: JSON.stringify(["context", conversationId, category]), kind: "context", conversationId, category, title };
 }
 export type WorkspaceState = { tabs: WorkspaceTab[]; active: string | null };
 export function resourceTab(conversationId: string, ref: CloudResourceRef, title: string): WorkspaceTab {
@@ -72,8 +71,7 @@ export function workspaceSelectionFromHref(href: string): WorkspaceTab | null {
       return ref.success ? resourceTab(id, ref.data, "") : null;
     }
     if (typeof path !== "string" || !path || path.length > 500 || value.length !== 3) return null;
-    if (kind === "context" && (path === "files" || path === "sources" || path === "knowledge" || path === "context"))
-      return contextTab(id, path, path);
+    if (kind === "context" && (path === "files" || path === "sources" || path === "context")) return contextTab(id, path, path);
     if (kind === "file") return fileTab(id, path);
     if (kind === "web") return webTab(id, path);
   } catch {

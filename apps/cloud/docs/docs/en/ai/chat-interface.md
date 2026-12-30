@@ -5,7 +5,7 @@ section: AI
 order: 1070
 description: Present conversation state, tools, approvals, and failures with the shared chat controller and components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # Chat interface
@@ -176,7 +176,7 @@ For microphone input shared across applications, use the browser
 events; the host owns insertion and draft persistence. Its server availability
 helper lets SSR decide whether to render a microphone.
 
-Lists, Sources, files, dictations, and Project context refresh through
+Lists, Sources, files, and dictations refresh through
 [AI live updates](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates)
 on `/api/ai/live`, not through the conversation stream.
 
@@ -240,7 +240,7 @@ The field follows these rules:
 ## Suggest the next message
 
 After an interactive browser chat finishes, Cloud can suggest a reply in
-the empty composer. This includes chats in Projects. It requires the default
+the empty composer. It requires the default
 tool source and the person's `suggestNextMessage` preference (on by default).
 Local clients, routines, workflows and background runs skip this step.
 
@@ -572,7 +572,7 @@ code tools report it to the model as a tool error.
 Runs execute in the Code runner (workerd), with the person's turn approvals.
 Scheduled chat routines are retired; rebuild timed work as reviewed personal Code. Studio RSQL database
 grants and app storage are unavailable; use application capabilities and
-chat/Project file tools. `code_secret` offers trusted private entry as a Secret card in the chat
+chat file tools. `code_secret` offers trusted private entry as a Secret card in the chat
 UI; it does not start a browser execution host.
 See [One-off chat jobs](/en/docs/platform/code-runs#one-off-chat-jobs) for limits:
 the runner's deadline includes approval waits and its bridge limits also
@@ -722,12 +722,11 @@ typing one of these words followed by a space:
 | --- | --- |
 | Skills | `skill`, `skills` |
 | Files in this chat | `datei`, `dateien`, `file`, `files` |
-| Projects | `projekt`, `projekte`, `project`, `projects` |
 | Models | `model`, `models`, `modell`, `modelle` |
 
 **Open in apps** lists Commands that accept an empty input from other apps in
 your navigation. Choosing one saves this chat's draft with its references and
-attachments, then opens the app with a return link to the chat. A new or project
+attachments, then opens the app with a return link to the chat. A new-chat
 composer creates the chat before saving. The target app decides whether to use
 the return link; returning restores the saved draft.
 
@@ -737,8 +736,7 @@ the reason in the composer status line. If the app cannot be reached, the menu
 stays open with an explanation on the row; choosing it again retries. After the
 page changes, the target app shows its own errors and checks access.
 
-The full words also list their category without a trailing space, including
-`/project` and `/projekt` for Projects.
+The full words also list their category without a trailing space.
 
 For example, `/skill invoice` searches Skills. Exact words win; from three
 letters, the shortest completion wins when unique. Move with the arrow keys
@@ -805,13 +803,12 @@ The Skills overview shows the first four enabled Skills. If there are more,
 list fails to load, **Skills could not be loaded** with **Try again** takes the
 place of the Skills; the other sections stay. Choosing it loads the list again.
 
-The **This chat** entries are **Choose model**, **Assign to project**,
-**Compact chat**, **Fork chat**, **Search this chat**, and **New chat**.
+The **This chat** entries are **Choose model**, **Compact chat**, **Fork chat**, **Search this chat**, and **New chat**.
 Choose model opens the composer's model menu. Type `/model ` or `/modell ` to
 list models directly; a check marks the current model. Choosing another model
 applies it to this chat and confirms the choice. You can change models once the
 current response finishes. While you record a dictation, Choose model lists the
-models instead of opening the menu. Assign to project opens the Project list.
+models instead of opening the menu.
 The names `/compact`, `/fork`, and `/new` still find those actions. Compact chat
 summarizes older history to free up room. Fork chat starts from the latest
 assistant response and brings your draft along. New chat starts empty and keeps
@@ -827,21 +824,6 @@ Commands preserve the surrounding draft. Skills and files insert
 highlighted references. Editing a reference's
 label turns it into ordinary text; undo restores its identity. Saving and
 reopening a draft preserves references, including versioned conversation files.
-Project file references name a read-only path in the current Project.
-
-Selecting a Project permanently assigns a previously unassigned chat. Future
-turns use that Project's instructions and files. Once the chat belongs to a
-Project, assignment leaves the overview. Searching for it explains the existing assignment; the narrowed Project list also shows
-why another Project cannot be chosen. A stale selection cannot replace an existing
-assignment, and assignment waits until active and queued work has finished.
-
-Projects can explicitly link Skills. Current members inherit read/use access,
-so linked Skills appear in their normal catalog and search results. Content
-loads only when needed, and personal disabled-Skill preferences still apply.
-Links require Manage on both resources when created; they persist if the creator
-later loses those rights. Revoking membership or removing a link removes inherited
-access, including mounted Skill files, while direct grants remain. Project links
-never grant Skill editing or access to Apps mentioned by a Skill.
 
 An explicitly attached Skill is loaded on the server for that turn, using the
 same permission checks and pinned revision as `load_skill`. Reference files are

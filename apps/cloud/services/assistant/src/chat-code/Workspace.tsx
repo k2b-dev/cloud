@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { CLOUD_AI_VIEW_SUFFIX, isAiViewPath } from "@k2b/cloud/ai/browser";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { CloudViewFile } from "@k2b/cloud/ai/ui";
@@ -145,7 +144,6 @@ export function ChatWorkspace(props: {
   controller: ChatWorkspaceController;
   userId: string;
   refreshKey: string;
-  project?: AiProject | null;
   conversationId?: string | null;
   onOpenView?: (view: ContextView) => void;
   /** Jumps to a message of the current chat, for results listed in its tabs. */
@@ -343,7 +341,6 @@ export function ChatWorkspace(props: {
     tab.kind === "context" ? (
       <AssistantChatContextContent
         chatId={tab.conversationId}
-        project={tab.project !== undefined ? tab.project : tab.conversationId === props.conversationId ? props.project : undefined}
         category={tab.category}
         onOpenView={props.onOpenView}
         onFileDeleted={(file) => props.controller.closeFile(file.conversationId, file.path)}

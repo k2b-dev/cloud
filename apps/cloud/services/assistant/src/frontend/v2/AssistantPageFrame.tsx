@@ -1,19 +1,11 @@
-import { swapPage } from "@k2b/ssr/nav";
-import { Show } from "solid-js";
-import { assistantProjectHref } from "../assistant-navigation";
 import type { AssistantWorkspaceParts } from "../assistant-workspace";
-import { lazyAction } from "../lazy-action";
 import { useAssistantText } from "../ui-copy";
 // The page's own views come with its island, so each draws the server's data on the first picture, without a loader.
 import AssistantAppsV2 from "./AssistantAppsV2";
 import AssistantCodeProjectV2 from "./AssistantCodeProjectV2";
 import AssistantFrameV2 from "./AssistantFrameV2";
 import AssistantPrefsV2 from "./AssistantPrefsV2";
-import AssistantProjectV2 from "./AssistantProjectV2";
 import AssistantWaitingV2 from "./AssistantWaitingV2";
-
-/** Loaded when someone creates a project: the form stays out of the page's bundle. */
-const createProjectForm = lazyAction(() => import("../AssistantProjectsDialog"));
 
 /**
  * The page's frame on v2 (`/app/assistant`): the sidebar, the head, the chat and its tabs, and Waiting for you,
@@ -40,8 +32,6 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           renderedAt: w.props.renderedAt,
           activeConversationId: w.chat.activeConversationId,
           activeView: () => w.mainView() ?? "chat",
-          activeProjectId: () => w.activeProject()?.id ?? null,
-          projects: w.projects,
           waitingCount: () => w.waiting().total,
           hasPersonalCode: () => Boolean(w.props.code?.has),
           placeChats: () => w.sidebar.data()?.placeChats ?? w.props.initialPlaceChats ?? null,
@@ -58,14 +48,8 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           },
           moreConversations: () => w.sidebar.data()?.moreConversations ?? w.props.initialMoreConversations ?? false,
           openConversation: w.openAndFocusConversation,
-          openProject: w.openProject,
           openApprovals: w.openApprovals,
           openCode: w.openCode,
-          createProject: async () => {
-            // Loaded when someone creates a project: the form stays out of the workspace bundle.
-            const project = await createProjectForm(w.locale(), (module) => module.openAssistantCreateProjectDialog());
-            if (project) void swapPage(assistantProjectHref(w.basePath, project.id));
-          },
           editConversation: deeds.edit,
           archiveConversation: deeds.archive,
           archiveBlocker: w.archiveBlocker,
@@ -74,9 +58,9 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
           onConversationUpdated: w.updateConversation,
         }}
         openContext={w.openChatContext}
-        openChat={() => (w.mainView() || w.activeProject() ? null : (w.activeConversation() ?? null))}
-        // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21), a Project its
-        // composer, which starts its new chat (look rules).
+        openChat={() => (w.mainView() ? null : (w.activeConversation() ?? null))}
+        // No floating New chat: Code has its own main action ("Anlegen" in Gustav's plum, mockup code-projekte v21; look
+        // rules).
         newChat={() => ({
           label: w.t().newChat,
           icon: "plus",
@@ -121,34 +105,7 @@ export default function AssistantPageFrame(frame: { w: AssistantWorkspaceParts }
                         initial={w.prefsSeed()}
                       />
                     )
-                  : w.projectView()
-                    ? () => (
-                        // The open Project as its own panes: its chats and composer, its context beside them.
-                        <Show when={w.projectView()} keyed>
-                          {(view) => (
-                            <w.ProjectContent
-                              view={view}
-                              v2={(parts) => (
-                                <AssistantProjectV2
-                                  {...parts}
-                                  settings={w.openProjectSettings}
-                                  // Its settings are one of its views, under the same head (mockup screen 5).
-                                  settingsOf={
-                                    w.projectSettings() && w.activeProject()?.permission === "admin"
-                                      ? {
-                                          initial: w.projectSettingsSeed(),
-                                          onDone: w.closeProjectSettings,
-                                          onLeave: w.closeProjectSettings,
-                                        }
-                                      : null
-                                  }
-                                />
-                              )}
-                            />
-                          )}
-                        </Show>
-                      )
-                    : null
+                  : null
         }
         tabs={{
           open: () => w.artifactWorkspace.state().tabs.length > 0,

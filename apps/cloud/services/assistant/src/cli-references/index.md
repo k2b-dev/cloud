@@ -1,13 +1,12 @@
 # Assistant CLI
 
-Use `cld assistant` for interactive access to the user's personal Cloud agent and for chat automation. Assistant is the CLI and GUI surface for personal conversations stored by Cloud AI Core; chats started from Mail or another application appear in the same history. The root command starts or continues a chat, while named management commands inspect chat state and files, resolve pending actions, manage personalization, and manage Projects.
+Use `cld assistant` for interactive access to the user's personal Cloud agent and for chat automation. Assistant is the CLI and GUI surface for personal conversations stored by Cloud AI Core; chats started from Mail or another application appear in the same history. The root command starts or continues a chat, while named management commands inspect chat state and files, resolve pending actions, and manage personalization.
 
 `cld ai` is a short form of `cld assistant` for people typing in a terminal; agents keep using `cld assistant`.
 
 Before you configure the Assistant for someone, read
 [How the Assistant works](how-it-works.md) (`cld assistant reference how-it-works.md`).
-It explains whose permissions the Assistant uses, what Projects share and
-whether it is live, which Actions need approval, and when to use instructions, Skills, memories, or knowledge.
+It explains whose permissions the Assistant uses, which Actions need approval, and when to use Skills or memories.
 Scheduled chat routines and their management commands are retired; `tasks export` reads frozen definitions only.
 
 ## Move Skills between Cloud and folders
@@ -38,41 +37,34 @@ A Cloud-only Skill such as `assistant-code-mode` teaches Cloud tools. Pulling
 it into a local folder gives other agents instructions for tools they may not
 have.
 
-## Share Projects and Skills
+## Share Skills
 
-Both `cld assistant projects access` and `cld assistant skills access` provide:
+`cld assistant skills access` provides:
 
 | Command | Use |
 | --- | --- |
-| `list <resource>` | Show direct grants, names, account kinds, and access IDs |
-| `grant <resource> --service-account <name-or-uuid> --permission read` | Add a direct grant |
-| `set <resource> --service-account <name-or-uuid> --permission write` | Create or update a direct grant |
-| `set <resource> --access-id <grant-id> --permission read` | Update one grant |
-| `revoke <resource> --access-id <grant-id> --yes` | Remove one grant |
-| `revoke <resource> --service-account <name-or-uuid> --yes` | Remove a recipient's direct grant |
+| `list <skill>` | Show direct grants, names, account kinds, and access IDs |
+| `grant <skill> --service-account <name-or-uuid> --permission read` | Add a direct grant |
+| `set <skill> --service-account <name-or-uuid> --permission write` | Create or update a direct grant |
+| `set <skill> --access-id <grant-id> --permission read` | Update one grant |
+| `revoke <skill> --access-id <grant-id> --yes` | Remove one grant |
+| `revoke <skill> --service-account <name-or-uuid> --yes` | Remove a recipient's direct grant |
 | `search-principals <query> [--kind user,group,service_account]` | Search the directory for recipients |
 
-A resource is its exact name or short ID. Recipient flags are `--user`,
+A Skill is its exact name or short ID. Recipient flags are `--user`,
 `--group`, `--service-account`, and `--authenticated`; choose one. Human
 recipients accept UUIDs, exact names, and, for users, uid or email. Service
 accounts accept UUIDs or exact names. Ambiguous names fail before a write.
 Name lookup and principal search require directory access. A userless actor
 uses recipient UUIDs; the CLI does not grant it directory access.
 
-Service accounts of the organization can manage Projects within their grants
-and the credential's `read`, `write`, or `admin` scopes. Creating a Project requires
-`write` or `admin`. These accounts can also read Skills granted to them.
+Service accounts of the organization can read Skills granted to them.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access, even when a machine account has an `admin` grant and scope.
-Resource-bound credentials cannot use Projects or shared Skills. They can read the
+Resource-bound credentials cannot use shared Skills. They can read the
 Skills of apps they may enter, with a Skill grant. Service accounts of kind
 `user_delegated` or `resource_bound` cannot replace the last eligible manager.
 Public grants are rejected. Grant changes require `admin` permission.
-
-The established Project syntax remains accepted:
-`projects access grant <project> <recipient> --type user|group|service_account`
-(default permission `read`), `projects access update <project> <access-id>
---permission <level>`, and `projects access revoke <project> <access-id> --yes`.
 
 ## Assistant in editors
 
@@ -118,9 +110,8 @@ messages confirm state changes.
 | Command | Use |
 | --- | --- |
 | `/help` | Show the command list |
-| `/new` | Forget the open chat; the next message starts one, keeping the model, Project, tools mode, and queued local files |
+| `/new` | Forget the open chat; the next message starts one, keeping the model, tools mode, and queued local files |
 | `/resume [chat-id]` | Choose a recent chat or open its ID; attach to an active turn |
-| `/project [project-id\|none]` | Choose an accessible Project, or remove it from the open chat |
 | `/model [id\|default]` | Choose a model for this session |
 | `/retry [retry\|details\|concise]` | Answer the last user message again, more fully, or more briefly |
 | `/attach <path>` | Queue a local file for the next message |
@@ -128,7 +119,7 @@ messages confirm state changes.
 | `/<skill>` | Select a Skill for the next message; add text to send it immediately |
 | `/files` | List files stored in this chat |
 | `/web` | Print the Assistant URL and open it when a browser is available |
-| `/status` | Show the profile, chat, model, Project, tools mode, start folder, AGENTS.md, and Skill counts |
+| `/status` | Show the profile, chat, model, tools mode, start folder, AGENTS.md, and Skill counts |
 | `/usage` | Show usage percentages, reset dates, and models with no limit |
 | `/permissions [ask\|off]` | Change local tools mode; the picker can also save the profile default |
 | `/approvals [approval-id]` | List remembered Cloud approvals and revoke one by number or ID |
@@ -300,14 +291,13 @@ Use `--print` or `-p` to stream one response and exit:
 cld assistant -p "Summarize my open work"
 cld assistant -p --chat <chat-id> "What changed since then?"
 printf '%s' "Summarize this carefully" | cld assistant -p
-cld assistant -p --project <project-id> "Summarize the latest changes"
 ```
 
 Assistant resource IDs are six-character, case-sensitive readable IDs such as
 `kq4s54`. Use the IDs printed by the CLI directly; chat, turn, message, memory,
-Project, knowledge, file, and reference commands do not accept database UUIDs.
-Turn and message IDs are scoped to their chat. Access, knowledge, file, and
-reference IDs are scoped to their Project.
+and file commands do not accept database UUIDs.
+Turn, message, and file IDs are scoped to their chat. Access IDs are scoped to
+their Skill.
 
 Remembered approval IDs are also UUIDs;
 use the exact ID from `assistant approvals list` when revoking one.
@@ -316,7 +306,6 @@ Useful options:
 
 - `--title <title>` names a newly created chat and preserves that title through the first message and automatic enrichment. `chats create --title <title>` does the same. The CLI trims the title and checks the 1 to 120 character limit before creating anything. Without `--title`, the chat gets the default title in the CLI's locale, such as `New chat` or `Neuer Chat`; a `--title` equal to that default keeps automatic naming.
 - `--model <profile-id>` selects a model from `cld assistant models`.
-- `--project <project-id>` creates the new chat in an accessible Project.
 - Repeat `--attach <local-file>` for local images or documents. This flag does not accept a Cloud resource ID and refuses cld's own configuration.
 - `--detach` submits the turn and returns its ID without waiting in print mode.
 - Repeat `--approve <exact-tool-name>` in print mode to approve only those tools for that turn. There is deliberately no approve-all flag.
@@ -399,7 +388,7 @@ cld assistant turns steer <chat-id> <turn-id> "Focus on the migration risk"
 cld assistant turns stop <chat-id> <turn-id>
 ```
 
-Chat management includes `chats create`, `update`, `pin`, `unpin`, `archive`, `restore`, `mark-read`, `compact`, `reindex`, and `index-status`. Message operations include `messages search`, `messages retry`, and `messages fork`. `resources list` inspects structured refs attached to or observed in one chat; `resources search` finds their occurrences across active owned chats. Resource results are based on schema-valid refs from conversation drafts, Project context, and capability calls, not IDs guessed from prose. A ref and its optional app link are presentation and identity, not authorization. Archiving requires `--yes`.
+Chat management includes `chats create`, `update`, `pin`, `unpin`, `archive`, `restore`, `mark-read`, `compact`, `reindex`, and `index-status`. Message operations include `messages search`, `messages retry`, and `messages fork`. `resources list` inspects structured refs attached to or observed in one chat; `resources search` finds their occurrences across active owned chats. Resource results are based on schema-valid refs from conversation drafts and capability calls, not IDs guessed from prose. A ref and its optional app link are presentation and identity, not authorization. Archiving requires `--yes`.
 
 Assistant agents can discover previous conversations through the closed-world
 `core.ai.chats.search`, `core.ai.chat.read`, and `core.ai.chat.search` Queries. They can inspect
@@ -461,7 +450,7 @@ cld assistant personalization forget <memory-id> --yes
 
 `--content` also accepts `--content-file` and `--stdin`. Forgetting an entry requires `--yes`.
 
-Personalization use and learning from chats are separate settings. Learning is on for users who have not chosen; a setting stored before learning became the default stays as it was, and `--learning` stores a new choice. Learning considers turns from the user's own chats, Project chats included, that finish while it is on, and only genuine user-authored text, not attached Cloud resources, files, tool results, scheduled prompts, Code-started prompts, inter-chat deliveries, or Assistant output. It keeps only information about the user, never facts about other people, and leaves Project facts in the Project. It skips sensitive categories such as health, religion, or political views unless the user explicitly asks to remember exactly that. Archived and deleted chats are excluded; after a chat is restored, learning considers only turns that finish later.
+Personalization use and learning from chats are separate settings. Learning is on for users who have not chosen; a setting stored before learning became the default stays as it was, and `--learning` stores a new choice. Learning considers turns from the user's own chats that finish while it is on, and only genuine user-authored text, not attached Cloud resources, files, tool results, scheduled prompts, Code-started prompts, inter-chat deliveries, or Assistant output. It keeps only information about the user, never facts about other people. It skips sensitive categories such as health, religion, or political views unless the user explicitly asks to remember exactly that. Archived and deleted chats are excluded; after a chat is restored, learning considers only turns that finish later.
 
 ```bash
 cld assistant personalization status
@@ -470,25 +459,9 @@ cld assistant personalization configure --learning on
 cld assistant personalization configure --use off --learning off
 ```
 
-## Projects
-
-Projects combine shared instructions, knowledge, files, Cloud references, model defaults, and access grants that say who may use the Project. Chats created in a Project remain private. Knowledge and files are copies that every member can read; a reference is a live pointer that the Assistant reads with each member's own access and that grants nothing. Reference types are `<app>.<type>`, such as `notebooks.note`, `spaces.space`, `grids.base`, or `mail.mailbox`; see [How the Assistant works](how-it-works.md).
-
-```bash
-cld assistant projects list
-cld assistant projects create "Release notes" --instructions-file ./release-notes.md
-cld assistant projects knowledge add "Release notes" "Editorial guidelines" --content-file ./guidelines.md
-cld assistant projects files put "Release notes" ./glossary.csv
-cld assistant projects references add "Release notes" grids.base <base-id> --label "Current catalog"
-cld assistant projects access grant "Release notes" --group "Editors" --permission write
-cld assistant chats create --project <project-id>
-```
-
-Skills and Projects require authentication, including direct API requests.
-Public grants are rejected; share with users, groups, service accounts, or all
-authenticated identities instead. Project sharing does not share private chats.
-
-Project names and short IDs are accepted by management commands. Access grants use `read`, `write`, or `admin`. The creator starts as `admin`, and a Project always keeps at least one `admin`.
+Skills require authentication, including direct API requests. Public grants are
+rejected; share with users, groups, service accounts, or all authenticated
+identities instead. Access grants use `read`, `write`, or `admin`.
 
 Run `cld assistant <group> help` or `cld assistant <group> <command> --help` for the complete accepted flags.
 
@@ -498,22 +471,6 @@ Chat scripts can use `cloud.pdf.render`, `cloud.pdf.attach`, `cloud.pdf.read`,
 `cloud.sheet` and `cloud.finance`. PDFs are generated through Gotenberg;
 financial calculations and input parsing run in workerd. Export captured files
 through `code_export`, then present the returned chat path.
-
-### Project Skills
-
-```bash
-cld assistant projects skills list PROJECT --json
-cld assistant projects skills list PROJECT --available --search reconciliation --json
-cld assistant projects skills link PROJECT SKILL_ID --yes
-cld assistant projects skills unlink PROJECT SKILL_ID --yes
-```
-
-Lists are paginated with `--page`. Project members inherit Read/Use on linked
-Skills, including the normal searchable catalog and lazy instruction loading.
-Personal disabled-Skill preferences still apply. Linking and unlinking require
-Manage on both resources. A link stays intact if its creator later loses access;
-unlinking or losing membership removes only inherited access. Direct grants
-remain.
 
 `cld assistant tasks export --json` preserves all your routine definitions,
 including prompts, schedules, timezones, grants, mandate summaries, state and
