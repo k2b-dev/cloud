@@ -193,7 +193,9 @@ test.each([
 });
 
 const [[, browser], [, phone]] = requests as [(typeof requests)[number], (typeof requests)[number]];
-const own = { ...account(true), access: "owner" as const };
+const own = { ...account(true), owner: { kind: "person" as const, userId: PERSON }, access: "owner" as const };
+/** Cloud looks after this account for the person: the older fields say nothing about it. */
+const ofAgent = { ...own, name: "Gustav", kind: null, delegatedUserId: null };
 const [, mandated] = mandates[0]!;
 
 test("an account beside the session of its person is a new form, which the newest release refuses", async () => {
@@ -204,6 +206,7 @@ test("an account beside the session of its person is a new form, which the newes
     [phone, { ...expected, session_kind: "app", ...end }],
   ] as const) {
     const authority = invocationAuthorityFromRequest(delegateSessionToAccount(request, own));
+    expect(invocationAuthorityFromRequest(delegateSessionToAccount(request, ofAgent))).toEqual(authority);
     const signed = await sign(authority);
     expect(JSON.stringify(signed)).toBe(JSON.stringify(claims));
     expect(authorityFromParentInvocation(signed)).toEqual(authority);
@@ -224,9 +227,11 @@ test("the limit of a sign-in beside a mandate is a new form, which the newest re
 });
 
 test("Core puts an account only beside the own session of the person it acts for", () => {
-  const otherPerson = { ...own, delegatedUserId: KEY };
+  const otherPerson = { ...own, owner: { kind: "person" as const, userId: KEY } };
   const rightsOfItsOwn = { ...own, access: "own" as const };
-  for (const wrong of [otherPerson, rightsOfItsOwn, account(false)])
+  const ofOrganization = { ...own, owner: { kind: "organization" as const } };
+  // The older fields alone never say whose rights an account uses.
+  for (const wrong of [otherPerson, rightsOfItsOwn, ofOrganization, account(true), account(false)])
     expect(() => delegateSessionToAccount(browser, wrong)).toThrow("acts for this person");
   const delegated = delegateSessionToAccount(browser, own);
   const passedOn: RequestAuthority = {

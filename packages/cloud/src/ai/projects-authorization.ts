@@ -51,9 +51,7 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
   }
   if (actor.serviceAccount.kind === "resource_bound") return "none";
   if (actor.delegatedUser) {
-    return actor.serviceAccount.kind === "user_delegated" &&
-      accessSubject.type === "user" &&
-      accessSubject.userId === actor.delegatedUser.id
+    return accessSubject.type === "user" && accessSubject.userId === actor.delegatedUser.id
       ? actorCredentialScopeCeiling(authorityFor(subject), aiResourceApp(subject) ?? null)
       : "none";
   }

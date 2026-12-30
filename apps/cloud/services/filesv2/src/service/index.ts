@@ -1288,8 +1288,7 @@ export function createFilesService(
       if (!account) throw new FilesError("forbidden", 403);
       const { delegatedUserId, ...credential } = payload.machine;
       const delegatedUser = delegatedUserId ? await deps.userById(delegatedUserId) : null;
-      if (delegatedUserId && (!delegatedUser || account.kind !== "user_delegated" || account.delegatedUserId !== delegatedUserId))
-        throw new FilesError("forbidden", 403);
+      if (delegatedUserId && !delegatedUser) throw new FilesError("forbidden", 403);
       actor = await currentLinkActor({ kind: "service_account", serviceAccount: account, delegatedUser, ...credential });
     } else {
       const user = await deps.userById(payload.userId);

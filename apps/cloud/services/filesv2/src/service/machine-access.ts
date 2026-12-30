@@ -19,6 +19,7 @@ import {
 } from "@k2b/cloud/server";
 import {
   accounts,
+  actsForPersonId,
   audit,
   isServiceAccountOAuthAuthorityCurrent,
   secrets,
@@ -95,8 +96,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
     hasNoStorage({ ...actor, serviceAccount: account })
   )
     throw new FilesError("forbidden", 403);
-  if (account.kind === "user_delegated" && (!actor.delegatedUser || account.delegatedUserId !== actor.delegatedUser.id))
-    throw new FilesError("forbidden", 403);
+  if (actsForPersonId(account) !== (actor.delegatedUser?.id ?? null)) throw new FilesError("forbidden", 403);
   if (actor.credentialExpiresAt && Date.parse(actor.credentialExpiresAt) <= Date.now()) throw new FilesError("forbidden", 403);
   if (
     actor.oauthClientId &&
@@ -123,7 +123,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
 export const filesSubject = (actor: RequestActor): AccessSubject =>
   actor.kind === "user"
     ? { type: "user", userId: actor.user.id }
-    : actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser
+    : actor.delegatedUser
       ? { type: "user", userId: actor.delegatedUser.id, delegatedByServiceAccountId: actor.serviceAccount.id }
       : { type: "service_account", serviceAccountId: actor.serviceAccount.id };
 const principalCondition = (actor: RequestActor) =>
@@ -222,7 +222,7 @@ async function storageEntry(actor: RequestActor, binding: Binding, path: string)
   const id = binding.id + "/" + relativePath(path);
   if (actor.kind === "service_account") {
     if (machineActor(actor)) await currentMachine(actor);
-    else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
+    else if (actor.delegatedUser) await currentCredential(actor);
     else return null;
   }
   const permissions = createPermissionContext(
@@ -260,7 +260,7 @@ export async function readableStoragePaths(
   if (actor.kind === "service_account") {
     if (machineActor(actor)) {
       if (!machineCredentialCurrent) await currentMachine(actor);
-    } else if (actor.serviceAccount.kind === "user_delegated" && actor.delegatedUser) await currentCredential(actor);
+    } else if (actor.delegatedUser) await currentCredential(actor);
     else return new Set<string>();
   }
   if (!hasPermission(filesScope(actor), "read")) return new Set<string>();

@@ -54,8 +54,7 @@ export const scopeFromAuthority = (authority: RequestAuthority, signal?: AbortSi
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
   const entry = { authority, ctx: createPermissionContext(authority, { signal }), signal };
   if (subject.type === "user") {
-    if (!user || user.id !== subject.userId || (actor.kind === "service_account" && actor.serviceAccount.kind !== "user_delegated"))
-      return denied;
+    if (!user || user.id !== subject.userId) return denied;
     return ok({ ...entry, id: user.id, user });
   }
   if (actor.kind !== "service_account" || user || subject.serviceAccountId !== actor.serviceAccount.id) return denied;
