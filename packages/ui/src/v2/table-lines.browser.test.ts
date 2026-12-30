@@ -287,6 +287,7 @@ for (const attach of [false, true]) {
         const found: { stop: string; x: number }[] = [];
         for (let i = 0; i < stops; i += 1) {
           if (i > 0) await page.keyboard.press("Tab");
+          await settled(page);
           found.push(
             await page.evaluate(() => {
               const stop = document.activeElement!;
