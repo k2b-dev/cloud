@@ -50,7 +50,8 @@ export default app;
 ## The envelope
 
 The handler receives `id`, `type`, `version`, `source`, `time`, `subject`
-(`{ type, id }`), `place` (`{ type, id }`, the declared place), optional `cause`
+(`{ type, id }`), `place` (`{ type, id }`, the declared place), optional `group`
+(`{ type, id }`, the larger thing that the subject belongs to), optional `cause`
 and `data`. Data holds references, never content, and the event grants no
 access. Read the current state through the SDK. Cloud checks that the
 executing account can still read the place before it admits a run and again before each attempt.
@@ -61,6 +62,14 @@ executing account can still read the place before it admits a run and again befo
 outside All Mail. Trash, Junk, outgoing mail and the mailbox's own sender do
 not fire. Later moves and labels do not fire again. `event.subject.id` is the
 message ID; `event.data.receiptId` identifies the receipt.
+
+`event.group` is the conversation of the message (`mail.conversation`). Messages
+of one conversation name the same one, so use it to keep them together. It says
+where the message belonged when it arrived and stays that way when a person
+later joins, splits or moves. Before you read or change the conversation, take
+`conversationId` from `mail.message.read`: that is the current one, and the ID
+of a conversation that is gone opens nothing. The group is missing in an event
+from before Mail named conversations, so check for it.
 
 <!-- check: resource mail.mailbox -->
 ```ts

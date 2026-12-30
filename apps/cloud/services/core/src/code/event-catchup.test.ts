@@ -45,6 +45,12 @@ test("historical identity pins version and message, independent of operation and
   expect(codeEventTargetKey(input.operationId, input.events[0]!)).not.toBe(original);
 });
 
+test("historical identity stays when the message moves to another group", () => {
+  const original = codeEventTargetKey(input.versionId, input.events[0]!);
+  for (const group of ["Cnv123", "Cnv124"])
+    expect(codeEventTargetKey(input.versionId, { ...input.events[0]!, group: { type: "mail.conversation", id: group } })).toBe(original);
+});
+
 test("historical identity survives JSONB subject-property ordering on live delivery", () => {
   const envelope = input.events[0]!;
   const fromJsonb = { ...envelope, subject: { id: envelope.subject.id, type: envelope.subject.type } };

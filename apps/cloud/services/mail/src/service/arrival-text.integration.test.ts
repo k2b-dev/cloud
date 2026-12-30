@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import type { AppEventEnvelope } from "@k2b/cloud/events";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
@@ -13,7 +14,7 @@ import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { createActorCommand } from "./commands";
 import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
-import { mergeConversations } from "./conversations";
+import { mergeConversations, splitConversation } from "./conversations";
 import { createMailbox } from "./mailboxes";
 import { hydrateMessageFromSource, recordMissingMessageSources } from "./message-hydration";
 import { materializeOutboundMessage } from "./outbound-message-projection";
@@ -79,7 +80,8 @@ suiteFor(
     return folder;
   };
 
-  const createFixture = async (label: string): Promise<Fixture> => {
+  /** `earlier`: mail that already lies in the Inbox when Mail first synchronizes the mailbox. */
+  const createFixture = async (label: string, earlier: Mail[] = []): Promise<Fixture> => {
     const account = `${label}-${suffix}@example.test`;
     const mailbox = await createMailbox(context, { name: `Arrival ${label} ${suffix}` });
     if (!mailbox.ok) throw new Error(mailbox.error.message);
@@ -117,7 +119,7 @@ suiteFor(
         INSERT INTO mail.binding_folder_refs (binding_id, folder_id, remote_path, uid_validity, uid_next, highest_modseq, effective_rights, rights_source, last_verified_at)
         VALUES (${binding!.id}::uuid, ${row!.id}::uuid, ${path}, 10, 1, 1, ARRAY['read', 'write_flags', 'insert', 'move', 'delete_messages']::text[], 'acl', now())
       `;
-      return { id: row!.id, path, mails: [] };
+      return { id: row!.id, path, mails: path === "INBOX" ? [...earlier] : [] };
     };
     const fixture: Fixture = {
       account,
@@ -221,11 +223,49 @@ suiteFor(
         ORDER BY seq
       `
     ).map((row) => row.id);
+  type Named = { message: string; conversation: string };
+  /** What each `message.received` event of this mailbox names, in the order of the events. */
+  const named = async (fixture: Fixture): Promise<Named[]> =>
+    (
+      await sql<{ payload: AppEventEnvelope }[]>`
+        SELECT payload FROM events.outbox
+        WHERE app_id = 'mail' AND kind = 'event' AND payload->'place'->>'id' = (SELECT short_id FROM mail.mailboxes WHERE id = ${fixture.mailboxId}::uuid)
+        ORDER BY seq
+      `
+    ).map(({ payload }) => {
+      expect(payload.group?.type).toBe("mail.conversation");
+      return { message: payload.subject.id, conversation: payload.group!.id };
+    });
+  /** The conversation in which each message of this mailbox is stored. */
+  const linked = async (fixture: Fixture): Promise<(Named & { id: string; revision: number; by: string })[]> => [
+    ...(await sql<(Named & { id: string; revision: number; by: string })[]>`
+      SELECT message.short_id AS message, conversation.short_id AS conversation, conversation.id, conversation.revision::int AS revision,
+        link.added_by AS by
+      FROM mail.message_contents message
+      JOIN mail.conversation_messages link ON link.message_id = message.id
+      JOIN mail.conversations conversation ON conversation.id = link.conversation_id AND conversation.mailbox_id = message.mailbox_id
+      WHERE message.mailbox_id = ${fixture.mailboxId}::uuid
+    `),
+  ];
   const hydrationRequested = async (fixture: Fixture): Promise<boolean> =>
     (await sql`SELECT 1 FROM mail.hydration_work WHERE mailbox_id = ${fixture.mailboxId}::uuid AND job_id IS NOT NULL`).length > 0;
   const arrive = async (folder: Folder, ...mails: Mail[]) => {
     folder.mails.push(...mails);
     return syncFolderBatch(folder.id, noHeartbeat);
+  };
+  /** The folders of one mailbox share one lease, so a turn that finds it busy starts again, as its job does. */
+  const arriveBesideOthers = async (folder: Folder, ...mails: Mail[]): Promise<void> => {
+    folder.mails.push(...mails);
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      try {
+        await syncFolderBatch(folder.id, noHeartbeat);
+        return;
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "SYNC_BUSY")) throw error;
+        await Bun.sleep(20);
+      }
+    }
+    throw new Error("The folder never got the lease");
   };
   /** What the hydration job does with a message that appeared without its text. */
   const loadLater = (fixture: Fixture, id: string, source: Buffer) =>
@@ -337,9 +377,17 @@ suiteFor(
     );
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     answer = null;
     requested = [];
+    // Whatever a test let arrive: unless a person moved it since, each message lies where its event says.
+    for (const fixture of fixtures) {
+      const now = new Map((await linked(fixture)).map((row) => [row.message, row]));
+      for (const event of await named(fixture)) {
+        const row = now.get(event.message);
+        if (row && row.by !== "manual") expect(event.conversation).toBe(row.conversation);
+      }
+    }
   });
 
   afterAll(async () => {
@@ -884,6 +932,182 @@ suiteFor(
     expect((await received(fixture)).toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
     expect(await deadlocks()).toBe(before);
   }, 60_000);
+
+  test("a mail and its answer that arrive at the same moment in two folders name the same conversation", async () => {
+    const fixture = await createFixture("moment");
+    const { INBOX, Archive } = fixture.folders;
+    for (let round = 0; round < 10; round += 1) {
+      const before = (await named(fixture)).length;
+      const question = mail(`moment-${round}`);
+      const reply = mail(`moment-${round}-answer`, {
+        subject: `Re: Subject moment-${round}`,
+        answers: `<moment-${round}-${suffix}@example.test>`,
+      });
+      // One of them without its text in every other round: its event then starts in another place.
+      if (round % 2 === 1)
+        answer = async (deliver, sources) => {
+          for (const [uid, source] of sources) if (source !== reply.source) deliver(uid, source);
+        };
+      const turns = [() => arriveBesideOthers(INBOX, question), () => arriveBesideOthers(Archive, reply)];
+      await Promise.all((round % 4 < 2 ? turns : turns.toReversed()).map((turn) => turn()));
+      answer = null;
+      const events = (await named(fixture)).slice(before);
+      expect(new Set(events.map((event) => event.message)).size).toBe(2);
+      expect(events).toHaveLength(2);
+      expect(new Set(events.map((event) => event.conversation)).size).toBe(1);
+    }
+    expect(new Set((await named(fixture)).map((event) => event.conversation)).size).toBe(10);
+  });
+
+  test("two mailboxes that receive the same mail at once name each its own conversation", async () => {
+    const [one, two] = [await createFixture("mailbox-one"), await createFixture("mailbox-two")];
+    const same = mail("both");
+    await Promise.all([arrive(one.folders.INBOX, same), arrive(two.folders.INBOX, same)]);
+    const [first, second] = [await named(one), await named(two)];
+    expect([first.length, second.length]).toEqual([1, 1]);
+    // `linked` reads the conversations of the mailbox itself only.
+    expect(first).toEqual((await linked(one)).map(({ message, conversation }) => ({ message, conversation })));
+    expect(second).toEqual((await linked(two)).map(({ message, conversation }) => ({ message, conversation })));
+    expect(first[0]!.conversation).not.toBe(second[0]!.conversation);
+  });
+
+  test("a duplicate that its text reveals names the older mail and the conversation that mail lies in now", async () => {
+    for (const older of ["kept", "joined to another by a person", "without a conversation"] as const) {
+      const fixture = await createFixture(`older-${older.split(" ")[0]}`);
+      const { INBOX, Junk } = fixture.folders;
+      const same = mail("older", identities.merged);
+      // Junk receives nothing, so the older mail has started no event when its copy reaches the Inbox.
+      await arrive(Junk, same);
+      const [old] = await linked(fixture);
+      if (older === "joined to another by a person") {
+        await arrive(INBOX, mail("target"));
+        const target = (await linked(fixture)).find((row) => row.message !== old!.message)!;
+        const merged = await mergeConversations({
+          context,
+          mailboxId: fixture.mailboxId,
+          targetConversationId: target.id,
+          input: {
+            sourceConversationId: old!.id,
+            expectedTargetRevision: target.revision,
+            expectedSourceRevision: old!.revision,
+            confirm: true,
+          },
+        });
+        if (!merged.ok) throw new Error(merged.error.message);
+      }
+      if (older === "without a conversation") await sql`DELETE FROM mail.conversations WHERE id = ${old!.id}::uuid`;
+      const before = await named(fixture);
+      await arrive(INBOX, at(same, 1));
+      const rows = await linked(fixture);
+      const now = rows.filter((row) => row.message === old!.message);
+      expect(now, older).toHaveLength(1);
+      expect(rows, older).toHaveLength(older === "joined to another by a person" ? 2 : 1);
+      expect((await named(fixture)).slice(before.length), older).toEqual([{ message: old!.message, conversation: now[0]!.conversation }]);
+    }
+  });
+
+  test("an event keeps the conversation of the arrival when a person joins or splits later", async () => {
+    const fixture = await createFixture("later");
+    const { INBOX } = fixture.folders;
+    await arrive(INBOX, mail("later-one"));
+    await arrive(INBOX, mail("later-two"));
+    const events = await named(fixture);
+    const [one, two] = events.map((event) => event.conversation);
+    const rowOf = async (conversation: string | undefined) => (await linked(fixture)).find((row) => row.conversation === conversation)!;
+    const merged = await mergeConversations({
+      context,
+      mailboxId: fixture.mailboxId,
+      targetConversationId: (await rowOf(one)).id,
+      input: {
+        sourceConversationId: (await rowOf(two)).id,
+        expectedTargetRevision: (await rowOf(one)).revision,
+        expectedSourceRevision: (await rowOf(two)).revision,
+        confirm: true,
+      },
+    });
+    if (!merged.ok) throw new Error(merged.error.message);
+    expect(await named(fixture)).toEqual(events);
+    expect((await linked(fixture)).map((row) => row.conversation)).toEqual([one!, one!]);
+    // The ID of the conversation that is gone names nothing.
+    expect(await sql`SELECT FROM mail.conversations WHERE short_id = ${two!}`).toHaveLength(0);
+    const [message] = await sql<{ id: string }[]>`SELECT id FROM mail.message_contents WHERE short_id = ${events[1]!.message}`;
+    const split = await splitConversation({
+      context,
+      mailboxId: fixture.mailboxId,
+      conversationId: (await rowOf(one)).id,
+      input: { messageIds: [message!.id], expectedRevision: (await rowOf(one)).revision, confirm: true },
+    });
+    if (!split.ok) throw new Error(split.error.message);
+    expect(await named(fixture)).toEqual(events);
+    expect(new Set((await linked(fixture)).map((row) => row.conversation)).size).toBe(2);
+    // A further turn of the folder reports nothing again.
+    await syncFolderBatch(INBOX.id, noHeartbeat);
+    expect(await named(fixture)).toEqual(events);
+  });
+
+  test("the number of events for each way that a mail can take", async () => {
+    const count = async (label: string, steps: (fixture: Fixture) => Promise<unknown>, earlier: Mail[] = []): Promise<[string, number]> => {
+      const fixture = await createFixture(`count-${crypto.randomUUID().slice(0, 6)}`, earlier);
+      await sql`
+        INSERT INTO mail.sender_identities (short_id, mailbox_id, label, from_address, status)
+        VALUES (${newShortId()}, ${fixture.mailboxId}::uuid, 'Own', 'owner@example.test', 'verified')
+      `;
+      await steps(fixture);
+      for (const folder of Object.values(fixture.folders)) await syncFolderBatch(folder.id, noHeartbeat);
+      return [label, (await received(fixture)).length];
+    };
+    const same = mail("count", identities.merged);
+    const counts = [
+      await count("normal", ({ folders }) => arrive(folders.INBOX, mail("normal"))),
+      await count("only in All Mail", ({ folders }) => arrive(folders.All, mail("all"))),
+      await count("in All Mail, labelled later", async ({ folders }) => {
+        await arrive(folders.All, mail("label"));
+        await arrive(folders.Archive, mail("label"));
+      }),
+      await count("moved", async ({ folders }) => {
+        await arrive(folders.INBOX, mail("move"));
+        await arrive(folders.Archive, mail("move"));
+      }),
+      await count("in Trash, then restored", async ({ folders }) => {
+        await arrive(folders.Trash, mail("trash"));
+        await arrive(folders.INBOX, mail("trash"));
+      }),
+      await count("in Junk, then restored", async ({ folders }) => {
+        await arrive(folders.Junk, mail("junk"));
+        await arrive(folders.INBOX, mail("junk"));
+      }),
+      await count("our own", async ({ folders }) => {
+        await arrive(folders.Sent, mail("own-sent", { from: "owner@example.test" }));
+        await arrive(folders.INBOX, mail("own-inbox", { from: "owner@example.test" }));
+      }),
+      await count("a duplicate that arrives with its text", async ({ folders }) => {
+        await arrive(folders.INBOX, same);
+        await arrive(folders.INBOX, at(same, 1));
+      }),
+      await count("a duplicate whose text comes later", async (fixture) => {
+        await arrive(fixture.folders.INBOX, same);
+        answer = async () => undefined;
+        await arrive(fixture.folders.INBOX, at(same, 1));
+        answer = null;
+        const late = (await stored(fixture)).find((row) => row.hydration_status === "envelope")!;
+        await loadLater(fixture, late.id, same.source);
+      }),
+      await count("a first import of three", async () => undefined, [mail("import-1"), mail("import-2"), mail("import-3")]),
+    ];
+    console.info("Events for each way", JSON.stringify(counts));
+    expect(counts).toEqual([
+      ["normal", 1],
+      ["only in All Mail", 0],
+      ["in All Mail, labelled later", 1],
+      ["moved", 1],
+      ["in Trash, then restored", 0],
+      ["in Junk, then restored", 0],
+      ["our own", 0],
+      ["a duplicate that arrives with its text", 1],
+      ["a duplicate whose text comes later", 2],
+      ["a first import of three", 0],
+    ]);
+  });
 
   for (const stopAt of ["fetch", "read", "transaction", "committed"] as const) {
     test(`a process killed at "${stopAt}" loses no message and repeats none`, async () => {

@@ -1,6 +1,9 @@
 import { sql } from "@k2b/cloud";
+import { logger } from "@k2b/cloud/services";
 import { publishMessageReceived } from "../app-events";
 import { isAllMailFolder, isTrashOrJunkFolder } from "./follow-up-scope";
+
+const log = logger("mail:received-event");
 
 type SqlFragment = Bun.SQL.Query<unknown>;
 
@@ -56,15 +59,19 @@ const wasReceivedAsAnotherMessage = () => sql`EXISTS (
  * folder. `arrivedCopyId`: only the copy that just arrived can start it. `withText`: the message
  * arrives together with its text, which shows whether the mailbox already received the same source
  * as another message. It then starts none.
+ *
+ * The event names the message's conversation, and every caller stores that first. A message without
+ * one, which only damaged data can have, is stored all the same and keeps owing its event: its next
+ * copy gives it a conversation and starts the event then.
  */
 export const publishOwedReceivedEvent = async (
   db: typeof sql,
   messageId: string,
   { arrivedCopyId = null, withText = false }: { arrivedCopyId?: string | null; withText?: boolean } = {},
 ): Promise<void> => {
-  const [owed] = await db<{ mailbox_id: string; receipt_id: string; known: boolean }[]>`
+  const [owed] = await db<{ mailbox_id: string; receipt_id: string; known: boolean; without_conversation: boolean }[]>`
     UPDATE mail.message_contents m
-    SET receipt_pending = false
+    SET receipt_pending = NOT EXISTS (SELECT 1 FROM mail.conversation_messages link WHERE link.message_id = m.id)
     FROM (
       SELECT ref.id
       FROM mail.remote_message_refs ref
@@ -75,9 +82,15 @@ export const publishOwedReceivedEvent = async (
       LIMIT 1
     ) receipt
     WHERE m.id = ${messageId}::uuid AND m.receipt_pending
-    RETURNING m.mailbox_id, receipt.id AS receipt_id, ${withText ? wasReceivedAsAnotherMessage() : sql`false`} AS known
+    RETURNING m.mailbox_id, receipt.id AS receipt_id, ${withText ? wasReceivedAsAnotherMessage() : sql`false`} AS known,
+      m.receipt_pending AS without_conversation
   `;
-  if (owed && !owed.known) await publishMessageReceived(db, messageId, owed.mailbox_id, owed.receipt_id);
+  if (!owed) return;
+  if (owed.without_conversation) {
+    log.warn("A new message has no conversation, so its event waits", { messageId });
+    return;
+  }
+  if (!owed.known) await publishMessageReceived(db, messageId, owed.mailbox_id, owed.receipt_id);
 };
 
 /** A new incoming message owes its event, unless the provider delivered it to Trash or Junk. */

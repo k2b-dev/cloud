@@ -12,6 +12,7 @@ import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import { withAuthority } from "../permissions.test-fixture";
 import type { ConnectorEnvelope } from "./connectors";
+import { publishOwedReceivedEvent } from "./received-event";
 import { ingestEnvelope } from "./sync-runtime";
 
 const suite = suiteFor("database", "nats");
@@ -143,6 +144,199 @@ suite("Mail receipt events at the sync and event-service seams", () => {
     });
   });
 
+  /** The public ID of the conversation in which a message is stored now. */
+  const conversationOf = async (messageId: string): Promise<string> => {
+    const [row] = await sql<{ short_id: string }[]>`
+      SELECT conversation.short_id FROM mail.conversation_messages link JOIN mail.conversations conversation ON conversation.id = link.conversation_id
+      WHERE link.message_id = ${messageId}::uuid
+    `;
+    if (!row) throw new Error("Conversation fixture missing");
+    return row.short_id;
+  };
+  /** A person moves a message alone into a new conversation. */
+  const moveToNewConversation = async (messageId: string): Promise<string> => {
+    const shortId = newShortId();
+    await sql.begin(async (tx) => {
+      const [conversation] = await tx<{ id: string }[]>`
+        INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
+        VALUES (${shortId}, ${mailboxId}::uuid, 'Moved', '2026-11-01T12:00:00Z') RETURNING id
+      `;
+      await tx`UPDATE mail.conversation_messages SET conversation_id = ${conversation!.id}::uuid, added_by = 'manual' WHERE message_id = ${messageId}::uuid`;
+    });
+    return shortId;
+  };
+  const accessFor = async (principal: { user: string } | { account: string }, scope: "mailbox" | "assigned"): Promise<void> => {
+    const [grant] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, service_account_id, permission)
+      VALUES (${"user" in principal ? principal.user : null}::uuid, ${"account" in principal ? principal.account : null}::uuid, 'read') RETURNING id
+    `;
+    if (scope === "mailbox")
+      await sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${grant!.id}::uuid)`;
+    else await sql`INSERT INTO mail.mailbox_assigned_access (mailbox_id, access_id) VALUES (${mailboxId}::uuid, ${grant!.id}::uuid)`;
+  };
+  const personContext = async (): Promise<CapabilityExecutionContext & { user: NonNullable<CapabilityExecutionContext["user"]> }> => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, admin)
+      VALUES (${`mail-event-${crypto.randomUUID()}`}, 'local', 'user', false) RETURNING id`;
+    const user = await accounts.users.get({ id: person!.id });
+    if (!user) throw new Error("Person fixture missing");
+    return withAuthority({
+      actor: { kind: "user" as const, user },
+      accessSubject: { type: "user" as const, userId: user.id },
+      user,
+      locale: "en" as const,
+      requestId: "mail-event-reader",
+      origin: "app" as const,
+      signal: new AbortController().signal,
+      target: { type: "mail.mailbox", id: mailboxShortId },
+    });
+  };
+
+  test("whoever may read the mail opens the conversation that its event names, and nobody else", async () => {
+    const id = await ingest(envelope(800));
+    const [event] = await pending(id);
+    expect(event!.group).toEqual({ type: "mail.conversation", id: await conversationOf(id) });
+    const [whole, assigned, elsewhere] = [await personContext(), await personContext(), await personContext()];
+    await accessFor({ user: whole.user.id }, "mailbox");
+    await accessFor({ user: assigned.user.id }, "assigned");
+    await accessFor({ user: elsewhere.user.id }, "assigned");
+    await sql`
+      INSERT INTO mail.conversation_assignees (conversation_id, user_id)
+      SELECT id, ${assigned.user.id}::uuid FROM mail.conversations WHERE short_id = ${event!.group!.id}
+    `;
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind) VALUES ('Mailbox reader', 'standalone') RETURNING id
+    `;
+    await accessFor({ account: account!.id }, "mailbox");
+    const machine: CapabilityExecutionContext = withAuthority({
+      ...whole,
+      user: null,
+      actor: {
+        kind: "service_account" as const,
+        delegatedUser: null,
+        scopes: ["read"],
+        credentialExpiresAt: "2099-01-01T00:00:00.000Z",
+        serviceAccount: {
+          id: account!.id,
+          name: "Mailbox reader",
+          kind: "standalone" as const,
+          status: "active" as const,
+          delegatedUserId: null,
+          appId: null,
+          resourceType: null,
+          resourceId: null,
+          createdBy: null,
+          createdAt: "2026-11-01T00:00:00.000Z",
+        },
+      },
+      accessSubject: { type: "service_account" as const, serviceAccountId: account!.id },
+    });
+    for (const [reader, context, opens] of [
+      ["the whole mailbox", whole, true],
+      ["only this conversation", assigned, true],
+      ["a service account", machine, true],
+      ["other conversations only", elsewhere, false],
+      ["no access", await personContext(), false],
+    ] as const) {
+      const message = await mailCapabilities.queries["message.read"].run({ id: event!.subject.id, waitForHydration: false }, context);
+      const conversation = await mailCapabilities.queries["conversation.read"].run({ id: event!.group!.id }, context);
+      expect({ reader, message: message.ok, conversation: conversation.ok }).toEqual({ reader, message: opens, conversation: opens });
+      if (message.ok) expect(message.data.data.conversationId).toBe(event!.group!.id);
+    }
+  });
+
+  test("older mail for Code names the conversation of today, and the event that was sent keeps its own", async () => {
+    const id = await ingest(envelope(810));
+    const context = await personContext();
+    await accessFor({ user: context.user.id }, "mailbox");
+    const [sent] = await pending(id);
+    const envelopes = async (): Promise<AppEventEnvelope[]> => {
+      const resolved = await mailCapabilities.queries["message.event"].run({ id: sent!.subject.id }, context);
+      const selected = await mailCapabilities.queries["message.catchup"].run({ cutoffAt: "9999-01-01T00:00:00Z" }, context);
+      const preview = await mailCapabilities.queries["message.event-preview"].run({ messageId: sent!.subject.id }, context);
+      if (!resolved.ok || !selected.ok || !preview.ok) throw new Error("Older mail was refused");
+      return [
+        resolved.data.data,
+        ...selected.data.data.items.filter((item) => item.event.subject.id === sent!.subject.id).map((item) => item.event),
+        preview.data.data.event,
+      ];
+    };
+    const { id: _id, time: _time, ...facts } = sent!;
+    const before = await envelopes();
+    expect(before).toHaveLength(3);
+    for (const envelope of before) expect(envelope).toMatchObject(facts);
+    const moved = await moveToNewConversation(id);
+    expect(moved).not.toBe(sent!.group!.id);
+    expect(await envelopes()).toEqual(before.map((envelope) => ({ ...envelope, group: { type: "mail.conversation", id: moved } })));
+    expect(await pending(id)).toEqual([sent!]);
+    // Damaged data: the mail still comes, without a group.
+    await sql`DELETE FROM mail.conversation_messages WHERE message_id = ${id}::uuid`;
+    expect(await envelopes()).toEqual(before.map(({ group: _group, ...envelope }) => envelope));
+  });
+
+  test("a message without a conversation keeps owing its event, and its next copy starts it", async () => {
+    const message = envelope(820);
+    const id = await ingest(message, "all");
+    const lost = await conversationOf(id);
+    await sql`DELETE FROM mail.conversations WHERE short_id = ${lost}`;
+    await sql.begin(async (tx) => {
+      const [ref] = await tx<{ id: string }[]>`
+        INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid)
+        VALUES (${folderId("inbox")}::uuid, ${id}::uuid, 2, 820) RETURNING id
+      `;
+      await tx`INSERT INTO mail.message_placements (remote_message_ref_id, folder_id, message_id)
+        VALUES (${ref!.id}::uuid, ${folderId("inbox")}::uuid, ${id}::uuid)`;
+      await publishOwedReceivedEvent(tx, id);
+    });
+    expect(await pending(id)).toEqual([]);
+    expect(await sql<{ receipt_pending: boolean }[]>`SELECT receipt_pending FROM mail.message_contents WHERE id = ${id}::uuid`).toEqual([
+      { receipt_pending: true },
+    ]);
+    await ingest(message, "archive");
+    await ingest(message, "archive");
+    const events = await pending(id);
+    expect(events.map((event) => event.group)).toEqual([{ type: "mail.conversation", id: await conversationOf(id) }]);
+  });
+
+  test("a message that somebody else puts into a conversation in the meantime names that conversation", async () => {
+    const message = envelope(825);
+    const id = await ingest(message, "all");
+    await sql`DELETE FROM mail.conversations WHERE short_id = ${await conversationOf(id)}`;
+    const theirs = newShortId();
+    const linked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const other = sql.begin(async (tx) => {
+      const [conversation] = await tx<{ id: string }[]>`
+        INSERT INTO mail.conversations (short_id, mailbox_id, subject, latest_message_at)
+        VALUES (${theirs}, ${mailboxId}::uuid, 'Theirs', '2026-11-01T12:00:00Z') RETURNING id
+      `;
+      await tx`INSERT INTO mail.conversation_messages (conversation_id, message_id, position, added_by)
+        VALUES (${conversation!.id}::uuid, ${id}::uuid, 0, 'heuristic')`;
+      linked.resolve();
+      await release.promise;
+    });
+    await Promise.race([linked.promise, other]);
+    // This copy sees no conversation yet, chooses its own, and then waits for the other transaction.
+    const arriving = ingest(message);
+    const waits = async () =>
+      (
+        await sql`SELECT FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+        AND query LIKE '%INSERT INTO mail.conversation_messages%'`
+      ).length > 0;
+    try {
+      const deadline = performance.now() + 10_000;
+      while (!(await waits())) {
+        if (performance.now() > deadline) throw new Error("The arriving copy never waited");
+        await Bun.sleep(20);
+      }
+    } finally {
+      release.resolve();
+    }
+    await other;
+    await arriving;
+    expect(await conversationOf(id)).toBe(theirs);
+    expect((await pending(id)).map((event) => event.group)).toEqual([{ type: "mail.conversation", id: theirs }]);
+  });
+
   test("one receipt survives sync retry, labels and moves with public refs and the original placement identity", async () => {
     const message = envelope(1);
     const id = await ingest(message);
@@ -162,6 +356,7 @@ suite("Mail receipt events at the sync and event-service seams", () => {
       source: "mail",
       subject: { type: "mail.message", id: stored!.short_id },
       place: { type: "mail.mailbox", id: mailboxShortId },
+      group: { type: "mail.conversation", id: await conversationOf(id) },
       data: { receiptId: stored!.receipt_id },
     });
     expect(event!.data).toEqual({ receiptId: stored!.receipt_id });
@@ -190,10 +385,11 @@ suite("Mail receipt events at the sync and event-service seams", () => {
     const fixture = appEventFixture(mailCapabilities, "message.received", {
       subject: "Msg123",
       place: "Box123",
+      group: "Cnv123",
       data: { receiptId: stored!.receipt_id },
     });
     const [size] = await sql<{ bytes: number }[]>`SELECT octet_length(${JSON.stringify(fixture)}::text::jsonb::text) AS bytes`;
-    expect(size?.bytes).toBe(314);
+    expect(size?.bytes).toBe(370);
   });
 
   test("All Mail waits for the first non-All-Mail copy and never receives later copies again", async () => {
