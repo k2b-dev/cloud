@@ -255,17 +255,22 @@ const SENT_MS = 3_000;
 const MOST = 32;
 /** Letters beside a cell that is not certain any more. The person gets them back, so they do not stay with another cell. */
 const strays = new WeakMap<EditorView, Range[]>();
-/** Letters that were taken away from where they were left. Until the server knows that, it can write them into another cell. */
-const ghosts = new WeakMap<EditorView, { text: string; until: number; old: boolean }[]>();
-/** `old`: the person replaced it. Alone in a cell it can be what the server rightly has there. */
-const rememberTexts = (view: EditorView, texts: string[], old = false) => {
+/**
+ * Letters that were taken away from where they were left. Until the server knows that, it can write them into another cell.
+ * `typed`: they belong nowhere. `replaced`: alone in a cell, it can be what the server rightly has there. `before`: what the
+ * cell held before this person wrote in it, which stays.
+ */
+type Ghost = { text: string; until: number; kind: "typed" | "replaced" | "before" };
+const ghosts = new WeakMap<EditorView, Ghost[]>();
+const rememberTexts = (view: EditorView, texts: string[], kind: Ghost["kind"]) => {
   const until = Date.now() + SENT_MS;
-  ghosts.set(view, [...(ghosts.get(view) ?? []), ...texts.filter(Boolean).map((text) => ({ text, until, old }))]);
+  ghosts.set(view, [...(ghosts.get(view) ?? []), ...texts.filter(Boolean).map((text) => ({ text, until, kind }))]);
 };
 const remember = (view: EditorView, ranges: Range[]) =>
   rememberTexts(
     view,
     ranges.map(({ from, to }) => bare(view.state.doc.sliceString(from, to))),
+    "typed",
   );
 /**
  * All that this person wrote in a cell, also what they replaced since. The server can know only that, and copy it into
@@ -277,11 +282,12 @@ const typedIn = (edit: Edit) => {
 };
 /** The person got this text back, so nothing of it may stay with the text of somebody else. */
 const rememberEdit = (view: EditorView, edit: Edit, text: string) => {
-  rememberTexts(view, [bare(text)]);
+  rememberTexts(view, heldIn.get(edit)?.slice(0, 1) ?? [], "before");
+  rememberTexts(view, [bare(text)], "typed");
   rememberTexts(
     view,
     typedIn(edit).filter((typed) => typed !== bare(text)),
-    true,
+    "replaced",
   );
 };
 /** Whether a text consists of parts of these letters, each of them used once at most. */
@@ -592,10 +598,12 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       taken.push(bare(text));
       whole.push(bare(edit.owed?.source ?? (ranges[0] ? startState.sliceDoc(ranges[0].from, ranges[0].to) : "")));
     }
-    const known = (ghosts.get(view) ?? []).flatMap(({ text, old }) => (old && sent ? [] : text)).slice(-MOST);
+    const gone = (kind: Ghost["kind"]) => (ghosts.get(view) ?? []).flatMap((ghost) => (ghost.kind === kind ? ghost.text : []));
+    const known = [...(sent ? [] : gone("replaced")), ...gone("typed")].slice(-MOST);
     const others = textsBefore(tablesIn(before.start), all);
+    for (const text of gone("before")) others.add(text);
     const replaced = new Set([
-      ...(ghosts.get(view) ?? []).flatMap(({ text, old }) => (old ? text : [])),
+      ...gone("replaced"),
       ...all.flatMap(({ edit }, index) => typedIn(edit).filter((typed) => typed !== whole[index])),
     ]);
     const sweep = (ranges: Range[]) => {
