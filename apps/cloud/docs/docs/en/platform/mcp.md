@@ -5,7 +5,7 @@ section: Platform services
 order: 565
 description: Connect MCP clients to live Cloud capabilities.
 tags: [mcp, capabilities, oauth, agents]
-updated: 2026-10-27
+updated: 2026-12-29
 ---
 
 # Cloud MCP server
@@ -83,7 +83,7 @@ its `cloud/capabilityId` metadata. Assistant Skills, `search_tools`, and
 Call `cloud__events__list` with optional `appId`, boolean `automation`,
 `cursor`, and `limit` (1–100, default 100). Its `{ events, nextCursor? }`
 response includes publisher `appId`, `type`, `version`, `title`, `description`,
-`subject`, `place` (Type ID or `null`), and `automation`. Continue with the
+`subject`, `place` and `group` (Type ID or `null`), and `automation`. Continue with the
 returned cursor and the same filters; pages respect both count and response
 byte limits. A cursor from a different `appId` returns `VALIDATION_FAILED`.
 

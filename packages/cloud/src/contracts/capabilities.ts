@@ -796,6 +796,7 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     policies: _policies,
     resourcePages: sentPages,
     resourceTypes: sentModels,
+    eventGroups: sentEventGroups,
     discussions: sentDiscussions,
     messageDrafts: sentMessageDrafts,
     appStatus: sentAppStatus,
@@ -880,9 +881,18 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
           return [page.data];
         })
       : [];
+  // A group is voluntary: one this release cannot use leaves its event as it is.
+  const eventIds = new Set((events ?? []).map((event) => event.localId));
+  const eventGroups =
+    sentEventGroups && typeof sentEventGroups === "object" && !Array.isArray(sentEventGroups)
+      ? Object.fromEntries(
+          Object.entries(sentEventGroups).filter(([event, type]) => eventIds.has(event) && typeof type === "string" && typeIds.has(type)),
+        )
+      : {};
   return {
     ...rest,
     ...(sentModels !== undefined ? { resourceTypes } : {}),
+    ...(sentEventGroups !== undefined ? { eventGroups } : {}),
     ...(discussions ? { discussions } : {}),
     ...(messageDrafts ? { messageDrafts } : {}),
     ...(code ? { code } : {}),
@@ -939,6 +949,9 @@ export const CapabilityManifestSchema = z.preprocess(
     resourceTypes: z.array(CapabilityResourceTypeModelSchema).max(MAX_MANIFEST_ENTRIES).optional(),
     policies: z.record(CapabilityLocalIdSchema, CapabilityActionPolicySchema).optional(),
     events: z.array(CapabilityEventManifestSchema).max(MAX_MANIFEST_ENTRIES).optional(),
+    // Event to the local Type of its group. Beside the events, because an earlier release drops an event entry with an
+    // unknown field, and with it the declaration, while it ignores an unknown field up here.
+    eventGroups: z.record(CapabilityLocalIdSchema, CapabilityLocalIdSchema).optional(),
     subscribes: z.array(CapabilitySubscriptionManifestSchema).max(MAX_MANIFEST_ENTRIES).optional(),
     resourcePages: z
       .array(CapabilityResourcePageManifestSchema)
@@ -956,6 +969,10 @@ export type CapabilityManifest = z.infer<typeof CapabilityManifestSchema>;
 export const capabilityActionPolicy = (manifest: CapabilityManifest, localId: string): CapabilityActionPolicy | undefined =>
   manifest.policies && Object.hasOwn(manifest.policies, localId) ? manifest.policies[localId] : undefined;
 
+/** Local Type of the group an event declares. */
+export const capabilityEventGroup = (manifest: Pick<CapabilityManifest, "eventGroups">, localId: string): string | undefined =>
+  manifest.eventGroups && Object.hasOwn(manifest.eventGroups, localId) ? manifest.eventGroups[localId] : undefined;
+
 /** Like the manifest, catalog entries, pages, and their pagination ignore fields that a newer Cloud release added. */
 export const CapabilityEventCatalogEntrySchema = z.object({
   type: CapabilityQualifiedIdSchema,
@@ -964,6 +981,8 @@ export const CapabilityEventCatalogEntrySchema = z.object({
   description: z.string().min(1).max(1000),
   subject: CapabilityQualifiedIdSchema,
   place: CapabilityQualifiedIdSchema.nullable(),
+  // An earlier Core does not send it.
+  group: CapabilityQualifiedIdSchema.nullable().default(null),
   automation: z.boolean(),
   dataSchema: z.record(z.string(), z.unknown()),
   subscribers: z.array(

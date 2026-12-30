@@ -110,6 +110,7 @@ export const createAppEventRoutes = (
                 time: "2000-01-01T00:00:00.000Z",
                 subject: { type: declaration.subject, id: "00000000-0000-4000-8000-000000000001" },
                 ...(declaration.place ? { place: { type: declaration.place, id: "00000000-0000-4000-8000-000000000001" } } : {}),
+                ...(declaration.group ? { group: { type: declaration.group, id: "00000000-0000-4000-8000-000000000001" } } : {}),
                 data: appEventShape(declaration.dataSchema, 0, row.shape),
               }),
             );

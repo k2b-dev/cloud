@@ -20,6 +20,8 @@ const catalogSchema = z.object({
       description: z.string(),
       subject: CapabilityQualifiedIdSchema,
       place: CapabilityQualifiedIdSchema.nullable(),
+      // An earlier Core does not send it.
+      group: CapabilityQualifiedIdSchema.nullable().default(null),
       automation: z.boolean(),
       dataSchema: z.record(z.string(), z.unknown()),
       subscribers: z.array(z.unknown()),
@@ -118,6 +120,7 @@ const build = (locale?: string) => {
             { key: "title", label: t("TITLE", "TITEL") },
             { key: "subject", label: "SUBJECT" },
             { key: "place", label: "PLACE", value: (event) => event.place ?? "—" },
+            { key: "group", label: "GROUP", value: (event) => event.group ?? "—" },
             { key: "automation", label: "AUTOMATION", value: (event) => (event.automation ? t("yes", "ja") : t("no", "nein")) },
           ]);
         },
@@ -272,7 +275,9 @@ const build = (locale?: string) => {
               if (
                 envelope.source !== envelope.type.split(".")[0] ||
                 envelope.subject.type !== event.subject ||
-                (envelope.place?.type ?? null) !== event.place
+                (envelope.place?.type ?? null) !== event.place ||
+                // A fixture from before the declaration had a group stays usable, as such an event is still delivered.
+                (envelope.group && envelope.group.type !== event.group)
               ) {
                 throw new Error(
                   t(

@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import { capabilityHash } from "../../_internal/capability-schemas";
 import { appEventSubscriptionId } from "../../contracts/app-events";
+import { capabilityEventGroup } from "../../contracts/capabilities";
 import type { CapabilityRegistryEntry } from "../../contracts/registry";
 import { audit } from "../audit";
 import { toPgTextArray } from "../postgres";
@@ -11,6 +12,7 @@ export type StoredDeclaration = {
   version: number;
   subject: string;
   place: string | null;
+  event_group: string | null;
   automation: boolean;
   title: string;
   description: string;
@@ -43,13 +45,30 @@ export function createDeclarationSync(db: () => SQL, registry: () => Promise<Cap
   async function sync(entries: CapabilityRegistryEntry[]) {
     await db().begin(async (tx) => {
       for (const entry of entries.toSorted((left, right) => left.appId.localeCompare(right.appId))) {
-        const hash = capabilityHash({ events: entry.manifest.events ?? [], subscribes: entry.manifest.subscribes ?? [] });
-        const [known] = await tx`SELECT hash FROM events.app_manifests WHERE app_id = ${entry.appId}`;
-        if (known?.hash === hash) continue;
+        const { events = [], subscribes = [] } = entry.manifest;
+        const hash = capabilityHash({ events, subscribes });
+        const groups = Object.fromEntries(
+          events.flatMap(({ localId }) => {
+            const group = capabilityEventGroup(entry.manifest, localId);
+            return group ? [[`${entry.appId}.${localId}`, group]] : [];
+          }),
+        );
+        // An earlier Core writes the same hash but does not know groups. Comparing them with the stored rows finds what it
+        // left behind, and copies of both releases do not replace each other's hash while they run side by side.
+        const isStored = async () =>
+          (
+            await tx`
+              SELECT FROM events.app_manifests WHERE app_id = ${entry.appId} AND hash = ${hash}
+                AND ${JSON.stringify(groups)}::text::jsonb = (
+                  SELECT COALESCE(jsonb_object_agg(type, event_group), '{}'::jsonb) FROM events.app_declarations
+                  WHERE app_id = ${entry.appId} AND retired_at IS NULL AND event_group IS NOT NULL
+                )
+            `
+          ).length > 0;
+        if (await isStored()) continue;
         // Serialize only replicas observing a changed manifest for this application.
         await tx`SELECT pg_advisory_xact_lock(hashtext(${`cloud.app-events:${entry.appId}`}))`;
-        const [stored] = await tx`SELECT hash FROM events.app_manifests WHERE app_id = ${entry.appId}`;
-        if (stored?.hash === hash) continue;
+        if (await isStored()) continue;
         const declared = (entry.manifest.events ?? []).map((event) => `${entry.appId}.${event.localId}@${event.version}`);
         await tx`
           UPDATE events.app_declarations SET retired_at = now()
@@ -61,18 +80,18 @@ export function createDeclarationSync(db: () => SQL, registry: () => Promise<Cap
           const schemaHash = event.schemaHash;
           await tx`
             INSERT INTO events.app_declarations (
-              app_id, type, version, subject, place, automation, title, description, data_schema, schema_hash
+              app_id, type, version, subject, place, event_group, automation, title, description, data_schema, schema_hash
             ) VALUES (
-              ${entry.appId}, ${type}, ${event.version}, ${event.subject}, ${event.place ?? null},
+              ${entry.appId}, ${type}, ${event.version}, ${event.subject}, ${event.place ?? null}, ${capabilityEventGroup(entry.manifest, event.localId) ?? null},
               ${event.automation !== false}, ${event.title}, ${event.description},
               ${JSON.stringify(event.dataSchema)}::text::jsonb, ${schemaHash}
             ) ON CONFLICT(app_id, type, version) DO UPDATE SET
-              subject = EXCLUDED.subject, place = EXCLUDED.place, automation = EXCLUDED.automation,
+              subject = EXCLUDED.subject, place = EXCLUDED.place, event_group = EXCLUDED.event_group, automation = EXCLUDED.automation,
               title = EXCLUDED.title, description = EXCLUDED.description, data_schema = EXCLUDED.data_schema,
               schema_hash = EXCLUDED.schema_hash, retired_at = NULL
-            WHERE (app_declarations.subject, app_declarations.place, app_declarations.automation,
+            WHERE (app_declarations.subject, app_declarations.place, app_declarations.event_group, app_declarations.automation,
               app_declarations.title, app_declarations.description, app_declarations.schema_hash)
-              IS DISTINCT FROM (EXCLUDED.subject, EXCLUDED.place, EXCLUDED.automation,
+              IS DISTINCT FROM (EXCLUDED.subject, EXCLUDED.place, EXCLUDED.event_group, EXCLUDED.automation,
                 EXCLUDED.title, EXCLUDED.description, EXCLUDED.schema_hash)
               OR app_declarations.retired_at IS NOT NULL
           `;
@@ -170,6 +189,7 @@ export function createDeclarationSync(db: () => SQL, registry: () => Promise<Cap
         .map(({ appId, manifest }) => ({
           appId,
           events: manifest.events ?? [],
+          eventGroups: manifest.eventGroups ?? {},
           subscribes: manifest.subscribes ?? [],
         }))
         .sort((left, right) => left.appId.localeCompare(right.appId)),

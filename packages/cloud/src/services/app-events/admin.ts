@@ -48,6 +48,7 @@ export function createEventAdministration(db: () => SQL, dependencies: Dependenc
           description: presentation?.description ?? declaration.description,
           subject: `${declaration.app_id}.${declaration.subject}`,
           place: declaration.place ? `${declaration.app_id}.${declaration.place}` : null,
+          group: declaration.event_group ? `${declaration.app_id}.${declaration.event_group}` : null,
           automation: declaration.automation,
           dataSchema: declaration.data_schema,
           subscribers: storedSubscriptions

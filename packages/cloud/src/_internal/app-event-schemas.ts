@@ -108,7 +108,7 @@ export const minimumAppEventDataBytes = (schema: Record<string, unknown>): numbe
 export const assertAppEventDeclarationSize = (
   appId: string,
   localId: string,
-  definition: { version: number; subject: string; place?: string },
+  definition: { version: number; subject: string; place?: string; group?: string },
   dataSchema: Record<string, unknown>,
 ): void => {
   const id = "00000000-0000-4000-8000-000000000001";
@@ -120,6 +120,7 @@ export const assertAppEventDeclarationSize = (
     time: "2000-01-01T00:00:00.000Z",
     subject: { type: `${appId}.${definition.subject}`, id },
     ...(definition.place ? { place: { type: `${appId}.${definition.place}`, id } } : {}),
+    ...(definition.group ? { group: { type: `${appId}.${definition.group}`, id } } : {}),
     data: null,
   };
   if (appEventJsonbBytes(shell) - 4 + minimumAppEventDataBytes(dataSchema) > APP_EVENT_MAX_BYTES)

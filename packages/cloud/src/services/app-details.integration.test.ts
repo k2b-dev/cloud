@@ -124,10 +124,13 @@ suiteFor("database")("app administration detail", () => {
         description: "Eintrag geändert",
         subject: "demo.item",
         place: null,
+        group: null,
         automation: true,
         subscriberCount: 1,
       },
     ]);
+    await sql`UPDATE events.app_declarations SET event_group = 'folder'`;
+    expect((await details("demo", { authority: authority() }))?.sends[0]?.group).toBe("demo.folder");
     expect(result.hears[0]).toMatchObject({
       subscriptionId: "demo-hears",
       publisherAppId: "demo",

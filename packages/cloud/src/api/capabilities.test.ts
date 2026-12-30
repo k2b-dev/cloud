@@ -423,6 +423,7 @@ describe("capability API", () => {
         description: "An item was created.",
         subject: "alpha.item",
         place: null,
+        group: null,
         automation: false,
         dataSchema: publisher.manifest.events![0]!.dataSchema,
         subscribers: [

@@ -73,7 +73,10 @@ export function createEventAcceptance(db: () => SQL, reconcile: () => Promise<vo
       code = "event_not_declared";
     } else if (
       envelope.subject.type !== `${declaration.app_id}.${declaration.subject}` ||
-      (declaration.place ? envelope.place?.type !== `${declaration.app_id}.${declaration.place}` : envelope.place !== undefined)
+      (declaration.place ? envelope.place?.type !== `${declaration.app_id}.${declaration.place}` : envelope.place !== undefined) ||
+      // The stored event decides about its group, not the declaration of today: adding or removing a group does not
+      // change the version, so an event that waited meanwhile was right when the application published it.
+      (envelope.group && !envelope.group.type.startsWith(`${declaration.app_id}.`))
     ) {
       code = "reference_mismatch";
     } else {

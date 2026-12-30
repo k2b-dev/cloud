@@ -2,7 +2,10 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { AppEventEnvelope } from "@k2b/cloud/contracts/app-events";
+import { defineCapabilities } from "@k2b/cloud/contracts/capabilities";
 import type { CapabilityRegistryEntry } from "@k2b/cloud/contracts/registry";
+import { appEventGroup, appEvents } from "@k2b/cloud/events";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import {
   cancelResourceEventSubscriptions,
   createAppEventBroker,
@@ -72,6 +75,8 @@ suiteFor("database")("Core app event broker", () => {
   let entries: CapabilityRegistryEntry[];
   let statuses: Map<string, number>;
   const delivered: string[] = [];
+  const envelopes: AppEventEnvelope[] = [];
+  const strictReceivers = new Set<string>();
   let broker: ReturnType<typeof createAppEventBroker>;
   let firstSequence: number;
   let fetchError: Error | undefined;
@@ -100,10 +105,14 @@ suiteFor("database")("Core app event broker", () => {
         if (resourceFails) throw new Error("Fixture failure");
       },
       fetch: Object.assign(
-        async (input: RequestInfo | URL) => {
+        async (input: RequestInfo | URL, init?: RequestInit) => {
           const host = new URL(String(input)).hostname;
           delivered.push(host);
           if (fetchError) throw fetchError;
+          const { envelope } = JSON.parse(String(init?.body)) as { envelope: AppEventEnvelope };
+          // An application of an earlier release refuses a field it does not know.
+          if (strictReceivers.has(host) && envelope.group) return new Response(null, { status: 422 });
+          envelopes.push(envelope);
           return new Response(null, { status: statuses.get(host) ?? 200 });
         },
         { preconnect: fetch.preconnect },
@@ -124,6 +133,8 @@ suiteFor("database")("Core app event broker", () => {
     streamReads = 0;
     deadLetters = [];
     delivered.length = 0;
+    envelopes.length = 0;
+    strictReceivers.clear();
     broker = makeBroker();
   });
   test("duplicate consumption creates one event and one row per independent subscriber", async () => {
@@ -644,6 +655,194 @@ suiteFor("database")("Core app event broker", () => {
     expect((await broker.deliveries()).items.every((row: Record<string, unknown>) => row.state === "done" && row.attempts === 1)).toBe(
       true,
     );
+  });
+  const group = { type: "eventsource.item", id: id(300) };
+  const stored = async (n: number) =>
+    (await sql<{ state: string; code: string | null }[]>`SELECT state, code FROM events.app_events WHERE id = ${id(n)}::uuid`)[0];
+  const declareGroup = (declared: boolean) => {
+    const { eventGroups: _groups, ...manifest } = entries[0]!.manifest;
+    entries[0] = { ...entries[0]!, manifest: declared ? { ...manifest, eventGroups: { changed: "item" } } : manifest };
+  };
+  test("an event arrives with and without a group, and the lists name what the application declares", async () => {
+    await broker.accept(event(200), 1);
+    expect((await broker.catalog()).events[0]).toMatchObject({ type: "eventsource.changed", version: 1, group: null });
+    declareGroup(true);
+    await broker.reconcileSubscriptions();
+    expect((await broker.catalog()).events[0]).toMatchObject({ type: "eventsource.changed", version: 1, group: "eventsource.item" });
+    await broker.accept({ ...event(201), group }, 2);
+    await broker.work();
+    expect(envelopes.filter(({ id: eventId }) => eventId === id(200))).toEqual([event(200), event(200)]);
+    expect(envelopes.filter(({ id: eventId }) => eventId === id(201))).toEqual([
+      { ...event(201), group },
+      { ...event(201), group },
+    ]);
+  });
+  // An earlier Core reads the manifest without its groups. This is the hash it computes and stores, with or without one.
+  const earlierHash = async () => {
+    declareGroup(false);
+    await makeBroker().reconcileSubscriptions();
+    const [row] = await sql<{ hash: string }[]>`SELECT hash FROM events.app_manifests WHERE app_id = 'eventsource'`;
+    return row!.hash;
+  };
+  test("a group that the application removes while an earlier Core runs leaves the lists after the update", async () => {
+    const hash = await earlierHash();
+    declareGroup(true);
+    await makeBroker().reconcileSubscriptions();
+    // The earlier Core stores its hash and leaves the group as it is.
+    await sql`UPDATE events.app_manifests SET hash = ${hash} WHERE app_id = 'eventsource'`;
+    declareGroup(false);
+    await broker.reconcileSubscriptions();
+    expect((await broker.catalog()).events[0]).toMatchObject({ type: "eventsource.changed", group: null });
+  });
+  test("an earlier and an updated Core side by side do not write the same declaration in turns", async () => {
+    const hash = await earlierHash();
+    declareGroup(true);
+    await makeBroker().reconcileSubscriptions();
+    const revisions = () => sql`
+      SELECT hash, manifest.xmin::text AS manifest, declaration.xmin::text AS declaration, event_group
+      FROM events.app_manifests manifest JOIN events.app_declarations declaration USING (app_id) WHERE app_id = 'eventsource'`;
+    const before = Array.from(await revisions());
+    // The earlier Core still finds its own hash, so it writes nothing, and the updated one has nothing to repair.
+    expect(before).toMatchObject([{ hash, event_group: "item" }]);
+    await broker.reconcileSubscriptions();
+    expect(Array.from(await revisions())).toEqual(before);
+  });
+  test("one application publishes an event with a group and one without, and a subscriber gets both as declared", async () => {
+    const types = {
+      parcel: { title: "Parcel", description: "One parcel on its way." },
+      order: { title: "Order", description: "What a customer bought together." },
+    };
+    const fact = { version: 1, description: "Something happened to a parcel.", subject: "parcel", schema };
+    const shop = defineCapabilities({
+      protocolVersion: 2,
+      types,
+      events: { arrived: { ...fact, title: "Arrived", group: "order" }, packed: { ...fact, title: "Packed" } },
+    });
+    const seen: unknown[] = [];
+    const run = async (received: AppEventEnvelope) => {
+      seen.push({ type: received.type, group: received.group, belongsTo: appEventGroup(received) });
+    };
+    const reader = defineCapabilities({
+      protocolVersion: 2,
+      subscribes: { "groupshop.arrived": { version: 1, schema, run }, "groupshop.packed": { version: 1, schema, run } },
+    });
+    const shopApp = createAppEventTestHarness("groupshop", shop);
+    const readerApp = createAppEventTestHarness("groupreader", reader);
+    entries = [
+      { ...entry("groupshop"), manifest: shopApp.manifest },
+      { ...entry("groupreader"), manifest: readerApp.manifest },
+    ];
+    await sql.begin(async (tx) => {
+      const events = appEvents(shop);
+      await events.publish(tx, "arrived", { subject: id(400), group: "order-4", data: { id: id(400) } });
+      await events.publish(tx, "packed", { subject: id(401), data: { id: id(401) } });
+    });
+    const outbox = await sql<{ payload: AppEventEnvelope }[]>`
+      DELETE FROM events.outbox WHERE app_id = 'groupshop' RETURNING payload`;
+    for (const [index, row] of outbox.entries()) await broker.accept(row.payload, index + 1);
+    await broker.work();
+    for (const envelope of envelopes) await readerApp.deliver(envelope);
+    expect(seen.toSorted((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))).toEqual([
+      {
+        type: "groupshop.arrived",
+        group: { type: "groupshop.order", id: "order-4" },
+        belongsTo: { type: "groupshop.order", id: "order-4" },
+      },
+      { type: "groupshop.packed", group: undefined, belongsTo: { type: "groupshop.parcel", id: id(401) } },
+    ]);
+  });
+  test("events that wait while a group is declared or removed are accepted and delivered as they were published", async () => {
+    // Waiting for delivery while the declaration gains a group.
+    await broker.accept(event(210), 1);
+    declareGroup(true);
+    await broker.work();
+    // Waiting in the outbox of the application meanwhile: it carries no group although the declaration has one by now.
+    await broker.accept(event(211, id(101)), 2);
+    // Waiting for delivery, and in the outbox, while the declaration loses it again.
+    await broker.accept({ ...event(212, id(102)), group }, 3);
+    declareGroup(false);
+    await broker.work();
+    await broker.accept({ ...event(213, id(103)), group }, 4);
+    await broker.accept(event(214, id(104)), 5);
+    await broker.work();
+    for (const n of [210, 211, 212, 213, 214]) expect(await stored(n)).toEqual({ state: "accepted", code: null });
+    expect((await broker.deliveries()).items.map((row: Record<string, unknown>) => row.state)).toEqual(Array(10).fill("done"));
+    const groups = new Map(envelopes.map((envelope) => [envelope.id, envelope.group]));
+    expect([210, 211, 212, 213, 214].map((n) => groups.get(id(n)))).toEqual([undefined, undefined, group, group, undefined]);
+    // Neither change is a new version: the subscriptions stay as they were.
+    expect((await broker.subscriptions()).items.every((row: Record<string, unknown>) => row.state === "active")).toBe(true);
+    expect(await sql`SELECT version FROM events.app_declarations`).toHaveLength(1);
+  });
+  test("a group of another application is refused visibly", async () => {
+    declareGroup(true);
+    await broker.accept({ ...event(220), group: { type: "receivera.item", id: id(300) } }, 1);
+    expect(await stored(220)).toEqual({ state: "rejected", code: "reference_mismatch" });
+    expect((await broker.status()).rejections[0]).toMatchObject({ type: "eventsource.changed", code: "reference_mismatch" });
+    expect((await broker.deliveries()).items).toHaveLength(0);
+  });
+  test("an application of an earlier release still gets the event, without the group it cannot read", async () => {
+    declareGroup(true);
+    strictReceivers.add("receivera");
+    await broker.accept({ ...event(230), group }, 1);
+    await broker.work();
+    expect((await broker.deliveries()).items).toEqual([
+      expect.objectContaining({ state: "done", attempts: 1 }),
+      expect.objectContaining({ state: "done", attempts: 1 }),
+    ]);
+    expect(delivered.toSorted()).toEqual(["receivera", "receivera", "receiverb"]);
+    expect(envelopes).toContainEqual(event(230));
+    expect(envelopes).toContainEqual({ ...event(230), group });
+    // An event that does not fit for another reason stays a visible failure.
+    statuses.set("receivera", 422);
+    await broker.accept({ ...event(231), group }, 2);
+    await broker.work();
+    expect((await broker.deliveries({ app: "receivera", state: "failed" })).items[0]).toMatchObject({
+      eventId: id(231),
+      code: "schema_mismatch",
+    });
+  });
+  test("an event that an earlier Core could not deliver because of its group arrives when an administrator delivers it again", async () => {
+    entries = entries.filter(({ appId }) => appId !== "receiverb");
+    declareGroup(true);
+    await broker.accept({ ...event(232), group }, 1);
+    await broker.accept({ ...event(233), group }, 2);
+    // The earlier Core gives up after the first 422 of the subscriber.
+    await sql`UPDATE events.app_deliveries SET state = 'failed', code = 'schema_mismatch', attempts = 1 WHERE event_id = ${id(232)}::uuid`;
+    strictReceivers.add("receivera");
+    await broker.work();
+    // The later event about the same thing waits for it.
+    expect(envelopes).toEqual([]);
+    const [failed] = (await broker.deliveries({ state: "failed" })).items;
+    await broker.redeliver(String(failed!.id), { uid: "operator" });
+    await broker.work();
+    expect((await broker.deliveries({ state: "done" })).items).toHaveLength(2);
+    expect(envelopes).toEqual([event(232), event(233)]);
+  });
+  test("Core stores an event of exactly 4,096 bytes with a group and refuses one byte more", async () => {
+    entries[0] = {
+      ...entries[0]!,
+      manifest: compileCapabilityManifest("eventsource", {
+        protocolVersion: 2,
+        types: { item: { title: "Item", description: "An item." } },
+        events: {
+          changed: {
+            version: 1,
+            title: "Changed",
+            description: "An item changed.",
+            subject: "item",
+            group: "item",
+            schema: z.strictObject({ text: z.string().max(4000) }),
+          },
+        },
+      }),
+    };
+    const sized = (n: number, length: number) => ({ ...event(n), group, data: { text: "x".repeat(length) } });
+    const [empty] = await sql<{ bytes: number }[]>`SELECT octet_length(${JSON.stringify(sized(240, 0))}::text::jsonb::text) AS bytes`;
+    const free = 4096 - empty!.bytes;
+    await broker.accept(sized(240, free), 1);
+    await broker.accept(sized(241, free + 1), 2);
+    expect(await stored(240)).toEqual({ state: "accepted", code: null });
+    expect(await stored(241)).toEqual({ state: "rejected", code: "event_too_large" });
   });
   test("status reports retained rejection count and latest ten metadata-only rejections", async () => {
     for (let number = 60; number < 72; number++) await broker.accept({ ...event(number), data: { id: "private-invalid-value" } }, number);

@@ -6,6 +6,7 @@ import {
   type CapabilityManifest,
   CLOUD_RESOURCE_ID_MAX_LENGTH,
   CloudResourceRefSchema,
+  capabilityEventGroup,
   UniversalSearchDataSchema,
   UniversalSearchInputSchema,
 } from "../contracts/capabilities";
@@ -153,11 +154,13 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
     }
     for (const event of byId(app.events ?? [])) {
       if (event.automation === false) continue;
+      const group = capabilityEventGroup(app, event.localId);
       manifest.events.push({
         type: `${app.appId}.${event.localId}`,
         version: event.version,
         subject: `${app.appId}.${event.subject}`,
         place: event.place ? `${app.appId}.${event.place}` : null,
+        ...(group ? { group: `${app.appId}.${group}` } : {}),
         dataSchema: structuredClone(event.dataSchema),
         schemaHash: event.schemaHash,
       });
@@ -323,7 +326,9 @@ export function generateCodeSdk(manifests: readonly CapabilityManifest[], option
     const events = manifest.events.map((event, index) => {
       const data = schemaTypes(event.dataSchema, `Event${index}`, [], shapes);
       declarations.push(...data.declarations);
-      return `${quote(event.type)}: CodeEvent<${quote(event.type)}, ${data.type}>`;
+      // Optional: an event from before its app declared the group arrives without one.
+      const group = event.group ? ` & { group?: { type: ${quote(event.group)}; id: string } }` : "";
+      return `${quote(event.type)}: CodeEvent<${quote(event.type)}, ${data.type}>${group}`;
     });
     declarations.push(
       `export type CodeEvent<Type extends string, Data> = {
