@@ -19,11 +19,11 @@ const budgets = [
   // values. Before you raise one, look for code that the first picture does not need: a part that the server draws can also
   // load on demand and keep its picture (`onDemandView`), and a file shared with the phone brings the page's half of it there.
   // Each limit is the size measured 2026-12-30 on the test VM (#7431) plus 24 KiB.
-  // PHONE
+  // 2,331,144 B: the phone; the files it shares hold only what it uses.
   { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2301 },
-  // PAGE
+  // 2,875,538 B: the page, without the four views.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 2833 },
-  // PANEL
+  // 2,863,470 B: the panel, without the list of Code.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 2821 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
