@@ -12,6 +12,7 @@ export type AiConversationService = {
   createConversation(input: AiConversationOwnerInput & { title: string }): Promise<string>;
   getConversation(input: Partial<AiConversationOwnerInput> & { conversationId: string }): Promise<string>;
   listMessages(input: { conversationId: string }): Promise<string[]>;
+  findDraft(input: AiConversationOwnerInput): Promise<string>;
 };`,
   "packages/cloud/src/ai/maps.ts": `
 export const aiMaps = { save: async (conversationId: string, ownerUserId: string, value: string) => value, get: async (conversationId: string) => conversationId };
@@ -41,7 +42,7 @@ const FILE = "apps/notes/src/chats.ts";
 const linesOf = (source: string, file = FILE) => checkChatOwnerSource(file, source, known).map(({ line }) => line);
 
 test("the functions that take the owner of a chat are read from the platform", () => {
-  expect([...known.methods]).toEqual(["getConversation"]);
+  expect([...known.methods]).toEqual(["getConversation", "findDraft"]);
   expect([...known.functions].sort()).toEqual([
     ["aiMaps.save", 1],
     ["listQuestions", null],
@@ -97,6 +98,43 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     "aiConversations.getConversation({ conversationId, ownerUserId });\nstore.getConversation({ conversationId, owner: { type: 'user', userId } });\n(deps.store ?? aiConversations).getConversation({ conversationId, ownerUserId: user.id });",
     [1, 2, 3],
   ],
+  // Neither a `conversationId` nor the name of the method helps here.
+  "a method of the service, however the service is reached": [
+    [
+      "aiConversations.findDraft({ ownerUserId });",
+      "(aiConversations).findDraft({ ownerUserId });",
+      "(deps.store ?? aiConversations).findDraft({ ownerUserId });",
+      "(deps.store || aiConversations)?.findDraft({ ownerUserId });",
+      "(ready && aiConversations).findDraft({ ownerUserId });",
+      "(test ? fake : aiConversations).findDraft({ ownerUserId });",
+      "deps.store!.findDraft({ ownerUserId });",
+      "stores[0].findDraft({ ownerUserId });",
+      "storeOf(deps).findDraft({ ownerUserId });",
+      "(await import('./store')).aiConversations.findDraft({ ownerUserId });",
+      "(store satisfies Store as Store).findDraft({ ownerUserId });",
+      "(deps.find ?? aiConversations.findDraft)({ ownerUserId });",
+      "const { findDraft } = aiConversations; findDraft({ ownerUserId });",
+      "const { findDraft: find } = aiConversations; find({ ownerUserId });",
+      "const load = ({ findDraft: one }: Store) => one({ ownerUserId });",
+    ].join("\n"),
+    Array.from({ length: 15 }, (_, index) => index + 1),
+  ],
+  "a function of the platform, however it is reached": [
+    [
+      "(deps.maps ?? aiMaps).save(id, user.id, value);",
+      "deps.aiMaps!.save(id, user.id, value);",
+      "(aiMaps).save(id, user.id, value);",
+      "const { save } = aiMaps; save(id, user.id, value);",
+      "ai.listQuestions({ ownerUserId });",
+      "(deps.questions ?? listQuestions)({ ownerUserId });",
+      "(await import('@k2b/cloud/ai')).readReview(location, user.id);",
+    ].join("\n"),
+    [1, 2, 3, 4, 5, 6, 7],
+  ],
+  "an owner that is handed over only sometimes": [
+    "aiConversations.findDraft(person ? { ownerUserId } : { owner });\naiConversations.findDraft({ ...(person ? { ownerUserId } : {}) });\ndeps.stat(person ? { conversationId, ownerUserId } : {});",
+    [1, 2, 3],
+  ],
   "an owner in an object from this file": [
     "const input = { ownerUserId: user.id };\naiConversations.getConversation({ ...input, conversationId });\naiConversations.getConversation(input);\nconst load = (query: { ownerUserId: string; conversationId: string }) => aiConversations.getConversation(query);",
     [2, 3, 4],
@@ -110,8 +148,8 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     [1, 2],
   ],
   "the stored owner of a chat": [
-    "if (chat.createdByUserId !== user.id) stop();\ncall(input.conversation?.createdByServiceAccountId);\nconst row = await store.getConversation({ conversationId });\ncall(row.createdByUserId);\nconst { createdByUserId } = row;\nconst own = (one: AiConversation) => one.createdByUserId === user.id;",
-    [1, 2, 4, 5, 6],
+    "if (chat.createdByUserId !== user.id) stop();\ncall(input.conversation?.createdByServiceAccountId);\nconst row = await store.getConversation({ conversationId });\ncall(row.createdByUserId);\nconst { createdByUserId } = row;\nconst own = (one: AiConversation) => one.createdByUserId === user.id;\nconst maybe = id ? await (deps.store ?? store).getConversation({ conversationId }) : null;\ncall(maybe?.createdByUserId, (chat ?? other).createdByUserId);",
+    [1, 2, 4, 5, 6, 8, 8],
   ],
 };
 for (const [name, [source, lines]] of Object.entries(counted)) test(`counts: ${name}`, () => expect(linesOf(source)).toEqual(lines));
@@ -134,7 +172,13 @@ listAgents({ ownerUserId: user.id });
 mailbox.createdByUserId === user.id;
 const { createdByUserId } = mailbox;
 z.object({ conversationId: z.string(), ownerUserId: z.string() });
-maps.save(id, user.id, value);`,
+maps.save(id, user.id, value);
+(deps.maps ?? maps).save(id, user.id, value);
+const { save } = notes;
+save(id, user.id, value);
+const findDraft = (input: { ownerUserId: string }) => input;
+findDraft({ ownerUserId: user.id });
+(mailbox ?? other).createdByUserId;`,
   "reading a chat without an owner": `aiConversations.getConversation({ conversationId });
 aiMaps.get(id);
 aiConversations.listMessages({ conversationId });`,

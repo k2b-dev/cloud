@@ -12,7 +12,8 @@
  * - a call that hands the owner of a chat to a function that reads chats. These functions are read from
  *   `packages/cloud/src/ai`: the methods of `AiConversationService` and every exported function or object method there
  *   with a parameter `ownerUserId`, on its own or in an object. An `ownerUserId` next to a `conversationId` or `chatId`, or in
- *   a call named after a conversation, counts under every function name;
+ *   a call named after a conversation, counts under every function name. It does not matter how the function is reached:
+ *   `(deps.store ?? aiConversations).listConversations(…)` is the same as `aiConversations.listConversations(…)`;
  * - reading `createdByUserId` or `createdByServiceAccountId` of a chat, found by its name (`chat`, `conversation`), by the
  *   type `AiConversation`, or by the call it comes from.
  *
@@ -23,7 +24,9 @@
  *
  * Gaps the rule does not see:
  * - `SELECT *` or `alias.*`, and a table or column name that code puts together (`${"ai." + table}`);
- * - a property that is read with brackets (`chat["createdByUserId"]`);
+ * - a property that is read with brackets (`chat["createdByUserId"]`), also when it is a function that is called;
+ * - a function that gets another name before its call (`const list = aiConversations.listConversations`), or that is handed
+ *   on without a call. One that is taken out of its object counts (`const { listConversations: list } = aiConversations`);
  * - a fragment whose alias is bound in another file, unless the alias is `chat` or `conversation`;
  * - a function that takes the owner under another name (`userId`), and an object that holds an `ownerUserId` whose
  *   type stands in another file. The statement in such a function counts where it is written;
@@ -299,9 +302,25 @@ export const checkChatOwnerSource = (file: string, source: string, known: OwnerF
 
   const unwrap = (node: ts.Expression): ts.Expression => {
     let inner = node;
-    while (ts.isParenthesizedExpression(inner) || ts.isNonNullExpression(inner) || ts.isAsExpression(inner) || ts.isAwaitExpression(inner))
+    while (
+      ts.isParenthesizedExpression(inner) ||
+      ts.isNonNullExpression(inner) ||
+      ts.isAsExpression(inner) ||
+      ts.isSatisfiesExpression(inner) ||
+      ts.isAwaitExpression(inner)
+    )
       inner = inner.expression;
     return inner;
+  };
+  /** Every value that an expression can have, through brackets, `??`, `||`, `&&` and `? :`. */
+  const valuesOf = (expression: ts.Expression): ts.Expression[] => {
+    const node = unwrap(expression);
+    if (ts.isConditionalExpression(node)) return [...valuesOf(node.whenTrue), ...valuesOf(node.whenFalse)];
+    if (!ts.isBinaryExpression(node)) return [node];
+    const operator = node.operatorToken.kind;
+    if (operator === ts.SyntaxKind.QuestionQuestionToken || operator === ts.SyntaxKind.BarBarToken)
+      return [...valuesOf(node.left), ...valuesOf(node.right)];
+    return operator === ts.SyntaxKind.AmpersandAmpersandToken ? valuesOf(node.right) : [node];
   };
   const declarationOf = (node: ts.Expression) =>
     ts.isIdentifier(node) ? checker().getSymbolAtLocation(node)?.valueDeclaration : undefined;
@@ -309,46 +328,61 @@ export const checkChatOwnerSource = (file: string, source: string, known: OwnerF
     ts.isIdentifier(node) ? node.text : ts.isPropertyAccessExpression(node) ? node.name.text : undefined;
 
   /** Whether this value is a chat: by its name, its declared type, or where it comes from. */
-  const isChat = (expression: ts.Expression): boolean => {
-    const node = unwrap(expression);
-    if (CHAT_NAME.test(lastName(node) ?? "")) return true;
-    if (ts.isCallExpression(node)) return known.methods.has(lastName(node.expression) ?? "");
-    const declaration = declarationOf(node);
-    if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
-    if (declaration.type) return /\bAiConversation\b/.test(declaration.type.getText(sourceFile));
-    return Boolean(declaration.initializer && ts.isCallExpression(unwrap(declaration.initializer)) && isChat(declaration.initializer));
-  };
+  const isChat = (expression: ts.Expression): boolean =>
+    valuesOf(expression).some((node) => {
+      if (CHAT_NAME.test(lastName(node) ?? "")) return true;
+      if (ts.isCallExpression(node)) return targetsOf(node.expression).some(({ name }) => known.methods.has(name));
+      const declaration = declarationOf(node);
+      if (!declaration || !(ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))) return false;
+      if (declaration.type) return /\bAiConversation\b/.test(declaration.type.getText(sourceFile));
+      return Boolean(
+        declaration.initializer && valuesOf(declaration.initializer).some((value) => ts.isCallExpression(value) && isChat(value)),
+      );
+    });
+
+  /** What a call can reach: the name of the function, and the names of the object it is taken from. `null`: from none. */
+  type Target = { name: string; objects: string[] | null };
+  const namesOf = (expression: ts.Expression): string[] =>
+    valuesOf(expression).flatMap((node) => {
+      const name = lastName(node);
+      return name ? [ts.isIdentifier(node) ? (imported.get(name) ?? name) : name] : [];
+    });
+  const targetsOf = (callee: ts.Expression): Target[] =>
+    valuesOf(callee).flatMap((node): Target[] => {
+      if (ts.isPropertyAccessExpression(node)) return [{ name: node.name.text, objects: namesOf(node.expression) }];
+      if (!ts.isIdentifier(node)) return [];
+      const declaration = declarationOf(node);
+      const taken = declaration && ts.isBindingElement(declaration) && nameOf(declaration.propertyName ?? declaration.name);
+      if (!taken) return [{ name: imported.get(node.text) ?? node.text, objects: null }];
+      const holder = declaration.parent.parent;
+      return [{ name: taken, objects: ts.isVariableDeclaration(holder) && holder.initializer ? namesOf(holder.initializer) : [] }];
+    });
 
   /** The keys of an argument, also those of an object that this file spreads into it or passes by name. */
   const keysOf = (expression: ts.Expression): Set<string> => {
-    const node = unwrap(expression);
     const keys = new Set<string>();
-    if (ts.isObjectLiteralExpression(node)) {
-      for (const property of node.properties) {
-        if (ts.isSpreadAssignment(property)) for (const key of keysOf(property.expression)) keys.add(key);
-        const name = nameOf(property.name);
-        if (name) keys.add(name);
+    for (const node of valuesOf(expression))
+      if (ts.isObjectLiteralExpression(node)) {
+        for (const property of node.properties) {
+          if (ts.isSpreadAssignment(property)) for (const key of keysOf(property.expression)) keys.add(key);
+          const name = nameOf(property.name);
+          if (name) keys.add(name);
+        }
+      } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
+        const type = checker().getTypeAtLocation(node);
+        for (const key of [...OWNER_KEYS, "conversationId", "chatId"])
+          if ((type.isUnion() ? type.types : [type]).some((member) => member.getProperty(key))) keys.add(key);
       }
-    } else if (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)) {
-      const type = checker().getTypeAtLocation(node);
-      for (const key of [...OWNER_KEYS, "conversationId", "chatId"])
-        if ((type.isUnion() ? type.types : [type]).some((member) => member.getProperty(key))) keys.add(key);
-    }
     return keys;
   };
 
-  const handsOwner = (node: ts.CallExpression): boolean => {
-    const callee = unwrap(node.expression);
-    const local = lastName(callee);
-    if (!local) return false;
-    const name = ts.isIdentifier(callee) ? (imported.get(local) ?? local) : local;
+  const handsOwner = (node: ts.CallExpression, { name, objects }: Target): boolean => {
     if (CREATES.has(name) || name.startsWith("conversationOwner")) return false;
-    const owner = ts.isPropertyAccessExpression(callee) ? lastName(callee.expression) : undefined;
-    const key = owner ? `${imported.get(owner) ?? owner}.${name}` : name;
-    const method = owner !== undefined && known.methods.has(name);
-    const position = known.functions.get(key);
-    if (typeof position === "number") return node.arguments.length > position;
-    const takesOwner = method || position === null;
+    // Stores and functions are passed around under many names, so their own name is enough. A method of another object is
+    // known only together with that object.
+    const positions = [name, ...(objects ?? []).map((object) => `${object}.${name}`)].map((key) => known.functions.get(key));
+    if (positions.some((position) => typeof position === "number" && node.arguments.length > position)) return true;
+    const takesOwner = (objects !== null && known.methods.has(name)) || positions.includes(null);
     return node.arguments.some((argument) => {
       if (takesOwner) {
         const keys = keysOf(argument);
@@ -356,11 +390,13 @@ export const checkChatOwnerSource = (file: string, source: string, known: OwnerF
       }
       // Under another name it has to be written out, because a whole value that is passed on may carry an owner for another
       // reason. `z.object({ ownerUserId: … })` and its like describe a shape.
-      const written = unwrap(argument);
-      if (owner === "z" || !ts.isObjectLiteralExpression(written)) return false;
-      if (!written.properties.some((property) => nameOf(property.name) === "ownerUserId")) return false;
-      const keys = keysOf(written);
-      return keys.has("conversationId") || keys.has("chatId") || /conversation/i.test(name);
+      if (objects?.includes("z")) return false;
+      return valuesOf(argument).some((written) => {
+        if (!ts.isObjectLiteralExpression(written)) return false;
+        if (!written.properties.some((property) => nameOf(property.name) === "ownerUserId")) return false;
+        const keys = keysOf(written);
+        return keys.has("conversationId") || keys.has("chatId") || /conversation/i.test(name);
+      });
     });
   };
 
@@ -384,10 +420,8 @@ export const checkChatOwnerSource = (file: string, source: string, known: OwnerF
       if (!definesIndex && (!isName || inserted)) addSql(node);
     }
     if (ts.isCallExpression(node)) {
-      const callee = unwrap(node.expression);
-      const name = lastName(callee) ?? "";
-      if ((ts.isIdentifier(callee) ? (imported.get(name) ?? name) : name) === FILTER) report(node.getStart(sourceFile));
-      else if (handsOwner(node)) report(node.getStart(sourceFile));
+      const targets = targetsOf(node.expression);
+      if (targets.some((target) => target.name === FILTER || handsOwner(node, target))) report(node.getStart(sourceFile));
     } else if (ts.isPropertyAccessExpression(node) && PROPERTIES.has(node.name.text) && isChat(node.expression)) {
       const written =
         ts.isBinaryExpression(node.parent) && node.parent.left === node && node.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken;
