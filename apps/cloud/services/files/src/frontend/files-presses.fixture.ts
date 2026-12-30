@@ -58,7 +58,7 @@ const watch = (tab: Page, x: number, y: number) =>
   tab.evaluate(
     ([left, top]) => {
       const idIn = (element: Element | null) => {
-        const row = element?.closest("tbody tr, .k2-tile, .k2-row");
+        const row = element?.closest("tbody tr, [role=listitem]");
         return row ? (row.querySelector("a[href]")?.getAttribute("href") ?? null) : (element?.closest("a, button")?.textContent ?? null);
       };
       window.__point = { x: left!, y: top! };
@@ -104,7 +104,7 @@ export const under = (tab: Page, [x, y]: readonly [number, number]) =>
     ([left, top]) =>
       document
         .elementFromPoint(left!, top!)
-        ?.closest("tr, .k2-tile, .k2-row")
+        ?.closest("tbody tr, [role=listitem]")
         ?.querySelector("a[href]")
         ?.getAttribute("href")
         ?.match(/[0-9a-f-]{36}/)?.[0] ?? null,
