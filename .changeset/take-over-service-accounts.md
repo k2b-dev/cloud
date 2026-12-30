@@ -11,4 +11,6 @@ If an object is gone or in the trash, its accounts go on waiting and their keys 
 
 If an administrator enables or disables an account at the moment when its application takes it over, the answer is now `409`. Each key then has an account of its own, so check them and try again.
 
+Removing access no longer waits until another removal somewhere else in Cloud is finished.
+
 Before you update, look up the scheduled mails that somebody planned with an API key, also with a personal one. Mail refuses most of them after the update and puts them back into the drafts. The update notes have the query.

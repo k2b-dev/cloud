@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { ok } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { Hono } from "hono";
 import { z } from "zod";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
@@ -16,7 +16,13 @@ import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "..
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
-import { type AuthContext, getEffectivePermission, hasPermission, type PermissionLevel } from "../../../packages/cloud/src/server";
+import {
+  type AuthContext,
+  deleteAccess,
+  getEffectivePermission,
+  hasPermission,
+  type PermissionLevel,
+} from "../../../packages/cloud/src/server";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
 import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
@@ -37,6 +43,7 @@ import {
   sensorsBefore,
   shelfAccess,
   shelvesBefore,
+  withoutIdleLimit,
 } from "./service-account-takeover.test-fixture";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
@@ -1086,7 +1093,7 @@ suiteFor(
         deletion = end(ending);
         await somebodyWaits("advisory");
       };
-      await startLibrary();
+      await startLibrary(withoutIdleLimit(shelvesBefore));
       expect(deletion).toBeDefined();
       await deletion;
       expect(await accountRow(first.id)).toMatchObject({ status: "waiting" });
@@ -1289,7 +1296,10 @@ suiteFor(
           return before.objects(tx, ids);
         },
       });
-      await Promise.all([startLibrary(together(LIBRARY, shelvesBefore)), startMeters(together(METERS, sensorsBefore))]);
+      await Promise.all([
+        startLibrary(withoutIdleLimit(together(LIBRARY, shelvesBefore))),
+        startMeters(withoutIdleLimit(together(METERS, sensorsBefore))),
+      ]);
       // A repeated package looks up again.
       expect(lookups).toEqual({ [LIBRARY]: [5], [METERS]: [5] });
       for (const { id } of missing) expect(await accountRow(id)).toMatchObject({ name: `${TITLE} API keys` });
@@ -1324,7 +1334,7 @@ suiteFor(
         hooks.before = during;
       };
       hooks.before = during;
-      await startLibrary();
+      await startLibrary(withoutIdleLimit(shelvesBefore));
       // Also after the grant that it writes for the new account.
       expect(seen).toEqual(["objects", "write"]);
       expect(statuses).toEqual([200, 200, 200, 200]);
@@ -1344,7 +1354,7 @@ suiteFor(
         block = status(accountId, "disabled");
         await somebodyWaits();
       };
-      await startLibrary();
+      await startLibrary(withoutIdleLimit(shelvesBefore));
       expect(await block).toBe("CONFLICT");
       const second = (await keyRow(keys.Two!.id))!.account;
       expect([await status(accountId), await status(second)]).toEqual(["active", "active"]);
@@ -1381,7 +1391,7 @@ suiteFor(
         deletion = remove(during);
         await somebodyWaits();
       };
-      await startLibrary();
+      await startLibrary(withoutIdleLimit(shelvesBefore));
       expect(deletion).toBeDefined();
       await Promise.all([before, deletion]);
       // One was taken over and then ended with its object. The other one had no object any more.
@@ -1496,7 +1506,56 @@ suiteFor(
         for (const { token } of Object.values(account.keys)) expect(await levelAtShelf(token, shelfIds[index]!)).toBe("write");
     }, 60_000);
 
-    test("loses its transaction after a minute, so nothing stays locked", async () => {
+    test("holds up nobody after it removed an access, neither another application nor people", async () => {
+      await forgetWaiting();
+      const ended = await addShelf();
+      const atEnded = await addShelfAccount(ended, { grant: "write", keys: { One: { scopes: ["write"] } } });
+      await startLibrary();
+      const sensorId = await addSensor();
+      // The scopes of both keys give less than the grants of their accounts, so both takeovers remove an access.
+      const atShelf = await addShelfAccount(await addShelf(), { grant: "admin", keys: { One: { scopes: ["library:read"] } } });
+      const atSensor = await addAccount([METERS, "meters_probe", sensor.old[sensorId]!], { keys: { One: { scopes: ["meters:send"] } } });
+      await addGrant(shelf.elsewhere, atSensor.id, "write");
+      const [group] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.groups (cn, provider, name) VALUES ('takeover', 'local', 'Takeover') RETURNING id`;
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${person}::uuid, ${group!.id}::uuid)`;
+      const [share] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'read') RETURNING id`;
+
+      // This process never loses its transaction, so nothing below can go on only because PostgreSQL ended it.
+      const hanging = await hangingAt("write", "1");
+      try {
+        const promptly = <T>(change: (tx: TransactionSQL) => Promise<T>) =>
+          sql.begin(async (tx) => {
+            await tx`SET LOCAL lock_timeout = '2s'`;
+            return change(tx);
+          });
+        expect(await promptly((tx) => deleteAccess({ id: share!.id }, tx))).toMatchObject({ ok: true });
+        await promptly((tx) => tx`DELETE FROM auth.user_groups_v2 WHERE group_id = ${group!.id}::uuid`.execute());
+        await as(LIBRARY, () => promptly((tx) => resourceEnded(tx, { type: "library.shelf", id: ended })));
+        expect(await accountRow(atEnded.id)).toBeUndefined();
+
+        let lookups = 0;
+        await startMeters({
+          ...sensorsBefore,
+          objects: (tx, ids) => {
+            lookups++;
+            return sensorsBefore.objects(tx, ids);
+          },
+        });
+        expect(lookups).toBe(1);
+        expect(await grantAt(shelf.elsewhere, atSensor.id)).toBeUndefined();
+        expect(await accountRow(atShelf.id)).toMatchObject({ old: expect.stringMatching(/^library\.bookcase/) });
+      } finally {
+        await hanging.kill();
+      }
+      await startLibrary();
+      expect(await accountRow(atShelf.id)).toMatchObject({ owner: expect.stringMatching(/^library\.shelf/) });
+    }, 60_000);
+
+    test("loses its transaction after five seconds, so nothing stays locked, and the error says so", async () => {
       const id = await addShelf();
       const { id: accountId, keys } = await addShelfAccount(id, { grant: "write", keys: { One: { scopes: ["write"] } } });
       let limit: string | undefined;
@@ -1512,13 +1571,46 @@ suiteFor(
           return shelvesBefore.objects(tx, ids);
         },
       };
-      expect((await failure(() => startLibrary(hangs))).message).toBe("terminating connection due to idle-in-transaction timeout");
-      expect(limit).toBe("1min");
+      expect((await failure(() => startLibrary(hangs))).message).toBe(
+        "The objects of library.bookcase could not be looked up: terminating connection due to idle-in-transaction timeout (25P03). The application ran no statement for 5 seconds. Its functions may only wait for the database",
+      );
+      expect(limit).toBe("5s");
       expect(await accountRow(accountId)).toMatchObject({ old: `library.bookcase/${shelf.old[id]}` });
       await startLibrary();
       expect(await levelAtShelf(keys.One!.token, id)).toBe("write");
     }, 30_000);
   });
+
+  test("a lost connection changes nothing, and the error says what was being taken over", async () => {
+    await forgetWaiting();
+    const id = await addShelf();
+    const { id: accountId, keys } = await addShelfAccount(id, { grant: "write", keys: { One: { scopes: ["read"] } } });
+    const before = await snapshot();
+    for (const [where, message] of [
+      ["objects", "The objects of library.bookcase could not be looked up: "],
+      ["write", `Service account ${accountId} at library.bookcase/${shelf.old[id]} could not be taken over: `],
+    ] as const) {
+      hooks.before = async (what) => {
+        if (what !== where) return;
+        const ended = await sql<{ ended: boolean }[]>`SELECT pg_terminate_backend(pid, 5000) AS ended FROM pg_stat_activity
+          WHERE datname = current_database() AND state = 'idle in transaction' AND pid <> pg_backend_pid()`;
+        expect([...ended]).toEqual([{ ended: true }]);
+      };
+      expect((await failure(startLibrary)).message).toStartWith(message);
+      expect(await snapshot()).toEqual(before);
+    }
+    hooks.before = undefined;
+
+    // Neither an account nor the lookup of the application.
+    await sql`ALTER TABLE auth.service_account_changeover RENAME TO service_account_changeover_away`.simple();
+    try {
+      expect((await failure(startLibrary)).message).toStartWith("The service accounts of library.bookcase could not be taken over: ");
+    } finally {
+      await sql`ALTER TABLE auth.service_account_changeover_away RENAME TO service_account_changeover`.simple();
+    }
+    await startLibrary();
+    expect(await levelAtShelf(keys.One!.token, id)).toBe("read");
+  }, 30_000);
 
   test("a killed process leaves whole packages, and the next start goes on", async () => {
     await forgetWaiting();

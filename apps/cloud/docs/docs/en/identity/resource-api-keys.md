@@ -405,6 +405,10 @@ does in the example. The function does not touch its accounts. They go on waitin
 stay refused, and your application starts. Once somebody restores the object, the next start
 of your application takes them over. A missing answer stops the takeover.
 
+If your application gives the ID of a deleted object to a new one, answer `null` for the
+accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
+to use an ID again.
+
 Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
 scope that opened the object, and give each one the level of the declaration. All other
@@ -475,7 +479,8 @@ say for the update to this version.
 The function works through 100 objects at a time, each time in one transaction. If one
 fails, this package changes nothing, the function throws, and your application does not
 start. The packages before stay. The next start goes on there. The error names the account
-and the object.
+and the object, or your application and the old type if the package failed outside of a
+single account, for example in `objects` or because the database was gone.
 
 Several applications can start at the same time, and none of them waits until another one
 is done. Two containers of your application take turns, one package at a time. If another
@@ -484,8 +489,9 @@ the package waits and tries again. After five minutes the function throws, and t
 names the application, the old type and the reason.
 
 If your application hangs in the middle of a package, PostgreSQL ends the transaction after
-one minute without a statement. The package then changes nothing, and what it had locked is
-free again. So read only from the database in `objects`, and do not wait for anything else.
+five seconds without a statement. The package then changes nothing, what it had locked is
+free again, and the function throws. So use only the database in `objects` and in your
+`grants`, and do not wait for anything else. A slow query does not count.
 
 Your application is not ready until the function is done. With thousands of keys this can
 take minutes. The log shows the progress, and a restart meanwhile does no harm.

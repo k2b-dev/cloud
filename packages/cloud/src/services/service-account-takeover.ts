@@ -14,7 +14,7 @@ import { credentialScopeCeiling } from "../server/credential-scope";
 import { AccessMutationBusyError, hasPermission, PERMISSION_LEVELS, type PermissionLevel } from "../server/services/access";
 import { audit } from "./audit";
 import { logger } from "./logging";
-import { errorText, withoutDatabaseValues } from "./logging/database-error";
+import { databaseErrorFacts, errorText, withoutDatabaseValues } from "./logging/database-error";
 import { toPgTextArray, toPgUuidArray } from "./postgres";
 import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } from "./resource-end";
 
@@ -66,8 +66,11 @@ const PROGRESS_EVERY_MS = 30_000;
 /** A package that another transaction blocks runs again. One attempt waits only LOCK_WAIT_MS for it. */
 const GIVE_UP_AFTER_MS = 5 * 60_000;
 const PAUSE_MS = 250;
-/** PostgreSQL ends a package whose application says nothing more, so what it locked does not stay locked. */
-const IDLE_LIMIT_MS = 60_000;
+/**
+ * PostgreSQL ends a package whose application says nothing more. Until then an administrator cannot block its accounts, so
+ * this is short. A slow statement does not count, only the time between two of them.
+ */
+const IDLE_LIMIT_MS = 5_000;
 /** As in Core, for an account without a key or with several. German texts say "API Key" as well. */
 const NEUTRAL_NAME = "API key";
 /** The reason that the entries of Core have, too. */
@@ -86,15 +89,26 @@ class TakenOverElsewhereError extends Error {}
 const isBlocked = (error: unknown) =>
   error instanceof AccessMutationBusyError || error instanceof TakenOverElsewhereError || isLockConflict(error);
 
+/** SQLSTATE `idle_in_transaction_session_timeout` */
+const wasIdle = (error: unknown) => databaseErrorFacts(error)?.code === "25P03";
 /** Says what failed. The error of the database can quote a whole row, also with the hash of a key, so that is left out. */
-const naming = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-  try {
-    return await run();
-  } catch (error) {
-    if (isBlocked(error)) throw error;
-    throw new Error(`${what}: ${errorText(error)}`, { cause: withoutDatabaseValues(error) });
-  }
+const failed = (what: string, error: unknown) =>
+  new Error(
+    `${what}: ${errorText(error)}${wasIdle(error) ? `. The application ran no statement for ${IDLE_LIMIT_MS / 1000} seconds. Its functions may only wait for the database` : ""}`,
+    { cause: withoutDatabaseValues(error) },
+  );
+/**
+ * What fails if one attempt fails now. If its connection ends, the transaction fails at once, and no function in it can say
+ * where it was. So `runPackage()` says it for every error.
+ */
+type Attempt = { failing?: string };
+const naming = async <T>(attempt: Attempt, what: string, run: () => Promise<T>): Promise<T> => {
+  attempt.failing = what;
+  const result = await run();
+  attempt.failing = undefined;
+  return result;
 };
+const failedPackage = ({ appId, before }: Source) => `The service accounts of ${appId}.${before.type} could not be taken over`;
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
@@ -188,9 +202,9 @@ const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | 
 };
 
 /** The public id of each object, or `null` for one that is gone. Locks every object that is there. */
-const objectsToday = async (tx: TransactionSQL, source: Source, ids: string[]): Promise<Map<string, string | null>> => {
+const objectsToday = async (tx: TransactionSQL, source: Source, attempt: Attempt, ids: string[]): Promise<Map<string, string | null>> => {
   const typeBefore = `${source.appId}.${source.before.type}`;
-  const answers = await naming(`The objects of ${typeBefore} could not be looked up`, () => source.before.objects(tx, ids));
+  const answers = await naming(attempt, `The objects of ${typeBefore} could not be looked up`, () => source.before.objects(tx, ids));
   const objects = new Map(answers.map(({ before, id }) => [before, id]));
   const type = `${source.appId}.${source.type}`;
   for (const id of ids) {
@@ -355,7 +369,7 @@ type Done = { accounts: number; objectMissing: number; last: string };
  * It does not take the directory lock of `lockAccessMutationAuthority()`, because it decides nothing from groups or
  * settings.
  */
-const takeOverPackage = async (tx: TransactionSQL, source: Source, after: string | null): Promise<Done | null> => {
+const takeOverPackage = async (tx: TransactionSQL, source: Source, attempt: Attempt, after: string | null): Promise<Done | null> => {
   await requireReadCommitted(tx, "The takeover of service accounts");
   const [converted] = await tx`SELECT 1 FROM auth.service_account_changeover`;
   if (!converted) throw new Error("Core has not converted the service accounts yet. Start the new Core before the applications.");
@@ -376,7 +390,7 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, after: string
   const accounts = await nextAccounts(tx, source, after);
   const ids = [...new Set(accounts.map((account) => account.object_before))];
   if (!ids.length) return null;
-  const objects = await objectsToday(tx, source, ids);
+  const objects = await objectsToday(tx, source, attempt, ids);
   const done: Done = { accounts: 0, objectMissing: 0, last: "" };
   for (const account of accounts) {
     const today = objects.get(account.object_before);
@@ -384,7 +398,7 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, after: string
       done.objectMissing++;
       continue;
     }
-    await naming(failedAt(source, account), () => takeOverAccount(tx, source, today, account));
+    await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
     done.accounts++;
   }
   const [{ last }] = await tx<[{ last: string }]>`SELECT max(id) AS last FROM unnest(${toPgTextArray(ids)}::text[]) id`;
@@ -394,13 +408,17 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, after: string
 const runPackage = async (db: SQL, source: Source, after: string | null): Promise<Done | null> => {
   const started = performance.now();
   for (;;) {
+    const attempt: Attempt = {};
     try {
-      return await db.begin((tx) => takeOverPackage(tx, source, after));
+      return await db.begin((tx) => takeOverPackage(tx, source, attempt, after));
     } catch (error) {
-      if (!isBlocked(error)) throw error;
+      if (!isBlocked(error)) {
+        const what = attempt.failing ?? (databaseErrorFacts(error) ? failedPackage(source) : undefined);
+        throw what ? failed(what, error) : error;
+      }
       if (performance.now() - started >= GIVE_UP_AFTER_MS)
         throw new Error(
-          `The service accounts of ${source.appId}.${source.before.type} could not be taken over, because other transactions blocked them for ${GIVE_UP_AFTER_MS / 60_000} minutes: ${errorText(error)}. The next start goes on here`,
+          `${failedPackage(source)}, because other transactions blocked them for ${GIVE_UP_AFTER_MS / 60_000} minutes: ${errorText(error)}. The next start goes on here`,
           { cause: withoutDatabaseValues(error) },
         );
       await Bun.sleep(PAUSE_MS);
@@ -442,7 +460,9 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   const started = performance.now();
   const [found] = await sql<
     { waiting: number }[]
-  >`SELECT count(*)::int AS waiting FROM auth.service_accounts a WHERE ${waitingAccounts(source, null)}`;
+  >`SELECT count(*)::int AS waiting FROM auth.service_accounts a WHERE ${waitingAccounts(source, null)}`.catch((error: unknown) => {
+    throw failed(failedPackage(source), error);
+  });
   const waiting = found?.waiting ?? 0;
   const about = { type: `${appId}.${type}` };
   if (waiting)

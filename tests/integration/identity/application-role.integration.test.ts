@@ -211,7 +211,12 @@ databaseSuite()("an application with a database role of its own", () => {
       const needed = grants.filter((grant) => /oauth|service_account_changeover/.test(grant));
       expect(needed).toHaveLength(3);
       for (const grant of needed) {
-        expect(await refused(takeOver)).toBe("42501");
+        // Its message says what the application was doing.
+        expect(await refused(takeOver)).toMatchObject({
+          message: expect.stringMatching(
+            /^The service accounts of library\.bookcase could not be taken over: permission denied .*\(42501\)$/,
+          ),
+        });
         await sql.unsafe(grant).simple();
       }
       expect(await refused(takeOver)).toBeNull();

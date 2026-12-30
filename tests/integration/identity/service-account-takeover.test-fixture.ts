@@ -100,6 +100,15 @@ export const sensorsBefore: ServiceAccountsBefore = {
   scopes: { "meters:send": "write", write: "write", admin: "write" },
 };
 
+/** Without the time limit of a hanging application, for a test that works beside an open package. */
+export const withoutIdleLimit = (before: ServiceAccountsBefore): ServiceAccountsBefore => ({
+  ...before,
+  objects: async (tx, ids) => {
+    await tx`SET LOCAL idle_in_transaction_session_timeout = 0`;
+    return before.objects(tx, ids);
+  },
+});
+
 export const createTables = async () => {
   await sql`CREATE TABLE library_shelves (id text PRIMARY KEY, old_id text NOT NULL UNIQUE)`;
   await sql`CREATE TABLE library_access (shelf_id text NOT NULL REFERENCES library_shelves(id) ON DELETE CASCADE,
@@ -117,6 +126,7 @@ if (import.meta.main) {
     console.log("stopped here");
     await new Promise<void>(() => {});
   };
-  await takeOverServiceAccounts(library, "shelf", shelvesBefore);
+  // Nothing may depend on PostgreSQL ending it.
+  await takeOverServiceAccounts(library, "shelf", withoutIdleLimit(shelvesBefore));
   process.exit(0);
 }

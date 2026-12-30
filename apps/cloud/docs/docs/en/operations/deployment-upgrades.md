@@ -291,12 +291,16 @@ Read its log. As long as the number grows, wait. You can also stop the applicati
 start it again at any time: that does no harm, and it goes on where it stopped.
 
 You can start all applications at the same time. None of them waits until another one is done,
-and if one hangs, the others finish all the same. Several containers of the same application
+and if one hangs, the others finish all the same. If an application says nothing to the
+database for five seconds in the middle of its work, the database takes back the last step,
+the log says so, and the application does not start. If it was only slow for a moment, start it
+again: it goes on where it stopped. Several containers of the same application
 take turns. People can already work in the applications that are ready.
 
 If the takeover fails, the application does not start, and its log names the account and the
-object. If something else blocked the accounts in the database for five minutes, the log
-names the type and the reason instead. The accounts that it had already taken over work, all
+object. If the cause is not a single account, the log names the application, the type and the
+reason instead, for example that the connection to the database ended or that something else
+blocked the accounts for five minutes. The accounts that it had already taken over work, all
 others still wait, and other applications are not affected. Fix the cause and start the
 application again. It goes on where it stopped.
 
