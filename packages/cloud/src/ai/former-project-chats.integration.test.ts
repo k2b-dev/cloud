@@ -335,32 +335,45 @@ suiteFor(
       }, 30_000);
 
   /**
-   * The first statement that wants to read a stored Project while `run` is pending. Every table of the Projects is locked
-   * meanwhile, so such a statement waits and names itself, also when its caller would hide a failure.
+   * The first table of the Projects that a statement wants to read while `run` is pending. All of them are locked
+   * meanwhile, so such a statement waits and is seen, also when its caller would hide a failure. Two triggers stay off,
+   * because they only look up the id that a chat still stores: the foreign key, and live events until #7308.
    */
-  const readsOfProjects = async (run: () => Promise<unknown>): Promise<string | null> => {
+  const projectTableRead = async (run: () => Promise<unknown>): Promise<string | null> => {
     const tables = await sql<{ id: number; name: string }[]>`SELECT c.oid::int AS id,c.oid::regclass::text AS name FROM pg_class c
       WHERE c.relnamespace='ai'::regnamespace AND c.relkind='r' AND c.relname LIKE 'project%' ORDER BY 2`;
     expect(tables.map((table) => table.name)).toEqual(expect.arrayContaining(["ai.projects", "ai.project_access", "ai.project_knowledge"]));
-    let work: Promise<unknown> = Promise.resolve();
-    const found = await sql.begin(async (tx) => {
-      await tx.unsafe(`LOCK TABLE ${tables.map((table) => table.name).join(",")} IN ACCESS EXCLUSIVE MODE`);
-      let pending = true;
-      work = run().finally(() => {
-        pending = false;
+    const live = await sql<{ name: string; owner: string }[]>`SELECT quote_ident(tgname) AS name,tgrelid::regclass::text AS owner
+      FROM pg_trigger WHERE tgname LIKE 'ai_live_%' AND NOT tgisinternal`;
+    const setTriggers = async (state: "ENABLE" | "DISABLE") => {
+      await sql.unsafe(`ALTER TABLE ai.conversations ${state} TRIGGER ALL`);
+      for (const trigger of live) await sql.unsafe(`ALTER TABLE ${trigger.owner} ${state} TRIGGER ${trigger.name}`);
+    };
+    await setTriggers("DISABLE");
+    try {
+      let work: Promise<unknown> = Promise.resolve();
+      const read = await sql.begin(async (tx) => {
+        await tx.unsafe(`LOCK TABLE ${tables.map((table) => table.name).join(",")} IN ACCESS EXCLUSIVE MODE`);
+        let pending = true;
+        work = run().finally(() => {
+          pending = false;
+        });
+        // Awaited below, after the lock is gone.
+        work.catch(() => {});
+        while (pending) {
+          const [waiting] = await tx<{ name: string }[]>`SELECT relation::regclass::text AS name FROM pg_locks
+            WHERE NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+              AND relation::int=ANY(${`{${tables.map((table) => table.id).join(",")}}`}::int[])`;
+          if (waiting) return waiting.name;
+          await Bun.sleep(10);
+        }
+        return null;
       });
-      // The caller waits for it below, after the lock is gone.
-      work.catch(() => {});
-      while (pending) {
-        const [waiting] = await tx<{ query: string }[]>`SELECT a.query FROM pg_locks l JOIN pg_stat_activity a USING(pid)
-          WHERE NOT l.granted AND a.datname=current_database() AND l.relation::int=ANY(${`{${tables.map((table) => table.id).join(",")}}`}::int[])`;
-        if (waiting) return waiting.query;
-        await Bun.sleep(10);
-      }
-      return null;
-    });
-    await work;
-    return found;
+      await work;
+      return read;
+    } finally {
+      await setTriggers("ENABLE");
+    }
   };
 
   test("keeps what an earlier answer read from the Project, and reads nothing from it again", async () => {
@@ -380,7 +393,7 @@ suiteFor(
       sql`SELECT message->'result' AS result FROM ai.messages WHERE conversation_id=${chat.id}::uuid AND role='tool_result'`;
     const before = await results();
 
-    const read = await readsOfProjects(async () => {
+    const read = await projectTableRead(async () => {
       await send(chat, "Und wann wird abgeholt?");
       expect(await settle(chat)).toBe("completed");
     });
