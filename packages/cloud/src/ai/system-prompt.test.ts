@@ -90,7 +90,7 @@ describe("renderAiPlatformPrompt", () => {
     expect(withMemory).toContain("durable and likely useful in future conversations");
     expect(withMemory).toContain("only after the corresponding memory call succeeded");
     expect(withMemory).toContain("These limits apply to explicit requests too");
-    expect(withMemory).toContain("offer Contacts or the Project instead");
+    expect(withMemory).toContain("offer Contacts instead");
 
     const readOnlyMemory = renderAiPlatformPrompt({ user, memoryEnabled: true, memoryToolEnabled: false });
     expect(readOnlyMemory).toContain("# Personalization rules");
@@ -136,7 +136,7 @@ describe("renderAiPlatformPrompt", () => {
     expect(prompt).toContain("when the user wants no suggestions or only a short answer");
     // "Write it shorter" corrects a draft; it does not ask for silence.
     expect(prompt).toContain("shortening a draft is a correction, not such a request.");
-    expect(prompt).toContain("Organization, Project, and user instructions about suggestions take precedence");
+    expect(prompt).toContain("Organization and user instructions about suggestions take precedence");
   });
 
   it("answers what it can do from the user's own work instead of a generic app list", () => {
@@ -586,7 +586,7 @@ const SAFETY_RULES = [
   "Installed apps publish live Queries and Actions through tool discovery. Calls run with the current user's permissions and the owning app authorizes every call; catalog visibility is not access.",
   "Claim success only after the call succeeds.",
   "A workflow default may select a likely Cloud resource, but never grants access; resolve it through the current authorized capability before use.",
-  "- These limits apply to explicit requests too: never save facts, opinions, or health, relationship, or behavior details about other people, except a named person inside a working rule the user stated. Say what you did not save and offer Contacts or the Project instead.",
+  "- These limits apply to explicit requests too: never save facts, opinions, or health, relationship, or behavior details about other people, except a named person inside a working rule the user stated. Say what you did not save and offer Contacts instead.",
   "- Say you remembered, noted, or forgot something only after the corresponding memory call succeeded.",
   "- Never leave a result, decision, warning, or question only in status text; it will be folded away.",
   "- List and read freely inside the workspace. Every access outside it asks the user, so stay inside unless the user names another folder.",
@@ -614,6 +614,8 @@ test("keeps every safety rule verbatim in a prompt with all sections", () => {
     timeZone: "Europe/Berlin",
   });
   for (const rule of SAFETY_RULES) expect(prompt).toContain(rule);
+  // Projects are gone (#7307): the model must not offer one. The projects of Code are written small.
+  expect(prompt).not.toMatch(/\bProjects?\b/);
 });
 
 test("the chat never asks the answer model to generate a follow-up", () => {

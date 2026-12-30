@@ -243,8 +243,8 @@ suiteFor(
     return (await aiConversations.getTurn(target))!.status;
   };
   /**
-   * Every request asked for this model. Nothing of a Project reached it: no word of it, no tool for it, and no folder for
-   * its files.
+   * Every request asked for this model. Nothing of a Project reached it: no word of it or about it, no tool for it, and no
+   * folder for its files.
    */
   const expectClean = (asked: string, ...words: string[]) => {
     expect(requests.length).toBeGreaterThan(0);
@@ -253,6 +253,8 @@ suiteFor(
     const sent = bodies.map(({ model: _asked, ...body }) => JSON.stringify(body)).join("\n");
     expect(sent).not.toMatch(FORMER_PROJECT_WORDS);
     expect(sent).not.toMatch(/search_project|read_project_knowledge|\/project\b|messe-hannover/i);
+    // Neither an instruction nor a tool speaks of Projects, so the model offers none. The projects of Code are written small.
+    expect(sent.match(/.{0,80}\bProjects?\b.{0,40}/g) ?? []).toEqual([]);
     for (const word of words) expect(sent).toContain(word);
   };
   /** A turn that runs, so what the owner sends waits in the queue. */
