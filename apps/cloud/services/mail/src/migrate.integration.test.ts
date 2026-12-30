@@ -12,6 +12,7 @@ import {
   migrate,
 } from "./migrate";
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
+import { addCompactSources } from "./service/compact-source-migrate";
 import { stopDraftDocumentPruning } from "./service/draft-document-log";
 import { migrateDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
 import { migrateRoomAccessIndexes } from "./service/room-access-events";
@@ -1040,6 +1041,33 @@ suite("mail baseline schema", () => {
     } finally {
       await sql`DELETE FROM mail.mailboxes WHERE id = ${mailbox!.id}::uuid`;
     }
+  });
+
+  test("adds the empty place for compact originals beside running readers, without rewriting a message", async () => {
+    await migrate();
+    await sql`DROP TABLE mail.message_compact_sources`;
+    const storage = async () =>
+      (await sql<{ file: number }[]>`SELECT relfilenode::int AS file FROM pg_class WHERE oid = 'mail.message_contents'::regclass`)[0]!.file;
+    const before = await storage();
+    const other = await sql.reserve();
+    try {
+      // A dump or a long read holds this lock. The migration needs none that excludes it, so it does not wait.
+      await other`BEGIN`.simple();
+      await other`LOCK TABLE mail.message_contents IN ACCESS SHARE MODE`.simple();
+      await Promise.all([addCompactSources(sql), addCompactSources(sql)]);
+      await other`COMMIT`.simple();
+      // Later starts take no lock at all: they pass even beside the strongest one.
+      await other`BEGIN`.simple();
+      await other`LOCK TABLE mail.message_contents IN ACCESS EXCLUSIVE MODE`.simple();
+      await addCompactSources(sql);
+    } finally {
+      await other`ROLLBACK`.simple();
+      other.release();
+    }
+    const [table] = await sql<{ rows: number; storage: string }[]>`
+      SELECT (SELECT count(*)::int FROM mail.message_compact_sources) AS rows, attstorage AS storage
+      FROM pg_attribute WHERE attrelid = 'mail.message_compact_sources'::regclass AND attname = 'bytes'`;
+    expect({ ...table, rewritten: (await storage()) !== before }).toEqual({ rows: 0, storage: "e", rewritten: false });
   });
 
   test("orders conversation links with an uncached sequence, added without rewriting the links", async () => {

@@ -5,17 +5,27 @@ import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import katex from "katex";
 import { intersectsMarkdownSpans, mergeMarkdownSpans } from "./_lib/changed-blocks";
 import {
-  blockWidgetLineNavigationExtension,
+  type CursorZoneRange,
   type CursorZoneState,
   cursorZoneStateField,
-  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import {
+  caretPlaces,
+  connectDrawnBlock,
+  drawInPlace,
+  drawnFieldKeys,
+  openSourceToggle,
+  showsSource,
+  sourceToggleHtml,
+  sourceZone,
+} from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { codeFenceLanguage } from "./lib/markdown-fences";
+import { markdownMessages, pageLocale } from "./messages";
 
 /** KaTeX takes 1–5 ms a formula, and CodeMirror draws a widget again whenever it scrolls back into view. */
 const RENDER_CACHE_MAX = 200;
@@ -58,34 +68,40 @@ class InlineMathWidget extends HtmlWidget {
   }
 }
 
+/** The space a formula takes: KaTeX writes the height of every line into its struts, and its stylesheet leaves room around. */
+const formulaHeight = (html: string): number => {
+  const struts = [...html.matchAll(/class="katex-strut" style="height:([\d.]+)em/g)].map(([, height]) => Number(height));
+  return Math.max(FORMULA_LINE, ...struts.map((height) => height * FORMULA_FONT)) + FORMULA_PADDING;
+};
+const FORMULA_LINE = 23.2;
+const FORMULA_FONT = 19.36;
+const FORMULA_PADDING = 40;
+
 class BlockMathWidget extends HtmlWidget {
   constructor(
     private latex: string,
-    private fromPos: number,
+    private locale: string,
   ) {
     super();
   }
 
   override html() {
+    const { t } = markdownMessages.resolve([this.locale]);
     const error = () =>
       `<div class="text-red-500 font-mono text-sm"><i class="ti ti-alert-circle"></i> Invalid LaTeX<pre class="mt-2">${escapeHtml(this.latex)}</pre></div>`;
-    return `<div class="cm-katex-block !m-0" contenteditable="false"><div class="p-1 overflow-x-auto flex items-center justify-center"><div class="text-center">${renderKatex(this.latex, true) ?? error()}</div></div></div>`;
+    return `<div class="cm-katex-block !m-0" contenteditable="false" role="group" aria-label="${escapeHtml(t.formula)}">${sourceToggleHtml(t.showSource)}<div class="p-1 overflow-x-auto flex items-center justify-center"><div class="text-center">${renderKatex(this.latex, true) ?? error()}</div></div></div>`;
   }
 
   protected override connect(container: HTMLElement, view: EditorView) {
-    container.onmousedown = (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
-    };
-    container.ondblclick = (event) => {
-      event.stopPropagation();
-    };
+    connectDrawnBlock(container, view);
   }
 
   override eq(other: WidgetType) {
-    return other instanceof BlockMathWidget && other.latex === this.latex && other.fromPos === this.fromPos;
+    return other instanceof BlockMathWidget && other.latex === this.latex && other.locale === this.locale;
+  }
+
+  override get estimatedHeight() {
+    return formulaHeight(renderKatex(this.latex, true) ?? "");
   }
 
   override ignoreEvent() {
@@ -114,13 +130,32 @@ const changesMightAffectMath = (tr: Transaction): boolean => {
   return might;
 };
 
-const buildKatexDecorations = (state: EditorState): CursorZoneState => {
+const buildKatexDecorations = (state: EditorState, locale: string): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
-  const atomicDecorations: Range<Decoration>[] = [];
   const cursor = revealedSelection(state)?.main;
   const doc = state.doc.toString();
   let hasSyntax = false;
-  const ranges: { from: number; to: number }[] = [];
+  const ranges: CursorZoneRange[] = [];
+  const sources: CursorZoneRange[] = [];
+  const watched: CursorZoneRange[] = [];
+
+  /** A formula on lines of its own. */
+  const addBlock = (latex: string, from: number, to: number) => {
+    const zone = sourceZone(state, from, to);
+    sources.push({ from, to });
+    ranges.push(...caretPlaces(state, [zone]));
+    // An edit in the lines beside it can make the formula part of something else.
+    watched.push({
+      from: state.doc.lineAt(Math.max(from - 1, 0)).from,
+      to: state.doc.lineAt(Math.min(to + 1, state.doc.length)).to,
+    });
+    if (showsSource(state, zone, "lines")) {
+      decorations.push(...openSourceToggle(state, from, markdownMessages.resolve([locale]).t.showSource));
+      return;
+    }
+    const { block, edges } = drawInPlace(state, new BlockMathWidget(latex, locale), from, to, "lines");
+    decorations.push(block, ...edges);
+  };
 
   const codeRanges: { from: number; to: number }[] = [];
 
@@ -135,17 +170,8 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
 
         if (language === "math") {
           hasSyntax = true;
-          const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
-          const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
-          ranges.push({ from: prevLine.from, to: nextLine.to });
-          if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
-          const latex = lines.slice(1, -1).join("\n");
-          const blockDecoration = Decoration.replace({
-            widget: new BlockMathWidget(latex, node.from),
-            block: true,
-          }).range(node.from, node.to);
-          decorations.push(blockDecoration);
-          atomicDecorations.push(blockDecoration);
+          addBlock(lines.slice(1, -1).join("\n"), node.from, node.to);
+          return false;
         }
       }
       if (node.type.name === "InlineCode" || node.type.name === "CodeBlock") {
@@ -156,66 +182,41 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
 
   const code = mergeMarkdownSpans(codeRanges);
 
-  /**
-   * Walk a global regex over the doc, push a decoration per match
-   * UNLESS the match falls inside a code range (handled separately)
-   * or the cursor sits inside it (= edit mode for that math snippet).
-   *
-   * CRITICAL: advance `match = re.exec(doc)` BEFORE any `continue`.
-   * The regex's `lastIndex` only moves when `.exec` runs; a `continue`
-   * after a skip-decision without re-exec would pin the regex on the
-   * same match → infinite loop → tab freeze. Observed when the doc
-   * contained a `$$…$$` or `\[…\]` inside a code block.
-   */
-  const scanMath = (re: RegExp, makeWidget: (latex: string, from: number) => WidgetType, blockWidget: boolean) => {
+  /** Tells `found` every match of `re` in the note, except in code, which is shown as it is. */
+  const scanMath = (re: RegExp, found: (latex: string, from: number, to: number) => void) => {
     let match: RegExpExecArray | null = re.exec(doc);
     while (match !== null) {
       const from = match.index;
       const to = from + match[0].length;
       const latex = match[1] ?? match[2] ?? "";
       hasSyntax = true;
-      let sourceVisibleFrom = from;
-      let sourceVisibleTo = to;
-      if (blockWidget) {
-        const fromLine = state.doc.lineAt(from);
-        const toLine = state.doc.lineAt(to);
-        if (from !== fromLine.from || to !== toLine.to) {
-          match = re.exec(doc);
-          continue;
-        }
-        const prevLine = state.doc.lineAt(Math.max(from - 1, 0));
-        const nextLine = state.doc.lineAt(Math.min(to + 1, state.doc.length));
-        sourceVisibleFrom = prevLine.from;
-        sourceVisibleTo = nextLine.to;
-        ranges.push({ from: sourceVisibleFrom, to: sourceVisibleTo });
-      } else {
-        ranges.push({ from, to });
-      }
-      const cursorInside = selectionIntersectsRange(cursor, sourceVisibleFrom, sourceVisibleTo);
-      const skip = intersectsMarkdownSpans(code, from, to) || cursorInside;
       match = re.exec(doc);
-      if (skip) continue;
-      const decoration = Decoration.replace(
-        blockWidget ? { widget: makeWidget(latex, from), block: true } : { widget: makeWidget(latex, from) },
-      ).range(from, to);
-      decorations.push(decoration);
-      if (blockWidget) atomicDecorations.push(decoration);
+      if (intersectsMarkdownSpans(code, from, to)) watched.push({ from, to });
+      else found(latex, from, to);
     }
   };
 
-  scanMath(blockMathPattern(), (latex, from) => new BlockMathWidget(latex, from), true);
-  scanMath(inlineMathPattern(), (latex) => new InlineMathWidget(latex), false);
+  scanMath(blockMathPattern(), (latex, from, to) => {
+    if (from === state.doc.lineAt(from).from && to === state.doc.lineAt(to).to) addBlock(latex, from, to);
+  });
+  scanMath(inlineMathPattern(), (latex, from, to) => {
+    ranges.push({ from, to });
+    if (selectionIntersectsRange(cursor, from, to)) return;
+    decorations.push(Decoration.replace({ widget: new InlineMathWidget(latex) }).range(from, to));
+  });
 
   return {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
     ranges,
+    watched,
+    sources,
     hasSyntax,
   };
 };
 
-export const katexExtension = (): Extension => {
-  const stateField = cursorZoneStateField(buildKatexDecorations, {
+/** Draws formulas. `locale` is the language of a formula's name and button; without it, the page's. */
+export const katexExtension = (locale = pageLocale()): Extension => {
+  const stateField = cursorZoneStateField((state) => buildKatexDecorations(state, locale), {
     changesMightAffectSyntax: changesMightAffectMath,
   });
 
@@ -240,5 +241,5 @@ export const katexExtension = (): Extension => {
     },
   });
 
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnFieldKeys(stateField, "lines"), theme];
 };

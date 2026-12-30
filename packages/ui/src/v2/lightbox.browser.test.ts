@@ -4,7 +4,6 @@ import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
 import type { Browser, Locator, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
-import { quickBars } from "../../test/lightbox-states";
 import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 import { explained, recordVideos } from "../../test/video-events";
@@ -112,6 +111,7 @@ const result = await Bun.build({
       return box;
     } });
     if (query.has("page")) for (const item of items) item.page = Number(query.get("page"));
+    if (query.has("noPrint")) for (const at of query.get("noPrint").split(",")) items[Number(at)].print = false;
     const [index, setIndex] = createSignal(Number(query.get("index") ?? 0));
     const [entries, setEntries] = createSignal(items);
     window.showFile = setIndex;
@@ -310,7 +310,7 @@ const load = async ({
       contentType: "text/html",
       body:
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `${full ? `<style>${fullCss}</style>` : ""}<style>${v2Css}</style>${quickBars}<style>${icons}</style><style>body{margin:0;padding:32px}</style></head>` +
+        `${full ? `<style>${fullCss}</style>` : ""}<style>${v2Css}</style><style>${icons}</style><style>body{margin:0;padding:32px}</style></head>` +
         `<body${full ? ' class="k2b-ui"' : ""}><main id="app" class="k2-ui" style="height:600px"></main>` +
         `<p style="max-width:40rem">Behind the veil: a list of files from a site visit.</p><script type="module" src="/entry.js"></script></body></html>`,
     });
@@ -326,9 +326,6 @@ const load = async ({
 };
 const name = (page: Page) => page.locator(".k2-lightbox-name b").textContent();
 const percent = (page: Page) => page.locator(".k2-lightbox-percent").textContent();
-/** The scale of a picture or a page as it is drawn, in the words of the viewer; a phone names it only in "…". */
-const drawnScale = async (page: Page, selector: string, natural: number) =>
-  `${Math.round(((await boxOf(page, selector)).width / natural) * 100)} %`;
 /** Chooses an entry of the open menu; every menu of the viewer closes with the choice. */
 const pick = async (page: Page, entry: string) => {
   await page
@@ -546,9 +543,9 @@ describe("v2 Lightbox", () => {
         await page.locator(".k2-lightbox-image").waitFor();
         expect(await name(page)).toBe("Garden-north-side.jpg");
         // the scale counts from the picture's own size: it opens fitted into its view
-        const drawn = () => drawnScale(page, ".k2-lightbox-image", 1200);
-        const fitted = await drawn();
-        if (!phone) expect(await percent(page)).toBe(fitted);
+        const drawn = async () => `${Math.round(((await boxOf(page, ".k2-lightbox-image")).width / 1200) * 100)} %`;
+        const fitted = await percent(page);
+        expect(fitted).toBe(await drawn());
         expect(await page.locator(".k2-lightbox-thumb").count()).toBe(phone ? 5 : 6);
         expect(await page.locator('.k2-lightbox-thumb[aria-current="true"]').getAttribute("aria-label")).toBe(
           "Garden-north-side.jpg, current",
@@ -557,8 +554,7 @@ describe("v2 Lightbox", () => {
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Rename", exact: true }).count()).toBe(0);
         expect(await page.locator(".k2-lightbox-actions").innerText()).toBe("");
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).count()).toBe(1);
-        // the ways to the other files stand beside the file, on a phone at the ends of the strip
-        expect([await shown(page, ".k2-lightbox-arrow"), await shown(page, ".k2-lightbox-edge")]).toEqual(phone ? [0, 2] : [2, 0]);
+        expect(await shown(page, ".k2-lightbox-edge")).toBe(2);
         // the counter names its list for assistive technology, then the place of the file
         expect(await page.locator(".k2-lightbox-count").getByRole("button", { name: "Files: 1 / 6", exact: true }).count()).toBe(1);
         // the dialog has the whole screen, and nothing scrolls sideways
@@ -566,20 +562,19 @@ describe("v2 Lightbox", () => {
         expect([box.width, box.height]).toEqual([width, phone ? 844 : 900]);
         await shot(page, `lightbox-open-light-${width}.png`);
 
-        if (phone) await page.keyboard.press("+");
-        else await page.getByRole("button", { name: "Zoom in" }).click();
+        await page.getByRole("button", { name: "Zoom in" }).click();
         await settled(page);
-        expect(await drawn()).not.toBe(fitted);
-        if (!phone) expect(await percent(page)).toBe(await drawn());
+        expect(await percent(page)).not.toBe(fitted);
+        expect(await percent(page)).toBe(await drawn());
         await page.keyboard.press("0");
         await settled(page);
-        if (!phone) expect(await percent(page)).toBe("100 %");
+        expect(await percent(page)).toBe("100 %");
         expect(await drawn()).toBe("100 %");
 
         await page.keyboard.press("ArrowRight");
         await settled(page);
         expect(await name(page)).toBe("Quarterly-report-of-the-northern-region-2026.pdf");
-        await page.locator('.k2-lightbox-thumb[data-k2-tip^="Facade.png"]').click();
+        await page.locator('.k2-lightbox-thumb[data-k2-tip="Facade.png"]').click();
         await settled(page);
         expect(await name(page)).toBe("Facade.png");
         await page.locator(".k2-lightbox-image").waitFor();
@@ -597,8 +592,8 @@ describe("v2 Lightbox", () => {
         await page.locator(".k2-lightbox-image").waitFor();
         await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
         await page.getByRole("menuitem", { name: "Copy link" }).waitFor();
-        // a narrow head shows no button for the download, so the menu holds it; beside the button it would stand twice
-        expect(await page.getByRole("menuitem", { name: "Download" }).count()).toBe(phone ? 1 : 0);
+        // a narrow head shows no button for the download, so the menu holds every command
+        expect(await page.getByRole("menuitem", { name: "Download" }).count()).toBe(1);
         await shot(page, `lightbox-menu-light-${width}.png`);
         await page.getByRole("menuitem", { name: "Copy link" }).click();
         await settled(page);
@@ -617,8 +612,7 @@ describe("v2 Lightbox", () => {
       try {
         const first = page.locator('.k2-lightbox-pdf-page[data-pdf-page="0"]');
         await first.locator("img").waitFor();
-        const phone = width < 1024;
-        if (!phone) expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
+        expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
         const head = (await page.locator(".k2-lightbox-head").boundingBox())!;
         const box = (await first.boundingBox())!;
         expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
@@ -628,14 +622,15 @@ describe("v2 Lightbox", () => {
         expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollWidth <= area.clientWidth)).toBe(true);
         // the page's text lies over its image, so it can be selected and found
         await page.waitForFunction(() => document.querySelector(".k2-lightbox-pdf-text")?.textContent?.includes("Line 1 of page 1"));
-        // Open stays neutral, an entry of "…"; nothing on the stage is a main deed
-        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).count()).toBe(0);
+        // Open stays neutral: a sign in a wide head and an entry of "…"; nothing on the stage is a main deed
+        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).count()).toBe(
+          width < 1024 ? 0 : 1,
+        );
         expect(await page.locator('.k2-lightbox [data-variant="primary"]').count()).toBe(0);
         expect(await page.locator(".k2b-pdf-viewer").count()).toBe(0);
         await shot(page, `lightbox-pdf-light-${width}.png`);
         // the Lightbox's zoom makes the pages wider
-        if (phone) await page.keyboard.press("+");
-        else await page.getByRole("button", { name: "Zoom in" }).click();
+        await page.getByRole("button", { name: "Zoom in" }).click();
         await page.waitForFunction(
           (before) => (document.querySelector('[data-pdf-page="0"]')?.getBoundingClientRect().width ?? 0) > before,
           box.width,
@@ -680,9 +675,7 @@ describe("v2 Lightbox", () => {
       await page.keyboard.press("ArrowRight");
       await page.locator(".k2-lightbox-text h1", { hasText: "Meeting notes" }).waitFor();
       expect(await name(page)).toBe("Meeting-notes.md");
-      expect(await page.locator(".k2-lightbox-name button").getAttribute("data-k2-tip")).toBe(
-        "Switch file:\u00a0Meeting-notes.md · Markdown · 2 KB",
-      );
+      expect(await page.locator(".k2-lightbox-name").getAttribute("title")).toBe("Meeting-notes.md · Markdown · 2 KB");
     } finally {
       await page.context().close();
     }
@@ -706,11 +699,9 @@ describe("v2 Lightbox", () => {
         await notice.getByRole("button", { name: "Try again" }).click();
         await page.locator('.k2-lightbox-pdf-page[data-pdf-page="0"] img').waitFor();
         expect(await notice.count()).toBe(0);
-        if (width === 1440) {
-          expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
-          expect(await tools.getAttribute("data-ready")).toBe("");
-          expect(await percent(page)).toBe(await drawnScale(page, '[data-pdf-page="0"]', PAGE_WIDTH));
-        }
+        expect(await page.locator(".k2-lightbox-page").textContent()).toBe("Page 1 / 4");
+        expect(await tools.evaluate((element) => getComputedStyle(element).visibility)).toBe("visible");
+        expect(await percent(page)).toBe(`${Math.round(((await boxOf(page, '[data-pdf-page="0"]')).width / PAGE_WIDTH) * 100)} %`);
         expect(await page.locator(".k2-lightbox-strip").boundingBox()).toEqual(strip);
       } finally {
         await page.context().close();
@@ -1145,7 +1136,7 @@ test("the caller can change the index and remove files while the viewer is open"
     expect(await name(page)).toBe("Facade.png");
     await select(-5);
     expect(await name(page)).toBe("Garden-north-side.jpg");
-    await page.keyboard.press("ArrowLeft");
+    await page.getByRole("button", { name: "Previous file" }).click();
     expect(await name(page)).toBe("Facade.png");
     await page.evaluate(() => Reflect.get(window, "keepFirst")());
     expect(await name(page)).toBe("Garden-north-side.jpg");
@@ -1227,7 +1218,7 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
     expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");
     await page.keyboard.press("Home");
     await button("Rotate clockwise").click();
-    await choose(page, "Scale", "Fit width");
+    await button("Fit width").click();
     await settled(page);
     const wide = await sheet.boundingBox();
     expect(wide!.width).toBeGreaterThan(wide!.height);
@@ -1376,7 +1367,7 @@ test("an XLSX opens from original bytes and switching sheets updates the table",
   const page = await load({ search: "?xlsx" });
   try {
     await page.getByRole("table", { name: "Oak" }).getByRole("button", { name: "A1 14" }).waitFor();
-    await choose(page, "Sheets", "Pine");
+    await page.getByRole("button", { name: "Pine", exact: true }).click();
     await page.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 28" }).waitFor();
     expect(await page.getByRole("table", { name: "Oak" }).count()).toBe(0);
     // an amount keeps every decimal of the file, because the cell is also what copying takes
@@ -1427,7 +1418,7 @@ test("browser print isolates the picture or the text and clears it after printin
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator("html > .k2-lightbox-paper > img").count()).toBe(1);
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-    await page.locator('.k2-lightbox-thumb[data-k2-tip^="Meeting-notes.md"]').click();
+    await page.locator('.k2-lightbox-thumb[data-k2-tip="Meeting-notes.md"]').click();
     await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator(".k2-lightbox-paper").textContent()).toContain("Gutter");
@@ -1437,6 +1428,64 @@ test("browser print isolates the picture or the text and clears it after printin
     await page.context().close();
   }
 });
+// #7030: `print: false` takes the command out, per item
+for (const width of [1440, 390])
+  test(`a file with print: false has no print of the viewer, and the next file has its own, at ${width} px`, async () => {
+    const page = await load({ search: "?renderers&noPrint=0,1,2", full: true, width, phone: width === 390 });
+    try {
+      await page.evaluate(() => {
+        // what the viewer starts, and whether it keeps the key from the browser
+        window.print = () => document.body.setAttribute("data-printed", "");
+        window.addEventListener("keydown", (event) => {
+          if (event.key === "p") document.body.dataset.kept = `${document.body.dataset.kept ?? ""}${event.defaultPrevented ? 1 : 0}`;
+        });
+      });
+      const dialog = page.locator("dialog.k2-lightbox");
+      const offered = async () => {
+        const more = dialog.getByRole("button", { name: "More actions", exact: true });
+        let entries = 0;
+        if (await more.count()) {
+          await more.click();
+          await page.getByRole("menu").waitFor();
+          entries = await page.getByRole("menuitem", { name: /^Print/ }).count();
+          await page.keyboard.press("Escape");
+          await page.getByRole("menu").waitFor({ state: "hidden" });
+        }
+        return entries + (await dialog.getByRole("button", { name: "Print", exact: true }).count());
+      };
+      const withoutPrint = async () => {
+        expect(await offered()).toBe(0);
+        await page.evaluate(() => delete document.body.dataset.kept);
+        await page.keyboard.press("Control+p");
+        await page.keyboard.press("Meta+p");
+        expect(await page.evaluate(() => [document.body.dataset.kept, "printed" in document.body.dataset])).toEqual(["00", false]);
+        // nor does the print of the browser's own menu get the viewer's paper
+        await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+        expect(await page.locator(".k2-lightbox-paper").count()).toBe(0);
+        await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+      };
+      await page.locator(".k2-lightbox-image").waitFor();
+      await withoutPrint();
+      await page.keyboard.press("ArrowRight");
+      await page.locator('[data-pdf-page="0"] img').waitFor();
+      await withoutPrint();
+      await page.keyboard.press("ArrowRight");
+      await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
+      await withoutPrint();
+      // the last file of the series has its print
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await page.locator('.k2-lightbox-image[alt="Facade.png"]').waitFor();
+      expect(await offered()).toBe(1);
+      await page.evaluate(() => delete document.body.dataset.kept);
+      await page.keyboard.press("Control+p");
+      expect(await page.evaluate(() => [document.body.dataset.kept, "printed" in document.body.dataset])).toEqual(["1", true]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
 test("the PDF keeps its reading place and scale across file changes", async () => {
   const page = await load({ search: "?index=1" });
   try {
@@ -1546,7 +1595,7 @@ test("a single photo fills the touch gallery to its last pixel", async () => {
 });
 
 describe("the look of the viewer", () => {
-  /** What the design fixes in the flat look; `lightbox-bars.browser.test.ts` measures the floating bars. */
+  /** What the design fixes: one flat head, the tools in its middle or as a strip, one strip of files. */
   const measure = (page: Page) =>
     page.evaluate(() => {
       const box = (selector: string) => {
@@ -1556,6 +1605,13 @@ describe("the look of the viewer", () => {
         const style = getComputedStyle(element);
         return { x, y, width, height, radius: style.borderTopLeftRadius, shadow: style.boxShadow };
       };
+      const tools = document.querySelector(".k2-lightbox-tools");
+      const inner = tools
+        ? [...tools.children]
+            .filter((child) => getComputedStyle(child).position !== "absolute")
+            .flatMap((child) => [...(child.getClientRects().length ? [child] : child.children)])
+        : [];
+      const edges = inner.map((child) => child.getBoundingClientRect());
       return {
         viewer: box("dialog.k2-lightbox")!,
         head: box(".k2-lightbox-head")!,
@@ -1563,51 +1619,74 @@ describe("the look of the viewer", () => {
         actions: box(".k2-lightbox-actions")!,
         main: box(".k2-lightbox-main")!,
         tools: box(".k2-lightbox-tools"),
+        toolsMiddle: edges.length ? (Math.min(...edges.map((edge) => edge.left)) + Math.max(...edges.map((edge) => edge.right))) / 2 : null,
         strip: box(".k2-lightbox-strip"),
       };
     });
 
-  test("390: every kind of file has the same flat head and one strip", async () => {
-    const page = await load({ width: 390, phone: true, full: true, search: "?renderers&clip" });
-    try {
-      let first: Awaited<ReturnType<typeof measure>> | undefined;
-      for (const [file, drawn] of [
-        ["Garden-north-side.jpg", '[data-state="ready"] .k2-lightbox-image'],
-        ["Quarterly-report-of-the-northern-region-2026.pdf", ".k2-lightbox-pdf[data-drawn]"],
-        ["Meeting-notes.md", ".k2-lightbox-text h1"],
-        ["Site-visit.webm", ".k2-lightbox-video[data-sized]"],
-        ["Archive.zip", ".k2-lightbox-notice"],
-      ] as const) {
-        await page.locator(`.k2-lightbox-thumb[data-k2-tip^="${file}"]`).click();
-        await page.locator(drawn).waitFor();
-        await settled(page);
-        const now = await measure(page);
-        first ??= now;
-        // the head: flat, across the whole width, and in one line with its commands
-        expect([now.head.x, now.head.y, now.head.width, now.head.height]).toEqual([0, 0, 390, 49]);
-        for (const part of [now.head, now.actions, now.main, now.strip!]) {
-          expect(part.radius).toBe("0px");
-          expect(part.shadow).toBe("none");
+  for (const width of [1440, 390])
+    test(`${width}: every kind of file has the same flat head and strip, and tools only where there is something to scale`, async () => {
+      const phone = width < 1024;
+      const page = await load({ width, phone, full: true, search: "?renderers&clip" });
+      try {
+        const height = phone ? 844 : 900;
+        const [headHeight, toolsHeight, stripHeight] = phone ? [49, 50, 53] : [54, 44, 57];
+        let first: Awaited<ReturnType<typeof measure>> | undefined;
+        for (const [file, tools, drawn] of [
+          ["Garden-north-side.jpg", true, '[data-state="ready"] .k2-lightbox-image'],
+          ["Quarterly-report-of-the-northern-region-2026.pdf", true, ".k2-lightbox-pdf[data-drawn]"],
+          ["Meeting-notes.md", false, ".k2-lightbox-text h1"],
+          ["Site-visit.webm", false, ".k2-lightbox-video[data-sized]"],
+          ["Archive.zip", false, ".k2-lightbox-notice"],
+        ] as const) {
+          await page.locator(`.k2-lightbox-thumb[data-k2-tip="${file}"]`).click();
+          await page.locator(drawn).waitFor();
+          await settled(page);
+          const now = await measure(page);
+          first ??= now;
+          // the head: flat, across the whole width, and in one line with its commands
+          expect([now.head.x, now.head.y, now.head.width, now.head.height]).toEqual([0, 0, width, headHeight]);
+          for (const part of [now.head, now.actions, now.main, now.strip!, ...(now.tools ? [now.tools] : [])]) {
+            expect(part.radius).toBe("0px");
+            expect(part.shadow).toBe("none");
+          }
+          expect(now.actions.y).toBeGreaterThanOrEqual(0);
+          expect(now.actions.y + now.actions.height).toBeLessThanOrEqual(headHeight);
+          expect(now.name.x + now.name.width).toBeLessThanOrEqual(now.actions.x + 1);
+          // the files: one strip at the very bottom, the only one on a wide screen
+          expect([now.strip!.x, now.strip!.width]).toEqual([0, width]);
+          expect(Math.round(now.strip!.height)).toBe(stripHeight);
+          expect(Math.round(now.strip!.y + now.strip!.height)).toBe(height);
+          // nothing moves from file to file
+          expect(now.strip).toEqual(first.strip);
+          expect(now.head).toEqual(first.head);
+          expect(now.actions.x + now.actions.width).toBe(first.actions.x + first.actions.width);
+          if (!tools) {
+            expect(now.tools).toBeNull();
+            expect(Math.round(now.main.y + now.main.height)).toBe(Math.round(now.strip!.y));
+            continue;
+          }
+          expect(now.tools!.height).toBe(toolsHeight);
+          // in the head the group stands in the middle with its margins, in the strip its controls do
+          const middle = phone ? now.toolsMiddle! : now.tools!.x + now.tools!.width / 2;
+          expect(Math.abs(middle - width / 2)).toBeLessThanOrEqual(1.5);
+          if (phone) {
+            // the tools: a strip of their own between the file and the files
+            expect([now.tools!.x, now.tools!.width]).toEqual([0, width]);
+            expect(Math.round(now.tools!.y + now.tools!.height)).toBe(Math.round(now.strip!.y));
+            expect(Math.round(now.main.y + now.main.height)).toBe(Math.round(now.tools!.y));
+          } else {
+            // the tools: in the head, so the file reaches down to the only strip
+            expect(now.tools!.y + now.tools!.height).toBeLessThanOrEqual(headHeight);
+            expect(Math.round(now.main.y + now.main.height)).toBe(Math.round(now.strip!.y));
+          }
         }
-        expect(now.actions.y).toBeGreaterThanOrEqual(0);
-        expect(now.actions.y + now.actions.height).toBeLessThanOrEqual(49);
-        expect(now.name.x + now.name.width).toBeLessThanOrEqual(now.actions.x + 1);
-        // the files: the only strip, at the very bottom, and the file reaches down to it
-        expect([now.strip!.x, now.strip!.width, now.tools]).toEqual([0, 390, null]);
-        expect(Math.round(now.strip!.height)).toBe(53);
-        expect(Math.round(now.strip!.y + now.strip!.height)).toBe(844);
-        expect(Math.round(now.main.y + now.main.height)).toBe(Math.round(now.strip!.y));
-        // nothing moves from file to file
-        expect(now.strip).toEqual(first.strip);
-        expect(now.head).toEqual(first.head);
-        expect(now.actions.x + now.actions.width).toBe(first.actions.x + first.actions.width);
+      } finally {
+        await page.context().close();
       }
-    } finally {
-      await page.context().close();
-    }
-  });
+    });
 
-  test("one file has no strip and its name opens no list, and no bar at all stands below the head", async () => {
+  test("one file has no strip and its name opens no list; a text alone has no bar at all below the head", async () => {
     const page = await load({ width: 390, phone: true });
     try {
       await page.locator(".k2-lightbox-image").waitFor();
@@ -1616,7 +1695,7 @@ describe("the look of the viewer", () => {
       const single = await measure(page);
       expect(single.strip).toBeNull();
       expect(await page.locator(".k2-lightbox-name button").count()).toBe(0);
-      expect([single.tools, Math.round(single.main.y + single.main.height)]).toEqual([null, 844]);
+      expect(Math.round(single.tools!.y + single.tools!.height)).toBe(844);
       await page.goto(`${origin}?offer`);
       await page.getByRole("button", { name: "View files" }).click();
       await page.locator(".k2-lightbox-grid").waitFor();
@@ -1686,9 +1765,7 @@ describe("the look of the viewer", () => {
               .filter((element) => !element.closest(".k2-lightbox-scale"))
               .map((element) => {
                 const { x, y, width, height } = element.getBoundingClientRect();
-                // the number of the pages comes with the document
-                const grows = element.matches(".k2-lightbox-tools") || element.closest(".k2-lightbox-name");
-                return [element.getAttribute("aria-label") ?? element.className, x, y, grows ? 0 : width, height];
+                return [element.getAttribute("aria-label") ?? element.className, x, y, width, height];
               }),
           );
         const before = await places();
@@ -1708,10 +1785,10 @@ describe("the look of the viewer", () => {
       for (const width of [1440, 1000, 881, 880, 600, 390, 320]) {
         await page.setViewportSize({ width, height: 800 });
         await settled(page);
-        const { name: title, actions } = await measure(page);
+        const { name: title, actions, tools } = await measure(page);
         expect(actions.x + actions.width).toBeLessThanOrEqual(width);
         expect(title.width).toBeGreaterThan(40);
-        expect(title.x + title.width).toBeLessThanOrEqual(actions.x + 1);
+        expect(title.x + title.width).toBeLessThanOrEqual((width > 880 ? tools!.x : actions.x) + 1);
         const inside = await page
           .locator(".k2-lightbox-head .k2-btn, .k2-lightbox-tools .k2-btn")
           .evaluateAll((all) =>
@@ -1764,8 +1841,7 @@ describe("the look of the viewer", () => {
     try {
       await page.locator(".k2-lightbox-video[data-sized]").waitFor();
       const video = await boxOf(page, ".k2-lightbox-video");
-      // as wide as the room between the arrows, beside the panel
-      expect(Math.round(video.width)).toBe(1440 - 328 - 2 * 68);
+      expect(Math.round(video.width)).toBe(980);
       expect(video.width / video.height).toBeCloseTo(320 / 180, 1);
       await page.goto(`${origin}?tone`);
       await page.getByRole("button", { name: "View files" }).click();
@@ -1878,9 +1954,9 @@ describe("the functions of the viewer", () => {
         const whole = await boxOf(page, sized);
         const view = await boxOf(page, ".k2-lightbox-main");
         expect(whole.height).toBeLessThanOrEqual(view.height);
-        await choose(page, "Scale", "Fit width");
+        await page.getByRole("button", { name: "Fit width" }).click();
         await settled(page);
-        expect(await width()).toBeGreaterThan(view.width - 400);
+        expect(await width()).toBeGreaterThan(view.width - 260);
         await page.getByRole("button", { name: "Rotate clockwise" }).click();
         await settled(page);
         const turned = await boxOf(page, sized);
@@ -1977,7 +2053,7 @@ describe("the functions of the viewer", () => {
         };
       });
       // the head and the notice open the same file
-      await choose(page, "More actions", "Open in new tab");
+      await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" }).click();
       const fromHead = await page.evaluate(() => document.body.dataset.opened);
       await notice.getByRole("button", { name: "Open in new tab" }).click();
       expect(await page.evaluate(() => document.body.dataset.opened)).toBe(fromHead);
@@ -2002,12 +2078,11 @@ describe("the functions of the viewer", () => {
       });
       const head = page.locator(".k2-lightbox-actions");
       expect(await head.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
-      await head.getByRole("button", { name: "More actions" }).click();
-      expect(await page.getByRole("menuitem", { name: "Print" }).isEnabled()).toBe(true);
-      await page.getByRole("menuitem", { name: "Open in new tab" }).click();
-      await page.locator('.k2-lightbox-thumb[data-k2-tip^="Tone.wav"]').click();
+      expect(await head.getByRole("button", { name: "Print" }).isEnabled()).toBe(true);
+      await head.getByRole("button", { name: "Open in new tab" }).click();
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Tone.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
-      await choose(page, "More actions", "Open in new tab");
+      await head.getByRole("button", { name: "Open in new tab" }).click();
       const opened = await page.evaluate(() => Reflect.get(window, "opened") as string[]);
       expect(opened[0]).toMatch(/^blob:.* _blank noopener$/);
       expect(opened[1]).toBe("/tone.wav _blank noopener");
@@ -2068,7 +2143,7 @@ describe("the functions of the viewer", () => {
       await page.locator(".k2-lightbox-video[data-sized]").waitFor();
       await page.context().route(`${origin}clip.webm?n=1`, (route) => route.fulfill({ body: "fresh", contentType: "text/plain" }));
       const opened = page.context().waitForEvent("page");
-      await choose(page, "More actions", "Open in new tab");
+      await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" }).click();
       const tab = await opened;
       await tab.waitForURL(`${origin}clip.webm?n=1`);
       expect(await tab.evaluate(() => window.opener)).toBeNull();
@@ -2080,31 +2155,22 @@ describe("the functions of the viewer", () => {
   test("a picture the page holds as data opens in a tab as a copy; data that could run scripts does not", async () => {
     const page = await load({ search: "?held" });
     try {
-      const offers = async () => {
-        const more = page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" });
-        if (!(await more.count()) || (await more.isDisabled())) return false;
-        await more.click();
-        await page.getByRole("menuitem").first().waitFor();
-        const found = await page.getByRole("menuitem", { name: "Open in new tab" }).count();
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
-        return found > 0;
-      };
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
       const opened = page.context().waitForEvent("page");
-      await choose(page, "More actions", "Open in new tab");
+      await button.click();
       const tab = await opened;
       await tab.waitForURL(/^blob:/);
       await tab.waitForFunction(() => document.images[0]?.naturalWidth === 1);
       // the bytes are here already, so the file is not read again
       expect(await page.evaluate(() => Reflect.get(window, "renewed"))).toBe(1);
-      await page.locator('.k2-lightbox-thumb[data-k2-tip^="Sketch.png"]').click();
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Sketch.png"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
-      expect(await offers()).toBe(false);
-      // nor does a file its server only offers as a download
-      await page.locator('.k2-lightbox-thumb[data-k2-tip^="Voice.wav"]').click();
+      expect(await button.isDisabled()).toBe(true);
+      // a file its server only offers as a download has no such button at all
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Voice.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
-      expect(await offers()).toBe(false);
+      expect(await button.count()).toBe(0);
     } finally {
       await page.context().close();
     }
@@ -2138,16 +2204,12 @@ describe("the functions of the viewer", () => {
     const items = [...kept, ...opened];
     const page = await load({ search: `?drawings=${encodeURIComponent(JSON.stringify(items))}` });
     try {
-      const more = page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" });
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
       const offered: string[] = [];
       for (const [at, { name, file }] of items.entries()) {
         await page.evaluate((next) => (Reflect.get(window, "showFile") as (index: number) => void)(next), at);
         await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
-        await more.click();
-        await page.getByRole("menuitem", { name: "Print" }).waitFor();
-        if (await page.getByRole("menuitem", { name: "Open in new tab" }).count()) offered.push(file?.path ?? name);
-        await page.keyboard.press("Escape");
-        await page.getByRole("menu").waitFor({ state: "detached" });
+        if (await button.count()) offered.push(file?.path ?? name);
       }
       expect(offered).toEqual(["Logo.svg.png", "Meadow #1.png", "svg #1/Offer svg?.png"]);
     } finally {
@@ -2159,8 +2221,9 @@ describe("the functions of the viewer", () => {
     const page = await load({ search: "?once" });
     try {
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
       const opened = page.context().waitForEvent("page");
-      await choose(page, "More actions", "Open in new tab");
+      await button.click();
       const tab = await opened;
       if (!tab.isClosed()) await tab.waitForEvent("close");
       const message = page.getByRole("alert");
@@ -2171,7 +2234,7 @@ describe("the functions of the viewer", () => {
       await page.evaluate(() => {
         window.open = () => null;
       });
-      await choose(page, "More actions", "Open in new tab");
+      await button.click();
       await message.getByText("The browser blocked the new tab.").waitFor();
       await page.locator(".k2-lightbox-name").click();
       await message.waitFor({ state: "detached" });
@@ -2185,16 +2248,15 @@ describe("the functions of the viewer", () => {
     const page = await load({ search: "?danger" });
     try {
       for (const [file, drawn, before] of [
-        ["Garden-north-side.jpg", ".k2-lightbox-image", "Print"],
+        ["Garden-north-side.jpg", ".k2-lightbox-image", "Download"],
         ["Quarterly-report-of-the-northern-region-2026.pdf", ".k2-lightbox-pdf[data-drawn]", "Last page"],
       ] as const) {
-        await page.locator(`.k2-lightbox-thumb[data-k2-tip^="${file}"]`).click();
+        await page.locator(`.k2-lightbox-thumb[data-k2-tip="${file}"]`).click();
         await page.locator(drawn).waitFor();
         await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
         const last = page.getByRole("menuitem").last();
         await last.waitFor();
-        const names = (await page.getByRole("menuitem").allInnerTexts()).map((entry) => entry.trim().split("\n")[0]);
-        expect(names.slice(-2)).toEqual([before, "Delete"]);
+        expect((await page.getByRole("menuitem").allInnerTexts()).slice(-2)).toEqual([before, "Delete"]);
         expect(await last.getAttribute("data-danger")).toBe("");
         expect(await last.evaluate((entry) => entry.previousElementSibling?.className)).toBe("k2-msep");
         await page.keyboard.press("Escape");
@@ -2341,22 +2403,20 @@ describe("a form around the viewer hears nothing of it", () => {
         await enter(page, page.locator(".k2-lightbox-scale button"));
         await enter(page, page.getByRole("menuitem", { name: "Fit width" }));
         await page.getByRole("menu").waitFor({ state: "detached" });
-        const inPage = search.includes("embedded");
-        await press(inPage ? "Fit width" : "Fit page");
+        await press("Fit width");
         await press("Rotate clockwise");
-        const command = (name: string) => (inPage ? press(name) : from("More actions", name));
-        await command("Print");
+        await press("Print");
         await from("More actions", "Last page");
         expect(await jumped()).toBe("4");
-        await command("Open in new tab");
+        await press("Open in new tab");
         await enter(page, page.locator(".k2-lightbox-download a"));
-        if (inPage) {
+        if (search.includes("embedded")) {
           await press("Full screen");
           await sweep(page);
           await press("Restore size");
         } else {
-          await from("More actions", "Open");
-          await page.waitForFunction(() => (Reflect.get(window, "done") as string[]).includes("open"));
+          await press("Open");
+          expect(await page.evaluate(() => Reflect.get(window, "done"))).toContain("open");
           // the other files: the arrows, the film strip and both menus of the files
           await press("Next file");
           await press("Previous file");
@@ -2392,8 +2452,7 @@ describe("a form around the viewer hears nothing of it", () => {
           }
         else {
           await enter(page, page.locator(".k2-lightbox-sheets button").first());
-          await enter(page, page.locator(".k2-lightbox-sheet-name button"));
-          await enter(page, page.getByRole("menuitemradio", { name: "Pine" }));
+          await enter(page, page.getByRole("button", { name: "Pine", exact: true }));
           await page.getByRole("table", { name: "Pine" }).waitFor();
         }
         await sweep(page);

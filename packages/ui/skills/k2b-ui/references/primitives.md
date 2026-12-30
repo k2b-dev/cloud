@@ -2104,32 +2104,26 @@ For mutation outcomes follow [Changes](data.md#changes).
   Swipe, use the arrows or tap the counter to pick a picture. Zooming in
   changes a drag to panning. A single picture has no paging controls.
   Metadata, file actions and embedded viewers keep the full file header.
-  Over a window wider than 880 px the controls float as bars 44 px high and
-  12 px from the edge: Close and the file name (it opens the file list and
-  carries `meta` as its hint) at the top left; the search of a PDF, Download,
-  "…" and the panel's button at the top right; page, zoom, fit and rotation,
-  or the sheet of a workbook, at the bottom left with the file strip beside
-  them; an arrow at each side. A table stands between the bars, other files
-  pass below them.
-  In a pane the head is one flat line: the type icon and the file name, the
-  tools in the middle and the commands as icon buttons at the end.
+  The head is one flat line: the type icon and
+  the file name (it opens the file list and carries `meta` as its hint),
+  the tools in the middle and the commands as icon buttons at the end.
   One panel on the right, at the same place for every file, holds the pages
   of a PDF, the sheets of a workbook, the settings of a CSV file and the
-  details of every file. Its button at the top right and the key `i` toggle it, and
+  details of every file. Its button in the head and the key `i` toggle it, and
   the person's choice holds until the viewer closes. It is open at first in a
   viewer wider than 1120 px and closed in an embedded one; up to 880 px it
   comes from below. Do not build a second place for such facts: pass `facts`
   on the item (`label`, `value`, `icon`), such as who changed the file and
   when, in the person's language and time zone and only what they may see.
   The viewer adds kind, size and measure itself.
-  Up to 880 px over the window the head is flat too, the file strip is the
-  only bar below, and the tools stand first in "…". A narrow pane has its
-  tools on a strip of their own below.
+  On a phone and in a pane the tools stand on a strip of their own below.
   The "…" menu lists `item.actions` with their labels at any width and
   closes when one is chosen, so confirm its result with a toast. Set
   `danger: true` on an action that destroys something: red, last, set
   apart by space. An action with the icon `ti ti-external-link` replaces Open
-  in new tab. Set `newTab: false` on an item its server only offers as a download.
+  in new tab. Set `newTab: false` on an item its server only offers as a download
+  and `print: false` on one without a print command; both remove a command and
+  replace no permission check.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="open"` or `"closed"` for the
   panel at first or `initialFit="page"` for the whole page. A pane expands and
@@ -2929,9 +2923,8 @@ spacing and level-three section headings.
   to the end the last row stands whole above it, as with the other bars.
   The floating controls of the v1 PDF viewer carry the class too (zoom,
   pages and paging arrows), so on a v2 page they wear this look; on a v1 page
-  they keep their glass. The bars
-  of a `Lightbox` over the window are its own: glass like the photo editor's,
-  44 px high. Do not add this class to them.
+  they keep their glass. `Lightbox`
+  has no floating controls.
 - `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
   { key, label, mark?, state: "waiting" | "running" | "done" | "failed",
   detail?, error?, onRetry? }[]`, `foot?`, `action?`, `onClose?`, `open`,

@@ -104,6 +104,8 @@ export const messageInspectorSchema = z
         exact: z.boolean(),
         byteLength: z.number().int().nonnegative().nullable(),
         contentHash: z.string().length(64).nullable(),
+        /** Mail has an original but cannot give it: an attachment or stored data is missing or damaged. */
+        unbuildable: z.literal(true).optional(),
       })
       .strict(),
     headers: z.array(messageInspectorHeaderSchema).max(10_000),

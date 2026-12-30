@@ -5,7 +5,6 @@ import { deflateSync } from "node:zlib";
 import { files } from "@k2b/stdlib/browser";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
-import { quickBars } from "../../test/lightbox-states";
 import { pdfFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 
@@ -307,7 +306,7 @@ const load = async ({
       contentType: "text/html",
       body:
         `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<style>${v2Css}</style>${quickBars}<style>${icons}</style><style>body{margin:0;background:${dark ? "#111" : "#fff"}}</style></head>` +
+        `<style>${v2Css}</style><style>${icons}</style><style>body{margin:0;background:${dark ? "#111" : "#fff"}}</style></head>` +
         `<body><main id="app" class="k2-ui" style="height:700px;width:${pane ? `${pane}px` : "auto"}"></main>` +
         `<script type="module" src="/entry.js"></script></body></html>`,
     });
@@ -346,11 +345,9 @@ const currentIs = (page: Page, number: number) =>
 /** Where the document stands: its scale, and the page at the upper edge (a last strip of the one before does not count) with the share of it that is scrolled away. */
 const reading = (page: Page) =>
   page.locator(".k2-lightbox-pdf").evaluate((area) => {
-    // the place at the upper edge of the room that the bars leave
-    const room = getComputedStyle(area.firstElementChild!).getPropertyValue("--k2-lightbox-inset");
-    const top = area.getBoundingClientRect().top + Number.parseFloat(room);
+    const top = area.getBoundingClientRect().top;
     const sheets = [...area.querySelectorAll<HTMLElement>("[data-pdf-page]")];
-    const sheet = sheets.find((element) => element.getBoundingClientRect().bottom > top) ?? sheets[0]!;
+    const sheet = sheets.find((element) => element.getBoundingClientRect().bottom > top + 24) ?? sheets[0]!;
     const box = sheet.getBoundingClientRect();
     return { page: Number(sheet.dataset.pdfPage), y: (top - box.top) / box.height, width: box.width };
   });
@@ -404,8 +401,7 @@ describe("the place of the file and of the panel", () => {
             await settled(page);
             const start = await places(page);
             expect(start.panel?.width).toBe(open ? 316 : undefined);
-            // over the window it floats, 12 px from the edge
-            expect(start.stage.width).toBe(open ? width - (embedded ? 316 : 328) : width);
+            expect(start.stage.width).toBe(open ? width - 316 : width);
             for (const file of FOLDER.split(",").keys()) {
               // the keys of a video or a sound seek in it, so the strip leads on there
               await page.evaluate((next) => (window as unknown as { showFile: (index: number) => void }).showFile(next), file);
@@ -755,10 +751,11 @@ describe("the pages of a PDF", () => {
 });
 
 describe("the sheets of a workbook", () => {
-  test("the list and the bar with the sheet are one state", async () => {
+  test("the list and the tabs below the table are one state", async () => {
     const page = await load({ files: "sheets" });
     const rows = () => panel(page).locator(".k2-lightbox-sheets button");
-    const pressed = () => page.locator('.k2-lightbox-sheet-name b, .k2-lightbox-sheets [aria-pressed="true"] span').allTextContents();
+    const pressed = () =>
+      page.locator('.k2-lightbox-tabs [aria-pressed="true"], .k2-lightbox-sheets [aria-pressed="true"] span').allTextContents();
     try {
       await ready(page);
       expect(await rows().allTextContents()).toEqual(["Overview8 rows", "Fittings40 rows", "Turnover26 rows"]);
@@ -767,8 +764,7 @@ describe("the sheets of a workbook", () => {
       await rows().nth(1).click();
       expect(await pressed()).toEqual(["Fittings", "Fittings"]);
       expect(await page.locator("[data-cell='1:0']").textContent()).toBe("Board 1");
-      await page.locator(".k2-lightbox-sheet-name button").click();
-      await page.getByRole("menuitemradio", { name: "Turnover" }).click();
+      await page.locator(".k2-lightbox-tabs button").nth(2).click();
       expect(await pressed()).toEqual(["Turnover", "Turnover"]);
     } finally {
       await page.context().close();
@@ -776,11 +772,10 @@ describe("the sheets of a workbook", () => {
   });
 
   test("eighty sheets, a name of 200 characters and an empty sheet", async () => {
-    const page = await load({ files: "stock", search: "&embedded" });
+    const page = await load({ files: "stock" });
     const row = (at: number) => panel(page).locator(".k2-lightbox-sheets button").nth(at);
     try {
       await ready(page);
-      await infoButton(page).click();
       expect(await panel(page).locator(".k2-lightbox-sheets button").count()).toBe(80);
       expect(await row(0).textContent()).toBe(`${longName}1 row`);
       await settled(page);
@@ -836,9 +831,9 @@ describe("the settings of a CSV file", () => {
       expect(await fact(page)).toEqual(["247 rows · 7 columns", expect.stringMatching(/^CSV · [\d.]+ KB$/)]);
       expect(await field(page, "Delimiter").textContent()).toBe("Delimiter: Automatic · Semicolon");
       expect(await field(page, "Encoding").textContent()).toBe("Encoding: Automatic · UTF-8");
-      // nothing stands above the table in its card
-      const [card, table] = await Promise.all([page.locator(".k2-lightbox-table").boundingBox(), grid.boundingBox()]);
-      expect(table!.y).toBe(card!.y);
+      // nothing stands above the table
+      const [stage, table] = await Promise.all([page.locator(".k2-lightbox-main").boundingBox(), grid.boundingBox()]);
+      expect(table!.y).toBe(stage!.y);
       await grid.evaluate((element) => element.scrollTo(0, 3100));
       const cell = page.locator("[data-cell='0:104']");
       await cell.click();
@@ -1210,7 +1205,7 @@ describe("what fits has nothing to scroll, with scrollbars drawn", () => {
 test("a converted workbook counts sheets by its path, not by a name for people", async () => {
   const page = await load({ files: "converted,calculated" });
   const says = (words: string) =>
-    page.locator(".k2-lightbox-tools").getByText(words, { exact: true }).first().waitFor({ state: "attached" });
+    page.locator(".k2-lightbox-head").getByText(words, { exact: true }).first().waitFor({ state: "attached" });
   try {
     await ready(page);
     await says("Page 1 / 3");
@@ -1260,22 +1255,22 @@ describe("keys and focus", () => {
     }
   });
 
-  test("Tab goes from the head to the arrows and the file, the panel, the tools and the strip", async () => {
+  test("Tab goes from the head to the file, the panel and the strip", async () => {
     const page = await load({ files: "offer,photo" });
     try {
       await ready(page);
       await infoButton(page).focus();
       const seen: string[] = [];
-      for (let press = 0; press < 20; press++) {
+      for (let press = 0; press < 12; press++) {
         await page.keyboard.press("Tab");
         const part = await page.evaluate(() =>
           document.activeElement
-            ?.closest(".k2-lightbox-head, .k2-lightbox-main, .k2-lightbox-panel, .k2-lightbox-tools, .k2-lightbox-strip")
+            ?.closest(".k2-lightbox-head, .k2-lightbox-main, .k2-lightbox-panel, .k2-lightbox-strip")
             ?.classList.item(0),
         );
         if (part && seen.at(-1) !== part) seen.push(part);
       }
-      expect(seen.slice(0, 4)).toEqual(["k2-lightbox-main", "k2-lightbox-panel", "k2-lightbox-tools", "k2-lightbox-strip"]);
+      expect(seen.slice(0, 4)).toEqual(["k2-lightbox-head", "k2-lightbox-main", "k2-lightbox-panel", "k2-lightbox-strip"]);
     } finally {
       await page.context().close();
     }
@@ -1318,6 +1313,7 @@ describe("from below", () => {
       expect(box.height).toBeLessThanOrEqual(560);
       await small(page, 4).click();
       await closed(page);
+      expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("4");
       expect((await reading(page)).page).toBe(3);
       await open(page);
       await panel(page).getByRole("tab", { name: "Details" }).click();

@@ -145,7 +145,7 @@ export type Calendar = CalendarWindows & {
    * Nothing is asked twice: a step that shows already only goes to the day.
    */
   open: (step: TimeCalendarStep, options?: { at?: Point; day?: Day }) => void;
-  /** Chooses a day where it stands. */
+  /** Chooses a day where it stands. In the hours and in the year one of another page is the same one of the page that shows. */
   choose: (day: Day) => void;
   setHourHeight: (height: number) => void;
   /** Weeks while the rows are stretched, or nothing once they rest. */
@@ -178,8 +178,12 @@ export type Calendar = CalendarWindows & {
    * scroll only what is longer than its place in the window. Until the returned function runs.
    */
   cover: (window: HTMLElement) => () => void;
-  /** Every view says with it that its picture moved, and a small window says that a new movement closes it (`rolls.ts`). */
+  /**
+   * Every view says with it that its picture moved, the wheel that a person begins anew, and a small window that a new
+   * movement closes it (`rolls.ts`).
+   */
   readonly rolled: Rolls["rolled"];
+  readonly begins: Rolls["begins"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
   /**
@@ -199,10 +203,6 @@ export type Calendar = CalendarWindows & {
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
   appear: () => void;
-  /** Grows whenever the page hides the calendar. */
-  readonly vanished: Accessor<number>;
-  /** The frame says with it that the page hides the calendar. */
-  vanish: () => void;
 
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
@@ -323,7 +323,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const [appeared, setAppeared] = createSignal(0);
-  const [vanished, setVanished] = createSignal(0);
   const [changedRest, setChangedRest] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const index = createMemo((last: EntryIndex | undefined) => {
     // Nobody sees them, so they are read once when the calendar shows again and not with every change.
@@ -524,6 +523,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     touch();
   };
 
+  const rolls = createRolls(clock);
   const made = new Set<string>();
   const ownOf = new Map<string, string>();
   const calendar: Calendar = {
@@ -632,10 +632,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         target = undefined;
         touch();
       }),
-    choose: (next) => {
-      setDay(next);
-      touch();
-    },
+    choose: (next) =>
+      untrack(() => {
+        const { from: first, to } = visible();
+        // One that glides away belongs to a page that is gone. In the band the days only roll on.
+        setDay(next >= first && next < to ? next : along(lens(), { from: first, day: next }, first).day);
+        touch();
+      }),
     setHourHeight: (height) => {
       setHourHeightSignal(height);
       touch();
@@ -690,13 +693,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     // The frame holds the wheel and sets this.
     cover: () => () => {},
-    ...createRolls(clock),
+    rolled: rolls.rolled,
+    begins: rolls.begins,
+    closeOnRoll: rolls.closeOnRoll,
     // The frame holds the element and sets this.
     isHidden: () => false,
     isResizing: () => false,
     appeared,
-    vanished,
-    vanish: () => setVanished((count) => count + 1),
     appear: () => {
       setTicked(passed());
       setAppeared((count) => count + 1);
@@ -828,6 +831,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         // It came from outside, so it is not reported back.
         told = placeNow();
         handle()?.show("jump", place.minute);
+        rolls.leaves();
         touch();
       },
       { defer: true },

@@ -1384,6 +1384,15 @@ const focusTrail = (page: Page) =>
 const mergedMessage = (page: Page) => page.locator('[data-slot="toast-title"]').getByText("Kontakte zusammengef√ºhrt", { exact: true });
 /** The pause of a person between two presses, on the clock of the page. */
 const pause = (page: Page, ms: number) => page.clock.fastForward(ms);
+/** Stops the clock of the page until `runClock`: only `pause` moves it, so a slow machine adds nothing between two presses. */
+const stopClock = async (page: Page) => {
+  const stops = (stoppedClocks.get(page) ?? 0) + 1;
+  stoppedClocks.set(page, stops);
+  // a clock stops only ahead of itself: an hour further each time
+  await page.clock.pauseAt(new Date(later).getTime() + stops * 3_600_000);
+};
+const runClock = (page: Page) => page.clock.resume();
+const stoppedClocks = new WeakMap<Page, number>();
 /** A new pair takes an answer after 0.6 seconds, and nothing on the screen says so. */
 const looked = async (dialog: Locator) => {
   await dialog.getByText(/\d+ von \d+/).waitFor();
@@ -1565,7 +1574,9 @@ for (const [button, delay] of [
           await looked(dialog);
           await page.evaluate(() => delete document.body.dataset.hit);
           const menus = await page.getByRole("menu").count();
+          await stopClock(page);
           await press(page, target);
+          await runClock(page);
           if (last) await dialog.waitFor({ state: "detached" });
           else {
             await dialog.getByText("2 von 3").waitFor();
@@ -1624,6 +1635,8 @@ test("a press that is still down when the next pair comes does not decide it", a
     const dialog = await openDuplicates(page, 1440);
     await looked(dialog);
     const [merge, both] = [dialog.getByRole("button", { name: "Zusammenf√ºhren" }), dialog.getByRole("button", { name: "Beide behalten" })];
+    // so that the new pair is not ready before the pointer is down, however late that is
+    await stopClock(page);
     await merge.click();
     // the button keeps its place while the merge runs
     await settled(page);
@@ -1632,6 +1645,7 @@ test("a press that is still down when the next pair comes does not decide it", a
     await dialog.getByText("2 von 3").waitFor();
     await pause(page, 1200);
     await page.mouse.up();
+    await runClock(page);
     await looked(dialog);
     await dialog.getByText("2 von 3").waitFor();
     expect(merges).toBe(1);
@@ -2314,6 +2328,9 @@ for (const [moment, second] of moments.flatMap((moment) => [[moment, "Zusammenf√
       for (const name of pressNames) {
         const { dialog, merge, both } = await review(many);
         const target = second === "Zusammenf√ºhren" ? merge : both;
+        // "in the pause" means before the pause of the new pair is over, however long the press takes. Stopping moves
+        // the clock an hour on, so it comes before the merge: a read that waits would reach its time limit.
+        if (moment === "in the pause") await stopClock(page);
         await merge.click();
         await reads.waits();
         await settled(page);
@@ -2327,6 +2344,7 @@ for (const [moment, second] of moments.flatMap((moment) => [[moment, "Zusammenf√
         if (key) await target.focus();
         if (moment === "that the answer overtakes") await reads.letGoAt(key ? "keydown" : "pointerup");
         await press[name](page, at);
+        if (moment === "in the pause") await runClock(page);
         if (moment === "before the answer") await reads.letGo();
         // the only press that is meant for the second pair
         const decides = moment === "after the pause";

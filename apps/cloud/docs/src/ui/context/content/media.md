@@ -86,14 +86,6 @@ export function ReportPreview() {
 
 **For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
 
-The controls depend on the width of the viewer:
-
-- **Over a window wider than 880 px** they float over the file as separate bars. At the top left are **Close** and the file name with the file list. At the top right are the search of a PDF, **Download**, **More actions**, and **Details**. At the bottom left are the page, zoom, fit, and rotation, or the sheet of a workbook, with the file strip beside them. An arrow at each side goes to the previous or next file. A PDF, a picture, or a text can pass below the bars. A table stands between them.
-- **Over a window up to 880 px wide**, such as a phone, the name and the commands form one flat line, and the file strip is the only bar at the bottom. The page, zoom, fit, and rotation, or the sheets of a workbook, stand first in **More actions**. While someone scrolls a PDF, a small sign such as "2 / 3" shows the page.
-- **In a pane**, `embedded` keeps one flat line of controls until someone chooses **Full screen**.
-
-When the window changes its size, the file, page, zoom, rotation, search, and panel tab stay as they are. Every button names itself and its key in a tooltip.
-
 Two fingers on a touch screen or a trackpad, and Ctrl or ⌘ with the mouse wheel, zoom a picture, a PDF or a text around the point under them; over any other part of the viewer they do nothing, and they never zoom the browser page.
 
 Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.
@@ -107,9 +99,9 @@ Keep each `LightboxItem` object stable while switching files so the viewer can r
 
 Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and retrying cancel the previous request. A failed load offers **Try again**. If conversion fails, the viewer shows **Preview not possible**. Supply `open`, `downloadUrl`, or `onDownload` so people can still access the original.
 
-Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width, together with **Open in new tab** and **Print**. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
+Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
 
-With several files a strip at the bottom shows them in order. The arrow keys and a swipe wrap from the last file to the first. The arrows beside the file stop at both ends. The file name and the counter open the complete file list. A single file has no strip. The small pages of a PDF in the [panel](#panel) navigate within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The small pages of a PDF in the [panel](#panel) navigate within the current file. **Open in new tab** requests a fresh URL when `src` is a function. A video whose URL expires does the same and plays on where it stopped. If the browser refuses that, the video waits there paused, and its controls offer Play. Set `newTab: false` on a file that your server offers only as a download. Set `print: false` on a file that should have no **Print** command, such as a contract version with its own print command. The command then leaves the header, and for Ctrl+P or ⌘P the browser prints the page as it is. This only removes a command: a person who can see a file can still save or print it, so it does not replace a permission check. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
 
 ### Panel
 
@@ -122,7 +114,7 @@ One panel on the right shows what fits the file. It has the same width and place
 | CSV, TSV | The delimiter, the encoding, and the view as a table or as text |
 | Every file | Its kind, its size, and its pages, pixels, length, or rows and columns, and the facts you add |
 
-The **Details** button at the top right and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel. When a CSV file does not read well, it offers the delimiter and the encoding above the table.
+The **Details** button in the head and the key `i` open and close it. In a viewer wider than 1120 px it is open at first. Set `initialPages` to `"open"` or `"closed"` to change that. An `embedded` viewer starts with it closed. Once a person opens or closes it, that choice holds for all files until the viewer closes. In a viewer up to 880 px wide the same content comes from below. A `compact` viewer has no panel. When a CSV file does not read well, it offers the delimiter and the encoding above the table.
 
 Add what your application knows about a file with `facts`, such as who changed it, when, and its folder. They stand before the facts of the viewer, in your order.
 

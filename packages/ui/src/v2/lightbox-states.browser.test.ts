@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { files } from "@k2b/stdlib/browser";
-import type { Browser, Locator, Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../test/browser";
-import { quickBars, readInside, stateMark, statePdf, stateShows, watchedPages, watchPages } from "../../test/lightbox-states";
+import { readInside, stateMark, statePdf, stateShows, watchedPages, watchPages } from "../../test/lightbox-states";
 
 // #7018: a file that is made again while the v2 Lightbox shows it. Items with the same `stateOf` are its states; the
 // shown one stays, with its page, place, scale and turn, until the newer one is drawn. The test decides when each state
@@ -242,7 +242,7 @@ const open = async ({ embedded = false, bars = false, width = 1440, dark = false
       contentType: "text/html",
       body:
         `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<style>${css}</style>${quickBars}<style>${icons}</style><style>body{margin:0;padding:${phone ? 0 : 32}px;--k2b-surface:Canvas}</style></head>` +
+        `<style>${css}</style><style>${icons}</style><style>body{margin:0;padding:${phone ? 0 : 32}px;--k2b-surface:Canvas}</style></head>` +
         `<body><main id="app" class="k2-ui" style="height:600px"></main><script type="module" src="/entry.js"></script></body></html>`,
     });
   });
@@ -268,10 +268,6 @@ const shot = async (page: Page, file: string) => {
   await settled(page);
   await page.screenshot({ path: `${shots}/${file}` });
 };
-
-/** The scale of the pages; a phone names it only in "…". */
-const scaleOf = (area: Locator) =>
-  area.evaluate((element) => element.querySelector<HTMLElement>("[data-pdf-page]")!.style.getPropertyValue("--total-scale-factor"));
 
 describe("a newer state of the shown file", () => {
   for (const embedded of [true, false])
@@ -346,7 +342,7 @@ describe("a newer state of the shown file", () => {
         page.locator(".k2-lightbox-pdf").boundingBox(),
       ]);
       expect(sheet!.y - area!.y).toBeGreaterThanOrEqual(0);
-      expect(sheet!.y - area!.y).toBeLessThanOrEqual(68);
+      expect(sheet!.y - area!.y).toBeLessThan(40);
       expect(await place(3, { pages: 9 })).toEqual(last);
       expect(await place(4, { pages: 9, landscape: 1 })).toMatchObject({ jump: "2", scale: "207%" });
     } finally {
@@ -356,7 +352,7 @@ describe("a newer state of the shown file", () => {
 
   test("a scale nobody chose fits the newer document as at its opening", async () => {
     const { page, root } = await open({ width: 390 });
-    const percent = () => scaleOf(page.locator(".k2-lightbox-pdf"));
+    const percent = () => page.locator(".k2-lightbox-percent").textContent();
     try {
       await give(page, 1);
       await stateShows(page, root, 1);
@@ -560,19 +556,15 @@ describe("a newer state of the shown file", () => {
   test("download, a new tab and print take the shown state, and a print that began ends with its document", async () => {
     const { page, root, viewer } = await open();
     const download = viewer.getByRole("link", { name: "Download", exact: true });
-    const command = async (name: string) => {
-      await viewer.locator(".k2-lightbox-actions").getByRole("button", { name: "More" }).click();
-      await page.getByRole("menuitem", { name }).click();
-    };
     const tab = async () => {
-      await command("Open in new tab");
+      await viewer.getByRole("button", { name: "Open in new tab" }).click();
       return page.evaluate(async () => {
         const text = await (await fetch(window.states.opened.at(-1)!)).text();
         return /V\d\d/.exec(text)?.[0];
       });
     };
     const print = async (nth: number) => {
-      await command("Print");
+      await viewer.getByRole("button", { name: "Print" }).click();
       return async () => {
         await page.waitForFunction((nth) => window.states.printed.length === nth, nth);
         return page.evaluate(() => window.states.printed.at(-1));
@@ -747,8 +739,7 @@ describe("a newer state of the shown file", () => {
       expect(await rows.evaluate((grid) => grid.scrollTop)).toBe(1200);
 
       await give(page, 1, { kind: "xlsx", stateOf: "workbook" });
-      await viewer.locator(".k2-lightbox-sheet-name button").click();
-      await page.getByRole("menuitemradio", { name: "Pine" }).click();
+      await viewer.getByRole("button", { name: "Pine", exact: true }).click();
       await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 100" }).waitFor();
       await give(page, 2, { kind: "xlsx", stateOf: "workbook" });
       await viewer.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 200" }).waitFor();
@@ -891,7 +882,7 @@ describe("scroll bars that take room", () => {
     test(`${what} stands as at its opening, with the scroll bars it needs itself`, async () => {
       const stands = (page: Page) =>
         page.locator(".k2-lightbox-pdf").evaluate((area) => ({
-          scale: area.querySelector<HTMLElement>("[data-pdf-page]")!.style.getPropertyValue("--total-scale-factor"),
+          percent: area.closest("dialog")!.querySelector(".k2-lightbox-percent")!.textContent,
           across: [area.clientWidth, area.scrollWidth],
           bar: (area as HTMLElement).offsetWidth - area.clientWidth,
         }));
@@ -926,8 +917,7 @@ describe("scroll bars that take room", () => {
       await give(page, 1, { kind: "svg", pages: 1 });
       await area.locator("img").waitFor();
       await settled(page);
-      await viewer.locator(".k2-lightbox-scale button").click();
-      await page.getByRole("menuitem", { name: "Fit width" }).click();
+      await viewer.getByRole("button", { name: "Fit width" }).click();
       await settled(page);
       const [client, scroll, offset] = await area.evaluate((area: HTMLElement) => [area.clientWidth, area.scrollWidth, area.offsetWidth]);
       expect(client).toBeLessThan(offset!);

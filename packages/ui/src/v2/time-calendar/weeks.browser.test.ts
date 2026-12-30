@@ -1548,8 +1548,9 @@ test("the open card follows its event at every change, also at the first one sin
             const { left, top } = card.getBoundingClientRect();
             return { words: card.innerText.split("\n").filter(Boolean).slice(0, 2), at: [left, top].map(Math.round) };
           });
-          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, words[what]]);
-          places.push(card?.at);
+          // a card closes when the page hides the calendar
+          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, hidden ? undefined : words[what]]);
+          if (!hidden) places.push(card?.at);
           // the focus does not get lost with the card
           const held = await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area, .k2-tcal-window") !== null);
           expect([step, what, earlier, hidden, held]).toEqual([step, what, earlier, hidden, true]);

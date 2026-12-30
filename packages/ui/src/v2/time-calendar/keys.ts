@@ -1,6 +1,7 @@
 import { createComputed, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
+import { afterAwake } from "./clock";
 import { addMonths, clamp, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import type { Editing } from "./editing";
 import { stepBeside } from "./steps";
@@ -10,12 +11,17 @@ import type { Point } from "./zoom";
 const WAY: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 const STEPS: Readonly<Record<string, TimeCalendarStep>> = { 1: "day", 2: "week", 3: "month", 4: "year" };
 
+/** The browser rolls the picture with them when the calendar leaves them to it and there is anything to roll. */
+const ROLLING: ReadonlySet<string> = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+/** The browser has begun to roll with a key by then, if it does at all. */
+const BEGINS = 250;
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
 
 /**
  * The keys of the calendar while the focus is in it. Nothing here works while someone types or a small window is open, and
- * with Ctrl or ⌘ they belong to the browser.
+ * with Ctrl or ⌘ they belong to the browser. Only Enter on a button or an event counts everywhere and with every held key.
  */
 export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks, editing: Pick<Editing, "keys" | "open">) => {
   let pointer: Point | undefined;
@@ -141,6 +147,28 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     else target.click();
     return true;
   };
+  let cancelWatch = () => {};
+  /**
+   * The next scroll of what `target` lies in closes the small window. Whether the browser rolls with a key depends on the
+   * system, the keys held with it and the room that is left, so only the picture can tell. The band alone cannot say that it
+   * was a key and not its own way to a whole week.
+   */
+  const closeOnScroll = (target: Element) => {
+    cancelWatch();
+    const shown = calendar.window();
+    const scrolled = ({ target: scroller }: Event) => {
+      if (!(scroller instanceof Element) || !scroller.contains(target)) return;
+      cancelWatch();
+      if (calendar.window() === shown) calendar.closeWindow({ back: false });
+    };
+    root.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    const cancel = afterAwake(calendar.clock, BEGINS, () => cancelWatch());
+    cancelWatch = () => {
+      cancel();
+      root.removeEventListener("scroll", scrolled, { capture: true });
+      cancelWatch = () => {};
+    };
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -149,17 +177,20 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       event.preventDefault();
       event.stopPropagation();
     };
+    if (event.key === "Enter" && pressIt(event)) return;
     // It stands in front of the window for something new, when both are open.
     if (calendar.window()) {
-      // An entry without an address is no link, so the browser does not press it.
-      if (event.key === "Enter" || event.key === " ") pressEntry(event);
+      if (event.key === " " && pressIt(event)) return;
+      // The focus is back in the picture, and a new movement closes the window.
+      const { target } = event;
+      if (ROLLING.has(event.key) && target instanceof Element && target.closest(".k2-tcal-area")) closeOnScroll(target);
       return;
     }
     if (editing.open()) return;
     if (editing.keys(event, clicks)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
     if (inBand(event, event.target) || inYear(event, event.target) || inHours(event, event.target)) return done();
-    if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
+    if (event.key === " " && pressIt(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
     if (!run) return;
@@ -206,12 +237,26 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       { defer: true },
     ),
   );
-  const pressEntry = (event: KeyboardEvent): boolean => {
-    if (!(event.target instanceof HTMLAnchorElement) || event.target.dataset.entry === undefined) return false;
-    if (event.key === "Enter" && event.target.href) return false;
+  /**
+   * The one rule for what has no address, for events as well as for buttons: a new tab needs an address, so Enter with a held
+   * key does the same as without. With an address it belongs to the browser. A button gets Enter alone, or with Shift, from
+   * the browser as well, but not always with the other keys. The space bar presses an event.
+   */
+  const pressIt = (event: KeyboardEvent): boolean => {
+    const { target } = event;
+    const held = event.ctrlKey || event.metaKey || event.altKey;
+    if (target instanceof HTMLButtonElement) {
+      if (event.key !== "Enter" || !held) return false;
+      event.preventDefault();
+      // Keys that are still down from an event would press "Open" in the card that they have just opened.
+      if (!event.repeat) target.click();
+      return true;
+    }
+    if (!(target instanceof HTMLAnchorElement) || target.dataset.entry === undefined) return false;
+    if (event.key === "Enter" && target.href) return false;
     event.preventDefault();
-    if (event.key === " " && clicks.entryOf(event.target.dataset.entry)?.task) clicks.check(event.target.dataset.entry);
-    else event.target.click();
+    if (event.key === " " && clicks.entryOf(target.dataset.entry)?.task) clicks.check(target.dataset.entry);
+    else target.click();
     return true;
   };
   root.addEventListener("keydown", down);
@@ -219,6 +264,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   root.addEventListener("pointerleave", left);
   root.addEventListener("pointerdown", pressed, true);
   return () => {
+    cancelWatch();
     root.removeEventListener("keydown", down);
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerleave", left);
