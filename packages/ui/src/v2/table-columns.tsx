@@ -27,10 +27,12 @@ export type Pair = {
   resize: (left: number | null, right: number | null, heads: Heads) => void;
 };
 
+const isHead = (element: Element | null): element is HTMLTableCellElement => element?.matches("th") ?? false;
+
 export function nextHead(left: HTMLTableCellElement) {
   let next = left.nextElementSibling;
   while (next && !next.getClientRects().length) next = next.nextElementSibling;
-  return next instanceof HTMLTableCellElement ? next : undefined;
+  return isHead(next) ? next : undefined;
 }
 
 /** A line's new widths in a table that keeps them only while it stands. `at` finds the column of a head. */
@@ -47,7 +49,7 @@ export function moveColumns(
   if (!first || !second) return widths;
   const shown = new Map<string, number>();
   for (const head of left.parentElement?.children ?? []) {
-    const column = head instanceof HTMLTableCellElement && head.getClientRects().length ? at(head) : undefined;
+    const column = isHead(head) && head.getClientRects().length ? at(head) : undefined;
     if (column) shown.set(column.id, head.getBoundingClientRect().width);
   }
   const place = left.closest(".k2-table-scroll");
@@ -203,10 +205,10 @@ export function columnGrip(pair: Accessor<Pair>) {
       if (px === undefined) return clear();
       if (!pressed || (pressed.touch && !pressed.moving && Math.abs(px - pressed.now) < REST_PX)) return;
       pressed.moving = true;
-      const cols = pressed.left.closest("table")?.querySelector(":scope > colgroup")?.children;
+      const cols = pressed.left.closest("table")?.querySelectorAll<HTMLTableColElement>(":scope > colgroup > col");
       const a = cols?.[pressed.left.cellIndex];
       const b = cols?.[pressed.right.cellIndex];
-      if (!(a instanceof HTMLTableColElement) || !(b instanceof HTMLTableColElement)) return;
+      if (!a || !b) return;
       preview = [a, b];
       a.style.setProperty("--k2-preview", `${px}px`);
       b.style.setProperty("--k2-preview", `${pressed.both - px}px`);

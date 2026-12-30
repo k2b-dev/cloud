@@ -26361,7 +26361,8 @@
   width: 56px;
 }
 /* Stretch only an unshared sort target. Filter buttons and resize grips keep their own areas. */
-.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:is(:only-child, .k2-cgrip + :last-child)::after {
+.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:only-child::after,
+.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-cgrip + .k2-th-sort:last-child::after {
   content: "";
   position: absolute;
   inset: 0;
