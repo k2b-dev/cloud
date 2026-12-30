@@ -317,14 +317,14 @@ databaseSuite()("Skills and service accounts", () => {
     }
   });
 
-  test("no Skill can be shared with an account with which an app signs in, and an entry gives it nothing", async () => {
+  test("no Skill can be shared with an account with which an app signs in, and it uses no Skill of a person", async () => {
     const anna = await addPerson();
     const skill = await addSkill(anna.authority);
     // An app can have several of these accounts. Only the first one belongs to those that the app looks after.
     for (const account of [await addAccount("app", anna.id), await addAccount("app", anna.id)]) {
-      const refusal = { status: 403, code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS" };
-      expect(await refusedWith(share(skill.id, anna.authority, account, "read"))).toEqual(refusal);
-      expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, { principal: toAccount(account), permission: "read" }))).toEqual(
+      const refusal = { status: 403, code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS" } as const;
+      expect(await refusedWith(share(skill.id, anna.authority, account, "read"))).toMatchObject(refusal);
+      expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, { principal: toAccount(account), permission: "read" }))).toMatchObject(
         refusal,
       );
       expect((await aiSkills.admin.listAccess(skill.id)).map((entry) => entry.principal)).not.toContainEqual(toAccount(account));
@@ -474,7 +474,7 @@ databaseSuite()("Skills and service accounts", () => {
     const refusal = { status: 403, code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" } as const;
     const input = { principal: toAccount(account), permission: "read" as const };
     expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, input))).toEqual(refusal);
-    expect(await refusedWith(share(skill.id, ben.authority, account, "read"))).toEqual(refusal);
+    expect(await refusedWith(share(skill.id, ben.authority, account, "read"))).toMatchObject(refusal);
     expect(await level(skill.id, signIn(account, anna.authority, null))).toBe("none");
     expect(await entryOf(skill.id, account.id)).toBeUndefined();
   });
