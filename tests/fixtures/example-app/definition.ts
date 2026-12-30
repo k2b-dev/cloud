@@ -499,7 +499,8 @@ export const exampleApp = (
       },
     },
     ...voluntary({
-      sdkExportName: "greenhouse",
+      // Two apps in one Cloud cannot have the same name in the SDK for Code.
+      sdkExportName: `my_${id.replaceAll("-", "_")}`,
       presentation: {
         baseLocale: "en",
         doneTitles: { "bed.read": "Read a bed", "plant.read": "Read a plant", "plant.list": "Listed plants" },

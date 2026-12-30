@@ -34,7 +34,7 @@ describe.each([...EXAMPLE_APP_VERSIONS])("the %s example app", (version) => {
 
     const sdk = generateCodeSdk([entry.manifest], { mode: "personal" });
     expect(sdk.manifest.apps).toMatchObject([{ appId: example.id }]);
-    if (full) expect(sdk.manifest.apps[0]?.exportName).toBe("greenhouse");
+    if (full) expect(sdk.manifest.apps[0]?.exportName).toBe(`my_${example.id.replaceAll("-", "_")}`);
     expect(sdk.manifest.operations.map((operation) => operation.capability)).toContain(`${example.id}.plant.water`);
   });
 
