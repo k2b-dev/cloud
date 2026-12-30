@@ -43,8 +43,6 @@ Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
 Show the accounts on your page with [one component](#show-the-section).
-The [notice boards example](/en/docs/frontend/service-accounts-example) is a small
-application with all of it.
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.

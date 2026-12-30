@@ -16,15 +16,12 @@
     "./examples/app-pwa/src/**/*.ts",
     "./examples/app-pwa/src/**/*.tsx",
     "./examples/public-site/src/**/*.ts",
-    "./examples/public-site/src/**/*.tsx",
-    "./examples/service-accounts/src/**/*.ts",
-    "./examples/service-accounts/src/**/*.tsx"
+    "./examples/public-site/src/**/*.tsx"
   ],
   "exclude": ["./dist", "./node_modules"],
   "compilerOptions": {
     "paths": {
       "@k2b/cloud": ["./src/index.ts"],
-      "@k2b/cloud/access/v2": ["./src/access/v2.tsx"],
       "@k2b/cloud/account/ui": ["./src/account/ui.ts"],
       "@k2b/cloud/ai/ui": ["./src/ai/ui.tsx"],
       "@k2b/cloud/server": ["./src/server/index.ts"],
