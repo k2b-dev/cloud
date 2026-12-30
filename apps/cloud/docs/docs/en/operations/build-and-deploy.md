@@ -256,7 +256,9 @@ serves them with immutable cache headers. The existing verified Cloud app asset
 catalog includes these fonts and their SHA-256, so a warm service worker can
 serve them after the HTTP cache is cleared. Once a page of the Cloud app has
 loaded, the service worker also fetches the font files that the page did not
-need, so an icon that a person first meets without a network still appears.
+need, so an icon that a person first meets without a network still appears. A
+page that did not come through the worker, such as the very first one, loads
+these files itself, because WebKit does not ask the worker for its fonts.
 
 The unversioned `/public/tabler-icons.woff2` holds the complete font, and the
 verified catalog excludes it. A browser asks for it only when a versioned file

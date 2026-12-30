@@ -59,6 +59,8 @@ const mount = (
     url?: string;
     online?: boolean;
     renewedThisSession?: boolean;
+    /** The page came through the service worker, as every page after the first one does. */
+    controlled?: boolean;
     before?: (dom: DomTestHarness) => void;
   } = {},
 ): Harness => {
@@ -72,6 +74,7 @@ const mount = (
   Object.defineProperty(dom.window.navigator, "serviceWorker", {
     configurable: true,
     value: {
+      controller: (options.controlled ?? true) ? {} : null,
       register: async (...args: unknown[]) => void harness.registrations.push(args),
       ready: Promise.resolve({ active: { postMessage: (message: unknown) => void harness.asked.push(message) } }),
     },
@@ -119,21 +122,37 @@ const setVisibility = (dom: DomTestHarness, state: "visible" | "hidden") => {
 
 if (isServer) test.skip("requires browser conditions", () => {});
 else {
-  test("asks the worker to keep the whole icon font once the page has loaded, and not before", async () => {
+  test.each([
+    ["came through the worker leaves the icon font to it", true, []],
+    ["did not come through the worker also loads every part of the icon font itself", false, ["core", "arrows"]],
+  ] as const)("a page that %s, once it has loaded and not before", async (_, controlled, expected) => {
     let state = "interactive";
+    const loaded: string[] = [];
+    const face = (family: string, part: string) => ({
+      family,
+      load: async () => {
+        loaded.push(part);
+        // A part that does not arrive keeps neither the others nor the worker waiting.
+        if (part === "core") throw new Error("offline");
+      },
+    });
     const page = mount({
       renewedThisSession: true,
-      before: (dom) => Object.defineProperty(dom.document, "readyState", { configurable: true, get: () => state }),
+      controlled,
+      before: (dom) => {
+        Object.defineProperty(dom.document, "readyState", { configurable: true, get: () => state });
+        const fonts = [face('"tabler-icons"', "core"), face("Onest", "text"), face("tabler-icons", "arrows")];
+        Object.defineProperty(dom.document, "fonts", { configurable: true, value: fonts });
+      },
     });
     try {
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(page.asked).toEqual([]);
+      await Bun.sleep(0);
+      expect([loaded, page.asked]).toEqual([[], []]);
       state = "complete";
       page.dom.window.dispatchEvent(new page.dom.window.Event("load"));
-      await Promise.resolve();
-      await Promise.resolve();
+      await waitFor(() => page.asked.length > 0, "the worker to be asked");
       expect(page.asked).toEqual(["keep-icon-font"]);
+      expect(loaded).toEqual([...expected]);
     } finally {
       page.dispose();
     }
