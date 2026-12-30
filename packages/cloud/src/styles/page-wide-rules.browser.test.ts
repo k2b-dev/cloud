@@ -167,7 +167,7 @@ const listOf = ({ row, cell, word }: { row: string; cell: string; word: string }
   return `<div id="page"><div>${`<${row} class="probe-row">${cells}</${row}>`.repeat(40)}</div></div>`;
 };
 
-const plainRows = listOf({ row: "div", cell: "div", word: "span" });
+const plainRows = (row: string) => listOf({ row, cell: "div", word: "span" });
 const items = [{ id: "start", label: "Start", icon: "ti ti-home", href: "/pwa/", current: true }];
 /** The phone shell with a screen of its own and the keyboard up: at 1440 px the browser reaches each of its rules. */
 const shell = renderToString(() =>
@@ -205,15 +205,19 @@ const workspace = renderToString(() =>
 // that no rule names: the typography rules name each tag that can follow a heading, and those still count in such a
 // list. A rule such as `.a + :not(.b)`, which the browser tries on every element, shows in plain rows of common tags.
 // The same plain rows stand in the phone shell and in a workspace too: a rule below one of these, such as
-// `.shell > .main ~ *`, is tried on every element inside it and on none outside.
+// `.shell > .main ~ *`, is tried on every element inside it and on none outside. A rule for one tag, such as
+// `.shell .a + li`, shows only in rows of that tag: these tests cover `div` and `li`, and the repository check
+// `css-page-wide-rules` refuses such a rule for every tag.
 const lists: [name: string, body: string][] = [
   [
     "rows with a + rule",
     `<style>.probe-row + .probe-row { outline: 0 }</style>${listOf({ row: "probe-row", cell: "probe-cell", word: "probe-word" })}`,
   ],
-  ["plain rows", plainRows],
-  ["plain rows in the phone shell", shell.replace("ROWS", plainRows)],
-  ["plain rows in a workspace", workspace.replace("ROWS", plainRows)],
+  ...["div", "li"].flatMap((row): [name: string, body: string][] => [
+    [`plain ${row} rows`, plainRows(row)],
+    [`plain ${row} rows in the phone shell`, shell.replace("ROWS", plainRows(row))],
+    [`plain ${row} rows in a workspace`, workspace.replace("ROWS", plainRows(row))],
+  ]),
 ];
 
 // Only Chromium tells how many elements it styled.

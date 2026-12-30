@@ -35,14 +35,54 @@ const KNOWN_PAGE_WIDE = new Set([
   "apps/cloud/services/filesv2/src/styles/app.css:.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon i",
   // Applies only while printing, inside `@media print`.
   "packages/ui/src/v2/v2.css:.k2-ui:has(.k2-band[data-print-region]) [class]:not(",
+  // #6986: the tabs in a head, a button that opens a side column, and the phone's floating button, detail and foot.
+  'packages/ui/src/v2/v2.css:.k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="head"] > .k2-bar .k2-tabs-nav',
+  "packages/ui/src/v2/v2.css:.k2-ui .k2-split:has(.k2-btn[data-opens-side]) >",
+  "packages/ui/src/v2/v2.css:.k2-ui .k2-ws:has(.k2-selbar[data-on]) > .k2-fab",
+  'packages/ui/src/v2/v2.css:.k2-ui .k2-ws:has(> .k2-ws-side > .k2-ws-side-body > .k2-nav > .k2-nav-list[data-phone="page"]):not(',
+  "packages/ui/src/v2/v2.css:.k2-ui .k2-ws-main:has(.k2-pane[data-detail]:not([data-detail-default])",
+  "packages/ui/src/v2/v2.css:.k2-ui .k2-ws:has(.k2-scroll > [data-foot-fixed]",
+  "packages/ui/src/v2/v2.css:.k2-ui .k2-ws-main:has(.k2-scroll > [data-foot-fixed]",
+  // #6986: the title and the way up in the head while the sidebar marks the current page.
+  'packages/ui/src/styles/layout-parity.css:.k2b-ui .k2b-app-workspace:not([data-sidebar-collapsed="true"]) > :is( .k2b-app-workspace__head:has(',
+  // #6986: two sheets on the phone.
+  "packages/ui/src/styles/text-editor.css:.k2b-ui .k2b-bottom-sheet-viewport:has(.k2b-ste-header-choice)",
+  "apps/cloud/services/assistant/src/styles/chat.port.css:.k2b-ui .k2b-bottom-sheet-viewport:has(.gv-sheet)",
+  // #6986: the head of a Code review on the phone.
+  "apps/cloud/services/core/src/styles/app.css:.k2b-ui .k2b-app-workspace__main-pane:has(.core-code-review)",
 ]);
 
 /**
- * Elements that hold the page's content. A `:has()` on one of them that reaches any depth sees every change, and its
- * name says nothing about the place of a rule (`css-page-wide-rules`).
+ * Elements that hold a page, a column, a window or a scroll area with everything in it. A `:has()` on one of them that
+ * reaches any depth sees every change, and its name says nothing about the place of a rule (`css-page-wide-rules`).
+ * `page-frames.render.test.tsx` renders the frames of Cloud and fails when an element of one is not in this list.
  */
-export const PAGE_ANCHOR =
-  /^(?:html|body|:root|\.dark|\.k2b-dark|\.k2b-ui|\.k2-ui|\.k2-pane|\.cloud-app-canvas|\.layout-shell-content|\.layout-content-main|\.k2b-app-workspace(?:__content|__main)?|\.k2b-mobile-shell(?:__main)?|\.app-workspace|\.workspace-content)(?![\w-])/;
+const PAGE_HOLDERS = [
+  // The document and what the body of a page can carry.
+  ...["html", "body", ":root", ".dark", ".k2b-dark", ".k2b-ui", ".k2-ui", ".app-accent-scope"],
+  // The layouts of Cloud.
+  ...[".cloud-app-canvas", ".layout-shell-content", ".layout-content-main", ".cloud-panel-page"],
+  ...[".minimal-layout", ".minimal-layout-main", ".minimal-reception-col", ".minimal-reception-task"],
+  // The phone shell and the workspace of `@k2b/ui`.
+  ...[".k2b-mobile-shell", ".k2b-mobile-shell__main", ".k2b-mobile-shell__body"],
+  ...[".k2b-app-workspace", ".k2b-app-workspace__content", ".k2b-app-workspace__main", ".k2b-app-workspace__main-primary"],
+  ...[".k2b-app-workspace__main-pane", ".k2b-app-workspace__level-body", ".k2b-app-workspace__detail", ".k2b-app-workspace__drawer"],
+  ...[".k2b-app-workspace__sidebar", ".k2b-app-workspace__sidebar-desktop", ".k2b-app-workspace__sidebar-body"],
+  ...[".app-workspace", ".workspace-content"],
+  // Its other pages, columns and scroll areas.
+  ...[".k2b-panes", ".k2b-panes__split", ".k2b-panes__split-child", ".k2b-panes__group", ".k2b-panes__body", ".k2b-panes__panel"],
+  ...[".k2b-detail-panel", ".k2b-detail-panel__body", ".k2b-settings-page", ".k2b-settings-page__body"],
+  ...[".k2b-app-overview", ".k2b-app-overview__columns", ".k2b-app-overview__main", ".k2b-app-overview__aside"],
+  ...[".k2b-scroll-area", ".k2b-pull-to-refresh"],
+  // Its dialogs and windows, which can fill the screen.
+  ...[".k2b-dialog", ".k2b-dialog__viewport", ".k2b-dialog__body", ".k2b-panel-dialog-frame", ".k2b-panel-dialog-viewport"],
+  ...[".k2b-panel-dialog", ".k2b-panel-dialog__body", ".k2b-bottom-sheet-frame", ".k2b-bottom-sheet-viewport"],
+  ...[".k2b-floating-window", ".k2b-floating-window__body"],
+  // The workspace, the panes and the dialogs of `@k2b/ui/v2`.
+  ...[".k2-ws", ".k2-ws-side", ".k2-ws-side-body", ".k2-ws-main", ".k2-split", ".k2-pane", ".k2-scroll", ".k2-canvas"],
+  ...[".k2-dialog", ".k2-dialog-body"],
+];
+export const PAGE_ANCHOR = new RegExp(`^(?:${PAGE_HOLDERS.map((name) => name.replace(".", "\\.")).join("|")})(?![\\w-])`);
 /** Parts a page holds many times: shared controls and the tags of ordinary content. */
 const REPEATED_CLASS = /\.(?:k2b-button|k2b-button__label|k2b-icon-button|k2b-ui|ti)(?![\w-])/;
 const REPEATED_TAG = /^(?:a|button|i|span|div|p|li|ul|ol|input|svg|img|code|strong|small|label|td|tr|th)(?![\w-])/;

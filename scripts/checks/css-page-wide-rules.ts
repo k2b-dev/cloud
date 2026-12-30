@@ -98,11 +98,11 @@ const hasParent = (compound: string): boolean =>
 const isAnything = (compound: string): boolean =>
   !hasName(compound) && !/^[a-zA-Z]/.test(withoutFunctions(compound)) && !everyEnd(compound, (end) => !isAnything(end.compound));
 
-/** Whether a part above keeps a rule for a tag inside a part of the page: one class, id or attribute of its own. */
+/** Whether a part above keeps a rule for a tag inside a part of the page: one class or id of its own. */
 const isPlace = (compound: string): boolean => {
   const own = withoutFunctions(compound).split(/(?=[.#[:])/);
   if (own.some((name) => PAGE_ANCHOR.test(name))) return false;
-  if (own.some((name) => /^[.#[]/.test(name))) return true;
+  if (own.some((name) => /^[.#]/.test(name))) return true;
   return listsIn(compound).some(
     ({ names, selectors }) => names && selectors.length === 1 && isPlace(compounds(selectors[0]!).at(-1) ?? "*"),
   );

@@ -74,6 +74,14 @@ test("refuses a tag after + or ~ below an element that holds the page", () => {
     ".own.k2b-app-workspace .fields + div",
     "html[data-x] .fields + div",
     ".k2-ui .k2-pane .fields + div",
+    ".k2b-mobile-shell__main .fields + li",
+    ".k2b-mobile-shell__body .fields + li",
+    ".k2b-app-workspace__level-body .fields + li",
+    ".k2b-app-workspace__main-pane .fields + li",
+    ".k2-ws-main > .k2-pane > .k2-scroll .fields + li",
+    ".k2b-panel-dialog__body .fields ~ li",
+    "main .fields + li",
+    "[data-cloud-app-area] .fields + li",
   ]) {
     expect([css, refused(css)]).toEqual([css, true]);
   }
