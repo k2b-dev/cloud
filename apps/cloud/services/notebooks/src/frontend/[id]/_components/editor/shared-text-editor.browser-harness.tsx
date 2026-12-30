@@ -436,14 +436,14 @@ function Harness() {
           text.insert(at, insert);
         });
       },
-      async peerTable(action, column) {
+      async peerTable(action, column, row = 0) {
         const table = T.findTables(peer.getText("codemirror").toString())[0]!;
-        const line = table.lines[0]!;
+        const line = T.gridLine(table, row)!;
         await peerStructure.perform(action, {
           tableFrom: table.from,
           rowFrom: line.from,
-          columnFrom: line.cells[column]!.from,
-          row: 0,
+          columnFrom: table.lines[0]!.cells[column]!.from,
+          row,
           column,
         });
       },
@@ -592,7 +592,7 @@ export type NoteHarness = {
   caret: (anchor: number, head?: number) => void;
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
-  peerTable: (action: MenuAction, column: number) => Promise<void>;
+  peerTable: (action: MenuAction, column: number, row?: number) => Promise<void>;
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;

@@ -64,6 +64,8 @@ const setText = (page: Page, text: string) =>
 const begin = async (page: Page, marked: string) => {
   const at = marked.indexOf(CARET);
   const text = marked.replace(CARET, "");
+  // Out of the table first: a cell that goes while somebody writes in it gives the text back.
+  await page.locator(".cm-line", { hasText: "Start" }).first().click();
   await setText(page, text);
   await page.locator(".cm-line", { hasText: "Start" }).first().click();
   await page.evaluate(([before, at]) => window.noteHarness.placeCaret(before, at), [text.slice(0, at), at] as const);

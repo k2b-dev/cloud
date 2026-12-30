@@ -548,6 +548,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       history.stopCapturing();
       const before = undo.at(-1);
       return () => {
+        // Also when there is nothing to join: what comes next is a step of its own.
+        history.stopCapturing();
         const start = before ? undo.indexOf(before) + 1 : 0;
         const frames = undo.slice(start).filter((frame) => frame.kind === "text");
         const steps = frames.flatMap(({ native }) => native ?? []);
@@ -561,7 +563,6 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         undo.length = start;
         push(undo, { kind: "text", native: first, written: together });
         history.undoStack.length -= steps.length - 1;
-        history.stopCapturing();
         notify();
       };
     },

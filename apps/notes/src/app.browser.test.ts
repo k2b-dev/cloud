@@ -384,6 +384,33 @@ describe("k2b notes · Produktions-SPA", () => {
     expect(crashes).toEqual([]);
   }, 25_000);
 
+  test("Rückgängig: Text in einer Zelle und Text gleich danach in der Notiz sind zwei Schritte", async () => {
+    await createNote("Einkauf");
+    await editor().fill("Einkauf\n\n| Ware | Menge |\n| --- | --- |\n| Tee | 2 |\n\nEnde");
+    const cell = page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]');
+    const line = page.locator(".cm-line", { hasText: "Ende" });
+    const state = async () => [await cell.innerText(), await line.innerText()].map((text) => text.trim());
+    await cell.click();
+    await page.keyboard.type("Saft");
+    await line.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" gut");
+    expect(await state()).toEqual(["Saft", "Ende gut"]);
+    for (const expected of [
+      ["Saft", "Ende"],
+      ["Tee", "Ende"],
+    ]) {
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForFunction(
+        ([text, last]) =>
+          document.querySelector('.k2b-ste-cell[data-r="1"][data-c="0"]')?.textContent?.trim() === text &&
+          [...document.querySelectorAll(".cm-line")].some((line) => line.textContent === last),
+        expected,
+      );
+      expect(await state()).toEqual(expected);
+    }
+  }, 20_000);
+
   test("Löschen einer geteilten Notiz: mit Server weg, ohne Server ausstehend, ohne Wiederholungsschleife", async () => {
     await importNotes();
     let deletes = 0;

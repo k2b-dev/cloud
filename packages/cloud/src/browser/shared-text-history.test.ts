@@ -237,6 +237,28 @@ test("whole-text replacement still refuses genuinely foreign live text", async (
   }
 });
 
+test("what follows a grouped step at once is a step of its own, also when the group held a single edit", async () => {
+  const doc = new Y.Doc();
+  const text = doc.getText("codemirror");
+  text.insert(0, "start");
+  const manager = new Y.UndoManager(text, { captureTimeout: Number.POSITIVE_INFINITY });
+  const history = createSharedTextActionHistory(doc, manager);
+  try {
+    const close = history.groupUndo();
+    text.insert(text.length, " cell");
+    close();
+    text.insert(text.length, " text");
+    await history.undo();
+    expect(text.toString()).toBe("start cell");
+    await history.undo();
+    expect(text.toString()).toBe("start");
+  } finally {
+    history.dispose();
+    manager.destroy();
+    doc.destroy();
+  }
+});
+
 test("a grouped step takes back everything in it, across another person's change, and stops at a table action", async () => {
   const f = createStructuralFixture("| Price |\n| --- |\n| =Price |\n\nEnd");
   try {

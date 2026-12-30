@@ -355,8 +355,9 @@ for (const [name, options] of Object.entries(profiles))
           cell.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "新" }));
         });
         expect(await page.evaluate(() => window.sharedEditorHarness.text())).toBe(removed);
-        expect(await page.evaluate(() => window.sharedEditorHarness.errors())).toContain("recovery:新");
-        expect(await page.evaluate(() => window.sharedEditorHarness.errors())).toContain("cellRemoved");
+        // The person can still be in the middle of a word, so the text comes a moment later.
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+        expect(await page.evaluate(() => window.sharedEditorHarness.errors())).toEqual(["cellRemoved", "recovery:新"]);
         expect(await page.locator('.k2b-ste-cell[data-r="1"]').allTextContents()).toEqual(["a", "c"]);
       } finally {
         await context.close();

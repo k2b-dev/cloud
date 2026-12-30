@@ -10,6 +10,7 @@ import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
 import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { keepWaiting } from "./table-moves";
 import * as T from "./table-ops";
 
 /** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
@@ -29,6 +30,13 @@ export const focusTableTarget = (view: EditorView, { choose, findWrap, tablesIn 
   if (wrap) choose(view, wrap, { r: target.row, c: target.column });
 };
 
+type ChangeOptions = {
+  /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
+  follow?: boolean;
+  /** What is typed waits for this action already, and this ends it. */
+  release?: () => void;
+};
+
 /** How long an action waits for the server to have what was typed just before it. */
 const SENT_WITHIN_MS = 3_000;
 
@@ -40,9 +48,10 @@ const whenSent = (
   r: number,
   c: number,
   action: MenuAction,
-  options: { follow?: boolean },
+  options: ChangeOptions & { release: () => void },
 ) => {
   const { tableHost, tablesIn } = tools;
+  const { release } = options;
   const read = () => {
     const table = tablesIn(view.state)[index];
     return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
@@ -52,14 +61,20 @@ const whenSent = (
   const focused = view.dom.ownerDocument.activeElement;
   const check = () => {
     const host = view.state.facet(tableHost);
-    if (!host?.structure || !view.dom.isConnected) return;
+    if (!host?.structure || !view.dom.isConnected) return release();
     const table = read();
     // Another change came first: the row and column may be others now, and the person can press the keys again.
-    if (!table || table.source !== before) return host.onError("structureFailed");
+    if (!table || table.source !== before) {
+      release();
+      return host.onError("structureFailed");
+    }
     const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
-    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow });
+    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow, release });
     else if (Date.now() < until) setTimeout(check, 50);
-    else host.onError("structureUnavailable");
+    else {
+      release();
+      host.onError("structureUnavailable");
+    }
   };
   setTimeout(check, 50);
 };
@@ -72,26 +87,28 @@ export const changeTable = (
   r: number,
   c: number,
   action: MenuAction,
-  /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
-  options: { follow?: boolean },
+  options: ChangeOptions,
 ) => {
   const { choices, choose, dispatchChanges, expectChange, findTables, findWrap, finish, tableHost, tablesIn } = tools;
   // The formulas take over a changed title first, so the action moves formulas that name their columns.
-  const wrote = finish(view);
+  const wrote = !options.release && finish(view);
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === tableFrom);
   const t = tables[index];
-  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return;
+  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return options.release?.();
   const host = view.state.facet(tableHost);
   if (host?.structure) {
-    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, options);
+    const release = options.release ?? (action.startsWith("move") ? keepWaiting(view, tools) : () => {});
+    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, { ...options, release });
     if (!host.structure.available()) {
+      release();
       host.onError("structureUnavailable");
       return;
     }
     const row = gridLine(t, r);
     const column = t.lines[0]?.cells[Math.min(c, t.columns - 1)];
     if (!row || !column) {
+      release();
       host.onError("structureFailed");
       return;
     }
@@ -105,6 +122,7 @@ export const changeTable = (
     };
     const finish = () => {
       settled = true;
+      release();
       interactionRoot.removeEventListener("pointerdown", relinquish, true);
       interactionRoot.removeEventListener("keydown", relinquish, true);
     };
@@ -124,7 +142,7 @@ export const changeTable = (
             focused === view.dom.ownerDocument.body ||
             view.dom.contains(focused) ||
             focused.closest(".k2b-gesture-menu__sheet-menu");
-          if (follow && ownsFocus && resolve) focusTableTarget(view, tools, resolve());
+          if (follow && ownsFocus && resolve && !choices.get(view)?.composing) focusTableTarget(view, tools, resolve());
         })
         .catch(() => host.onError("structureFailed"))
         .finally(finish);
@@ -280,7 +298,9 @@ export const pasteCells = (view: EditorView, tools: TableTools, wrap: HTMLElemen
   const { areaOf, choices, findTables, finish, tableHost } = tools;
   const data = event.clipboardData;
   const choice = choices.get(view);
-  if (view.state.readOnly || !data || !choice) return;
+  if (view.state.readOnly || !data) return;
+  // The cell is gone, and its field only takes text.
+  if (!choice) return void document.execCommand("insertText", false, data.getData("text/plain"));
   const host = view.state.facet(tableHost);
   const clipboard = inspectClipboard(
     data,

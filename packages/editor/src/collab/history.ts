@@ -4,10 +4,20 @@ import { EditorView } from "@codemirror/view";
 import { ySyncAnnotation } from "y-codemirror.next";
 import { mergeDeleteSets, type UndoManager } from "yjs";
 
-/** A transaction's own history boundary; a local line break, such as Enter, is an undo step of its own. */
+/**
+ * A transaction's own history boundary; a local line break, such as Enter, is an undo step of its own. One that comes with
+ * typed letters is not: an editor adds it, such as the empty line between a table and the text beside it.
+ */
 const isolation = (tr: Transaction) => {
   const explicit = tr.annotation(isolateHistory);
-  if (explicit || tr.annotation(ySyncAnnotation) || !tr.isUserEvent("input") || tr.isUserEvent("input.paste")) return explicit;
+  if (
+    explicit ||
+    tr.annotation(ySyncAnnotation) ||
+    !tr.isUserEvent("input") ||
+    tr.isUserEvent("input.paste") ||
+    tr.isUserEvent("input.type")
+  )
+    return explicit;
   let lineBreak = false;
   tr.changes.iterChanges((_from, _to, _fromB, _toB, text) => {
     if (text.lines > 1) lineBreak = true;
@@ -46,6 +56,8 @@ export const groupUndoSteps = (undoManager: UndoManager): (() => void) => {
   undoManager.stopCapturing();
   const before = undoManager.undoStack.at(-1);
   return () => {
+    // Also when there is nothing to join: what comes next is a step of its own.
+    undoManager.stopCapturing();
     const { undoStack } = undoManager;
     const start = before ? undoStack.indexOf(before) + 1 : 0;
     // Without the step before it, an undo went further back and there is no telling where this one started.
@@ -55,6 +67,5 @@ export const groupUndoSteps = (undoManager: UndoManager): (() => void) => {
     first.insertions = mergeDeleteSets([first, ...rest].map((step) => step.insertions));
     first.deletions = mergeDeleteSets([first, ...rest].map((step) => step.deletions));
     undoStack.length = start + 1;
-    undoManager.stopCapturing();
   };
 };

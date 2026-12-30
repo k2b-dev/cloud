@@ -68,6 +68,12 @@ editor. A paste that is larger than the table adds rows and columns. Writing in
 one cell is one undo step. Bold, italic and the other inline formats apply to
 the whole content of the selected cells, or to the letters selected in an open
 cell. Escape keeps what somebody else wrote in the cell meanwhile.
+An open cell is open again after undo, a search or a menu of the toolbar.
+
+What a person types stays with its cell when its row or column moves, also when
+somebody else moves it. If the cell or its table is deleted meanwhile,
+`onRecovery` receives the whole text a moment after the last letter.
+
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
 Alt+ArrowUp/ArrowDown moves the active row; Alt+ArrowLeft/ArrowRight moves its
@@ -106,8 +112,8 @@ Invalid or stale drafts remain editable and copyable. A collaborative host must
 authorize structural source changes; ordinary cell edits use its text binding.
 
 Text next to a table stays text: when a person types, pastes or deletes there,
-the editor keeps an empty line between the text and the table. A line that
-begins with `|` directly below a table becomes a row.
+the editor keeps an empty line between the text and the table. That includes a
+line that begins with `|`.
 `host.tabMovesFocus()` lets a host preserve a personal Tab-for-focus preference.
 
 Paste tab-separated cells from a spreadsheet or an HTML table. The first row

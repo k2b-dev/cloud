@@ -169,6 +169,44 @@ describe("Mail composer recovery", () => {
         await page.context().close();
       }
     }, 30000);
+  for (const shared of [false, true])
+    test(`text in a cell and text typed in the message right after are two undo steps, shared=${shared}`, async () => {
+      const page = await (await browser.newContext(desktop)).newPage();
+      const before = "| Item | Cost |\n| --- | --- |\n| Paper | 4 |\n\nAfter";
+      const source = () => page.evaluate(() => window.composerEditorState().source);
+      const undo = async (expected: string) => {
+        await page.keyboard.press("ControlOrMeta+z");
+        await page
+          .waitForFunction((expected) => window.composerEditorState().source === expected, expected, { timeout: 3_000 })
+          .catch(() => {});
+        expect(await source()).toBe(expected);
+      };
+      try {
+        await page.clock.install({ time: new Date("2026-10-11T10:00:00.000Z") });
+        await page.goto(server.url.href);
+        await page.evaluate(
+          (sharedSeed) => window.mountComposer({ locale: "en", intent: "new", signatureTemplateId: null, seed: true, sharedSeed }),
+          shared,
+        );
+        const editor = page.getByRole("textbox", { name: "Message body", exact: true });
+        await editor.fill(before);
+        const first = await editor.elementHandle();
+        await page.clock.fastForward(800);
+        if (shared) await page.waitForFunction((old) => !old?.isConnected, first);
+        else await page.waitForURL(/Draft1/);
+        await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("button.mail-composer-signature")?.disabled);
+        await page.locator('.k2b-ste-cell[data-r="1"][data-c="0"]').click();
+        await page.keyboard.type("Ink");
+        await page.locator(".cm-line", { hasText: "After" }).click();
+        await page.keyboard.press("End");
+        await page.keyboard.type(" all");
+        expect(await source()).toBe(before.replace("Paper", "Ink").replace("After", "After all"));
+        await undo(before.replace("Paper", "Ink"));
+        await undo(before);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
   for (const [label, context] of [
     ["desktop", desktop],
     ["phone", phone],

@@ -436,7 +436,13 @@ test("the field follows its cell through rows and columns that others insert, mo
     [["moveRow", 2, 1], "1,2"],
     [["moveColumn", 2, 1], "1,1"],
     [["moveColumn", 1, 2], "1,2"],
-    [["deleteColumn", 0], "1,1"],
+    [["swapColumn", 2, 1], "1,1"],
+    [["swapColumn", 1, 2], "1,2"],
+    // The neighbor moves instead.
+    [["moveColumn", 3, 2], "1,3"],
+    [["moveColumn", 2, 3], "1,2"],
+    [["moveRow", 2, 1], "2,2"],
+    [["deleteColumn", 0], "2,1"],
   ];
   let typed = "x";
   for (const [[change, at, to], place] of steps) {
@@ -450,10 +456,122 @@ test("the field follows its cell through rows and columns that others insert, mo
   await page.evaluate(() => window.sharedEditorHarness.remoteStructure("deleteColumn", 1));
   await page.keyboard.type("lost");
   expect((await text(page)).includes("lost")).toBe(false);
-  expect(await errors(page)).toEqual([`recovery:${typed}`, "cellRemoved"]);
+  // The message comes at once, and the text with all its letters as soon as the person stops.
+  expect(await errors(page)).toEqual(["cellRemoved"]);
+  await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+  expect(await errors(page)).toEqual(["cellRemoved", `recovery:${typed}lost`]);
   await page.keyboard.press("ArrowDown");
   expect(await field(page)).toMatch(/^\d,0 chosen$/);
 });
+
+const moves: [name: string, change: Parameters<Harness["remoteStructure"]>, place: [number, number]][] = [
+  ["a row down", ["moveRow", 1, 2], [2, 1]],
+  ["a row up", ["moveRow", 2, 1], [2, 1]],
+  ["a column left", ["moveColumn", 1, 0], [1, 0]],
+  ["a column right", ["moveColumn", 1, 2], [1, 2]],
+  ["a column left, cell by cell", ["swapColumn", 1, 0], [1, 0]],
+  ["a column right, cell by cell", ["swapColumn", 1, 2], [1, 2]],
+];
+for (const opened of [false, true])
+  test(`Escape brings the old content back in the place where the cell stands now: ${opened ? "opened" : "typed over"}`, async () => {
+    const page = await open(small);
+    for (const [name, change, [r, c]] of moves)
+      for (const later of ["", "def"]) {
+        await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+        await cell(page, 1, 1).click();
+        if (opened) await page.keyboard.press("F2");
+        await page.keyboard.type("abc ");
+        await page.evaluate((change) => window.sharedEditorHarness.remoteStructure(...change), change);
+        const moved = (await rowsOf(page)).map((row) => row.map((cell) => (cell.endsWith("abc") ? "two" : cell)));
+        const typed = `${opened ? "two" : ""}abc ${later}`;
+        await page.keyboard.type(later);
+        expect(`${name}: ${await field(page)}`).toBe(`${name}: ${`${r},${c} ${opened ? "open" : "over"} ${typed}`.trim()}`);
+        await page.keyboard.press("Escape");
+        expect({ name, rows: await rowsOf(page) }).toEqual({ name, rows: moved });
+        expect(moved[r]![c]).toBe("two");
+        expect(await field(page)).toBe(`${r},${c} chosen`);
+        expect((await text(page)).split("\n").length).toBe(small.split("\n").length);
+      }
+    expect(await errors(page)).toEqual([]);
+  });
+
+test("a cell, a row, a column or the whole table goes: everything typed comes back, also the letters after that", async () => {
+  const page = await open(small);
+  for (const change of [
+    ["deleteRow", 1],
+    ["deleteColumn", 1],
+    ["deleteTable", 0],
+  ] as const)
+    for (const opened of [false, true]) {
+      await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+      await cell(page, 1, 1).click();
+      if (opened) await page.keyboard.press("F2");
+      await page.keyboard.type("abc");
+      await page.evaluate(([change, at]) => window.sharedEditorHarness.remoteStructure(change, at), change);
+      const left = await text(page);
+      expect(await errors(page)).toEqual(["cellRemoved"]);
+      for (const letter of "def") {
+        await page.keyboard.type(letter);
+        await page.waitForTimeout(40);
+      }
+      await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+      expect({ change, errors: await errors(page), text: await text(page) }).toEqual({
+        change,
+        errors: ["cellRemoved", `recovery:${opened ? "two" : ""}abcdef`],
+        text: left,
+      });
+    }
+  // Leaving at once gives it back at once, and a click into the text goes on there.
+  await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+  await cell(page, 1, 1).click();
+  await page.keyboard.type("abc");
+  await page.evaluate(() => window.sharedEditorHarness.remoteStructure("deleteTable", 0));
+  await page.locator(".cm-line", { hasText: "After" }).click();
+  expect(await errors(page)).toEqual(["cellRemoved", "recovery:abc"]);
+  expect(await page.locator(".k2b-ste-field").count()).toBe(0);
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  expect(await text(page)).toEndWith("After!");
+}, 30_000);
+
+test("a cell that was open is open again after undo, redo and something else that took the focus", async () => {
+  const long = "a long text that took a while to write";
+  const page = await open(small.replace("two", long));
+  const goesOn = async (expected: string) => {
+    expect(await field(page)).toBe(`1,1 open ${expected}`);
+    await page.keyboard.type("xyz");
+    expect((await rowsOf(page))[1]![1]).toBe(`${expected}xyz`);
+    await page.keyboard.press("Escape");
+    expect((await rowsOf(page))[1]![1]).toBe(expected);
+    await page.keyboard.press("F2");
+  };
+  await cell(page, 1, 1).click();
+  await page.keyboard.press("F2");
+  // Without anything to take back, too.
+  await page.keyboard.press("Control+z");
+  await goesOn(long);
+  await page.keyboard.type(" abc");
+  await page.keyboard.press("Control+z");
+  expect(await field(page)).toBe(`1,1 open ${long}`);
+  await page.keyboard.press("Control+Shift+z");
+  await goesOn(`${long} abc`);
+  await page.locator("#after-editor").focus();
+  expect(await page.locator(".k2b-ste-field[data-state]").count()).toBe(0);
+  await page.locator(".k2b-ste-field").focus();
+  await goesOn(`${long} abc`);
+  await page.keyboard.press("Tab");
+  // What a person typed over a cell stays as well.
+  await page.keyboard.type("new");
+  await page.locator("#after-editor").focus();
+  await page.locator(".k2b-ste-field").focus();
+  await page.keyboard.type("er");
+  expect((await rowsOf(page))[1]![2]).toBe("newer");
+  // A step in another cell leads there.
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("F2");
+  await page.keyboard.press("Control+z");
+  expect(await field(page)).toMatch(/^1,2 chosen/);
+}, 20_000);
 
 test("a composed word at the very first key replaces the content once", async () => {
   const page = await open(small);
@@ -563,6 +681,8 @@ const beside: [name: string, before: string, caret: string, keys: string[], afte
   ["above, without one", `\n${grid}`, "", ["text"], `text\n${grid}`],
   ["Backspace on the empty line", `${grid}\n\ntext`, `${grid}\n\n`, ["Backspace"], `${grid}\n\ntext`],
   ["a hyphen that becomes a list", `${grid}\n`, `${grid}\n`, ["- item"], `${grid}\n\n- item`],
+  ["below, a line with pipes", `${grid}\n\nEnd`, `${grid}\n`, ["| a | b |"], `${grid}\n\n| a | b |\n\nEnd`],
+  ["between two tables, a line with pipes", `${grid}\n\n${grid}`, `${grid}\n`, ["| a | b |"], `${grid}\n\n| a | b |\n\n${grid}`],
 ];
 test("text beside a table stays text, and what follows stays what it was", async () => {
   const page = await open();
@@ -579,6 +699,9 @@ test("text beside a table stays text, and what follows stays what it was", async
       else await page.keyboard.type(key);
     }
     expect(`${name}\n${await text(page)}`).toBe(`${name}\n${after}`);
+    // One undo takes the whole word back.
+    await page.keyboard.press("Control+z");
+    expect(`${name}\n${await text(page)}`).toBe(`${name}\n${before}`);
   }
   await page.evaluate((grid) => {
     window.sharedEditorHarness.load(`${grid}\n`);
@@ -613,6 +736,7 @@ for (const seed of [1, 2, 3, 4])
     let began = "";
     const past: string[][][] = [];
     let grouped = false;
+    let undoable = true;
     const change = (value: string) => {
       if (!grouped) past.push(structuredClone(rows));
       grouped = true;
@@ -642,6 +766,8 @@ for (const seed of [1, 2, 3, 4])
         "Backspace",
         "undo",
         "row",
+        "structure",
+        "menu",
       ]);
       log.push(action);
       if (action === "click") {
@@ -669,15 +795,60 @@ for (const seed of [1, 2, 3, 4])
         const above = Math.floor(next() * at.r);
         await page.evaluate((at) => window.sharedEditorHarness.remoteStructure("insertRow", at), above);
         for (const grid of [rows, ...past]) grid.splice(Math.min(grid.length, above + 1), 0, ["", "", ""]);
-        at.r++;
+        if (at.r > above) at.r++;
+      } else if (action === "menu") {
+        // A menu takes the focus and gives it back. The cell stays as it was, and the next letters go into it.
+        await page.evaluate(() => {
+          const field = document.activeElement as HTMLElement;
+          const menu = document.body.appendChild(document.createElement("div"));
+          menu.setAttribute("role", "menu");
+          menu.tabIndex = -1;
+          menu.focus();
+          return new Promise<void>((resolve) =>
+            setTimeout(() => {
+              field.focus();
+              menu.remove();
+              resolve();
+            }),
+          );
+        });
+      } else if (action === "structure") {
+        // Another person moves or deletes rows and columns, as the server writes it.
+        const kind = pick(["moveRow", "moveRow", "moveColumn", "moveColumn", "deleteRow"] as const);
+        const count = kind === "moveColumn" ? 3 : rows.length;
+        const least = kind === "moveColumn" ? 0 : 1;
+        const a = least + Math.floor(next() * (count - least - 1));
+        const [from, to] = next() < 0.5 ? [a, a + 1] : [a + 1, a];
+        // Without undo steps from before: they would lead back into another table. A row is only deleted beside the cell.
+        if (count - least < 2 || (kind === "deleteRow" && (from === at.r || rows.length < 4))) continue;
+        log.push(`${kind} ${from} ${to}`);
+        await page.evaluate(([kind, from, to]) => window.sharedEditorHarness.remoteStructure(kind, from, to), [kind, from, to] as const);
+        past.length = 0;
+        undoable = false;
+        if (kind === "deleteRow") {
+          rows.splice(from, 1);
+          if (at.r > from) at.r--;
+        } else if (kind === "moveRow") {
+          rows.splice(to, 0, ...rows.splice(from, 1));
+          if (at.r === from) at.r = to;
+          else if (at.r === to) at.r = from;
+        } else {
+          for (const row of rows) row.splice(to, 0, ...row.splice(from, 1));
+          if (at.c === from) at.c = to;
+          else if (at.c === to) at.c = from;
+        }
       } else if (action === "undo") {
+        if (!undoable) continue;
         await page.keyboard.press("Control+z");
         const before = past.pop();
-        state = "chosen";
+        const opened = state === "open";
+        if (!opened) state = "chosen";
         grouped = false;
         if (!before) continue;
         const changed = rows.flatMap((row, r) => row.flatMap((value, c) => (value === before[r]?.[c] ? [] : [{ r, c }])));
         rows = before;
+        if (opened && changed[0] && (changed[0].r !== at.r || changed[0].c !== at.c)) state = "chosen";
+        else if (opened) began = rows[at.r]![at.c]!;
         // Without its row, the choice goes to the row above.
         if (changed[0]) at = { r: Math.min(changed[0].r, rows.length - 1), c: changed[0].c };
         else
