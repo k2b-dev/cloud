@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import type { AccessMember, ServiceAccount } from "@k2b/cloud/contracts";
+import type { AccessMember } from "@k2b/cloud/contracts";
 import { type AccessSubject, getEffectivePermissions, type PermissionLevel, type Principal } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
-import { isBoundElsewhere, listBookAccessMembers } from "./access";
+import { type AccountBinding, isBoundElsewhere, listBookAccessMembers } from "./access";
 
 const keyOf = (principal: Principal): string => Object.entries(principal).sort().join();
 
@@ -60,14 +60,12 @@ const groupLevels = async (bookId: string, groupIds: readonly string[]): Promise
   return new Map(rows.map((row) => [row.group_id, row.level]));
 };
 
-type Binding = Pick<ServiceAccount, "kind" | "appId" | "resourceType" | "resourceId">;
-
 /** What each service account among the members is bound to. */
-const bindingsOf = async (members: readonly AccessMember[]): Promise<Map<string, Binding>> => {
+const bindingsOf = async (members: readonly AccessMember[]): Promise<Map<string, AccountBinding>> => {
   const ids = members.flatMap(({ principal }) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
   if (ids.length === 0) return new Map();
-  const rows = await sql<(Binding & { id: string })[]>`
-    SELECT id, kind, app_id AS "appId", resource_type AS "resourceType", resource_id AS "resourceId"
+  const rows = await sql<(AccountBinding & { id: string })[]>`
+    SELECT id, app_id AS "appId", resource_type AS "resourceType", resource_id AS "resourceId"
     FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(ids)}::uuid[])`;
   return new Map(rows.map(({ id, ...binding }) => [id, binding]));
 };
@@ -77,7 +75,7 @@ const levelsIn = async (
   bookId: string,
   entries: readonly AccessMember[],
   members: readonly AccessMember[],
-  bindings: ReadonlyMap<string, Binding>,
+  bindings: ReadonlyMap<string, AccountBinding>,
 ) => {
   const subjects = members.flatMap(({ principal }): AccessSubject[] =>
     principal.type === "user"

@@ -451,12 +451,12 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = { none: 0, read: 1, wri
 export const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b;
 
-/** A resource-bound key holds nothing outside its exact Contacts book binding, also in a book that is public. */
-export const isBoundElsewhere = (
-  account: Pick<ServiceAccount, "kind" | "appId" | "resourceType" | "resourceId">,
-  bookId: string,
-): boolean =>
-  account.kind === "resource_bound" &&
+/** What a service account is bound to. The database allows a `resourceId` only for an account that is bound. */
+export type AccountBinding = Pick<ServiceAccount, "appId" | "resourceType" | "resourceId">;
+
+/** A bound key holds nothing outside its exact Contacts book, also in a book that is public. */
+export const isBoundElsewhere = (account: AccountBinding, bookId: string): boolean =>
+  account.resourceId !== null &&
   (account.appId !== CONTACTS_APP_ID || account.resourceType !== CONTACT_BOOK_RESOURCE_TYPE || account.resourceId !== bookId);
 
 /** The level that the binding of the actor decides. `null` leaves the decision to the grants. */
