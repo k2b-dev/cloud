@@ -15,6 +15,8 @@ export type PendingPaste = {
   target: EventTarget | null;
   /** What the field of a table held. */
   text: string | false | null;
+  /** What its table showed. */
+  shown: string | false | null;
   focused: Element | null;
   range: Range | null;
   clipboard: DataTransfer;
@@ -77,6 +79,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         replaying: false,
         target,
         text: field && field.textContent,
+        shown: field && field.parentElement!.textContent,
         focused: document.activeElement,
         range: native?.rangeCount ? native.getRangeAt(0).cloneRange() : null,
         clipboard,
@@ -87,7 +90,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         .then(
           () => deferredParts()!.replayPaste(view, queued, syncSelection),
           () => {
-            if (html || field || queued.edited || !queued.valid || !view.hasFocus) return recover();
+            if (html || field || queued.edited || !queued.valid || !view.hasFocus || view.state.readOnly) return recover();
             // Plain text goes into the text as it is, if the person is still there.
             passFiles();
             view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });

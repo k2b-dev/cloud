@@ -10,7 +10,7 @@ import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
 import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
-import { keepWaiting } from "./table-moves";
+import { keepWaiting, sendCells } from "./table-moves";
 import * as T from "./table-ops";
 
 /** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
@@ -255,7 +255,7 @@ const MAX_PASTE_CELLS = 2000;
 
 /** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
 const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const { ChangeSet, choose, currentTable, expectChange, findTables, setCellText, tableHost, Text, writeCells } = tools;
+  const { ChangeSet, choose, currentTable, expectChange, findTables, setCellText, tableHost, Text } = tools;
   const host = view.state.facet(tableHost);
   const cellCount = grid.reduce((n, row) => n + row.length, 0);
   if (view.state.readOnly) return;
@@ -306,7 +306,7 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   composed.iterChanges((from, to, _newFrom, _newTo, insert) =>
     changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
   );
-  writeCells(view, initial, changes);
+  sendCells(view, tools, initial, changes);
   choose(view, wrap, at, { r: at.r + grid.length - 1, c: columns - 1 });
 };
 
@@ -386,7 +386,7 @@ export const formatCells = (
   const { areaOf, cellAtPos, cellDisplayMap, cellOf, ChangeSet, choices, dispatchChanges, EditorSelection, EditorState, fieldOf } = tools;
   const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
     tools;
-  const { sync, tableHost, tableOf, textOf, titleOf, write, writeCells } = tools;
+  const { sync, tableHost, tableOf, textOf, titleOf, write } = tools;
   const source = sources.get(wrap);
   if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
     if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
@@ -460,7 +460,7 @@ export const formatCells = (
   const [anchor, head]: [number, number] =
     typed && name !== "link" ? [inside(typed.caret[0]), inside(typed.caret[1])] : [main.anchor, main.head];
   if (!now) {
-    writeCells(view, table, changes);
+    sendCells(view, tools, table, changes);
     show(view, wrap);
     return;
   }

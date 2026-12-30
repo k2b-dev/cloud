@@ -303,6 +303,10 @@ export function TextEditor(props: TextEditorProps) {
   const status = children(() => props.status);
   const [ready, setReady] = createSignal(false);
   const [recovery, setRecovery] = createSignal<string>();
+  // A text that is too long refuses every further key, and each would come back on its own. Only then writing has to stop:
+  // after any other notice it goes on, and what comes back later joins the first.
+  const [tooLong, setTooLong] = createSignal(false);
+  const stopped = () => tooLong() && recovery() !== undefined;
   const [notice, setNotice] = createSignal<{ message: string; images?: boolean }>();
   const [cell, setCell] = createSignal<HTMLElement>();
   const [localSource, setLocalSource] = createSignal(false);
@@ -400,9 +404,8 @@ export function TextEditor(props: TextEditorProps) {
   let root!: HTMLDivElement;
   let mount!: HTMLDivElement;
   let editor: TextEditorController | undefined;
-  // The view is read-only while it loads or recovers, too; dictation only runs where words can land.
-  const dictationWritable = () =>
-    !props.readOnly && !props.locked && !props.loading && ready() && recovery() === undefined && mode() !== "plain";
+  // The view is read-only while it loads or its text is too long, too; dictation only runs where words can land.
+  const dictationWritable = () => !props.readOnly && !props.locked && !props.loading && ready() && !stopped() && mode() !== "plain";
   const dictation = createDictation({
     source: {
       start: (options) => props.dictation!.source.start(options),
@@ -419,7 +422,7 @@ export function TextEditor(props: TextEditorProps) {
   const dictationScope = createMemo(() => `${Boolean(props.dictation)}:${dictationWritable()}`);
   createEffect(on(dictationScope, () => dictation.end(), { defer: true }));
   const dictating = () => Boolean(props.dictation) && dictationBarShown(dictation);
-  const menuBlocked = () => !!props.loading || !ready() || recovery() !== undefined;
+  const menuBlocked = () => !!props.loading || !ready() || stopped();
   const blocked = () => !!props.readOnly || !!props.locked || menuBlocked();
   const updateCheck = () => {
     const issue =
@@ -909,6 +912,7 @@ export function TextEditor(props: TextEditorProps) {
         EditorView.updateListener.of((update) => {
           schedulePosition();
           if (!update.docChanged) return;
+          if (untrack(recovery) === undefined) setTooLong(false);
           queueMicrotask(() => setDocumentRevision((revision) => revision + 1));
           // Without a listener nobody needs the whole text on every key.
           props.onChange?.(update.state.doc.toString());
@@ -951,7 +955,10 @@ export function TextEditor(props: TextEditorProps) {
           if (disposed) detachedRecovery(text);
           else setRecovery((previous) => (previous === undefined ? text : `${previous}\n\n${text}`));
         },
-        onError: (code) => setNotice({ message: t()[code] }),
+        onError: (code) => {
+          if (code === "textTooLarge") setTooLong(true);
+          setNotice({ message: t()[code] });
+        },
       },
       onDroppedImages: (count, files) => {
         if (props.onDroppedImages?.(count, files) !== true) setNotice({ message: t().imageHint, images: true });
@@ -1093,7 +1100,7 @@ export function TextEditor(props: TextEditorProps) {
     if (ready()) untrack(() => editor?.setLabel(label));
   });
   createEffect(() => {
-    const readOnly = !!props.readOnly || !!props.loading || recovery() !== undefined;
+    const readOnly = !!props.readOnly || !!props.loading || stopped();
     const locked = !!props.locked;
     if (ready()) untrack(() => editor?.setReadOnly(readOnly, locked));
   });
@@ -1249,6 +1256,7 @@ export function TextEditor(props: TextEditorProps) {
                   variant="ghost"
                   onClick={() => {
                     setRecovery(undefined);
+                    setTooLong(false);
                     if (notice()?.message === t().cellRemoved) setNotice(undefined);
                   }}
                 >

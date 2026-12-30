@@ -376,6 +376,7 @@ class GridWidget extends WidgetType {
   override destroy(dom: HTMLElement) {
     sources.get(dom)?.remove();
     sources.delete(dom);
+    queueMicrotask(() => homeless.get(fieldOf(dom))?.(REST_MS));
   }
   override ignoreEvent() {
     return true;
@@ -665,7 +666,7 @@ const recover = (view: EditorView, text: string, error?: "cellRemoved") =>
 
 /** How long after the last letter a person gets back what they typed. */
 const REST_MS = 1_000;
-/** The fields that still take the rest of a word whose cell is gone. Each ends that at once, or after this time. */
+/** The fields whose cell is gone. What a person still types there comes back after this time; without one, that ends. */
 const homeless = new WeakMap<HTMLElement, (after?: number) => void>();
 
 /** Brings what the field holds into the note. */
@@ -810,21 +811,20 @@ const follow = (update: ViewUpdate, index: number, spot: Spot): Place | null => 
   const { changes, startState, state } = update;
   const parts = deferredParts();
   if (parts) return parts.followCell(update, tableTools, index, spot);
-  // Only that part can tell a cell that moved from one that somebody wrote in.
-  const cell = cellOf(tablesIn(startState)[index], spot);
-  const pos = cell ? changes.mapPos(cell.from, 1, MapMode.TrackAfter) : null;
-  const hit = pos === null ? null : cellAtPos(state, pos);
-  return hit && { table: tablesIn(state).indexOf(hit.table), r: hit.r, c: hit.c };
+  // Only that part can find a row that was written anew. Until then the cell counts as gone.
+  const table = tablesIn(startState)[index];
+  const line = table && T.gridLine(table, spot.r);
+  const cell = line?.cells[spot.c];
+  const same = cell && [line!.from, ...line!.pipes].every((pos) => changes.mapPos(pos, 1, MapMode.TrackAfter) !== null);
+  const hit = same ? cellAtPos(state, changes.mapPos(cell.from, 1)) : null;
+  return hit && { ...hit, table: tablesIn(state).indexOf(hit.table) };
 };
 
 /** After every update: the choice stays with its cell, wherever others move it, and the field with its text. */
 const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const { view } = update;
   const parts = deferredParts();
-  if (update.docChanged) {
-    waits.get(view)?.follow(update);
-    parts?.followLetters(update, tableTools);
-  }
+  parts?.followLetters(update, tableTools);
   const choice = choices.get(view);
   if (!choice) return;
   const { edit } = choice;
@@ -886,7 +886,7 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
 
 /**
  * The chosen cell is gone. What was typed never goes to another one: the person gets it back and sees why. It can happen in
- * the middle of a word, so the field takes the rest as well, until the person stops for a moment or leaves.
+ * the middle of a word, so the field takes the rest as well, and gives it back whenever the person stops for a moment.
  */
 const lose = (view: EditorView, choice: Choice) => {
   const { field, edit } = choice;
@@ -903,27 +903,30 @@ const lose = (view: EditorView, choice: Choice) => {
   if (told) recover(view, choice.held ? "" : text, "cellRemoved");
   if (!choice.held) return;
   let timer: ReturnType<typeof setTimeout>;
+  const give = () => {
+    const rest = textOf(field);
+    field.textContent = "";
+    // Who had only chosen the cell hears of it with the first letters.
+    recover(view, rest, rest && !told ? "cellRemoved" : undefined);
+  };
   homeless.set(field, (after) => {
     clearTimeout(timer);
     if (after) {
-      timer = setTimeout(homeless.get(field)!, after);
-      return;
+      timer = setTimeout(give, after);
+      if (field.isConnected) return;
+      // The table is gone as well. Out of sight, but still there for the letters that come.
+      field.style.cssText = "height:1px;overflow:hidden";
+      view.dom.append(field);
+      placeSelection(field, field.textContent!.length);
+    } else {
+      homeless.delete(field);
+      give();
+      if (field.parentElement === view.dom) field.remove();
     }
-    homeless.delete(field);
-    const rest = textOf(field);
-    field.textContent = "";
-    if (field.parentElement === view.dom) field.remove();
-    // Who had only chosen the cell hears of it with the first letters.
-    recover(view, rest, rest && !told ? "cellRemoved" : undefined);
   });
   field.textContent = text;
-  if (!field.isConnected) {
-    // The table is gone as well. Out of sight, but still there for the letters that come.
-    field.style.cssText = "height:1px;overflow:hidden";
-    view.dom.append(field);
-  }
   placeSelection(field, text.length);
-  if (text) homeless.get(field)!(REST_MS);
+  homeless.get(field)!(REST_MS);
 };
 
 /** Freezes the widths, so that nothing moves while a person writes. */
@@ -1047,9 +1050,11 @@ const bringIntoView = (view: EditorView, wrap: HTMLElement, { r, c }: Spot) => {
   if (!el) return;
   const bounds = wrap.getBoundingClientRect();
   const box = el.getBoundingClientRect();
-  const frozen = c > 0 ? (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0) : 0;
-  if (c > 0 && box.left < bounds.left + frozen) wrap.scrollLeft -= bounds.left + frozen - box.left;
-  else if (c > 0 && box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
+  if (c) {
+    const frozen = bounds.left + (wrap.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0);
+    if (box.left < frozen) wrap.scrollLeft -= frozen - box.left;
+    else if (box.right > bounds.right - 16) wrap.scrollLeft += box.right - bounds.right + 16;
+  }
   const margins = view.state.facet(EditorView.scrollMargins).map((margin) => margin(view));
   const most = (side: "top" | "bottom") => Math.max(0, ...margins.map((margin) => margin?.[side] ?? 0));
   el.style.scrollMargin = `${most("top")}px 0 ${most("bottom")}px`;
@@ -1510,7 +1515,8 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     choice.composing = true;
     show(view, wrap);
   });
-  field.addEventListener("blur", () => homeless.get(field)?.());
+  // A table that goes takes the focus from its field, which gets it back at once.
+  field.addEventListener("blur", () => setTimeout(() => field.ownerDocument.activeElement === field || homeless.get(field)?.()));
   field.addEventListener("compositionend", () => {
     homeless.get(field)?.(REST_MS);
     const choice = choices.get(view);
@@ -1782,6 +1788,7 @@ const tableTools = {
   formatMarker,
   inlineFormat,
   inTable,
+  lose,
   MapMode,
   open,
   own,

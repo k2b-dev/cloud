@@ -71,10 +71,21 @@ cell. Escape keeps what somebody else wrote in the cell meanwhile.
 An open cell is open again after undo, a search or a menu of the toolbar.
 
 What a person types stays with its cell when its row or column moves, also when
-somebody else moves it, once or several times. If the cell or its table is
-deleted meanwhile, `onRecovery` receives the whole text a moment after the last
-letter, and `onError` receives `cellRemoved`. A person who had only selected the
-cell and types nothing gets no message.
+somebody else moves it, once or several times. The editor follows a cell only
+while it is certain which one it is. Otherwise `onRecovery` receives the whole
+text a moment after the last letter, `onError` receives `cellRemoved`, and no
+other cell changes. This happens when:
+
+- somebody deletes the cell, its row, its column or its table;
+- rows and columns move in one single change, so nothing around the cell stays;
+- somebody writes in the same row or column in the change that moves it, or in
+  the cell itself while the person's last letters are on their way;
+- the cells around it are empty, so nothing tells its new place from another one.
+
+A person who had only selected the cell and types nothing gets no message.
+Letters that wait for the person's own move of a row or a column go into the
+cell when the move is done. They come back in the same way if the cell holds
+something else by then, or if the editor became read-only.
 
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
@@ -143,9 +154,9 @@ at its end.
 A paste that arrives before loading finishes follows its original position
 through typing and unrelated edits. If its selected text is replaced, the person
 moves the selection or focus, or editing becomes unavailable, the editor keeps
-the pasted text in its copyable recovery surface. It does the same if the person
-types in the selected cell first, or in an open cell when several cells wait to
-go over it. If loading fails, it does the
+the pasted text in its copyable recovery surface, and the person can type on. It does the same if the person
+types in the selected cell first, or if anything in the table changes while a
+paste waits to go over cells. If loading fails, it does the
 same for HTML and for a paste into a table; plain text goes into the prose as it
 is. Pasted images without text do not wait. Files in a paste that waits reach
 `onDroppedImages` and the `paste` listeners of the page around the editor once,
@@ -305,8 +316,10 @@ text above the limit can still be shortened.
 If somebody else removes the cell while a person writes in it, or the length
 limit rejects input,
 the editor preserves that input in a read-only field for copying. Closing a
-notice does not discard it. Editing pauses until the person has copied and
-dismissed the preserved input, so another rejected edit cannot overwrite it.
+notice does not discard it. The person can go on writing meanwhile, and input
+that has to be preserved later is added below the first. Only after the length
+limit rejected input, editing pauses until the person has copied and dismissed
+it, because every further letter would be rejected as well.
 
 `onReady` receives the engine controller after mount. UI labels and inserted column names inherit the
 UI locale. Direct engine consumers can supply `textEditorFormatLabels.of({
