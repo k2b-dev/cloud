@@ -12135,6 +12135,7 @@
   gap: 8px;
 }
 .k2-ui .k2-pop-step.k2-icons > :is(.k2-icons-head, .k2-icons-groups, .k2-icons-grid) {
+  align-self: stretch;
   width: auto;
   margin-inline: var(--k2-edge);
 }

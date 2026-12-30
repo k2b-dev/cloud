@@ -83,7 +83,7 @@ for (const width of [1440, 390])
           expect(await panel.count()).toBe(1);
           expect(await step.getAttribute("aria-label")).toBe(name);
           expect(await inFocus(step)).toBe(true);
-          expect(await page.getByText("For every box").isVisible()).toBe(false);
+          await page.getByText("For every box").waitFor({ state: "hidden" });
           const during = await box(panel);
           near(during.x, before.x);
           near(during.width, before.width);
@@ -149,7 +149,7 @@ for (const width of [1440, 390])
         await settled(page);
         near((await box(target)).y, stood.y);
         expect(await focused(target)).toBe(true);
-        expect(await dialog.isVisible()).toBe(true);
+        await dialog.waitFor();
         // folded, it lets go of the scroll place
         const scrolled = await dialog.locator(".k2-dialog-body").evaluate(async (element) => {
           element.style.maxHeight = "120px";
@@ -227,10 +227,27 @@ for (const width of [1440, 390])
         if (width === 1440) near(top, Math.min(before.y, 792 - (bottom - top)));
         else expect(bottom).toBeGreaterThanOrEqual(799);
       }
-      // a glide passes between the two heights: some frames show it on the way
-      expect(heights.some((height) => height > low + 8 && height < high - 8)).toBe(true);
+      // a glide passes between the two heights. It is stopped on the way, so a slow machine that draws few frames sees it too
+      const half = await target.evaluate(async (element: HTMLElement) => {
+        element.click();
+        const panel = element.closest(".k2-pop");
+        const glide = panel?.getAnimations().find((move) => move.timeline === document.timeline && move.id === "k2-step");
+        if (!panel || !glide) return;
+        glide.pause();
+        glide.currentTime = 50;
+        // core places a sheet of a new height with the next frame
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const { top, bottom } = panel.getBoundingClientRect();
+        glide.play();
+        return Math.min(bottom, innerHeight) - top;
+      });
+      expect(half).toBeGreaterThan(low + 8);
+      expect(half).toBeLessThan(high - 8);
     });
   }, 60_000);
+
+const steps = (page: Page) =>
+  page.evaluate(() => document.getAnimations().filter((move) => move.timeline === document.timeline && move.id === "k2-step").length);
 
 test("a person who prefers less motion sees the picker at once", async () => {
   await withPage({ still: true }, async (page) => {
@@ -238,14 +255,14 @@ test("a person who prefers less motion sees the picker at once", async () => {
     await settled(page);
     await icon(page, "Icon").click();
     await stepOf(page).waitFor();
-    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+    expect(await steps(page)).toBe(0);
     await page.keyboard.press("Escape");
-    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+    expect(await steps(page)).toBe(0);
     await page.keyboard.press("Escape");
     await button(page, "New label").click();
     await icon(page, "Label icon").click();
     await below(page).waitFor();
-    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+    expect(await steps(page)).toBe(0);
   });
 }, 60_000);
 
@@ -265,10 +282,10 @@ test("one Escape does one thing: a half-typed colour, the picker, the panel, the
     expect(await stepOf(page).count()).toBe(1);
     await page.keyboard.press("Escape");
     await stepOf(page).waitFor({ state: "detached" });
-    expect(await panel.isVisible()).toBe(true);
+    await panel.waitFor();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
-    expect(await dialog.isVisible()).toBe(true);
+    await dialog.waitFor();
     expect(await focused(button(page, "More"))).toBe(true);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
@@ -306,7 +323,7 @@ test("an open tip on a colour takes no Escape", async () => {
     await stepOf(page).waitFor();
     await page.keyboard.press("Escape");
     await stepOf(page).waitFor({ state: "detached" });
-    expect(await panel.isVisible()).toBe(true);
+    await panel.waitFor();
     await point();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
@@ -327,6 +344,17 @@ test("the covered content is out of reach and keeps its scroll place", async () 
     await icon(page, "Icon").click();
     await stepOf(page).waitFor();
     await settled(page);
+    // no part of the picker stands past the edge of the panel, and no name breaks inside a word
+    const wide = await stepOf(page).evaluate((step) => {
+      const edge = step.getBoundingClientRect().right - 16;
+      const parts = [...step.querySelectorAll(".k2-icons-head, .k2-icons-groups, .k2-icons-grid")];
+      const names = [...step.querySelectorAll<HTMLElement>(".k2-icons-cell > span")].filter((name) => !name.textContent?.includes(" "));
+      return {
+        parts: parts.filter((part) => part.getBoundingClientRect().right > edge + 1).length,
+        names: names.filter((name) => name.offsetHeight > 24).map((name) => name.textContent),
+      };
+    });
+    expect(wide).toEqual({ parts: 0, names: [] });
     await button(page, "Back to Icon").click();
     await stepOf(page).waitFor({ state: "detached" });
     await settled(page);
@@ -401,7 +429,7 @@ test("a press beside the panel closes it whole, and so does the application", as
     await button(page, "Look").click();
     await panel.waitFor();
     expect(await stepOf(page).count()).toBe(0);
-    expect(await icon(page, "Icon").isVisible()).toBe(true);
+    await icon(page, "Icon").waitFor();
     await page.keyboard.press("Escape");
     await panel.waitFor({ state: "hidden" });
 
@@ -454,7 +482,7 @@ test("two pickers in one dialog fold one after the other, the later one first", 
     expect(await colour(page, "Colour").getAttribute("aria-expanded")).toBe("true");
     await page.keyboard.press("Escape");
     await expectSoon(page, async () => (await below(page).count()) === 0);
-    expect(await page.locator(".k2-dialog").isVisible()).toBe(true);
+    await page.locator(".k2-dialog").waitFor();
     // its button folds it as well, and unfolds it again before it has gone
     await colour(page, "Colour").click();
     await colour(page, "Colour").click();

@@ -108,7 +108,7 @@ export const IconInput = (incoming: IconInputProps) => {
   const [filter, setFilter] = createSignal<string>();
   const Picker = () => {
     // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet or panel.
-    const columns = phone() || picker.place() === "step" ? 4 : 5;
+    const columns = phone() ? 4 : picker.place() === "step" ? 3 : 5;
     const rowStyle = { "grid-template-columns": `repeat(${columns}, minmax(0, 1fr))` };
     const [query, setQuery] = createSignal("");
     const group = () => filter() ?? (query().trim() ? "all" : "recommended");
