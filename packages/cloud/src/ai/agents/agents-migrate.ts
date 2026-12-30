@@ -4,7 +4,14 @@ import { buildConcurrentIndexesInBackground } from "../../services/concurrent-in
 import { logger } from "../../services/logging";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { AGENT_CHAT_INDEXES, migrateChatColumns } from "./chat-columns-migrate";
-import { AGENT_ACCESS_LEVELS, AGENT_PLACE_LEVELS, AGENT_RESOURCE_TYPE, AGENT_RULE_LEVELS } from "./contracts";
+import {
+  AGENT_ACCESS_LEVELS,
+  AGENT_ACCOUNT_ENDED_CONSTRAINT,
+  AGENT_PLACE_LEVELS,
+  AGENT_RESOURCE_TYPE,
+  AGENT_RULE_LEVELS,
+  DEFAULT_AGENT_CONSTRAINT,
+} from "./contracts";
 import { migrateAgentJobs } from "./jobs-migrate";
 
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
@@ -79,8 +86,10 @@ const createTables = async (tx: SQL) => {
  *
  * All of them run after the write, so that a missing row or a taken name keeps the words of its own constraint.
  *
- * One statement can move or delete a row and put another one under its id, and no foreign key refuses that. So a rule about
- * the account or the grant of an agent looks at every row that comes to stand under such an id, not at what changed in it.
+ * One statement can take a row away and put another one under its id, and no foreign key refuses that. A grant can be moved
+ * or deleted for this. The id of an account never changes, so for an account only the deletion is left. A rule about the
+ * account or the grant of an agent therefore looks at every row that comes to stand under such an id, not at what changed
+ * in it.
  */
 const createFunctions = (db: SQL) => {
   const define = (name: string, declare: string, body: string) => `
@@ -97,7 +106,13 @@ const createFunctions = (db: SQL) => {
     AND CASE WHEN ${agent}.owner_user_id IS NULL
       THEN ${account}.owned_by_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.owned_by_id = ${agent}.short_id AND ${account}.account_access = 'own'
       ELSE ${account}.owned_by_user_id = ${agent}.owner_user_id AND ${account}.account_access = 'owner' END)`;
-  const refuse = (message: string) => `RAISE EXCEPTION '${message}' USING ERRCODE = '23514';`;
+  /** `account` was made for a personal agent, whether that agent still exists or not. Nothing makes or unmakes this later. */
+  const ofPersonalAgent = (account: string) =>
+    `(${account}.managed_for_type = '${AGENT_RESOURCE_TYPE}' AND ${account}.account_access = 'owner')`;
+  const accountFacts = (account: string) =>
+    `(${["owned_by_user_id", "account_access", "managed_by_app", "managed_for_type", "managed_for_id"].map((column) => `${account}.${column}`).join(", ")})`;
+  const refuse = (message: string, constraint?: string) =>
+    `RAISE EXCEPTION '${message}' USING ERRCODE = '23514'${constraint ? `, CONSTRAINT = '${constraint}'` : ""};`;
   return db
     .unsafe(
       [
@@ -112,14 +127,57 @@ const createFunctions = (db: SQL) => {
         define(
           "refuse_foreign_agent_account",
           "",
-          // Writes the row instead of only reading it, for the same reason as at a grant below.
+          // Writes the row instead of only reading it, for the same reason as at a grant below. A disabled account is the
+          // one of a deleted agent, and whoever takes it would take the id of that agent, too.
           `UPDATE auth.service_accounts account SET managed_for_id = managed_for_id
-            WHERE account.id = NEW.account_id AND ${madeFor("account", "NEW")};
+            WHERE account.id = NEW.account_id AND account.status <> 'disabled' AND ${madeFor("account", "NEW")};
           IF NOT FOUND THEN
-            ${refuse("The account of an agent must be made for exactly this agent")}
+            ${refuse("The account of an agent must be a new one, made for exactly this agent")}
           END IF;`,
         ),
-        define("delete_agent_account", "", "DELETE FROM auth.service_accounts WHERE id = OLD.account_id;"),
+        define(
+          "end_agent_account",
+          "",
+          // Disables the account also when it looks disabled already: somebody may be enabling it at this moment, and the
+          // update waits for them. When the person is removed, the account may be gone before the agent.
+          `IF OLD.owner_user_id IS NULL THEN
+            DELETE FROM auth.service_accounts WHERE id = OLD.account_id;
+          ELSE
+            UPDATE auth.service_accounts SET status = 'disabled' WHERE id = OLD.account_id;
+          END IF;`,
+        ),
+        define(
+          "refuse_person_without_default_agent",
+          "DECLARE person uuid := COALESCE(NEW.owner_user_id, OLD.owner_user_id);",
+          // It runs at the commit. A default goes only in a transaction that brings another one, and the unique index lets
+          // no second one stand beside it, so the default that this one sees cannot be on its way out somewhere else.
+          `IF person IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users WHERE id = person)
+            AND NOT EXISTS (SELECT 1 FROM ai.agents WHERE owner_user_id = person AND is_default) THEN
+            ${refuse("A person who has agents always has a default agent", DEFAULT_AGENT_CONSTRAINT)}
+          END IF;`,
+        ),
+        define(
+          "keep_personal_agent_account",
+          "",
+          `IF TG_OP = 'DELETE' THEN
+            IF ${ofPersonalAgent("OLD")} AND EXISTS (SELECT 1 FROM auth.users WHERE id = OLD.owned_by_user_id) THEN
+              ${refuse("The account of a personal agent stays until its person is removed")}
+            END IF;
+          ELSIF (${ofPersonalAgent("OLD")} OR ${ofPersonalAgent("NEW")}) AND ${accountFacts("OLD")} IS DISTINCT FROM ${accountFacts("NEW")} THEN
+            ${refuse("The account of a personal agent keeps its person, its access and its agent")}
+          ELSIF ${ofPersonalAgent("NEW")} AND OLD.status = 'disabled' AND NEW.status <> 'disabled'
+            AND NOT EXISTS (SELECT 1 FROM ai.agents WHERE account_id = NEW.id) THEN
+            ${refuse("The agent of this account was deleted, so the account stays disabled", AGENT_ACCOUNT_ENDED_CONSTRAINT)}
+          END IF;`,
+        ),
+        define(
+          "refuse_personal_agent_account",
+          "",
+          // A plain read is enough, because an account never becomes one of a personal agent after it was created.
+          `IF EXISTS (SELECT 1 FROM auth.service_accounts account WHERE account.id = NEW.service_account_id AND ${ofPersonalAgent("account")}) THEN
+            ${refuse("The account of a personal agent acts with the rights of its person, so nothing is shared with it and no group has it")}
+          END IF;`,
+        ),
         define(
           "refuse_agent_account_change",
           "",
@@ -160,7 +218,7 @@ const createFunctions = (db: SQL) => {
 const TRIGGERS: [table: string, name: string, definition: string][] = [
   ["ai.agents", "agent_identity", "AFTER UPDATE ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_identity_change()"],
   ["ai.agents", "agent_account", "AFTER INSERT ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.refuse_foreign_agent_account()"],
-  ["ai.agents", "agent_account_ends", "AFTER DELETE ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.delete_agent_account()"],
+  ["ai.agents", "agent_account_ends", "AFTER DELETE ON ai.agents FOR EACH ROW EXECUTE FUNCTION ai.end_agent_account()"],
   [
     "ai.agent_access",
     "agent_access_shared",
@@ -186,17 +244,44 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
     "agent_account_kept",
     "AFTER INSERT OR UPDATE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_account_change()",
   ],
+  [
+    "auth.service_accounts",
+    "personal_agent_account_kept",
+    "AFTER DELETE OR UPDATE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION ai.keep_personal_agent_account()",
+  ],
+  ...["auth.access", "auth.service_account_groups", "auth.group_manager_service_accounts"].map((table): [string, string, string] => [
+    table,
+    "personal_agent_account_refused",
+    `AFTER INSERT OR UPDATE OF service_account_id ON ${table} FOR EACH ROW WHEN ((new.service_account_id IS NOT NULL)) EXECUTE FUNCTION ai.refuse_personal_agent_account()`,
+  ]),
 ];
+
+/** Postgres cannot replace a trigger that waits for the commit, so a later change of this one needs another name. */
+const createDefaultTrigger = async (db: SQL) => {
+  const missing = async (tx: SQL) =>
+    (await tx`SELECT 1 FROM pg_trigger WHERE tgrelid = 'ai.agents'::regclass AND tgname = 'agent_default_kept'`).length === 0;
+  if (!(await missing(db))) return;
+  await withTableLock(db, "ai.agents", async (tx) => {
+    if (await missing(tx))
+      await tx`CREATE CONSTRAINT TRIGGER agent_default_kept AFTER INSERT OR DELETE OR UPDATE OF is_default ON ai.agents
+        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ai.refuse_person_without_default_agent()`.simple();
+  });
+};
 
 /**
  * The tables of agents, and every state that an agent must never have. The database refuses it whoever writes, also past
  * every function: `AGENT_KINDS` says the same for the code.
  *
  * - The kind and the person of an agent never change, and neither does its account.
- * - A person has at most one default agent, and only an agent of a person can be one.
+ * - A person who has agents has exactly one default agent at every commit, and only an agent of a person can be one. So the
+ *   default is deleted only after another one took its place, and the last agent of a person only with the person.
  * - A personal agent has no grants and no places. A shared one has only the levels "Use" (`read`) and "Manage" (`admin`).
- * - The account of an agent is made for exactly this agent. It ends with the agent, and a personal agent ends with its
- *   person. The row of an account that still has an agent cannot be deleted.
+ * - The account of an agent is made for exactly this agent. The row of an account that still has an agent cannot be deleted.
+ * - The account of a shared agent is deleted with it. That of a personal agent is disabled and stays until the person is
+ *   removed, because what the agent did for the person is stored under it. Nobody enables it again, and no other agent gets
+ *   its id.
+ * - The account of a personal agent acts with all rights of its person. So it gets no grant of its own, and it is in no group
+ *   and manages none.
  *
  * It needs the accounts and grants of Core with all their columns, so Core runs it after its own tables.
  */
@@ -207,9 +292,17 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
     { name: "uniq_ai_agents_default", definition: "(owner_user_id) WHERE is_default", unique: true },
     { name: "idx_ai_agents_owner", definition: "(owner_user_id) WHERE owner_user_id IS NOT NULL" },
   ]);
+  await createIndexes(db, "auth.service_accounts", [
+    {
+      name: "uniq_service_accounts_agent",
+      definition: `(managed_for_id) WHERE managed_for_type = '${AGENT_RESOURCE_TYPE}'`,
+      unique: true,
+    },
+  ]);
   await createIndexes(db, "ai.agent_access", [{ name: "idx_ai_agent_access_access", definition: "(access_id)" }]);
   await createFunctions(db);
   for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
+  await createDefaultTrigger(db);
   await migrateChatColumns(db);
   await migrateAgentJobs(db);
   // Always last. A build holds `ai.conversations` until every older transaction in the database has ended, so a step that needs

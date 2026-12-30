@@ -81,6 +81,12 @@ export type PgError = {
   message?: string;
 };
 
+/** The constraint that refused a write, also the one that a trigger names. */
+export const violatedConstraint = (error: unknown): string | null => {
+  const { constraint, constraint_name } = (error ?? {}) as PgError;
+  return constraint ?? constraint_name ?? null;
+};
+
 export const isUniqueViolation = (error: unknown, constraintName?: string): boolean => {
   if (!error || typeof error !== "object") return false;
   const e = error as PgError;

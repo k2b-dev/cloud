@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey, SignJWT } from "jose";
 import { AGENT_KINDS, type AgentKind } from "../../../packages/cloud/src/ai/agents/kinds";
+import { deletePersonalAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import type { User } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
@@ -212,7 +213,7 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
     ids["disabled account"] = await created(serviceAccounts.createUserDelegated({ name: "Old laptop", delegatedUserId: anna }));
 
     const manages = [{ principal: { type: "user" as const, userId: anna }, level: "admin" as const }];
-    ids["personal agent of this person"] = (await agents.addPersonal(anna, { isDefault: true })).accountId;
+    ids["personal agent of this person"] = (await agents.addPersonal(anna)).accountId;
     ids["personal agent of another person"] = (await agents.addPersonal(bert)).accountId;
     ids["shared agent"] = (await agents.addTeam()).accountId;
     ids["shared agent that this person manages"] = (await agents.addTeam({ grants: manages })).accountId;
@@ -230,7 +231,10 @@ suiteFor("database", "valkey")("which sign-in may stand beside which account", (
 
     for (const principal of ["disabled account", "disabled personal agent"] as const)
       await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${ids[principal]}::uuid`;
-    await sql`DELETE FROM ai.agents WHERE id = ${ended.id}::uuid`;
+    const deleted = await deletePersonalAgent({ userId: anna, shortId: ended.shortId });
+    if (!deleted.ok) throw new Error(deleted.error.message);
+    // The account is still there for what the agent did, so each sign-in has to refuse it.
+    expect((await serviceAccounts.get({ id: ended.accountId }))?.status).toBe("disabled");
     await sql`UPDATE auth.users SET status = 'locked' WHERE id = ${signedIn["personal agent of a locked person"]!}::uuid`;
     await sql`UPDATE auth.users SET account_expires = '2000-01-01T00:00:00Z' WHERE id = ${signedIn["personal agent of an expired person"]!}::uuid`;
     await sql`DELETE FROM auth.users WHERE id = ${signedIn["personal agent of a deleted person"]!}::uuid`;

@@ -395,7 +395,7 @@ const buildQuerySpec = (params: EntityListParams): EntityQuerySpec => {
   return buildNoRelationSpec();
 };
 
-/** An account of a person with rights of its own has no kind. */
+/** An account of a person with rights of its own has no kind, and neither has the account of a personal agent. */
 const serviceAccountKind = (value: unknown): ServiceAccountKind | null => {
   if (value === null || value === undefined) return null;
   return value === "code" || value === "resource_bound" || value === "standalone" || value === "agent" ? value : "user_delegated";

@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
 import { isCodeAccount } from "../access/service-account-facts";
+import { AGENT_ACCOUNT_ENDED_CONSTRAINT } from "../ai/agents/contracts";
 import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -12,7 +13,7 @@ import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { organizationAccountSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid } from "./accounts/identity";
-import { isUniqueViolation } from "./postgres";
+import { isUniqueViolation, violatedConstraint } from "./postgres";
 import { isLockConflict, isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
@@ -35,8 +36,8 @@ export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind | null): ki
 /** Whether this account may hold a credential of any kind. Code accounts never do,
  * including API tokens, OAuth clients and app keys. Each credential also checks
  * its own binding (app keys belong only to resource-bound cloud.app accounts).
- * An account without a kind is one of a person with rights of its own: it holds API keys only, and only the functions
- * for API keys accept it.
+ * An account without a kind belongs to a person. One with rights of its own holds API keys only, and only the functions
+ * for API keys accept it. One that Core keeps for an agent of the person holds none.
  */
 export const serviceAccountMayHoldCredentials = (kind: string | null): kind is Exclude<ServiceAccountKind, "code"> =>
   kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
@@ -53,7 +54,7 @@ export type ServiceAccount = {
   /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
   title?: string | null;
   avatarHash?: string | null;
-  /** The older description. Null for an account of a person with rights of its own, which fits none of the kinds. */
+  /** The older description. Null for an account of a person with rights of its own or for a personal agent: neither fits a kind. */
   kind: ServiceAccountKind | null;
   status: ServiceAccountStatus;
   delegatedUserId: string | null;
@@ -573,12 +574,19 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
     return ok(status);
   };
   const changed = await sql.begin(change).catch((error): Result<ServiceAccountStatus> => {
-    if (!isObjectEndedError(error)) throw error;
-    return fail({
-      code: "SERVICE_ACCOUNT_OBJECT_ENDED",
-      status: 409,
-      message: "The object of this account no longer exists, so the account stays disabled.",
-    });
+    if (isObjectEndedError(error))
+      return fail({
+        code: "SERVICE_ACCOUNT_OBJECT_ENDED",
+        status: 409,
+        message: "The object of this account no longer exists, so the account stays disabled.",
+      });
+    if (violatedConstraint(error) === AGENT_ACCOUNT_ENDED_CONSTRAINT)
+      return fail({
+        code: "SERVICE_ACCOUNT_AGENT_ENDED",
+        status: 409,
+        message: "The agent of this account was deleted, so the account stays disabled.",
+      });
+    throw error;
   });
   if (changed.ok) wakeIdentityAccessChanged();
   return changed;

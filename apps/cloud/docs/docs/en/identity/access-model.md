@@ -69,7 +69,11 @@ The account is not the person. It cannot open their drafts, chats, or settings,
 it is in no group, it gets nothing from "all signed-in people", and it cannot
 create an object at the top level, such as a Space.
 
-There is no dialog yet to create such an account or to add it to an object. For
+A **personal agent** is the opposite: its account may do exactly what its person may do.
+So you never share an object with the agent. Share it with the person instead. Cloud
+refuses the account of an agent in every share and in every group.
+
+There is no dialog yet to create an account with rights of its own or to add it to an object. For
 the rules of such an account and the functions that add it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 

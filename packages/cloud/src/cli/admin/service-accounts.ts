@@ -103,6 +103,10 @@ const ownerWord = (ctx: CloudCliContext, owner: AdminServiceAccountOwner) =>
       ? `${owner.ref.type} ${owner.ref.id}`
       : cliText(ctx, { en: "organization", de: "Organisation" });
 
+/** The app that looks after the account, and for what, such as an agent of the person. */
+const managerWord = (ctx: CloudCliContext, { appId, for: thing }: NonNullable<AdminServiceAccount["managedBy"]>) =>
+  thing ? `${appId}, ${cliText(ctx, { en: "for", de: "für" })} ${thing.type} ${thing.id}` : appId;
+
 const printAccount = (ctx: CloudCliContext, shown: AdminServiceAccount) => {
   if (printStructured(ctx, shown)) return;
   ctx.table(
@@ -110,6 +114,9 @@ const printAccount = (ctx: CloudCliContext, shown: AdminServiceAccount) => {
       { key: "Name", value: shown.name },
       { key: "ID", value: shown.id },
       { key: cliText(ctx, { en: "Belongs to", de: "Gehört zu" }), value: ownerWord(ctx, shown.owner) },
+      ...(shown.managedBy
+        ? [{ key: cliText(ctx, { en: "Managed by", de: "Verwaltet von" }), value: managerWord(ctx, shown.managedBy) }]
+        : []),
       { key: "Status", value: statusWord(ctx, shown) },
     ],
     [{ key: "key" }, { key: "value" }],

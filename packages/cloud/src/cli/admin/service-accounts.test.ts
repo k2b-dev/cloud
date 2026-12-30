@@ -129,6 +129,17 @@ test("shows in words that an account waits for its app, and whose it is", async 
   const ofPerson = fixture(["show", account.id], {}, { respond: () => ({ ...account, owner: person }) });
   await ofPerson.run();
   expect(shown(ofPerson.printed)).toContain("Belongs to: person ada");
+  // The account of an agent is no key that the person made, so it says who keeps it and for what.
+  const managedBy = { appId: "core", for: { type: "core.agent", id: "aB3xYz" } };
+  const ofAgent = fixture(["show", account.id], {}, { respond: () => ({ ...account, name: "Gustav", owner: person, managedBy }) });
+  await ofAgent.run();
+  expect(shown(ofAgent.printed)).toEqual([
+    "Name: Gustav",
+    `ID: ${account.id}`,
+    "Belongs to: person ada",
+    "Managed by: core, for core.agent aB3xYz",
+    "Status: active",
+  ]);
 });
 
 test("enables and disables only with --yes, and shows the status that the account has afterwards", async () => {
