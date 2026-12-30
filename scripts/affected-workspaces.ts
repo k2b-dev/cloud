@@ -63,17 +63,22 @@ export const measuredShardCount = (kind: Kind, suites: TestSuite[], weights: Tes
   return Math.max(minimum, count);
 };
 
-/** Discover actual files so newly added, unmeasured browser tests contribute to capacity too. */
-export const testShardCounts = async (workspaces: string[] | "all" = "all", root = workspaceRoot) => {
+/** Discover actual files, as the test jobs do, so newly added, unmeasured tests contribute to capacity too. */
+export const testShardCounts = async (
+  workspaces: string[] | "all" = "all",
+  root = workspaceRoot,
+  weights: TestWeights = committedWeights,
+) => {
   const selected = workspaces === "all" ? undefined : workspaces;
-  const [unit, webkit] = await Promise.all([
+  const [unit, webkit, integration] = await Promise.all([
     discoverTestSuites(root, { integration: false, workspaces: selected }),
     discoverTestSuites(root, { integration: false, browser: true, workspaces: selected }),
+    discoverTestSuites(root, { integration: true, exclude: "grids", workspaces: selected }),
   ]);
   return {
-    unit: measuredShardCount("unit", unit, committedWeights, workspaces === "all" ? fullShards.unit : 1),
-    webkit: measuredShardCount("webkit", webkit, committedWeights, workspaces === "all" ? fullShards.webkit : 1),
-    integration: fullShards.integration,
+    unit: measuredShardCount("unit", unit, weights, workspaces === "all" ? fullShards.unit : 1),
+    webkit: measuredShardCount("webkit", webkit, weights, workspaces === "all" ? fullShards.webkit : 1),
+    integration: measuredShardCount("integration", integration, weights, workspaces === "all" ? fullShards.integration : 1),
   };
 };
 type PackageJson = { name?: string } & Partial<

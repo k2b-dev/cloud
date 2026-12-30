@@ -55,7 +55,8 @@ export const chatShellPage = async (
     nav: { href: "/app/chat", section: "primary" as const },
     ...(options.accent ? { appearance: { accent: options.accent } } : {}),
   };
-  const app = defineApp({ ...chat, baseUrl: "http://chat:3000" });
+  // As in `config.ts`: a page that swaps in place runs its links without a view transition.
+  const app = defineApp({ ...chat, baseUrl: "http://chat:3000", pageSwap: ["/app/chat"] });
   // The nightly smoke registers these three apps. Let the real shell project
   // the same phone navigation rather than supplying test-owned bar markup.
   const apps = [

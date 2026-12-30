@@ -78,7 +78,8 @@ export function createChannelCatalog(props: DiscoverChannelsProps) {
     on(
       () => [props.query, props.revision] as const,
       ([query], previous) => {
-        setSearch(query);
+        // A subscription that changed reads the list again; what is typed and not yet in the address stays.
+        if (previous?.[0] !== query) setSearch(query);
         if (first && initial !== undefined) {
           first = false;
           return;

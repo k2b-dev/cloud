@@ -27,6 +27,7 @@ import {
   normalizeImapQuotaEvidence,
   parseEnvelopeHeaders,
   parseReferences,
+  readFolderStatuses,
   renameImapFolder,
   runImapSession,
   selectUidBatch,
@@ -153,7 +154,10 @@ describe("IMAP connection failures", () => {
     const session = sessionFor(server.port);
     try {
       // ImapFlow fails a command whose connection closed with NoConnection; mail commands classify that code as transport ambiguity.
-      const rejected = await runImapSession(session, (client) => client.mailboxOpen("INBOX")).catch((error: unknown) => error);
+      const rejected = await runImapSession(
+        () => session,
+        (client) => client.mailboxOpen("INBOX"),
+      ).catch((error: unknown) => error);
       expect(rejected).toMatchObject({ code: "NoConnection", cause: { code: "ETIMEOUT" } });
       expect(session.failure()).toMatchObject({ code: "ETIMEOUT" });
       expect(session.client.usable).toBe(false);
@@ -191,7 +195,12 @@ describe("IMAP connection failures", () => {
     const server = stallingServer("NOOP");
     const session = sessionFor(server.port);
     try {
-      await expect(runImapSession(session, (client) => client.noop())).rejects.toMatchObject({ code: "ETIMEOUT" });
+      await expect(
+        runImapSession(
+          () => session,
+          (client) => client.noop(),
+        ),
+      ).rejects.toMatchObject({ code: "ETIMEOUT" });
       expect(session.client.usable).toBe(false);
     } finally {
       server.stop(true);
@@ -242,7 +251,7 @@ describe("IMAP connection failures", () => {
       let ran = false;
       try {
         const operation = runImapSession(
-          session,
+          () => session,
           async () => {
             ran = true;
           },
@@ -304,11 +313,13 @@ describe("Shared IMAP sessions", () => {
   // COPYUID. Like Dovecot, it shows a connection its open folder as it was when the connection opened or
   // last refreshed it, in STATUS and LIST with STATUS too, and shows every other folder as it is.
   // `dropAfter` ends the connection right after that command was answered; `onLogin` runs before LOGIN is
-  // answered. `onNoop` answers NOOP in place of the server. With `listStatus`, LIST returns the status.
+  // answered. The first `refusedLogins` logins are refused as by a server at its limit of connections.
+  // `onNoop` answers NOOP in place of the server. With `listStatus`, LIST returns the status.
   const mailServer = (
     options: {
       dropAfter?: string;
       onLogin?: () => void;
+      refusedLogins?: number;
       onNoop?: (socket: { write(data: string): number; end(): void }, tag: string) => void;
       listStatus?: boolean;
     } = {},
@@ -339,6 +350,10 @@ describe("Shared IMAP sessions", () => {
             if (command === "LOGIN") {
               stats.logins += 1;
               options.onLogin?.();
+              if (stats.logins <= (options.refusedLogins ?? 0)) {
+                socket.write(`${tag} NO [UNAVAILABLE] Maximum number of connections exceeded\r\n`);
+                continue;
+              }
               socket.write(`${tag} OK [CAPABILITY ${CAPABILITIES}] logged in\r\n`);
             } else if (command === "LIST") {
               // An empty name asks for the hierarchy delimiter only.
@@ -539,6 +554,27 @@ describe("Shared IMAP sessions", () => {
     }
   });
 
+  test("a signal that aborted before the connection existed ends it at once", async () => {
+    const controller = new AbortController();
+    // Accepts the connection and says nothing, so only a close ends the login.
+    const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+    try {
+      const run = withSharedImapSession(
+        config,
+        async () => {
+          controller.abort(new Error("too late"));
+          return sessionFor(server.port)();
+        },
+        (session) => imapSmtpConnector.getFolderStatus(session, "INBOX", controller.signal),
+      );
+      const started = performance.now();
+      await expect(run).rejects.toThrow("too late");
+      expect(performance.now() - started).toBeLessThan(1_000);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("a kept connection serves the next session with the same key, once", async () => {
     const { server, stats } = mailServer();
     try {
@@ -582,6 +618,55 @@ describe("Shared IMAP sessions", () => {
       server.stop(true);
     }
     expect(stats.logouts).toBe(stats.logins);
+  });
+
+  test("a login refused beside a look is tried again until the look is over, but the look itself leaves it", async () => {
+    const check = async (refusedLogins: number, look: boolean) => {
+      const { server, stats } = mailServer({ refusedLogins });
+      const created: ImapSession[] = [];
+      try {
+        const outcome = await withSharedImapSession(
+          config,
+          sessionFor(server.port, 5_000, created),
+          (session) => imapSmtpConnector.getMessageState(session, inboxMessage),
+          { reuseKey: "account:refused", look },
+        ).catch((error: unknown) => error);
+        // Every refused client is gone, and only a session that is no look keeps its connection.
+        expect(created.filter((session) => session.client.usable)).toHaveLength(!look && refusedLogins < 3 ? 1 : 0);
+        return { outcome, logins: stats.logins };
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    };
+    expect(await check(2, false)).toMatchObject({ outcome: { exists: true }, logins: 3 });
+    expect(await check(3, false)).toMatchObject({ outcome: { serverResponseCode: "UNAVAILABLE" }, logins: 3 });
+    expect(await check(1, true)).toMatchObject({ outcome: { serverResponseCode: "UNAVAILABLE" }, logins: 1 });
+    expect(await check(0, true)).toMatchObject({ outcome: { exists: true }, logins: 1 });
+  });
+
+  test("a server that says goodbye instead of a greeting, as at its limit of connections, is asked again", async () => {
+    let connections = 0;
+    const server = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: {
+        open: (socket) => {
+          connections += 1;
+          socket.write("* BYE Too many connections\r\n");
+          socket.end();
+        },
+        data: () => undefined,
+      },
+    });
+    try {
+      await expect(
+        withSharedImapSession(config, sessionFor(server.port), (session) => imapSmtpConnector.getMessageState(session, inboxMessage)),
+      ).rejects.toMatchObject({ reason: "Too many connections" });
+      expect(connections).toBe(3);
+    } finally {
+      server.stop(true);
+    }
   });
 
   test("a session never waits for a kept connection, and keeps none when its caller declines", async () => {
@@ -700,6 +785,81 @@ describe("Shared IMAP sessions", () => {
         await closeReusableImapSessions();
         server.stop(true);
       }
+    });
+
+    // A look asks for the status of all folders at once. It must never take the old answer for the open one.
+    describe("and a look asks for many folders", () => {
+      const asked = ["INBOX", "Archive"];
+      const look = <T>(port: number, fn: (session: ProviderConnectionInput) => Promise<T>) =>
+        withSharedImapSession(config, sessionFor(port, 60_000), fn, { reuseKey: "account:open-folder", look: true });
+      const statuses = (session: ProviderConnectionInput, paths = asked) =>
+        imapSmtpConnector.getFolderStatuses(session, paths).then((found) => Object.fromEntries(found));
+      const archive = (messages: number, uidNext: number, highestModseq: string) => ({
+        ...status(messages, uidNext, highestModseq),
+        uidValidity: "20",
+      });
+      const count = (commands: string[], name: string) => commands.filter((command) => command === name).length;
+
+      test("shows it over a kept connection, after one refresh", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("INBOX");
+          elsewhere.deliver("Archive");
+          expect(await look(server.port, statuses)).toEqual({ INBOX: status(2, 9, "2"), Archive: archive(1, 2, "2") });
+          expect({ logins: stats.logins, refreshes: count(stats.commands, "NOOP") }).toEqual({ logins: 1, refreshes: 1 });
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("shows it after the same session read a folder", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          const found = await look(server.port, async (session) => {
+            await readMessage(session);
+            elsewhere.markRead("INBOX");
+            return statuses(session);
+          });
+          expect(found).toEqual({ INBOX: status(1, 8, "2"), Archive: archive(0, 1, "1") });
+          expect(stats.logins).toBe(1);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("refreshes nothing when it does not ask for the open folder", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("Archive");
+          expect(await look(server.port, (session) => statuses(session, ["Archive"]))).toEqual({ Archive: archive(1, 2, "2") });
+          expect(count(stats.commands, "NOOP")).toBe(0);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("shows it over a new connection when the refresh fails", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true, onNoop: (socket) => socket.end() });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("INBOX");
+          expect(await look(server.port, statuses)).toEqual({ INBOX: status(2, 9, "2"), Archive: archive(0, 1, "1") });
+          expect(stats.logins).toBe(2);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
     });
 
     test("shows a second status in the same session what changed since", async () => {
@@ -2003,6 +2163,91 @@ describe("IMAP folder status", () => {
       expect.objectContaining({ code: "INCOMPLETE_FOLDER_STATUS" }),
     );
   });
+});
+
+describe("IMAP status of many folders", () => {
+  const status = (path: string, messages = 1) => ({ path, messages, uidNext: messages + 1, uidValidity: 7n, highestModseq: 9n });
+  const snapshot = (messages = 1) => ({ messages, uidNext: messages + 1, uidValidity: "7", highestModseq: "9" });
+  const refusal = () => Object.assign(new Error("Command failed"), { responseStatus: "NO" });
+  type Client = Parameters<typeof readFolderStatuses>[0];
+
+  test("reads all folders with one command", async () => {
+    const client = {
+      capabilities: new Map([["LIST-STATUS", true]]),
+      // The server refuses one folder, leaves one out, and names one nobody asked for.
+      list: async () => [
+        { path: "INBOX", status: status("INBOX") },
+        { path: "A", status: status("A", 4) },
+        { path: "Refused", status: { path: "Refused", error: refusal() } },
+        { path: "Other", status: status("Other") },
+      ],
+    };
+    expect(Object.fromEntries(await readFolderStatuses(client as unknown as Client, ["INBOX", "A", "Refused", "Gone"]))).toEqual({
+      INBOX: snapshot(),
+      A: snapshot(4),
+      Refused: null,
+      Gone: null,
+    });
+  });
+
+  // The real client library against a scripted server, for the commands that reach the server. `silent`
+  // names a common command that the server announces and never answers.
+  for (const common of [true, false, "silent"] as const)
+    test(`${common === "silent" ? "a common command without an answer ends with the signal" : common ? "reads folders from the wire with one command" : "a server without the common command is asked nothing"}`, async () => {
+      const folders = { INBOX: 1, A: 4, B: 2 };
+      const values = (messages: number) => `(MESSAGES ${messages} UIDNEXT ${messages + 1} UIDVALIDITY 7 HIGHESTMODSEQ 9)`;
+      const commands: string[] = [];
+      const controller = new AbortController();
+      const server = Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          open: (socket) => void socket.write("* OK fixture ready\r\n"),
+          data: (socket, data) => {
+            for (const line of data.toString().split("\r\n").filter(Boolean)) {
+              const [tag, command] = line.split(" ");
+              if (command === "CAPABILITY")
+                socket.write(`* CAPABILITY IMAP4rev1 CONDSTORE LIST-EXTENDED${common ? " LIST-STATUS" : ""}\r\n`);
+              if (line.includes("STATUS")) commands.push(command!);
+              if (common === "silent" && line.includes("STATUS (")) {
+                controller.abort(new Error("too late"));
+                continue;
+              }
+              if (command === "LIST" && line.includes("*"))
+                for (const [path, messages] of Object.entries(folders))
+                  socket.write(`* LIST () "/" ${path}\r\n${line.includes("STATUS (") ? `* STATUS ${path} ${values(messages)}\r\n` : ""}`);
+              socket.write(`${tag} OK done\r\n`);
+            }
+          },
+        },
+      });
+      const session = trackImapSession(
+        new ImapFlow({
+          host: "127.0.0.1",
+          port: server.port,
+          secure: false,
+          doSTARTTLS: false,
+          disableAutoIdle: true,
+          auth: { user: "user", pass: "fixture-password" },
+          logger: false,
+        }),
+      );
+      const config = { username: "user", imap: {}, smtp: {} } as unknown as ProviderConnectionInput;
+      try {
+        const read = withSharedImapSession(
+          config,
+          async () => session,
+          (shared) => imapSmtpConnector.getFolderStatuses(shared, ["INBOX", "B", "A"], controller.signal),
+          { look: true },
+        );
+        if (common === "silent") await expect(read).rejects.toThrow();
+        else expect(Object.fromEntries(await read)).toEqual(common ? { INBOX: snapshot(1), A: snapshot(4), B: snapshot(2) } : {});
+      } finally {
+        server.stop(true);
+      }
+      expect(session.client.usable).toBe(false);
+      expect(commands).toEqual(common ? ["LIST"] : []);
+    });
 });
 
 describe("IMAP draft count", () => {

@@ -451,6 +451,26 @@ test("2000 px column shows All first, server controls, activity and reader descr
   }
 }, 30_000);
 
+test("a new message in the open chat leaves the closed section closed and the search as it is typed", async () => {
+  const { chat } = seed();
+  const { page, errors } = await load(wide, { chat });
+  try {
+    const section = page.locator(".k2b-app-workspace__sidebar .chat-system-chats").getByRole("button", { name: /Diskussionen/ });
+    expect(await section.getAttribute("aria-expanded")).toBe("true");
+    await section.click();
+    const search = page.locator(".chat-system-directory").getByRole("searchbox");
+    await search.fill("Einladung ");
+    harness.receive(chat, nora, "Gerade geschrieben");
+    await page.locator(".chat-conversation__feed").getByText("Gerade geschrieben").waitFor();
+    await settled(page);
+    expect(await section.getAttribute("aria-expanded")).toBe("false");
+    expect(await search.inputValue()).toBe("Einladung ");
+    expect(errors).toEqual([]);
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 test("writers use the container picker and idempotent for-resource endpoint; failures recover", async () => {
   const { chat } = seed("write");
   harness.failThreads();
