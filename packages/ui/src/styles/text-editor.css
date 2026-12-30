@@ -127,6 +127,7 @@
 .k2b-ui .k2b-ste-table[data-scrolled] tr:first-child > :first-child { box-shadow: calc(-1 * var(--k2b-ste-gutter)) 0 0 var(--k2b-surface), 0 calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface), calc(-1 * var(--k2b-ste-gutter)) calc(-1 * var(--k2b-ste-gutter-top)) 0 var(--k2b-surface); }
 .k2b-ui .k2b-ste-table tr > :first-child::before { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: 24px; background: linear-gradient(to right, var(--k2b-surface), transparent); opacity: 0; pointer-events: none; }
 .k2b-ui .k2b-ste-table[data-scrolled] tr > :first-child::before { opacity: 1; }
+.k2b-ui .k2b-ste-table tr > [aria-selected]:first-child:has(+ [aria-selected])::before { background: linear-gradient(to right, var(--k2b-selected), transparent); }
 .k2b-ui .k2b-ste-table[data-more] { mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent); }
 .k2b-ui .k2b-ste-table :is(tr[data-marked] > :is(th, td), th[data-marked], td[data-marked]) { background-image: linear-gradient(var(--k2b-selected), var(--k2b-selected)); }
 .k2b-ui .k2b-ste-grip { position: absolute; z-index: 3; display: flex; justify-content: center; align-items: center; padding: 0; border: 0; border-radius: var(--k2b-radius-control); background: var(--k2b-surface); color: var(--k2b-text-muted); visibility: hidden; cursor: pointer; }
@@ -194,6 +195,8 @@
 /* The table's one input field. It lies over the chosen cells, below the grips, and has the box and the font of its cell. */
 .k2b-ui .k2b-ste-field { position: absolute; top: 0; left: 0; z-index: 1; box-sizing: border-box; width: 1px; height: auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; outline: none; opacity: 0; pointer-events: none; caret-color: transparent; color: var(--k2b-text); font-size: 14px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .k2b-ui .k2b-ste-field[data-state] { opacity: 1; outline: var(--k2b-focus-width) solid var(--k2b-focus-ring); outline-offset: calc(-1 * var(--k2b-focus-width)); }
+/* Without the right to write, the cell itself shows where the person is. */
+.k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-field { outline: none; }
 .k2b-ui .k2b-ste-field:is([data-state="over"], [data-state="open"]) { overflow-y: auto; pointer-events: auto; caret-color: var(--k2b-action); background: linear-gradient(var(--k2b-selected), var(--k2b-selected)) var(--k2b-surface); }
 .k2b-ui .k2b-ste-table-tool:has(.ti-chevron-down) { width: auto; display: inline-flex; gap: 6px; }
 .k2b-ui .k2b-ste-size-picker { display: grid; gap: 16px; }

@@ -511,6 +511,12 @@ test("a reader and a loading note open nothing, and no letter lands in a cell th
   await page.keyboard.type("late");
   expect(await text(page)).toBe(small);
   expect(await page.locator(".k2b-ste-field[data-state]").count()).toBe(0);
+  // A person who loses the right to write sees the frame of the cell, and not the one of the field beside it.
+  await cell(page, 1, 1).click();
+  const frame = () => page.locator(".k2b-ste-field").evaluate((field) => getComputedStyle(field).outlineStyle);
+  expect(await frame()).toBe("solid");
+  await page.evaluate(() => window.sharedEditorHarness.readOnly(true));
+  expect(await frame()).toBe("none");
 });
 
 test("a click on something else closes an open cell, keeps its text and still does what was clicked", async () => {
