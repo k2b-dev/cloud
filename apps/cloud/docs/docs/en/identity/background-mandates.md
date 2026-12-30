@@ -176,6 +176,9 @@ pauses it, and writes the reason to the audit log, when:
 When the end date of a person passes, the mandate stops working at that moment
 but still shows as active. Cloud pauses it when the person gets more time.
 
+**The API key of the account plays no part.** The mandate goes on when the person replaces or
+removes this key, and it also works for an account without a key.
+
 If the person or the account is deleted, the mandate is deleted too. A call that
 Core has already signed is refused as well.
 

@@ -176,7 +176,7 @@ export type StoredActor = { kind: string; id: string };
 
 /**
  * A subquery `(kind, id)` with everyone whose entries belong to this caller. Whose something is follows whose rights apply:
- * a person and all accounts that act with all rights of this person are one, also after an account has ended. Everybody
+ * a person and all accounts that act with all rights of this person are one, also after an account was deleted. Everybody
  * else has only the own entries. New entries still store who acted.
  *
  * This never answers whether the caller may read or change an entry. Check that as well.
@@ -188,14 +188,18 @@ export const ownActorsSql = ({ kind, id }: StoredActor) => {
     kind === "user"
       ? self
       : sql`SELECT 'user'::text AS kind, acting.owned_by_user_id AS id FROM auth.service_accounts acting
-          WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'`;
+          WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'
+          UNION ALL SELECT 'user', gone.person_id FROM auth.deleted_service_accounts gone
+          WHERE gone.id = ${id}::uuid AND gone.access = 'owner' AND gone.person_id IS NOT NULL`;
   return sql`(${self} UNION ${person} UNION SELECT 'service_account', own.id FROM (${person}) person
-    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id)`;
+    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id
+    UNION SELECT 'service_account', gone.id FROM (${person}) person
+    JOIN auth.deleted_service_accounts gone ON gone.access = 'owner' AND gone.person_id = person.id)`;
 };
 
 /**
  * {@link ownActorsSql} as a list. The first one stays the same for all of them, so it can stand for them in a key: the
- * person, or the caller where no rights of a person apply. The accounts follow, the oldest first.
+ * person, or the caller where no rights of a person apply. The accounts follow, the oldest first, and the deleted ones last.
  */
 export const ownActors = async (actor: StoredActor, db: SQL = sql): Promise<[StoredActor, ...StoredActor[]]> => {
   const [first, ...rest] = await db<StoredActor[]>`
@@ -367,7 +371,7 @@ export const createOwnOfPerson = async (
 };
 
 /** The changeover to one account for each key disabled the account `sa`, and nobody has enabled it since. */
-const disabledByChangeoverSql = () => sql`EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts changeover
+export const disabledByChangeoverSql = () => sql`EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts changeover
   WHERE changeover.service_account_id = sa.id AND changeover.enabled_at IS NULL)`;
 
 type ResourceBoundInput = { name: string; appId: string; resourceType: string; resourceId: string; createdBy?: string | null };
@@ -596,8 +600,8 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
 };
 
 /**
- * Deletes an account with rights of its own. One that acts with all rights of a person stays until the person goes, even
- * after its key has ended: a history shows its name, and what the keys of the person share can be stored under its id.
+ * Deletes an account with rights of its own. One that acts with all rights of a person is not found: only this person
+ * deletes it, with `personServiceAccounts.remove()`, which keeps a record of who did it.
  */
 export const delete_ = async (params: { id: string }): Promise<Result<void>> => {
   const result = await sql`

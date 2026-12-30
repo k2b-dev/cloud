@@ -42,7 +42,9 @@ Ask the person to approve only the matching code. Check the terminal result. A b
 
 ## Personal credentials
 
-- Creating personal API keys and changing SSH keys require a confirmed browser sign-in. Create personal API keys at `/me/security` within ten minutes of sign-in. `cld account api-keys create` cannot create one using an OAuth login or another API key.
+- Creating a service account for oneself, creating or replacing its API key and changing SSH keys require a browser sign-in confirmed in the last ten minutes. No `cld` command does it. Send the person to `/me/security?view=keys`; `cld account service-accounts list` prints the full address.
+- `cld account service-accounts` has `list`, `remove-key` and `delete`. `remove-key` ends the key and keeps the account with its access. Nobody can sign in with it until it gets a new key, but its mandates go on, because they do not use the key. `delete` ends all of it and cannot be undone. After both, an email that was scheduled with the key is not sent and goes back to the drafts when it is due, without a message; say so before you run them. Use the account ID from `list --json`, and pass `--yes` only for exactly the removal that the person requested.
+- `status: "disabled"` in `list` means that an administrator disabled the account. Only an administrator can enable it.
 - On `BROWSER_SIGN_IN_REQUIRED` use the browser. On `REAUTHENTICATE` sign in again there. Never retry automatically.
 
 ## Profiles

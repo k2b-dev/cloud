@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { expect, setSystemTime, spyOn, test } from "bun:test";
 import * as server from "@k2b/cloud/server";
 import { session } from "@k2b/cloud/services/session";
 import { buildProjectedUser } from "@k2b/cloud/services/session/user";
@@ -35,24 +35,24 @@ test("the list API reads its query through the page's declaration and keeps its 
   const search = spyOn(loggingService.entry, "search").mockResolvedValue({ entries: [], total: 6, levels });
   try {
     await withAdmin(async (routes) => {
-      const before = Date.now();
+      // Just before a full minute. With a running clock, the next minute could begin before the route reads the time.
+      setSystemTime(new Date("2027-01-15T12:30:59.990Z"));
       const response = await routes.request("/?search=grids&since_hours=6&level=error,warn&source=mail,gateway&per_page=50&page=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({ entries: [], levels, pagination: { page: 2, per_page: 50, total: 6 } });
       const [filter, page, perPage] = search.mock.calls[0]!;
-      expect({ ...filter, since: undefined }).toEqual({
-        since: undefined,
+      expect(filter).toEqual({
+        // `since_hours=6` starts the range six hours back, at the minute.
+        since: new Date("2027-01-15T06:30:00.000Z"),
         levels: ["warn", "error"],
         sources: ["mail", "gateway"],
         search: "grids",
         request: undefined,
       });
-      // `since_hours=6` starts the range six hours back, at the minute.
-      expect(before - filter.since.getTime()).toBeGreaterThanOrEqual(6 * 3_600_000);
-      expect(before - filter.since.getTime()).toBeLessThan(6 * 3_600_000 + 120_000);
       expect([page, perPage]).toEqual([2, 50]);
     });
   } finally {
+    setSystemTime();
     search.mockRestore();
   }
 });

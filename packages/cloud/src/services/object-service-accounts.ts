@@ -244,7 +244,8 @@ const accountNow = (type: ObjectServiceAccountType, object: ServiceAccountObject
   readAgain(async (tx) => (await readAccounts(tx, type, object, { id }))[0]);
 
 type PictureChange = SaveServiceAccountAvatar | "clear";
-const savePicture = async (tx: TransactionSQL, id: string, picture: PictureChange) => {
+/** Ends the transaction of the caller when the picture cannot be saved. */
+export const savePicture = async (tx: TransactionSQL, id: string, picture: PictureChange) => {
   const saved =
     picture === "clear" ? await clearServiceAccountAvatarIn(tx, { id }) : await updateServiceAccountAvatarIn(tx, { id, change: picture });
   if (!saved.ok) return refuse(saved.status === 409 ? err.conflict(saved.error) : err.badInput(saved.error));
