@@ -39,6 +39,37 @@ const hold = (edit: Edit, text: string) => {
   if (!held) heldIn.set(edit, [text]);
   else if (held.at(-1) !== text) held.push(text);
 };
+/**
+ * Where the letters stand that this person typed in a cell, before the change that is just followed and after it. Only they
+ * are taken out of the note again. What stood in the cell before, or came from others, stays there, and so does everything
+ * that is not known for certain.
+ */
+const typedAt = new WeakMap<Edit, { was: Range[]; now: Range[] }>();
+const setTyped = (edit: Edit, now: Range[]) => typedAt.set(edit, { was: typedAt.get(edit)?.was ?? [], now });
+/** What they typed there, one text after another, until the server has it. */
+const typedTexts = new WeakMap<Edit, string[]>();
+/** The same for each text that the cell held: which part of it they typed. */
+const typedOf = new WeakMap<Edit, Map<string, Range[]>>();
+/** Cells in which the letters are not known from the first one on. Nothing is taken out of them. */
+const unknown = new WeakSet<Edit>();
+/** Every letter for itself becomes one range again. */
+const joined = (ranges: Range[]) => {
+  const all: Range[] = [];
+  for (const { from, to } of ranges.toSorted((a, b) => a.from - b.from)) {
+    const last = all.at(-1);
+    if (last && from <= last.to) last.to = Math.max(last.to, to);
+    else if (from < to) all.push({ from, to });
+  }
+  return all;
+};
+const shift = (ranges: Range[], by: number) => ranges.map(({ from, to }) => ({ from: from + by, to: to + by }));
+/** The part of a text that is not in the one before it. */
+const differs = (old: string, now: string): Range[] => {
+  let [from, end] = [0, 0];
+  while (from < Math.min(old.length, now.length) && old[from] === now[from]) from++;
+  while (end < Math.min(old.length, now.length) - from && old.at(-1 - end) === now.at(-1 - end)) end++;
+  return from < now.length - end ? [{ from, to: now.length - end }] : [];
+};
 /** The cells of a text whose last letters the server may not have yet. */
 const unsent = new WeakMap<Text, Map<string, Edit>>();
 const bare = (text: string) => text.replace(/\s/g, "");
@@ -203,7 +234,11 @@ const findCell = (
 export const moveEdit = (update: ViewUpdate, tools: TableTools, choice: Choice, at: Place): boolean => {
   const { cellOf, choices, own, tableOf } = tools;
   const { startState, view } = update;
-  if (choice.edit) return moveText(update, tools, choice.edit, { ...choice.a, table: choice.table }, at);
+  if (choice.edit) {
+    if (moveText(update, tools, choice.edit, { ...choice.a, table: choice.table }, at)) return true;
+    givesUp.get(view)?.(choice.edit);
+    return false;
+  }
   const before = cellOf(tools.tablesIn(startState)[choice.table], choice.a);
   const { head } = startState.selection.main;
   if (!before || head < before.from || head > before.to) return true;
@@ -222,6 +257,8 @@ export type Owed = {
   /** All that the person sees in the cell, and what Escape brings back. */
   source: string;
   content: string;
+  /** What this person typed of the source. */
+  typed: Range[];
   /** In the text before the change that is just followed. */
   before?: { changes: ChangeSet; cell: Range; left: Range[] };
 };
@@ -268,19 +305,19 @@ const remember = (view: EditorView, ranges: Range[]) =>
     ranges.map(({ from, to }) => bare(view.state.doc.sliceString(from, to))),
   );
 /**
- * All that this person wrote in a cell, also what they replaced since. The server can know only that, and copy it into
+ * All that this person typed in a cell, also what they replaced since. The server can know only that, and copy it into
  * another cell before it hears of the rest.
  */
 const typedIn = (edit: Edit) => {
-  const texts = [...new Set((heldIn.get(edit) ?? []).slice(1).map(bare))];
+  const texts = [...new Set(typedTexts.get(edit) ?? [])];
   return texts.filter((text) => !texts.some((other) => other !== text && other.includes(text)));
 };
-/** The person got this text back, so nothing of it may stay with the text of somebody else. */
-const rememberEdit = (view: EditorView, edit: Edit, text: string) => {
-  rememberTexts(view, [bare(text)]);
+/** The person got these letters back, so nothing of them may stay with the text of somebody else. */
+const rememberEdit = (view: EditorView, edit: Edit, letters: readonly string[]) => {
+  rememberTexts(view, [...letters]);
   rememberTexts(
     view,
-    typedIn(edit).filter((typed) => typed !== bare(text)),
+    typedIn(edit).filter((typed) => !letters.includes(typed)),
     true,
   );
 };
@@ -328,7 +365,7 @@ const longestFirst = (texts: Iterable<string>) => [...texts].sort((a, b) => b.le
 /**
  * Letters of this person that the server took for the text of another cell when it wrote that one anew: the cell holds one
  * of the `texts`, and beside that only what `covers` says is theirs. `keep`: where their own cells begin, and their texts.
- * `typed`: what a cell of theirs held that is not found again, and what it held before that.
+ * `typed`: what a cell of theirs held that is not found again, and which part of that they typed.
  */
 const swallowed = (
   seen: Seen,
@@ -336,7 +373,7 @@ const swallowed = (
   texts: Set<string>,
   covers: (more: string, others: Cell[], text: string) => boolean,
   keep?: Map<number, string[]>,
-  typed?: Map<string, string>,
+  typed?: Map<string, Range[]>,
 ): Range[] => {
   const ranges: Range[] = [];
   const longest = longestFirst(texts);
@@ -347,30 +384,16 @@ const swallowed = (
       const edges = [pipes.filter((pos) => pos < cell.from).at(-1), pipes.find((pos) => pos >= cell.to)];
       if (!edges.some((pos) => pos !== undefined && fresh(seen.changes, pos))) continue;
       const others = cells.filter((other) => other !== cell);
-      const old = typed?.get(cell.text);
-      const known = held ? longestFirst(held) : old === undefined ? longest : [old];
-      ranges.push(...beside(cell, known, (more, text) => covers(more, others, text)));
+      const own = held ? undefined : typed?.get(cell.text);
+      if (own) {
+        const letters = bare(own.map(({ from, to }) => cell.text.slice(from, to)).join(""));
+        if (covers(letters, others, letters === bare(cell.text) ? "" : cell.text)) ranges.push(...shift(own, cell.from));
+        continue;
+      }
+      ranges.push(...beside(cell, held ? longestFirst(held) : longest, (more, text) => covers(more, others, text)));
     }
   const place = (pos: number, side: number) => seen.real?.mapPos(pos, side) ?? pos;
   return ranges.map(({ from, to }) => ({ from: place(from, 1), to: place(to, -1) }));
-};
-/** Letters of a cell without what it held before the person typed there, unless another cell has that now. */
-const typedAlone = (update: ViewUpdate, { tablesIn }: TableTools, edit: Edit, ranges: Range[]): Range[] => {
-  const [old] = heldIn.get(edit) ?? [];
-  const cellsIn = (state: EditorState) => tablesIn(state).flatMap(({ lines }) => lines.flatMap(({ cells }) => cells));
-  const count = (state: EditorState) => cellsIn(state).filter(({ text }) => text === old).length;
-  if (!old || count(seen(update).state) > count(update.startState)) return ranges;
-  const cells = cellsIn(update.state);
-  return ranges.flatMap((range) => {
-    const cell = cells.find(({ from, to }) => from < to && range.from <= from && to <= range.to);
-    const at = cell ? cell.text.indexOf(old) : -1;
-    if (!cell || at < 0) return range;
-    const from = cell.from + at;
-    return [
-      { from: range.from, to: from },
-      { from: from + old.length, to: range.to },
-    ].filter(({ from, to }) => from < to);
-  });
 };
 const takeAway = (view: EditorView, { inTable, own }: TableTools, ranges: Range[]) => {
   const waiting = strays.get(view);
@@ -387,6 +410,8 @@ const takeAway = (view: EditorView, { inTable, own }: TableTools, ranges: Range[
   });
 };
 
+/** Gives up a cell that is not certain any more: only what this person typed goes out of the note. */
+const givesUp = new WeakMap<EditorView, (edit: Edit) => void>();
 const moveText = (update: ViewUpdate, tools: TableTools, edit: Edit, was: Place, at: Place): boolean => {
   const { ChangeSet, tablesIn } = tools;
   const { startState, state, view } = update;
@@ -404,7 +429,6 @@ const moveText = (update: ViewUpdate, tools: TableTools, edit: Edit, was: Place,
   const cell = before?.cells[was.c];
   const left = survivors(update.changes, old);
   if (!line || !found || !cell || !(found.text === cell.text || heldIn.get(edit)?.includes(found.text))) {
-    takeAway(view, tools, left);
     return false;
   }
   const place = (pos: number, side: number) => real?.mapPos(pos, side) ?? pos;
@@ -417,8 +441,11 @@ const moveText = (update: ViewUpdate, tools: TableTools, edit: Edit, was: Place,
   const content = owed?.content ?? edit.back.apply(startState.doc).sliceString(edit.back.mapPos(from, -1), edit.back.mapPos(to, 1));
   // With the space that was just typed at its end, if the text that moved has it.
   const start = first - (owed || clear !== startState ? 0 : cell.from - from);
+  const inside = (typedAt.get(edit)?.was ?? []).filter((range) => from <= range.from && range.to <= to);
+  const typed = owed?.typed ?? shift(inside, -from);
   const whole = !left.length && state.sliceDoc(start, start + source.length) === source;
-  edit.owed = whole ? undefined : { cell: { from: first, to: last }, left, source, content };
+  edit.owed = whole ? undefined : { cell: { from: first, to: last }, left, source, content, typed };
+  if (whole) setTyped(edit, shift(typed, start));
   edit.from = whole ? start : first;
   edit.base = source;
   if (edit.owed) queueMicrotask(() => bringLetters(view, tools, edit));
@@ -453,7 +480,7 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   }
   now += doc.sliceString(at, Math.max(at, to));
   if (!mayWrite(view, now.trim(), heldIn.get(edit) ?? [])) {
-    takeAway(view, tools, owed.left);
+    takeAway(view, tools, typedAt.get(edit)?.now ?? []);
     if (active) return lose(view, choice);
     leftCells.set(
       view,
@@ -471,10 +498,11 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   const insert = `${lead}${source}${trail}`;
   const done = !rest.length && doc.sliceString(from, to) === insert;
   const changes = ChangeSet.of(done ? [] : [...rest, { from, to, insert }], doc.length);
-  remember(view, owed.left);
+  remember(view, typedAt.get(edit)?.now ?? []);
   if (!done) own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
   const start = changes.mapPos(from, -1) + lead!.length;
   sync(view, edit, start, start + source.length);
+  setTyped(edit, shift(owed.typed, start));
   edit.back = ChangeSet.of(content === source ? [] : { from: start, to: start + source.length, insert: content }, view.state.doc.length);
   // The letters in between can have made the table look broken for a moment.
   const wrap = choice && findWrap(view, choice.table);
@@ -504,6 +532,10 @@ const leaveAll = (view: EditorView, cells: { edit: Edit; at: Place }[]) => {
 const join = (left: Edit, edit: Edit) => {
   const held = heldIn.get(edit) ?? [];
   heldIn.set(edit, [...(heldIn.get(left) ?? []).filter((text) => !held.includes(text)), ...held]);
+  if (unknown.has(left)) unknown.add(edit);
+  typedTexts.set(edit, [...(typedTexts.get(left) ?? []), ...(typedTexts.get(edit) ?? [])]);
+  typedOf.set(edit, new Map([...(typedOf.get(left) ?? []), ...(typedOf.get(edit) ?? [])]));
+  setTyped(edit, joined([...(typedAt.get(left)?.now ?? []), ...(typedAt.get(edit)?.now ?? [])]));
 };
 export const leaveCell = (view: EditorView, edit: Edit, at: Place) => leaveAll(view, [{ edit, at }]);
 /** Writes text that comes into cells in one piece, such as a paste. It is on its way as well. */
@@ -522,6 +554,7 @@ export const sendCells = (view: EditorView, tools: TableTools, table: Table, cha
       if (cell.text === held) continue;
       const edit: Edit = { over: true, base: cell.text, from: cell.from, desc: back.desc, back, wrote: true, caret: [0, 0] };
       heldIn.set(edit, [held]);
+      setTyped(edit, shift(differs(held, cell.text), cell.from));
       sent.push({ edit, at: { table: index, r, c } });
     }
   leaveAll(view, sent);
@@ -554,6 +587,50 @@ const keepField = (
   });
 };
 
+/** The letters that this person typed go along with a change, and those that they type now count as well. Returns their texts. */
+const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] => {
+  const { changes, startState, state, transactions } = update;
+  const { owed } = edit;
+  // The later part of the editor came after the first letters.
+  if (edit.wrote && !typedAt.has(edit)) unknown.add(edit);
+  if (unknown.has(edit)) {
+    typedAt.set(edit, { was: [], now: [] });
+    return [];
+  }
+  const was = typedAt.get(edit)?.now ?? [];
+  const now = survivors(changes, was);
+  const [cell] = lettersOf(edit, update);
+  if (cell && !owed && transactions.some((tr) => tr.isUserEvent("input"))) {
+    const old = bare(heldIn.get(edit)![0]!);
+    const [from, to] = [changes.mapPos(cell.from, -1), changes.mapPos(cell.to, 1)];
+    // Escape brings back what the cell held before.
+    const isOld = (from: number, to: number) => bare(state.sliceDoc(from, to)) === old;
+    changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+      if (from <= fromB && toB <= to && !isOld(fromB, toB)) now.push({ from: fromB, to: toB });
+    }, true);
+    if (isOld(from, to)) now.length = 0;
+  }
+  typedAt.set(edit, { was, now: joined(now) });
+  const texts = owed
+    ? owed.typed.map(({ from, to }) => owed.source.slice(from, to))
+    : was.map(({ from, to }) => startState.sliceDoc(from, to));
+  const typed = texts.map(bare).filter(Boolean);
+  // The server can still copy what they replaced, but only until it has heard of that.
+  typedTexts.set(edit, sent ? typed : [...new Set([...(typedTexts.get(edit) ?? []), ...typed])]);
+  if (cell && !owed) {
+    const source = startState.sliceDoc(cell.from, cell.to);
+    const text = source.trim();
+    const parts = shift(was, -cell.from - source.indexOf(text)).map(({ from, to }) => ({
+      from: Math.max(0, from),
+      to: Math.min(text.length, to),
+    }));
+    const texts = new Map(sent ? [] : typedOf.get(edit));
+    if (text && parts.length) texts.set(text, joined(parts));
+    typedOf.set(edit, texts);
+  }
+  return typed;
+};
+
 /** Before the choice follows a change: the letters on their way do, also those of a cell that the person left just now. */
 export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
@@ -578,6 +655,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     const [own] = lettersOf(edit, update);
     hold(edit, own ? startState.sliceDoc(own.from, own.to).trim() : "");
   }
+  const letters = new Map(all.map(({ edit }) => [edit, followTyped(update, edit, sent)]));
   unsent.set(startState.doc, new Map(all.map(({ edit, at }) => [keyOf(at), edit])));
   const lost = new Map<Edit, Range[]>();
   const textIn = (edit: Edit) => {
@@ -598,16 +676,23 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     cleared.set(state.doc, { state: without.state, without: without.changes, back: without.changes.invert(state.doc) });
   };
   clear();
-  const giveUp = (edit: Edit) => {
-    const typed = typedAlone(update, tools, edit, lost.get(edit)!);
+  givesUp.set(view, (edit) => {
+    // Only what the person gets back goes out of the note. Without letters on their way that is nothing.
+    if (!lost.get(edit)!.length) return;
+    const place = keyOf(all.find((cell) => cell.edit === edit)!.at);
+    const same = all.filter((cell) => keyOf(cell.at) === place && lost.get(cell.edit)!.length);
     lost.set(edit, []);
-    takeAway(view, tools, typed);
+    takeAway(
+      view,
+      tools,
+      same.flatMap((cell) => typedAt.get(cell.edit)!.now),
+    );
     clear();
-  };
+  });
   let swept = false;
   if (!mine && (all.length || ghosts.get(view)?.length)) {
-    // What the change took from the cells of this person, and all that they hold.
-    const [taken, whole] = [[], []] as [string[], string[]];
+    // What the change took from the cells of this person.
+    const taken: string[] = [];
     for (const { edit } of all) {
       const ranges = lettersOf(edit, update);
       let text = "";
@@ -616,14 +701,15 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
           text += startState.sliceDoc(Math.max(from, fromA), Math.max(from, fromA, Math.min(to, toA)));
         }, true);
       taken.push(bare(text));
-      whole.push(bare(edit.owed?.source ?? (ranges[0] ? startState.sliceDoc(ranges[0].from, ranges[0].to) : "")));
     }
     const known = (ghosts.get(view) ?? []).flatMap(({ text, old }) => (old && sent ? [] : text)).slice(-MOST);
     const others = textsBefore(tablesIn(before.start), all);
     const replaced = new Set([
       ...(ghosts.get(view) ?? []).flatMap(({ text, old }) => (old ? text : [])),
-      ...all.flatMap(({ edit }, index) => typedIn(edit).filter((typed) => typed !== whole[index])),
+      ...all.flatMap(({ edit }) => typedIn(edit).filter((typed) => !letters.get(edit)!.includes(typed))),
     ]);
+    const everything = [...(ghosts.get(view) ?? []).map(({ text }) => text), ...all.flatMap(({ edit }) => typedIn(edit))].slice(-MOST);
+    const theirs = (more: string) => madeOf(more, everything);
     const sweep = (ranges: Range[]) => {
       if (!ranges.length) return;
       swept = true;
@@ -639,6 +725,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
             (letters) =>
               letters === more || [text, ...others.map((other) => other.text)].some((cell) => bare(cell) && letters === bare(cell) + more),
           );
+          if (!theirs(more)) return false;
           // One letter alone could be from somebody else.
           if (exact) return true;
           if (!text && replaced.has(more)) return false;
@@ -648,27 +735,25 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     // Then their letters stand in the cells that were found, and nowhere else.
     const now = seen(update);
     const keep = new Map<number, string[]>();
-    const typed = new Map<string, string>();
-    const letters = [...known];
+    const typed = new Map<string, Range[]>();
+    const mayBe = [...known];
     for (const [index, { edit, at }] of all.entries()) {
       const place = followCell(update, tools, at.table, at);
       const cell = place && gridLine(tablesIn(now.state)[place.table]!, place.r)?.cells[place.c];
       if (cell) keep.set(cell.from, heldIn.get(edit)!);
       // A part of what they typed can read like the text of another cell.
-      const [old = "", ...since] = heldIn.get(edit)!;
-      if (!place) for (const text of since) if (!others.has(text)) typed.set(text, text.includes(old) ? old : "");
+      if (!place) for (const [text, ranges] of typedOf.get(edit) ?? []) if (!others.has(text)) typed.set(text, ranges);
       // It can copy a word that they replaced only as long as it has not heard of that.
-      if (!sent) letters.push(...typedIn(edit));
-      const rest = place ? taken[index]!.replace(bare(cell?.text ?? ""), "") : whole[index]!;
-      if (rest) letters.push(rest);
+      if (!sent) mayBe.push(...typedIn(edit));
+      mayBe.push(...(place ? [taken[index]!.replace(bare(cell?.text ?? ""), "")].filter(Boolean) : letters.get(edit)!));
     }
-    if (letters.length)
+    if (mayBe.length)
       sweep(
         swallowed(
           now,
           tools,
           new Set([...others, ...all.map(({ edit }) => heldIn.get(edit)![0]!)]),
-          (more, _others, text) => (!!text || !replaced.has(more)) && madeOf(more, letters.slice(-MOST)),
+          (more, _others, text) => (!!text || !replaced.has(more)) && theirs(more) && madeOf(more, mayBe.slice(-MOST)),
           keep,
           typed,
         ),
@@ -680,8 +765,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     // The field gives back all of it.
     if (!mine && !followCell(update, tools, choice.table, choice.a)) {
       const rest = lost.get(open)!;
-      giveUp(open);
-      if (rest.length || swept) rememberEdit(view, open, textIn(open));
+      givesUp.get(view)!(open);
+      if (rest.length || swept) rememberEdit(view, open, letters.get(open)!);
     }
   }
   leftCells.set(
@@ -698,20 +783,23 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       // Escape does not come here any more.
       edit.back = ChangeSet.empty(startState.doc.length);
       const moved = now?.moved && !mine;
+      const rest = lost.get(edit)!;
       if (!now || (moved && !moveText(update, tools, edit, at, now))) {
         // Without letters on their way the server had all of it, and somebody took it away or moved it.
-        const rest = lost.get(edit)!;
         // Nothing that they typed can be left where the cell holds what it held before.
         if (rest.length || (swept && bare(text) !== bare(heldIn.get(edit)![0]!))) {
           recover(view, cellDisplayMap(text).text, "cellRemoved");
-          rememberEdit(view, edit, text);
+          rememberEdit(view, edit, letters.get(edit)!);
         }
-        if (!now) giveUp(edit);
+        givesUp.get(view)!(edit);
         return false;
       }
       const own = mine && now?.moved && !edit.owed && gridLine(tablesIn(state)[now.table]!, now.r)?.cells[now.c];
       if (own) {
         // The editor itself moved it, all at once. Its old place has the text of another cell now.
+        const [was] = lettersOf(edit, update);
+        const lead = was ? startState.sliceDoc(was.from, was.to).indexOf(own.text) : -1;
+        setTyped(edit, was && lead >= 0 ? shift(typedAt.get(edit)!.was, own.from - was.from - lead) : []);
         Object.assign(edit, { from: own.from, base: own.text, desc: ChangeSet.empty(state.doc.length).desc });
       } else if (!moved) {
         edit.desc = edit.desc.composeDesc(changes.desc);

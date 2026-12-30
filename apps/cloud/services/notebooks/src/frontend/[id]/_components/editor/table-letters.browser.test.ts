@@ -131,7 +131,23 @@ test("another person moves another row and the column in one change: all letters
   await ends(page, { rows, back: "abcd" });
 }, 60_000);
 
-test("others delete a column and move a row at once while the person types beside the words of a cell: the words stay in the note", async () => {
+type Act = readonly [action: "moveColRight" | "deleteCol" | "moveRowDown" | "deleteRow", column: number, row: number];
+/** What these actions make of the rows. */
+const after = (acts: readonly Act[], own: string) => {
+  let rows = changed(start, (rows) => (rows[1]![1] = own));
+  for (const [action, c, r] of acts) {
+    if (action === "moveColRight" && c + 1 < rows[0]!.length) rows = left(rows, c + 1);
+    if (action === "deleteCol") rows = rows.map((row) => row.filter((_, column) => column !== c));
+    if (action === "moveRowDown" && r + 1 < rows.length) rows = rows.with(r, rows[r + 1]!).with(r + 1, rows[r]!);
+    if (action === "deleteRow") rows = rows.toSpliced(r, 1);
+  }
+  return rows;
+};
+/**
+ * The person types beside the word of a cell while others do these things, which arrive as one change or as several. The word
+ * stays in the note, no other cell changes, and all of the text is in the cell or comes back.
+ */
+const wordStays = async (acts: readonly Act[], once: boolean) => {
   await using note = await open();
   const { page } = note;
   await page.evaluate(() => window.noteHarness.hold(true, { text: true }));
@@ -139,15 +155,106 @@ test("others delete a column and move a row at once while the person types besid
   await page.keyboard.press("F2");
   await page.evaluate(() => window.noteHarness.delay(600));
   await page.keyboard.type("ab");
-  await page.evaluate(async () => {
-    const { hold, peerTable } = window.noteHarness;
-    await peerTable("deleteCol", 0, 1);
-    await peerTable("moveRowDown", 0, 2);
-    hold(false, { once: true });
-  });
+  await page.evaluate(
+    async ([acts, once]) => {
+      for (const [action, column, row] of acts) await window.noteHarness.peerTable(action, column, row);
+      window.noteHarness.hold(false, { once });
+    },
+    [acts, once] as const,
+  );
   await page.keyboard.type("cd");
-  const [title, plan, build, last] = start.map((row) => row.slice(1));
-  await ends(page, { rows: [title!, plan!, last!, build!], back: "Annabcd" });
+  const own = "own cell";
+  const wanted = after(acts, own);
+  const look = async () => {
+    const [rows, back] = [read(await text(page)), await recovered(page)];
+    const mine = rows.map((row, r) => row.map((words, c) => (wanted[r]?.[c] === own && words.includes("Ann") ? own : words)));
+    return { rows: mine, whole: back.includes("Annabcd") || rows.flat().includes("Annabcd") };
+  };
+  await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+  const until = performance.now() + 4_000;
+  let now = await look();
+  while (!Bun.deepEquals(now, { rows: wanted, whole: true }) && performance.now() < until) {
+    await page.waitForTimeout(25);
+    now = await look();
+  }
+  expect({ acts, once, ...now }).toEqual({ acts, once, rows: wanted, whole: true });
+};
+
+test("others delete a column and move a row at once while the person types beside the word of a cell: the word stays", async () => {
+  await wordStays(
+    [
+      ["deleteCol", 0, 1],
+      ["moveRowDown", 0, 2],
+    ],
+    true,
+  );
+}, 60_000);
+
+test("others move the row of a cell and then delete a column while the person types beside its word: the word stays", async () => {
+  await wordStays(
+    [
+      ["moveRowDown", 0, 1],
+      ["deleteCol", 0, 1],
+    ],
+    false,
+  );
+}, 60_000);
+
+test("whatever two things others do while the person types beside the word of a cell: the word stays", async () => {
+  const acts: Act[] = [
+    ["moveColRight", 1, 0],
+    ["deleteCol", 0, 1],
+    ["moveRowDown", 0, 1],
+    ["deleteRow", 0, 2],
+  ];
+  const pairs = acts.flatMap((one) =>
+    acts.filter((two) => two !== one).flatMap((two) => [true, false].map((once) => [[one, two], once] as const)),
+  );
+  const lanes = [0, 1, 2, 3].map(async (lane) => {
+    for (let at = lane; at < pairs.length; at += 4) await wordStays(...pairs[at]!);
+  });
+  for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
+}, 60_000);
+
+test("others move a column while a paste is on its way in it: each word of it is in the note or comes back", async () => {
+  const rounds = [20, 120].flatMap((latency) =>
+    ([["moveColLeft"], ["moveColLeft", "moveColLeft"], ["moveRowDown", "moveColLeft"]] as const).flatMap((acts) =>
+      [0, 15, 40, 80].map((wait) => ({ latency, acts, wait })),
+    ),
+  );
+  const lanes = [0, 1, 2, 3].map(async (lane) => {
+    for (let at = lane; at < rounds.length; at += 4) {
+      const { latency, acts, wait } = rounds[at]!;
+      await using note = await open();
+      const { page } = note;
+      await page.evaluate((ms) => window.noteHarness.delay(ms), latency);
+      await cell(page, 2, 0).click();
+      await paste(page, [["one", "two"]], false);
+      await cell(page, 0, 0).click();
+      const moving = page.evaluate(
+        async ([acts, wait]) => {
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          for (const act of acts) await window.noteHarness.peerTable(act, 1, 1);
+        },
+        [acts, wait] as const,
+      );
+      await page.keyboard.type("own", { delay: 15 });
+      await moving;
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+      const neither = async () => {
+        const all = `${await text(page)}\n${await recovered(page)}`;
+        return ["one", "two", "own", "Plan", "Ann", "Test", "Cleo"].filter((word) => !all.includes(word));
+      };
+      const until = performance.now() + 3_000;
+      let now = await neither();
+      while (now.length && performance.now() < until) {
+        await page.waitForTimeout(25);
+        now = await neither();
+      }
+      expect({ latency, acts, wait, neither: now }).toEqual({ latency, acts, wait, neither: [] });
+    }
+  });
+  for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
 }, 60_000);
 
 test("others move a cell and write in it before the letters of the person are there: nothing of it is written over", async () => {

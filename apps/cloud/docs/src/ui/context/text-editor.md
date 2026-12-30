@@ -86,6 +86,11 @@ other cell changes. This happens when:
 - the part of the editor that loads later is not there yet. Then the last letters
   can also stay beside the text of a neighboring cell.
 
+In all these cases, only letters that this person typed leave the note. The
+words that the cell held before stay there, and so does what others wrote in it.
+If the editor does not know which letters are theirs, for example after an undo,
+it takes out nothing. The text then stands in the note and in `onRecovery`.
+
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the
 cell when the move is done. They come back in the same way if the cell holds
