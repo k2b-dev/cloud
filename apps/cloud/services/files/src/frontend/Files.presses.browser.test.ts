@@ -181,7 +181,7 @@ for (const [form, look, width] of FORMS)
     test("a place far down that comes only with the rest of the folder", async () => {
       const files = chain();
       for (let index = 0; index < 700; index++) files.add(folder(1), `Ende ${index}.txt`, 100, { id: idOf(0x50000 + index) });
-      const { tab, context, changed, point, errors } = await openPresses(browser, files, look, width);
+      const { tab, context, changed, point, errors, downloads } = await openPresses(browser, files, look, width);
       const press = () => (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
       const lines: string[] = [];
       try {
@@ -199,7 +199,7 @@ for (const [form, look, width] of FORMS)
         await settled(tab);
         const place = (await under(tab, point))!;
         if (!phone) await tab.mouse.move(...point);
-        for (const delay of DELAYS) {
+        for (const [round, delay] of DELAYS.entries()) {
           await tab.evaluate(() => {
             if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             history.back();
@@ -233,6 +233,8 @@ for (const [form, look, width] of FORMS)
             await until("the next press", () => asked.length > 0);
           }
           expect({ delay, asked }).toEqual({ delay, asked: [place] });
+          // On a slow machine WebKit starts the download late, and then takes it for the end of the way back.
+          await until("the download", () => downloads.length > round);
           await Bun.sleep(600);
         }
         console.info(`${form} ${width} ${phone ? "finger" : "mouse"} | the place comes with the rest | ${lines.join(" | ")}`);

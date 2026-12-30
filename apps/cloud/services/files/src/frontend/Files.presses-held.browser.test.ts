@@ -287,6 +287,7 @@ for (const [form, look, width] of FORMS)
         };
         await drag(...point);
         await counts("another file", [x, y]);
+        await settled(tab);
         const storage = (await tab.locator("nav a[href^='/app/files/']").last().boundingBox())!;
         await drag(storage.x + 30, storage.y + storage.height / 2);
         await counts("a file after a storage", point);
