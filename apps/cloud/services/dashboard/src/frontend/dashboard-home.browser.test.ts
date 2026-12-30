@@ -827,26 +827,50 @@ describe("the dashboard on v2 in a browser", () => {
         await widget.locator("[data-kind='date'] input").waitFor();
         await widget.locator("[data-kind='markdown'] textarea").waitFor();
         await settled(page);
-        /** Each word that stands on more than one line, with the width of the tile. */
+        /**
+         * Each word of the form itself that stands on more than one line although it had room, with the width of the tile.
+         * What a person writes is not read: Markdown breaks long words on its own, in a font of the machine.
+         */
         const broken = () =>
           widget.evaluate((node) => {
+            const form = node.querySelector("form")!;
+            const whole = document.createElement("style");
+            whole.textContent = "[data-whole] * { overflow-wrap: normal !important; }";
+            document.head.append(whole);
+            const lines = (range: Range) => new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size;
+            /** Kept whole, the word stays inside everything around it. */
+            const hasRoom = (range: Range, text: Node) => {
+              form.setAttribute("data-whole", "");
+              const { right } = range.getBoundingClientRect();
+              let fits = true;
+              for (let around = text.parentElement!; around !== form; around = around.parentElement!)
+                if (right > around.getBoundingClientRect().right + 0.5) fits = false;
+              form.removeAttribute("data-whole");
+              return fits;
+            };
             const found = new Set<string>();
             let read = 0;
             const narrowest = node.getBoundingClientRect().width;
-            for (let width = narrowest; width < 680; width += 4) {
+            // up to a width with two fields beside each other
+            for (let width = narrowest; width < 480; width += 8) {
               node.style.width = `${width}px`;
-              const texts = document.createTreeWalker(node.querySelector("form")!, NodeFilter.SHOW_TEXT);
-              for (let text = texts.nextNode(); text; text = texts.nextNode())
+              const texts = document.createTreeWalker(form, NodeFilter.SHOW_TEXT);
+              for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+                if (text.parentElement!.closest("textarea, .k2b-markdown-editor__preview")) continue;
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                const oneLine = lines(range) < 2;
                 for (const word of text.textContent!.matchAll(/[^\s-]+/g)) {
-                  const range = document.createRange();
+                  read += 1;
+                  if (oneLine) continue;
                   range.setStart(text, word.index);
                   range.setEnd(text, word.index + word[0].length);
-                  read += 1;
-                  if (new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size > 1)
-                    found.add(`${word[0]} at ${Math.round(width)} px`);
+                  if (lines(range) > 1 && hasRoom(range, text)) found.add(`${word[0]} at ${Math.round(width)} px`);
                 }
+              }
             }
             node.style.width = "";
+            whole.remove();
             return { found: [...found], read };
           });
         const hints = await broken();
