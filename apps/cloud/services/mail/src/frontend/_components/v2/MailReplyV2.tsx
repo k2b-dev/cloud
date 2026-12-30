@@ -187,7 +187,7 @@ export function createMailV2Reply(props: {
       />
     ),
     placeholder: () => props.text().replyPlaceholder,
-    pending: () => <Loading rows={4} />,
+    pending: () => <Loading rows={props.chat() ? 1 : 4} />,
     // The chat shows the reply all the time. Only the classic view on a phone hides it behind Reply and Forward.
     afterText: {
       applies: () => phone() && !props.chat(),

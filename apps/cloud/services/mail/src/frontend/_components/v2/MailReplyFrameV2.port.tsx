@@ -27,6 +27,9 @@ export function MailReplyFrameV2(props: {
     const stream = place.closest(".mail-rp")?.querySelector(".mail-stream");
     const modes = place.closest("[data-mail-reply-box-frame]")?.querySelector("[data-mail-method]");
     if (modes) {
+      // The recipients stand beside the modes from the first frame on. Waiting for the observer would show them elsewhere.
+      const beside = modes.getBoundingClientRect().width;
+      if (beside) place.style.setProperty("--mail-modes", `${beside}px`);
       let layout = 0;
       const observer = new ResizeObserver(([change]) => {
         if (!change || !change.contentRect.width) return;

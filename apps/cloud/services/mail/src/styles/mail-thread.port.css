@@ -248,7 +248,8 @@
 }
 /* A finger gets 44 px on every value: the track itself is that high, and a value's area ends at the track's edge. */
 @media (any-pointer:coarse) {
-  .mail-chat-method {height:44px}
+  /* The text below begins at the same pixel. While it fades its edge it is a layer of its own, which would take that pixel. */
+  .mail-chat-method {height:44px;position:relative;z-index:1}
   .mail-rp.thread .mail-chat-method > button {position:relative;height:40px}
   .mail-rp.thread .mail-chat-method > :is(button:first-child, button:not(:first-child)) {min-width:44px}
   .mail-rp.thread .mail-chat-method > button::after {content:"";position:absolute;inset:calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2)}
@@ -320,6 +321,8 @@
 .mail-rp[data-chat] .mail-write .mail-destination {border:0}
 /* The unfocused editor follows the window height. Its margins leave 3px of the vertical inset inside the field. */
 .mail-rp.thread[data-chat] .mail-write .mail-reply-frame-body {height:calc(var(--mail-caret-room) + 3px + clamp(26px, 3.8dvh, 42px));margin-bottom:6px;overflow:auto}
+/* Until the editor stands, its place is as high as the editor at rest with its 36px bar, so nothing jumps when it comes. */
+.mail-rp[data-chat] .reply [data-mail-reply-box="pending"][aria-busy="true"] {height:calc(14px + 3px + clamp(26px, 3.8dvh, 42px) + 6px + 36px);overflow:hidden}
 /* The mode switch, toolbar, gaps and 5px breathing room take 93px, on touch 105px.
    Opening the addresses adds the rows and their gap above the same editor. */
 .mail-rp.thread[data-chat] .mail-write[data-fields] .mail-addresses:not([hidden]) {margin-top:6px}
