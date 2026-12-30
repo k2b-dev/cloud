@@ -254,8 +254,8 @@ component, such as a custom notice renderer or an editor node view.
 It exposes the same markup classes so those renderers produce the same calm
 notice: a root with `data-tone`, an optional title, and a body. Normal Solid
 code should render `NoticeCard` instead of assembling its internal markup.
-Markdown callouts (`:::note`, `:::info`, `:::success`, `:::warning`,
-`:::danger`) share the tint, title, and body classes but add a decorative type
+Markdown callouts (`> [!warning]` or any other word, and the older
+`:::warning`) share the tint, title, and body classes but add a decorative type
 icon and a title in the tone colour. `NoticeCard` stays calm with neutral text
 and no icon unless it receives `icon`. Callout icons are inline SVG, so they print without an icon font.
 `MARKDOWN_CALLOUT_CLASSES` exports the root `k2b-callout` and icon

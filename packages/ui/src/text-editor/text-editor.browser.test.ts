@@ -250,6 +250,7 @@ for (const [name, options] of Object.entries(profiles))
           ["<b>one </b><i>two</i>", "**one** *two*"],
           ["<blockquote><b>one </b><i>two</i></blockquote>", "> **one** *two*"],
           ["<blockquote><p>one</p><p>two</p></blockquote>", "> one\n> \n> two"],
+          ["<blockquote>[!note] Title<br>Text</blockquote>", "> \\[!note] Title\n> Text"],
           ["<pre>one\n\n\nthree\n```\nend</pre>", "````\none\n\n\nthree\n```\nend\n````"],
         ]) {
           await page.evaluate(() => {

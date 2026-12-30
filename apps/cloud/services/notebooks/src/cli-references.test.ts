@@ -28,7 +28,7 @@ test("every Markdown example in the agent references renders as documented", asy
     expect(html, markdown).not.toContain("md-formula-error");
     if (markdown.includes(":::chart")) expect(html, markdown).toContain("<svg");
     expect(html.replace(/<pre>[\s\S]*?<\/pre>/g, ""), markdown).not.toContain(":::");
-    const callouts = markdown.match(/^:::(?:note|info|success|warning|danger)(?:[ \t].*)?$/gm) ?? [];
+    const callouts = markdown.match(/^> \[!.*$/gm) ?? [];
     expect(html.match(/<aside /g)?.length ?? 0, markdown).toBe(callouts.length);
   }
 });
