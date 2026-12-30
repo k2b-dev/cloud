@@ -106,7 +106,7 @@ export const withoutFunctions = (compound: string): string => {
 };
 
 /** Whether a compound names a class, id, attribute or element, directly or through every `:is()` argument. */
-export const namesSomething = (compound: string): boolean => {
+const namesSomething = (compound: string): boolean => {
   const plain = withoutFunctions(compound).replace(/::?[a-z-]+/g, "");
   if (/[.#[]/.test(plain) || /^[a-zA-Z]/.test(plain)) return true;
   return matchesArguments(compound).some((list) =>
