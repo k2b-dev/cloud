@@ -15,7 +15,7 @@ const hours = (value: number): string => {
 };
 
 /** The zone a time is written in, with its offset at that moment, so a reader elsewhere never takes it for its own. */
-const zoneAt = (at: string, timeZone: string): string => {
+export const zoneAt = (at: string, timeZone: string): string => {
   if (timeZone === "UTC") return timeZone;
   const offset = new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "shortOffset" })
     .formatToParts(new Date(at))

@@ -323,7 +323,7 @@ suite("form admission transaction", () => {
         aiConversations.submitChatTurn({
           conversationId: f.conversation.id,
           modelId: "mock",
-          runConfig: f.config,
+          runConfig: { ...f.config, timeZone: "Europe/Berlin" },
           userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
           form: { turnId: source.turn.id, toolCallId: "source-call", blockId: "item", values, catalog: formCatalog },
         });
@@ -332,9 +332,11 @@ suite("form admission transaction", () => {
       const messages = await aiConversations.listTurnMessages({ conversationId: f.conversation.id, loopId: turn.turn.id });
       const values = { day: "2027-02-10", back: "2027-02-12T17:30:00.000Z" };
       expect(messages[0]?.meta?.form).toMatchObject({ values });
-      // the model reads the time with its zone
+      // the person reads the day and the time as entered; the zone is there for the model
       expect(messages[0]?.message).toMatchObject({
-        content: [{ text: 'Eingegeben in Art · Lend an item\nDay: "2027-02-10"\nBack: "2027-02-12T17:30:00.000Z"' }],
+        content: [
+          { text: "Eingegeben in Art · Lend an item\nDay: 10. Februar 2027\nBack: 12. Februar 2027, 18:30 (Europe/Berlin, GMT+1)" },
+        ],
       });
       expect(messages[1]?.message).toMatchObject({ content: [{ type: "tool_call", name: "art__query__inspect", args: values }] });
     } finally {
