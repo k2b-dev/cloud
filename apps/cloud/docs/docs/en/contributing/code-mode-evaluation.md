@@ -26,7 +26,7 @@ bun run test --filter scripts
 A run without `--integration` selects whole packages: Assistant holds the runner
 fixture and the native-view tests, and the root scripts hold the boundary guard.
 The runner fixture tests the generated SDK, exports, errors, approvals and signed
-chat routes. Native-view tests check file references and chat/Project access.
+chat routes. Native-view tests check file references and chat access.
 The boundary guard rejects retired Studio imports and browser packaging.
 
 With the explicit `CLOUD_TEST_*` targets described in

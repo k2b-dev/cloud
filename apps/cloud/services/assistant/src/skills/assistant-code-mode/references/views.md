@@ -8,7 +8,7 @@ rows into a chart; `await cloud.view.explorer(spec)` keeps its own format. Then
 call the **tool** `present({path})` for each returned view the person should
 see. Never retype run values into `chart` or `show` arguments or Markdown.
 Export the file the run wrote and copy its exact reference with the
-chat/Project tools ([File transfers](files.md)). For lasting Code or pages load
+chat file tools ([File transfers](files.md)). For lasting Code or pages load
 `code-authoring`. Return only the key figures mentioned in the answer. If a view
 is missing, rerun the script with `cloud.view`. A few values that did not come
 from a run use the `chart` or `show` tool. Views hold no HTML; anything to

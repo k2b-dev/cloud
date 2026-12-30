@@ -1,11 +1,9 @@
 import type {
   AiConversation,
-  AiConversationPage,
   AiConversationTimelineEntry,
   AiDraftContentPart,
   AiOpenQuestion,
   AiOpenQuestions,
-  AiProject,
   AiQuoteDraft,
   AiSettingsError,
   AiStoredMessage,
@@ -97,7 +95,6 @@ import type { AssistantChatContextSnapshot } from "../chat-context";
 import type { ChatWorkspaceSnapshot } from "../chat-workspace";
 import type { CodeVersionCardEntry } from "../code-version-cards";
 import { assistantCommandMessages, ChatComposeInputSchema } from "../commands";
-import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat, AssistantSidebarSnapshot } from "../sidebar";
 import type { WaitingAutomation } from "../waiting-automations";
@@ -116,8 +113,6 @@ import { openAssistantCloudReference, resolveAssistantCloudResource } from "./As
 import AssistantEmptyChat, { type AssistantStarterAction } from "./AssistantEmptyChat";
 import AssistantPanelContext from "./AssistantPanelContext";
 import AssistantPlaceBar, { type AssistantPlaceBarState } from "./AssistantPlaceBar";
-import type { AssistantProjectSettingsSeed } from "./AssistantProjectSettingsDialog";
-import AssistantProjectView, { type ProjectParts } from "./AssistantProjectView";
 import type { AssistantQueueEntry } from "./AssistantQueue";
 import type { AssistantQueueHost } from "./AssistantQueueConnected";
 import { createAssistantQuota, createAssistantQuotaSections } from "./AssistantQuota";
@@ -146,10 +141,6 @@ import {
   assistantPrefsHref,
   assistantPrefsSkillFromHref,
   assistantPrefsTabFromHref,
-  assistantProjectHref,
-  assistantProjectIdFromHref,
-  assistantProjectSettingsFromHref,
-  assistantProjectSettingsHref,
   assistantQuestionAnchorFromHref,
   assistantQuestionHref,
   assistantSkillHref,
@@ -163,7 +154,6 @@ import {
   panelFollowsPlace,
   samePlace,
 } from "./assistant-place";
-import { submitAssistantProjectMessage } from "./assistant-project-chat";
 import { assistantSearchOptions } from "./assistant-search";
 import { audioMessages } from "./audio-messages";
 import { resolveChatFileLink } from "./chat-file-link";
@@ -200,7 +190,6 @@ import {
   viewForDraft,
 } from "./composer-session";
 import { isPlainChat } from "./conversation-view";
-import { lazyAction } from "./lazy-action";
 import { assistantMessageAnchorSeq } from "./message-anchor";
 import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
@@ -228,9 +217,6 @@ type Status = AiPeopleModels & {
   liveDictationAvailable?: boolean;
   error: AiSettingsError | null;
 };
-
-/** Rarely used parts that load when someone opens them. */
-const projectPicker = lazyAction(() => import("./empty-chat-project-picker"));
 
 type InitialDetail = {
   conversation: AiConversation;
@@ -283,10 +269,6 @@ export type AssistantWorkspaceProps = {
   initialTabs?: { chatId: string; snapshot: ChatWorkspaceSnapshot } | null;
   /** How the person left the v2 page's side panel (its cookie), so the first frame has its width. */
   initialChatPanel?: ChatPanelLayout;
-  projects: AiProject[];
-  initialProject: AiProject | null;
-  initialProjectChats: AiConversationPage | null;
-  initialProjectContext: AssistantProjectContextSnapshot | null;
   /** Whether the page opened on the approvals view, and then its open approvals at render time. */
   approvals: { page?: ApprovalPage; open: boolean };
   /** Gustav's settings at `?prefs=<tab>`, a view of v2's page (null in the panel). */
@@ -295,10 +277,6 @@ export type AssistantWorkspaceProps = {
   initialPrefsSkill?: string | null;
   /** What that page shows first, read on the server; null when it could not be read (the page reads it itself). */
   initialPrefs?: AssistantPrefsSeed | null;
-  /** The open Project's settings, a page of v2 at `?project=<id>&settings=1`. */
-  initialProjectSettings?: boolean;
-  /** What that page shows first, read on the server; null when it could not be read (the page reads it itself). */
-  initialProjectSettingsSeed?: AssistantProjectSettingsSeed | null;
   /**
    * The person's own Code: whether they have any (unknown counts as yes, so their Code stays reachable), whether the
    * page opened on its list, and the list's first page when it did (null when Core could not list it).
@@ -320,12 +298,6 @@ export type AssistantWorkspaceProps = {
   initialCodeBlock?: AssistantCodeBlockInitial | null;
   /** The person's open questions at render time, for "Waiting for you" above the composer. */
   initialQuestions: AiOpenQuestions;
-};
-
-type ProjectViewState = {
-  projectId: string;
-  page: AiConversationPage;
-  context: AssistantProjectContextSnapshot;
 };
 
 /** The tabs beside the chat load when the first one opens; the chat's first frame does not need them. */
@@ -369,7 +341,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const openContextView = (view: ContextView) =>
     artifactWorkspace.open(
       view.context
-        ? contextTab(view.context.conversationId, view.context.category, view.title, view.context.project)
+        ? contextTab(view.context.conversationId, view.context.category, view.title)
         : view.file
           ? { ...fileTab(view.file.conversationId, view.file.path), title: view.title }
           : { ...view, kind: "view" },
@@ -377,15 +349,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const openContextOverview = (category: ContextCategory, title: string) => {
     const chatId = chat.activeConversationId();
     if (!chatId) return;
-    const project = activeConversationProject();
     openContextView({
-      context: { conversationId: chatId, category, project },
+      context: { conversationId: chatId, category },
       key: `${chatId}:${category}`,
       title,
       render: () => (
         <AssistantChatContextContent
           chatId={chatId}
-          project={project}
           category={category}
           onOpenView={openContextView}
           onJump={(target) => void jumpTo(target)}
@@ -442,7 +412,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           hasArchived: false,
         },
         conversations: props.initialConversations,
-        projects: props.projects,
         doneCount: props.initialDoneCount,
         questions: props.initialQuestions,
         placeChats: props.initialPlaceChats ?? null,
@@ -451,18 +420,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     load: (_source, { abortSignal }) => assistantApi.loadSidebar(abortSignal),
   });
   const conversations = () => sidebar.data()?.conversations ?? props.initialConversations;
-  const projects = () => sidebar.data()?.projects ?? props.projects;
   const openQuestions = () => sidebar.data()?.questions ?? props.initialQuestions;
-  const [projectView, setProjectView] = createSignal<ProjectViewState | null>(
-    props.initialProject && props.initialProjectChats && props.initialProjectContext
-      ? {
-          projectId: props.initialProject.id,
-          page: props.initialProjectChats,
-          context: props.initialProjectContext,
-        }
-      : null,
-  );
-  // The approvals view replaces the chat like a Project does. Its first page comes from the server only while the page
+  // The approvals view replaces the chat. Its first page comes from the server only while the page
   // still shows what it rendered; opened later, the list loads its current state.
   // The person's Code list replaces the chat the same way; only one of the two views is open at a time.
   const [mainView, setMainView] = createSignal<"approvals" | "code" | "prefs" | null>(
@@ -475,7 +434,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const openApprovals = () => {
     if (approvalsOpen()) return;
     navigationRequest++;
-    setProjectView(null);
     setApprovalsRendered(false);
     setMainView("approvals");
     navigate(approvalsHref, { scroll: "manual", viewTransition: false });
@@ -489,7 +447,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
     if (codeOpen()) return;
     navigationRequest++;
-    setProjectView(null);
     setCodeRendered(false);
     setMainView("code");
     navigate(codeHref, { scroll: "manual", viewTransition: false });
@@ -502,7 +459,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** A Skill's editor in the Skills tab, or the list (`null`); the address keeps it for reload and Back. */
   const openSkill = (skillId: string | null, options: { replace?: boolean } = {}) => {
     navigationRequest++;
-    setProjectView(null);
     setPrefsTab("skills");
     setPrefsSkill(skillId);
     setMainView("prefs");
@@ -516,20 +472,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const href = assistantPrefsHref(basePath, tab);
     if (mainView() === "prefs" && prefsTab() === tab && !prefsSkill()) return;
     navigationRequest++;
-    setProjectView(null);
     if (mainView() !== "prefs") setPrefsRendered(false);
     setPrefsSkill(null);
     setPrefsTab(tab);
     setMainView("prefs");
     navigate(href, { scroll: "manual", viewTransition: false, replace: options?.replace });
   };
-  const activeProject = () => {
-    const projectId = projectView()?.projectId;
-    return projectId ? (projects().find((project) => project.id === projectId) ?? null) : null;
-  };
-
   const unregisterSidebar = liveHub.register({
-    matches: matchesAssistantInvalidation(["conversation-list", "project-list"]),
+    matches: matchesAssistantInvalidation(["conversation-list"]),
     invalidate: (invalidation) => sidebar.invalidate(invalidation),
   });
   const unregisterConversation = liveHub.register({
@@ -562,9 +512,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   // Model selection is per chat: an explicit pick only applies to the chat it
   // was made in. Without a pick, a chat shows the model of its own last
   // assistant turn; new chats start on the user's last-used model.
-  const projectComposerKey = (projectId: string) => `project:${projectId}`;
   const [modelChoices, setModelChoices] = createSignal<Record<string, AiModelRequest>>({});
-  const modelSessionKey = () => chat.activeConversationId() ?? (activeProject() ? projectComposerKey(activeProject()!.id) : "__new__");
+  const modelSessionKey = () => chat.activeConversationId() ?? "__new__";
   const modelOfActiveChat = createMemo(() => {
     if (!chat.activeConversationId()) return null;
     const entry = chat
@@ -655,7 +604,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     releaseWhenPageReturns(choosing, release, { target: window, dialogOpen: dialogCore.isOpen });
     return choosing;
   };
-  const [pendingProjectChats, setPendingProjectChats] = createSignal<Record<string, AiConversation>>({});
   const [filesDialogOpen, setFilesDialogOpen] = createSignal(false);
   const [timelineViewport, setTimelineViewport] = createSignal<HTMLDivElement>();
   const [timelineContent, setTimelineContent] = createSignal<HTMLDivElement>();
@@ -678,8 +626,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const request = ++revealRequest;
     const conversationId = chat.activeConversationId();
     const navigation = navigationRequest;
-    const current = () =>
-      request === revealRequest && navigation === navigationRequest && !projectView() && conversationId === chat.activeConversationId();
+    const current = () => request === revealRequest && navigation === navigationRequest && conversationId === chat.activeConversationId();
     const unavailable = () => new Error(assistantCommandMessages.resolve([locale()]).t.messageUnavailable);
     if (!(await chat.loadHistoryThroughSeq(messageSeq))) {
       if (current()) throw unavailable();
@@ -745,7 +692,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const modelId = snapshot ? snapshot.modelId : selectedModelId();
     return props.models.find((model) => model.id === modelId) ?? null;
   });
-  const composerSessionKey = () => chat.activeConversationId() ?? (activeProject() ? projectComposerKey(activeProject()!.id) : "__new__");
+  const composerSessionKey = () => chat.activeConversationId() ?? "__new__";
   const composerDraft = (key: string) => composerDrafts()[key] ?? "";
   const sessions = new Map<string, ReturnType<typeof newComposerSession>>();
   const [serverDrafts, setServerDrafts] = createSignal<Record<string, AiConversation["draft"]>>({});
@@ -828,40 +775,24 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   createEffect(() => {
     const conversation = chat.conversation();
     if (!conversation) return;
-    const keys = [
-      conversation.id,
-      ...Object.entries(pendingProjectChats())
-        .filter(([, pending]) => pending.id === conversation.id)
-        .map(([projectId]) => projectComposerKey(projectId)),
-    ];
-    for (const key of keys) {
-      setServerDrafts((all) => ({ ...all, [key]: conversation.draft }));
-      const existing = sessions.get(key);
-      if (!existing || observeComposerRevision(existing, conversation.draft.revision) === "hydrate") {
-        hydrateComposer(key, conversation.draft);
-      } else if (existing.conflict) touchSession();
-    }
+    const key = conversation.id;
+    setServerDrafts((all) => ({ ...all, [key]: conversation.draft }));
+    const existing = sessions.get(key);
+    if (!existing || observeComposerRevision(existing, conversation.draft.revision) === "hydrate") hydrateComposer(key, conversation.draft);
+    else if (existing.conflict) touchSession();
   });
   const submissionSnapshots = new Map<string, AiComposerSendInput>();
   const [acceptedSubmissions, setAcceptedSubmissions] = createSignal<string[]>([]);
   const [submissionChecking, setSubmissionChecking] = createSignal(false);
-  const settleSubmission = (id: string, remote: AiConversation["draft"]) => {
-    const keys = [
-      id,
-      ...Object.entries(pendingProjectChats())
-        .filter(([, value]) => value.id === id)
-        .map(([project]) => projectComposerKey(project)),
-    ];
-    for (const key of keys) {
-      const submitted = submissionSnapshots.get(key);
-      if (!session(key).dirty || (submitted && sameComposerSubmission(composerInput(key), submitted))) hydrateComposer(key, remote);
-      else if (submitted) {
-        setServerDrafts((all) => ({ ...all, [key]: remote }));
-        session(key).conflict = true;
-        touchSession();
-      }
-      submissionSnapshots.delete(key);
+  const settleSubmission = (key: string, remote: AiConversation["draft"]) => {
+    const submitted = submissionSnapshots.get(key);
+    if (!session(key).dirty || (submitted && sameComposerSubmission(composerInput(key), submitted))) hydrateComposer(key, remote);
+    else if (submitted) {
+      setServerDrafts((all) => ({ ...all, [key]: remote }));
+      session(key).conflict = true;
+      touchSession();
     }
+    submissionSnapshots.delete(key);
   };
   createEffect(() => {
     const conversation = chat.conversation();
@@ -955,7 +886,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   type CreationRequest = {
     requestId: string;
     title?: string;
-    projectId?: string;
     place?: CloudResourceRef;
     draft?: { content: AiDraftContentPart[] };
   };
@@ -1002,20 +932,19 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     AiConversation | null,
     {
       focus: boolean;
-      projectId?: string;
       navigate?: boolean | (() => boolean);
       place?: { ref: CloudResourceRef; draft: AiDraftContentPart[] };
       background?: boolean;
     }
   >({
-    mutation: async ({ focus, projectId, navigate: shouldNavigate = true, place, background = false }) => {
-      const composerKey = projectId ? projectComposerKey(projectId) : "__new__";
+    mutation: async ({ focus, navigate: shouldNavigate = true, place, background = false }) => {
+      const composerKey = "__new__";
       const key = place ? `place:${JSON.stringify([place.ref.type, place.ref.id])}` : composerKey;
       let request = creationRequests.get(key);
       if (!request) {
         request = place
           ? { requestId: crypto.randomUUID(), place: { ...place.ref }, draft: { content: place.draft } }
-          : { requestId: crypto.randomUUID(), ...(projectId ? { projectId } : {}) };
+          : { requestId: crypto.randomUUID() };
         creationRequests.set(key, request);
         setCreationVersion((version) => version + 1);
       }
@@ -1030,7 +959,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       const conversation = await chat.createConversation(request, {
         activate: !background,
         beforeOpen:
-          projectId || background || place
+          background || place
             ? undefined
             : (created) => {
                 if (collides(created)) return;
@@ -1082,7 +1011,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         setRejectedCreations((keys) => new Set([...keys, composerKey]));
         setCreationVersion((version) => version + 1);
       }
-      if (conversation && !projectId && !moved && collides(conversation)) {
+      if (conversation && !moved && collides(conversation)) {
         chat.setError(t().panelCreateDraftCollision);
         return null;
       }
@@ -1090,9 +1019,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         batch(() => {
           creationRequests.delete(key);
           setCreationVersion((version) => version + 1);
-          if (projectId) setPendingProjectChats((all) => ({ ...all, [projectId]: conversation }));
-          else if (!background) migrateNewComposer(conversation);
-          const targetKey = projectId ? composerKey : conversation.id;
+          if (!background) migrateNewComposer(conversation);
+          const targetKey = conversation.id;
           const local = session(targetKey);
           // A place chat is created with this composer's own first message as its draft: that revision is ours, not a
           // remote change, so the send right after builds on it instead of stopping at a draft conflict.
@@ -1105,7 +1033,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       if (conversation && chat.activeConversationId() === conversation.id) {
         rememberPanelConversation(conversation.id);
         if (typeof shouldNavigate === "function" ? shouldNavigate() : shouldNavigate) {
-          setProjectView(null);
           setMainView(null);
           commitConversationUrl(conversation.id);
         }
@@ -1121,15 +1048,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const editingDraftCreation = () => Boolean(draftCreation()) && !emptyAt() && !placeResolving();
   const createConversation = async (
     focus: boolean,
-    projectId?: string,
     shouldNavigate: boolean | (() => boolean) = true,
     place?: { ref: CloudResourceRef; draft: AiDraftContentPart[] },
     background = false,
   ) => {
-    const drafting = projectId || place || background ? undefined : draftCreation();
+    const drafting = place || background ? undefined : draftCreation();
     if (drafting) return drafting;
     if (newConversation.loading() || composerPicking() > 0) return null;
-    const outcome = await newConversation.mutate({ focus, projectId, navigate: shouldNavigate, ...(place ? { place } : {}), background });
+    const outcome = await newConversation.mutate({ focus, navigate: shouldNavigate, ...(place ? { place } : {}), background });
     return outcome === "success" ? newConversation.data() : null;
   };
   const createDraftConversation = () => {
@@ -1150,11 +1076,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     ),
     creations: new Map([...creationRequests].map(([key, request]) => [key, request.requestId])),
   });
-  const sessionConversation = (key: string) => (key.startsWith("project:") ? pendingProjectChats()[key.slice(8)]?.id : key);
-  const submissionUnknown = (key: string) => {
-    const id = sessionConversation(key);
-    return id !== undefined && chat.uncertainSubmissions()[id] !== undefined;
-  };
+  const submissionUnknown = (key: string) => chat.uncertainSubmissions()[key] !== undefined;
   const emptyCreationCovered = (key: string, exit?: UnknownExit) => {
     const request = creationRequests.get(key);
     const composerKey = creationComposerKey(key);
@@ -1184,12 +1106,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       artifactWorkspace.hasDirty() ||
       Object.entries(chat.uncertainSubmissions()).some(([id, revision]) => exit?.revisions[id] !== revision) ||
       [...sessions].some(([key, local]) => {
-        const target = sessionConversation(key);
         const explicitlyDiscarded =
-          target &&
           exit &&
-          chat.uncertainSubmissions()[target] !== undefined &&
-          exit.revisions[target] === chat.uncertainSubmissions()[target] &&
+          chat.uncertainSubmissions()[key] !== undefined &&
+          exit.revisions[key] === chat.uncertainSubmissions()[key] &&
           exit.generations.get(key) === local.editGeneration;
         return local.saving || ((local.dirty || local.conflict) && !explicitlyDiscarded && !emptyCreationCovered(key, exit));
       })
@@ -1245,39 +1165,30 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       }
       // Save known conversations first: a creation replay may resolve to one of these local drafts.
       for (const [key, local] of [...sessions]) {
-        if (key === "__new__" || key.startsWith("project:") || !local.dirty || local.conflict) continue;
+        if (key === "__new__" || !local.dirty || local.conflict) continue;
         if (chat.uncertainSubmissions()[key] !== undefined) continue;
         if (!(await saveComposer(key, key))) return;
       }
       for (const key of [...rejectedCreations()]) {
-        const projectId = key.startsWith("project:") ? key.slice(8) : undefined;
-        const place = projectId ? undefined : newChatPlace();
-        if (!(await createConversation(false, projectId, !projectId && composerSessionKey() === key, place))) return;
+        if (!(await createConversation(false, composerSessionKey() === key, newChatPlace()))) return;
       }
       for (const request of [...creationRequests.values()]) {
         const place = request.place && request.draft ? { ref: request.place, draft: request.draft.content } : undefined;
         // Opening an ordinary creation's result does not detach its pending empty composer. Replay must still
         // migrate that draft and resolve any saved-draft conflict; only a switch to a place separates it.
-        const current = request.projectId
-          ? activeProject()?.id === request.projectId
-          : place
-            ? !chat.activeConversationId() && samePlace(place.ref, emptyPlace()?.ref)
-            : !emptyAt();
-        if (!(await createConversation(false, request.projectId, false, place, !current))) return;
+        const current = place ? !chat.activeConversationId() && samePlace(place.ref, emptyPlace()?.ref) : !emptyAt();
+        if (!(await createConversation(false, false, place, !current))) return;
       }
       for (const [original, local] of [...sessions]) {
         if (!local.dirty || local.conflict) continue;
-        let key = original;
-        let target = key.startsWith("project:") ? pendingProjectChats()[key.slice(8)]?.id : key === "__new__" ? undefined : key;
-        if (!target) {
-          const projectId = key.startsWith("project:") ? key.slice(8) : undefined;
-          const created = await createConversation(false, projectId, !projectId, projectId ? undefined : newChatPlace());
+        let target = original;
+        if (target === "__new__") {
+          const created = await createConversation(false, true, newChatPlace());
           if (!created) return;
           target = created.id;
-          if (!projectId) key = target;
         }
         if (chat.uncertainSubmissions()[target] !== undefined) continue;
-        if (!(await saveComposer(key, target))) return;
+        if (!(await saveComposer(target, target))) return;
         rememberPanelConversation(target);
       }
       const target = chat.activeConversationId();
@@ -1300,7 +1211,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const selectors = new URLSearchParams(window.location.search);
     // At a Gustav place the panel opens on the person's chat there, or on its empty chat; not on the remembered one.
     const atPlace = props.initialPlace?.state === "available" || props.initialPlace?.state === "unavailable";
-    if (!atPlace && !["conversation", "project", "artifact", "approvals", "code"].some((key) => selectors.has(key))) {
+    if (!atPlace && !["conversation", "artifact", "approvals", "code"].some((key) => selectors.has(key))) {
       try {
         const selected = window.sessionStorage.getItem(panelSelectionKey);
         if (selected && /^[23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz]{6}$/.test(selected)) {
@@ -1318,7 +1229,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (workspaceMounted() && id) rememberPanelConversation(id);
   });
   createEffect(() => {
-    if (activeProject() || composerSubmitting() || composerBusy()) return;
+    if (composerSubmitting() || composerBusy()) return;
     const key = composerSessionKey();
     creationVersion();
     // An unknown creation is retried only by the person's explicit Save/Retry action.
@@ -1358,7 +1269,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         loaded?.id === conversationId &&
         !chat.loadingConversation() &&
         !chat.error() &&
-        !activeProject() &&
         isPlainChat(loaded) &&
         (!listed || isPlainChat(listed)) &&
         chat.messages().length === 0 &&
@@ -1385,28 +1295,22 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   };
   onMount(() => {
     onCleanup(
-      registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async (input) => {
-        if (input.projectId && !projects().some((project) => project.id === input.projectId))
-          throw new Error(assistantCommandMessages.resolve([locale()]).t.unavailable);
-        const result = input.projectId ? await createConversation(true, input.projectId) : await createAndFocusConversation();
-        if (!result) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
+      registerCommandHandler("assistant.chat.compose", ChatComposeInputSchema, async () => {
+        if (!(await createAndFocusConversation())) throw new Error(assistantCommandMessages.resolve([locale()]).t.failed);
       }),
     );
     void consumeCommandLink();
   });
   createEffect(() => {
     if (newConversation.loading() || composerPicking() > 0) return;
-    const project = activeProject() ?? projects().find((project) => project.id === activeConversation()?.projectId);
     onCleanup(
       registerContextAwareCommand({
         id: "assistant.chat.compose",
         title: t().newChat,
-        description: project
-          ? assistantCommandMessages.resolve([locale()]).t.newProjectChatDescription({ name: project.name })
-          : assistantCommandMessages.resolve([locale()]).t.newChatDescription,
+        description: assistantCommandMessages.resolve([locale()]).t.newChatDescription,
         icon: "ti ti-plus",
         shortcut: "mod+alt+n",
-        action: { command: "assistant.chat.compose", input: project ? { projectId: project.id } : {} },
+        action: { command: "assistant.chat.compose", input: {} },
       }),
     );
   });
@@ -1420,12 +1324,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       !chat.activeTurn(),
   );
   let navigationRequest = 0;
-  const [openingProject, setOpeningProject] = createSignal<number>();
-  trackNavigation(() => openingProject() !== undefined || chat.loadingConversation());
+  trackNavigation(chat.loadingConversation);
   const openAndFocusConversation = async (conversationId: string) => {
     if (conversationId !== chat.activeConversationId() && !artifactWorkspace.canLeave()) return false;
     const requestId = ++navigationRequest;
-    setProjectView(null);
     setMainView(null);
     const result = await chat.openConversation(conversationId);
     // Superseded first: a failure that comes after a newer navigation is nobody's anymore.
@@ -1435,7 +1337,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     return true;
   };
   // "Waiting for you" above the composer: the server's read of every open question, corrected by what this chat shows.
-  const waitingConversationId = () => (projectView() || mainView() ? null : chat.activeConversationId());
+  const waitingConversationId = () => (mainView() ? null : chat.activeConversationId());
   // What stopped in the open chat and waits for the person; set once the chat's details exist.
   const [waitingAttention, setWaitingAttention] = createSignal<() => WaitingAttention[]>(() => []);
   const waiting = createMemo(() => {
@@ -1487,7 +1389,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       navigate(href, { replace: true, scroll: "manual", viewTransition: false });
       return waitingFocus.focus(question.anchor, current);
     }
-    setProjectView(null);
     setMainView(null);
     const result = await chat.openConversation(question.conversationId);
     if (navigation !== navigationRequest || jump !== questionJump || result === "stale") return;
@@ -1511,50 +1412,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     // After the frame in which the composer takes the page's first focus.
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     if (current()) await waitingFocus.focus(anchor, current);
-  };
-  const [projectSettings, setProjectSettings] = createSignal(Boolean(props.initialProjectSettings));
-  // The server's models and access serve only the settings page it rendered; a later visit reads them fresh.
-  const [projectSettingsRendered, setProjectSettingsRendered] = createSignal(Boolean(props.initialProjectSettings));
-  /** The open Project's settings page, and the way back to the Project after a save or a press on its name. */
-  const openProjectSettings = () => {
-    const projectId = projectView()?.projectId;
-    if (!projectId || projectSettings()) return;
-    setProjectSettings(true);
-    navigate(assistantProjectSettingsHref(window.location.href, projectId), { scroll: "manual", viewTransition: false });
-  };
-  const closeProjectSettings = () => {
-    const projectId = projectView()?.projectId;
-    setProjectSettingsRendered(false);
-    setProjectSettings(false);
-    if (projectId) navigate(assistantProjectHref(window.location.href, projectId), { scroll: "manual", viewTransition: false });
-  };
-  /** Opens a Project in place; `settings` opens its settings page (Back to `?project=…&settings=1`). */
-  const openProject = async (projectId: string, options: { settings?: boolean } = {}) => {
-    const project = projects().find((item) => item.id === projectId);
-    if (!project) throw new Error(t().projectNotFound);
-    const requestId = ++navigationRequest;
-    setOpeningProject(requestId);
-    const loaded = await Promise.all([
-      assistantApi.listConversationsPage({ projectId, page: 1, perPage: 20 }),
-      assistantApi.loadProjectContext(projectId),
-    ])
-      .catch((error: unknown) => {
-        if (requestId !== navigationRequest) return null;
-        throw error;
-      })
-      .finally(() => setOpeningProject((pending) => (pending === requestId ? undefined : pending)));
-    if (!loaded || requestId !== navigationRequest) return false;
-    const [page, context] = loaded;
-    // Another Project, or the same one again: its settings open only when asked, and never with the server's seed,
-    // which belongs to the settings page the server rendered. One batch, so no picture shows the new Project with the
-    // old page or the old Project with the new settings.
-    batch(() => {
-      setProjectSettingsRendered(false);
-      setProjectSettings(!props.embedded && Boolean(options.settings));
-      setMainView(null);
-      setProjectView({ projectId, page, context });
-    });
-    return true;
   };
   const filesRefreshKey = createMemo(() => {
     const toolStates =
@@ -1620,7 +1477,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     const initialMessage = assistantMessageSeqFromHref(window.location.href);
     const initialQuestion = assistantQuestionAnchorFromHref(window.location.href);
     if (initialMessage !== null) void revealMessage(initialMessage).catch((error) => chat.setError(error.message));
-    else if (initialQuestion && !mainView() && !projectView()) void landOnQuestion(initialQuestion);
+    else if (initialQuestion && !mainView()) void landOnQuestion(initialQuestion);
     artifactWorkspace.restore();
     setWorkspaceMounted(true);
     protectUnsavedInput({ dirty: hasUnsavedPanelState, confirm: () => prompts.confirm(t().leaveUnsaved) });
@@ -1632,18 +1489,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       navigationRequest++;
       artifactWorkspace.restore();
       const conversationId = assistantConversationIdFromHref(window.location.href);
-      const projectId = assistantProjectIdFromHref(window.location.href);
       const artifactPath = assistantArtifactPathFromHref(window.location.href);
       const messageSeq = assistantMessageSeqFromHref(window.location.href);
       const questionAnchor = assistantQuestionAnchorFromHref(window.location.href);
       if (assistantApprovalsOpenFromHref(window.location.href)) {
-        setProjectView(null);
         setApprovalsRendered(false);
         setMainView("approvals");
         return;
       }
       if (assistantCodeOpenFromHref(window.location.href)) {
-        setProjectView(null);
         setCodeRendered(false);
         setMainView("code");
         return;
@@ -1651,28 +1505,18 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       // Gustav's settings on v2's page; the frame reads the tab from the address.
       const prefs = props.embedded ? null : assistantPrefsTabFromHref(window.location.href);
       if (prefs) {
-        setProjectView(null);
         if (mainView() !== "prefs") setPrefsRendered(false);
         setPrefsTab(prefs);
         setPrefsSkill(assistantPrefsSkillFromHref(window.location.href));
         setMainView("prefs");
         return;
       }
-      setProjectSettingsRendered(false);
-      const settings = !props.embedded && assistantProjectSettingsFromHref(window.location.href);
-      if (projectId) {
-        // The Project shown until the arriving one has loaded keeps its own page: openProject switches the Project,
-        // its view and its settings together, so Back never shows one Project's settings for another.
-        void openProject(projectId, { settings }).catch(() => void swapPage(basePath));
-        return;
-      }
       setMainView(null);
-      setProjectSettings(settings);
       if (!conversationId) {
         void swapPage(`${window.location.pathname}${window.location.search}${window.location.hash}`);
         return;
       }
-      if (projectView() || conversationId !== chat.activeConversationId()) {
+      if (conversationId !== chat.activeConversationId()) {
         const generation = navigationRequest + 1;
         void openAndFocusConversation(conversationId)
           .then(async (opened) => {
@@ -1710,7 +1554,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         // with its history.
         const place = emptyPlace();
         const conversation = place
-          ? await createConversation(false, undefined, true, { ref: place.ref, draft: placeDraft(input) })
+          ? await createConversation(false, true, { ref: place.ref, draft: placeDraft(input) })
           : await createConversation(false);
         if (!conversation || chat.activeConversationId() !== conversation.id) return false;
         if (place) {
@@ -1748,52 +1592,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     } finally {
       setComposerSubmitting(false);
     }
-  };
-  const sendProjectMessage = async (projectId: string, input: AiComposerSendInput) => {
-    if (!canSend() || dictation.busy()) return false;
-    dictation.invalidateAutomatic();
-    const model = selectedModelRequest();
-    return submitAssistantProjectMessage({
-      projectId,
-      message: input,
-      model,
-      pendingConversation: pendingProjectChats()[projectId],
-      activeConversationId: chat.activeConversationId,
-      openConversation: chat.openConversation,
-      createConversation: (targetProjectId) => createConversation(false, targetProjectId, false),
-      send: (message) => {
-        const target = chat.activeConversationId();
-        if (!target) return Promise.resolve(false);
-        const key = projectComposerKey(projectId);
-        return serializeComposer(key, async () => {
-          const local = session(key);
-          if (local.conflict) return false;
-          local.saving = true;
-          try {
-            submissionSnapshots.set(key, message);
-            const sent = await chat.send({ ...message, conversationId: target, expectedDraftRevision: local.baseRevision });
-            const draft = chat.conversation()?.draft;
-            if (draft) local.baseRevision = draft.revision;
-            if (!sent) failComposerSave(local, target);
-            return sent;
-          } finally {
-            local.saving = false;
-            touchSession();
-          }
-        });
-      },
-      rememberPending: (conversation) => setPendingProjectChats((current) => ({ ...current, [projectId]: conversation })),
-      clearPending: () => {
-        const draft = chat.conversation()?.draft;
-        if (draft) hydrateComposer(projectComposerKey(projectId), draft);
-        setPendingProjectChats((current) => {
-          const next = { ...current };
-          delete next[projectId];
-          return next;
-        });
-      },
-      navigate: (conversationId) => void swapPage(assistantConversationHref(window.location.href, conversationId)),
-    });
   };
   /** The active chat's queued messages, in the order the server received them. */
   const queueEntries = createMemo((): AssistantQueueEntry[] =>
@@ -1967,10 +1765,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       : locale().startsWith("de")
         ? "Alle Aufgaben erledigt"
         : "All tasks done";
-  const activeConversationProject = () => {
-    const projectId = activeConversation()?.projectId;
-    return projectId ? (projects().find((project) => project.id === projectId) ?? null) : null;
-  };
   const emptyChat = () => !chat.loadingConversation() && chat.messages().length === 0 && !chat.activeTurn();
 
   // The chat sidebar ("In this chat"): one live snapshot for the column, the drawer, the phone sheet, and the Files tab.
@@ -1978,9 +1772,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     {
       get chatId() {
         return chat.activeConversationId() ?? "";
-      },
-      get project() {
-        return activeConversationProject();
       },
       initial: props.initialContext,
     },
@@ -2029,12 +1820,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   const sidebarActions = () =>
     assistantChatSidebarActions({
       chatId: chat.activeConversationId() ?? "",
-      project: activeConversationProject(),
-      copy: {
-        files: artifactCopy().files,
-        knowledge: contextText("Project knowledge"),
-        sources: contextText("Sources"),
-      },
       onOpenView: openContextView,
       onJump: (target) => void jumpTo(target),
       onOpenSecrets: openChatSecrets,
@@ -2096,7 +1881,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             openChatPanelSheet({
               state: contextState,
               actions: chatPanelActions(),
-              project: activeConversationProject(),
               onAddFiles: addPanelFiles,
               wrap: (content) => (
                 <LocaleProvider locale={locale()}>
@@ -2109,7 +1893,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             openAssistantContextBoxSheet({
               state: contextState,
               actions: contextBoxActions(),
-              project: activeConversationProject(),
               wrap: (content) => (
                 <LocaleProvider locale={locale()}>
                   <AssistantLiveProvider value={liveHub}>{content()}</AssistantLiveProvider>
@@ -2132,44 +1915,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       { defer: true },
     ),
   );
-  const [emptyProjectId, setEmptyProjectId] = createSignal<string | null>(activeConversation()?.projectId ?? null);
-  const [choosingProject, setChoosingProject] = createSignal(false);
-  let emptyProjectConversationId: string | null = null;
-  createEffect(() => {
-    const conversation = activeConversation();
-    if ((conversation?.id ?? null) === emptyProjectConversationId) return;
-    emptyProjectConversationId = conversation?.id ?? null;
-    setEmptyProjectId(conversation?.projectId ?? null);
-  });
-
-  const chooseEmptyChatProject = async () => {
-    const selected = await projectPicker(locale(), (module) => module.pickEmptyChatProject(t(), projects));
-    if (selected === undefined || selected.projectId === emptyProjectId()) return;
-
-    setChoosingProject(true);
-    try {
-      const conversation = activeConversation();
-      if (!conversation) {
-        if (selected.projectId) await createConversation(true, selected.projectId);
-        return;
-      }
-      const updated = await assistantApi.updateConversationProject(conversation.id, selected.projectId);
-      setEmptyProjectId(updated.projectId);
-      await Promise.all([
-        chat.refreshActiveConversation(),
-        sidebar.invalidate({
-          domains: new Set(["conversation-list"]),
-          conversationIds: new Set([updated.id]),
-          projectIds: null,
-        }),
-      ]);
-    } catch (error) {
-      chat.setError(error instanceof Error ? error.message : t().chooseProjectFailed);
-    } finally {
-      setChoosingProject(false);
-    }
-  };
-
   /**
    * A prepared message from a version card, such as "Revise version 5 the way Jana wants it". An empty field sends it
    * at once; text the person already typed stays, and the message joins it in the field instead.
@@ -2411,16 +2156,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     void addComposerFiles(sessionKey, [createAiPastedTextFile(text)]);
   };
 
-  const dictationKey = () => (activeProject() ? projectComposerKey(activeProject()!.id) : composerSessionKey());
-  const dictationTarget = () => (activeProject() ? (pendingProjectChats()[activeProject()!.id]?.id ?? null) : chat.activeConversationId());
   const liveDictationSource = createLiveDictationSource({ app: "assistant" });
   const showRecordingControl = () => dictation.busy() || dictation.pendingResult() || Boolean(dictation.problem());
   const dictation = createAssistantDictation({
     // At a place the first sent message creates the chat (O2); dictation needs a chat to upload to, so it starts there
     // once the chat exists.
     configured: () => Boolean(props.status.audioModelConfigured) && canUseComposer() && !(emptyPlace() && !chat.activeConversationId()),
-    key: dictationKey,
-    target: dictationTarget,
+    key: composerSessionKey,
+    target: chat.activeConversationId,
     generation: (key) => {
       composerDraft(key);
       composerAttachmentsFor(key);
@@ -2428,17 +2171,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     },
     live: liveHub,
     ensureTarget: async () => {
-      const key = dictationKey();
-      const projectId = activeProject()?.id;
-      const target = dictationTarget();
-      if (target) return { key, target };
-      const created = await createConversation(false, projectId, !projectId);
+      const target = chat.activeConversationId();
+      if (target) return { key: target, target };
+      const created = await createConversation(false);
       if (!created) return null;
-      if (projectId) {
-        setPendingProjectChats((all) => ({ ...all, [projectId]: created }));
-        return { key, target: created.id };
-      }
-
       return { key: created.id, target: created.id };
     },
     apply: async (key, target, id) => {
@@ -2487,15 +2223,15 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     </Suspense>
   );
   /**
-   * "Waiting for you": over the chat's free end above the field, in flow on the start screen and in a project. Over a
+   * "Waiting for you": over the chat's free end above the field, in flow on the start screen. Over a
    * chat with queued messages it shares its one row with "Queued · n"; without anything waiting, the row previews the
    * next queued message instead.
    */
-  const WaitingRow = (rowProps: { queue?: boolean }) => {
+  const WaitingRow = () => {
     // On the v2 page the queue is its own box between the plan and the field (mockup v24), not part of this row.
-    const queued = () => Boolean(rowProps.queue) && !v2Tabs() && queueEntries().length > 0;
+    const queued = () => !v2Tabs() && queueEntries().length > 0;
     // Alarms share the one row (Gustav alarms v1, F1 A): alone as their own line, else as the chip at its end.
-    const alarms = () => Boolean(rowProps.queue) && wakeupContext.items().length > 0;
+    const alarms = () => wakeupContext.items().length > 0;
     const waitingShown = () => waiting().total > 0 && !waitingQuiet();
     const AlarmChip = () => (
       <Suspense>
@@ -2537,13 +2273,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       </>
     );
   };
-  const AssistantComposer = (composerProps: { projectId?: string; projectName?: string }) => {
-    const sessionKey = () => (composerProps.projectId ? projectComposerKey(composerProps.projectId) : composerSessionKey());
-    const projectComposer = () => Boolean(composerProps.projectId);
-    // A Project composer starts new chats; a response still running in the previous chat does not block it.
-    const composerRunning = () => !projectComposer() && chat.running();
+  const AssistantComposer = () => {
     const nextMessage = createAssistantNextMessage({
-      conversationId: () => (projectComposer() ? null : chat.activeConversationId()),
+      conversationId: chat.activeConversationId,
       messages: chat.messages,
       blocked: () =>
         chat.running() ||
@@ -2564,18 +2296,17 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     let commandOpening: { controller: AbortController; key?: string } | undefined;
     onCleanup(() => commandOpening?.controller.abort());
     createEffect(() => {
-      const key = sessionKey();
+      const key = composerSessionKey();
       if (commandOpening?.key !== undefined && commandOpening.key !== key) commandOpening.controller.abort();
     });
     // Saves the draft without its "/…" before an app opens, through the revisioned path, with references and
-    // attachments. A chat that does not exist yet is created first, as "Assign project" and dictation do.
+    // attachments. A chat that does not exist yet is created first, as dictation does.
     const beforeCommand = async (draft: { value: string; mentions: readonly ChatMention[] }, signal: AbortSignal, follow: () => void) => {
       if (signal.aborted) return;
-      let key = sessionKey();
+      let key = composerSessionKey();
       // A draft already in conflict says so; the conflict notice offers the way out.
       if (session(key).conflict) throw new Error(commandCopy().commandDraftConflict);
-      const projectId = composerProps.projectId;
-      let target = projectId ? pendingProjectChats()[projectId]?.id : chat.activeConversationId();
+      let target = chat.activeConversationId();
       commandOpening?.controller.abort();
       const opening: { controller: AbortController; key?: string } = { controller: new AbortController() };
       commandOpening = opening;
@@ -2585,25 +2316,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           // take the token out there itself.
           const attachments = composerAttachmentsFor(key);
           setCommandCreating(true);
-          if (!projectId) follow();
-          const created = await createConversation(false, projectId, projectId ? false : () => !opening.controller.signal.aborted).finally(
-            () => setCommandCreating(false),
+          follow();
+          const created = await createConversation(false, () => !opening.controller.signal.aborted).finally(() =>
+            setCommandCreating(false),
           );
           if (!created) throw new Error("Chat not created");
           target = created.id;
-          if (projectId) {
-            setPendingProjectChats((all) => ({ ...all, [projectId]: created }));
-          } else {
-            key = created.id;
-            if (!signal.aborted) {
-              setComposerDraft(key, draft.value);
-              setComposerAttachmentsFor(key, attachments);
-              setMentionsFor(key, draft.mentions);
-            }
+          key = created.id;
+          if (!signal.aborted) {
+            setComposerDraft(key, draft.value);
+            setComposerAttachmentsFor(key, attachments);
+            setMentionsFor(key, draft.mentions);
           }
         }
         const opened = key;
-        // Once the person cancelled, they may have edited since choosing, also in a project composer: save the live draft.
+        // Once the person cancelled, they may have edited since choosing: save the live draft.
         const override = signal.aborted ? undefined : { text: draft.value, mentions: draft.mentions };
         // A failed save answers null for a revision conflict and for any other failure alike; a conflict also
         // shows the composer's conflict notice.
@@ -2620,7 +2347,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         // This composer went away meanwhile, such as for Approvals: the opening just ends.
         if (signal.aborted || opening.controller.signal.aborted) return;
         // The person moved to another chat while it saved: the app does not open over that one.
-        if (sessionKey() !== opened) {
+        if (composerSessionKey() !== opened) {
           opening.controller.abort();
           throw new Error(commandCopy().commandSuperseded);
         }
@@ -2629,7 +2356,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         opening.key = opened;
       } catch (error) {
         // The composer's status line names the failure once; an error of a chat the person moved to stays there.
-        if (sessionKey() === key) chat.setError(null);
+        if (composerSessionKey() === key) chat.setError(null);
         throw error instanceof Error && error.message === commandCopy().commandSuperseded
           ? error
           : new Error(commandCopy().commandDraftNotSaved);
@@ -2651,16 +2378,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             signal: () => commandOpening?.controller.signal,
           }),
     );
-    const attachmentCount = createMemo(() => composerAttachmentsFor(sessionKey()).length);
-    const mentionCount = createMemo(() => mentionsFor(sessionKey()).length);
+    const attachmentCount = createMemo(() => composerAttachmentsFor(composerSessionKey()).length);
+    const mentionCount = createMemo(() => mentionsFor(composerSessionKey()).length);
     const insert = createMemo(() =>
       assistantInsertCommands({
         copy: commandCopy(),
         locale: locale(),
         tags: catalog.tags(),
         partCount: () => attachmentCount() + mentionCount(),
-        excludeRefs: () => assistantExcludedRefs(composerAttachmentsFor(sessionKey()), mentionsFor(sessionKey())),
-        fileSelectionDisabled: composerRunning(),
+        excludeRefs: () => assistantExcludedRefs(composerAttachmentsFor(composerSessionKey()), mentionsFor(composerSessionKey())),
+        fileSelectionDisabled: chat.running(),
         track: trackComposerPicking,
       }),
     );
@@ -2670,7 +2397,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     // first shows the list without it, and only a later opening adds it.
     const recentResources = createAssistantRecentResources();
     onMount(() => recentResources.ensure(locale()));
-    const draftRefs = () => assistantDraftRefs(composerAttachmentsFor(sessionKey()), mentionsFor(sessionKey()));
+    const draftRefs = () => assistantDraftRefs(composerAttachmentsFor(composerSessionKey()), mentionsFor(composerSessionKey()));
     const searchChat = () => {
       const conversation = activeConversation();
       if (conversation) openGlobalSearch(assistantSearchOptions(locale(), conversation));
@@ -2678,7 +2405,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     // In the chat the command started in, it takes over the controller's error so the failure is reported once,
     // in the composer status line. After the person moved on, that error belongs to the other chat and stays there.
     const commandFailure = (key: string, message: (input: { reason: string }) => string, draftUnchanged = true) => {
-      if (sessionKey() !== key) return new Error(message({ reason: t().chatActionFailed.replace(/\.+$/, "") }));
+      if (composerSessionKey() !== key) return new Error(message({ reason: t().chatActionFailed.replace(/\.+$/, "") }));
       const failed = message({ reason: (chat.error() ?? t().chatActionFailed).replace(/\.+$/, "") });
       chat.setError(null);
       return new Error(draftUnchanged ? `${failed} ${commandCopy().draftUnchanged}` : failed);
@@ -2784,9 +2511,9 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           {(problem) => <NoticeCard role="alert" tone="danger" icon={true} title={problem()} />}
         </Show>
         <dictation.Status />
-        <Show when={(sessionVersion(), session(sessionKey()).conflict) && !submissionUnknown(sessionKey())}>
+        <Show when={(sessionVersion(), session(composerSessionKey()).conflict) && !submissionUnknown(composerSessionKey())}>
           <NoticeCard role="status" tone="warning" title={audioCopy().conflict} detail={audioCopy().conflictDetail}>
-            <Show when={serverDrafts()[sessionKey()]}>
+            <Show when={serverDrafts()[composerSessionKey()]}>
               {(saved) => {
                 const savedText = () =>
                   saved()
@@ -2808,8 +2535,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                         size="sm"
                         variant="secondary"
                         onClick={async () => {
-                          const key = sessionKey();
-                          const target = dictationTarget();
+                          const key = composerSessionKey();
+                          const target = chat.activeConversationId();
                           if (!target) return;
                           const local = session(key);
                           local.baseRevision = saved().revision;
@@ -2819,7 +2546,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                       >
                         {audioCopy().keepLocal}
                       </Button>
-                      <Button size="sm" variant="secondary" onClick={() => hydrateComposer(sessionKey(), saved())}>
+                      <Button size="sm" variant="secondary" onClick={() => hydrateComposer(composerSessionKey(), saved())}>
                         {audioCopy().useSaved}
                       </Button>
                     </div>
@@ -2833,7 +2560,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           addOpensCommands
           accessory={
             <>
-              <Show when={!projectComposer() && (hasOpenTodos() || completedPlanShown())}>
+              <Show when={hasOpenTodos() || completedPlanShown()}>
                 <Chat.Tasks
                   items={shownTasks(todoItems(), chat.activeTurn()?.status)}
                   open={todoOpen()}
@@ -2860,35 +2587,35 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 />
               </Show>
               {/* v2: the queue's box under the plan, right above the field (mockup v2-assistant-panel-tabs v24). */}
-              <Show when={v2Tabs() && !projectComposer() && queueEntries().length > 0}>
+              <Show when={v2Tabs() && queueEntries().length > 0}>
                 <QueuePart layout="box" />
               </Show>
-              <Show when={!projectComposer() && chat.activeConversationId() && queuedMessages.error()}>
+              <Show when={chat.activeConversationId() && queuedMessages.error()}>
                 <NoticeCard role="status" tone="warning" title={t().queueUnavailable}>
                   <Button size="sm" variant="secondary" onClick={() => void queuedMessages.refresh()}>
                     {t().codeViewRetry}
                   </Button>
                 </NoticeCard>
               </Show>
-              <Show when={quotesFor(sessionKey()).length}>
+              <Show when={quotesFor(composerSessionKey()).length}>
                 <ChatComposerQuotes
-                  quotes={quotesFor(sessionKey()).map((quote, index) => ({
+                  quotes={quotesFor(composerSessionKey()).map((quote, index) => ({
                     id: `${index}:${quote.text}`,
                     author: quote.from === "user" ? t().quotedFromYou : "Gustav",
                     text: quote.text,
                     onRemove: () =>
                       setQuotesFor(
-                        sessionKey(),
-                        quotesFor(sessionKey()).filter((_, position) => position !== index),
+                        composerSessionKey(),
+                        quotesFor(composerSessionKey()).filter((_, position) => position !== index),
                       ),
                   }))}
                 />
               </Show>
             </>
           }
-          draftKey={composerIdentity(sessionKey())}
-          mentions={mentionsFor(sessionKey())}
-          onMentionsChange={(mentions) => setMentionsFor(sessionKey(), mentions)}
+          draftKey={composerIdentity(composerSessionKey())}
+          mentions={mentionsFor(composerSessionKey())}
+          onMentionsChange={(mentions) => setMentionsFor(composerSessionKey(), mentions)}
           commandSections={assistantCommandSections(commandCopy(), appCommands().pending)}
           commandScopes={[...assistantCommandScopes(commandCopy(), locale()), ...insert().scopes]}
           commandFallback={insert().fallback}
@@ -2903,14 +2630,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             ...appCommands().commands,
             ...assistantBuiltInCommands({
               copy: commandCopy(),
-              projectComposer: projectComposer(),
-              // A chat in a project counts as assigned even before the project list has its name.
-              projectName:
-                composerProps.projectName ??
-                (chat.conversation()?.projectId
-                  ? (projects().find((project) => project.id === chat.conversation()?.projectId)?.name ?? "")
-                  : undefined),
-              running: composerRunning(),
+              running: chat.running(),
               recording: dictation.recording(),
               models: aiChatModelOptions(props.models),
               selectedModelId: selectedModelId(),
@@ -2918,20 +2638,20 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               hasMessages: chat.messages().length > 0,
               hasAssistantMessage: chat.messages().some((message) => message.message.role === "assistant"),
               compact: async () => {
-                const key = sessionKey();
+                const key = composerSessionKey();
                 if (!(await chat.compactConversation({ model: selectedModelRequest() })))
                   throw commandFailure(key, commandCopy().compactFailed);
                 // The request queues a compaction turn; the chat shows its progress and result, so this only says it started.
                 return { done: commandCopy().compactDone };
               },
               fork: async () => {
-                const key = sessionKey();
+                const key = composerSessionKey();
                 const fail = () => commandFailure(key, commandCopy().forkFailed);
                 const target = [...chat.messages()].reverse().find((message) => message.message.role === "assistant");
                 if (!target) return "cancelled";
                 const saved = await saveComposer(key, key);
                 if (!saved) throw fail();
-                if (sessionKey() !== key) return "cancelled";
+                if (composerSessionKey() !== key) return "cancelled";
                 const fork = await chat.forkMessage(target.id, {});
                 if (!fork) throw fail();
                 hydrateComposer(fork.id, { ...fork.draft, content: saved.content });
@@ -2942,12 +2662,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 return { done: commandCopy().forkDone };
               },
               newChat: async () => {
-                const key = sessionKey();
-                const title = projectComposer() ? undefined : chat.conversation()?.title;
+                const key = composerSessionKey();
+                const title = chat.conversation()?.title;
                 const hasRemainingDraft = Boolean(composerDraft(key).trim());
-                if (chat.activeConversationId() && !projectComposer() && !(await saveComposer(key, key)))
-                  throw commandFailure(key, commandCopy().newChatFailed);
-                if (sessionKey() !== key) return "cancelled";
+                if (chat.activeConversationId() && !(await saveComposer(key, key))) throw commandFailure(key, commandCopy().newChatFailed);
+                if (composerSessionKey() !== key) return "cancelled";
                 // A failed creation resolves to null; report it instead of a success line.
                 if (!(await createAndFocusConversation())) throw commandFailure(key, commandCopy().newChatFailed);
                 if (title && hasRemainingDraft) return { done: commandCopy().newChatDraftKept({ title }) };
@@ -2970,40 +2689,11 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 models: aiChatModelOptions(props.models),
                 selectedModelId: selectedModelId(),
                 chooseModel: setSelectedModelId,
-                isRunning: () => composerRunning(),
+                isRunning: chat.running,
                 signal,
                 locale: locale(),
-                conversationId: projectComposer() ? undefined : (chat.activeConversationId() ?? undefined),
-                projectId: composerProps.projectId ?? chat.conversation()?.projectId,
-                projects: projects(),
-                running: composerRunning(),
-                assignProject: async (projectId) => {
-                  const key = sessionKey();
-                  const text = composerDraft(key),
-                    attachments = composerAttachmentsFor(key),
-                    mentions = mentionsFor(key);
-                  const existing = chat.activeConversationId();
-                  const created = existing ? null : await createConversation(false);
-                  const conversationId = existing ?? created?.id;
-                  if (!conversationId) throw new Error(t().chatActionFailed);
-                  if (created) {
-                    setComposerDraft(conversationId, text);
-                    setComposerAttachmentsFor(conversationId, attachments);
-                    setMentionsFor(conversationId, mentions);
-                  }
-                  if (!(await saveComposer(conversationId, conversationId))) throw new Error(t().chatActionFailed);
-                  if (chat.activeConversationId() !== conversationId) return;
-                  const updated = await assistantApi.assignProject(conversationId, projectId);
-                  if (chat.activeConversationId() === conversationId) setEmptyProjectId(updated.projectId);
-                  await Promise.all([
-                    chat.refreshActiveConversation(),
-                    sidebar.invalidate({
-                      domains: new Set(["conversation-list"]),
-                      conversationIds: new Set([updated.id]),
-                      projectIds: null,
-                    }),
-                  ]);
-                },
+                conversationId: chat.activeConversationId() ?? undefined,
+                running: chat.running(),
               }),
               // Starts this opening's catalog load; only typed text outside a scope waits for it.
               catalog.ready(query, search, locale()),
@@ -3016,7 +2706,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 state={modelState()}
                 value={selectedModelRequest()}
                 onChange={setSelectedModelRequest}
-                locked={!projectComposer() && chat.running()}
+                locked={chat.running()}
                 lockedReason={t().modelLockedWhileRunning}
               />
               {/* Without live dictation or an audio model there is nothing to start, so no greyed microphone stands there. */}
@@ -3036,19 +2726,19 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
               : undefined
           }
           footerContent={dictation.recording() ? <dictation.RecordingFooter /> : undefined}
-          value={composerDraft(sessionKey())}
-          onValueChange={(value, reason) => setComposerDraft(sessionKey(), value, Boolean(reason))}
-          attachments={aiChatAttachments(composerAttachmentsFor(sessionKey()), {
-            onShowText: (attachment) => showComposerTextAttachment(sessionKey(), attachment),
+          value={composerDraft(composerSessionKey())}
+          onValueChange={(value, reason) => setComposerDraft(composerSessionKey(), value, Boolean(reason))}
+          attachments={aiChatAttachments(composerAttachmentsFor(composerSessionKey()), {
+            onShowText: (attachment) => showComposerTextAttachment(composerSessionKey(), attachment),
           })}
-          onAttachmentsChange={(next) => setComposerAttachmentsFor(sessionKey(), aiComposerAttachmentRecords(next))}
-          onPaste={(event) => pasteComposerContent(sessionKey(), event)}
+          onAttachmentsChange={(next) => setComposerAttachmentsFor(composerSessionKey(), aiComposerAttachmentRecords(next))}
+          onPaste={(event) => pasteComposerContent(composerSessionKey(), event)}
           fileSelection={{
-            onSelect: (files) => addComposerFiles(sessionKey(), files),
+            onSelect: (files) => addComposerFiles(composerSessionKey(), files),
             // Called within the activation, as the device's file dialog needs; only its answer is tracked.
-            choose: () => trackComposerFileChoice(chooseComposerFiles(sessionKey())),
+            choose: () => trackComposerFileChoice(chooseComposerFiles(composerSessionKey())),
             accept: aiComposerFileAccept,
-            disabled: !projectComposer() && chat.running(),
+            disabled: chat.running(),
             label: t().attachFiles,
           }}
           contextSections={quotaSections()}
@@ -3057,53 +2747,36 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             composerPicking() > 0 ||
             !canUseComposer() ||
             panelStorageFailed() ||
-            submissionUnknown(sessionKey()) ||
+            submissionUnknown(composerSessionKey()) ||
             (newConversation.loading() && !commandCreating() && !editingDraftCreation()) ||
             chat.loadingConversation()
           }
-          state={
-            projectComposer()
-              ? newConversation.loading() && !commandCreating()
-                ? "submitting"
-                : "idle"
-              : chat.runStatus() === "stopping"
-                ? "stopping"
-                : chat.running()
-                  ? "running"
-                  : "idle"
-          }
+          state={chat.runStatus() === "stopping" ? "stopping" : chat.running() ? "running" : "idle"}
           // Only an explicit request focuses the field (a new or opened chat, a starter); a page load leaves it at rest.
-          focusToken={projectComposer() || composerFocusToken() === 0 ? undefined : composerFocusToken()}
+          focusToken={composerFocusToken() === 0 ? undefined : composerFocusToken()}
           suggestion={nextMessage()}
-          submitDisabled={
-            aiModelBlocksSending(modelState(), selectedModelRequest()) || (!projectComposer() && (queueUnavailable() || queueBusy()))
-          }
+          submitDisabled={aiModelBlocksSending(modelState(), selectedModelRequest()) || queueUnavailable() || queueBusy()}
           runningSubmitIntent="queue"
           placeholder={
             props.status.enabled && props.models.length === 0
               ? t().noModelsAvailable
               : props.status.enabled
-                ? projectComposer()
-                  ? t().startProjectChat({ project: composerProps.projectName ?? t().thisProject })
-                  : chat.runStatus() === "stopping"
-                    ? t().stopping
-                    : chat.running()
-                      ? t().queueMessage
-                      : t().askAnything
+                ? chat.runStatus() === "stopping"
+                  ? t().stopping
+                  : chat.running()
+                    ? t().queueMessage
+                    : t().askAnything
                 : t().aiNotConfigured
           }
-          error={projectComposer() ? (chat.error() ?? undefined) : undefined}
           onSubmit={(input) =>
-            composerProps.projectId
-              ? sendProjectMessage(composerProps.projectId, aiComposerSendInput(input))
-              : queueUnavailable() || queueBusy()
-                ? Promise.resolve(false)
-                : input.intent === "queue" || (input.intent === "send" && Boolean(currentQueue()?.length))
-                  ? queueMessage(withQuotes(sessionKey(), aiComposerSendInput(input)))
-                  : send(withQuotes(sessionKey(), aiComposerSendInput(input)))
+            queueUnavailable() || queueBusy()
+              ? Promise.resolve(false)
+              : input.intent === "queue" || (input.intent === "send" && Boolean(currentQueue()?.length))
+                ? queueMessage(withQuotes(composerSessionKey(), aiComposerSendInput(input)))
+                : send(withQuotes(composerSessionKey(), aiComposerSendInput(input)))
           }
           onStop={
-            !projectComposer() && chat.activeTurn()
+            chat.activeTurn()
               ? async () => {
                   await chat.abort();
                 }
@@ -3111,7 +2784,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           }
           onError={(error) => chat.setError(error instanceof Error ? error.message : t().chatActionFailed)}
           contextActions={
-            !projectComposer() && todoItems().length > 0 && !hasOpenTodos()
+            todoItems().length > 0 && !hasOpenTodos()
               ? [
                   {
                     id: "toggle-completed-tasks",
@@ -3135,7 +2808,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           }
           contextPopupAction={
             // An empty chat has nothing to summarize; the action to do so appears with the first message.
-            !projectComposer() && activeConversation() && chat.messages().length > 0
+            activeConversation() && chat.messages().length > 0
               ? {
                   id: "compact-context",
                   label: quotaText.resolve([locale()]).t.compactNow,
@@ -3149,18 +2822,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                 }
               : undefined
           }
-          contextUsage={
-            projectComposer()
-              ? undefined
-              : {
-                  // Nothing sent yet, such as on the start page: the ring stands empty in its place (v12 §9).
-                  usage: usageSnapshot()?.request ?? (emptyChat() ? NOTHING_USED : null),
-                  loopUsage: usageSnapshot()?.loop ?? null,
-                  contextWindow: usageModel()?.contextWindow,
-                  modelLabel: usageModel()?.label,
-                  note: quotaText.resolve([locale()]).t.contextNote,
-                }
-          }
+          contextUsage={{
+            // Nothing sent yet, such as on the start page: the ring stands empty in its place (v12 §9).
+            usage: usageSnapshot()?.request ?? (emptyChat() ? NOTHING_USED : null),
+            loopUsage: usageSnapshot()?.loop ?? null,
+            contextWindow: usageModel()?.contextWindow,
+            modelLabel: usageModel()?.label,
+            note: quotaText.resolve([locale()]).t.contextNote,
+          }}
         />
       </>
     );
@@ -3170,13 +2839,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     void sidebar.invalidate({
       domains: new Set(["conversation-list"]),
       conversationIds: new Set([updated.id]),
-      projectIds: null,
     });
   };
 
   createEffect(() => {
     const conversation = activeConversation();
-    if (!conversation || activeProject()) return;
+    if (!conversation) return;
     const copy = assistantCommandMessages.resolve([locale()]).t;
     onCleanup(
       registerContextAwareCommand({
@@ -3209,7 +2877,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     void sidebar.invalidate({
       domains: new Set(["conversation-list"]),
       conversationIds: new Set([archived.id]),
-      projectIds: null,
     });
     setComposerDrafts((current) => {
       const next = { ...current };
@@ -3300,10 +2967,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   // Open the panel’s current conversation or view in the full application.
   const panelFullViewHref = () => {
-    const project = activeProject();
-    const pending = project ? pendingProjectChats()[project.id]?.id : undefined;
-    if (pending) return assistantConversationHref("/app/assistant", pending);
-    if (project) return assistantProjectHref("/app/assistant", project.id);
     if (approvalsOpen()) return "/app/assistant?approvals=1";
     if (codeOpen()) return "/app/assistant?code=1";
     return assistantConversationHref("/app/assistant", chat.activeConversationId());
@@ -3328,13 +2991,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     (props.embedded && !workspaceMounted()) ||
     !canUseComposer() ||
     panelStorageFailed() ||
-    submissionUnknown(activeProject() ? projectComposerKey(activeProject()!.id) : composerSessionKey()) ||
+    submissionUnknown(composerSessionKey()) ||
     composerSubmitting() ||
     newConversation.loading() ||
     chat.loadingConversation() ||
     chat.running();
   const attachPanelResource = (ref: CloudResourceRef, current: () => boolean) => {
-    const key = activeProject() ? projectComposerKey(activeProject()!.id) : composerSessionKey();
+    const key = composerSessionKey();
     return trackComposerPicking(addResolvedComposerResource(key, ref, current));
   };
   // Gustav at a place (side panel only). The page's place loads on every accepted page context; the bar describes the
@@ -3363,7 +3026,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     Boolean(view && (view.state === "available" || (view.state === "unavailable" && view.conversationId)));
   const panelShowsNothingToLose = () =>
     !mainView() &&
-    !projectView() &&
     (switchingPlace() ||
       (chat.activeConversationId()
         ? panelFollowsPlace({ conversationId: chat.activeConversationId(), empty: activeChatIsBlank(), atPlace: Boolean(openChatPlace()) })
@@ -3382,7 +3044,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     setEmptyAt(view);
     navigationRequest++;
     setMainView(null);
-    setProjectView(null);
     if (chat.activeConversationId()) chat.setActiveConversationId(null);
     const href = assistantConversationHref(window.location.href, null);
     if (href !== `${window.location.pathname}${window.location.search}${window.location.hash}`)
@@ -3393,7 +3054,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   let placeSwitch = 0;
   const switchToPlace = async (view: Extract<AssistantPlaceView, { state: "available" | "unavailable" }>) => {
     const target = view.conversationId;
-    if (target && target === chat.activeConversationId() && !mainView() && !projectView()) return;
+    if (target && target === chat.activeConversationId() && !mainView()) return;
     const token = ++placeSwitch;
     setSwitchingPlace(true);
     try {
@@ -3478,14 +3139,13 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
   /** The page's place when it is the open chat's, or when the empty panel waits for its first message there. */
   const emptyPlace = () => {
     const at = emptyAt();
-    if (!props.embedded || !at || !pagePlace.context() || chat.activeConversationId() || mainView() || projectView() || !emptyChat())
-      return null;
+    if (!props.embedded || !at || !pagePlace.context() || chat.activeConversationId() || mainView() || !emptyChat()) return null;
     // The page's fresher answer for the same place wins; after leaving it, the empty chat keeps its own place.
     const page = pagePlace.view();
     return page?.state === "available" && samePlace(page.ref, at.ref) ? page : at;
   };
   const placeBar = createMemo((): AssistantPlaceBarState | null => {
-    if (!props.embedded || mainView() || projectView()) return null;
+    if (!props.embedded || mainView()) return null;
     const page = pagePlace.view();
     const chatPlace = openChatPlace();
     if (chatPlace) {
@@ -3560,9 +3220,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
             <AllChats
               basePath={basePath}
               initialView={view}
-              projects={projects}
               openConversation={async (conversation) => {
-                if (!mainView() && !projectView() && conversation.id === chat.activeConversationId()) return "unchanged";
+                if (!mainView() && conversation.id === chat.activeConversationId()) return "unchanged";
                 return (await openAndFocusConversation(conversation.id)) ? "opened" : "stale";
               }}
               onClose={() => setAllChats(null)}
@@ -3628,7 +3287,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       <PanelAllChats />
     </div>
   );
-  // In the empty chat the Project choice keeps the start of the row; these links share its end.
+  // In the empty chat, which has no start of its own in the row, these links stand at its end.
   const PanelRowEnd = () => (
     <div class="assistant-panel-row-end">
       <Show when={chat.activeConversationId()}>
@@ -3647,7 +3306,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     <>
       <Show when={props.embedded && !mainView()}>
         <Show when={placeBar()}>{(state) => <AssistantPlaceBar state={state()} />}</Show>
-        <Show when={!activeProject() && composerDraft(composerSessionKey()).trim()}>
+        <Show when={composerDraft(composerSessionKey()).trim()}>
           <AssistantViewTarget
             bound={boundView() ?? null}
             available={viewForDraft(pagePlace.context())}
@@ -3661,7 +3320,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         <AssistantCodeBlock
           initial={props.initialCodeBlock}
           timeZone={props.timeZone}
-          chatOpen={Boolean(chat.activeConversationId() || activeProject())}
+          chatOpen={Boolean(chat.activeConversationId())}
           disabled={panelAttachDisabled()}
           revision={codeRevision()}
           onEdit={async (ref) => {
@@ -3680,31 +3339,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
       </Show>
     </>
   );
-  /** The open Project: v1 draws it in the chat's place, v2's frame as its own panes (`frame`). */
-  const ProjectContent = (p: { view: NonNullable<ReturnType<typeof projectView>>; v2?: (parts: ProjectParts) => JSX.Element }) => (
-    <Show when={projects().find((project) => project.id === p.view.projectId)}>
-      {(project) => (
-        <AssistantProjectView
-          project={project()}
-          initialPage={p.view.page}
-          initialContext={p.view.context}
-          v2={p.v2}
-          composer={
-            <div class="flex flex-col gap-2">
-              <WaitingRow />
-              {modelNote()}
-              <AssistantComposer projectId={project().id} projectName={project().name} />
-              <Show when={props.embedded}>
-                <PanelRow />
-              </Show>
-            </div>
-          }
-          onOpenConversation={openAndFocusConversation}
-          editChat={(chat) => void chatDeeds.edit(chat)}
-        />
-      )}
-    </Show>
-  );
   const MainContent = () => (
     <>
       <PanelTop />
@@ -3712,224 +3346,203 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         // The views beside the chat (Waiting for you, Code, the settings) are the frames' own.
         when={!mainView()}
       >
-        <Show
-          keyed
-          when={projectView()}
-          fallback={
-            <Chat class="assistant-chat-shell min-h-0 flex-1">
-              <div
-                class="assistant-chat-layout"
-                ref={chatLayout}
-                data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}
-              >
-                <div class="contents">
-                  <section class="assistant-chat-messages min-h-0 overflow-hidden" data-scroll-preserve="assistant-messages">
-                    <Show
-                      when={emptyChat()}
-                      fallback={
-                        <AiChatActionsProvider
-                          actions={{
-                            // Gustav's v2 frames draw the dialogs of a message's actions in v2; the phone app keeps Cloud's own.
-                            get messageDialogs() {
-                              return v2Tabs() ? aiMessageDialogs : undefined;
-                            },
-                            renderWakeupLine: (line, key) => <AssistantWakeupLine line={wakeupLine(line, key)} host={wakeupLineHost} />,
-                            renderTurnErrorAction: (error) =>
-                              props.canConfigureAi ? <TurnErrorAction error={error} canConfigure /> : undefined,
-                            onQuote: addQuote,
-                            renderCodeAuthoringStop: (state, continuable, superseded) => (
-                              <AssistantAuthoringStop state={state} continuable={continuable} superseded={superseded} />
-                            ),
-                            renderCodeDecision: (entry) => (
-                              <AssistantCodeDecisionEntry entry={entry} messages={chat.usageMessages} timeZone={props.timeZone} />
-                            ),
-                            renderSecretRequest: (request) => (
-                              <SecretRequestEntry
-                                {...request}
-                                conversationId={chat.activeConversationId}
-                                timeZone={props.timeZone}
-                                titles={secretTitles}
-                              />
-                            ),
-                            renderCodeVersion: (version) => (
-                              <AssistantCodeVersionCard
-                                store={codeVersionCards}
-                                {...version}
-                                timeZone={props.timeZone}
-                                onActivated={() => setCodeRevision((revision) => revision + 1)}
-                                onAsk={askGustav}
-                              />
-                            ),
-                            actionDisabled: () => chat.runStatus() === "stopping",
-                            onCheckAction: (request) => chat.checkAction(request),
-                            onEditDraft: (request, values, digest) => chat.editDraft(request, values, digest),
-                            onChoice: (request, blockId, ids) => chat.submitChoice(request, blockId, ids),
-                            onForm: (request, blockId, values) => chat.submitForm(request, blockId, values),
-                            onShowQuestion: (anchor) => {
-                              const conversationId = chat.activeConversationId();
-                              if (conversationId) void jumpToQuestion({ conversationId, anchor });
-                            },
-                            onApproval: async (request, input) => {
-                              if (!(await chat.respondToApproval(request, input))) throw new Error(t().submitApprovalFailed);
-                            },
-                            onRevokeWebsite: async (origin) => {
-                              const conversationId = chat.activeConversationId();
-                              if (conversationId) await revokeChatWebsite(conversationId, origin);
-                            },
-                            onFrontendToolResult: async (request, result) => {
-                              if (!(await chat.submitFrontendToolResult(request, result))) throw new Error(t().submitToolFailed);
-                            },
-                            onForkMessage: async (entry, input) => {
-                              const conversation = await chat.forkMessage(entry.id, input);
-                              if (!conversation) {
-                                // A v2 dialog says the failure itself; the chat shows no second one with the server's words.
-                                if (v2Tabs()) chat.setError(null);
-                                throw new Error(t().forkFailed);
-                              }
-                              if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
-                            },
-                            onRetryMessage: async (entry, input) => {
-                              const retried = await chat.retryUserMessage(entry.id, {
-                                ...input,
-                                model: selectedModelRequest(),
-                              });
-                              if (!retried) {
-                                const reason = chat.error() ?? t().retryMessageFailed;
-                                if (v2Tabs()) chat.setError(null);
-                                throw new Error(reason);
-                              }
-                            },
-                            onMessageFeedback: async (entry, feedback) => {
-                              const saved = feedback
-                                ? await chat.setMessageFeedback(entry.id, feedback)
-                                : await chat.clearMessageFeedback(entry.id);
-                              if (!saved) {
-                                const reason = chat.error() ?? t().saveFeedbackFailed;
-                                if (v2Tabs() && feedback) chat.setError(null);
-                                throw new Error(reason);
-                              }
-                            },
-                            onContinueTurn: async (message) => {
-                              const target = chat.activeConversationId();
-                              if (!target) throw new Error(t().authoringContinueFailed);
-                              // Sending replaces the saved draft; what the person was writing goes back into it.
-                              const sent = await sendBesideComposer(session(target), {
-                                send: () => send({ message }),
-                                hasContent: () => Boolean(composerDraft(target).trim()) || composerAttachmentsFor(target).length > 0,
-                                save: () => saveComposer(target, target),
-                              });
-                              if (!sent) throw new Error(t().authoringContinueFailed);
-                            },
-                            onOpenFile: (path) => void openFiles(path),
-                            renderPresentedResource: (ref) => (
-                              <PresentedResourceCard
-                                reference={ref}
-                                open={(resource) => {
-                                  const id = chat.activeConversationId();
-                                  if (id) artifactWorkspace.open(resourceTab(id, resource, resource.title));
-                                }}
-                              />
-                            ),
-                            onOpenWebLink: (href, title) => {
-                              const open = openWebPage();
-                              if (!open) return false;
-                              open(href, title);
-                              return true;
-                            },
-                            resolveFileLink: (href) => {
-                              const context = workspaceContext();
-                              const conversationId = chat.activeConversationId();
-                              return conversationId && context?.chatId === conversationId
-                                ? resolveChatFileLink(href, window.location.href, conversationId, assistantChatFilePaths(context))
-                                : null;
-                            },
-                            fileUrl: chat.fileContentUrl,
-                            onOpenReference: (title, ref) => void openAssistantCloudReference(title, ref),
-                          }}
-                        >
-                          <ConversationTimeline />
-                        </AiChatActionsProvider>
-                      }
+        <Chat class="assistant-chat-shell min-h-0 flex-1">
+          <div class="assistant-chat-layout" ref={chatLayout} data-tabs={artifactWorkspace.state().tabs.length > 0 ? "open" : undefined}>
+            <div class="contents">
+              <section class="assistant-chat-messages min-h-0 overflow-hidden" data-scroll-preserve="assistant-messages">
+                <Show
+                  when={emptyChat()}
+                  fallback={
+                    <AiChatActionsProvider
+                      actions={{
+                        // Gustav's v2 frames draw the dialogs of a message's actions in v2; the phone app keeps Cloud's own.
+                        get messageDialogs() {
+                          return v2Tabs() ? aiMessageDialogs : undefined;
+                        },
+                        renderWakeupLine: (line, key) => <AssistantWakeupLine line={wakeupLine(line, key)} host={wakeupLineHost} />,
+                        renderTurnErrorAction: (error) =>
+                          props.canConfigureAi ? <TurnErrorAction error={error} canConfigure /> : undefined,
+                        onQuote: addQuote,
+                        renderCodeAuthoringStop: (state, continuable, superseded) => (
+                          <AssistantAuthoringStop state={state} continuable={continuable} superseded={superseded} />
+                        ),
+                        renderCodeDecision: (entry) => (
+                          <AssistantCodeDecisionEntry entry={entry} messages={chat.usageMessages} timeZone={props.timeZone} />
+                        ),
+                        renderSecretRequest: (request) => (
+                          <SecretRequestEntry
+                            {...request}
+                            conversationId={chat.activeConversationId}
+                            timeZone={props.timeZone}
+                            titles={secretTitles}
+                          />
+                        ),
+                        renderCodeVersion: (version) => (
+                          <AssistantCodeVersionCard
+                            store={codeVersionCards}
+                            {...version}
+                            timeZone={props.timeZone}
+                            onActivated={() => setCodeRevision((revision) => revision + 1)}
+                            onAsk={askGustav}
+                          />
+                        ),
+                        actionDisabled: () => chat.runStatus() === "stopping",
+                        onCheckAction: (request) => chat.checkAction(request),
+                        onEditDraft: (request, values, digest) => chat.editDraft(request, values, digest),
+                        onChoice: (request, blockId, ids) => chat.submitChoice(request, blockId, ids),
+                        onForm: (request, blockId, values) => chat.submitForm(request, blockId, values),
+                        onShowQuestion: (anchor) => {
+                          const conversationId = chat.activeConversationId();
+                          if (conversationId) void jumpToQuestion({ conversationId, anchor });
+                        },
+                        onApproval: async (request, input) => {
+                          if (!(await chat.respondToApproval(request, input))) throw new Error(t().submitApprovalFailed);
+                        },
+                        onRevokeWebsite: async (origin) => {
+                          const conversationId = chat.activeConversationId();
+                          if (conversationId) await revokeChatWebsite(conversationId, origin);
+                        },
+                        onFrontendToolResult: async (request, result) => {
+                          if (!(await chat.submitFrontendToolResult(request, result))) throw new Error(t().submitToolFailed);
+                        },
+                        onForkMessage: async (entry, input) => {
+                          const conversation = await chat.forkMessage(entry.id, input);
+                          if (!conversation) {
+                            // A v2 dialog says the failure itself; the chat shows no second one with the server's words.
+                            if (v2Tabs()) chat.setError(null);
+                            throw new Error(t().forkFailed);
+                          }
+                          if (chat.activeConversationId() === conversation.id) commitConversationUrl(conversation.id);
+                        },
+                        onRetryMessage: async (entry, input) => {
+                          const retried = await chat.retryUserMessage(entry.id, {
+                            ...input,
+                            model: selectedModelRequest(),
+                          });
+                          if (!retried) {
+                            const reason = chat.error() ?? t().retryMessageFailed;
+                            if (v2Tabs()) chat.setError(null);
+                            throw new Error(reason);
+                          }
+                        },
+                        onMessageFeedback: async (entry, feedback) => {
+                          const saved = feedback
+                            ? await chat.setMessageFeedback(entry.id, feedback)
+                            : await chat.clearMessageFeedback(entry.id);
+                          if (!saved) {
+                            const reason = chat.error() ?? t().saveFeedbackFailed;
+                            if (v2Tabs() && feedback) chat.setError(null);
+                            throw new Error(reason);
+                          }
+                        },
+                        onContinueTurn: async (message) => {
+                          const target = chat.activeConversationId();
+                          if (!target) throw new Error(t().authoringContinueFailed);
+                          // Sending replaces the saved draft; what the person was writing goes back into it.
+                          const sent = await sendBesideComposer(session(target), {
+                            send: () => send({ message }),
+                            hasContent: () => Boolean(composerDraft(target).trim()) || composerAttachmentsFor(target).length > 0,
+                            save: () => saveComposer(target, target),
+                          });
+                          if (!sent) throw new Error(t().authoringContinueFailed);
+                        },
+                        onOpenFile: (path) => void openFiles(path),
+                        renderPresentedResource: (ref) => (
+                          <PresentedResourceCard
+                            reference={ref}
+                            open={(resource) => {
+                              const id = chat.activeConversationId();
+                              if (id) artifactWorkspace.open(resourceTab(id, resource, resource.title));
+                            }}
+                          />
+                        ),
+                        onOpenWebLink: (href, title) => {
+                          const open = openWebPage();
+                          if (!open) return false;
+                          open(href, title);
+                          return true;
+                        },
+                        resolveFileLink: (href) => {
+                          const context = workspaceContext();
+                          const conversationId = chat.activeConversationId();
+                          return conversationId && context?.chatId === conversationId
+                            ? resolveChatFileLink(href, window.location.href, conversationId, assistantChatFilePaths(context))
+                            : null;
+                        },
+                        fileUrl: chat.fileContentUrl,
+                        onOpenReference: (title, ref) => void openAssistantCloudReference(title, ref),
+                      }}
                     >
-                      <AssistantEmptyChat
-                        // The start screen keeps only the field (v12 image 11); what waits is in the navigation.
-                        composer={<AssistantComposer />}
-                        notices={<ComposerNotices />}
-                        modelNote={modelNote()}
-                        projects={projects()}
-                        selectedProjectId={emptyProjectId()}
-                        choosingProject={choosingProject()}
-                        onChooseProject={() => void chooseEmptyChatProject()}
-                        onStarter={props.embedded ? undefined : useStarter}
-                        rowEnd={props.embedded ? <PanelRowEnd /> : undefined}
-                        place={
-                          emptyPlace()
-                            ? {
-                                title: emptyPlace()!.title,
-                                appName: emptyPlace()!.app.name,
-                                starters: emptyPlace()!.starters,
-                                onStarter: (starter) => void useStarter({ ...starter, icon: "ti ti-sparkles" }),
-                              }
-                            : null
-                        }
-                      />
-                    </Show>
-                  </section>
-
-                  <Show when={!emptyChat()}>
-                    <div class="assistant-chat-composer shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)] pt-2">
-                      <div
-                        class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2"
-                        data-v2={v2Tabs() ? "" : undefined}
-                      >
-                        {/* Right above everything over the field, under the thumb on phones. It lies over the
-                            timeline's free end, so it comes and goes without moving the field or the chat. */}
-                        <WaitingRow queue />
-                        <ComposerNotices />
-                        {modelNote()}
-                        <AssistantComposer />
-                        <Show when={props.embedded}>
-                          <PanelRow />
-                        </Show>
-                      </div>
-                    </div>
-                  </Show>
-                </div>
-                <Show when={activeConversation() && !emptyChat()}>
-                  <AssistantChatContextPlaces
-                    chatId={chat.activeConversationId()}
-                    state={contextState}
-                    actions={contextBoxActions()}
-                    project={activeConversationProject()}
-                    title={activeConversation()?.title ?? null}
-                    onSheet={openContextSheet}
-                    head={contextHead()}
-                    requested={!!requestedPanel()}
-                    panelLabel={contextHead() ? undefined : chatPanelMessages.resolve([locale()]).t.tabLive}
-                    column={
-                      contextHead()
-                        ? undefined
-                        : () => (
-                            <ChatPanelV2
-                              state={contextState}
-                              actions={chatPanelActions()}
-                              project={activeConversationProject()}
-                              request={requestedPanel()}
-                              initial={props.initialChatPanel ?? DEFAULT_CHAT_PANEL}
-                              cookiePath={basePath}
-                              onAddFiles={addPanelFiles}
-                              onDropFiles={dropPanelFiles}
-                            />
-                          )
+                      <ConversationTimeline />
+                    </AiChatActionsProvider>
+                  }
+                >
+                  <AssistantEmptyChat
+                    // The start screen keeps only the field (v12 image 11); what waits is in the navigation.
+                    composer={<AssistantComposer />}
+                    notices={<ComposerNotices />}
+                    modelNote={modelNote()}
+                    onStarter={props.embedded ? undefined : useStarter}
+                    rowEnd={props.embedded ? <PanelRowEnd /> : undefined}
+                    place={
+                      emptyPlace()
+                        ? {
+                            title: emptyPlace()!.title,
+                            appName: emptyPlace()!.app.name,
+                            starters: emptyPlace()!.starters,
+                            onStarter: (starter) => void useStarter({ ...starter, icon: "ti ti-sparkles" }),
+                          }
+                        : null
                     }
                   />
                 </Show>
-              </div>
-            </Chat>
-          }
-        >
-          {(view) => <ProjectContent view={view} />}
-        </Show>
+              </section>
+
+              <Show when={!emptyChat()}>
+                <div class="assistant-chat-composer shrink-0 px-[var(--ui-space-section)] pb-[var(--ui-space-section)] pt-2">
+                  <div class="assistant-chat-composer__column mx-auto flex max-w-3xl flex-col gap-2" data-v2={v2Tabs() ? "" : undefined}>
+                    {/* Right above everything over the field, under the thumb on phones. It lies over the
+                            timeline's free end, so it comes and goes without moving the field or the chat. */}
+                    <WaitingRow />
+                    <ComposerNotices />
+                    {modelNote()}
+                    <AssistantComposer />
+                    <Show when={props.embedded}>
+                      <PanelRow />
+                    </Show>
+                  </div>
+                </div>
+              </Show>
+            </div>
+            <Show when={activeConversation() && !emptyChat()}>
+              <AssistantChatContextPlaces
+                chatId={chat.activeConversationId()}
+                state={contextState}
+                actions={contextBoxActions()}
+                title={activeConversation()?.title ?? null}
+                onSheet={openContextSheet}
+                head={contextHead()}
+                requested={!!requestedPanel()}
+                panelLabel={contextHead() ? undefined : chatPanelMessages.resolve([locale()]).t.tabLive}
+                column={
+                  contextHead()
+                    ? undefined
+                    : () => (
+                        <ChatPanelV2
+                          state={contextState}
+                          actions={chatPanelActions()}
+                          request={requestedPanel()}
+                          initial={props.initialChatPanel ?? DEFAULT_CHAT_PANEL}
+                          cookiePath={basePath}
+                          onAddFiles={addPanelFiles}
+                          onDropFiles={dropPanelFiles}
+                        />
+                      )
+                }
+              />
+            </Show>
+          </div>
+        </Chat>
       </Show>
     </>
   );
@@ -3954,7 +3567,6 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           paneTitles={!v2Tabs()}
           contextV2={v2Tabs()}
           onOpenView={openContextView}
-          project={activeConversationProject()}
           conversationId={chat.activeConversationId()}
           controller={artifactWorkspace}
           userId={props.userId}
@@ -3972,13 +3584,12 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
 
   const archiveBlocker = (conversation: Pick<AiConversation, "id" | "runStatus">) =>
     assistantArchiveBlocker(conversation, conversation.id === chat.activeConversationId() ? chat.activeTurn() : null);
-  // One chat's deeds for every place that offers them: the sidebar's and the head's "…" and a Project's chat rows, in
-  // the page and in the side panel.
+  // One chat's deeds for every place that offers them: the sidebar's and the head's "…", in the page and in
+  // the side panel.
   const chatDeeds = createAssistantChatDeeds({
     basePath,
     locale,
     live: liveHub,
-    projects,
     conversations,
     activeConversationId: chat.activeConversationId,
     archiveBlocker,
@@ -4002,25 +3613,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     prefsSkill,
     openSkill,
     prefsSeed: () => (prefsRendered() ? props.initialPrefs : undefined),
-    projectSettings,
-    openProjectSettings,
-    closeProjectSettings,
-    // Only for the Project whose settings page the server rendered.
-    projectSettingsSeed: () =>
-      projectSettingsRendered() && projectView()?.projectId === props.initialProject?.id ? props.initialProjectSettingsSeed : undefined,
-    projectView,
-    ProjectContent,
     codeRendered,
     codeDetailShown,
     createFromCodeView,
-    projects,
-    activeProject,
     newConversation,
     composerPicking,
     createAndFocusConversation,
     locale,
     t,
-    openProject,
     openAndFocusConversation,
     queuedMessages,
     updateConversation,

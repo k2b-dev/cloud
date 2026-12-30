@@ -1,7 +1,7 @@
 const URL_BASE = "http://assistant.local";
 
 const relativeHref = (url: URL): string => `${url.pathname}${url.search}${url.hash}`;
-/** A personal Code page lives at /app/assistant/code/<codeId>; a chat or Project opened from it lives at the app root. */
+/** A personal Code page lives at /app/assistant/code/<codeId>; a chat opened from it lives at the app root. */
 const leaveCodePage = (url: URL) => {
   if (!url.pathname.startsWith("/app/assistant/code/")) return;
   url.pathname = "/app/assistant";
@@ -13,20 +13,12 @@ export const shouldCommitConversationNavigation = (result: ConversationOpenResul
   result === "opened" ||
   (result === "unchanged" && relativeHref(new URL(currentHref, URL_BASE)) !== relativeHref(new URL(targetHref, URL_BASE)));
 
-/** A Project page must reopen its underlying active chat so the visible view can change back to that chat. */
-export const shouldOpenProjectConversation = (
-  activeProjectId: string | null | undefined,
-  activeConversationId: string | null,
-  targetConversationId: string,
-): boolean => Boolean(activeProjectId) || activeConversationId !== targetConversationId;
-
 export const assistantConversationHref = (currentHref: string, conversationId: string | null): string => {
   const url = new URL(currentHref, URL_BASE);
   leaveCodePage(url);
   const previousConversationId = url.searchParams.get("conversation");
   if (conversationId) url.searchParams.set("conversation", conversationId);
   else url.searchParams.delete("conversation");
-  url.searchParams.delete("project");
   url.searchParams.delete("approvals");
   url.searchParams.delete("code");
   url.searchParams.delete("q");
@@ -39,35 +31,7 @@ export const assistantConversationHref = (currentHref: string, conversationId: s
   return relativeHref(url);
 };
 
-export const assistantProjectHref = (currentHref: string, projectId: string): string => {
-  const url = new URL(currentHref, URL_BASE);
-  leaveCodePage(url);
-  url.searchParams.delete("conversation");
-  url.searchParams.delete("message");
-  url.searchParams.delete("question");
-  url.searchParams.delete("artifact");
-  url.searchParams.set("project", projectId);
-  url.searchParams.delete("settings");
-  url.searchParams.delete("approvals");
-  url.searchParams.delete("code");
-  url.searchParams.delete("q");
-  return relativeHref(url);
-};
-
 export const assistantConversationIdFromHref = (href: string): string | null => new URL(href, URL_BASE).searchParams.get("conversation");
-
-export const assistantProjectIdFromHref = (href: string): string | null => new URL(href, URL_BASE).searchParams.get("project");
-
-/** A Project's settings on v2's page: `?project=<id>&settings=1`, so reload and Back keep them. */
-export const assistantProjectSettingsHref = (currentHref: string, projectId: string): string => {
-  const url = new URL(assistantProjectHref(currentHref, projectId), URL_BASE);
-  url.searchParams.set("settings", "1");
-  return relativeHref(url);
-};
-export const assistantProjectSettingsFromHref = (href: string): boolean => {
-  const params = new URL(href, URL_BASE).searchParams;
-  return params.has("project") && params.get("settings") === "1";
-};
 
 export const assistantArtifactHref = (currentHref: string, path: string | null): string => {
   const url = new URL(currentHref, URL_BASE);
@@ -108,7 +72,7 @@ export const assistantMessageSeqFromHref = (href: string): number | null => {
   return Number.isSafeInteger(seq) ? seq : null;
 };
 
-/** The Assistant's approvals view: `?approvals=1`, without a chat or project, so reload and Back keep it. */
+/** The Assistant's approvals view: `?approvals=1`, without a chat, so reload and Back keep it. */
 export const ASSISTANT_APPROVALS_HREF = "/app/assistant?approvals=1";
 
 export const assistantApprovalsOpenFromHref = (href: string): boolean => new URL(href, URL_BASE).searchParams.get("approvals") === "1";
@@ -125,21 +89,21 @@ export const assistantPrefsSkillFromHref = (href: string): string | null =>
 
 /**
  * Gustav's settings on v2's page: `?prefs=<tab>`, so reload and Back keep the tab. Same precedence as the server: a
- * chat, a Project, the approvals or the Code view wins; an unknown tab is no settings view.
+ * chat, the approvals or the Code view wins; an unknown tab is no settings view.
  */
 export const assistantPrefsTabFromHref = (href: string): AssistantPrefsTab | null => {
   const params = new URL(href, URL_BASE).searchParams;
-  if (params.has("conversation") || params.has("project") || params.get("approvals") === "1" || params.get("code") === "1") return null;
+  if (params.has("conversation") || params.get("approvals") === "1" || params.get("code") === "1") return null;
   // A Skill's Cloud link (`?skill=<id>`) is that Skill's editor in the Skills tab.
   const tab = params.get("prefs") ?? (params.get("skill") ? "skills" : null);
   return ASSISTANT_PREFS_TABS.find((entry) => entry === tab) ?? null;
 };
 
-/** The person's own Code: `?code=1`, without a chat or project, so reload and Back keep it. */
+/** The person's own Code: `?code=1`, without a chat, so reload and Back keep it. */
 export const ASSISTANT_CODE_HREF = "/app/assistant?code=1";
 
-/** Same precedence as the server: a chat, a Project or the approvals view wins over the Code list. */
+/** Same precedence as the server: a chat or the approvals view wins over the Code list. */
 export const assistantCodeOpenFromHref = (href: string): boolean => {
   const params = new URL(href, URL_BASE).searchParams;
-  return params.get("code") === "1" && !params.has("conversation") && !params.has("project") && params.get("approvals") !== "1";
+  return params.get("code") === "1" && !params.has("conversation") && params.get("approvals") !== "1";
 };

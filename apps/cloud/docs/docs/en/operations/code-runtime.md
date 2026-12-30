@@ -5,7 +5,7 @@ section: Operations
 order: 920
 description: Size and diagnose Code route requests in the shared runner pool.
 tags: [code, runner, limits]
-updated: 2026-12-08
+updated: 2026-12-29
 ---
 
 # Operate Code requests
@@ -245,7 +245,7 @@ expiring cache does not remove that retained input. See
 [Generate a file](/en/docs/platform/code-sdk#generate-a-file).
 
 Deploy Assistant's `chat.file.read.v1` capability before chat Code uses an
-attachment as a FileRef. It rechecks the person's chat and Project access at
+attachment as a FileRef. It rechecks the person's access to the chat at
 redemption. No new environment variables, storage bucket or public file URL
 is required.
 

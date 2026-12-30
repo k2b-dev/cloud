@@ -267,7 +267,6 @@ const mount = async (
           ...insert().commands,
           ...assistantBuiltInCommands({
             copy,
-            projectComposer: false,
             running: state() === "running",
             recording: false,
             models,
@@ -303,9 +302,7 @@ const mount = async (
               isRunning: () => state() === "running",
               locale,
               conversationId: "chat-1",
-              projects: [],
               running: state() === "running",
-              assignProject: async () => {},
             }),
             catalogTags.ready(query, search, locale),
           ]).then(([rows]) => rows);

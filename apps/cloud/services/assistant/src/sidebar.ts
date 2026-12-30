@@ -1,12 +1,4 @@
-import {
-  type AiConversation,
-  type AiOpenQuestions,
-  type AiProject,
-  type AiResourceContext,
-  aiConversations,
-  aiProjects,
-  listAiOpenQuestions,
-} from "@k2b/cloud/ai";
+import { type AiConversation, type AiOpenQuestions, type AiResourceContext, aiConversations, listAiOpenQuestions } from "@k2b/cloud/ai";
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { cloudResourceRefAppId } from "@k2b/cloud/contracts";
 import { getLocale } from "@k2b/cloud/server";
@@ -31,23 +23,13 @@ const PLACE_CHATS_PAGE = 20;
 export const ASSISTANT_SIDEBAR_CHATS = 40;
 
 /**
- * One chat as the sidebar shows it: its title, time, state and pin, its project and place, the progress of a run, and
+ * One chat as the sidebar shows it: its title, time, state and pin, its place, the progress of a run, and
  * the description its settings open with (a row's edit saves it back). The chat itself (its draft, tools, keywords) is
  * read when it opens; the sidebar never carries it per row.
  */
 export type AssistantSidebarChat = Pick<
   AiConversation,
-  | "id"
-  | "shortId"
-  | "title"
-  | "description"
-  | "pinnedAt"
-  | "done"
-  | "isDone"
-  | "lastUsedAt"
-  | "runStatus"
-  | "unreadCompletion"
-  | "projectId"
+  "id" | "shortId" | "title" | "description" | "pinnedAt" | "done" | "isDone" | "lastUsedAt" | "runStatus" | "unreadCompletion"
 > &
   Partial<Pick<AiConversation, "place" | "activity" | "runError" | "archivedAt">>;
 
@@ -63,7 +45,6 @@ export const sidebarChat = <T extends AssistantSidebarChat>(chat: T): AssistantS
   lastUsedAt: chat.lastUsedAt,
   runStatus: chat.runStatus,
   unreadCompletion: chat.unreadCompletion,
-  projectId: chat.projectId,
   ...(chat.place ? { place: chat.place } : {}),
   // A run's progress only while it runs; an idle chat's empty progress is not sent.
   ...(chat.activity && chat.activity.total > 0 ? { activity: chat.activity } : {}),
@@ -74,7 +55,6 @@ export const sidebarChat = <T extends AssistantSidebarChat>(chat: T): AssistantS
 export type AssistantSidebarSnapshot = {
   conversations: AssistantSidebarChat[];
   counts: import("@k2b/cloud/ai").AiConversationCounts;
-  projects: AiProject[];
   doneCount: number;
   /** More open chats exist than the sidebar lists (`ASSISTANT_SIDEBAR_CHATS`); the list of every chat holds them. */
   moreConversations?: boolean;
@@ -108,9 +88,8 @@ export const loadAssistantSidebarSnapshot = async (
 ): Promise<AssistantSidebarSnapshot> => {
   if (identity.accessSubject.type !== "user") throw new Error("A user-backed identity is required.");
   const userId = identity.accessSubject.userId;
-  const [questions, projects, activeConversations, donePage, counts, placePage] = await Promise.all([
+  const [questions, activeConversations, donePage, counts, placePage] = await Promise.all([
     listAiOpenQuestions({ ownerUserId: userId, ...context }),
-    aiProjects.list(identity),
     // One more than the sidebar shows tells whether the list goes on, in the same statement.
     aiConversations.listSidebarConversations({ ownerUserId: userId, limit: ASSISTANT_SIDEBAR_CHATS + 1 }),
     aiConversations.listConversationsPage({ ownerUserId: userId, done: true, page: 1, perPage: 15 }),
@@ -138,27 +117,17 @@ export const loadAssistantSidebarSnapshot = async (
           placePage.map(async (conversation) => ({
             ...sidebarChat(conversation),
             id: conversation.shortId,
-            projectId: null,
             place: conversation.place ? { ...conversation.place, app: await appOf(cloudResourceRefAppId(conversation.place.ref)) } : null,
           })),
         ),
       }
     : null;
-  const projectShortIds = await aiProjects.resolveShortIds(
-    conversations.flatMap((conversation) => (conversation.projectId ? [conversation.projectId] : [])),
-    identity,
-  );
   return {
     questions,
     counts,
     placeChats,
     doneCount: donePage.total,
     moreConversations,
-    projects: projects.map((project) => ({ ...project, id: project.shortId })),
-    conversations: conversations.map((conversation) => ({
-      ...sidebarChat(conversation),
-      id: conversation.shortId,
-      projectId: conversation.projectId ? (projectShortIds.get(conversation.projectId) ?? null) : null,
-    })),
+    conversations: conversations.map((conversation) => ({ ...sidebarChat(conversation), id: conversation.shortId })),
   };
 };

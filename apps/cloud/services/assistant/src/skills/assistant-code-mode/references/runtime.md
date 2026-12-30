@@ -24,7 +24,7 @@ export default async (input, { files, signal, progress }) => {
 
 `files` contains only the chat files selected through `code_run.inputPaths`:
 `{path, size, type, file(): Promise<File>}`. Files load on demand. Shared app `cloud.files`, `cloud.kv` and `cloud.db`
-are unavailable; use chat/Project file tools or application capabilities.
+are unavailable; use chat file tools or application capabilities.
 Selection and captured output budgets are 50 MiB per file, 250 MiB total, and
 64 paths. Runner bridge requests and responses must additionally fit 256 KiB,
 including JSON envelopes and base64 file bytes. A Blob does not bypass this

@@ -32,7 +32,7 @@ rebuild them as sending Code.
 A routine records prompt, schedule, timezone, locale, grants and fixed inputs,
 mandate summary, state, owner and `targetChat`. Distinguish a deterministic
 sequence from an open-ended task that chooses tools and next steps. Chat
-history, files, Project and memory are not embedded; verify that the original
+history, files and memory are not embedded; verify that the original
 chat and required inputs remain available before claiming equivalence.
 
 ## Map the behavior with the existing Skill

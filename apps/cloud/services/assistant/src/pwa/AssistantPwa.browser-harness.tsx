@@ -58,7 +58,8 @@ const CHATS: AiConversation[] = [
     pinnedAt: ago(60 * 48),
     description: "Hier sind fünf Anbieter mit Mindestmenge und Lieferzeit.",
   }),
-  chat("messe", "Messe Köln: Standplan", 60 * 50, { description: "Der Plan passt auf 24 m² mit zwei Sitzinseln." }),
+  // Started in a Project, which no screen shows any more.
+  chat("messe", "Messe Köln: Standplan", 60 * 50, { projectId: "Prj01", description: "Der Plan passt auf 24 m² mit zwei Sitzinseln." }),
   chat("pflege", "Pflegehinweise für Samt", 60 * 74, { description: "Kurz gesagt: nur trocken bürsten, nie reiben." }),
 ];
 
@@ -406,6 +407,15 @@ const detailOf = (id: string): Detail | null => {
       ],
       activeTurn: null,
     };
+  if (id === "messe")
+    return {
+      ...base,
+      messages: [
+        stored(id, 1, { role: "user", content: [{ type: "text", text: "Passt der Stand mit zwei Sitzinseln auf 24 m²?" }] }),
+        stored(id, 2, { role: "assistant", content: [{ type: "text", text: "Ja. Der Plan passt auf 24 m² mit zwei Sitzinseln." }] }),
+      ],
+      activeTurn: null,
+    };
   if (id === "weber")
     return {
       ...base,
@@ -732,7 +742,6 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (url.pathname === "/api/assistant/workspace/sidebar")
     return json({
       conversations: empty ? [] : CHATS,
-      projects: [],
       doneCount: 0,
       questions: empty ? { items: [], count: 0 } : { items: [question], count: 1 },
     });

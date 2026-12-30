@@ -31,7 +31,6 @@ type AiEditableMemoryKind = Exclude<AiMemoryKind, "workflow">;
 import { api } from "@k2b/cloud/browser";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput, SaveChatWorkspaceResult } from "../chat-workspace";
-import type { AssistantProjectContextSnapshot } from "../project-context";
 import type { AssistantSidebarSnapshot } from "../sidebar";
 import type { ApiType } from ".";
 
@@ -96,35 +95,9 @@ export const assistantApi = {
     if (!response.ok) throw new Error(await readError(response, "Failed to load files"));
     return (await response.json()).files;
   },
-  assignProject: async (conversationId: string, projectId: string) => {
-    const response = await client.conversations[":conversationId"].project.$put({
-      param: { conversationId },
-      json: { projectId, onlyUnassigned: true },
-    });
-    if (!response.ok) throw new Error(await readError(response, "Failed to assign Project"));
-    return response.json();
-  },
   quotas: async (signal?: AbortSignal): Promise<import("@k2b/cloud/shared").AiChatQuotaSnapshot> => {
     const response = await client.quotas.$get({}, { init: { signal } });
     if (!response.ok) throw new Error(await readError(response, "Failed to load allowances"));
-    return response.json();
-  },
-  projectSkills: async (projectId: string, page = 1, q = "", available = false, signal?: AbortSignal) => {
-    const response = await skillsClient["project-links"][":projectId"].$get(
-      { param: { projectId }, query: { page: String(page), q, available: available ? "true" : "false" } },
-      { init: { signal } },
-    );
-    if (!response.ok) throw new Error(await readError(response, "Could not load Skills."));
-    return response.json();
-  },
-  linkedSkillProjects: async (skillId: string) => {
-    const response = await skillsClient[":skillId"].projects.$get({ param: { skillId } });
-    if (!response.ok) throw new Error(await readError(response, "Failed to load skill access"));
-    return (await response.json()).projects;
-  },
-  linkSkillProject: async (skillId: string, projectId: string, linked: boolean) => {
-    const response = await skillsClient[":skillId"].projects[":projectId"].$put({ param: { skillId, projectId }, json: { linked } });
-    if (!response.ok) throw new Error(await readError(response, "Could not update Project skills."));
     return response.json();
   },
   listSkills: async (signal?: AbortSignal, query?: string): Promise<AiSkillSummary[]> => {
@@ -262,12 +235,6 @@ export const assistantApi = {
     return (await response.json()) as AssistantChatContextSnapshot;
   },
 
-  loadProjectContext: async (projectId: string, signal?: AbortSignal): Promise<AssistantProjectContextSnapshot> => {
-    const response = await assistantClient.workspace.projects[":projectId"].context.$get({ param: { projectId } }, { init: { signal } });
-    if (!response.ok) throw new Error(await readError(response, "Failed to load Project context"));
-    return (await response.json()) as AssistantProjectContextSnapshot;
-  },
-
   getConversationCounts: async (signal?: AbortSignal): Promise<import("@k2b/cloud/ai").AiConversationCounts> => {
     const response = await client.conversations.counts.$get({}, { init: { signal } });
     if (!response.ok) throw new Error(await readError(response, "Failed to load chat counts"));
@@ -281,8 +248,6 @@ export const assistantApi = {
     archived?: boolean;
     done?: boolean;
     status?: AiConversationStatusFilter;
-    projectId?: string;
-    unassigned?: boolean;
     signal?: AbortSignal;
   }): Promise<AiConversation[]> => {
     const response = await client.conversations.$get(
@@ -294,8 +259,6 @@ export const assistantApi = {
           archived: input.archived ? "true" : undefined,
           done: input.done === undefined ? undefined : input.done ? "true" : "false",
           status: input.status,
-          projectId: input.projectId,
-          unassigned: input.unassigned ? "true" : undefined,
         },
       },
       { init: { signal: input.signal } },
@@ -312,8 +275,6 @@ export const assistantApi = {
     archived?: boolean;
     done?: boolean;
     status?: AiConversationStatusFilter;
-    projectId?: string;
-    unassigned?: boolean;
     signal?: AbortSignal;
   }): Promise<AiConversationPage> => {
     const response = await client.conversations.page.$get(
@@ -326,8 +287,6 @@ export const assistantApi = {
           archived: input.archived ? "true" : undefined,
           done: input.done === undefined ? undefined : input.done ? "true" : "false",
           status: input.status,
-          projectId: input.projectId,
-          unassigned: input.unassigned ? "true" : undefined,
         },
       },
       { init: { signal: input.signal } },
@@ -383,7 +342,7 @@ export const assistantApi = {
     limit?: number;
     /** Only these kinds; all kinds when omitted. */
     kinds?: readonly AiConversationSource["kind"][];
-    /** Leave out resources indexed as Project context without a tool call. */
+    /** Leave out resources indexed without a tool call. */
     observed?: boolean;
     signal?: AbortSignal;
   }): Promise<{ sources: AiConversationSource[]; nextCursor?: string; total: number }> => {
@@ -433,7 +392,7 @@ export const assistantApi = {
     return response.json();
   },
 
-  createConversation: async (input: { title?: string; projectId?: string } = {}): Promise<AiConversation> => {
+  createConversation: async (input: { title?: string } = {}): Promise<AiConversation> => {
     const response = await client.conversations.$post({ json: input });
     if (!response.ok) throw new Error(await readError(response, "Failed to create chat"));
     return response.json();
@@ -445,15 +404,6 @@ export const assistantApi = {
   ): Promise<AiConversation> => {
     const response = await client.conversations[":conversationId"].$patch({ param: { conversationId }, json: input });
     if (!response.ok) throw await readFailure(response, "Failed to save chat");
-    return response.json();
-  },
-
-  updateConversationProject: async (conversationId: string, projectId: string | null): Promise<AiConversation> => {
-    const response = await client.conversations[":conversationId"].project.$put({
-      param: { conversationId },
-      json: { projectId },
-    });
-    if (!response.ok) throw new Error(await readError(response, "Failed to choose Project"));
     return response.json();
   },
 

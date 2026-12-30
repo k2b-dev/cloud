@@ -1,6 +1,5 @@
 import {
   aiConversations,
-  aiProjects,
   aiUserPrefs,
   assistantAiSettingsState,
   getAiChatQuotas,
@@ -8,7 +7,6 @@ import {
   listPublicAiSkills,
   loadAiStreamState,
   loadPublicAiSkill,
-  peopleAiModels,
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
@@ -26,7 +24,6 @@ import { catalogPerApp, loadCodePlace } from "../code-place";
 import { type CodeQueryInvoke, hasPersonalCode, loadCodeItems, loadCodeSchedule, loadCodeSummaries } from "../code-summary";
 import { chatCodeVersionRefs, loadCodeVersionCards } from "../code-version-cards";
 import { ssr } from "../config";
-import { loadAssistantProjectContextSnapshot } from "../project-context";
 import { chatSecretTitleRefs, loadSecretTitles } from "../secret-titles";
 import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog } from "../sidebar";
 import { loadWaitingAutomations } from "../waiting-automations";
@@ -52,16 +49,19 @@ export default ssr<AuthContext>(async (c) => {
     url.searchParams.delete("places");
     return c.redirect(`${url.pathname}${url.search}`, 302);
   }
+  // Projects are gone: an old address shows the chat it also names, or else the start.
+  if (url.searchParams.has("project")) {
+    url.searchParams.delete("project");
+    url.searchParams.delete("settings");
+    return c.redirect(`${url.pathname}${url.search}`, 302);
+  }
   const requestedConversationId = url.searchParams.get("conversation") ?? undefined;
-  const requestedProjectId = url.searchParams.get("project") ?? undefined;
   const initialArtifactPath = url.searchParams.get("artifact");
-  const approvalsOpen = url.searchParams.get("approvals") === "1" && !requestedConversationId && !requestedProjectId;
+  const approvalsOpen = url.searchParams.get("approvals") === "1" && !requestedConversationId;
   // One personal Code at /app/assistant/code/<codeId>, shown with the shared Code page in the Code view.
   const detailCodeId = c.req.param("codeId");
   if (detailCodeId !== undefined && !/^c_[a-z0-9]{4,16}$/.test(detailCodeId)) return ssr.error(c, 404);
-  const codeOpen =
-    detailCodeId !== undefined ||
-    (!approvalsOpen && url.searchParams.get("code") === "1" && !requestedConversationId && !requestedProjectId);
+  const codeOpen = detailCodeId !== undefined || (!approvalsOpen && url.searchParams.get("code") === "1" && !requestedConversationId);
   // Gustav's settings, a view of the page only (the panel keeps its dialog).
   const prefsTab = embedded || detailCodeId !== undefined ? null : assistantPrefsTabFromHref(url.href);
   const prefsSkill = prefsTab ? assistantPrefsSkillFromHref(url.href) : null;
@@ -104,41 +104,18 @@ export default ssr<AuthContext>(async (c) => {
     const only = (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (stats[id] ? [[id, stats[id]] as const] : [])));
     return { own, managed: managed ? { ...managed, stats: only(managedIds) } : null, stats: only(ownIds) };
   };
-  // A Project the address names, with what its view shows: its chats, its context and, for its administrators'
-  // settings page, its models and access. It depends only on the address, so it loads beside everything else.
-  const projectSettingsRequested = !embedded && url.searchParams.get("settings") === "1";
-  const loadProject = async () => {
-    if (!requestedProjectId) return null;
-    const authority = auth.getAuthority(c);
-    const entry = aiProjects.context(authority, c.req.raw.signal);
-    const record = await aiProjects.getByShortId(requestedProjectId, entry);
-    if (!record) return null;
-    const view = { ...record, id: record.shortId };
-    const settingsOpen = projectSettingsRequested && view.permission === "admin";
-    const [chats, context, settingsSeed] = await Promise.all([
-      aiConversations.listConversationsPage({ ownerUserId: user.id, projectId: record.id, page: 1, perPage: 20 }),
-      loadAssistantProjectContextSnapshot(authority, { entry, record }),
-      settingsOpen
-        ? Promise.all([peopleAiModels(c.get("accessSubject")), aiProjects.listAccess(record.id, entry, locale)])
-            .then(([models, access]) => (access ? { models, access } : null))
-            .catch(() => null)
-        : null,
-    ]);
-    return { record, view, chats, context, settingsSeed, settingsOpen };
-  };
   // The live cursor comes before every read of the first view (`aiLive`): an event between the snapshot and a later
   // cursor would be lost, and the sidebar and chat would stay stale until the next one.
   const initialLiveCursor = await aiLive.cursor();
   // A chat the address names is read with everything else; without one, the page picks it from the sidebar below.
   const namedConversation =
-    requestedConversationId && !requestedProjectId && !approvalsOpen && !codeOpen && !prefsTab
+    requestedConversationId && !approvalsOpen && !codeOpen && !prefsTab
       ? aiConversations.getConversationByShortId({ shortId: requestedConversationId, ownerUserId: user.id })
       : null;
   // One stage for everything the first view needs that does not depend on another read (page audit 27.11.: six
   // stages one after another before).
   const [
     codePlace,
-    project,
     namedChat,
     [
       settings,
@@ -160,7 +137,6 @@ export default ssr<AuthContext>(async (c) => {
   ] = await Promise.all([
     // The panel names its place from the first paint, and knows whether that place could have Code at all.
     panelScope ? loadCodePlace(panelScope, invokeCode, catalog) : undefined,
-    loadProject(),
     namedConversation,
     Promise.all([
       assistantAiSettingsState(subject),
@@ -192,7 +168,7 @@ export default ssr<AuthContext>(async (c) => {
       prefsTab ? Promise.all([aiUserPrefs.get(user.id), coreSettings.get<boolean>("ai.openai_api_enabled")]).catch(() => null) : null,
       // Every settings tab shows the Skills count. The list and the head share this first read.
       prefsTab ? listPublicAiSkills(c).catch(() => null) : null,
-      // A Skill's editor: the Skill, its grants and Projects. Null: unreadable now, the editor reads it and says so.
+      // A Skill's editor: the Skill and its grants. Null: unreadable now, the editor reads it and says so.
       prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),
   ]);
@@ -201,7 +177,7 @@ export default ssr<AuthContext>(async (c) => {
         prefs: prefsRead[0],
         access: prefsRead[1] ? { baseUrl: `${publicCloudOrigin(appUrl)}/api/ai/openai/v1`, models: settings.options } : null,
         ...(prefsSkills ? { skills: prefsSkills } : {}),
-        ...(prefsSkillRead ? { skillEditor: prefsSkillRead } : {}),
+        ...(prefsSkillRead ? { skillEditor: { skill: prefsSkillRead.skill, access: prefsSkillRead.access } } : {}),
       }
     : null;
   // An app that does not answer right now leaves the place to the panel, which shows "Try again" in the bar.
@@ -222,20 +198,9 @@ export default ssr<AuthContext>(async (c) => {
   const hasCode = codeList !== undefined ? codeList === null || codeList.items.length > 0 : codeExists !== false;
   const status = { ...settings, liveDictationAvailable: liveDictation.available };
   const { conversations } = sidebar;
-  if (requestedProjectId && !project) return ssr.error(c, 404);
-  const activeProject = project?.view ?? null;
-  const projects = activeProject
-    ? sidebar.projects.some((entry) => entry.id === activeProject.id)
-      ? sidebar.projects.map((entry) => (entry.id === activeProject.id ? activeProject : entry))
-      : [...sidebar.projects, activeProject]
-    : sidebar.projects;
-  const projectChats = project?.chats ?? null;
-  const projectContext = project?.context ?? null;
-  const projectSettingsOpen = project?.settingsOpen ?? false;
-  const initialProjectSettingsSeed = project?.settingsSeed ?? null;
 
   const selectedConversationId =
-    activeProject || approvalsOpen || codeOpen || prefsTab
+    approvalsOpen || codeOpen || prefsTab
       ? null
       : (requestedConversationId ??
         (embedded ? placeConversationId : conversations.find((conversation) => !conversation.isDone)?.shortId) ??
@@ -246,7 +211,7 @@ export default ssr<AuthContext>(async (c) => {
       ? namedChat
       : await aiConversations.getConversationByShortId({ shortId: selectedConversationId, ownerUserId: user.id })
     : null;
-  if (!activeProject && requestedConversationId && !resolvedActiveConversation) return ssr.error(c, 404);
+  if (requestedConversationId && !resolvedActiveConversation) return ssr.error(c, 404);
   if (requestedConversationId && resolvedActiveConversation?.shortId !== requestedConversationId) {
     return c.redirect(
       resolvedActiveConversation ? `${basePath}?conversation=${encodeURIComponent(resolvedActiveConversation.shortId)}` : basePath,
@@ -334,22 +299,10 @@ export default ssr<AuthContext>(async (c) => {
     initialWakeupLines: initialWakeupLines,
     initialTabs: activeConversation && initialTabs ? { chatId: activeConversation.shortId, snapshot: initialTabs } : null,
     initialChatPanel: readChatPanelCookie(c.req.header("cookie")),
-    projects: projects,
-    initialProject: activeProject,
-    initialProjectChats: projectChats
-      ? {
-          ...projectChats,
-          items: projectChats.items.map((chat) => ({ ...chat, id: chat.shortId, projectId: activeProject!.id })),
-        }
-      : null,
-    initialProjectContext: projectContext,
     approvals: { ...(approvals !== undefined ? { page: approvals } : {}), open: approvalsOpen },
     initialPrefsTab: prefsTab,
     initialPrefsSkill: prefsSkill,
     initialPrefs,
-    // A Project's settings are its administrators' page on v2; the panel and everyone else get the Project.
-    initialProjectSettings: projectSettingsOpen,
-    initialProjectSettingsSeed,
     code: {
       has: hasCode,
       open: codeOpen,

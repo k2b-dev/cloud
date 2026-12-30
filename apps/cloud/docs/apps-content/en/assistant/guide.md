@@ -3,16 +3,16 @@ title: Work with Gustav
 navTitle: User guide
 section: Work
 order: 101
-description: Draft a reply in a private chat, check sources, and choose what to share with a Project.
-tags: [assistant, gustav, guide, chats, files, projects, skills]
-updated: 2026-12-13
+description: Draft a reply in a private chat, check sources, and reuse a workflow as a Skill.
+tags: [assistant, gustav, guide, chats, files, skills]
+updated: 2026-12-29
 ---
 
 # Work with Gustav
 
 ## Use Assistant
 
-1. Open **Gustav → New chat**. Choose **No Project** below the message field.
+1. Open **Gustav → New chat**.
 2. Enter this request and choose **Send message**.
 
    > Write a two-sentence reply here in the chat. The samples arrived on
@@ -139,9 +139,9 @@ next message starts a new one.
 
 ## Actions in Cloud search
 
-Choose **New chat** in Cloud search to start without sending a message. In a
-Project, the Project action starts a chat there. Use `Cmd/Ctrl+Alt+N` for a new
-chat or `D` outside a text field to mark an idle chat done or reopen it.
+Choose **New chat** in Cloud search to start without sending a message. Use
+`Cmd/Ctrl+Alt+N` for a new chat or `D` outside a text field to mark an idle
+chat done or reopen it.
 
 ### Search chats from the global palette
 
@@ -150,37 +150,7 @@ chat or `D` outside a text field to mark an idle chat done or reopen it.
 `Cmd/Ctrl+Shift+K` searches the open chat or opens chat search elsewhere.
 Select a message to jump to it, or use `Cmd/Ctrl+Enter` to open it in a new tab.
 
-In a Project, sidebar search finds your chats in that Project. To find the
-Project itself, choose **Search Projects** from **Projects** and enter part
-of its name or description. Remove the search chip to search all of Cloud.
-
-## Project access and linked Skills
-
-Choose **Projects → New Project** for work that needs the same background
-across chats. For example, put approved product names under **Context** and
-a rule to use those names under **Settings → Instructions**. Choose the
-Project before sending your first message.
-
-| Access | What each level adds |
-| --- | --- |
-| **View** | Start private chats and read the shared context, including copies of files and knowledge |
-| **Edit** | Add or change knowledge, files, and Cloud references under **Context** |
-| **Manage** | Change instructions, the default model, and access under **Settings** |
-
-Use **Add files**, **Add images**, or drop files into **Context** to share
-copies. Use a Cloud reference when each person should see the current source
-only if they already have access. A reference grants no access.
-
-Managers choose **Settings → Members → Invite** to change access for people,
-groups, service accounts, or all signed-in users. Changes apply immediately.
-Keep at least one manager. Projects and Skills cannot be public.
-
-Under **Context → Skills**, choose **+** to link a Skill. Linking and unlinking
-require **Manage** on both resources. Members inherit read access to the
-Skill, including its instructions and references. Editing rights stay unchanged.
-Unlinking or leaving the Project removes only inherited access. Direct grants
-and other Project memberships still apply. Skill managers see only the names
-of Projects they can access.
+## Skills
 
 Readable Skills start enabled. Gustav loads them when needed. A Skill grants
 no access to the resources it mentions. Under **Personalize → Skills**, you
@@ -190,14 +160,13 @@ can disable one for yourself without affecting other members.
 
 Open **Personalize → Personalization**. **Use in Gustav chats** controls
 whether saved memories inform future answers. **Learn from private chats**
-controls whether Gustav learns from your own messages, including private
-Project chats. Turn off both to stop using and learning memories. Review,
+controls whether Gustav learns from your own messages. Turn off both to stop using and learning memories. Review,
 edit, or delete existing entries under **Memories**.
 
 ## Image upload privacy
 
 Gustav removes location and device metadata from new JPEG, PNG, WebP,
-and GIF images in chats and Projects. Image quality, orientation, color profiles,
+and GIF images in chats. Image quality, orientation, color profiles,
 transparency, and supported animation stay intact. A malformed image can fail
 with HTTP 422. Export a fresh copy and try again.
 

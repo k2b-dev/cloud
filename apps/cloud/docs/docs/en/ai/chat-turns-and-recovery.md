@@ -530,8 +530,8 @@ Completion preserves history, files, access, and pinning; it is separate from
 archiving. The migration preserves previously finished chats as `true`.
 
 List and page filters `done=true|false` use the effective state. Omitting the
-filter includes both states. The sidebar returns all active chats without a
-per-project or pinned cap; finished chats remain paginated. Time-based state is
+filter includes both states. The sidebar lists up to 40 active chats, pinned
+ones first, and then offers the list of all chats; finished chats remain paginated. Time-based state is
 recomputed on reads without a background job or destructive archival.
 
 `aiConversations.getLatestTurn` reads the newest turn for an already-authorized

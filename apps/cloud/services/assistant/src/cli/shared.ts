@@ -2,7 +2,6 @@ import type { CloudCliContext } from "@k2b/cloud/cli";
 
 export const AI_API = "/api/ai";
 const ASSISTANT_API = "/api/assistant";
-const PROJECTS_API = "/api/ai/projects";
 
 export const queryString = (values: Record<string, string | number | boolean | null | undefined>): string => {
   const search = new URLSearchParams();
@@ -29,9 +28,6 @@ export const readApi = async <T>(ctx: CloudCliContext, path: string, init?: Requ
 
 export const readAssistantApi = async <T>(ctx: CloudCliContext, path: string, init?: RequestInit): Promise<T> =>
   ctx.readJson<T>(await ctx.fetch(`${ASSISTANT_API}${path}`, init));
-
-export const readProjectsApi = async <T>(ctx: CloudCliContext, path: string, init?: RequestInit): Promise<T> =>
-  ctx.readJson<T>(await ctx.fetch(`${PROJECTS_API}${path === "/" ? "" : path}`, init));
 
 export const printValue = (ctx: CloudCliContext, value: unknown, text?: string): void => {
   if (ctx.options.output === "json") ctx.json(value);

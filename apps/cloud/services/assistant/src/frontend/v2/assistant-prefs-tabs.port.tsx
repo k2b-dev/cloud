@@ -32,7 +32,7 @@ import type { SkillEditorSeed } from "./assistant-skill-editor.port";
  * The tabs of Gustav's settings beside Personalization, on v2: Chat, System prompt, Approvals and API access, each a
  * section with its words on the left as the approved mockup draws Personalization (screen 4, `.sec`). Also the
  * personalization list's state and its dialogs. A port (MOCKUP-PORT standard): the page places each tab in its Canvas.
- * Styles: `styles/project.port.css` (`.gs-*`) and `styles/prefs.port.css`.
+ * Styles: `styles/prefs.port.css`.
  */
 
 // Kept in sync with the server limits; browser code does not import server-only constants.

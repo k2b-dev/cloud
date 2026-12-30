@@ -34,101 +34,8 @@ export const emptyViewMotif = (view: ChatView, search: string): IllustrationName
   return "welcome";
 };
 
-export const createAllChats = (props: {
-  close: () => void;
-  initialView?: ChatView;
-  openConversation: (conversation: AiConversation) => Promise<ConversationOpenResult>;
-}) => {
-  const text = useAssistantText();
-  const locale = useLocale();
-  const t = () => assistantMessages.resolve([locale()]).t;
-  // One quiet filter beside the search instead of seven segments that wrap on narrow screens.
-  const chatViews = (): { value: ChatView; label: string }[] => [
-    { value: "all", label: text("All chats") },
-    { value: "unread", label: text("New responses") },
-    { value: "running", label: t().running },
-    { value: "needs_attention", label: t().needsAttention },
-    { value: "failed", label: t().failed },
-    { value: "done", label: text("Done") },
-    { value: "archived", label: text("Archived") },
-  ];
-  const [query, setQuery] = createSignal("");
-  const [view, setView] = createSignal<ChatView>(props.initialView ?? "all");
-  const [page, setPage] = createSignal(1);
-  const [requestQuery, setRequestQuery] = createSignal("");
-  /** One Project's chats, or every chat (null). */
-  const [project, setProjectFilter] = createSignal<string | null>(null);
-  let latestOpenRequestId = 0;
-  const source = createMemo(() => JSON.stringify({ query: requestQuery(), view: view(), page: page(), project: project() }));
-  const result = solidQuery.create<string, AiConversationPage, AssistantLiveInvalidation>({
-    source,
-    load: async (serialized, { abortSignal }) => {
-      const input = JSON.parse(serialized) as { query: string; view: ChatView; page: number; project: string | null };
-      const status =
-        input.view !== "all" && input.view !== "archived" && input.view !== "done" && input.view !== "open"
-          ? (input.view as AiConversationStatusFilter)
-          : undefined;
-      return assistantApi.listConversationsPage({
-        q: input.query || undefined,
-        page: input.page,
-        perPage: PER_PAGE,
-        archived: input.view === "archived",
-        done: input.view === "done" ? true : input.view === "open" ? false : undefined,
-        projectId: input.project ?? undefined,
-        status,
-        signal: abortSignal,
-      });
-    },
-  });
-  const live = useAssistantLive();
-  const unregister = live.register({
-    matches: matchesAssistantInvalidation(["conversation-list", "project-list"]),
-    invalidate: (invalidation) => result.invalidate(invalidation),
-  });
-  onCleanup(unregister);
-
-  createEffect(() => {
-    const value = query().trim();
-    const timer = window.setTimeout(() => setRequestQuery(value), 180);
-    onCleanup(() => window.clearTimeout(timer));
-  });
-
-  createEffect(() => {
-    const value = result.data();
-    if (!value) return;
-    const lastPage = Math.max(1, Math.ceil(value.total / value.perPage));
-    if (value.page > lastPage) setPage(lastPage);
-  });
-
-  const search = (value: string) => {
-    setPage(1);
-    setQuery(value);
-  };
-  const selectView = (next: ChatView) => {
-    setPage(1);
-    setView(next);
-  };
-  const totalPages = () => Math.max(1, Math.ceil((result.data()?.total ?? 0) / (result.data()?.perPage ?? PER_PAGE)));
-  const openConversation = async (conversation: AiConversation): Promise<ConversationOpenResult> => {
-    const requestId = ++latestOpenRequestId;
-    const opened = await props.openConversation(conversation);
-    if (requestId !== latestOpenRequestId) return "stale";
-    if (opened !== "stale") props.close();
-    return opened;
-  };
-  onCleanup(() => {
-    latestOpenRequestId += 1;
-  });
-
-  const selectProject = (next: string | null) => {
-    setPage(1);
-    setProjectFilter(next);
-  };
-  return { chatViews, query, search, view, selectView, project, selectProject, page, setPage, result, totalPages, openConversation };
-};
-
-/** The page request of a view: its done and archived flags and its state filter, for the chosen Project and search. */
-const pageRequest = (input: { query: string; view: ChatView; project: string | null }) => ({
+/** The page request of a view: its done and archived flags and its state filter, for the search. */
+const pageRequest = (input: { query: string; view: ChatView }) => ({
   q: input.query || undefined,
   archived: input.view === "archived",
   done: input.view === "done" ? true : input.view === "open" ? false : undefined,
@@ -136,13 +43,12 @@ const pageRequest = (input: { query: string; view: ChatView; project: string | n
     input.view !== "all" && input.view !== "archived" && input.view !== "done" && input.view !== "open"
       ? (input.view as AiConversationStatusFilter)
       : undefined,
-  projectId: input.project ?? undefined,
 });
 
 /**
- * All chats as one scrolling list (v2): the same views, search and Project filter as `createAllChats`, but the pages
- * of `PER_PAGE` chats follow one another as the person scrolls (`loadMore`), for a list without a bound. A changed
- * view, search or Project starts again at the first page; a live change reads the loaded pages again.
+ * All chats as one scrolling list: the pages of `PER_PAGE` chats follow one another as the person scrolls (`loadMore`),
+ * for a list without a bound. A changed view or search starts again at the first page; a live change reads the loaded
+ * pages again.
  */
 export const createAllChatsFeed = (props: {
   close: () => void;
@@ -163,15 +69,14 @@ export const createAllChatsFeed = (props: {
   ];
   const [query, setQuery] = createSignal("");
   const [view, setView] = createSignal<ChatView>(props.initialView ?? "open");
-  const [project, setProject] = createSignal<string | null>(null);
   const [requestQuery, setRequestQuery] = createSignal("");
   let latestOpenRequestId = 0;
-  const source = createMemo(() => JSON.stringify({ query: requestQuery(), view: view(), project: project() }));
+  const source = createMemo(() => JSON.stringify({ query: requestQuery(), view: view() }));
   const feed = solidQuery.createInfinite<string, AiConversationPage, number, AssistantLiveInvalidation>({
     source,
     loadPage: (serialized, { cursor, abortSignal }) =>
       assistantApi.listConversationsPage({
-        ...pageRequest(JSON.parse(serialized) as { query: string; view: ChatView; project: string | null }),
+        ...pageRequest(JSON.parse(serialized) as { query: string; view: ChatView }),
         page: cursor ?? 1,
         perPage: PER_PAGE,
         signal: abortSignal,
@@ -181,7 +86,7 @@ export const createAllChatsFeed = (props: {
   const live = useAssistantLive();
   onCleanup(
     live.register({
-      matches: matchesAssistantInvalidation(["conversation-list", "project-list"]),
+      matches: matchesAssistantInvalidation(["conversation-list"]),
       invalidate: (invalidation) => feed.invalidate(invalidation),
     }),
   );
@@ -207,8 +112,6 @@ export const createAllChatsFeed = (props: {
     search: setQuery,
     view,
     selectView: setView,
-    project,
-    selectProject: setProject,
     feed,
     items,
     total: () => feed.pages()[0]?.total,

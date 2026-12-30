@@ -121,11 +121,6 @@ export const artifactMessages = i18n.define({
       DB_NOT_CONNECTED: "Create a table with code_database before using the app database.",
       DB_SERVER_IN_USE: "This server still owns app databases or pending cleanup. It cannot be replaced or cleared yet.",
 
-      projects: "Projects",
-      projectAccessTitle: "Access through projects",
-      inaccessibleProject: "Project without access to its details",
-      projectScriptsHelp:
-        "Members of these projects can use this published Studio App and its shared app data. Editing permissions stay unchanged.",
       add: "Add",
       administration: "Studio administration",
       storageHelp: "Shared storage counts cover server files and JSON. Personal JSON is shown only to its owner.",
@@ -179,7 +174,6 @@ export const artifactMessages = i18n.define({
       loadFailed: "This content could not be loaded.",
       retry: "Try again",
       sources: "Sources",
-      knowledge: "Project knowledge",
       context: "Context",
       sourceMissing: "This source file no longer exists.",
       createReview: "Create this private app:",
@@ -354,11 +348,6 @@ export const artifactMessages = i18n.define({
       DB_SERVER_IN_USE:
         "Dieser Server enthält noch App-Datenbanken oder ausstehende Bereinigungen und kann noch nicht ersetzt oder geleert werden.",
 
-      projects: "Projekte",
-      projectAccessTitle: "Zugriff über Projekte",
-      inaccessibleProject: "Projekt ohne Zugriff auf Details",
-      projectScriptsHelp:
-        "Mitglieder dieser Projekte können die veröffentlichte Studio App und ihre geteilten App-Daten nutzen. Bearbeitungsrechte bleiben unverändert.",
       add: "Hinzufügen",
       administration: "Studio-Administration",
       storageHelp: "Die Zahlen zeigen gemeinsame Server-Dateien und JSON. Persönliches JSON sieht nur die jeweilige Person.",
@@ -412,7 +401,6 @@ export const artifactMessages = i18n.define({
       loadFailed: "Dieser Inhalt konnte nicht geladen werden.",
       retry: "Erneut versuchen",
       sources: "Quellen",
-      knowledge: "Projektwissen",
       context: "Kontext",
       sourceMissing: "Diese Quelldatei existiert nicht mehr.",
       createReview: "Diese private App erstellen:",

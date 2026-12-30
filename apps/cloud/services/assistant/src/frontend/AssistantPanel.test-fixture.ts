@@ -171,10 +171,6 @@ export function assistantPanelFixture() {
       initialArtifactPath: null,
       initialDetail: id ? detail(id) : null,
       initialContext: null,
-      projects: [],
-      initialProject: null,
-      initialProjectChats: null,
-      initialProjectContext: null,
       approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
     };
   };
@@ -190,7 +186,7 @@ export function assistantPanelFixture() {
           .catch(() => null),
       });
     if (path === "/api/assistant/workspace/sidebar")
-      return Response.json({ conversations: [...conversations.values()], projects: [], doneCount: 0, questions: { items: [], count: 0 } });
+      return Response.json({ conversations: [...conversations.values()], doneCount: 0, questions: { items: [], count: 0 } });
     if (path === "/api/approvals") return Response.json({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
     if (!path.startsWith("/api/ai/")) return null;
     if (path === "/api/ai/conversations" && request.method === "POST") {

@@ -23,13 +23,9 @@ apps/cloud/services/assistant/src/frontend/AssistantChatContextBox.tsx | state |
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | line | fallback p
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | state | assistant-sidebar-empty
 apps/cloud/services/assistant/src/frontend/AssistantCodeBlock.tsx | line | fallback li
-apps/cloud/services/assistant/src/frontend/AssistantEmptyChat.tsx | state | assistant-empty-project
 apps/cloud/services/assistant/src/frontend/v2/AssistantAllChatsDialogV2.tsx | icon | Empty icon
 apps/cloud/services/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
 apps/cloud/services/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
-apps/cloud/services/assistant/src/frontend/v2/AssistantProjectV2.tsx | line | fallback p
-apps/cloud/services/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
-apps/cloud/services/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
 apps/cloud/services/assistant/src/pwa/AllChats.tsx | icon | Placeholder icon
 apps/cloud/services/assistant/src/pwa/AllChats.tsx | state | assistant-pwa-empty
 apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx | icon | Placeholder icon

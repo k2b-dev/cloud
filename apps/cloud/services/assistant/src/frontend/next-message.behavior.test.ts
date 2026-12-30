@@ -35,7 +35,7 @@ test("the latest answer's suggestion stands while nothing else waits", () => {
   view.setBlocked(true);
   expect(view.next()).toBeUndefined();
   view.setBlocked(false);
-  // A Project composer has no chat of its own.
+  // A new chat has none of its own yet.
   view.setConversationId(null);
   expect(view.next()).toBeUndefined();
   view.dispose();

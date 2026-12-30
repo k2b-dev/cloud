@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
 import { AnchoredPopover, Button, formatFileViewSize, IconButton, IconButtonLink, Placeholder, Skeleton, useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, on, Show, untrack } from "solid-js";
@@ -199,7 +198,6 @@ function BoxGroup(props: {
 export function AssistantChatContextBox(props: {
   state: ChatSidebarState;
   actions: ContextBoxActions;
-  project?: AiProject | null;
   frozen: Accessor<boolean>;
   variant: "island" | "popover" | "sheet";
   headingId?: string;
@@ -225,7 +223,6 @@ export function AssistantChatContextBox(props: {
       locale: locale(),
       // Whole kilobytes keep the place at the row's end narrow.
       formatSize: (bytes) => formatFileViewSize(bytes < 1024 * 1024 ? Math.round(bytes / 1024) * 1024 : bytes, locale()),
-      project: props.project?.name ?? null,
       copy: {
         results: t.results,
         sourcesSummary: t.boxSourcesSummary,
@@ -361,7 +358,6 @@ export function AssistantChatContextPlaces(props: {
   chatId: string | null;
   state: ChatSidebarState;
   actions: ContextBoxActions;
-  project?: AiProject | null;
   /** The chat's title, for the head row on phones, where the app's head names only the app. */
   title?: string | null;
   onSheet: () => void;
@@ -448,7 +444,6 @@ export function AssistantChatContextPlaces(props: {
               variant="island"
               state={props.state}
               actions={props.actions}
-              project={props.project}
               frozen={freeze.frozen}
               handlers={freeze.handlers}
               headingId="assistant-chat-context-title"
@@ -467,13 +462,7 @@ export function AssistantChatContextPlaces(props: {
         class="assistant-context-popover"
       >
         {/* While open, it keeps what the person reads; news wait behind "New · n". */}
-        <AssistantChatContextBox
-          variant="popover"
-          state={props.state}
-          actions={popoverActions}
-          project={props.project}
-          frozen={() => true}
-        />
+        <AssistantChatContextBox variant="popover" state={props.state} actions={popoverActions} frozen={() => true} />
       </AnchoredPopover>
     </>
   );

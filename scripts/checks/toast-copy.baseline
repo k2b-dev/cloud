@@ -4,9 +4,6 @@
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
 apps/cloud/services/assistant/src/frontend/AssistantChatSidebar.tsx | untitled | error instanceof Error ? error.message : String(error)
-apps/cloud/services/assistant/src/frontend/AssistantProjectView.tsx | untitled | error instanceof Error ? error.message : String(error)
-apps/cloud/services/assistant/src/frontend/AssistantProjectView.tsx | untitled | success
-apps/cloud/services/assistant/src/frontend/AssistantProjectsDialog.tsx | untitled | text("Project created")
 apps/cloud/services/assistant/src/frontend/assistant-dictation.tsx | untitled | t().alreadyInserted
 apps/cloud/services/assistant/src/frontend/assistant-workspace.tsx | untitled | contextText("Failed to dismiss the suggestion")
 apps/cloud/services/assistant/src/frontend/assistant-workspace.tsx | untitled | t().tabsNotSaved
