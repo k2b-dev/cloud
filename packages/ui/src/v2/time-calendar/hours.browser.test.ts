@@ -780,8 +780,10 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
   });
 }, 40_000);
 
-test("a page comes and goes in a place that stays, and the focus and a marked text beside it stay, also when all places move", async () => {
-  await pages.open(scene({ events: manyEvents(300) }), WIDE, async (page) => {
+test("a page comes and goes in a place that stays, and the event with the focus stays the same element, also when all places move", async () => {
+  // the week in which all places move, long after the last of the many events
+  const later = { id: "later", title: "Herbst planen", start: `${week(23)}T10:00`, end: `${week(23)}T11:30` };
+  await pages.open(scene({ events: [...manyEvents(300), later] }), WIDE, async (page) => {
     await rested(page);
     await page.evaluate(() => {
       const seen = { moved: 0 };
@@ -812,22 +814,20 @@ test("a page comes and goes in a place that stays, and the focus and a marked te
         await rested(page);
       }
     };
-    /** Takes an entry of the week in front by its focus and marks its title. */
+    /** Gives the focus to an entry of the week in front. No text of the calendar can be marked, so the focus is what can get lost. */
     const take = () =>
       front(page, "[data-entry]:not([data-look='bar'])")
         .first()
         .evaluate((entry: HTMLElement) => {
           entry.focus({ preventScroll: true });
-          getSelection()!.selectAllChildren(entry);
-          return { id: entry.dataset.entry!, text: entry.textContent! };
+          Reflect.set(window, "taken", entry);
+          return entry.dataset.entry!;
         });
-    // The range itself, because nobody can mark an entry with the mouse and the selection leaves out such text.
-    const marked = () => page.evaluate(() => (getSelection()!.rangeCount > 0 ? getSelection()!.getRangeAt(0).toString() : undefined));
+    const isStillThere = () => page.evaluate(() => (Reflect.get(window, "taken") as Element).isConnected);
 
-    const before = await take();
-    expect(before.text).not.toBe("");
+    await take();
     await turn(2);
-    expect(await marked()).toBe(before.text);
+    expect(await isStillThere()).toBe(true);
     expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
 
     // Close to its end all places move to the middle, and the week in front stays what it is.
@@ -835,12 +835,12 @@ test("a page comes and goes in a place that stays, and the focus and a marked te
     expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
     await arrow(page, "on").click();
     await front(page, "[data-entry]:not([data-look='bar'])").first().waitFor();
-    const { id, text } = await take();
+    const id = await take();
     await rested(page);
     const after = await places();
     expect(after).toMatchObject({ most: 1, inOrder: true, focused: id });
     expect(after.moved).toBeGreaterThan(0);
-    expect(await marked()).toBe(text);
+    expect(await isStillThere()).toBe(true);
     expect(await stand(page)).toMatchObject({ day: week(23), off: 0 });
   });
 }, 40_000);
