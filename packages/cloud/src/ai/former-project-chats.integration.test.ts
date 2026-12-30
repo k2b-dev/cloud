@@ -701,6 +701,7 @@ suiteFor(
     const expected = await waitsAndAnswers(ordinary);
     // Each of the first two stands in the list until it is answered; a question of the model waits in the chat only.
     const nothing = { count: 0, listed: [] };
+    const asked = { ...survey, questions: survey.questions.map((question) => ({ ...question, required: false })) };
     const waiting = (kind: string) => ({
       count: 1,
       listed: [expect.objectContaining({ kind, here: true, conversationTitle: "Standplan" })],
@@ -708,7 +709,7 @@ suiteFor(
     expect(expected).toEqual([
       ...[waiting("approval"), [["mail.draft.send", "approval", {}]], 200, nothing, []],
       ...[waiting("secret"), [["code_secret", "client_tool", { name: "API" }]], 200, nothing, []],
-      ...["waiting_for_action", nothing, [["survey", "client_tool", survey]], 200, nothing, [], "completed"],
+      ...["waiting_for_action", nothing, [["survey", "client_tool", asked]], 200, nothing, [], "completed"],
     ]);
     for (const access of ["open", "closed"] as const) {
       const chat = await formerChat(access);
