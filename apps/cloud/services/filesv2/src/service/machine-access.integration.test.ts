@@ -3,7 +3,8 @@ import { type ProcessSync, redis, sql, startProcessSync } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { type AccessSubject, type AuthContext, auth, type RequestActor, type RequestAuthority, requireInvocation } from "@k2b/cloud/server";
 import { requireAppAccess } from "@k2b/cloud/server/middleware/app-access";
-import { accounts, coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { accounts, coreSettings, mandates, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
 import { invocationAuthorityFromRequest } from "@k2b/cloud/services/identity/invocation-authority";
 import { issueInvocationToken } from "@k2b/cloud/services/identity/issue-invocation";
 import { Filegate } from "@k2b/filegate";
@@ -671,6 +672,139 @@ suite("Files machine storage through actual API tokens", () => {
     await denied(await publicRequest(linkPath(download.url)));
     await expect(service.editorFileInfo(editor.token, editorRef)).rejects.toMatchObject({ status: 403 });
   }, 60_000);
+  test("a download link under a mandate for an account of a person opens while the account, the person and the mandate are current", async () => {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES('files-mandate-person','local','user','Fixture person') RETURNING id`;
+    const person = await accounts.users.get({ id: row!.id });
+    if (!person) throw new Error("Missing person");
+    const valueOf = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
+      if (!result.ok) throw new Error(result.error.message);
+      return result.data;
+    };
+    // A storage of another account that is shared with the person, and with an account of the organization.
+    const organization = valueOf(
+      await serviceAccountCredentials.createServiceAccountWithKey({
+        owner: { type: "organization", actor: admin.user },
+        name: "Files mandate storage",
+      }),
+    );
+    const organizationId = organization.credential.serviceAccountId;
+    const storage = await service.createMachineStorage(call(), { ownerId: organizationId, area: "cloud" });
+    await service.grantStorage(call(), storage.id, {
+      path: "",
+      principal: { type: "service_account", serviceAccountId: organizationId },
+      permission: "write",
+    });
+    await service.grantStorage(call(), storage.id, { path: "", principal: { type: "user", userId: person.id }, permission: "read" });
+    const base = `/bases/${storage.baseId}`;
+    const upload = await data<{ id: string; url: string }>(
+      await request(organization.token, `${base}/uploads`, "POST", {
+        idempotencyKey: Bun.randomUUIDv7(),
+        path: "report.txt",
+        size: 3,
+        onConflict: "error",
+      }),
+    );
+    const linkPath = (url: string) => new URL(url).pathname.replace("/share/filesv2", "");
+    expect((await publicRequest(`${linkPath(upload.url)}?segment=0`, { method: "PUT", body: "abc" })).status).toBe(200);
+    await data(await request(organization.token, `${base}/uploads/${upload.id}/commit`, "POST", {}));
+    const id = await entryRef(storage.baseId, { path: "report.txt" });
+
+    const operation = "capability.query:content.download";
+    const create = async (subject: { type: "user" | "service_account"; id: string }, userId = person.id) =>
+      valueOf(
+        await mandates.create({
+          subject,
+          ownerAppId: "filesv2",
+          workloadType: "fixture.job",
+          workloadId: crypto.randomUUID(),
+          policy: { version: 1, apps: ["filesv2"], operations: [operation], actions: "deny" },
+          authority: { kind: "interactive", userId },
+        }),
+      );
+    const contextOf = (actor: RequestActor, accessSubject: AccessSubject): CapabilityExecutionContext => ({
+      actor,
+      accessSubject,
+      user: null,
+      locale: "en",
+      origin: "http",
+      requestId: "mandate-link-fixture",
+      signal: new AbortController().signal,
+      idempotencyKey: Bun.randomUUIDv7(),
+    });
+    /** The caller that Core and the receiving application make of a mandate. */
+    const mandateContext = async (mandateId: string) => {
+      const issued = valueOf(
+        await mandates.validateIssueAuthority({ mandateId, ownerAppId: "filesv2", targetAppId: "filesv2", operation }),
+      );
+      const authority = await resolveInvocationAuthority({
+        ...invocationAuthorityFromMandate(issued),
+        act: { sub: "app:filesv2" },
+        jti: crypto.randomUUID(),
+        exp: Math.floor(Date.now() / 1000) + 30,
+      });
+      if (!authority) throw new Error("The mandate is not current");
+      return contextOf(authority.actor, authority.accessSubject);
+    };
+    const link = async (context: CapabilityExecutionContext) => {
+      const result = await fileQueries["content.download"].run({ id }, context);
+      return result.ok ? linkPath(result.data.data.url) : null;
+    };
+    const open = async (path: string | null) => {
+      if (!path) return "no link";
+      const response = await publicRequest(path);
+      const body = await response.text();
+      return response.status === 200 ? body : response.status;
+    };
+
+    const account = valueOf(await serviceAccounts.createUserDelegated({ name: "Night work", delegatedUserId: person.id })).id;
+    const keyAccount = valueOf(await serviceAccounts.createUserDelegated({ name: "Person key", delegatedUserId: person.id })).id;
+    const key = valueOf(await serviceAccountCredentials.createApiToken({ serviceAccountId: keyAccount, name: "Person key", scopes: null }));
+    const mandate = await create({ type: "service_account", id: account });
+    const underMandate = await mandateContext(mandate.id);
+    expect(await open(await link(await mandateContext((await create({ type: "user", id: person.id })).id)))).toBe("abc");
+    expect(await open(await link(await capabilityContext(key.token)))).toBe("abc");
+    expect(await open(await link(underMandate))).toBe("abc");
+
+    // An empty list of scopes without such a mandate still allows nothing: of a key, of an OAuth sign-in, and of another account.
+    const { actor } = underMandate;
+    if (actor.kind !== "service_account") throw new Error("Missing account");
+    const { unscoped, delegation, ...empty } = actor;
+    expect(unscoped).toBe(true);
+    const keyLink = await link(await capabilityContext(key.token));
+    await sql`UPDATE auth.service_account_credentials SET scopes='{}' WHERE id=${key.credential.id}::uuid`;
+    expect(await open(keyLink)).toBe(403);
+    for (const limited of [
+      { ...empty, credentialId: key.credential.id },
+      { ...empty, oauthClientId: "fixture-client" },
+      { ...empty, delegation },
+    ])
+      expect(await link(contextOf(limited, underMandate.accessSubject))).toBeNull();
+    const other = await create({ type: "service_account", id: organizationId }, admin.user.id);
+    expect(await link(await mandateContext(other.id))).toBeNull();
+
+    // Each of the three stops a link that exists, and a link from before a lock stays closed after the unlock.
+    const paused = await link(underMandate);
+    valueOf(
+      await mandates.pause({
+        mandateId: mandate.id,
+        expectedRevision: mandate.revision,
+        authority: { kind: "interactive", userId: person.id },
+      }),
+    );
+    expect(await open(paused)).toBe(403);
+    const second = await create({ type: "service_account", id: account });
+    const disabled = await link(await mandateContext(second.id));
+    await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${account}::uuid`;
+    expect(await open(disabled)).toBe(403);
+    await sql`UPDATE auth.service_accounts SET status='active' WHERE id=${account}::uuid`;
+    const locked = await link(await mandateContext((await create({ type: "service_account", id: account })).id));
+    await sql`UPDATE auth.users SET status='locked' WHERE id=${person.id}::uuid`;
+    expect(await open(locked)).toBe(403);
+    await sql`UPDATE auth.users SET status='active' WHERE id=${person.id}::uuid`;
+    expect(await open(locked)).toBe(403);
+    expect(await open(await link(await mandateContext((await create({ type: "service_account", id: account })).id)))).toBe("abc");
+  }, 60_000);
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: no grant, exact grants, path/resource/scope caps, transfers, sharing, revoke and disable`, async () => {
       const created = await serviceAccounts.createStandalone({ name: `Files ${kind}`, kind, createdBy: admin.user.id });
@@ -1173,6 +1307,10 @@ suite("Files machine storage through actual API tokens", () => {
       const download = await data<{ url: string }>(await request(bearer, `${base}/download`, "POST", { path: "oauth.odt" }));
       const transferPath = new URL(download.url).pathname.replace("/share/filesv2", "");
       expect(await (await publicRequest(transferPath)).text()).toBe("abc");
+      const emptyLink = await data<{ url: string }>(await request(bearer, `${base}/download`, "POST", { path: "oauth.odt" }));
+      const emptyToken = new URL(emptyLink.url).pathname.split("/").at(-1)!;
+      await sql`UPDATE filesv2.transfer_tickets SET scopes='{}' WHERE digest=${new Bun.CryptoHasher("sha256").update(emptyToken).digest("hex")}`;
+      expect((await publicRequest(`/transfer/${emptyToken}`)).status).toBe(403);
       const editor = await data<OfficeEditorLaunch>(await request(bearer, `${base}/editor`, "POST", { path: "oauth.odt" }));
       const ref = new URL(new URL(editor.action).searchParams.get("WOPISrc")!).pathname.split("/").at(-1)!;
       expect(verifyEditorToken(editor.token)?.machine).toMatchObject({
