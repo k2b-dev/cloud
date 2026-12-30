@@ -417,6 +417,7 @@ beforeAll(async () => {
       // A quiet stream: it stays open and sends nothing while the picture is taken.
       if (path === `${chat}/stream`) return new Response(new ReadableStream({}), { headers: { "content-type": "text/event-stream" } });
       if (path === `${chat}/viewed`) return Response.json({});
+      if (path === `${chat}/draft`) return Response.json({ content: [], revision: 0, updatedAt: null });
       if (path === `${chat}/queue` || path === `${chat}/timeline`) return Response.json([]);
       if (path === `${chat}/dictations`) return Response.json({ items: [], nextCursor: null });
       const quiet: Record<string, unknown> = {

@@ -201,6 +201,8 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       try {
         return await host.fetch(path, { ...init, headers, signal: AbortSignal.any(signals) });
       } catch (error) {
+        // The editor is gone: this is no failed request that somebody may send again.
+        if (lifetime.signal.aborted) throw lifetime.signal.reason;
         if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
         diagnostic(error.message);
         const required = RequestError.authRequired(undefined, SIGN_IN);

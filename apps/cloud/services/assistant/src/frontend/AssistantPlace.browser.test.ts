@@ -639,7 +639,7 @@ describe("Gustav at a place", () => {
       for (const expected of [3, 4]) {
         await h.page.getByRole("button", { name: "Erstellen erneut versuchen", exact: true }).click();
         await poll(() => h.created.length, expected);
-        await h.page.getByText("Erstellen der Unterhaltung ist unklar", { exact: true }).waitFor();
+        await h.page.getByText("Ein erneuter Versuch verwendet dieselbe Anfrage.").waitFor();
         expect(h.created[expected - 1]).toEqual(h.created[0]);
         expect(new URL(h.page.url()).searchParams.get("conversation")).toBe("Pnew01");
       }
