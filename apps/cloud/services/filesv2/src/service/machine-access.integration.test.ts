@@ -711,7 +711,10 @@ suite("Files machine storage through actual API tokens", () => {
     const id = await entryRef(storage.baseId, { path: "report.txt" });
 
     const operation = "capability.query:content.download";
-    const create = async (subject: { type: "user" | "service_account"; id: string }, userId = person.id) =>
+    const create = async (
+      subject: { type: "user" | "service_account"; id: string },
+      authority: Parameters<typeof mandates.create>[0]["authority"] = { kind: "interactive", userId: person.id },
+    ) =>
       valueOf(
         await mandates.create({
           subject,
@@ -719,7 +722,7 @@ suite("Files machine storage through actual API tokens", () => {
           workloadType: "fixture.job",
           workloadId: crypto.randomUUID(),
           policy: { version: 1, apps: ["filesv2"], operations: [operation], actions: "deny" },
-          authority: { kind: "interactive", userId },
+          authority,
         }),
       );
     const contextOf = (actor: RequestActor, accessSubject: AccessSubject): CapabilityExecutionContext => ({
@@ -748,10 +751,10 @@ suite("Files machine storage through actual API tokens", () => {
     };
     const link = async (context: CapabilityExecutionContext) => {
       const result = await fileQueries["content.download"].run({ id }, context);
-      return result.ok ? linkPath(result.data.data.url) : null;
+      if (!result.ok) throw new Error("No download link");
+      return linkPath(result.data.data.url);
     };
-    const open = async (path: string | null) => {
-      if (!path) return "no link";
+    const open = async (path: string) => {
       const response = await publicRequest(path);
       const body = await response.text();
       return response.status === 200 ? body : response.status;
@@ -779,9 +782,9 @@ suite("Files machine storage through actual API tokens", () => {
       { ...empty, oauthClientId: "fixture-client" },
       { ...empty, delegation },
     ])
-      expect(await link(contextOf(limited, underMandate.accessSubject))).toBeNull();
-    const other = await create({ type: "service_account", id: organizationId }, admin.user.id);
-    expect(await link(await mandateContext(other.id))).toBeNull();
+      await expect(link(contextOf(limited, underMandate.accessSubject))).rejects.toMatchObject({ status: 403 });
+    const other = await create({ type: "service_account", id: organizationId }, { kind: "admin", userId: admin.user.id });
+    await expect(link(await mandateContext(other.id))).rejects.toMatchObject({ status: 403 });
 
     // Each of the three stops a link that exists, and a link from before a lock stays closed after the unlock.
     const paused = await link(underMandate);
