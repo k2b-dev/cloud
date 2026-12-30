@@ -1,7 +1,7 @@
 import { Lexer, type Token, Tokenizer, type Tokens } from "marked";
 
 /** End of the line that starts at `from`, without its line break. */
-export const lineEnd = (source: string, from: number): number => {
+const lineEnd = (source: string, from: number): number => {
   const end = source.indexOf("\n", from);
   return end < 0 ? source.length : end;
 };
@@ -10,7 +10,7 @@ export const lineEnd = (source: string, from: number): number => {
  * Length of the paragraph that starts `source`. It asks marked's rule about one line after the other: whether a line ends
  * the paragraph shows in that line and the next one, the second line of a table.
  */
-export const paragraphLength = (source: string, rule: RegExp): number => {
+const paragraphLength = (source: string, rule: RegExp): number => {
   let end = lineEnd(source, 0);
   while (end > 0 && end < source.length) {
     const next = lineEnd(source, end + 1);
@@ -64,13 +64,15 @@ class LineRule extends RegExp {
   }
 }
 
+export const PARAGRAPH_BY_LINE = new LineRule((source) => {
+  const raw = source.slice(0, paragraphLength(source, Lexer.rules.block.gfm.paragraph));
+  return [raw, raw];
+});
+
 const LINE_RULES = {
   blockquote: new LineRule((source) => [source.slice(0, quoteExtent(source).length)]),
   lheading: new LineRule(underlinedHeading),
-  paragraph: new LineRule((source) => {
-    const raw = source.slice(0, paragraphLength(source, Lexer.rules.block.gfm.paragraph));
-    return [raw, raw];
-  }),
+  paragraph: PARAGRAPH_BY_LINE,
 };
 
 /** Stands in for the lexer of a list, whose lines alone tell where it ends. */
@@ -185,4 +187,10 @@ export const blockLexer = (tokenizer: Tokenizer, options: Lexer["options"] = { g
   const lexer = new Lexer({ ...options, tokenizer });
   tokenizer.rules = { ...tokenizer.rules, block: { ...tokenizer.rules.block, ...LINE_RULES } };
   return lexer;
+};
+
+export const createBlockTokenizer = (): Tokenizer => {
+  const tokenizer = new BlockTokenizer();
+  blockLexer(tokenizer);
+  return tokenizer;
 };

@@ -1,6 +1,6 @@
 import { Lexer, Marked, type MarkedExtension, Tokenizer, type TokenizerAndRendererExtension } from "marked";
 import { NOTICE_CARD_CLASSES } from "../surfaces/notice-card-classes";
-import { BlockTokenizer, blockLexer, lineEnd, paragraphLength } from "./markdown-block-tokenizer";
+import { BlockTokenizer, blockLexer, createBlockTokenizer, PARAGRAPH_BY_LINE } from "./markdown-block-tokenizer";
 import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from "./markdown-info-block-messages";
 
 /**
@@ -36,7 +36,8 @@ import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from
 
 const TYPES = ["note", "info", "success", "warning", "danger"] as const;
 
-const OCTAGON = [
+const DANGER = [
+  "danger",
   "M12.802 2.165l5.575 2.389c.48 .206 .863 .589 1.07 1.07l2.388 5.574c.22 .512 .22 1.092 0 1.604l-2.389 5.575c-.206 .48 -.589 .863 -1.07 1.07l-5.574 2.388c-.512 .22 -1.092 .22 -1.604 0l-5.575 -2.389a2.036 2.036 0 0 1 -1.07 -1.07l-2.388 -5.574a2.036 2.036 0 0 1 0 -1.604l2.389 -5.575c.206 -.48 .589 -.863 1.07 -1.07l5.574 -2.388a2.036 2.036 0 0 1 1.604 0",
   "M12 8v4",
   "M12 16h.01",
@@ -56,7 +57,7 @@ const LOOKS = {
     "M10.363 3.591l-8.106 13.534a1.914 1.914 0 0 0 1.636 2.871h16.214a1.914 1.914 0 0 0 1.636 -2.87l-8.106 -13.536a1.914 1.914 0 0 0 -3.274 0",
     "M12 16h.01",
   ],
-  danger: ["danger", ...OCTAGON],
+  danger: DANGER,
   tip: [
     "success",
     "M3 12h1m8 -9v1m8 8h1m-15.4 -6.4l.7 .7m12.1 -.7l-.7 .7",
@@ -71,7 +72,7 @@ const LOOKS = {
     "M19 16v3",
     "M19 22v.01",
   ],
-  caution: ["danger", ...OCTAGON],
+  caution: DANGER,
 };
 
 /** The look of every other word. */
@@ -120,10 +121,14 @@ export type MarkdownInfoBlockRenderInput = {
   locale?: string;
 };
 
+/** The five types, as a word names them in any letter case. */
+const typeOf = (word: string) => TYPES.find((type) => type === word.toLowerCase());
+
 const NAMES = TYPES.join("|");
+const MARK = `:::(?:${NAMES})(?=[ \t\n]|$)`;
 const OPENER = new RegExp(`^( {0,3}):::(${NAMES})(?:[ \t]+(.*?))?[ \t]*$`, "i");
-const START = new RegExp(`^ {0,3}(?::::(?:${NAMES})(?=[ \t\n]|$)|>[ \t]*\\[!)`, "i");
-const OPENERS = new RegExp(`(?<=^|\n) {0,3}:::(?:${NAMES})(?=[ \t\n]|$)`, "gi");
+const START = new RegExp(`^ {0,3}(?:${MARK}|>[ \t]*\\[!)`, "i");
+const OPENERS = new RegExp(`(?<=^|\n) {0,3}${MARK}`, "gi");
 const CLOSING = /^( {0,3}):::[ \t]*$/;
 const FENCE = /^( *)(`{3,}|~{3,})(.*)$/;
 
@@ -135,7 +140,7 @@ const quoteHead = (line: string): Pick<MarkdownInfoBlock, "type" | "word" | "tit
   const [, inside = "", title] = /^ {0,3}(\[![^\]]*)\](?:[+-]?[ \t]+(.*)|[+-]?)$/.exec(line) ?? [];
   const word = QUOTE_WORD.exec(inside.normalize("NFC"))?.[1]?.trim();
   if (!word) return undefined;
-  return { type: TYPES.find((type) => type === word.toLowerCase()) ?? "note", word, title: title?.trim() || undefined };
+  return { type: typeOf(word) ?? "note", word, title: title?.trim() || undefined };
 };
 
 type ContainerKind = "code" | "fences" | "list" | "blockquote" | "html";
@@ -143,6 +148,11 @@ type ContainerToken = NonNullable<ReturnType<Tokenizer[ContainerKind]>>;
 
 const escapeHtml = (value: string): string =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+
+const lineEnd = (source: string, from: number): number => {
+  const end = source.indexOf("\n", from);
+  return end < 0 ? source.length : end;
+};
 
 const closes = (line: string, indent: number): boolean => {
   const closing = CLOSING.exec(line);
@@ -201,6 +211,12 @@ const closingLineIn = (token: ContainerToken, indent: number): number => {
 /** Whether `line` starts a block of its own after a paragraph line instead of continuing the paragraph, as marked decides. */
 const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.paragraph.exec(`x\n${line}\n`)?.[0] === "x";
 
+const markedTokenizer = (): Tokenizer => {
+  const tokenizer = new Tokenizer({ gfm: true });
+  new Lexer({ gfm: true, tokenizer });
+  return tokenizer;
+};
+
 /**
  * Reads info blocks in one `\n`-separated source. The opening line reads like
  * a paragraph line, so the body continues it: only a block that may interrupt
@@ -210,17 +226,11 @@ const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.par
  * passed ends the same way; `outcomes` remembers that, which keeps reading
  * many openers of one document linear.
  */
-const infoBlockReader = (source: string) => {
+const infoBlockReader = (source: string, createTokenizer = markedTokenizer) => {
   const outcomes = new Map<number, number>();
   let tokenizer: Tokenizer | undefined;
   // One tokenizer per document: its lexer queues inline work that nothing drains.
-  const blocks = (): Tokenizer => {
-    if (!tokenizer) {
-      tokenizer = new BlockTokenizer();
-      blockLexer(tokenizer);
-    }
-    return tokenizer;
-  };
+  const blocks = (): Tokenizer => (tokenizer ??= createTokenizer());
 
   /** Code, lists, quotes, and HTML whose lines belong to the body even when one of them reads `:::`. */
   const container = (offset: number, line: string, paragraph: boolean): ContainerToken | undefined => {
@@ -327,7 +337,7 @@ const renderBlock = (input: Omit<MarkdownInfoBlockRenderInput, "locale">, messag
   const name = word.toLowerCase();
   const known = Object.hasOwn(LOOKS, name) ? (name as keyof typeof LOOKS) : undefined;
   const label = known ? messages[known] : word.replace(/^./u, (first) => first.toUpperCase());
-  const title = input.title || (TYPES.some((type) => type === known) ? undefined : label);
+  const title = input.title || (typeOf(word) ? "" : label);
   const heading = title
     ? `<p class="${NOTICE_CARD_CLASSES.title}">${escapeHtml(title)}</p>`
     : `<span class="k2b-sr-only">${escapeHtml(label)}: </span>`;
@@ -348,13 +358,15 @@ export const renderMarkdownInfoBlock = (input: MarkdownInfoBlockRenderInput): st
   renderBlock(input, resolveMarkdownInfoBlockMessages(input.locale));
 
 /**
- * What one `marked` lexer run knows about its document: the opening lines, the
- * blocks read so far, the length of the last top-level source, and the extent
- * of the last top-level paragraph `start` measured. The openers are those of
- * the `:::` form; a quote ends a paragraph by itself.
+ * What one `marked` lexer run knows about its document: the rule for its
+ * paragraphs, the opening lines, the blocks read so far, the length of the
+ * last top-level source, and the extent of the last top-level paragraph
+ * `start` measured. The openers are those of the `:::` form; a quote ends a
+ * paragraph by itself.
  */
 type DocumentState = {
   source: string;
+  rule: RegExp;
   read: (offset: number) => MarkdownInfoBlock | null;
   openers: number[];
   blocks: Map<number, MarkdownInfoBlock | null>;
@@ -363,6 +375,20 @@ type DocumentState = {
 };
 
 const documents = new WeakMap<object, DocumentState>();
+
+const openDocument = (lexer: Lexer, source: string, rule: RegExp, createTokenizer?: () => Tokenizer): DocumentState => {
+  const document: DocumentState = {
+    source,
+    rule,
+    read: infoBlockReader(source, createTokenizer),
+    openers: Array.from(source.matchAll(OPENERS), (opener) => opener.index),
+    blocks: new Map(),
+    top: source.length,
+    paragraph: { start: -1, end: -1 },
+  };
+  documents.set(lexer, document);
+  return document;
+};
 
 /** The closed block that starts at `offset`, read once per document. */
 const closedBlockAt = (document: DocumentState, offset: number): MarkdownInfoBlock | null => {
@@ -392,9 +418,9 @@ const firstAtOrAfter = (offsets: readonly number[], from: number): number => {
  * that would start there. Openers further away cannot end that paragraph, and
  * a paragraph that starts inside the last measured one ends where it ends.
  */
-const nextBlockStart = (document: DocumentState, position: number, rules: RegExp): number | undefined => {
+const nextBlockStart = (document: DocumentState, position: number): number | undefined => {
   if (position < document.paragraph.start || position >= document.paragraph.end) {
-    const extent = paragraphLength(document.source.slice(position), rules);
+    const extent = document.rule.exec(document.source.slice(position))?.[0].length ?? 0;
     document.paragraph = { start: position, end: position + extent };
   }
   for (let index = firstAtOrAfter(document.openers, position + 1); index < document.openers.length; index++) {
@@ -423,7 +449,7 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
       // marked asks right after the tokenizer below ran at the same top-level position.
       if (!document || source.length + 1 !== document.top) return undefined;
       const position = document.source.length - source.length - 1;
-      const next = nextBlockStart(document, position, paragraphRule(this.lexer));
+      const next = nextBlockStart(document, position);
       return next === undefined ? undefined : next - position - 1;
     },
     tokenizer(source, tokens) {
@@ -434,17 +460,7 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
         return undefined;
       }
       // The first top-level call sees the whole document; later ones see what is left of it.
-      if (!document) {
-        document = {
-          source,
-          read: infoBlockReader(source),
-          openers: Array.from(source.matchAll(OPENERS), (opener) => opener.index),
-          blocks: new Map(),
-          top: source.length,
-          paragraph: { start: -1, end: -1 },
-        };
-        documents.set(this.lexer, document);
-      }
+      document ??= openDocument(this.lexer, source, paragraphRule(this.lexer));
       document.top = source.length;
       if (!START.test(source)) return undefined;
       const from = document.source.length - source.length;
@@ -458,9 +474,9 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
       };
     },
     renderer(token) {
-      if (!messages) return "";
-      const { type, word, title } = token.block as MarkdownInfoBlock;
-      return renderBlock({ type, word, title, bodyHtml: this.parser.parse(token.tokens ?? []) }, messages);
+      const block = token.block as MarkdownInfoBlock;
+      // Nobody draws what the finder read, so `messages` are here.
+      return renderBlock({ ...block, bodyHtml: this.parser.parse(token.tokens ?? []) }, messages!);
     },
   };
   return {
@@ -472,7 +488,7 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
         const document = documents.get(this.lexer);
         if (!document || source.length !== document.top) return false;
         const position = document.source.length - source.length;
-        const next = nextBlockStart(document, position, paragraphRule(this.lexer));
+        const next = nextBlockStart(document, position);
         return next === undefined ? false : Tokenizer.prototype.lheading.call(this, source.slice(0, next - position));
       },
     },
@@ -508,6 +524,8 @@ export const findMarkdownInfoBlocks = (source: string): (MarkdownInfoBlock & { f
   marked.defaults.tokenizer = new BlockTokenizer();
   marked.use(createExtension());
   const lexer = blockLexer(marked.defaults.tokenizer, marked.defaults);
+  // The finder reads line by line; the views leave that to marked, which draws the same text for them anyway.
+  openDocument(lexer, normalized, PARAGRAPH_BY_LINE, createBlockTokenizer);
   // The blocks alone: nothing drains the inline work.
   lexer.blockTokens(normalized, lexer.tokens);
   const found = lexer.tokens.flatMap((token) =>
