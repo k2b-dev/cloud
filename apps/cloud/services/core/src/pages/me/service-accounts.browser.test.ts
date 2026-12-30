@@ -706,6 +706,83 @@ describe("an opened account", () => {
     });
   });
 
+  test("keeps what its last change answered while the list cannot be read, also when somebody comes back to the page", async () => {
+    const api = new Server(usual());
+    const list = PATH;
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await settled(tab);
+      api.refuse = (method, path) => (method === "GET" && path === list ? { status: 502, html: true } : undefined);
+      const comeBack = async () => {
+        await settled(tab);
+        const answered = tab.waitForResponse((answer) => new URL(answer.url()).pathname === list);
+        await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+        expect((await answered).status()).toBe(502);
+        await settled(tab);
+      };
+      const says = async (...facts: string[]) => {
+        for (const fact of facts) await opened.getByText(fact).waitFor();
+        await comeBack();
+        for (const fact of facts) expect(await opened.getByText(fact).count(), fact).toBe(1);
+      };
+      const deleteKey = async () => {
+        await opened.getByRole("button", { name: "Delete", exact: true }).click();
+        await question(tab).getByRole("button", { name: "Delete key" }).click();
+        await question(tab).waitFor({ state: "detached" });
+      };
+      const done = async () => {
+        const fresh = dialog(tab, "New API key");
+        await fresh.getByRole("button", { name: "Copy" }).click();
+        await fresh.getByRole("button", { name: "Done" }).click();
+      };
+
+      // The answer of the change also brings the name that somebody else gave the account.
+      api.change(uuid(1), { name: "Order form" });
+      await deleteKey();
+      await says("No API key");
+      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+
+      await opened.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Create an API key").getByRole("button", { name: "Create an API key" }).click();
+      await done();
+      await says("Key until Jun 8, 2027", "Never used");
+
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      await replace.getByRole("combobox", { name: "Valid for" }).click();
+      await tab.getByRole("option", { name: "1 year" }).click();
+      await replace.getByRole("button", { name: "Replace key" }).click();
+      await done();
+      await says("Key until Mar 9, 2028", "Never used");
+
+      await opened.getByRole("button", { name: "Change robot" }).click();
+      const robots = tab.getByRole("dialog").last();
+      await robots.getByRole("button", { name: "Random" }).click();
+      await robots.getByRole("button", { name: "Save", exact: true }).click();
+      const robot = opened.locator('img[src*="rev=new"]');
+      await robot.waitFor();
+      await comeBack();
+      expect(await robot.count()).toBe(1);
+
+      // And that an administrator disabled it.
+      api.change(uuid(1), { status: "disabled" });
+      await deleteKey();
+      await says(
+        "No API key",
+        "An administrator has disabled this service account. Only an administrator can enable it. You can delete it.",
+      );
+      expect(await opened.getByRole("button", { name: "Create", exact: true }).count()).toBe(0);
+
+      // The page behind it says that its rows are from before, until the list answers again.
+      await tab.getByText("The list may be out of date").waitFor();
+      api.refuse = undefined;
+      await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
+      await opened.getByText("No API key").waitFor();
+    });
+  });
+
   test("deletes its key and itself only after a question that says what stops", async () => {
     const api = new Server(usual());
     await withPage(api, {}, async (tab) => {

@@ -75,7 +75,10 @@ export function ServiceAccountDialog(props: {
   account: HomeAccount | null;
   /** What somebody had entered before they left to sign in again. */
   draft?: AccountDraft;
-  /** Something changed, or somebody else changed it: reads the list again and answers what the account is now. */
+  /**
+   * Something changed, or somebody else changed it: reads the list again and answers what the account is now. Undefined
+   * when the list could not be read or does not have the account: then the dialog keeps what it knows.
+   */
   refresh: (id: string | undefined) => Promise<HomeAccount | undefined>;
   close: () => void;
 }) {

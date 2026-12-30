@@ -83,9 +83,13 @@ export const usePersonServiceAccounts = (props: {
   const owner = createMemo(() => accounts().filter(({ access }) => access === "owner"));
   const empty = () => accounts().length === 0;
   const refresh = async (id: string | undefined) => {
-    // Not `refresh`: that joins a request on its way, which may have left before the change. The list shows its failure.
-    await list.invalidate().catch(() => undefined);
-    return accounts().find((account) => account.id === id);
+    // Not `refresh`: that joins a request on its way, which may have left before the change.
+    const read = await list.invalidate().then(
+      () => true,
+      () => false,
+    );
+    // The list shows a failure and keeps its rows from before. They are no answer to what the account is now.
+    return read ? accounts().find((account) => account.id === id) : undefined;
   };
 
   const [opened, setOpened] = createSignal<{ account: Account | null; draft?: AccountDraft } | null>(null);
