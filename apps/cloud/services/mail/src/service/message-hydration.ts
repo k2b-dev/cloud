@@ -31,7 +31,7 @@ import { parseMessageReceiptSource, recordMessageReceipt } from "./message-recei
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
-import { publishOwedReceivedEvent } from "./received-event";
+import { dropReceivedEventOfKnownSource, publishOwedReceivedEvent } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 
@@ -1135,17 +1135,7 @@ export const storeMessageText = async (
     );
     await indexMessageAttachments(tx, messageId, { contentIds: shown, linkDomains: messageLinkDomains(text.sanitizedHtml) });
   }
-  if (duplicate.duplicateFound) {
-    // Mail already received this message in another conversation.
-    await tx`
-      UPDATE mail.message_contents message SET receipt_pending = false
-      WHERE message.id = ${messageId}::uuid AND message.receipt_pending AND EXISTS (
-        SELECT 1 FROM mail.message_contents known
-        WHERE known.mailbox_id = message.mailbox_id AND known.source_hash = message.source_hash AND known.id <> message.id
-          AND known.hydration_status = 'complete' AND NOT known.receipt_pending
-      )
-    `;
-  }
+  if (duplicate.duplicateFound) await dropReceivedEventOfKnownSource(tx, messageId);
   const workStateEvent = duplicate.duplicateFound ? null : await applyVerifiedConversationTransition({ db: tx, messageId });
   const receiptEvent =
     duplicate.duplicateFound || !text.receipt

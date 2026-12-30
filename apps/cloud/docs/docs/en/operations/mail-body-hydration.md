@@ -140,6 +140,10 @@ Mail recognizes a copy of a message it already has by its text. A message
 without its text that may be such a copy, because it has the same message ID,
 starts its event when its text is there or when Mail gives up loading it. If it
 is a copy, it starts none. Without a message ID, Mail compares the subject.
+The folder's sync position notes such a waiting message. The next sync of the
+folder starts the event if the text was stored without it, as a Mail process of
+an earlier version does; see
+[New Mail messages arrive with their text](/en/docs/operations/deployment-readiness#new-mail-messages-arrive-with-their-text).
 
 A sync that stops before the transaction stores nothing, and the next sync
 fetches the same messages again. The transaction locks the mailbox before any

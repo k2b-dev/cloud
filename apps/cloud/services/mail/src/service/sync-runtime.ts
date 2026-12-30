@@ -105,7 +105,14 @@ import {
   wakeParkedProviderWaiter,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
-import { dropReceivedEventForCopy, oweReceivedEvent, publishOwedReceivedEvent } from "./received-event";
+import {
+  copiesWithWaitingEvent,
+  dropReceivedEventForCopy,
+  oweReceivedEvent,
+  publishOwedReceivedEvent,
+  settleWaitingEvents,
+  stillWaitingCopies,
+} from "./received-event";
 import { cleanupMailRuntimeHistory } from "./runtime-history-retention";
 import { reconcileMailStorageUsage } from "./storage-observability";
 import {
@@ -156,6 +163,11 @@ type EnvelopeCursor = {
   remoteUncounted?: number;
   /** STATUS MESSAGES of the latest batch after which Mail held every UID it covers, up to highestSeenUid. */
   countedMessages?: number | null;
+  /**
+   * The copies whose `message.received` event waits for their text, by remote reference ID; see
+   * settleWaitingEvents. Absent when none waits. An earlier release keeps the field as it is.
+   */
+  waitingEvents?: string[];
 };
 
 type FolderSyncRow = {
@@ -2479,6 +2491,9 @@ export const commitSyncBatch = async (params: {
       );
     }
 
+    let waitingEvents = params.cursor.waitingEvents ?? [];
+    if (waitingEvents.length > 0) waitingEvents = await settleWaitingEvents(tx, waitingEvents);
+
     const hydratedIds: string[] = [];
     let withoutText: string[] = [];
     let withAttachments: string[] = [];
@@ -2538,7 +2553,11 @@ export const commitSyncBatch = async (params: {
         ({ withoutText, withAttachments } = await storeArrivalTexts(tx, { mailboxId: params.folder.mailbox_id, messages: arrivals }));
         withoutText.push(...hydratedIds.slice(arrivals.length));
       } else withoutText = hydratedIds;
+      if (params.envelopeKind === "incremental" && withoutText.length > 0) {
+        waitingEvents = [...new Set([...waitingEvents, ...(await copiesWithWaitingEvent(tx, params.folderId, withoutText))])];
+      }
     }
+    params.cursor.waitingEvents = waitingEvents.length > 0 ? waitingEvents : undefined;
     const flagsUpdated = isDraftFolder
       ? 0
       : await applyFlagChanges({
@@ -2818,7 +2837,9 @@ export const syncFolderBatch = async (
             // Most checks of a quiet folder find nothing new. Such a check reads STATUS first and ends
             // before it claims a fence or records a run. A waiting sync command needs a fresh
             // folder checkpoint, so its folder takes the fenced commit path.
-            if (beforeCursor && mayBeUnchangedFolder(beforeCursor, draftsFolder) && !(await folderSyncAwaited(folderId))) {
+            const waitingEvents = beforeCursor?.waitingEvents ?? [];
+            const eventsDue = waitingEvents.length > 0 && (await stillWaitingCopies(sql, waitingEvents)).size < waitingEvents.length;
+            if (beforeCursor && !eventsDue && mayBeUnchangedFolder(beforeCursor, draftsFolder) && !(await folderSyncAwaited(folderId))) {
               failedRun.claimFence = () => claimFence(folder.remote_resource_id, bindingId, "incremental", folderId);
               const status = await readStatus();
               if (
@@ -2845,6 +2866,7 @@ export const syncFolderBatch = async (
               !beforeCursor || uidValidityChanged
                 ? initialCursor(status.uidValidity, currentHighUid, status.highestModseq)
                 : structuredClone(beforeCursor);
+            if (waitingEvents.length > 0) cursor.waitingEvents = waitingEvents;
 
             await checkVanishedMessages({ cursor, status, folderId, draftsFolder, countDrafts });
 

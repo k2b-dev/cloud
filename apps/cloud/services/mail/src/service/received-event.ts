@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { publishMessageReceived } from "../app-events";
 import { isAllMailFolder, isTrashOrJunkFolder } from "./follow-up-scope";
 
@@ -54,6 +55,64 @@ export const publishOwedReceivedEvent = async (db: typeof sql, messageId: string
     RETURNING m.mailbox_id, receipt.id AS receipt_id
   `;
   if (owed) await publishMessageReceived(db, messageId, owed.mailbox_id, owed.receipt_id);
+};
+
+/** Mail already received this message, recognized by its source, in another conversation. */
+export const dropReceivedEventOfKnownSource = async (db: typeof sql, messageId: string): Promise<void> => {
+  await db`
+    UPDATE mail.message_contents message SET receipt_pending = false
+    WHERE message.id = ${messageId}::uuid AND message.receipt_pending AND EXISTS (
+      SELECT 1 FROM mail.message_contents known
+      WHERE known.mailbox_id = message.mailbox_id AND known.source_hash = message.source_hash AND known.id <> message.id
+        AND known.hydration_status = 'complete' AND NOT known.receipt_pending
+    )
+  `;
+};
+
+/** The copies in this folder, of these messages, whose event waits for the text; see `publishOwedReceivedEvent`. */
+export const copiesWithWaitingEvent = async (db: typeof sql, folderId: string, messageIds: string[]): Promise<string[]> => {
+  const refs = await db<{ id: string }[]>`
+    SELECT ref.id
+    FROM mail.remote_message_refs ref
+    JOIN mail.message_contents m ON m.id = ref.message_id
+    WHERE ref.message_id = ANY(${toPgUuidArray(messageIds)}::uuid[]) AND ref.folder_id = ${folderId}::uuid AND ref.stale_at IS NULL
+      AND m.receipt_pending AND ${isReceivingFolder(sql`ref.folder_id`)} AND ${mayBeMergedLater()}
+  `;
+  return refs.map((ref) => ref.id);
+};
+
+/** Which of these copies still wait. The others have their text, were given up, or are gone. */
+export const stillWaitingCopies = async (db: typeof sql, remoteRefIds: string[]): Promise<Set<string>> => {
+  const refs = await db<{ id: string }[]>`
+    SELECT ref.id
+    FROM mail.remote_message_refs ref
+    JOIN mail.message_contents m ON m.id = ref.message_id
+    WHERE ref.id = ANY(${toPgUuidArray(remoteRefIds)}::uuid[]) AND m.receipt_pending AND ${mayBeMergedLater()}
+  `;
+  return new Set(refs.map((ref) => ref.id));
+};
+
+const SETTLED_EVENTS_PER_BATCH = 100;
+
+/**
+ * Starts the events that `copiesWithWaitingEvent` found waiting and whose text is settled by now,
+ * and returns the copies to look at again. Storing a text already starts its event, except in a
+ * Mail process of a release before this rule, which runs beside this one during an update or alone
+ * after a rollback. A copy keeps its ID when such a process merges its message into another one.
+ */
+export const settleWaitingEvents = async (db: typeof sql, remoteRefIds: string[]): Promise<string[]> => {
+  const waiting = await stillWaitingCopies(db, remoteRefIds);
+  const settled = new Set(remoteRefIds.filter((id) => !waiting.has(id)).slice(0, SETTLED_EVENTS_PER_BATCH));
+  if (settled.size > 0) {
+    const messages = await db<{ message_id: string }[]>`
+      SELECT DISTINCT message_id FROM mail.remote_message_refs WHERE id = ANY(${toPgUuidArray([...settled])}::uuid[]) ORDER BY message_id
+    `;
+    for (const { message_id } of messages) {
+      await dropReceivedEventOfKnownSource(db, message_id);
+      await publishOwedReceivedEvent(db, message_id);
+    }
+  }
+  return remoteRefIds.filter((id) => !settled.has(id));
 };
 
 /** A new incoming message owes its event, unless the provider delivered it to Trash or Junk. */
