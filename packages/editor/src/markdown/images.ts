@@ -2,13 +2,8 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import {
-  blockWidgetLineNavigationExtension,
-  type CursorZoneState,
-  cursorZoneStateField,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
@@ -186,5 +181,5 @@ export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
 
   // No view-level mousedown handler needed — the widget container swallows
   // its own clicks (preventDefault + stopPropagation in toDOM).
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

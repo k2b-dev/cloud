@@ -68,6 +68,8 @@ export type LightboxPdfProps = {
   data: Blob;
   /** The file's name, for the scroll area and the page images. */
   title: string;
+  /** `false`: the file has no print (`LightboxItem.print`). */
+  print?: false;
   /** The Lightbox's zoom, relative to 96 CSS pixels per inch. */
   scale: number;
   gesture: LightboxGesture;
@@ -309,7 +311,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const key = (e: KeyboardEvent) => {
     if (e.altKey) return false;
     const command = e.ctrlKey || e.metaKey;
-    if (command && e.key.toLowerCase() === "p") printNow();
+    if (command && e.key.toLowerCase() === "p" && props.print !== false) printNow();
     else if (command && e.key.toLowerCase() === "f") openSearch();
     else if (e.key === "Escape" && searching()) closeSearch();
     else if (command || e.target instanceof HTMLInputElement) return false;
@@ -525,7 +527,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   const preparePrint = (scroller: HTMLDivElement, opened: Opened) => {
     const { handle, later, stop, address } = opened;
     // while a print is being prepared, the paper is its document's
-    const turn = () => (printing ? printed : doc()) === opened;
+    // A file without print has no paper either; a print that began before still ends with its own.
+    const turn = () => (printing ? printed === opened : doc() === opened && props.print !== false);
     opened.print = printDocument({ ...handle, draw: later }, scroller, stop.signal, address, t().printHint, turn);
   };
 

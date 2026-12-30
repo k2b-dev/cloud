@@ -57,7 +57,6 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
       if (!width || !height) {
         missed = true;
-        calendar.vanish();
         return;
       }
       measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
@@ -99,16 +98,19 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       },
     });
     const wheel = createWheel({
+      clock,
       use: () => calendar.handle()?.wheel,
       zoom,
       turn: (by, what) => (what === "row" ? calendar.roll(by) : calendar.turn(by)),
       height: () => area.clientHeight,
       locked: calendar.kept,
+      begins: calendar.begins,
     });
     let scale = 1;
     let dropped = false;
     const pinchStart = (event: Event) => {
       event.preventDefault();
+      calendar.begins();
       scale = 1;
       dropped = false;
     };

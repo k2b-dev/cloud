@@ -3,14 +3,69 @@ title: Capability presentation
 navTitle: Capability presentation
 section: Platform services
 order: 572
-description: Localize capability catalogs and word Query and Action outcomes.
+description: Write capability titles and descriptions, localize them, and word Query and Action outcomes.
 tags: [capabilities, rpc, agents, mcp]
-updated: 2026-12-12
+updated: 2026-12-29
 ---
 
 # Capability presentation
 
 Continue from [App capabilities](/en/docs/platform/capabilities).
+
+### Write titles and descriptions for people
+
+People read the title and description of a Query or Action in approvals, in
+search and in the list of capabilities. A model reads the base texts too, so
+write one text that serves both.
+
+- The **title** names what is done, in at most 40 characters. No other Query or
+  Action of the app has the same title.
+- The **description** says in one or two sentences what is different afterward
+  and what people easily miss, in at most 160 characters. A Query changes
+  nothing, so its description says what the person gets.
+- Formats and limits belong in the description of the input field.
+- Steps over several calls belong in the Skill of the app.
+
+The same rules hold for every language. A character is what a person counts as
+one, so an umlaut or an emoji counts once.
+
+For example, a library app lets people extend a loan:
+
+| | Title | Description |
+| --- | --- | --- |
+| Good | Extend loan | Moves the return date of a borrowed book. Reservations by other people stay and can shorten the new date. |
+| Bad | Loan processing | Call loan.list first, then pass loanId and an ISO 8601 date at most 28 days ahead. Returns the updated loan object. |
+
+The bad title does not say what happens. The bad description explains a call
+instead of its result: the date format and the 28 days belong to the input
+field, and `loan.list` belongs in the Skill.
+
+These limits are advice. `app.start()` does not check them, and an application
+with longer texts starts and registers as before. The declaration itself accepts
+a title of up to 120 characters and a description of up to 1,000.
+
+#### List the texts of a built-in app
+
+In the Cloud repository, this command prints every Query and Action of an app
+as a Markdown table that you can paste into a pull request:
+
+```bash
+bun scripts/capability-texts.ts mail
+```
+
+The table has the title and description in English and German, the deprecated
+fields that an Action still uses, and what is too long or occurs twice. Without
+an app, the command lists all of them. `--count` prints only the number of
+findings per app.
+
+`bun scripts/check.ts capability-presentation` fails on the same findings. Apps
+that still have some are listed in
+`scripts/checks/capability-presentation.baseline`. When an app on that list has
+no findings left, the check asks you to remove its entry. A missing German title
+or description always fails, also for an app on the list.
+
+[Migrate an application](/en/docs/platform/capabilities#migrate-an-application)
+says what replaces the deprecated fields.
 
 ### Localize catalog presentation
 

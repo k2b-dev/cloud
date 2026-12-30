@@ -14,6 +14,7 @@ import { createSharedTextActionHistory } from "@k2b/cloud/browser/shared-text";
 import { isolateYjsHistory, remoteCursors } from "@k2b/editor/collab";
 import {
   createNotebookTablePresentation,
+  extractNotebookDirectiveRanges,
   listCommandsExtension,
   localChartPreviews,
   markdownEditorFocused,
@@ -22,7 +23,7 @@ import {
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
-import { type MenuAction, TextEditor, type TextEditorControls } from "@k2b/ui/text-editor";
+import { type MenuAction, TextEditor, type TextEditorControls, tablesIn } from "@k2b/ui/text-editor";
 import * as T from "@k2b/ui/text-editor/model";
 import { createSignal, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
@@ -194,7 +195,8 @@ function Harness() {
     onUnknown: (action) => setUnknown(action),
   });
 
-  // Charts draw from the note's own tables here; the application loads the same previews from its server.
+  // Charts draw from the note's own tables here, the other blocks from what the test brings by their source; the
+  // application loads the same previews from its server.
   const blockPreviews = createQueryBlockPreviews({
     notebookId: "Book01",
     noteId: "Note01",
@@ -203,8 +205,15 @@ function Harness() {
     view,
     enabled: rich,
     locale: () => locale,
-    load: async (markdown) =>
-      localChartPreviews(markdown ?? ytext.toString(), locale, notebookChartOptions, (diagnostic) => diagnostic.code),
+    load: async (markdown) => {
+      const text = markdown ?? ytext.toString();
+      const result = localChartPreviews(text, locale, notebookChartOptions, (diagnostic) => diagnostic.code);
+      for (const { from, to, line } of extractNotebookDirectiveRanges(text)) {
+        const html = window.noteDrawings?.[text.slice(from, to)];
+        if (html !== undefined) result.blocks.push({ line, html });
+      }
+      return result;
+    },
   });
 
   // Same order and modes as NoteEditor.tsx.
@@ -250,7 +259,7 @@ function Harness() {
           editor.imageExtension(notebookUrlOptions("Book01")),
           editor.listsExtension(notebookListOptions),
           editor.infoBlocksExtension(locale, decorateNotice),
-          editor.dataBlocksExtension(),
+          editor.dataBlocksExtension(locale),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
           editor.linksExtension(notebookUrlOptions("Book01")),
@@ -262,8 +271,8 @@ function Harness() {
           editor.ligaturesExtension(notebookListOptions),
           editor.initialMarkdownDecorationRefreshExtension(),
           editor.pointerSelectionMarkdownRefreshExtension(),
-          editor.mermaidExtension(notebookMermaidOptions),
-          editor.katexExtension(),
+          editor.mermaidExtension({ ...notebookMermaidOptions, locale }),
+          editor.katexExtension(locale),
           editor.codeFontExtension(),
           editor.tagPillExtension("Book01", locale),
         ]
@@ -314,7 +323,9 @@ function Harness() {
         if (!current) throw new Error("Editor not ready");
         // CodeMirror places every line from its height map; each drawn block must sit where the map says.
         const children = [...current.contentDOM.children].filter((child) => !child.classList.contains("cm-gap"));
-        return current.viewportLineBlocks.flatMap((block, index) => {
+        // A block that begins behind an indentation shares its line with it.
+        const blocks = current.viewportLineBlocks.flatMap((block) => (Array.isArray(block.type) ? block.type : [block]));
+        return blocks.flatMap((block, index) => {
           const child = children[index];
           const box = child?.getBoundingClientRect();
           // A relative offset moves only the drawing, not the lines after it.
@@ -332,6 +343,9 @@ function Harness() {
       uploads: () => [...uploads],
       undo: async () => {
         await actions.undo();
+      },
+      redo: async () => {
+        await actions.redo();
       },
       peerType(after, insert) {
         const text = peer.getText("codemirror");
@@ -354,6 +368,18 @@ function Harness() {
           release();
         }
       },
+      reset(note) {
+        const text = peer.getText("codemirror");
+        // In two steps, so that nothing open, marked or folded finds a place in the new text.
+        text.delete(0, text.length);
+        text.insert(0, note);
+        undoManager.clear();
+        undoManager.stopCapturing();
+      },
+      undoStep() {
+        undoManager.captureTimeout = Number.POSITIVE_INFINITY;
+        undoManager.stopCapturing();
+      },
       async readAgain(how) {
         const current = view()!;
         if (how === "click" || !current.state.field(markdownEditorFocused)) {
@@ -367,7 +393,34 @@ function Harness() {
         current.contentDOM.blur();
         while (current.state.field(markdownEditorFocused)) await told();
       },
-      besideNew: () => drawnBesideNew(view()!),
+      besideNew() {
+        // The second editor shares the undo history, and takes its own edits, which are these ones, out of it as it closes.
+        const undone = [...undoManager.trackedOrigins];
+        const drawn = drawnBesideNew(view()!);
+        for (const origin of undone) undoManager.addTrackedOrigin(origin);
+        return drawn;
+      },
+      blocks() {
+        const { state } = view()!;
+        const tables = tablesIn(state);
+        const drawn: (readonly [from: number, to: number])[] = [];
+        for (const set of state.facet(EditorView.decorations)) {
+          if (typeof set === "function") continue;
+          set.between(0, state.doc.length, (from, to, { spec }) => {
+            // The caret goes into the cells of a table. Beside the caret's line one character of a source stands in a line
+            // of no height.
+            if (spec.block && spec.widget && from < to && !tables.some((table) => table.from <= from && to <= table.to))
+              drawn.push([spec.inclusiveStart === false ? from - 1 : from, spec.inclusiveEnd === false ? to + 1 : to]);
+          });
+        }
+        const { anchor, head } = state.selection.main;
+        return { drawn: drawn.sort(([one], [other]) => one - other), anchor, head };
+      },
+      caret(anchor, head = anchor) {
+        const current = view()!;
+        current.focus();
+        current.dispatch({ selection: { anchor, head }, userEvent: "select" });
+      },
       peerReplace(find, insert) {
         const text = peer.getText("codemirror");
         const at = text.toString().indexOf(find);
@@ -515,13 +568,22 @@ export type NoteHarness = {
   mounts: () => number;
   uploads: () => string[];
   undo: () => Promise<void>;
+  redo: () => Promise<void>;
+  /** What this person writes from here to the next call is one step to undo. Otherwise the time between two edits decides. */
+  undoStep: () => void;
   peerType: (after: string, insert: string) => void;
   /** One edit in the text, by this person or by the second one. */
   edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
+  /** The second person replaces the whole note, and nothing is left to undo. */
+  reset: (note: string) => void;
   /** What a click does once its button is up, or what leaving the editor does: both read the note again. */
   readAgain: (how: "click" | "leave") => Promise<void>;
   /** What the editor draws now, and what one shows that is built from the same text and selection. */
   besideNew: () => { open: string[]; built: string[] };
+  /** The places of the blocks that this view draws in place of their source, and its selection. */
+  blocks: () => { drawn: (readonly [from: number, to: number])[]; anchor: number; head: number };
+  /** Puts the caret, or a selection, at a place of the text, as the person does with a key. */
+  caret: (anchor: number, head?: number) => void;
   /** The second person writes something else in one place. */
   peerReplace: (find: string, insert: string) => void;
   peerTable: (action: MenuAction, column: number) => Promise<void>;
@@ -537,6 +599,8 @@ declare global {
   interface Window {
     /** The note's text, when it is too long for the address. */
     noteText?: string;
+    /** What the server draws for a contents, query or map block, by the block's source. */
+    noteDrawings?: Record<string, string>;
     /** Set with `?bare` instead of the Notebook editor. */
     bareEditor?: { placeCaret: (text: string) => void };
     editorTimes: { keys: typeof timeKeys; until: typeof timeUntil; watchTasks: typeof watchTasks };
