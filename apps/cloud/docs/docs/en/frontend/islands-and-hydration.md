@@ -284,12 +284,22 @@ Let the `imports` field of your `package.json` choose between the two files:
 ```
 
 The drawing stays usable. When the code arrives, the view takes over what the
-person typed, focused, opened, or scrolled in it, and repeats each button they
-pressed once, the last pressed one last. It finds a button by its name or its
-words, and a checkbox by its label. Put a count beside the words in an element of
-its own, or a time in a `time` element: then a live update may change it in the
-meantime. A press on something that is gone by then does nothing. If the code cannot load, a toast offers a reload,
-and the next press tries again. Call `preload` after the page works, so a later
+person typed, focused, opened, or scrolled in it, and repeats the last button
+they pressed. Earlier presses do not count.
+
+The view repeats something only when it is certain which element is meant.
+Otherwise it does nothing, so a press never lands on another row. An element is
+known by its words, its label, or its `title`. In an `li`, a `tr`, or a row of
+`VirtualList`, the row counts too. Of several elements with the same words, the
+one with the same text around it is taken. Give each row of a list something
+that tells it apart, such as its name in the label of its button.
+
+A live update may change a time in a `time` element meanwhile. It may also change
+a count beside the words of a button, if the count has an element of its own and
+the button stands in no row.
+
+If the code cannot load, a toast offers a reload, and the next press tries
+again. Call `preload` after the page works, so a later
 opening waits for nothing. What registers with its surroundings, such as a `Pane`,
 stays outside the view. That includes a `Canvas` with `height="fill"`, because
 a narrow split takes the height of a pane from the canvas right in it. The view

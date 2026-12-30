@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
 
@@ -108,142 +108,172 @@ domTest("a press in a drawing whose code could not load tries again and then tak
   }
 });
 
-type Tab = { name: string; count?: number };
-/** Tabs with their counts, and the names of the pressed ones in order. */
-const Tabs = (props: { tabs: Tab[] }) => {
-  const [pressed, setPressed] = createSignal<string[]>([]);
-  return (
-    <>
-      <For each={props.tabs}>
-        {(tab) => (
-          <button type="button" on:click={() => setPressed((names) => [...names, tab.name])}>
-            {tab.name}{" "}
-            <Show when={tab.count !== undefined}>
-              <em>{tab.count}</em>
-            </Show>
-          </button>
-        )}
-      </For>
-      <output>{pressed().join(", ")}</output>
-    </>
-  );
-};
-const drawnTabs = (tabs: Tab[]) =>
-  `<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="tabs" data-cloud-view>${tabs
-    .map(({ name, count }) => `<button type="button">${name}${count === undefined ? "" : ` <em>${count}</em>`}</button>`)
-    .join("")}<output></output></cloud-chart-drawing>`;
-/** Presses tabs of a drawing by their place, then brings the view, which knows other tabs by then. */
-const pressedTabs = async (drawn: Tab[], presses: number[], tabs: Tab[]) => {
+/**
+ * Draws `before`, lets a person `act` in it, and brings the view, which draws `after` by then. Returns the `data-is` of what
+ * was clicked in the view, and what its fields hold. The handover does not read `data-is`.
+ */
+const handedOver = async (before: string, act: (drawing: HTMLElement) => void, after: string, onInput?: (page: HTMLElement) => void) => {
   const dom = createDomTestHarness();
   const [{ onDemandView }, { takeOverDrawing }] = await Promise.all([import("./on-demand"), import("./view-handover")]);
-  const code = Promise.withResolvers<{ Tabs: typeof Tabs }>();
+  const clicked: (string | null | undefined)[] = [];
+  const Page = () => {
+    let page!: HTMLDivElement;
+    return (
+      <div
+        ref={page}
+        innerHTML={after}
+        on:click={(event) =>
+          clicked.push(event.target instanceof Element ? event.target.closest("[data-is]")?.getAttribute("data-is") : null)
+        }
+        on:input={() => onInput?.(page)}
+      />
+    );
+  };
+  const code = Promise.withResolvers<{ Page: typeof Page }>();
   const view = onDemandView(() => code.promise, takeOverDrawing);
-  dom.root.innerHTML = drawnTabs(drawn);
+  dom.root.innerHTML = `<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="page" data-cloud-view><div>${before}</div></cloud-chart-drawing>`;
   dom.root.replaceChildren();
   const dispose = render(
     () => (
-      <view.View name="tabs" pending={() => <p>Waiting</p>}>
-        {(loaded) => <loaded.Tabs tabs={tabs} />}
+      <view.View name="page" pending={() => <p>Waiting</p>}>
+        {(loaded) => <loaded.Page />}
       </view.View>
     ),
     dom.root,
   );
   try {
     await tick();
-    const buttons = [...dom.root.querySelectorAll("button")];
-    for (const press of presses) buttons[press]?.click();
-    code.resolve({ Tabs });
+    act(dom.root);
+    code.resolve({ Page });
     await tick();
-    return dom.root.querySelector("output")?.textContent;
+    expect(dom.root.querySelector("cloud-chart-drawing")).toBeNull();
+    return { clicked, typed: [...dom.root.querySelectorAll("input")].map((field) => field.value) };
   } finally {
     dispose();
     await dom.cleanup();
   }
 };
+/** Presses what the drawing marks with these `data-is`, in order, and returns what is clicked in the view. */
+const pressed = async (before: string, presses: string[], after: string) =>
+  (
+    await handedOver(
+      before,
+      (drawing) => {
+        for (const press of presses) drawing.querySelector<HTMLElement>(`[data-is="${press}"]`)?.click();
+      },
+      after,
+    )
+  ).clicked;
 
-domTest("the last press wins when a button is pressed again after another one", async () => {
-  const tabs = [{ name: "Chats" }, { name: "Context" }];
-  expect(await pressedTabs(tabs, [1, 0, 1], tabs)).toBe("Chats, Context");
+const tab = (name: string, count?: number) =>
+  `<button type="button" data-is="${name}">${name}${count === undefined ? "" : ` <em>${count}</em>`}</button>`;
+
+domTest("only the last press counts, also when a button is pressed again after another one", async () => {
+  const tabs = tab("Chats") + tab("Context");
+  expect(await pressed(tabs, ["Context", "Chats"], tabs)).toEqual(["Chats"]);
+  expect(await pressed(tabs, ["Context", "Chats", "Context"], tabs)).toEqual(["Context"]);
+  // The last one is gone: an earlier one does not step in.
+  expect(await pressed(tabs, ["Chats", "Context"], tab("Chats"))).toEqual([]);
 });
 
 domTest("a press finds its button again when counts, order and number of the buttons changed", async () => {
-  const drawn = [{ name: "Chats", count: 3 }, { name: "Context", count: 4 }, { name: "Report 2025" }];
+  const drawn = tab("Chats", 3) + tab("Context", 4) + tab("Report 2025");
   // The count changed, and one more button came.
-  expect(await pressedTabs(drawn, [1], [{ name: "New" }, { name: "Chats", count: 3 }, { name: "Context", count: 1_205 }])).toBe("Context");
+  expect(await pressed(drawn, ["Context"], tab("New") + tab("Chats", 3) + tab("Context", 1_205))).toEqual(["Context"]);
   // The count was not known before.
-  expect(await pressedTabs([{ name: "Chats" }, { name: "Context" }], [1], [{ name: "Chats" }, { name: "Context", count: 5 }])).toBe(
-    "Context",
-  );
+  expect(await pressed(tab("Chats") + tab("Context"), ["Context"], tab("Chats") + tab("Context", 5))).toEqual(["Context"]);
   // As many buttons as before in another order.
-  expect(await pressedTabs(drawn, [2], [{ name: "Report 2025" }, { name: "Chats", count: 3 }, { name: "Context", count: 4 }])).toBe(
-    "Report 2025",
-  );
-});
-
-domTest("a press on a button that is gone never goes to another one", async () => {
-  const chats = { name: "Chats", count: 3 };
+  expect(await pressed(drawn, ["Report 2025"], tab("Report 2025") + tab("Chats", 3) + tab("Context", 4))).toEqual(["Report 2025"]);
   // Another one stands in its place.
-  expect(await pressedTabs([chats, { name: "Report 2025" }], [1], [chats, { name: "Report 2026" }])).toBe("");
-  // The number is its name: a new run came and the oldest left the list.
-  const runs = (...numbers: number[]) => numbers.map((count) => ({ name: "Run", count }));
-  expect(await pressedTabs(runs(5, 4), [1], runs(6, 5))).toBe("");
+  expect(await pressed(drawn, ["Report 2025"], tab("Chats", 3) + tab("Context", 4) + tab("Report 2026"))).toEqual([]);
+  // The number is the name here: a new run came and the oldest left the list.
+  expect(await pressed(tab("Run", 5) + tab("Run", 4), ["Run"], tab("Run", 7) + tab("Run", 6))).toEqual([]);
 });
 
-domTest("a switch and a deed of a row find their row again when the rows changed", async () => {
-  const dom = createDomTestHarness();
-  const [{ onDemandView }, { takeOverDrawing }] = await Promise.all([import("./on-demand"), import("./view-handover")]);
-  const Rows = (props: { rows: string[] }) => {
-    const [done, setDone] = createSignal<string[]>([]);
-    const note = (what: string) => setDone((before) => [...before, what]);
-    return (
-      <>
-        <For each={props.rows}>
-          {(row, index) => (
-            <div>
-              <label>
-                <input type="checkbox" on:click={() => note(`switch ${row}`)} /> <span id={`new-${index()}`}>{row}</span>
-              </label>
-              <button
-                type="button"
-                id={`new-open-${index()}`}
-                aria-labelledby={`new-open-${index()} new-${index()}`}
-                on:click={() => note(`open ${row}`)}
-              >
-                Open
-              </button>
-            </div>
-          )}
-        </For>
-        <output>{done().join(", ")}</output>
-      </>
-    );
-  };
-  const code = Promise.withResolvers<{ Rows: typeof Rows }>();
-  const view = onDemandView(() => code.promise, takeOverDrawing);
-  dom.root.innerHTML = `<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="rows" data-cloud-view>${["Invoices", "Reports"]
-    .map(
-      (row, index) =>
-        `<div><label><input type="checkbox"> <span id="old-${index}">${row}</span></label><button type="button" id="old-open-${index}" aria-labelledby="old-open-${index} old-${index}">Open</button></div>`,
-    )
-    .join("")}<output></output></cloud-chart-drawing>`;
-  dom.root.replaceChildren();
-  const dispose = render(
-    () => (
-      <view.View name="rows" pending={() => <p>Waiting</p>}>
-        {(loaded) => <loaded.Rows rows={["Letters", "Invoices"]} />}
-      </view.View>
-    ),
-    dom.root,
-  );
-  try {
-    await tick();
-    // "Invoices" moves to the second place, where "Reports" stood, and "Reports" is gone.
-    for (const control of dom.root.querySelectorAll<HTMLElement>("input, button")) control.click();
-    code.resolve({ Rows });
-    await tick();
-    expect(dom.root.querySelector("output")?.textContent).toBe("switch Invoices, open Invoices");
-  } finally {
-    dispose();
-    await dom.cleanup();
+/** Rows whose buttons all say the same. */
+const rows = (...names: string[]) =>
+  names.map((name) => `<div><span>${name}</span><p><button type="button" data-is="${name}">Delete</button></p></div>`).join("");
+
+domTest("of several buttons with the same words, a press goes to the one in its row, or nowhere", async () => {
+  // Sorted: as many rows as before, in another order.
+  expect(await pressed(rows("A", "B"), ["B"], rows("B", "A"))).toEqual(["B"]);
+  // A left and C came: B has moved to the place of A, and C stands in the place of B.
+  expect(await pressed(rows("A", "B"), ["B"], rows("B", "C"))).toEqual(["B"]);
+  expect(await pressed(rows("A", "B"), ["A"], rows("B", "C"))).toEqual([]);
+  // Fewer and more rows.
+  expect(await pressed(rows("A", "B"), ["A"], rows("B"))).toEqual([]);
+  expect(await pressed(rows("A", "B"), ["B"], rows("B"))).toEqual(["B"]);
+  expect(await pressed(rows("A"), ["A"], rows("B", "A"))).toEqual(["A"]);
+  // Two rows that say the same.
+  expect(await pressed(rows("A", "A", "B"), ["A"], rows("A", "A", "B"))).toEqual([]);
+});
+
+domTest("the only button of its kind stays with its row of a list or a table", async () => {
+  const list = (name: string) => `<ul><li>${name} <button type="button" data-is="${name}">Delete</button></li></ul>`;
+  expect(await pressed(list("A"), ["A"], list("A"))).toEqual(["A"]);
+  expect(await pressed(list("A"), ["A"], list("B"))).toEqual([]);
+  // Rows that say the same, told apart by the key of their list and by a title.
+  const keyed = (...keys: string[]) =>
+    keys.map((key) => `<div data-virtual-key="${key}">Hello <button type="button" data-is="${key}">Menu</button></div>`).join("");
+  expect(await pressed(keyed("a", "b"), ["b"], keyed("b", "a"))).toEqual(["b"]);
+  expect(await pressed(keyed("a"), ["a"], keyed("b"))).toEqual([]);
+  const file = (path: string) => `<button type="button" title="${path}" data-is="${path}">Invoice.pdf</button>`;
+  expect(await pressed(file("May/Invoice.pdf"), ["May/Invoice.pdf"], file("June/Invoice.pdf"))).toEqual([]);
+});
+
+domTest("a button named by its row through aria-labelledby finds its row again", async () => {
+  const named = (side: string, ...names: string[]) =>
+    names
+      .map(
+        (name, index) =>
+          `<span id="${side}-${index}">${name}</span><button type="button" id="${side}-open-${index}" aria-labelledby="${side}-open-${index} ${side}-${index}" data-is="${name}">Open</button>`,
+      )
+      .join("");
+  expect(await pressed(named("old", "A", "B"), ["A"], named("new", "C", "A"))).toEqual(["A"]);
+  expect(await pressed(named("old", "A", "B"), ["B"], named("new", "C", "A"))).toEqual([]);
+});
+
+domTest("a box that was ticked goes by its label or its row, and stays alone when that is gone", async () => {
+  const labelled = (...names: string[]) => names.map((name) => `<label><input type="checkbox" data-is="${name}"> ${name}</label>`).join("");
+  const bare = (...names: string[]) => names.map((name) => `<div>${name} <p><input type="checkbox" data-is="${name}"></p></div>`).join("");
+  for (const boxes of [labelled, bare]) {
+    expect(await pressed(boxes("A", "B"), ["B"], boxes("B", "A"))).toEqual(["B"]);
+    // Another box stands in its place.
+    expect(await pressed(boxes("A", "B"), ["A"], boxes("C", "B"))).toEqual([]);
+    expect(await pressed(boxes("A", "B"), ["A"], boxes("B", "C"))).toEqual([]);
   }
+  expect(await pressed(labelled("A"), ["A"], labelled("B"))).toEqual([]);
+});
+
+domTest("typed text goes to the field with the same label, or nowhere", async () => {
+  const fields = (...names: string[]) => names.map((name) => `<label>${name} <input type="text"></label>`).join("");
+  const type = (drawing: HTMLElement) => {
+    const field = drawing.querySelector("input");
+    if (field) field.value = "Mira";
+  };
+  expect((await handedOver(fields("Name", "Role"), type, fields("Title", "Name", "Role"))).typed).toEqual(["", "Mira", ""]);
+  expect((await handedOver(fields("Name", "Role"), type, fields("Role"))).typed).toEqual([""]);
+  expect((await handedOver(fields("Name", "Role"), type, fields("Title", "Role"))).typed).toEqual(["", ""]);
+  // Nothing names these: their place counts as long as the fields are the same.
+  const bare = '<input type="text"><input type="text">';
+  expect((await handedOver(bare, type, bare)).typed).toEqual(["Mira", ""]);
+  expect((await handedOver(bare, type, `${fields("Name")}${bare}`)).typed).toEqual(["", "", ""]);
+});
+
+domTest("a press still finds its button when the text typed before it draws that part again", async () => {
+  const page = `<label>Search <input type="text"></label><div class="hits">${rows("A", "B")}</div>`;
+  const { clicked } = await handedOver(
+    page,
+    (drawing) => {
+      const field = drawing.querySelector("input");
+      if (field) field.value = "b";
+      drawing.querySelector<HTMLElement>('[data-is="B"]')?.click();
+    },
+    page,
+    (view) => {
+      const hits = view.querySelector(".hits");
+      if (hits) hits.innerHTML = rows("B");
+    },
+  );
+  expect(clicked).toEqual(["B"]);
 });

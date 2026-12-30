@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import type { Locator, Page } from "playwright";
 import { browserName, settled } from "../../../../../../../packages/ui/test/browser";
-import { open, panelViews, phone, wide } from "./AssistantV2.browser.test-fixture";
+import { open, panelViews, phone, until, wide } from "./AssistantV2.browser.test-fixture";
 import { served, viewCode } from "./AssistantV2.served.test-fixture";
+import { fixtureConversations } from "./assistant-v2.fixture";
 
 // The views beside the chat (a Code project, the settings, the list of Code, a Project) load their code after the chat
 // works. Until then the server's picture stands, and nothing a person does in it is lost. Each test holds that code back
@@ -144,77 +145,199 @@ test("a press before a view's code is there takes effect when it comes, once", a
     }
 }, 120_000);
 
-test("in a Project the last of several presses wins, also when a live update changes the count of its tab meanwhile", async () => {
-  for (const size of [wide, phone])
-    for (const update of [false, true]) {
-      const start = gate();
-      const parts = gate();
-      const h = await open(size, "/app/assistant?project=Prj03", { served: served({ start: start.held, parts: parts.held }) });
-      try {
-        const live = Promise.withResolvers<() => void>();
-        await h.page.routeWebSocket("**/api/ai/live*", (socket) => {
-          socket.onMessage((raw) => {
-            const { t, id, channel } = JSON.parse(String(raw));
-            if (t !== "sub" || channel !== "user") return;
-            const data = {
-              type: "ai.invalidated",
-              changeId: "0193b2f0-0000-7000-8000-000000000001",
-              conversationId: null,
-              projectId: "Prj03",
-              domains: ["project-context"],
-              at: "2026-11-26T09:30:00.000Z",
-            };
-            socket.send(JSON.stringify({ t: "ready", id, cursor: "1" }));
-            live.resolve(() => socket.send(JSON.stringify({ t: "event", id, cursor: "2", data })));
-          });
-        });
-        const file = (index: number) => ({
-          id: `fi${index}`,
-          shortId: `fi${index}`,
-          projectId: "Prj03",
-          path: `Belege/${index}.pdf`,
-          mediaType: "application/pdf",
-          size: 48_000,
-          updatedAt: "2026-11-20T08:00:00.000Z",
-        });
-        await h.page.route("**/api/assistant/workspace/projects/*/context", (route) =>
-          route.fulfill({
-            json: {
-              projectId: "Prj03",
-              knowledge: [],
-              files: [1, 2, 3, 4, 5].map(file),
-              references: [],
-              skills: { items: [], page: 1, hasNext: false },
-            },
-          }),
+const CHATS = /\/conversations\/page\?/;
+const CONTEXT = /\/projects\/\w+\/context$/;
+type PageProps = Parameters<ReturnType<typeof served>["document"]>[0];
+type ProjectState = { chats?: NonNullable<PageProps["initialProjectChats"]>["items"]; files?: string[] };
+/**
+ * A Project whose view waits for its code while the rest of the page works. The person sees `drawn`; `act` presses in it,
+ * then a live update brings `later`, then the code comes.
+ */
+const waitingProject = async (
+  size: typeof wide,
+  drawn: ProjectState,
+  act: (page: Page) => Promise<void>,
+  later: ProjectState | null,
+  look: (page: Page) => Promise<void>,
+) => {
+  const start = gate();
+  const parts = gate();
+  const code = served({ start: start.held, parts: parts.held });
+  const contextOf = (paths: string[]) => ({
+    projectId: "Prj03",
+    knowledge: [],
+    files: paths.map((path) => ({
+      id: `file-${path}`,
+      shortId: `file-${path}`,
+      projectId: "Prj03",
+      path,
+      mediaType: "application/pdf",
+      size: 48_000,
+      updatedAt: "2026-11-20T08:00:00.000Z",
+    })),
+    references: [],
+    skills: { items: [], page: 1, hasNext: false },
+  });
+  const pageOf = (items: NonNullable<ProjectState["chats"]>) => ({ items, total: items.length, page: 1, perPage: 20, hasNext: false });
+  const chats = drawn.chats ?? [];
+  const files = drawn.files ?? ["Belege/Oktober.pdf"];
+  const h = await open(size, "/app/assistant?project=Prj03", {
+    served: {
+      ...code,
+      document: (props, url, head) =>
+        code.document(
+          {
+            ...props,
+            initialProjectChats: drawn.chats ? pageOf(chats) : props.initialProjectChats,
+            initialProjectContext: contextOf(files),
+          },
+          url,
+          head,
+        ),
+    },
+  });
+  try {
+    const live = Promise.withResolvers<(domains: string[]) => void>();
+    await h.page.routeWebSocket("**/api/ai/live*", (socket) => {
+      socket.onMessage((raw) => {
+        const { t, id, channel } = JSON.parse(String(raw));
+        if (t !== "sub" || channel !== "user") return;
+        socket.send(JSON.stringify({ t: "ready", id, cursor: "1" }));
+        live.resolve((domains) =>
+          socket.send(
+            JSON.stringify({
+              t: "event",
+              id,
+              cursor: "2",
+              data: {
+                type: "ai.invalidated",
+                changeId: "0193b2f0-0000-7000-8000-000000000001",
+                conversationId: null,
+                projectId: "Prj03",
+                domains,
+                at: "2026-11-26T09:30:00.000Z",
+              },
+            }),
+          ),
         );
-        const tabs = h.page.getByRole("navigation", { name: "Ansichten des Projekts" });
-        const context = tabs.getByRole("button", { name: /^Kontext/ });
-        await tabs.getByRole("button", { name: "Kontext 4", exact: true }).waitFor();
-        start.release();
-        await alive(h.page);
-        await context.click();
-        await tabs.getByRole("button", { name: /^Chats/ }).click();
-        await context.click();
-        if (update) {
-          const send = await live.promise;
-          const read = h.page.waitForResponse("**/api/assistant/workspace/projects/*/context");
-          send();
-          await (await read).finished();
-        }
-        parts.release();
-        await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
-        await tabs.getByRole("button", { name: update ? "Kontext 5" : "Kontext 4", exact: true }).waitFor();
-        await h.page.locator(".gp-context").waitFor();
-        expect(await context.getAttribute("aria-current")).toBe("page");
-        expect(h.errors).toEqual([]);
-      } finally {
-        start.release();
-        parts.release();
-        await h.context.close();
-      }
+      });
+    });
+    await h.page.route(CONTEXT, (route) => route.fulfill({ json: contextOf(later?.files ?? files) }));
+    if (later?.chats) await h.page.route(CHATS, (route) => route.fulfill({ json: pageOf(later.chats ?? []) }));
+    start.release();
+    await alive(h.page);
+    await act(h.page);
+    if (later) {
+      const send = await live.promise;
+      const read = h.page.waitForResponse(later.chats ? CHATS : CONTEXT);
+      send([later.chats ? "conversation-list" : "project-context"]);
+      await (await read).finished();
+      // The page has taken the answer in before the view comes.
+      await settled(h.page);
     }
-}, 120_000);
+    parts.release();
+    await drawing(h.page, "assistant-project").waitFor({ state: "detached" });
+    await settled(h.page);
+    await look(h.page);
+    expect(h.errors).toEqual([]);
+  } finally {
+    start.release();
+    parts.release();
+    await h.context.close();
+  }
+};
+const projectTab = (page: Page, name: string | RegExp) =>
+  page.getByRole("navigation", { name: "Ansichten des Projekts" }).getByRole("button", { name, exact: true });
+
+test("in a Project the last press wins, whatever was pressed before it and whatever a live update changed", async () => {
+  for (const size of [wide, phone]) {
+    const tabs = async (page: Page) => {
+      for (const name of [/^Kontext/, /^Chats/, /^Kontext/]) await projectTab(page, name).click();
+    };
+    for (const later of [null, { files: ["Belege/Oktober.pdf", "Belege/November.pdf"] }])
+      await waitingProject(size, {}, tabs, later, async (page) => {
+        await page.locator(".gp-context").waitFor();
+        expect(await projectTab(page, later ? "Kontext 2" : "Kontext 1").getAttribute("aria-current")).toBe("page");
+      });
+    // The tab would take the list with the menu away.
+    for (const first of [/^Kontext/, /^Einstellungen/])
+      await waitingProject(
+        size,
+        {},
+        async (page) => {
+          await projectTab(page, first).click();
+          await page
+            .locator(".gp-r", { hasText: "Rechnung 2026-118 prüfen" })
+            .getByRole("button", { name: /^Aktionen/ })
+            .click();
+        },
+        null,
+        async (page) => {
+          await page.getByRole("menuitem", { name: "Rechnung 2026-118 prüfen bearbeiten" }).waitFor();
+          expect(await projectTab(page, /^Chats/).getAttribute("aria-current")).toBe("page");
+        },
+      );
+  }
+}, 240_000);
+
+test("in a Project a press never goes to another chat or file of the same name", async () => {
+  const conversation = fixtureConversations("usual")[0]!;
+  const chat = (id: string, description: string) => ({ ...conversation, id, shortId: id, title: "Hallo", description, projectId: "Prj03" });
+  const travel = chat("Hal001", "Reisekosten März");
+  const reminder = chat("Hal002", "Mahnung Berger");
+  const other = chat("Hal003", "Mahnung Berger");
+  const menu = (page: Page) => page.locator(".gp-r", { hasText: "Mahnung Berger" }).getByRole("button", { name: /^Aktionen/ });
+  for (const size of [wide, phone]) {
+    // Sorted to the top: its own menu opens, and its place says so.
+    await waitingProject(
+      size,
+      { chats: [travel, reminder] },
+      (page) => menu(page).click(),
+      { chats: [reminder, travel] },
+      async (page) => {
+        await page.getByRole("menuitem", { name: "Hallo bearbeiten" }).waitFor();
+        expect(await menu(page).getAttribute("aria-expanded")).toBe("true");
+        expect(await page.locator('.gp-r [aria-expanded="true"]').count()).toBe(1);
+      },
+    );
+    // Gone, and another chat that says the same stands in its place.
+    await waitingProject(
+      size,
+      { chats: [travel, reminder] },
+      (page) => menu(page).click(),
+      { chats: [travel, other] },
+      async (page) => {
+        await menu(page).waitFor();
+        expect(await page.locator('.gp-r [aria-expanded="true"]').count()).toBe(0);
+      },
+    );
+  }
+  /** The file the person presses in the side column, and what the page asks for once the code is there. */
+  const asked = async (drawn: string[], press: string, later: string[], opens: boolean) => {
+    const files: string[] = [];
+    await waitingProject(
+      wide,
+      { files: drawn },
+      async (page) => {
+        await page.route("**/api/ai/projects/*/files/*", async (route) => {
+          files.push(decodeURIComponent(route.request().url()).replace(/^.*file-/, ""));
+          await route.fulfill({ json: { content: "", encoding: "base64", file: { mediaType: "application/pdf" } } });
+        });
+        await page.locator(`.gp-side button[title="${press}"]`).click();
+      },
+      { files: later },
+      async (page) => {
+        await page.locator(`.gp-side button[title="${later[0]}"]`).waitFor();
+        expect(await page.locator("dialog[open]").count()).toBe(opens ? 1 : 0);
+        if (opens) await until(() => files.length > 0);
+      },
+    );
+    return [...new Set(files)];
+  };
+  const [february, january] = ["Februar/Rechnung.pdf", "Januar/Rechnung.pdf"] as const;
+  expect(await asked([february, january], january, [january, february], true)).toEqual([january]);
+  expect(await asked(["Belege/Oktober.pdf"], "Belege/Oktober.pdf", ["Archiv/Oktober.pdf"], false)).toEqual([]);
+}, 240_000);
 
 test("what a person typed, chose and scrolled in the settings before their code came stays, with the caret", async () => {
   for (const size of [wide, phone])

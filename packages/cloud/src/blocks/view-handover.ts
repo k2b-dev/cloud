@@ -5,7 +5,9 @@
 
 /** What `watch` keeps on the drawing. */
 type Drawing = HTMLElement & {
-  k2bPresses?: Set<HTMLElement>;
+  k2bWatched?: true;
+  /** The last button the person pressed. */
+  k2bPressed?: HTMLElement;
   k2bScrolled?: Map<Element, Place>;
   k2bAround?: Element[];
 };
@@ -16,20 +18,19 @@ type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 const PRESSED = "button,[role=button],[role=tab],[role=switch]";
 const FIELDS = "input,textarea,select";
 /** Every element that can hold the focus or a state of its own. */
-const HELD = `${PRESSED},${FIELDS},a[href],summary,[tabindex]`;
-/** The event a drawing fires for each press it remembers. */
+const HELD = `${PRESSED},${FIELDS},a[href],summary,details,[tabindex]`;
+/** The event a drawing fires for each press. */
 const DRAWING_PRESS = "k2b-press";
 
 /**
- * Remembers each button pressed in the drawing once, in the order of its last press, and where the person scrolled in it
- * and around it. It runs as an inline script from the first picture on, so it uses nothing but its arguments.
+ * Remembers the last button pressed in the drawing, and where the person scrolled in it and around it. It runs as an inline
+ * script from the first picture on, so it uses nothing but its arguments.
  */
 const watch = (drawing: Drawing, pressed: string, event: string) => {
-  const presses = new Set<HTMLElement>();
   const scrolled = new Map<Element, Place>();
   const around: Element[] = [];
   for (let area = drawing.parentElement; area && area.localName !== "solid-island"; area = area.parentElement) around.push(area);
-  drawing.k2bPresses = presses;
+  drawing.k2bWatched = true;
   drawing.k2bScrolled = scrolled;
   drawing.k2bAround = around;
   drawing.addEventListener(
@@ -38,8 +39,7 @@ const watch = (drawing: Drawing, pressed: string, event: string) => {
       const button = click.target instanceof Element ? click.target.closest<HTMLElement>(pressed) : null;
       if (!button || !drawing.contains(button)) return;
       click.preventDefault();
-      presses.delete(button);
-      presses.add(button);
+      drawing.k2bPressed = button;
       drawing.dispatchEvent(new Event(event));
     },
     true,
@@ -61,8 +61,11 @@ const areasAround = (element: Element): Element[] => {
   return around;
 };
 
+const isField = (element: Element): element is Field => element.matches(FIELDS);
 const checkable = (field: Element): field is HTMLInputElement =>
   field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio");
+
+const isText = (element: Element): element is Field => isField(element) && !checkable(element);
 
 const changed = (field: Field): boolean =>
   field instanceof HTMLSelectElement
@@ -71,93 +74,89 @@ const changed = (field: Field): boolean =>
       ? field.checked !== field.defaultChecked
       : field.type !== "file" && field.value !== field.defaultValue;
 
-/** Everything an element says. */
-const words = (element: Element): string => element.textContent ?? "";
-/** The same without what changes by itself: a time, and a number in an element of its own, such as the count of a tab. */
-const lastingWords = (element: Element): string =>
+/** What an element says, without a time and what stands in a field; without `counts` also without a number in an element of its own. */
+const words = (element: Element, counts: boolean): string =>
   [...element.childNodes]
     .map((node) => {
       // Solid leaves comments between the words.
       if (!(node instanceof Element)) return node.nodeType === Node.TEXT_NODE ? node.nodeValue : "";
-      return node.localName === "time" || /^\P{L}*\p{N}\P{L}*$/u.test(words(node)) ? "" : lastingWords(node);
+      if (node.matches(`time,${FIELDS}`)) return "";
+      return !counts && /^\P{L}*\p{N}\P{L}*$/u.test(node.textContent ?? "") ? "" : words(node, counts);
     })
-    .join("");
+    .join("")
+    .replace(/\s+/g, " ");
 
-type Key = (element: Element) => string;
-/** The elements that say what an element is: a box goes by its label, `details` by their summary, other fields by nothing. */
+/** The elements that name an element: a field goes by its label, `details` by their summary. */
 const namedBy = (element: Element): Element[] => {
   const ids = element.getAttribute("aria-labelledby")?.split(/\s+/) ?? [];
   const names = ids.flatMap((id) => document.getElementById(id) ?? []);
   if (names.length) return names;
-  if (checkable(element)) return [...(element.labels ?? [])];
-  if (element.localName === "details") return [...element.querySelectorAll(":scope > summary")];
-  return element.matches(FIELDS) ? [] : [element];
+  if (isField(element)) return [...(element.labels ?? [])];
+  return element.localName === "details" ? [...element.querySelectorAll(":scope > summary")] : [element];
 };
-/** What a person knows an element by. */
-const identity =
-  (say: Key): Key =>
-  (element) => {
-    const label = element.hasAttribute("aria-labelledby") ? null : element.getAttribute("aria-label");
-    const said = (how: Key) => namedBy(element).map(how).join(" ").trim();
-    return [
-      element.localName,
-      ...["role", "type", "name", "href"].map((name) => element.getAttribute(name)),
-      label ?? (said(say) || said(words)),
-    ].join("\u0000");
-  };
-const byWords = identity(words);
-const byLastingWords = identity(lastingWords);
+/** What a person knows an element by, with the row of a list or a table it stands in. */
+const identity = (element: Element, counts: boolean): string => {
+  const said = namedBy(element).map((name) => words(name, counts).trim() || name.textContent);
+  const row = element.closest("li,tr");
+  return [
+    element.localName,
+    ...["role", "type", "name", "href", "title"].map((name) => element.getAttribute(name)),
+    (!element.hasAttribute("aria-labelledby") && element.getAttribute("aria-label")) || said.join(" "),
+    element.closest("[data-virtual-key]")?.getAttribute("data-virtual-key") ?? (row && words(row, true)),
+  ].join("\u0000");
+};
 
-const grouped = <Kind extends Element>(elements: Iterable<Kind>, key: Key): Map<string, Kind[]> => {
-  const groups = new Map<string, Kind[]>();
-  for (const element of elements) {
-    const name = key(element);
-    const group = groups.get(name);
-    if (group) group.push(element);
-    else groups.set(name, [element]);
-  }
-  return groups;
+/** How far up the part of the page reaches that holds one of these elements and none of the others. */
+const reach = (equals: readonly Element[]): number =>
+  Math.min(
+    ...equals.map((element) => {
+      let levels = 0;
+      for (let area = element.parentElement; area; area = area.parentElement) {
+        if (equals.some((other) => other !== element && area.contains(other))) break;
+        levels += 1;
+      }
+      return levels;
+    }),
+  );
+const partAround = (element: Element, levels: number): Element => {
+  let area = element;
+  for (let level = 0; level < levels; level++) area = area.parentElement ?? area;
+  return area;
 };
 
 /**
- * Finds the elements that take the place of others. Called before the change, it returns what finds them after it. `same`
- * pairs equals in their order if there are as many of them as before, and by the `lasting` key what is the only one of its
- * kind both times: "Files 5" is "Files 4" of before, but in a list of runs "Run 6" is not "Run 5". `placed` also takes what
- * stands in the same place of a list of the same shape, if nothing else belongs there. A press and a box ask for `same`
- * only: another one in that place would do what the person never asked for.
+ * Finds the element that took the place of another, only when it is certain which one: the only one with its words, before
+ * and after. Of several with the same words, the only one with the same words around it. The order and the number of equals
+ * decide nothing, since a press on the wrong row does harm and a lost one does not. A count may change if there is only one
+ * such element. A text field that nothing names goes by its place, while the text fields are the same as before. Called
+ * before the change, it returns what finds them after it.
  */
-const counterparts = <Kind extends Element>(read: () => Kind[], key: Key, lasting?: Key) => {
+const counterparts = (parent: Element) => {
+  const read = () =>
+    [...parent.querySelectorAll(HELD)].map((element) => ({ element, exact: identity(element, true), lasting: identity(element, false) }));
   const before = read();
-  const named = grouped(before, key);
-  const kinds = lasting && grouped(before, lasting);
   return () => {
     const after = read();
-    const found = new Map<Kind, Kind>();
-    const free = new Set(after);
-    const pair = (element: Kind | undefined, next: Kind | undefined) => {
-      if (!element || !next || found.has(element) || !free.has(next)) return;
-      found.set(element, next);
-      free.delete(next);
-    };
-    const equals = grouped(after, key);
-    for (const [name, peers] of named) {
-      const next = equals.get(name);
-      if (next?.length === peers.length) peers.forEach((element, index) => pair(element, next[index]));
-    }
-    if (lasting && kinds) {
-      const alone = grouped(after, lasting);
-      for (const [name, peers] of kinds) {
-        const next = alone.get(name);
-        if (peers.length === 1 && next?.length === 1) pair(peers[0], next[0]);
+    return (element: Element): Element | undefined => {
+      const asked = before.find((entry) => entry.element === element);
+      if (!asked) return undefined;
+      const equals = (list: typeof before, key: "exact" | "lasting") =>
+        list.filter((entry) => entry[key] === asked[key]).map((entry) => entry.element);
+      if (isText(element) && !element.name && !element.getAttribute("aria-label") && !namedBy(element).length) {
+        const [fields, others] = [before, after].map((list) => list.filter((entry) => isText(entry.element)));
+        const unchanged = fields?.length === others?.length && fields?.every((entry, index) => entry.exact === others?.[index]?.exact);
+        return unchanged ? others?.[fields?.indexOf(asked) ?? -1]?.element : undefined;
       }
-    }
-    const alike = before.length === after.length && before.every((element, index) => element.localName === after[index]?.localName);
-    const same = (element: Kind): Kind | undefined => found.get(element);
-    const placed = (element: Kind): Kind | undefined => {
-      const next = alike ? after[before.indexOf(element)] : undefined;
-      return same(element) ?? (next && free.has(next) ? next : undefined);
+      const [peers, next] = [equals(before, "exact"), equals(after, "exact")];
+      if (!next.length) {
+        const [only, ...others] = equals(after, "lasting");
+        return others.length || equals(before, "lasting").length > 1 ? undefined : only;
+      }
+      if (peers.length === 1 && next.length === 1) return next[0];
+      const levels = Math.min(reach(peers), reach(next));
+      const alike = (entry: Element) => words(partAround(entry, levels), true) === words(partAround(element, levels), true);
+      return peers.filter(alike).length === 1 && next.filter(alike).length === 1 ? next.find(alike) : undefined;
     };
-    return { same, placed };
   };
 };
 
@@ -197,7 +196,7 @@ const repeatChange = (field: Field, next: Element | undefined) => {
  */
 export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
   // A drawing that came with a page swap ran no script.
-  if (!drawing.k2bPresses) watch(drawing, PRESSED, DRAWING_PRESS);
+  if (!drawing.k2bWatched) watch(drawing, PRESSED, DRAWING_PRESS);
   drawing.addEventListener(DRAWING_PRESS, onPress);
   let composing = false;
   drawing.addEventListener("compositionstart", () => {
@@ -223,14 +222,11 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
   const handOver = (replace: () => void) => {
     const parent = drawing.parentElement;
     if (!parent) return replace();
-    const held = counterparts(() => [...parent.querySelectorAll(HELD)], byWords, byLastingWords);
-    const details = counterparts(() => [...parent.querySelectorAll("details")], byWords, byLastingWords);
-    const areas = counterparts(
-      () => [...parent.querySelectorAll("*")],
-      (area) => area.getAttribute("class") ?? "",
-    );
-    const drawn = [...drawing.querySelectorAll("details")];
-    const places = [...areasAround(drawing), ...parent.querySelectorAll("*")].flatMap((area) => {
+    const find = counterparts(parent);
+    const details = [...drawing.querySelectorAll("details")];
+    const areas = () => [...parent.querySelectorAll("*")];
+    const before = areas();
+    const places = [...areasAround(drawing), ...before].flatMap((area) => {
       const place = placeOf(area);
       return place[0] || place[1] ? [{ area, place }] : [];
     });
@@ -241,19 +237,23 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
         : undefined;
     replace();
 
-    const nextHeld = held();
+    const next = find();
     // Found before anything is repeated, since each change can redraw a part.
-    const pressed = [...(drawing.k2bPresses ?? [])].map(nextHeld.same);
-    const fields = [...drawing.querySelectorAll<Field>(FIELDS)]
-      .filter(changed)
-      .map((field) => [field, checkable(field) ? nextHeld.same(field) : nextHeld.placed(field)] as const);
-    const nextDetails = details();
-    const opened = drawn.map((entry) => [entry.open, nextDetails.placed(entry)] as const);
-    const focus = focused && nextHeld.placed(focused);
-    const nextArea = areas();
-    const scrolled = places.map(({ area, place }) => [area.isConnected ? area : nextArea.placed(area), place] as const);
-    for (const [field, next] of fields) repeatChange(field, next);
-    for (const [open, next] of opened) if (next) next.open = open;
+    const pressed = drawing.k2bPressed && next(drawing.k2bPressed);
+    const fields = [...drawing.querySelectorAll<Field>(FIELDS)].filter(changed).map((field) => [field, next(field)] as const);
+    const opened = details.map((entry) => [entry.open, next(entry)] as const);
+    const focus = focused && next(focused);
+    // To scroll does no harm, so here the order of equals is good enough.
+    const after = areas();
+    const twin = (area: Element) => {
+      const alike = (entry: Element) => entry.getAttribute("class") === area.getAttribute("class");
+      const equals = after.filter(alike);
+      const peers = before.filter(alike);
+      return peers.length === equals.length ? equals[peers.indexOf(area)] : undefined;
+    };
+    const scrolled = places.map(({ area, place }) => [area.isConnected ? area : twin(area), place] as const);
+    for (const [field, target] of fields) repeatChange(field, target);
+    for (const [open, target] of opened) target?.toggleAttribute("open", open);
     for (const [area, place] of scrolled) if (area) scrollBack(area, place);
     if (focus instanceof HTMLElement) {
       focus.focus({ preventScroll: true });
@@ -262,11 +262,9 @@ export const takeOverDrawing = (drawing: Drawing, onPress: () => void) => {
         focus.setSelectionRange(selection[0] + moved, (selection[1] ?? selection[0]) + moved);
       }
     }
-    for (const button of pressed) {
-      // What an earlier press opened stands in front of the rest.
-      if (document.querySelector("dialog:modal")) break;
-      if (button instanceof HTMLElement && button.isConnected) button.click();
-    }
+    // A change above can have redrawn the part of the button.
+    const button = pressed?.isConnected ? pressed : drawing.k2bPressed && find()(drawing.k2bPressed);
+    if (button instanceof HTMLElement) button.click();
   };
 
   return {

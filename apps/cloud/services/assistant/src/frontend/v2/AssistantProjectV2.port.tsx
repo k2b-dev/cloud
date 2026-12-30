@@ -321,6 +321,8 @@ export default function AssistantProjectV2(
                                 <button
                                   type="button"
                                   class="gp-r__main"
+                                  // Files of two folders can share a name.
+                                  title={file.path}
                                   onClick={() => void openAssistantContextFiles(p.contextFiles(), file)}
                                 >
                                   <span class="gp-mark gp-m28" style={{ "--gp-c": sign.colour }} aria-hidden="true">
