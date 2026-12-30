@@ -46,7 +46,6 @@ import { clipboardLoading } from "./clipboard-loading";
 import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
-import { textEditorMessages } from "./messages";
 import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
@@ -248,7 +247,7 @@ const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
   } else selection.setBaseAndExtent(el, 0, el, 0);
 };
 
-const hasHeader = (t: T.Table) => t.lines[0]!.cells.some((cell) => cell.text.length > 0);
+export const hasHeader = (t: T.Table) => t.lines[0]!.cells.some((cell) => cell.text.length > 0);
 const firstRow = (t: T.Table) => (hasHeader(t) ? 0 : 1);
 const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
@@ -400,7 +399,7 @@ const sources = new WeakMap<HTMLElement, SourceSession>();
 const sourceTools = {
   ...{ Compartment, EditorState, EditorView, history, historyKeymap, keymap },
   ...{ applyChanges: T.applyChanges, cellChanges: T.cellChanges, completeColumns: T.completeColumns, displayCell: T.displayCell },
-  ...{ findTables: T.findTables, gridLine: T.gridLine, rowCount: T.rowCount, scanTables, shapeOf, tableIssues, textEditorMessages },
+  ...{ findTables: T.findTables, gridLine: T.gridLine, rowCount: T.rowCount, scanTables, shapeOf, tableIssues },
   ...{ cellAtPos, currentTable, sources, tableHost },
   chosen: (view: EditorView) => choices.get(view)?.a,
   choose: (view: EditorView, wrap: HTMLElement, spot: Spot) => choose(view, wrap, spot),
@@ -484,7 +483,7 @@ type GridText = Pick<TableHost, "cellLabel" | "actionLabel">;
  * A grid's table and its add buttons. `page` draws the cells of a page without a browser: they have their content and
  * the same box, and none of what only editing needs.
  */
-const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: number, column: number) => string): string => {
+export const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: number, column: number) => string): string => {
   const grid = cells(t);
   const label = (action: Parameters<NonNullable<TableHost["actionLabel"]>>[0], fallback: string) =>
     escapeHtml(text?.actionLabel?.(action) ?? fallback);
@@ -513,34 +512,7 @@ const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: n
     ? ""
     : '<div class="k2b-ste-field" role="textbox" spellcheck="true" aria-keyshortcuts="Shift+F10"></div><span class="k2b-ste-announcement" aria-live="polite"></span>';
   // The parser of a page puts rows into a table body of its own.
-  return `${field}<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn"${page ? " disabled" : ""} aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
-};
-
-/**
- * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add
- * buttons in a text the person may write in; they work once the editor has taken over.
- */
-export const tableGridHtml = (
-  t: T.Table,
-  options: { editable: boolean; locale: string; cellHtml: (raw: string, table: T.Table, row: number, column: number) => string },
-): string => {
-  const text = textEditorMessages.resolve([options.locale]).t;
-  const html = gridHtml(
-    t,
-    { cellLabel: (row, column, name) => text.cellLabel({ row, column, name }), actionLabel: (action) => text[action] },
-    (raw, row, column) => options.cellHtml(raw, t, row, column),
-  );
-  return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
-};
-
-/** What the bar above the editor says about the tables of `doc`, for a page without a browser; `null` when all are sound. */
-export const tableCheck = (doc: string, locale: string): { text: string; detail: string; action: string } | null => {
-  const { extraCells, missingSeparator } = T.inspectTableStructure(doc);
-  if (!extraCells && !missingSeparator) return null;
-  const { t } = textEditorMessages.resolve([locale]);
-  return missingSeparator
-    ? { text: t.checkTable, detail: t.checkSeparatorDetail, action: t.reviewMarkdown }
-    : { text: t.checkTable, detail: t.checkTableDetail, action: t.completeColumns };
+  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table>${field}<div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn"${page ? " disabled" : ""} aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
 };
 
 /** The parts of a grid; its cells are still empty. */
@@ -909,6 +881,11 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
     edit.desc = edit.desc.composeDesc(update.changes.desc);
   }
   if (mine) return;
+  const active = view.dom.ownerDocument.activeElement;
+  // The focus is somewhere else already, and its event comes after this update.
+  if (choice.held && active && active !== view.dom.ownerDocument.body && !active.matches(".k2b-ste-field")) choice.held = false;
+  // The person went on in the text, so a later caret in this cell is a new one.
+  if (selected && !choice.held && !edit) return void choices.delete(view);
   if (update.docChanged) {
     const at = follow(update, choice.table, choice.a);
     if (!at) return lose(view, choice);
@@ -924,7 +901,7 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const wrap = chosenWrap(view);
   if (!wrap) return;
   const field = fieldOf(wrap);
-  if (choice.held && view.dom.ownerDocument.activeElement !== field) {
+  if (choice.held && active !== field) {
     // CodeMirror drew the table anew, and the browser dropped the focus with the old one.
     if (edit) field.textContent = T.displayCell(edit.base);
     field.focus({ preventScroll: true });
@@ -941,6 +918,8 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
       const target = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table));
       if (hit && target && choice.held && choices.get(view) === choice && (hit.r !== choice.a.r || hit.c !== choice.a.c || target !== wrap))
         choose(view, target, hit);
+      // The change was elsewhere. The person stays in the table, so the caret of the note comes back here.
+      else syncSelection(view);
     });
 });
 
@@ -997,7 +976,7 @@ const place = (view: EditorView, wrap: HTMLElement) => {
     minHeight: `${(last.bottom - first.top) / view.scaleY}px`,
     // A source longer than its result hangs over the rows below, and never makes the grid scroll.
     maxHeight: choice.edit ? `${wrap.clientHeight - top}px` : "",
-    // The first column stays above the others while they scroll.
+    // The first column stays above the others while they scroll, and the field, which comes after the grid, above it.
     zIndex: c0 ? "1" : "2",
   });
 };
@@ -1761,7 +1740,14 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       show(view, wrap);
       if (choice.edit) placeSelection(field, ...choice.edit.caret);
       tellCell(wrap, choice);
-    } else choose(view, wrap, caret ?? { r: 0, c: 0 });
+    } else {
+      choose(view, wrap, caret ?? { r: 0, c: 0 });
+      // A command, such as a paste, left the caret in the text of this cell, so the next letter goes there.
+      const { from, to } = view.state.selection.main;
+      if (!caret || (from <= caret.cell.from && to >= caret.cell.to)) return;
+      open(view, wrap);
+      write(field, choices.get(view)!.edit!, view.state.selection.main);
+    }
   });
   wrap.addEventListener("focusout", ({ target, relatedTarget }) => {
     if (target !== field && !(target instanceof Element && target.matches(".k2b-ste-cell"))) return;

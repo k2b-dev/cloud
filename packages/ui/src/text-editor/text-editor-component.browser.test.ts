@@ -428,7 +428,7 @@ for (const [name, options] of Object.entries(profiles))
           height: element.getBoundingClientRect().height,
         }));
         expect(field.outline).toBe("solid");
-        expect(Math.abs(rows.row - field.height)).toBeLessThan(1.5);
+        expect(Math.abs(rows.cells[1]! - field.height)).toBeLessThan(0.5);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

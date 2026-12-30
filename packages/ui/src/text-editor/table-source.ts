@@ -4,6 +4,7 @@
  */
 import type { EditorView } from "@codemirror/view";
 import type { Change } from "./markdown-table";
+import { textEditorMessages } from "./messages";
 import type { SourceTools } from "./table";
 
 /** A local source draft for one table. Invalid drafts never replace shared text.
@@ -12,7 +13,7 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
   const { applyChanges, cellAtPos, cellChanges, choose, chosen, Compartment, completeColumns, currentTable, displayCell, EditorState } =
     tools;
   const { EditorView, findTables, finish, focusTableTarget, gridLine, history, historyKeymap, keymap, replace, rowCount } = tools;
-  const { scanTables, shapeOf, sources, tableHost, tableIssues, textEditorMessages } = tools;
+  const { scanTables, shapeOf, sources, tableHost, tableIssues } = tools;
   if (view.state.readOnly || sources.has(wrap)) return;
   finish(view);
   const table = currentTable(view, wrap);

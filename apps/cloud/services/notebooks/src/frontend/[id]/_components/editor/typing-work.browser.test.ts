@@ -115,12 +115,12 @@ test("a click into a table cell places the caret once and measures only the tool
     const counted = await count(page, () => cell.click({ position: ON_WORDS }).then(() => pause(page)));
     const { toolbarBoxes, ...click } = summary(counted);
     // The press, the caret and the release; the blocks wait for the release so nothing moves under the pointer.
-    // The cell shows its source instead of the tag, which takes one caret; the browser has set every other one.
+    // A chosen cell stays as it is drawn, so nothing places a caret in it.
     expect(click).toEqual({
       updates: 3,
       withoutEdit: expect.any(Array),
       selections: 1,
-      cellCarets: 1,
+      cellCarets: 0,
       noteReads: expect.any(Number),
       blocks: 0,
       tables: 0,

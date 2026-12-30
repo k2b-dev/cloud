@@ -3,7 +3,8 @@ import { ChangeSet, EditorState } from "@codemirror/state";
 import { GFM, MarkdownParser, parser } from "@lezer/markdown";
 import * as Y from "yjs";
 import * as T from "./markdown-table";
-import { tableCheck, tableIssuesIn } from "./table";
+import { tableIssuesIn } from "./table";
+import { tableCheck } from "./table-html";
 import { parseLine } from "./table-scan";
 
 const table = (doc: string): T.Table => {

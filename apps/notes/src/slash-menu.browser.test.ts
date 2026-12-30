@@ -337,6 +337,7 @@ describe("Notes: table formulas", () => {
     await leave();
     const failed = cell().locator(".md-formula-error");
     expect(await failed.getAttribute("title")).toContain("Unbekannte Funktion");
+    // The first click chooses the cell, so what is typed replaces the formula.
     await cell().click();
     await page.keyboard.type("=SUM(Kaffee)");
     await page.locator(".cm-notebook-active-result[data-error]", { hasText: "Unbekannte Spalte" }).waitFor();

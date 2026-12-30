@@ -200,12 +200,13 @@ class SteadyPress implements PluginValue {
   /** CodeMirror leaves a press in a drawn table to the table: to its cell, or to the small editor of its source. */
   private readonly inTable = (event: MouseEvent) => {
     const { target } = event;
-    // The table itself takes a press on a cell; only in its open input field the browser selects.
-    if (event.button !== 0 || event.defaultPrevented || !(target instanceof Element)) return;
+    if (event.button !== 0 || !(target instanceof Element)) return;
     const editor = target.closest<HTMLElement>(".cm-editor");
     const view = editor && EditorView.findFromDOM(editor);
     if (view && view !== this.view) this.begin(event, view);
-    else if (target.closest(".k2b-ste-cell, .k2b-ste-field")) this.begin(event, this.view, inCell);
+    // The table itself takes a press on a cell; only in its open input field the browser selects.
+    else if (target.closest(".k2b-ste-field") || (target.closest(".k2b-ste-cell") && !event.defaultPrevented))
+      this.begin(event, this.view, inCell);
   };
 
   update(update: ViewUpdate) {

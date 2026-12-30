@@ -497,7 +497,7 @@ describe("Notebook on the shared text editor", () => {
       expect(Math.abs(menuWidth.actual - menuWidth.expected)).toBeLessThan(1);
       await page.keyboard.press("Escape");
       // Closing restores focus after the menu's history step, not within the key press.
-      await page.waitForFunction(() => document.activeElement?.matches('.k2b-ste-cell[data-r="1"][data-c="0"]'));
+      await waitForCellFocus(page, 1, 0);
       expect(await activeCell(page)).toBe("1,0");
       // Outside the table the old insert path is back.
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
@@ -869,7 +869,7 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("Enter");
       await waitForText(page, "=PRODUCT(");
       await page.keyboard.type("B2:B2");
-      await page.keyboard.press("Escape");
+      await page.keyboard.press("Tab");
       await waitForText(page, "=PRODUCT(B2:B2)");
       await playwrightExpect(cell(page, 1, 2)).toContainText("2");
     } finally {
@@ -988,7 +988,7 @@ describe("Notebook on the shared text editor", () => {
       await page.evaluate(() => window.noteHarness.placeCaret("Intro", 5));
       await page.evaluate(() => window.noteHarness.insertTable(2, 2));
       await waitForCellFocus(page, 0, 0);
-      expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("Header 1");
+      expect(await field(page).getAttribute("data-state")).toBe("chosen");
       await page.keyboard.type("Hours");
       await waitForText(page, "| Hours |");
       await page.keyboard.press("Tab");
@@ -1147,9 +1147,11 @@ describe("Notebook on the shared text editor", () => {
       const prose = page.getByText("After the table.", { exact: true });
       const top = await prose.evaluate((element) => element.getBoundingClientRect().top);
       await cell(page, 1, 2).click();
+      await page.keyboard.press("F2");
       const result = page.locator(".cm-notebook-active-result");
       await result.waitFor();
       expect(await result.textContent()).toContain("100");
+      await page.keyboard.press("ControlOrMeta+a");
       await page.keyboard.type("=Hours*75");
       await page.waitForFunction(() => document.querySelector(".cm-notebook-active-result")?.textContent?.includes("150"));
       expect(await prose.evaluate((element) => element.getBoundingClientRect().top)).toBe(top);
@@ -1484,8 +1486,8 @@ describe("Notebook on the shared text editor", () => {
           expect(await activeCell(page)).toBe("1,1");
           await page.keyboard.press("ControlOrMeta+z");
           await page.waitForFunction((value) => window.noteHarness.text() === value, initial);
-          // Source replacement captures the original table's header witness.
-          expect(await activeCell(page)).toBe("0,0");
+          // The column is gone again, and the person stays in the row.
+          expect(await activeCell(page)).toBe("1,0");
           expect(await cell(page, 0, 0).textContent()).toBe("Item");
           expect(await cell(page, 1, 0).textContent()).toBe("Paper");
         } else {
@@ -1552,7 +1554,7 @@ describe("Notebook on the shared text editor", () => {
           expect(await page.locator(".k2b-ste-table th").count()).toBe(3);
         }
         expect(await activeCell(page)).toBe("0,0");
-        expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("Header 1");
+        expect(await field(page).getAttribute("data-state")).toBe("chosen");
         expect(errors).toEqual([]);
       } finally {
         await close();
@@ -1642,7 +1644,7 @@ describe("Notebook on the shared text editor", () => {
           await cell(page, 0, 0).waitFor();
           expect(await text(page)).not.toMatch(/\/(table|tabelle)/);
           expect(await activeCell(page)).toBe("0,0");
-          expect(await page.evaluate(() => document.getSelection()?.toString())).toBe("Header 1");
+          expect(await field(page).getAttribute("data-state")).toBe("chosen");
           expect(errors).toEqual([]);
         } finally {
           await close();

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { browserName, launchBrowser, pageErrors } from "../../test/browser";
+import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/text-editor-browser-harness";
 
 let browser: Browser;
@@ -147,6 +147,7 @@ test("a click chooses, a second one opens at the clicked letter, and a double cl
       const box = range.getBoundingClientRect();
       return { x: box.right, y: box.top + box.height / 2 };
     }, letters);
+  await settled(page);
   const point = await place(2);
   await page.mouse.click(point.x, point.y);
   expect(await field(page)).toBe("1,2 chosen");
@@ -155,13 +156,46 @@ test("a click chooses, a second one opens at the clicked letter, and a double cl
   expect(await field(page)).toBe("1,2 open th-ree");
   await cell(page, 2, 0).dblclick();
   expect(await field(page)).toBe("2,0 open four");
+  // Also in the first column, which lies above the others, a press in the open text places the caret.
+  const [from, to] = await cell(page, 2, 0).evaluate((cell) => {
+    const range = document.createRange();
+    return [1, 3].map((letters) => {
+      range.setStart(cell.firstChild!, 0);
+      range.setEnd(cell.firstChild!, letters);
+      const box = range.getBoundingClientRect();
+      return { x: box.right, y: box.top + box.height / 2 };
+    });
+  });
+  await page.mouse.move(from!.x, from!.y);
+  await page.mouse.down();
+  await page.mouse.move(to!.x, to!.y, { steps: 4 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => getSelection()!.toString())).toBe("ou");
+  expect(await field(page)).toBe("2,0 open four");
   // The first click in a cell without letters below the pointer.
   await cell(page, 1, 0).click({ position: { x: 60, y: 10 } });
   expect(await field(page)).toBe("1,0 chosen");
 });
 
+test("Ctrl+Home, Ctrl+End and a click go on in the text, and the next letters arrive there", async () => {
+  const page = await open(small);
+  await cell(page, 1, 1).click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("1");
+  await cell(page, 1, 1).click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("2");
+  await cell(page, 1, 1).click();
+  await page.locator(".cm-line", { hasText: "Before" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("3");
+  expect(await field(page)).toBe("cm-content");
+  expect(await text(page)).toBe(`1${small.replace("Before", "Before3")}2`);
+});
+
 test("first click in a fresh note into the empty part of a cell: what is typed lands in this cell", async () => {
   const page = await open(small);
+  await settled(page);
   const box = (await cell(page, 1, 1).boundingBox())!;
   await page.mouse.click(box.x + box.width - 6, box.y + box.height / 2);
   await page.keyboard.type("typed");
@@ -196,13 +230,17 @@ test.each([
             .join(" ");
         }),
       );
+    await settled(page);
     const before = await boxes();
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 4; c++) {
         await cell(page, r, c).click({ position: { x: 4, y: 4 } });
+        await settled(page);
         expect([r, c, "chosen", ...(await boxes())]).toEqual([r, c, "chosen", ...before]);
         await page.keyboard.press("F2");
+        await settled(page);
         expect([r, c, "open", ...(await boxes())]).toEqual([r, c, "open", ...before]);
+        await settled(page);
         const looks = await page.evaluate(() => {
           const field = document.activeElement as HTMLElement;
           const { activeR, activeC } = field.closest<HTMLElement>(".k2b-ste-table")!.dataset;
@@ -229,6 +267,7 @@ test.each([
     await page.keyboard.insertText(
       "many words in this narrow column make the row higher line by line until it is higher than the long text beside it. ".repeat(2),
     );
+    await settled(page);
     const heights = await page.evaluate(() => {
       const cell = document.querySelector('.k2b-ste-cell[data-r="1"][data-c="0"]')!;
       return [document.activeElement!.getBoundingClientRect().height, cell.getBoundingClientRect().height];
@@ -248,6 +287,7 @@ test.each([
     for (const grip of [".k2b-ste-columnMenu[data-c='1']", "tr[data-r='1'] .k2b-ste-rowMenu"]) {
       await cell(page, 1, 1).click();
       await page.locator(grip).click();
+      await settled(page);
       const seen = await page.locator(grip).evaluate((grip) => {
         const box = grip.getBoundingClientRect();
         const { backgroundColor } = getComputedStyle(grip);
@@ -294,6 +334,7 @@ test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on th
   await page.keyboard.press("Control+z");
   expect(await text(page)).toBe(small);
 
+  await settled(page);
   const [from, to] = [(await cell(page, 1, 1).boundingBox())!, (await cell(page, 2, 2).boundingBox())!];
   await page.mouse.move(from.x + 10, from.y + 10);
   await page.mouse.down();
@@ -611,7 +652,8 @@ for (const seed of [1, 2, 3, 4])
         if (!before) continue;
         const changed = rows.flatMap((row, r) => row.flatMap((value, c) => (value === before[r]?.[c] ? [] : [{ r, c }])));
         rows = before;
-        if (changed[0]) at = changed[0];
+        // Without its row, the choice goes to the row above.
+        if (changed[0]) at = { r: Math.min(changed[0].r, rows.length - 1), c: changed[0].c };
         else
           at = await page.evaluate(() => {
             const { activeR, activeC } = document.querySelector<HTMLElement>(".k2b-ste-table")!.dataset;

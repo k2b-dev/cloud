@@ -49,6 +49,19 @@ test("initial editor engine with Yjs and awareness stays within the 140 KiB conc
     else deferredBytes += bytes;
   }
   console.info(`Editor gzip: initial=${eagerBytes}, deferred=${deferredBytes}, total=${eagerBytes + deferredBytes}`);
+  for (const [path, output] of outputs)
+    console.info(
+      path,
+      initial.has(path),
+      output.bytes,
+      output.imports.length,
+      JSON.stringify(
+        Object.entries(output.inputs)
+          .map(([name, { bytesInOutput }]) => [name.split("/").slice(-3).join("/"), bytesInOutput])
+          .sort((a, b) => Number(b[1]) - Number(a[1]))
+          .slice(0, 60),
+      ),
+    );
   expect(initial.size).toBeGreaterThan(0);
   expect(deferredBytes).toBeGreaterThan(0);
   expect(eagerBytes).toBeLessThanOrEqual(140 * 1024);
