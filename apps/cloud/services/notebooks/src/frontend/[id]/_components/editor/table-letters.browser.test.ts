@@ -131,6 +131,25 @@ test("another person moves another row and the column in one change: all letters
   await ends(page, { rows, back: "abcd" });
 }, 60_000);
 
+test("others delete a column and move a row at once while the person types beside the words of a cell: the words stay in the note", async () => {
+  await using note = await open();
+  const { page } = note;
+  await page.evaluate(() => window.noteHarness.hold(true, { text: true }));
+  await cell(page, 1, 1).click();
+  await page.keyboard.press("F2");
+  await page.evaluate(() => window.noteHarness.delay(600));
+  await page.keyboard.type("ab");
+  await page.evaluate(async () => {
+    const { hold, peerTable } = window.noteHarness;
+    await peerTable("deleteCol", 0, 1);
+    await peerTable("moveRowDown", 0, 2);
+    hold(false, { once: true });
+  });
+  await page.keyboard.type("cd");
+  const [title, plan, build, last] = start.map((row) => row.slice(1));
+  await ends(page, { rows: [title!, plan!, last!, build!], back: "Annabcd" });
+}, 60_000);
+
 test("others move a cell and write in it before the letters of the person are there: nothing of it is written over", async () => {
   await using note = await open();
   const { page } = note;

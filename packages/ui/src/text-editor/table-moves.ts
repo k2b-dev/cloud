@@ -354,6 +354,24 @@ const swallowed = (
   const place = (pos: number, side: number) => seen.real?.mapPos(pos, side) ?? pos;
   return ranges.map(({ from, to }) => ({ from: place(from, 1), to: place(to, -1) }));
 };
+/** Letters of a cell without what it held before the person typed there, unless another cell has that now. */
+const typedAlone = (update: ViewUpdate, { tablesIn }: TableTools, edit: Edit, ranges: Range[]): Range[] => {
+  const [old] = heldIn.get(edit) ?? [];
+  const cellsIn = (state: EditorState) => tablesIn(state).flatMap(({ lines }) => lines.flatMap(({ cells }) => cells));
+  const count = (state: EditorState) => cellsIn(state).filter(({ text }) => text === old).length;
+  if (!old || count(seen(update).state) > count(update.startState)) return ranges;
+  const cells = cellsIn(update.state);
+  return ranges.flatMap((range) => {
+    const cell = cells.find(({ from, to }) => from < to && range.from <= from && to <= range.to);
+    const at = cell ? cell.text.indexOf(old) : -1;
+    if (!cell || at < 0) return range;
+    const from = cell.from + at;
+    return [
+      { from: range.from, to: from },
+      { from: from + old.length, to: range.to },
+    ].filter(({ from, to }) => from < to);
+  });
+};
 const takeAway = (view: EditorView, { inTable, own }: TableTools, ranges: Range[]) => {
   const waiting = strays.get(view);
   if (!ranges.length && !waiting?.length) return;
@@ -575,11 +593,17 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   if (sent && !strays.get(view)?.length) ghosts.set(view, ghosts.get(view)?.filter(({ until }) => Date.now() < until) ?? []);
   const clear = () => {
     const left = [...lost.values(), strays.get(view) ?? []].flat();
-    if (!left.length) return;
+    if (!left.length) return void cleared.delete(state.doc);
     const without = state.update({ changes: left, filter: false });
     cleared.set(state.doc, { state: without.state, without: without.changes, back: without.changes.invert(state.doc) });
   };
   clear();
+  const giveUp = (edit: Edit) => {
+    const typed = typedAlone(update, tools, edit, lost.get(edit)!);
+    lost.set(edit, []);
+    takeAway(view, tools, typed);
+    clear();
+  };
   let swept = false;
   if (!mine && (all.length || ghosts.get(view)?.length)) {
     // What the change took from the cells of this person, and all that they hold.
@@ -656,7 +680,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     // The field gives back all of it.
     if (!mine && !followCell(update, tools, choice.table, choice.a)) {
       const rest = lost.get(open)!;
-      takeAway(view, tools, rest);
+      giveUp(open);
       if (rest.length || swept) rememberEdit(view, open, textIn(open));
     }
   }
@@ -682,7 +706,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
           recover(view, cellDisplayMap(text).text, "cellRemoved");
           rememberEdit(view, edit, text);
         }
-        if (!now) takeAway(view, tools, rest);
+        if (!now) giveUp(edit);
         return false;
       }
       const own = mine && now?.moved && !edit.owed && gridLine(tablesIn(state)[now.table]!, now.r)?.cells[now.c];
