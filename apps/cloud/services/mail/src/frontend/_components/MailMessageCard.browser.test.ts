@@ -211,7 +211,7 @@ describe("Mail reader with a text whose attachments are not there", () => {
         // Nothing asked for a file that is not there, the picture in the text included.
         expect(contentReads).toEqual([]);
 
-        const picture = page.waitForResponse((response) => response.url().includes("/attachments/Att003/"));
+        const picture = page.waitForResponse((response) => response.url().includes("/attachments/Att003?"));
         await page.evaluate(() => window.setAttachments("complete"));
         await picture;
         await card.locator("[data-mail-attachments-state]").waitFor({ state: "detached" });
