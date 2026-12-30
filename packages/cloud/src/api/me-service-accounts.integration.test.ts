@@ -119,6 +119,12 @@ suiteFor(
             access_subject_id: anna.user.id,
             credential_kind: credentialKind,
             scopes: [],
+            ...(credentialKind === "mandate" && {
+              mandate_id: crypto.randomUUID(),
+              mandate_revision: 1,
+              workload_type: "ai.task",
+              workload_id: "task-1",
+            }),
           },
         })
       ).token;

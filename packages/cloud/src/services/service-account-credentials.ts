@@ -1121,7 +1121,6 @@ const endKeyOfPerson = async <T>(
       FROM auth.service_accounts sa
       WHERE c.id = ${credentialId}::uuid
         AND c.service_account_id = sa.id
-        AND c.kind = 'api_token'
         AND ${accounts}
         AND c.status = 'active'
       RETURNING c.id, c.service_account_id, c.name, c.kind, c.status, c.token_prefix, c.scopes, c.expires_at,

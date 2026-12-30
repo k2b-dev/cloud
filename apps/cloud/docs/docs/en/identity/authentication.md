@@ -462,12 +462,11 @@ require a browser sign-in from the last ten minutes. Cloud checks the session ag
 the transaction that stores the key or passkey, so starting registration before the
 window ends is not enough.
 
-OAuth access tokens, API keys, background mandates, and Cloud app sessions cannot
-create these credentials. The account API answers `403` with
-`BROWSER_SIGN_IN_REQUIRED`. A background mandate cannot call the account API at all and
-gets `401`. Use a browser to create personal keys in **My account → API keys**
-(`/me/security?view=keys`) and passkeys in **My account → Sign-in and devices**
-(`/me/security`).
+OAuth access tokens, API keys, and Cloud app sessions cannot create these credentials.
+The account API answers `403` with `BROWSER_SIGN_IN_REQUIRED`. A background mandate
+cannot call the account API at all and gets `401`. Use a browser to create personal keys
+in **My account → API keys** (`/me/security?view=keys`) and passkeys in
+**My account → Sign-in and devices** (`/me/security`).
 
 An older or no longer valid browser sign-in returns `403` with
 `REAUTHENTICATE`. Sign in again with the same account, then repeat the action.
