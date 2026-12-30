@@ -1,5 +1,6 @@
 import type { JSX } from "solid-js";
 import type { ViewFormReply } from "../contracts/view-forms";
+import { formMoment, isFormDay } from "./form-dates";
 import { compileFormPattern, FORM_PATTERN_LIMITS } from "./form-pattern";
 import type { ViewForm, ViewFormField } from "./schema";
 
@@ -28,6 +29,12 @@ export type ViewFormSubmission = {
 };
 
 /**
+ * What a person entered and has not sent. `typed` holds the texts of a date field that are no value yet, such as a day
+ * without its time, by the field's name.
+ */
+export type ViewFormDraft = { values?: FormValues; typed?: Record<string, readonly string[]> };
+
+/**
  * Where a view's form is answered. The place sends the values (and, after a review, its confirmation) and acts on a
  * `done` itself: the chat adds a new card, a widget or a search preview replaces its view. Without a host a form only
  * shows its fields.
@@ -37,7 +44,7 @@ export type ViewFormHost = {
   /** `open` by default; `answered` and `superseded` are read-only. */
   state?: "open" | "answered" | "superseded";
   /** A search preview may be unmounted and revisited within the same dialog. */
-  draft?: { values?: FormValues };
+  draft?: ViewFormDraft;
   /**
    * The form's latest submission, kept by a place that takes the form off the page and shows it again, such as a search
    * preview: the form comes back to its running request, its open review or its outcome.
@@ -111,6 +118,16 @@ export function formFieldError(field: ViewFormField, value: unknown): FormFieldE
     if (field.step !== undefined && !onStep(value, field.min ?? 0, field.step)) return "step";
     return;
   }
+  if (field.kind === "date" || field.kind === "datetime") {
+    // Both forms are of one length each, so their texts are in the order of time.
+    const read = field.kind === "date" ? (text: string) => (isFormDay(text) ? text : undefined) : formMoment;
+    const at = typeof value === "string" ? read(value) : undefined;
+    if (at === undefined) return "type";
+    const [min, max] = [field.min, field.max].map((limit) => (limit === undefined ? undefined : read(limit)));
+    if (min !== undefined && at < min) return "too_small";
+    if (max !== undefined && at > max) return "too_large";
+    return;
+  }
   if (field.kind === "choice") {
     if (field.mode === "many") {
       if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) return "type";
@@ -137,7 +154,10 @@ export function formFieldError(field: ViewFormField, value: unknown): FormFieldE
   }
 }
 
-/** Check an issued, validated form. Empty optional values become null; other strings stay unchanged. Lengths use UTF-16 code units. */
+/**
+ * Check an issued, validated form. Empty optional values become null, a moment takes its one form; other strings stay
+ * unchanged. Lengths use UTF-16 code units.
+ */
 export function checkFormValues(form: ViewForm, values: unknown): FormValuesCheck {
   if (
     values === null ||
@@ -157,6 +177,7 @@ export function checkFormValues(form: ViewForm, values: unknown): FormValuesChec
     const error = property && !Object.hasOwn(property, "value") ? "type" : formFieldError(field, value);
     if (error) errors[field.name] = error;
     else if (emptyValue(value)) checked[field.name] = null;
+    else if (field.kind === "datetime" && typeof value === "string") checked[field.name] = formMoment(value) ?? null;
     else if (typeof value === "string" || typeof value === "number") checked[field.name] = value;
     else if (Array.isArray(value) && value.every((item) => typeof item === "string")) checked[field.name] = value.slice();
     else checked[field.name] = null;

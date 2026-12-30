@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../packages/ui/test/dialog-small-window";
@@ -289,7 +289,22 @@ const shoot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
 
-const open = async (view: View, options: { lang?: string; props?: DashboardHomeProps; engine?: Browser } = {}) => {
+/** Holds the page's `Date` at one instant; timers and frames stay real. */
+const pinDate = (at: number) => {
+  const RealDate = Date;
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(at);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return at;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
+const open = async (view: View, options: { lang?: string; props?: DashboardHomeProps; engine?: Browser; now?: number } = {}) => {
   props = options.props ?? baseProps;
   const context = await (options.engine ?? browser).newContext({
     viewport: { width: view.width, height: view.height },
@@ -299,6 +314,7 @@ const open = async (view: View, options: { lang?: string; props?: DashboardHomeP
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
+  if (options.now !== undefined) await page.addInitScript(pinDate, options.now);
   // what assistive technology hears, kept: the live regions say each news once and then let it go
   await page.addInitScript(() => {
     const said: string[] = [];
@@ -484,6 +500,111 @@ describe("the dashboard on v2 in a browser", () => {
       await second.close();
     }
   }, 60_000);
+
+  for (const [view, size] of [
+    [desktop, "medium"],
+    [desktop, "small"],
+    [phone, "medium"],
+  ] as const)
+    test(`a form in a ${size} tile at ${view.width} px holds its date fields and their open calendar`, async () => {
+      const formId = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+      const block = {
+        kind: "Form",
+        id: "rent",
+        title: "Rent a bike",
+        fields: [
+          { kind: "date", name: "day", label: "Rental day", max: "2026-12-31", value: "2026-12-04" },
+          { kind: "datetime", name: "pickup", label: "Pick-up" },
+        ],
+        submit: "Rent",
+        then: { action: "bikes.action.rent" },
+      } as const;
+      answer = async (asked, write) => {
+        for (const entry of asked)
+          write({
+            type: "widget",
+            id: entry.id,
+            key: entry.key,
+            status: "ok",
+            ms: 1,
+            widget: { title: "Bikes", blocks: [], formId, view: { version: 1, blocks: [{ ...block, fields: [...block.fields] }] } },
+          });
+      };
+      forms.length = 0;
+      const { page, close } = await open(view, {
+        now: Date.parse("2026-12-09T08:00:00Z"),
+        props: {
+          ...baseProps,
+          today: "Wednesday, December 9",
+          timeZone: "Asia/Kolkata",
+          catalog: [{ ...catalog[0]!, sizes: ["small", "medium"], capability: true }],
+          board: [{ ...board[0], size }],
+          kept: [],
+        },
+      });
+      const name = (state: string) => `dashboard-form-${size}-${state}-${view.width}`;
+      const press = (target: Locator) => (view.touch ? target.tap() : target.click());
+      try {
+        await answered(page, "spaces/today");
+        const widget = tile(page, "spaces/today");
+        const day = widget.getByRole("textbox", { name: "Rental day" });
+        const pickup = widget.getByRole("group", { name: "Pick-up" });
+        await day.waitFor();
+        await settled(page);
+        await shoot(page, name("empty"));
+        // both parts of the time stay inside the tile and are wide enough for what they show
+        const cut = await widget.evaluate((node) => {
+          const edge = node.getBoundingClientRect();
+          return [...node.querySelectorAll<HTMLElement>(".k2-input")]
+            .filter((input) => {
+              const box = input.getBoundingClientRect();
+              return box.left < edge.left || box.right > edge.right;
+            })
+            .map((input) => input.textContent);
+        });
+        expect(cut).toEqual([]);
+
+        await press(widget.locator('[data-field="day"]').getByRole("button", { name: "Open calendar" }));
+        const calendar = page.locator(".k2-dpop");
+        await calendar.waitFor();
+        await settled(page);
+        const box = (await calendar.boundingBox())!;
+        expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= view.width && box.y + box.height <= view.height).toBeTrue();
+        // nothing of the tile lies over the calendar or cuts it off
+        const last = calendar.locator('[data-value="2026-12-31"]');
+        expect(
+          await last.evaluate((node) => {
+            const { x, y, width, height } = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+          }),
+        ).toBeTrue();
+        await shoot(page, name("calendar"));
+        await press(last);
+        await calendar.waitFor({ state: "detached" });
+        await pickup.getByRole("textbox", { name: "Day" }).fill("12/30/2026");
+        const time = pickup.getByRole("textbox", { name: "Time" });
+        await time.fill("12:30 PM");
+        await time.press("Tab");
+        expect(await time.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBeTrue();
+        await settled(page);
+        await shoot(page, name("filled"));
+        await day.fill("01/01/2027");
+        const send = widget.getByRole("button", { name: "Rent", exact: true });
+        await press(send);
+        await widget.getByText("Enter 12/31/2026 or earlier.").waitFor();
+        expect(forms).toHaveLength(0);
+        await settled(page);
+        await shoot(page, name("error"));
+        await day.fill("12/31/2026");
+        await press(send);
+        await widget.getByText("Your entry didn't go through. Try again.").waitFor();
+        // half past twelve in a zone with half an hour
+        expect(forms).toEqual([{ id: formId, values: { day: "2026-12-31", pickup: "2026-12-30T07:00:00.000Z" } }]);
+      } finally {
+        answer = answerAll;
+        await close();
+      }
+    }, 30_000);
 
   test("other settings end a widget's form: its entry is asked about, and a late answer never shows in the new view", async () => {
     // the widget is about the item its settings name; every answer issues a form of its own for it

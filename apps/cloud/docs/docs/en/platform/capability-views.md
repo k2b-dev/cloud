@@ -5,7 +5,7 @@ section: Platform services
 order: 553
 description: Show a capability result, an approval's details, and a search preview with the same declarative blocks.
 tags: [capabilities, views, blocks, approvals, search]
-updated: 2026-11-30
+updated: 2026-12-30
 ---
 
 # Capability views
@@ -181,19 +181,24 @@ capability Action with its approval.
 
 ## View levels
 
-A new block kind raises the **view level**. Level 1 is every release before the
-level existed; level 2 adds `Timeline`, `List`, `Figure`, `Ticks`, `Status` and
-`Links`.
+A new block kind raises the **view level**, and so does a new kind of form field.
+Level 1 is every release before the level existed; level 2 adds `Timeline`,
+`List`, `Figure`, `Ticks`, `Status` and `Links`; level 3 adds the form fields
+`date` and `datetime`.
 
 - **An app declares nothing.** It returns the blocks it wants; the `@k2b/cloud`
   it is built with knows each kind's level.
 - **The caller names its level** in the `x-cloud-view-level` header: Core for
   what it draws itself (Gustav, choices, MCP, search previews, dashboard tiles), the capability
   client for a page. Core never asks for more than it knows, and passes on the
-  level of any other caller.
+  level of any other caller. A page also names its level when it asks Core for a
+  search preview, a dashboard tile or a form's answer, because it can be older
+  than Core. A page that names none gets level 2.
 - **A caller of a lower level gets text.** The app sends a newer block as a
   `Text` with the words a terminal reads, in the same place; `data`, summary and
-  older blocks stay. An older Core sends no header and counts as level 1, so an
+  older blocks stay. A form with one field of a newer level becomes text as a
+  whole, with its title, labels and first values, never a form with a field
+  missing; a form without such a field stays a form. An older Core sends no header and counts as level 1, so an
   app may move to a newer `@k2b/cloud` before its Core does. When the words do
   not fit the result limit, the view is left out and `data` stays.
 - **A retained Action result** is adapted to whoever retries: a caller of a lower
@@ -361,6 +366,8 @@ checked against the same rules as a submission.
 | `text` | `pattern?`, `minLength?`, `maxLength?` (at most 200), `placeholder?`; string value |
 | `multiline`, `markdown` | `maxLength?` (at most 10,000); string value |
 | `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted; the field rounds to the declared step. Without `step` any decimal is accepted and stays as entered |
+| `date` | `min?`, `max?`; a day as `YYYY-MM-DD`, see [Dates and times](#dates-and-times) |
+| `datetime` | `min?`, `max?`; one moment as an ISO date and time with its zone, see [Dates and times](#dates-and-times) |
 | `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
 
 Two number fields that follow each other share a row where the place is wide
@@ -398,10 +405,12 @@ initial values once during host validation; binding checks only shapes.
 
 Cloud keeps the issued view and checks a submission against it. The pure
 `checkFormValues` helper rejects unknown fields and checks required values,
-types, lengths, patterns, number bounds and steps, and choice membership.
+types, lengths, patterns, number bounds and steps, days and moments with their
+limits, and choice membership.
 Missing, null, empty-string, or whitespace-only optional values become `null`
 and skip pattern, minimum-length, and option checks. Required empty values
-return `required`. Other strings stay unchanged. Number steps are checked
+return `required`. A moment takes its one form. Other strings stay unchanged.
+Number steps are checked
 exactly against the numbers' shortest decimal representations, including
 exponent notation.
 An invalid submission returns stable field error codes: `required`, `type`,
@@ -428,6 +437,59 @@ reader can offer a filter in its preview.
 Here, `item` is the fixed resource ID for a Query with `target: "item"`.
 Cloud separates the target and references from the input using the operation's
 declaration. The receiving app must check access again.
+
+### Dates and times
+
+`date` is a day of the calendar. It has no time and no zone: the day the person
+picks is the day the app receives, wherever both are. `datetime` is one moment.
+The person sees and enters it in their own time zone, and the app receives the
+same moment.
+
+An app that rents bikes can ask for both:
+
+```ts
+{
+  kind: "Form",
+  id: "rent",
+  title: "Rent a bike",
+  fields: [
+    { kind: "date", name: "day", label: "Rental day", required: true, min: "2027-05-01", max: "2027-09-30" },
+    { kind: "datetime", name: "back", label: "Back by", value: "2027-05-01T18:00:00+02:00" },
+  ],
+  submit: "Rent",
+  then: { action: "bikes.action.rent" },
+  input: { bike: "city-7" },
+}
+```
+
+The Action `bikes.action.rent` receives
+`{ bike: "city-7", day: "2027-05-01", back: "2027-05-01T16:00:00.000Z" }`.
+
+- **What you declare.** `min`, `max` and `value` of a `date` are days as
+  `YYYY-MM-DD`. Those of a `datetime` are ISO moments that end in `Z` or in an
+  offset such as `+02:00`; seconds may be left out. A moment without a zone is
+  refused, because it would mean another time for every reader.
+- **What the app receives.** A day arrives as `YYYY-MM-DD`. A moment always
+  arrives in UTC as `YYYY-MM-DDTHH:mm:ss.sssZ`, also when you declared its first
+  value with an offset. Without an entry both are `null`.
+- **Limits.** `min` and `max` belong to the allowed values. A view fails its
+  check when a day does not exist, `min` is after `max`, or the first value lies
+  outside the limits.
+- **Errors.** `type` is a day or moment that does not exist or has another form,
+  `too_small` is before `min`, `too_large` is after `max`. The field names the
+  limit as the person writes dates. A limit with seconds reads as the first or
+  last whole minute that is allowed, because people enter minutes.
+- **Half an entry.** A day without its time, or a time without its day, is not
+  empty. The form asks for the missing part and sends nothing, also when the
+  field is optional.
+- **When the clocks change.** A time that the clocks skip moves on by the
+  skipped hour: 02:30 becomes 03:30. A time that comes twice is the first of the
+  two. In both cases a line under the field says so. A first value keeps its
+  exact moment until the person changes it, so it can also be the second one.
+
+Both fields need [view level](#view-levels) 3. The value reads as a day or a time
+in the zone of the reader; do not repeat the time in `hint`, because you do not
+know that zone.
 
 In search and on the dashboard, Core keeps the form for 15 minutes in the
 session that received it. The browser sends the issued ID and field values.
@@ -540,7 +602,8 @@ messages.
 - MCP keeps the whole result as `structuredContent` and puts the summary and
   the view text before the JSON text.
 - Forms read as their title, field labels with kinds and initial values, and
-  submit label. The model's description adds `open form "Title" (n fields)`.
+  submit label. A time names its zone, for example
+  `Back by (datetime): May 1, 2027, 4:00 PM (UTC)`. The model's description adds `open form "Title" (n fields)`.
 - The model receives `data` as before plus a short description of what the
   person sees (`blocksSummary`), not the view itself. Gustav does not repeat
   the view as text.
