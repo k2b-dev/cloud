@@ -19,6 +19,7 @@ import {
   updateAccess,
 } from "../../../packages/cloud/src/server";
 import { toPgUuidArray } from "../../../packages/cloud/src/services/postgres";
+import { railShortcuts } from "../../../packages/cloud/src/services/rail-shortcuts";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { endMissingAccounts, startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import {
@@ -26,7 +27,7 @@ import {
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
 } from "../../../packages/cloud/src/services/service-account-takeover";
-import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
+import { buildProjectedUser, loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { requireInfraUrl, suiteFor, testInfra, testSyncNamespace, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 import {
@@ -185,10 +186,6 @@ suiteFor(
   const until = async (condition: () => boolean | Promise<boolean>) => {
     while (!(await condition())) await Bun.sleep(10);
   };
-  const somebodyWaits = () =>
-    until(
-      async () => (await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`).length > 0,
-    );
   /** Until the job asks the application a second time, because somebody blocked it the first time. */
   const triedTwice = () => {
     const second = Promise.withResolvers<void>();
@@ -196,18 +193,32 @@ suiteFor(
     hooks.before = () => void (++asked === 2 && second.resolve());
     return second.promise;
   };
-  /** Runs while the job deletes an account, inside its transaction. */
-  const duringDeletion = async (body: string, run: () => Promise<unknown>) => {
+  /** Runs while the job deletes an account, or its access, inside its transaction. */
+  const duringDeletion = async (body: string, run: () => Promise<unknown>, table = "auth.service_accounts") => {
     await sql
       .unsafe(`CREATE FUNCTION public.during_deletion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} RETURN OLD; END $$;
-        CREATE TRIGGER during_deletion BEFORE DELETE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION public.during_deletion()`)
+        CREATE TRIGGER during_deletion BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION public.during_deletion()`)
       .simple();
     try {
       await run();
     } finally {
-      await sql`DROP TRIGGER during_deletion ON auth.service_accounts; DROP FUNCTION public.during_deletion()`.simple();
+      await sql.unsafe(`DROP TRIGGER during_deletion ON ${table}; DROP FUNCTION public.during_deletion()`).simple();
     }
   };
+
+  /** Until a deletion with a pause in `duringDeletion()` has begun. */
+  const deleting = () =>
+    until(async () => (await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'`).length > 0);
+
+  /**
+   * PostgreSQL looks for a deadlock once somebody has waited for a second. If the job needs a lock after this time, the other
+   * side has waited for most of that second already.
+   */
+  const LATE = 0.8;
+  /** No page offers this, but then the removal of the access writes the state of the bar with both triggers. */
+  const shareShortcut = (account: Account) =>
+    sql`INSERT INTO auth.rail_shortcut_access (shortcut_id, access_id)
+      SELECT 'handbook', id FROM auth.access WHERE service_account_id = ${account.id}::uuid`.execute();
 
   /** A change of access as the dialogs of Cloud make it: decided under the lock of all memberships. */
   const changeAccess = async (meanwhile: () => Promise<unknown> = async () => {}) =>
@@ -509,7 +520,7 @@ suiteFor(
     expect(await existing(accounts)).toBe(0);
   }, 30_000);
 
-  test("a package that deletes waits half a second for others and is ended after a second without a statement", async () => {
+  test("a package that deletes waits for nobody and is ended after a second without a statement", async () => {
     const accounts = await addMissing(1);
     await startLibrary();
     await sql`CREATE TABLE public.limits (lock text, idle text)`.simple();
@@ -520,7 +531,7 @@ suiteFor(
       );
       expect(await existing(accounts)).toBe(0);
       const [limits] = await sql`SELECT lock, idle FROM public.limits`;
-      expect({ ...limits }).toEqual({ lock: "500ms", idle: "1s" });
+      expect({ ...limits }).toEqual({ lock: "1ms", idle: "1s" });
     } finally {
       await sql`DROP TABLE public.limits`.simple();
     }
@@ -533,10 +544,10 @@ suiteFor(
     let lines: unknown[][] = [];
     await duringDeletion("PERFORM pg_sleep(30);", async () => {
       const running = logged(pass);
-      const deleting = () =>
+      const endConnection = () =>
         sql<{ ended: boolean }[]>`SELECT pg_terminate_backend(pid, 5000) AS ended FROM pg_stat_activity
           WHERE datname = current_database() AND wait_event = 'PgSleep'`;
-      await until(async () => (await deleting()).length > 0);
+      await until(async () => (await endConnection()).length > 0);
       lines = await running;
     });
     expect(lines[0]).toEqual([
@@ -615,38 +626,70 @@ suiteFor(
         let running: Promise<void> | undefined;
         await duringDeletion("PERFORM pg_sleep(0.3);", async () => {
           running = pass();
-          await until(
-            async () =>
-              (await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'PgSleep'`).length > 0,
-          );
+          await deleting();
           await changeAccess();
           await running;
         });
         expect(await existing(accounts)).toBe(0);
       }, 30_000);
 
-      test("whoever holds the state of the app bar makes the job give way, and not the next person", async () => {
+      test("an administrator who saves the app bar goes through, also if the job needs it only after a while", async () => {
         const accounts = await addMissing(1);
-        // A shortcut needs the access of the account, so its removal writes the state of the bar with both triggers.
-        await sql`INSERT INTO auth.rail_shortcut_access (shortcut_id, access_id)
-        SELECT 'handbook', id FROM auth.access WHERE service_account_id = ${accounts[0]!.id}::uuid`;
+        await shareShortcut(accounts[0]!);
         await startLibrary();
-        const other = await sql.reserve();
-        await other`BEGIN`;
-        await other`UPDATE auth.rail_state SET cache_version = gen_random_uuid() WHERE singleton`;
-        let running: Promise<void> | undefined;
-        try {
-          running = pass();
-          await somebodyWaits();
-          // Needs the memberships that the job holds while it waits for the state.
-          await other`LOCK TABLE auth.service_account_groups IN SHARE MODE`;
-        } finally {
-          await other`COMMIT`;
-          other.release();
-        }
-        await running;
+        const admin = buildProjectedUser({ id: person, provider: "local", profile: "user", effective_admin: true });
+        const [state] = await sql<{ revision: number }[]>`SELECT revision FROM auth.rail_state`;
+        // The job holds the access of the account by then, and does not need the state of the bar yet.
+        await duringDeletion(
+          `PERFORM pg_sleep(${LATE});`,
+          async () => {
+            const running = pass();
+            await deleting();
+            const saved = await railShortcuts.save(admin, {
+              revision: state!.revision,
+              entries: [{ shortcut: { id: "handbook", kind: "app", appId: LIBRARY }, access: [] }],
+            });
+            expect(saved.revision).toBe(state!.revision + 1);
+            await running;
+          },
+          "auth.access",
+        );
         expect(await existing(accounts)).toBe(0);
       }, 30_000);
+
+      test.each([
+        ["the state of the app bar", 0],
+        ["the state of the app bar", LATE],
+        ["a program of the account", LATE],
+      ])(
+        "whoever holds %s goes through if the job needs it after %d s",
+        async (what, pause) => {
+          const accounts = await addMissing(1, { client: true });
+          await shareShortcut(accounts[0]!);
+          await startLibrary();
+          const other = await sql.reserve();
+          await other`BEGIN`;
+          if (what === "a program of the account")
+            await other`SELECT 1 FROM oauth.clients WHERE service_account_id = ${accounts[0]!.id}::uuid FOR UPDATE`;
+          else await other`UPDATE auth.rail_state SET cache_version = gen_random_uuid() WHERE singleton`;
+          let running: Promise<void> | undefined;
+          await duringDeletion(`PERFORM pg_sleep(${pause});`, async () => {
+            try {
+              const blocked = triedTwice();
+              running = pass();
+              await (pause ? deleting() : blocked);
+              // Needs the memberships that the job holds while it deletes.
+              await other`LOCK TABLE auth.service_account_groups IN SHARE MODE`;
+            } finally {
+              await other`COMMIT`;
+              other.release();
+            }
+            await running;
+          });
+          expect(await existing(accounts)).toBe(0);
+        },
+        30_000,
+      );
 
       test("nobody fails while many accounts end", async () => {
         const accounts = await addMissing(60);
