@@ -271,11 +271,6 @@ test.skipIf(browserName === "webkit")(
 
 /** Every frame of the page takes this long, in ms. */
 const SLOW = 200;
-/**
- * Counted in frames, so that a busy machine changes nothing: the time that the brake needs by the clock (`SNAPS` and `ROLLS`
- * in `brake.ts`), and three more for the frame that it begins in and for those that it waits for.
- */
-const mostFrames = (ms: number) => ms / SLOW + 3;
 test("a page whose frames are all slow holds the calendar hardly longer than another one after a jump", async () => {
   const wrong: string[] = [];
   const lane = (name: string, on: "touchend" | "wheel") => {
@@ -285,13 +280,15 @@ test("a page whose frames are all slow holds the calendar hardly longer than ano
       await page.waitForFunction(() => !document.querySelector("[data-held]"));
       await page.evaluate(
         ({ on, SLOW }) => {
-          const held = new Promise<number>((done) => {
+          const held = new Promise<{ frames: number; more: number }>((done) => {
             let jumped = false;
-            let frames = 0;
+            let waited = false;
+            let [frames, more] = [0, 0];
             const frame = () => {
               const holds = document.querySelector("[data-held]") !== null;
-              if (jumped && !holds) return done(frames);
+              if (jumped && !holds) return done({ frames, more });
               if (holds) frames++;
+              if (holds && waited) more++;
               for (const end = performance.now() + SLOW; performance.now() < end; );
               requestAnimationFrame(frame);
             };
@@ -299,6 +296,11 @@ test("a page whose frames are all slow holds the calendar hardly longer than ano
             const jump = () => {
               document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
               jumped = true;
+              // As long as the brake needs by the clock (`SNAPS` and `ROLLS` in `brake.ts`), from the frame in which it begins.
+              const wait = () => {
+                waited = true;
+              };
+              requestAnimationFrame(() => setTimeout(wait, on === "wheel" ? 300 : 2000));
             };
             document.querySelector(".k2-tcal-area")!.addEventListener(on, jump, { once: true });
           });
@@ -311,8 +313,9 @@ test("a page whose frames are all slow holds the calendar hardly longer than ano
         await page.mouse.move(view.size.width / 2, view.size.height / 4);
         await page.mouse.wheel(0, 180);
       }
-      const frames = await page.evaluate((): Promise<number> => Reflect.get(window, "result"));
-      if (frames < 1 || frames > mostFrames(on === "touchend" ? 2000 : 300)) wrong.push(`${name}, ${on}: ${frames} frames`);
+      const { frames, more } = await page.evaluate((): Promise<{ frames: number; more: number }> => Reflect.get(window, "result"));
+      // Compared with a wait of the page itself, because WebKit runs a timer up to a second late between slow frames.
+      if (frames < 1 || more > 1) wrong.push(`${name}, ${on}: held for ${frames} frames, ${more} of them too many`);
     });
   };
   const lanes = [lane("month", "wheel"), lane("month on a phone", "wheel")];
