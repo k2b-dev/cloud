@@ -134,7 +134,7 @@ each message and never touches the text of the person.
 A page that is open during the update keeps its text. It still saves, and when the person sends,
 it says that they have to reload. After the reload, the text stands in the input.
 
-### Update `cld`
+### Update the command line
 
 The commands of the Assistant for `cld` change with Cloud. Older ones cannot send a message any
 more. They change nothing and tell the person what to do: run `cld plugins update assistant`,

@@ -198,7 +198,6 @@ export type AiConversation = {
   /** Public ID of the latest turn, which `runStatus` and `runError` describe; null before the first turn. */
   runTurnId?: string | null;
   unreadCompletion: boolean;
-  /** Mutable pending user message. It is not part of model context until a turn consumes it. */
   createdByUserId: string | null;
   /** Null for person-owned and ownerless conversations. */
   createdByServiceAccountId?: string | null;
