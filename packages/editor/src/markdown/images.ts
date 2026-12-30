@@ -4,7 +4,7 @@ import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
-import { drawnBlockKeys } from "./_lib/drawn-blocks";
+import { caretPlaces, drawInPlace, drawnBlockKeys, sourceZone } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { linkDefinitions, picturesIn, targetOf } from "./_lib/link-target";
@@ -159,8 +159,8 @@ export const drawnPictures = (state: EditorState, link: SyntaxNode, options: Mar
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
 const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
-  const decorations: Range<Decoration>[] = [];
-  const atomicDecorations: Range<Decoration>[] = [];
+  const blocks: Range<Decoration>[] = [];
+  const edges: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
 
@@ -171,28 +171,36 @@ const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): Cu
       const pictures = link ? drawnPictures(state, node, options) : [];
       if (name === "Link" && !pictures.length) return;
 
-      const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
-      const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
-      ranges.push({ from: prevLine.from, to: nextLine.to });
-      if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
+      // A caret in the lines beside a picture shows its source. A picture in a link stands between the signs of the link, so
+      // there only the lines of the link count.
+      const beside = link ? 0 : 1;
+      const from = state.doc.lineAt(Math.max(node.from - beside, 0)).from;
+      const to = state.doc.lineAt(Math.min(node.to + beside, state.doc.length)).to;
+      ranges.push({ from, to });
+      if (link) ranges.push(...caretPlaces(state, [sourceZone(state, node.from, node.to)]));
+      if (selectionIntersectsRange(cursor, from, to)) return false;
 
+      if (!link) {
+        const widget = drawnImage(state, node, options, null);
+        if (widget) blocks.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
+        return false;
+      }
       // The pictures of a link stand for the whole link: one below the other, and the link as the caption of the last.
-      for (const [index, image] of (link ? pictures : [node]).entries()) {
+      for (const [index, image] of pictures.entries()) {
         const next = pictures[index + 1];
         const widget = drawnImage(state, image, options, next ? "below" : link);
         if (!widget) continue;
-        const from = index ? image.from : node.from;
-        const imageDecoration = Decoration.replace({ widget, block: true }).range(from, next?.from ?? node.to);
-        decorations.push(imageDecoration);
-        atomicDecorations.push(imageDecoration);
+        const drawn = drawInPlace(state, widget, index ? image.from : node.from, next?.from ?? node.to, "whole");
+        blocks.push(drawn.block);
+        edges.push(...drawn.edges);
       }
       return false;
     },
   });
 
   return {
-    decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
+    decorations: blocks.length > 0 ? RangeSet.of([...blocks, ...edges], true) : Decoration.none,
+    atomicDecorations: blocks.length > 0 ? RangeSet.of(blocks, true) : Decoration.none,
     ranges,
   };
 };
@@ -215,5 +223,5 @@ export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
 
   // No view-level mousedown handler needed — the widget container swallows
   // its own clicks (preventDefault + stopPropagation in toDOM).
-  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).atomicDecorations ?? Decoration.none }), theme];
 };
