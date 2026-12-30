@@ -1911,6 +1911,7 @@
     "@k2b/cloud-app-mail src/service/focus-performance.integration.test.ts": 16.2,
     "@k2b/cloud-app-mail src/service/focus.integration.test.ts": 3.1,
     "@k2b/cloud-app-mail src/service/folder-display.integration.test.ts": 3.7,
+    "@k2b/cloud-app-mail src/service/folder-look.integration.test.ts": 40,
     "@k2b/cloud-app-mail src/service/group-eligibility.integration.test.ts": 2.1,
     "@k2b/cloud-app-mail src/service/hydration-candidate-plan.integration.test.ts": 34.3,
     "@k2b/cloud-app-mail src/service/hydration-direct-candidate-plan.integration.test.ts": 29.8,
