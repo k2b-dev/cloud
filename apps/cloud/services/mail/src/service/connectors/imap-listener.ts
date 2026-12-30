@@ -6,7 +6,7 @@ type QresyncMailboxOpenOptions = MailboxOpenOptions & {
   uidValidity?: bigint;
 };
 
-type ListenerClient = Pick<ImapFlow, "capabilities" | "enabled" | "mailboxOpen" | "close" | "logout" | "usable" | "on"> & {
+type ListenerClient = Pick<ImapFlow, "capabilities" | "enabled" | "mailbox" | "mailboxOpen" | "close" | "logout" | "usable" | "on"> & {
   idle(): Promise<boolean | void>;
   off(event: "close", listener: () => void): ImapFlow;
   off(event: "error", listener: (error: Error) => void): ImapFlow;
@@ -140,6 +140,13 @@ export const openImapChangeListener = async (
   };
   const onExpunge = (event: ExpungeEvent): void => {
     if (event.path !== request.folderPath) return;
+    // ImapFlow reports `exists` only when the number of messages differs from the one it holds. It lowers that number
+    // for EXPUNGE, but before 2.2.8 not for VANISHED, so the next new message brought the old number back and was never
+    // reported. VANISHED (EARLIER) names messages that the number from opening the folder already leaves out.
+    // Remove this once the installed ImapFlow counts VANISHED itself.
+    if (event.vanished && !event.earlier && client.mailbox) {
+      client.mailbox.exists = Math.max(0, client.mailbox.exists - 1);
+    }
     push({
       type: "folder_changed",
       cause: "vanished",
