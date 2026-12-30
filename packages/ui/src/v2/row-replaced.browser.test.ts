@@ -150,6 +150,9 @@ const rounds = async (page: Page, kind: Kind, keys: boolean) => {
       await tips(page).waitFor({ state: "detached" });
     }
     await page.waitForFunction(`(${left})().length === 0`).catch(async () => found.push(`${when}: left ${await page.evaluate(left)}`));
+    // A second press in the place of the entry just chosen from a search belongs to it for half a second.
+    if (!keys && (kind === "search" || kind === "combobox"))
+      await page.waitForFunction((from) => performance.now() - from > 500, await page.evaluate(() => performance.now()));
     await page.getByRole("button", { name: "Weiter" }).click();
     if ((await page.evaluate(() => window.__below ?? 0)) !== before.below + 1) found.push(`${when}: the button below was not pressed`);
   }

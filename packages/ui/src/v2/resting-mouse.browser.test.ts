@@ -151,7 +151,7 @@ const longPress = async (page: Page) => {
   await send("pointerup");
 };
 
-for (const [name, open, width, height = 900] of [
+for (const [name, open, width, height = 900, keep] of [
   ["a sheet at 320 px", button("Taten"), 320],
   ["a sheet at 390 px", button("Taten"), 390],
   ["a menu beside its button", button("Taten"), 1440],
@@ -162,12 +162,15 @@ for (const [name, open, width, height = 900] of [
   ["a submenu below its entry", submenu("Darunter", 6), 1440, 480],
   ["a sheet from a long press", longPress, 390],
   ["a menu from a long press", longPress, 1440],
-  ["the list of a Select in a sheet", select("Lager"), 390],
-  ["the list of a Select", select("Lager"), 1440],
-  ["the list of a Select with a search in a small window", select("Gesucht"), 390],
-  ["the list of a Select with a search", select("Gesucht"), 1440],
+  ["the list of a Select in a sheet", select("Kurz"), 390],
+  ["the list of a Select", select("Kurz"), 1440],
+  // beside a search the mouse only shows its row, and Enter stays with the arrows (second-press.browser.test.ts)
+  ["the long list of a Select in a sheet", select("Lager"), 390, 900, "keys"],
+  ["the long list of a Select", select("Lager"), 1440, 900, "keys"],
+  ["the list of a Select with a search in a small window", select("Gesucht"), 390, 900, "keys"],
+  ["the list of a Select with a search", select("Gesucht"), 1440, 900, "keys"],
 ] as const)
-  test(`${name}: a mouse at rest leaves the choice to the arrows, and its first pixel takes it`, async () => {
+  test(`${name}: a mouse at rest leaves the choice to the arrows, and its first pixel ${keep ? "changes nothing" : "takes it"}`, async () => {
     await withPage(
       async (page) => {
         // the mouse waits where an entry will stand
@@ -199,10 +202,11 @@ for (const [name, open, width, height = 900] of [
         await enter((await chooseByKeys(2)).byKeys);
         await closeAll(page);
         // a Select opens at its value now, so one step
-        const { under } = await chooseByKeys(1);
+        const { byKeys, under } = await chooseByKeys(1);
         await page.mouse.move(spot.x + 1, spot.y);
-        expect(await chosen(page)).toBe(under);
-        await enter(under);
+        const taken = keep ? byKeys : under;
+        expect(await chosen(page)).toBe(taken);
+        await enter(taken);
       },
       { width, height },
     );
