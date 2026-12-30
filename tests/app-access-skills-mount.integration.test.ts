@@ -212,12 +212,9 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         [`/${own.shortId}`, "PUT", { ...content, expectedRevision: own.revision }],
         [`/${own.shortId}`, "DELETE", undefined],
         [`/${own.shortId}/enabled`, "PUT", { enabled: false }],
-        [`/${own.shortId}/projects/proj12`, "PUT", { linked: true }],
         [`/${own.shortId}/access`, "POST", { principal: { type: "authenticated" }, permission: "read" }],
         [`/${own.shortId}/access/aCc234`, "PATCH", { permission: "write" }],
         [`/${own.shortId}/access/aCc234`, "DELETE", undefined],
-        ["/project-links/proj12", "GET", undefined],
-        [`/${own.shortId}/projects`, "GET", undefined],
         [`/${own.shortId}/access`, "GET", undefined],
       ] as const) {
         const response = await router.request(`/api/ai/skills${path}`, {

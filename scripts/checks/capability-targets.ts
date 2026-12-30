@@ -7,7 +7,6 @@ import type { Rule } from "./rule";
 
 /** Reviewed input fields that do not select a provider-owned resource to mutate.
  * Keep the exception field-specific and unavailable to resource Code; new ID fields still fail.
- * Chat creation separately accepts its optional, read-only Project context in personal Code.
  * See /en/docs/platform/capabilities#name-the-resource-an-operation-acts-on.
  */
 const reviewedInputIds: Record<string, readonly string[]> = {
