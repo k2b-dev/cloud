@@ -283,6 +283,7 @@ export const fixtureDetails = (id: string, name: string): AppDetails => ({
       description: "",
       subject: `${id}.row`,
       place: index === 1 ? "grids.table" : null,
+      group: index === 1 || index === 3 ? `${id}.document-collection` : null,
       automation: true,
       subscriberCount: [2, 1, 0, 0, 1, 3][index]!,
     })),

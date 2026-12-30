@@ -171,14 +171,7 @@ render(() => {
             </div>
           </div>
         ) : (
-          <AssistantEmptyChat
-            composer={composer}
-            modelNote={note()}
-            projects={[]}
-            selectedProjectId={null}
-            onChooseProject={() => {}}
-            onStarter={() => {}}
-          />
+          <AssistantEmptyChat composer={composer} modelNote={note()} onStarter={() => {}} />
         )}
       </main>
     </LocaleProvider>

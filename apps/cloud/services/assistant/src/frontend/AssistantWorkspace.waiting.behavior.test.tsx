@@ -98,7 +98,7 @@ const mount = (
       const url = new URL(String(input), "http://localhost");
       if (url.pathname === "/api/assistant/workspace/sidebar") {
         sidebarLoads.push(url.pathname);
-        return Response.json({ conversations: server.conversations, projects: [], doneCount: 0, questions: server.questions });
+        return Response.json({ conversations: server.conversations, doneCount: 0, questions: server.questions });
       }
       if (url.pathname === "/api/approvals") {
         approvalLoads++;
@@ -169,10 +169,6 @@ const mount = (
           initialArtifactPath={null}
           initialDetail={{ conversation: here, messages: waitingChatHistory, hasMoreMessages: false, activeTurn, timeline: [] }}
           initialContext={null}
-          projects={[]}
-          initialProject={null}
-          initialProjectChats={null}
-          initialProjectContext={null}
           approvals={{ page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false }}
         />
       </LocaleProvider>

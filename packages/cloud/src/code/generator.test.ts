@@ -505,6 +505,7 @@ test("generated SDKs compile with tsgo and accept dynamic resource IDs and rejec
       join(dir, "reserved.d.ts"),
       generateCodeSdk([sdkFixture("eval"), sdkFixture("arguments"), sdkFixture("manifest")], { mode: "personal" }).declarations,
     ),
+    writeFile(join(dir, "grouped.d.ts"), generateCodeSdk([groupedFixture()], { mode: "personal" }).declarations),
     writeFile(join(dir, "ids.ts"), 'export const workshop = "imported-shop";\n'),
     writeFile(
       join(dir, "valid.ts"),
@@ -649,6 +650,17 @@ file.url;
 owner.catalog.list({});
 // @ts-expect-error code_run has no app
 import { app as noApp } from "./once";
+import { app as groupedApp, work_shop as groupedShop } from "./grouped";
+groupedApp.on(groupedShop.workshop("one"), "work-shop.changed", (event) => {
+  const type: "work-shop.workshop" | undefined = event.group?.type;
+  const id: string | undefined = event.group?.id;
+  // @ts-expect-error an event from before the group has none
+  event.group.id;
+});
+app.on("work-shop.changed", (event) => {
+  // @ts-expect-error this app declares no group
+  event.group;
+});
 // @ts-expect-error invalid discriminated input
 owner.item.create({ title: "Hi", idempotencyKey: "fixed", details: { kind: "count", text: "bad" } });
 `,
@@ -750,6 +762,23 @@ test("SDK secrets contain only placeholders and HTTP dispatches those placeholde
     { operation: "http.fetch", input: { method: "GET", url: "https://api.example/v1", headers: { authorization: "Bearer [secret:API]" } } },
   ]);
   expect(() => sdk.secrets["bad name"]).toThrow("code_sdk_invalid_secret_name");
+});
+
+const groupedFixture = () => {
+  const manifest = sdkFixture();
+  manifest.eventGroups = { changed: "workshop" };
+  return manifest;
+};
+
+test("a group appears in the types of its event and changes nothing else of the SDK", () => {
+  const before = generateCodeSdk([sdkFixture()], { mode: "personal" });
+  const after = generateCodeSdk([groupedFixture()], { mode: "personal" });
+  expect(before.manifest.events.every((event) => !("group" in event))).toBe(true);
+  expect(before.declarations).not.toContain("& { group?:");
+  expect(after.manifest.events).toEqual(before.manifest.events.map((event) => ({ ...event, group: "work-shop.workshop" })));
+  // Checked Code keeps its bundle: the runtime does not know the group.
+  expect(after.runtime).toBe(before.runtime);
+  expect(after.declarations.replace(' & { group?: { type: "work-shop.workshop"; id: string } }', "")).toBe(before.declarations);
 });
 
 test("SDKs without events reject owner and foreign event registrations", async () => {

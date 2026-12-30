@@ -1,4 +1,4 @@
-import type { CapabilityEventCatalogEntry, CapabilityManifest } from "../contracts/capabilities";
+import { type CapabilityEventCatalogEntry, type CapabilityManifest, capabilityEventGroup } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
 
 export type CatalogSubscription = CapabilityEventCatalogEntry["subscribers"][number] & { eventType: string; version: number };
@@ -25,16 +25,20 @@ export const projectAppEventCatalog = (
   manifest: CapabilityManifest,
   subscribers: readonly CatalogSubscription[],
 ): CapabilityEventCatalogEntry[] =>
-  (manifest.events ?? []).map((event) => ({
-    type: `${manifest.appId}.${event.localId}`,
-    version: event.version,
-    title: event.title,
-    description: event.description,
-    subject: `${manifest.appId}.${event.subject}`,
-    place: event.place ? `${manifest.appId}.${event.place}` : null,
-    automation: event.automation !== false,
-    dataSchema: event.dataSchema,
-    subscribers: subscribers
-      .filter((subscription) => subscription.eventType === `${manifest.appId}.${event.localId}` && subscription.version === event.version)
-      .map(({ eventType: _eventType, version: _version, ...subscription }) => subscription),
-  }));
+  (manifest.events ?? []).map((event) => {
+    const group = capabilityEventGroup(manifest, event.localId);
+    return {
+      type: `${manifest.appId}.${event.localId}`,
+      version: event.version,
+      title: event.title,
+      description: event.description,
+      subject: `${manifest.appId}.${event.subject}`,
+      place: event.place ? `${manifest.appId}.${event.place}` : null,
+      group: group ? `${manifest.appId}.${group}` : null,
+      automation: event.automation !== false,
+      dataSchema: event.dataSchema,
+      subscribers: subscribers
+        .filter((subscription) => subscription.eventType === `${manifest.appId}.${event.localId}` && subscription.version === event.version)
+        .map(({ eventType: _eventType, version: _version, ...subscription }) => subscription),
+    };
+  });

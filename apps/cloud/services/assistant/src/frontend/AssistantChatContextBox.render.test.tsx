@@ -51,7 +51,7 @@ const renderBox = (snapshot: AssistantChatContextSnapshot | null, options: { loc
         return createComponent(AssistantChatContextBox, {
           variant: "island",
           headingId: "assistant-chat-context-title",
-          state: { snapshot: () => snapshot, projectContext: () => null, error: () => options.error, refresh: async () => undefined },
+          state: { snapshot: () => snapshot, error: () => options.error, refresh: async () => undefined },
           actions,
           frozen: () => false,
         });

@@ -29,7 +29,7 @@ metadata. BMP is also left unchanged: it does not normally carry EXIF
 GPS, but this is **not** a guarantee that it contains no metadata. Remove
 private metadata yourself before uploading these formats when needed.
 
-Images that the Assistant writes to conversation, Project, or App files, such
+Images that the Assistant writes to conversation or App files, such
 as fetched web images and tool output, pass through the same filter.
 
 Existing images are not rewritten in bulk. An inline image that is submitted

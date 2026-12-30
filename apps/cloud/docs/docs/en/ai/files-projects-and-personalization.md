@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Files, Projects, Skills, and personalization
@@ -65,7 +65,7 @@ chat file as a ten-minute, single-use read stream. Its Code SDK method returns
 a FileRef; pass that reference to an app Action with a write stream and a
 `file` input. The app decides whether the person may store or use the file.
 
-Chat ownership, archive state, allowed tools and Project access are checked
+Chat ownership, archive state and allowed tools are checked
 again when the stream is read. The reference pins the file revision and refuses
 files above 50 MiB before loading bytes. Changed, deleted, expired or already
 used files fail. Read [Generate and transfer files](/en/docs/platform/code-sdk#generate-a-file)
@@ -77,8 +77,8 @@ An application issuing its own file continuation can use
 `readAiConversationFile` check conversation ownership and refuse archived
 conversations. The byte reader accepts optional `version` and `maxBytes`;
 both limits apply in the database before content is loaded. The application
-still checks its own Project and operation access before issuing and redeeming
-a continuation.
+still checks its own access to the operation before issuing and redeeming a
+continuation.
 
 ### Separate results from working files
 
@@ -187,6 +187,9 @@ shared conversion contract and limits.
 
 ## Use Projects for shared working context
 
+The Assistant and `cld` no longer show, open, or change Projects. This section
+describes what Core still offers through `/api/ai/projects` and `aiProjects`.
+
 A Project owns a name, description, icon, instructions, optional default model,
 shared text knowledge and files, Cloud resource references, and `read`, `write`,
 or `admin` grants. Creating a Project atomically creates an explicit `admin`
@@ -238,15 +241,12 @@ live pointer. Each member's Assistant reads the current resource with that
 member's own access, so a member who cannot open the resource gets a failed
 read and nothing else. Adding a reference only checks that its qualified type,
 such as `notebooks.note` or `grids.base`, has a canonical reader; it does not
-grant access to the resource. For agents that configure Assistant through the
-CLI, `cld assistant reference how-it-works.md` summarizes these rules.
+grant access to the resource.
 
-The Assistant Project workspace lets users with `write` access manage basic
-metadata, knowledge, files, and Cloud resource references. Because Project
-instructions and the default model change trusted agent behavior, only
-`admin` users may edit them or manage Project access. Reference selection uses
-Universal Search and can be filtered by application. The HTTP API and
-`cld assistant projects` expose the same metadata, context, and access model.
+Users with `write` access manage basic metadata, knowledge, files, and Cloud
+resource references. Because Project instructions and the default model change
+trusted agent behavior, only `admin` users may edit them or manage Project
+access.
 
 In **Administration > AI > Skills** and **Projects**, scroll to load the
 next 100 matches. A link to an entry keeps the search and opens the batch
@@ -332,12 +332,10 @@ to replace it. Pull defaults to `.agents/skills/<name>` in the current folder.
 `cld assistant reference` explains skipped files and `--force`.
 
 Manage direct grants with `cld assistant skills access list <name-or-id>` and
-`grant`, `set`, or `revoke`. The same commands exist under
-`cld assistant projects access`. For example:
+`grant`, `set`, or `revoke`. For example:
 
 ```bash
 cld assistant skills access grant weekly-status --service-account "Release bot" --permission read
-cld assistant projects access set "Release notes" --service-account <account-uuid> --permission write
 cld assistant skills access revoke weekly-status --access-id <grant-id> --yes
 ```
 
@@ -526,7 +524,7 @@ Turns that continue after an approval get no instruction.
 After a yes to a Skill offer, the model loads `skill-creator` and drafts from
 the conversation. Its template first picks the lightest place: memory for a
 fact or preference, a workflow default for always using one mailbox or Space,
-Project instructions, a Skill for a recurring procedure or format, or reviewed
+a Skill for a recurring procedure or format, or reviewed
 personal Code for a set time or an interactive tool. A Skill draft
 keeps only the procedure, the output format, the capability IDs that worked,
 the user's corrections as positive rules, and inputs named by role and title.
@@ -907,8 +905,10 @@ metadata is captured in that transaction. Project writes accept an optional
 `expectedVersion` and serialize permission and version checks with other Project
 file mutations. Existing UI callers retain their existing write behavior.
 
-Studio App stores and source imports are retired. Retained transfers support
-chat and Project file references only, with current access and version checks.
+Studio App stores and source imports are retired. The Assistant's file
+tools `code_files`, `code_file_stat`, and `code_file_copy` take files of a chat
+only (`scope: "chat"`), with current access and version checks. They refuse
+`scope: "project"` with `INVALID_INPUT`.
 
 ### Visual inspection of PDF pages
 

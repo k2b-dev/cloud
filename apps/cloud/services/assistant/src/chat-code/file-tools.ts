@@ -36,16 +36,16 @@ export const chatFileHandlers = {
         const target = await chatFiles.destination(input.destination, input.expectedVersion, context);
         const source = await chatFiles.readReference(input.source, context);
         const { t, size } = review(context);
-        const place = (scope: "chat" | "project" | "app", title: string, id: string) => t.place({ scope: t[scope], title, id });
+        const place = (title: string, id: string) => t.place({ title, id });
         return {
           data: {
             message: [
               t.copyFile({ path: input.source.path }),
-              `${t.source}: ${place(input.source.scope, source.title, source.reference.id)} · ${input.source.path}`,
-              `${t.target}: ${place(target.scope, target.title, target.id)} · ${input.destination.path}`,
+              `${t.source}: ${place(source.title, source.reference.id)} · ${input.source.path}`,
+              `${t.target}: ${place(target.title, target.id)} · ${input.destination.path}`,
               `${t.size}: ${size(source.bytes.byteLength)}`,
               input.expectedVersion === null ? t.createFile : t.replaceFile,
-              t.sharedFiles,
+              t.nothingElse,
             ].join("\n"),
           },
         };

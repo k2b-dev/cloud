@@ -5,26 +5,19 @@
 @import "./pwa.css";
 @import "./chat.port.css";
 @import "./composer.port.css";
-@import "./project.port.css";
 @import "./all-chats.port.css";
 @import "./prefs.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
 
-/* The Project choice sits under the composer, its icon in line with the composer's own controls. */
-.assistant-start-project { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-block-start: .375rem; padding-inline: .5rem; }
-.k2b-ui .assistant-start-project-trigger { min-width: 0; max-width: 100%; color: var(--k2b-text-secondary); }
-.k2b-ui .assistant-start-project-trigger > .k2b-button__label { min-width: 0; gap: .375rem; }
-/* The side panel's quiet row under the composer, in the same text style as the Project choice. */
+/* A quiet control under the composer, at its end and in line with the composer's own controls. */
+.assistant-start-row { display: flex; justify-content: flex-end; margin-block-start: .375rem; padding-inline: .5rem; }
+/* The side panel's quiet row under the composer. */
 .assistant-panel-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-inline: .5rem; }
 .assistant-panel-history, .assistant-panel-row-end { display: flex; flex-shrink: 0; align-items: center; gap: .25rem; }
 .k2b-ui .assistant-panel-link { flex-shrink: 0; color: var(--k2b-text-secondary); }
 .k2b-ui .assistant-panel-link > .k2b-button__label { gap: .375rem; }
-
-.k2b-ui .assistant-project-link-choice > .k2b-button__label {
-  width: 100%;
-}
 
 /* The timeline owns the full-width scrollport; its contents keep the same
    column as the composer. The chat sidebar occupies the reserved column without
@@ -688,25 +681,6 @@
   color: var(--k2b-text);
 }
 
-/* Reserve the chat list's shared 0.5rem scroll track in the surrounding inset,
-   so rows and the non-scrolling search header share the same content edge. */
-.k2b-ui .assistant-project-chats-scroll {
-  margin-inline-end: -0.5rem;
-  scrollbar-gutter: stable;
-}
-/* An overlay scrollbar takes no width, so the list's content stops at the
-   section's own edge instead of running into the inset. */
-.assistant-project-chats {
-  container-type: inline-size;
-}
-.k2b-ui .assistant-project-chats-scroll > * {
-  max-width: 100cqi;
-}
-
-.k2b-ui .k2b-scroll-area[data-viewport-size="compact"]:has(> .assistant-project-catalog) {
-  height: min(450px, 60dvh);
-}
-
 /* One status per chat at the row's end; the label is in the tooltip and for screen readers. In the chat list it has
    the size of the row's icons in a fixed 1rem slot, so a change from running to waiting, failed, or unread moves
    nothing. */
@@ -738,7 +712,7 @@
 
 /* "Waiting for you" (Gustav chat v12, Bauplan 3m): one 32 px row that never wraps. Over the chat it lies on the
    timeline's free end, which is always 54 px, so it comes and goes without moving the field or the conversation; on
-   the start screen and in a project it stands in the flow above the field. Hidden, it keeps its place. */
+   the start screen it stands in the flow above the field. Hidden, it keeps its place. */
 .k2b-ui .assistant-chat-layout .k2b-chat-timeline__content { padding-block-end: var(--assistant-free-end); }
 .k2b-ui .assistant-chat-composer__column { position: relative; }
 .k2b-ui .assistant-waiting {

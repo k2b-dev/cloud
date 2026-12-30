@@ -385,6 +385,7 @@ export function createCodeBridgeHost(
           >`SELECT trigger,input FROM code.runs WHERE id=${call.claims.runId}::uuid`;
           if (!run) denied("runner_lease_lost", 409);
           const event = run.trigger === "event" ? AppEventEnvelopeSchema.parse(run.input) : null;
+          // The group is left out here and above: it says nothing about what this run may do.
           const trigger = event ? { type: event.type, subject: event.subject, ...(event.place ? { place: event.place } : {}) } : null;
           return mandates.withIssueAuthority(input, (authority) => use({ ...authority, trigger }), options);
         };

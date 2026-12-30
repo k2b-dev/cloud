@@ -25,7 +25,6 @@ import { SaveChatWorkspaceSchema } from "../chat-workspace";
 import { loadAssistantChatWorkspace, saveAssistantChatWorkspace } from "../chat-workspace-service";
 import { loadCodeStats, loadManagedCodePage } from "../code-list";
 import { catalogPerApp } from "../code-place";
-import { loadAssistantProjectContextSnapshot } from "../project-context";
 import { loadAssistantSidebarSnapshot, openQuestionsCaller, placeAppsFromCatalog } from "../sidebar";
 import { loadAssistantSidebarPreview } from "../sidebar-preview";
 
@@ -34,7 +33,7 @@ const actorUser = (c: Context<AuthContext>) => {
   return actor.kind === "user" ? actor.user : actor.delegatedUser;
 };
 
-/** The platform's sources query: `kind` lists kinds separated by commas, `observed=true` leaves out Project context. */
+/** The platform's sources query: `kind` lists kinds separated by commas, `observed=true` leaves out resources no tool call read. */
 const ChatSourcesQuery = z.object({
   q: z.string().trim().max(500).optional(),
   cursor: z
@@ -165,11 +164,7 @@ const app = new Hono<AuthContext>()
         setRequestTimeout(c, REQUEST_IDLE_TIMEOUT_SECONDS);
       }
     },
-  )
-  .get("/workspace/projects/:projectId/context", async (c) => {
-    const snapshot = await loadAssistantProjectContextSnapshot(auth.getAuthority(c), c.req.param("projectId")!, c.req.raw.signal);
-    return snapshot ? respond(c, ok(snapshot)) : respond(c, fail(err.notFound("Project")));
-  });
+  );
 
 export default app;
 export type ApiType = typeof app;

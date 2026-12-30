@@ -512,12 +512,9 @@ const interactiveSession = (
         classes: [],
         options: [{ id: "model", label: "Test model", description: "", icon: { kind: "mark", text: "T", color: "test" }, classes: [] }],
       });
-    if (path === "/api/ai/projects")
-      return Response.json({ projects: [{ id: "project-uuid", shortId: "proj", name: "Project", description: "Shared\nwork" }] });
     if (path === "/api/ai/conversations?limit=20") return Response.json([...chats.values()]);
     if (path === "/api/ai/conversations" && init?.method === "POST") {
-      const body: { projectId?: string } = JSON.parse(String(init.body));
-      const conversation = chat(`new-${++creations}`, body.projectId);
+      const conversation = chat(`new-${++creations}`);
       chats.set(conversation.id, conversation);
       return Response.json(conversation);
     }
@@ -527,12 +524,6 @@ const interactiveSession = (
       const conversation = chats.get(id) ?? chat(id);
       if (!suffix) return Response.json({ conversation, activeTurn: null, messages: [] });
       if (suffix === "/draft") return Response.json({ revision: 1 });
-      if (suffix === "/project") {
-        const body: { projectId: string | null } = JSON.parse(String(init?.body));
-        const updated = { ...conversation, projectId: body.projectId };
-        chats.set(id, updated);
-        return Response.json(updated);
-      }
       if (suffix === "/turns" || suffix?.endsWith("/retry")) return Response.json({ turn: { id: `turn-${++turns}` } });
       if (suffix === "/stream") return finishedStream(id, `turn-${turns + 1}`);
       if (suffix?.endsWith("/abort") || suffix?.includes("/actions/")) return Response.json({ ok: true });
@@ -861,7 +852,7 @@ test("/permissions skips saving the current default, cancels on Enter, and point
   expect(session.requests.map((request) => request.path)).toEqual(["/api/ai/status", "/api/ai/skills"]);
 });
 
-test("/resume switches chats, adopts the Project, and denies pending Bash while off", async () => {
+test("/resume opens a chat of a former Project, a new chat belongs to none, and it denies pending Bash while off", async () => {
   let streams = 0;
   const session = interactiveSession(["/resume resumed", "/status", "/new", "hello", "/exit"], [], { noBash: true }, undefined, (path) => {
     if (path === "/api/ai/conversations/resumed")
@@ -888,9 +879,8 @@ test("/resume switches chats, adopts the Project, and denies pending Bash while 
     result: { status: "denied", stderr: "Local tools are off in this session." },
   });
   expect(session.printed.join("\n")).toContain("Chat: Chat resumed (resumed)");
-  expect(session.printed.join("\n")).toContain("Project (proj)");
   expect(submissions(session).every((request) => !request.path.includes("resumed"))).toBeTrue();
-  expect(session.requests.find((request) => request.path === "/api/ai/conversations")?.body).toEqual({ projectId: "proj" });
+  expect(session.requests.find((request) => request.path === "/api/ai/conversations")?.body).toEqual({});
 });
 
 test("pending unsupported tools leave exit code 2 on both submitted and resumed turns", async () => {
@@ -974,29 +964,6 @@ test("/new forgets the chat while preserving session choices and queued attachme
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-test("/project none on an open chat sends null; a new chat uses the selected Project short ID", async () => {
-  const session = interactiveSession(["/project none", "/new", "/project", "hello", "/exit"], ["1"], { conversationId: "old" });
-  expect(await session.run()).toBe(0);
-  expect(session.requests.find((request) => request.path.endsWith("/project"))).toMatchObject({ method: "PUT", body: { projectId: null } });
-  expect(session.requests.find((request) => request.path === "/api/ai/conversations")?.body).toEqual({ projectId: "proj" });
-  expect(session.printed).toContain("  0. No Project [current]");
-  expect(session.printed).toContain("  1. Project · Shared work");
-  expect(session.printed.join("\n")).toContain("Project: none");
-});
-
-test("Project refusal keeps the server error and session Project", async () => {
-  const message = "Wait for the active turn before changing the Project.";
-  const session = interactiveSession(["/project none", "/status", "/exit"], [], { conversationId: "old" }, undefined, (path) => {
-    if (path === "/api/ai/conversations/old/project") return Response.json({ message }, { status: 409 });
-  });
-  session.ctx.readJson = async (response) => {
-    if (!response.ok) throw new Error(message);
-    return response.json();
-  };
-  expect(await session.run()).toBe(0);
-  expect(session.errors).toContain(message);
 });
 
 test.each(["retry", "details", "concise"])("/retry %s posts to the last stored user message with the session model", async (mode) => {
@@ -1238,7 +1205,7 @@ test("home or above asks factually for every file and explains it at startup", a
   }
 });
 
-test("/status aligns escaped values and falls back to inaccessible Project ids", async () => {
+test("/status aligns escaped values and says nothing about a former Project", async () => {
   const session = interactiveSession(["/status", "/exit"], [], { conversationId: "old", model: "missing-model" }, undefined, (path) => {
     if (path === "/api/ai/conversations/old")
       return Response.json({ conversation: { ...chat("old", "missing-project"), title: "Chat\u001b[2J" }, activeTurn: null });
@@ -1248,7 +1215,7 @@ test("/status aligns escaped values and falls back to inaccessible Project ids",
   expect(session.printed).toContain("Profile      profile\\u001b[2J · http://example.test");
   expect(session.printed).toContain("Chat         old · Chat\\u001b[2J");
   expect(session.printed).toContain("Model        missing-model");
-  expect(session.printed).toContain("Project      missing-project (missing-project)");
+  expect(session.printed.join("\n").toLowerCase()).not.toContain("project");
 });
 
 test.each([403, 503])("/status prints its rows when Cloud Skills returns %s", async (status) => {

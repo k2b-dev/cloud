@@ -56,18 +56,14 @@ export const validateLocalAttachments = async (paths: readonly string[]): Promis
 
 export const resolveConversation = async (
   ctx: CloudCliContext,
-  input: { conversationId?: string; title?: string; projectId?: string },
+  input: { conversationId?: string; title?: string },
 ): Promise<AiConversation> => {
   if (input.conversationId) return (await readConversationDetail(ctx, input.conversationId)).conversation;
   const title = input.title ? input.title.trim() : undefined;
   if (title !== undefined && (title.length === 0 || title.length > 120)) {
     throw new Error("Chat titles must have 1 to 120 characters.");
   }
-  return readApi<AiConversation>(
-    ctx,
-    "/conversations",
-    jsonRequest("POST", { ...(title ? { title } : {}), ...(input.projectId ? { projectId: input.projectId } : {}) }),
-  );
+  return readApi<AiConversation>(ctx, "/conversations", jsonRequest("POST", title ? { title } : {}));
 };
 
 export const uploadAttachment = async (

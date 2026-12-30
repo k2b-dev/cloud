@@ -1298,7 +1298,10 @@ const eventApp = (id: string, count = 2, description = "A declared item fact."):
     id,
     defineCapabilities({
       protocolVersion: 2,
-      types: { item: { title: "Item", description: "One item.", reader: "get" } },
+      types: {
+        item: { title: "Item", description: "One item.", reader: "get" },
+        collection: { title: "Collection", description: "Items that belong together." },
+      },
       queries: {
         get: {
           title: "Read item",
@@ -1317,7 +1320,7 @@ const eventApp = (id: string, count = 2, description = "A declared item fact."):
             title: `Item fact ${index}`,
             description,
             subject: "item",
-            ...(index % 2 === 0 ? { place: "item" } : {}),
+            ...(index % 2 === 0 ? { place: "item", group: "collection" } : {}),
             ...(index % 2 === 1 ? { automation: false as const } : {}),
             schema: z.strictObject({ id: z.string().max(80) }),
           },
@@ -1365,6 +1368,7 @@ test("MCP event list/read use the capability catalog projection and exclude undi
       description: "A declared item fact.",
       subject: "demo.item",
       place: "demo.item",
+      group: "demo.collection",
       automation: true,
     },
     {
@@ -1375,6 +1379,7 @@ test("MCP event list/read use the capability catalog projection and exclude undi
       description: "A declared item fact.",
       subject: "demo.item",
       place: null,
+      group: null,
       automation: false,
     },
   ]);

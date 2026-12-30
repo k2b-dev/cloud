@@ -87,10 +87,10 @@ test("an explicit title equal to the placeholder is still user-owned", async () 
   expect(requests).toEqual(expectedRequests("New chat"));
 });
 
-test("creating a titled chat preserves its project assignment", async () => {
-  const { ctx, requests } = context(["chats", "create"], { title: "Research", project: "project" });
+test("creating a titled chat sends its title", async () => {
+  const { ctx, requests } = context(["chats", "create"], { title: "Research" });
   await defineCliCommands({ name: "assistant", summary: "Assistant", commands: [...assistantChatCommands] }).run(ctx);
-  expect(requests).toEqual([{ path: "/api/ai/conversations", method: "POST", body: { title: "Research", projectId: "project" } }]);
+  expect(requests).toEqual([{ path: "/api/ai/conversations", method: "POST", body: { title: "Research" } }]);
 });
 
 test("system-prompt --local includes this computer and the profile's local tools default", async () => {

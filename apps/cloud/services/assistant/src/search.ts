@@ -1,4 +1,4 @@
-import type { AiConversationService, AiStoredMessage, aiProjects } from "@k2b/cloud/ai";
+import type { AiConversationService, AiStoredMessage } from "@k2b/cloud/ai";
 import type { CapabilityExecutionContext, CloudResourceView, UniversalSearchInput } from "@k2b/cloud/contracts";
 import { err, fail, ok } from "@k2b/stdlib";
 import { assistantCommandMessages } from "./commands";
@@ -18,18 +18,12 @@ export const searchAssistant = async (
   input: UniversalSearchInput,
   context: Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale">,
   store: SearchStore,
-  projects: Pick<typeof aiProjects, "getByShortId">,
   places = false,
 ) => {
   const t = assistantCommandMessages.resolve([context.locale]).t;
   if (context.accessSubject.type !== "user") return fail(err.forbidden(t.userRequired));
   const ownerUserId = context.accessSubject.userId;
-  let projectId: string | undefined;
-  if (input.scope?.type === "assistant.project") {
-    const project = await projects.getByShortId(input.scope.id, context);
-    if (!project) return fail(err.notFound(t.project));
-    projectId = project.id;
-  } else if (input.scope) {
+  if (input.scope) {
     if (input.scope.type !== "assistant.chat") return fail(err.badInput(t.invalidSearchScope));
     const chat = await store.getConversationByShortId({ shortId: input.scope.id, ownerUserId });
     if (!chat || chat.createdByUserId !== ownerUserId) return fail(err.notFound(t.chat));
@@ -50,7 +44,6 @@ export const searchAssistant = async (
     search: input.query,
     ...(places ? { place: "any" as const } : {}),
     limit: input.limit,
-    ...(projectId ? { projectId } : {}),
   });
   const data: CloudResourceView[] = chats.map((chat) => ({
     ref: { type: "assistant.chat", id: chat.shortId },
@@ -62,31 +55,5 @@ export const searchAssistant = async (
     priority: 7,
     links: [{ rel: "open", href: `/app/assistant?conversation=${encodeURIComponent(chat.shortId)}` }],
   }));
-  return ok({ data });
-};
-
-/** Reuse the authorized project catalog; filter before applying the result limit. */
-export const searchAssistantProjects = async (
-  input: UniversalSearchInput,
-  context: Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale">,
-  projects: Pick<typeof aiProjects, "list">,
-) => {
-  if (input.scope) return fail(err.badInput(assistantCommandMessages.resolve([context.locale]).t.invalidSearchScope));
-  const terms = input.query.toLocaleLowerCase(context.locale).trim().split(/\s+/u).filter(Boolean);
-  const visible = await projects.list(context);
-  const data: CloudResourceView[] = visible
-    .filter((project) => {
-      const text = `${project.name} ${project.description}`.toLocaleLowerCase(context.locale);
-      return terms.every((term) => text.includes(term));
-    })
-    .slice(0, input.limit)
-    .map((project) => ({
-      ref: { type: "assistant.project", id: project.shortId },
-      title: project.name.slice(0, 500),
-      preview: project.description.slice(0, 2000),
-      icon: project.icon || "ti ti-folders",
-      priority: 7,
-      links: [{ rel: "open", href: `/app/assistant?project=${encodeURIComponent(project.shortId)}` }],
-    }));
   return ok({ data });
 };

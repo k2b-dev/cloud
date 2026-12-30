@@ -3,12 +3,9 @@ import { useLocale } from "@k2b/ui";
 import { type Action, Canvas, Nav, Pane, Workspace } from "@k2b/ui/v2";
 import { type Accessor, createSignal, type JSX, lazy, Show, Suspense } from "solid-js";
 import type { AssistantSidebarChat } from "../../sidebar";
-import { assistantProjectHref } from "../assistant-navigation";
 import { assistantMessages } from "../messages";
-import { useAssistantCopy } from "../ui-copy";
 import { type AssistantNavOptions, createAssistantNav } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
-import { openInPlace } from "./open-in-place";
 
 /**
  * The chat and its tabs scroll inside themselves, so they fill the Canvas without asking for their own height.
@@ -23,14 +20,14 @@ const ChatDetails = lazy(() => import("./AssistantChatDetailsDialog"));
 
 export type AssistantFrameV2Props = {
   nav: Omit<AssistantNavOptions, "showDetails">;
-  /** The chat the page shows (its details dialog reads it); null on a view or a Project. */
+  /** The chat the page shows (its details dialog reads it); null on a view. */
   openChat: Accessor<AssistantSidebarChat | null>;
   /** Opens what belongs to the open chat (files, results, sources) beside it, under the given title. */
   openContext: () => void;
   newChat: Accessor<Action>;
-  /** A list screen (My apps, a Project): on the phone New chat floats as the page's main action (B, look rules). */
+  /** A list screen (My apps): on the phone New chat floats as the page's main action (B, look rules). */
   fab?: Accessor<boolean>;
-  /** The chat, a Project or a view: the Assistant's own surface, drawn by the shared chat parts. */
+  /** The chat or a view: the Assistant's own surface, drawn by the shared chat parts. */
   main: JSX.Element;
   /** A view rebuilt on v2 that takes the chat's place, as its own `Pane`; null while the chat (or a v1 view) shows. */
   view: Accessor<(() => JSX.Element) | null>;
@@ -46,8 +43,8 @@ export type AssistantFrameV2Props = {
 
 /**
  * The Assistant on @k2b/ui v2: the sidebar as `Nav` (and the phone menu) with Cloud's search and "New chat" as its two
- * symbols at the top; no head row above the page (HEAD RULE: the sidebar's active row says where the page stands, a
- * Project brings its own object head); the chat with its tabs beside it. The chat's deeds are its sidebar row's menu.
+ * symbols at the top; no head row above the page (HEAD RULE: the sidebar's active row says where the page
+ * stands); the chat with its tabs beside it. The chat's deeds are its sidebar row's menu.
  * The chat itself, its answers, cards and the composer are Cloud's shared chat parts; they keep their behaviour and
  * draw themselves in a `Canvas` that fills the pane.
  */
@@ -64,12 +61,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
     // The open chat's "In diesem Chat" stands in its row's menu, now that no head holds the chat's deeds.
     openContext: props.openContext,
   });
-  // Cloud's search with Gustav (or the open Project) as its scope: a symbol at the top of the sidebar, never a field.
-  const copy = useAssistantCopy();
-  const searchLabel = () => {
-    const project = props.nav.projects().find((entry) => entry.id === props.nav.activeProjectId());
-    return project ? copy().searchChatsIn({ project: project.name }) : t().searchChats;
-  };
+  // Cloud's search with Gustav as its scope: a symbol at the top of the sidebar, never a field.
   // Read once: the object holds the tabs' content, and Solid makes a prop of JSX a getter, so every read of
   // `props.tabs` would draw that content anew (outside any update, too, when a layout read asks a pane whether it is
   // the detail).
@@ -90,19 +82,11 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
     const chat = props.openChat();
     return chat && !props.view() ? { label: v2().chatActions, items: nav.chatMenu(chat) } : undefined;
   };
-  // The open chat's way back on the phone: to its Project, else to "Wartet auf dich", Gustav's first list (the page has
+  // The open chat's way back on the phone: to "Wartet auf dich", Gustav's first list (the page has
   // no list of chats of its own; its address without a chat opens one).
   const chatBack = (): Action | undefined => {
-    const chat = props.openChat();
-    if (!chat) return undefined;
-    const project = props.nav.projects().find((entry) => entry.id === chat.projectId);
-    return project
-      ? {
-          label: project.name,
-          href: assistantProjectHref(props.nav.basePath, project.id),
-          onNavigate: openInPlace(() => props.nav.openProject(project.id)),
-        }
-      : { label: t().waitingForYou, href: `${props.nav.basePath}?approvals=1`, onNavigate: () => props.nav.openApprovals() };
+    if (!props.openChat()) return undefined;
+    return { label: t().waitingForYou, href: `${props.nav.basePath}?approvals=1`, onNavigate: () => props.nav.openApprovals() };
   };
   // The chat and, while one is open, its tabs: the Assistant's working columns.
   const ChatColumns = () => (
@@ -152,7 +136,7 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
           <Nav
             title={t().assistant}
             icon="moustache"
-            actions={[{ label: searchLabel(), icon: "search", onClick: () => nav.search() }]}
+            actions={[{ label: t().searchChats, icon: "search", onClick: () => nav.search() }]}
             primary={{
               label: props.newChat().label,
               icon: "plus",
@@ -174,7 +158,6 @@ export default function AssistantFrameV2(props: AssistantFrameV2Props) {
             <ChatDetails
               basePath={props.nav.basePath}
               conversation={chat()}
-              project={props.nav.projects().find((project) => project.id === chat().projectId)}
               onClose={() => setDetailsOf(null)}
               onEdit={() => {
                 setDetailsOf(null);

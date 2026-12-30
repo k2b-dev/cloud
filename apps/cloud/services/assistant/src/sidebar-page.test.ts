@@ -47,6 +47,5 @@ test("a row of the sidebar carries what the row shows, never the chat's draft, t
     lastUsedAt: "2026-11-27T08:00:00.000Z",
     runStatus: "idle",
     unreadCompletion: false,
-    projectId: null,
   });
 });

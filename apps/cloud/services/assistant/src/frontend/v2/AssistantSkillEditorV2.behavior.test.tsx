@@ -114,7 +114,7 @@ test("an imported Skill lists the files it left out and saves its manual-only sw
 test("a stored Skill's editor shows the server's read at once, with no read of its own", async () => {
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored());
   cleanups.push(() => getSkill.mockRestore());
-  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [], projects: [] }, onSaved: () => {}, onDeleted: () => {} });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [] }, onSaved: () => {}, onDeleted: () => {} });
   expect([...h.root.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "release-notes")).toBe(true);
   expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
   await Bun.sleep(50);
@@ -127,7 +127,7 @@ test("a Skill the person only reads shows its text and one switch that applies a
   cleanups.push(() => setSkillEnabled.mockRestore());
   const h = mount({
     skillId: "SkL123",
-    seed: { skill: stored({ permission: "read", source: { appId: "mail", appName: "Mail" } }), access: null, projects: null },
+    seed: { skill: stored({ permission: "read", source: { appId: "mail", appName: "Mail" } }), access: null },
     onSaved: () => {},
     onDeleted: () => {},
   });
@@ -166,15 +166,14 @@ test("a read that left before a save never takes the Skill back to its older rev
   const read = deferred<AiSkill>();
   const getSkill = spyOn(assistantApi, "getSkill").mockImplementation(() => read.promise);
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision, input) =>
     stored({ ...input, extraFrontmatter: input.extraFrontmatter ?? {}, references: input.references ?? [], revision: revision + 1 }),
   );
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess, updateSkill]) spy.mockRestore();
   });
   // the Skill just created: its seed has no grants yet, so the editor reads them
-  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null }, onSaved: () => {}, onDeleted: () => {} });
   await waitFor(() => getSkill.mock.calls.length === 1);
   typeInto(h.root.querySelector("textarea")!, "Write short release notes.");
   await waitFor(() => saveButton(h) !== undefined);
@@ -198,11 +197,10 @@ test("grants that could not be read say so in place, with a retry that reads the
     if (fail) throw new Error("offline");
     return [];
   });
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess]) spy.mockRestore();
   });
-  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null }, onSaved: () => {}, onDeleted: () => {} });
   await waitFor(() => h.text().includes("Could not load access"));
   expect(h.text()).not.toContain("Manage access");
   // the Skill itself stays as it was
@@ -217,17 +215,16 @@ test("a newer revision read while the draft has changes stays the server's: the 
   const read = deferred<AiSkill>();
   const getSkill = spyOn(assistantApi, "getSkill").mockImplementation(() => read.promise);
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision) => {
     if (revision !== 3) throw new Error("The skill changed meanwhile.");
     return stored({ revision: 4 });
   });
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess, updateSkill]) spy.mockRestore();
   });
   const h = mount({
     skillId: "SkL123",
-    seed: { skill: stored({ revision: 2 }), access: null, projects: null },
+    seed: { skill: stored({ revision: 2 }), access: null },
     onSaved: () => {},
     onDeleted: () => {},
   });
@@ -249,16 +246,15 @@ test("a newer revision read while the draft has changes stays the server's: the 
 test("a newer revision read while the draft is clean becomes the draft's, and the next save writes against it", async () => {
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(stored({ revision: 3, description: "Their change." }));
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   const updateSkill = spyOn(assistantApi, "updateSkill").mockImplementation(async (_id, revision, input) =>
     stored({ ...input, extraFrontmatter: input.extraFrontmatter ?? {}, references: input.references ?? [], revision: revision + 1 }),
   );
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects, updateSkill]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess, updateSkill]) spy.mockRestore();
   });
   const h = mount({
     skillId: "SkL123",
-    seed: { skill: stored({ revision: 2 }), access: null, projects: null },
+    seed: { skill: stored({ revision: 2 }), access: null },
     onSaved: () => {},
     onDeleted: () => {},
   });
@@ -279,11 +275,10 @@ test("a retry while its read runs starts no second read", async () => {
     attempt++;
     return attempt === 1 ? Promise.reject(new Error("offline")) : pending.promise;
   });
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess]) spy.mockRestore();
   });
-  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null, projects: null }, onSaved: () => {}, onDeleted: () => {} });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: null }, onSaved: () => {}, onDeleted: () => {} });
   await waitFor(() => h.text().includes("Could not load access"));
   const retry = [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Retry")!;
   retry.click();
@@ -302,11 +297,10 @@ test("grants that cannot be read again say so beside those already shown", async
     if (fail) throw new Error("offline");
     return [];
   });
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [getSkill, listSkillAccess]) spy.mockRestore();
   });
-  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [], projects: [] }, onSaved: () => {}, onDeleted: () => {} });
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [] }, onSaved: () => {}, onDeleted: () => {} });
   fail = true;
   [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Manage access"))!.click();
   await waitFor(() => h.text().includes("Could not load access"));

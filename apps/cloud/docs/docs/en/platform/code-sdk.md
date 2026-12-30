@@ -5,7 +5,7 @@ section: Platform services
 order: 680
 description: Build checked TSX pages, serve routes and call application operations through a generated typed Code SDK.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Code SDK
@@ -758,7 +758,10 @@ the event, its resource, grants or stable entrypoint. Localize the title when
 generating a template source.
 
 The handler receives the typed reference envelope: `id`, `type`, `version`,
-`source`, `time`, `subject`, `place`, optional `cause`, and `data`. Data stays
+`source`, `time`, `subject`, `place`, optional `cause`, and `data`. The type of an
+event whose application declares a [group](/en/docs/platform/app-events#say-what-belongs-together)
+also has an optional `group`. An event from before that declaration arrives
+without one. A group does not decide whether or in which order a handler runs. Data stays
 reference-only; the event grants no access. Actual SDK calls still check their
 current target permissions. Share each event place
 with the executing account before activation. Personal Code uses its owner's
@@ -1371,7 +1374,7 @@ Code with `app.schedule` and `core.ai.chat(chatId).send`.
 Routine grants do not transfer. Studio RSQL `database` grants are unavailable in
 runner `code_run`. Chat accepts inline `code` and optional `inputPaths` only;
 saved script `id`, published `version`, and Studio `resourceId` contexts are
-rejected. App KV/files storage is also unavailable; use chat or Project files.
+rejected. App KV/files storage is also unavailable; use chat files.
 Use an application's permission-aware capabilities for application data.
 Lasting Code has its own lazy database; Studio data and grants never transfer.
 

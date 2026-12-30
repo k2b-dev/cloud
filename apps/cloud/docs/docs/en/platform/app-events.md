@@ -5,7 +5,7 @@ section: Platform services
 order: 556
 description: Declare versioned application facts and consume service events with retryable handlers.
 tags: [events, capabilities, subscriptions, automation]
-updated: 2026-12-08
+updated: 2026-12-29
 ---
 
 # App events
@@ -370,6 +370,7 @@ An event declaration has:
 | `title`, `description` | Human-readable meaning of the fact |
 | `subject` | Local Type key identifying what the event concerns |
 | `place` | Optional local Type key with a declared reader |
+| `group` | Optional local Type key of the larger thing the event belongs to, see [Say what belongs together](#say-what-belongs-together) |
 | `schema` | Zod schema for the event's data |
 | `automation` | Optional `false` to exclude the event from automation discovery; the catalog defaults to `true` |
 
@@ -395,11 +396,90 @@ schema before invoking the handler; `envelope.data` is inferred as
 `filesv2:core.user.created@1`. Inspect the current catalog and subscription
 status rather than assuming that a declaration is deliverable.
 
+## Say what belongs together
+
+A **group** names the larger thing an event belongs to. Two messages of one
+conversation are two subjects. A subscriber cannot tell from the subjects that
+they belong together, but it can when both events name the same conversation.
+
+Declare a group when a subscriber may want to treat several subjects as one
+matter:
+
+- the conversation of a message
+- the order of a delivery
+- the series of an appointment
+
+Leave it out when the subject already is that thing, when it would repeat the
+place, or when your application cannot name it at the time of the event. An
+event without a group is complete, and nothing in Cloud asks for one.
+
+This made-up application announces every delivery and names its order:
+
+```ts
+import { defineCapabilities } from "@k2b/cloud";
+import { z } from "zod";
+
+export const shopCapabilities = defineCapabilities({
+  protocolVersion: 2,
+  types: {
+    delivery: { title: "Delivery", description: "One parcel on its way." },
+    order: { title: "Order", description: "What a customer bought together." },
+  },
+  events: {
+    "delivery.arrived": {
+      version: 1,
+      title: "Delivery arrived",
+      description: "A parcel reached the customer.",
+      subject: "delivery",
+      group: "order",
+      schema: z.strictObject({}),
+    },
+  },
+});
+```
+
+It then gives the ID of the order with each event:
+
+```ts
+await events.publish(tx, "delivery.arrived", {
+  subject: "delivery-17",
+  group: "order-4",
+  data: {},
+});
+```
+
+A declared group belongs to every event of that type. `publish` throws if the
+group is missing, if it is not an ID, or if the declaration has none. The error
+names the event and the part that is wrong. Because `publish` runs in your
+transaction, your own change is not saved either. TypeScript reports a missing
+group and one that is not declared before that.
+
+A subscriber that wants the thing that belongs together calls
+`appEventGroup(envelope)` from `@k2b/cloud/events`. It returns the group, and
+the subject for an event without one:
+
+```ts
+import { appEventGroup } from "@k2b/cloud/events";
+
+const { type, id } = appEventGroup(envelope);
+```
+
+A group says nothing about access. Its Type needs no reader, unlike the Type of
+a place. Cloud delivers an event the same way with or without a group, and does
+not check who may read the group. Before you show its content or act on it, read
+it through its application, which checks the access.
+
+You can add or remove a group without a new `version`, because the data stays
+the same. Subscriptions and saved Code versions keep working. Events that are on
+their way at that moment arrive as you published them. A subscriber can therefore
+receive an event without a group although the declaration has one by now, and
+`appEventGroup` also answers for that event.
+
 ## Discover event declarations
 
 `cld capabilities catalog --json` and `--jsonl` include event
 and subscription manifests unchanged. Each app also has an `events` catalog
-with full event, subject and place type IDs, version, title, description,
+with full event, subject, place and group type IDs, version, title, description,
 automation flag, data JSON Schema and matching subscribers. Subscriber states
 and `firstSeenAt` come from Core's persisted subscription records. Publisher
 and subscriber discovery use the capability catalog's app access filter,
@@ -407,7 +487,7 @@ including subscribers outside the current publisher page.
 
 Administrators can use `cld events ls` for the persisted event catalog,
 including declarations of offline publishers. Its table shows the place type
-(`—` for service events) and automation flag (localized yes/no). Filter by
+(`—` for service events), the group type (`—` without one) and automation flag (localized yes/no). Filter by
 publisher with `--app <appId>` and by metadata with `--automation true|false`;
 combine them to narrow the result. `--json` and `--jsonl` retain
 the full filtered `{ events: [...] }` response, including schemas and subscribers.
@@ -418,7 +498,7 @@ MCP clients use two read-only tools on the
 - `cloud__events__list` accepts optional `appId`, boolean `automation`, `cursor`,
   and `limit` (1–100, default 100). It returns `{ events, nextCursor? }`.
   Each event contains `appId` (publisher), `type`, `version`, `title`,
-  `description`, `subject`, `place` (full Type ID or `null`), and `automation`.
+  `description`, `subject`, `place` and `group` (full Type ID or `null`), and `automation`.
 - `cloud__events__read` accepts the exact `{ type, version }` from discovery.
   It returns `{ event }` with those fields plus `dataSchema` (JSON Schema) and
   `subscribers` (app ID, subscription ID, state, reason, and optional `firstSeenAt`).
@@ -457,7 +537,8 @@ Every delivery carries this shape:
 `id` is a UUID, `time` is an ISO timestamp, and `source` is the publishing app
 ID. `subject.type` and optional `place.type` are full Type IDs. `place` has
 `{ type, id }`; `cause`, when present, has only `requestId`. A request ID is
-correlation metadata, not a user's authority.
+correlation metadata, not a user's authority. `group`, when the application
+declares one, has `{ type, id }` too.
 
 ## Publish in the domain transaction
 
@@ -468,7 +549,8 @@ ID. Calling `publish` before binding fails.
 
 `publish(tx, localId, input)` accepts the application's transaction, a local
 event key, and `{ subject, data, requestId? }`, where `subject` is the subject
-ID. For an event with a place, also pass its ID as `place`. Cloud derives both
+ID. For an event with a place, also pass its ID as `place`, and for an event
+with a group its ID as `group`. Cloud derives the
 Type IDs, the event type and version, and the source app from the declaration;
 `requestId` becomes `cause.requestId` in the envelope.
 

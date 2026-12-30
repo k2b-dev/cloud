@@ -79,6 +79,20 @@ test("the described index preserves every app export, method policy, event and b
   expect(index.apps.flatMap((app) => app.methods).some((method) => /^\w+\.[\w.]+\(id\)\.\w/.test(method.path))).toBe(true);
 });
 
+test("the index names the group of an event only where its app declares one", () => {
+  const mail = manifests.find((manifest) => manifest.appId === "mail")!;
+  const events = (manifest: CapabilityManifest) => {
+    const index = codeChatSdkView([manifest], { mode: "personal" });
+    if (index.kind !== "index") throw new Error("expected the index");
+    return CodeChatSdkDataSchema.parse(index).kind === "index" ? index.events : [];
+  };
+  expect(events(mail).some((event) => "group" in event)).toBe(false);
+  const grouped = events({ ...mail, eventGroups: { "message.received": "mailbox" } });
+  expect(grouped.filter((event) => event.group)).toEqual([
+    expect.objectContaining({ type: "mail.message.received", group: "mail.mailbox" }),
+  ]);
+});
+
 test("the compact index keeps every call and event detail except descriptions, which remain available on demand", async () => {
   const described = codeChatSdkIndex(manifests, { mode: "personal" });
   const index = CodeChatSdkDataSchema.parse(codeChatSdkView(manifests, { mode: "personal" }));

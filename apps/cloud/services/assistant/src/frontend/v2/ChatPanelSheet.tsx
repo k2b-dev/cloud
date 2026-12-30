@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { BottomSheet, bottomSheetOptions, dialogCore, IconButton, useLocale } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import type { ChatSidebarState } from "../AssistantChatSidebar";
@@ -14,7 +13,6 @@ import { chatPanelMessages } from "./chat-panel-messages";
 export const openChatPanelSheet = async (props: {
   state: ChatSidebarState;
   actions: ChatPanelActions;
-  project?: AiProject | null;
   onAddFiles?: () => void;
   wrap?: (children: () => JSX.Element) => JSX.Element;
 }) => {
@@ -31,9 +29,6 @@ export const openChatPanelSheet = async (props: {
         sidebar: {
           ...props.actions.sidebar,
           onOpenSecrets: props.actions.sidebar.onOpenSecrets && leave(props.actions.sidebar.onOpenSecrets),
-          onOpenProjectFile: props.actions.sidebar.onOpenProjectFile && leave(props.actions.sidebar.onOpenProjectFile),
-          onOpenReferences: props.actions.sidebar.onOpenReferences && leave(props.actions.sidebar.onOpenReferences),
-          onOpenKnowledge: props.actions.sidebar.onOpenKnowledge && leave(props.actions.sidebar.onOpenKnowledge),
         },
         onOpen: leave(props.actions.onOpen),
         onJump: leave(props.actions.onJump),
@@ -46,7 +41,7 @@ export const openChatPanelSheet = async (props: {
       const Sheet = () => {
         const locale = useLocale();
         const t = () => chatPanelMessages.resolve([locale()]).t;
-        const panel = createChatPanel({ state: props.state, project: () => props.project, frozen: () => true });
+        const panel = createChatPanel({ state: props.state, frozen: () => true });
         return (
           <BottomSheet onDismiss={dismiss}>
             <BottomSheet.Body>

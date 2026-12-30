@@ -30,6 +30,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       version INTEGER NOT NULL,
       subject TEXT NOT NULL,
       place TEXT,
+      event_group TEXT,
       automation BOOLEAN NOT NULL,
       title TEXT NOT NULL,
       description TEXT NOT NULL,
@@ -39,7 +40,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       retired_at TIMESTAMPTZ,
       PRIMARY KEY(app_id, type, version)
     )`.simple();
-    await addColumns(tx, "events.app_declarations", { retired_at: "TIMESTAMPTZ" });
+    await addColumns(tx, "events.app_declarations", { retired_at: "TIMESTAMPTZ", event_group: "TEXT" });
     await tx`CREATE TABLE IF NOT EXISTS events.app_manifests (
       app_id TEXT PRIMARY KEY,
       hash TEXT NOT NULL,

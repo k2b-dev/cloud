@@ -48,7 +48,7 @@ It resolves ordinary `File` objects with name, type, size, and modification
 time, or `[]` when the person cancels. A provider file's name is cleaned and
 its type is what its first bytes prove (see **Reads** below). Your limits, progress display,
 permission checks, and scans keep working on them unchanged. Mail drafts,
-Spaces task media, Notebooks attachments, and Assistant chats and Projects
+Spaces task media, Notebooks attachments, and Assistant chats
 attach files this way.
 
 Importing the file controls or rendering a save label does not discover
@@ -288,7 +288,7 @@ const menu = [
 
 Mail attachments, one or all of a message and each in the details panel,
 Spaces task media, Notebooks attachments, Grids base exports, and Assistant
-chat and Project files save this way.
+chat files save this way.
 
 - **Where:** the dialog uses the chooser's frame and lists every provider
   whose `save` passes `fileProviderIssues` on the left. It opens in the
