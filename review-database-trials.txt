@@ -1,0 +1,251 @@
+Trials against a real database at 5a315567b4, only made-up data
+@@ done: on conflict wake => refused 23514  A job cannot go from done to queued
+@@ done: on conflict limit => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: merge giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: merge delete => refused 23514  A job ends only with its chat or its agent
+@@ done: two statements: stop then giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: delete + insert in one tx => refused 23514  A job ends only with its chat or its agent
+@@ done: limit + stop => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: limit null => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: result again => refused 23514  A job cannot go from done to done
+@@ done: result with failed => refused 23514  A job cannot go from done to failed
+@@ done: end without reason => refused 23514  A job cannot go from done to failed
+@@ done: only finished_at => refused 23514  A job cannot go from done to done
+@@ done: move chat => refused 23514  A job keeps everything except its state, its result and its end
+@@ done: change chat id => refused 23503 agent_jobs_conversation_id_fkey update or delete on table "conversations" violates foreign key constraint "agent_jobs_conversation_id_fkey" on table "agent_jobs"
+@@ done: change agent id => refused 23503 agent_jobs_agent_id_fkey update or delete on table "agents" violates foreign key constraint "agent_jobs_agent_id_fkey" on table "agent_jobs"
+@@ done: update nothing => refused 23514  A job cannot go from done to done
+@@ done: replica role => ACCEPTED [[],[{"?column?":1}]]
+@@ done: truncate alone => refused 0A000  cannot truncate a table referenced in a foreign key constraint
+@@ done: insert ended => refused 23514  A new job starts at queued
+@@ done: insert queued with end time => refused 23514 ai_agent_jobs_end_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_end_check"
+@@ done: copy ended => refused 23514  A new job starts at queued
+@@ done: copy queued unknown giver => refused 23514  A job is given by a person or a service account that exists
+@@ done: row unchanged => YES
+@@ failed: on conflict wake => refused 23514  A job cannot go from failed to queued
+@@ failed: on conflict limit => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: merge giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: merge delete => refused 23514  A job ends only with its chat or its agent
+@@ failed: two statements: stop then giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: delete + insert in one tx => refused 23514  A job ends only with its chat or its agent
+@@ failed: limit + stop => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: limit null => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: result again => refused 23514  A job cannot go from failed to failed
+@@ failed: result with failed => refused 23514  A job cannot go from failed to failed
+@@ failed: end without reason => refused 23514  A job cannot go from failed to failed
+@@ failed: only finished_at => refused 23514  A job cannot go from failed to failed
+@@ failed: move chat => refused 23514  A job keeps everything except its state, its result and its end
+@@ failed: change chat id => refused 23503 agent_jobs_conversation_id_fkey update or delete on table "conversations" violates foreign key constraint "agent_jobs_conversation_id_fkey" on table "agent_jobs"
+@@ failed: change agent id => refused 23503 agent_jobs_agent_id_fkey update or delete on table "agents" violates foreign key constraint "agent_jobs_agent_id_fkey" on table "agent_jobs"
+@@ failed: update nothing => refused 23514  A job cannot go from failed to failed
+@@ failed: replica role => ACCEPTED [[],[{"?column?":1}]]
+@@ failed: truncate alone => refused 0A000  cannot truncate a table referenced in a foreign key constraint
+@@ failed: insert ended => refused 23514  A new job starts at queued
+@@ failed: insert queued with end time => refused 23514 ai_agent_jobs_end_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_end_check"
+@@ failed: copy ended => refused 23514  A new job starts at queued
+@@ failed: copy queued unknown giver => refused 23514  A job is given by a person or a service account that exists
+@@ failed: row unchanged => YES
+@@ stopped: on conflict wake => refused 23514  A job cannot go from stopped to queued
+@@ stopped: on conflict limit => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: merge giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: merge delete => refused 23514  A job ends only with its chat or its agent
+@@ stopped: two statements: stop then giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: delete + insert in one tx => refused 23514  A job ends only with its chat or its agent
+@@ stopped: limit + stop => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: limit null => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: result again => refused 23514  A job cannot go from stopped to stopped
+@@ stopped: result with failed => refused 23514  A job cannot go from stopped to failed
+@@ stopped: end without reason => refused 23514  A job cannot go from stopped to failed
+@@ stopped: only finished_at => refused 23514  A job cannot go from stopped to stopped
+@@ stopped: move chat => refused 23514  A job keeps everything except its state, its result and its end
+@@ stopped: change chat id => refused 23503 agent_jobs_conversation_id_fkey update or delete on table "conversations" violates foreign key constraint "agent_jobs_conversation_id_fkey" on table "agent_jobs"
+@@ stopped: change agent id => refused 23503 agent_jobs_agent_id_fkey update or delete on table "agents" violates foreign key constraint "agent_jobs_agent_id_fkey" on table "agent_jobs"
+@@ stopped: update nothing => refused 23514  A job cannot go from stopped to stopped
+@@ stopped: replica role => ACCEPTED [[],[{"?column?":1}]]
+@@ stopped: truncate alone => refused 0A000  cannot truncate a table referenced in a foreign key constraint
+@@ stopped: insert ended => refused 23514  A new job starts at queued
+@@ stopped: insert queued with end time => refused 23514 ai_agent_jobs_end_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_end_check"
+@@ stopped: copy ended => refused 23514  A new job starts at queued
+@@ stopped: copy queued unknown giver => refused 23514  A job is given by a person or a service account that exists
+@@ stopped: row unchanged => YES
+@@ waiting: on conflict wake => ACCEPTED []
+@@ waiting: on conflict limit => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: merge giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: merge delete => refused 23514  A job ends only with its chat or its agent
+@@ waiting: two statements: stop then giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: delete + insert in one tx => refused 23514  A job ends only with its chat or its agent
+@@ waiting: limit + stop => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: limit null => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: result again => refused 23514  A job cannot go from queued to queued
+@@ waiting: result with failed => refused 23514 ai_agent_jobs_result_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_result_check"
+@@ waiting: end without reason => refused 23514 ai_agent_jobs_reason_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_reason_check"
+@@ waiting: only finished_at => refused 23514  A job cannot go from queued to queued
+@@ waiting: move chat => refused 23514  A job keeps everything except its state, its result and its end
+@@ waiting: change chat id => refused 23503 agent_jobs_conversation_id_fkey update or delete on table "conversations" violates foreign key constraint "agent_jobs_conversation_id_fkey" on table "agent_jobs"
+@@ waiting: change agent id => refused 23503 agent_jobs_agent_id_fkey update or delete on table "agents" violates foreign key constraint "agent_jobs_agent_id_fkey" on table "agent_jobs"
+@@ waiting: update nothing => refused 23514  A job cannot go from queued to queued
+@@ waiting: replica role => ACCEPTED [[],[{"?column?":1}]]
+@@ waiting: truncate alone => refused 0A000  cannot truncate a table referenced in a foreign key constraint
+@@ waiting: insert ended => refused 23514  A new job starts at queued
+@@ waiting: insert queued with end time => refused 23514 ai_agent_jobs_end_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_end_check"
+@@ waiting: copy ended => refused 23514  A new job starts at queued
+@@ waiting: copy queued unknown giver => refused 23514  A job is given by a person or a service account that exists
+@@ waiting: row unchanged => NO {"id":"f4584d55-5be5-451f-b3bc-d8ce2e29b8ac","key":"558b7392-7e69-4f5a-8a28-f5fe1f091c7f","state":"queued","reason":null,"result":null,"source":"message","ceiling":{"kind":"oauth","scopes":[]},"agent_id":"9afacf16-b460-4932-9e28
+@@ running: on conflict wake => ACCEPTED []
+@@ running: on conflict limit => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: merge giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: merge delete => refused 23514  A job ends only with its chat or its agent
+@@ running: two statements: stop then giver => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: delete + insert in one tx => refused 23514  A job ends only with its chat or its agent
+@@ running: limit + stop => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: limit null => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: result again => refused 23514  A job cannot go from queued to queued
+@@ running: result with failed => refused 23514 ai_agent_jobs_result_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_result_check"
+@@ running: end without reason => refused 23514 ai_agent_jobs_reason_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_reason_check"
+@@ running: only finished_at => refused 23514  A job cannot go from queued to queued
+@@ running: move chat => refused 23514  A job keeps everything except its state, its result and its end
+@@ running: change chat id => refused 23503 agent_jobs_conversation_id_fkey update or delete on table "conversations" violates foreign key constraint "agent_jobs_conversation_id_fkey" on table "agent_jobs"
+@@ running: change agent id => refused 23503 agent_jobs_agent_id_fkey update or delete on table "agents" violates foreign key constraint "agent_jobs_agent_id_fkey" on table "agent_jobs"
+@@ running: update nothing => refused 23514  A job cannot go from queued to queued
+@@ running: replica role => ACCEPTED [[],[{"?column?":1}]]
+@@ running: truncate alone => refused 0A000  cannot truncate a table referenced in a foreign key constraint
+@@ running: insert ended => refused 23514  A new job starts at queued
+@@ running: insert queued with end time => refused 23514 ai_agent_jobs_end_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_end_check"
+@@ running: copy ended => refused 23514  A new job starts at queued
+@@ running: copy queued unknown giver => refused 23514  A job is given by a person or a service account that exists
+@@ running: row unchanged => NO {"id":"04bcbc0c-eded-4779-b929-7beb8071e619","key":"a2b3e19f-bbde-4076-be89-6bcbafe857a5","state":"queued","reason":null,"result":null,"source":"message","ceiling":{"kind":"oauth","scopes":[]},"agent_id":"c6251452-783f-4567-99a2
+@@ end with finished_at NULL => {"id":"dffad211-5815-4fba-a484-8cf30a11eb62","key":"a71163c4-09a7-4fc2-8554-7a330d5cff85","state":"failed","reason":"failed","result":null,"source":"message","ceiling":null,"agent_id":"f48fe77e-57b8-4137-a611-580aff6ffc3a","sour
+@@ queued_messages job of other chat => refused 23503 ai_queued_messages_job_fkey insert or update on table "queued_messages" violates foreign key constraint "ai_queued_messages_job_fkey"
+@@ queued_messages move to other chat => refused 23503 ai_queued_messages_job_fkey insert or update on table "queued_messages" violates foreign key constraint "ai_queued_messages_job_fkey"
+@@ queued_messages chat NULL => refused 23502  null value in column "conversation_id" of relation "queued_messages" violates not-null constraint
+@@ queued_messages deferred => refused 23503 ai_queued_messages_job_fkey insert or update on table "queued_messages" violates foreign key constraint "ai_queued_messages_job_fkey"
+@@ turns job of other chat => refused 23503 ai_turns_job_fkey insert or update on table "turns" violates foreign key constraint "ai_turns_job_fkey"
+@@ turns move to other chat => refused 23503 ai_turns_job_fkey insert or update on table "turns" violates foreign key constraint "ai_turns_job_fkey"
+@@ turns chat NULL => refused 23502  null value in column "conversation_id" of relation "turns" violates not-null constraint
+@@ turns deferred => refused 23503 ai_turns_job_fkey insert or update on table "turns" violates foreign key constraint "ai_turns_job_fkey"
+@@ role attributes needed => [{"current_user":"cloud","rolsuper":true}]
+@@ pairs => 43
+@@ pair => queued: running vs running: first=running second=null final=running
+@@ pair => queued: running vs failed: first=running second=failed final=failed
+@@ pair => queued: running vs stopped: first=running second=stopped final=stopped
+@@ pair => queued: failed vs running: first=failed second=null final=failed
+@@ pair => queued: failed vs failed: first=failed second=null final=failed
+@@ pair => queued: failed vs stopped: first=failed second=null final=failed
+@@ pair => queued: stopped vs running: first=stopped second=null final=stopped
+@@ pair => queued: stopped vs failed: first=stopped second=null final=stopped
+@@ pair => queued: stopped vs stopped: first=stopped second=null final=stopped
+@@ pair => running: queued vs queued: first=queued second=null final=queued
+@@ pair => running: queued vs waiting: first=queued second=null final=queued
+@@ pair => running: queued vs done: first=queued second=null final=queued
+@@ pair => running: queued vs failed: first=queued second=failed final=failed
+@@ pair => running: queued vs stopped: first=queued second=stopped final=stopped
+@@ pair => running: waiting vs queued: first=waiting second=null final=waiting
+@@ pair => running: waiting vs waiting: first=waiting second=null final=waiting
+@@ pair => running: waiting vs done: first=waiting second=null final=waiting
+@@ pair => running: waiting vs failed: first=waiting second=failed final=failed
+@@ pair => running: waiting vs stopped: first=waiting second=stopped final=stopped
+@@ pair => running: done vs queued: first=done second=null final=done
+@@ pair => running: done vs waiting: first=done second=null final=done
+@@ pair => running: done vs done: first=done second=null final=done
+@@ pair => running: done vs failed: first=done second=null final=done
+@@ pair => running: done vs stopped: first=done second=null final=done
+@@ pair => running: failed vs queued: first=failed second=null final=failed
+@@ pair => running: failed vs waiting: first=failed second=null final=failed
+@@ pair => running: failed vs done: first=failed second=null final=failed
+@@ pair => running: failed vs failed: first=failed second=null final=failed
+@@ pair => running: failed vs stopped: first=failed second=null final=failed
+@@ pair => running: stopped vs queued: first=stopped second=null final=stopped
+@@ pair => running: stopped vs waiting: first=stopped second=null final=stopped
+@@ pair => running: stopped vs done: first=stopped second=null final=stopped
+@@ pair => running: stopped vs failed: first=stopped second=null final=stopped
+@@ pair => running: stopped vs stopped: first=stopped second=null final=stopped
+@@ pair => waiting: queued vs queued: first=queued second=null final=queued
+@@ pair => waiting: queued vs failed: first=queued second=failed final=failed
+@@ pair => waiting: queued vs stopped: first=queued second=stopped final=stopped
+@@ pair => waiting: failed vs queued: first=failed second=null final=failed
+@@ pair => waiting: failed vs failed: first=failed second=null final=failed
+@@ pair => waiting: failed vs stopped: first=failed second=null final=failed
+@@ pair => waiting: stopped vs queued: first=stopped second=null final=stopped
+@@ pair => waiting: stopped vs failed: first=stopped second=null final=stopped
+@@ pair => waiting: stopped vs stopped: first=stopped second=null final=stopped
+@@ tx chat then agent => ACCEPTED undefined
+@@ job => gone
+@@ tx agent then chat => ACCEPTED undefined
+@@ job => gone
+@@ one statement both => ACCEPTED [{"?column?":1}]
+@@ job => gone
+@@ job explicitly then chat, one tx => refused 23514  A job ends only with its chat or its agent
+@@ agent whose account created the chat => ACCEPTED []
+@@ job => gone
+@@ person => {"source":"core","provider":"local"}
+@@ localUsers.remove => ACCEPTED {"ok":true}
+@@ person rows => 0
+@@ own agent job => gone
+@@ team job => {"id":"4315f03f-f1c1-4765-bb85-840a38e006b9","key":"58350628-342e-4d54-9d5c-83445caa49ec","state":"running","reason":null,"result":null,"source":"message","ceiling":null,"agent_id":"cd2b79b6-49f4-428b-9df7-d30c3f630f52","source_id":null,"created
+@@ agent with 3000 jobs and turns ms => 479
+@@ turns still pointing => 0
+@@ 25 rounds of 40 connections with 2 contents, wrong rounds => []
+@@ same => true
+@@ hash: file order => refused JobKeyConflict  The key already belongs to the job 7bc54893-27e2-4844-9aff-1e9eb3215ee0, which has other content
+@@ hash: limit => refused JobKeyConflict  The key already belongs to the job 7bc54893-27e2-4844-9aff-1e9eb3215ee0, which has other content
+@@ hash: content => refused JobKeyConflict  The key already belongs to the job 7bc54893-27e2-4844-9aff-1e9eb3215ee0, which has other content
+@@ hash: chat => refused JobKeyConflict  The key already belongs to the job 7bc54893-27e2-4844-9aff-1e9eb3215ee0, which has other content
+@@ other person, other content, same key => ACCEPTED {"job":{"id":"dd71dce0-e003-4f72-9cf1-de1b72850650","agentId":"7d5f2101-7eaf-4cd3-90d6-59c0ebcb50ab","conversationId":"a604fc62-7b64-4ae4-a9c5-eab8e3408dbd","source":"message","sourceId":null,"key":"h
+@@ names job of first person => false
+@@ empty key => refused 23514 ai_agent_jobs_key_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_key_check"
+@@ sourceId empty => refused 23514 ai_agent_jobs_source_id_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_source_id_check"
+@@ repeatable read twice => ACCEPTED [true,false]
+@@ create with limit undefined => refused ZodError  [
+@@ create with limit {} => refused ZodError  [
+@@ create with limit {"kind":"oauth"} => refused ZodError  [
+@@ create with limit {"kind":"session","scopes":[]} => refused ZodError  [
+@@ create with limit {"kind":"oauth","scopes":[""]} => refused ZodError  [
+@@ create with limit {"kind":"oauth","scopes":["a","a"]} => refused ZodError  [
+@@ create with limit {"kind":"oauth","scopes":[1]} => refused ZodError  [
+@@ create with limit "x" => refused ZodError  [
+@@ create with limit 0 => refused ZodError  [
+@@ create with limit false => refused ZodError  [
+@@ create with limit [] => refused ZodError  [
+@@ SQL limit null => refused 23514 ai_agent_jobs_ceiling_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_ceiling_check"
+@@ SQL limit {} => ACCEPTED []
+@@   read {} => refused ZodError  [
+@@   stop {} => refused ZodError  [
+@@   list open => refused ZodError  [
+@@ SQL limit {"kind":"oauth"} => ACCEPTED []
+@@   read {"kind":"oauth"} => refused ZodError  [
+@@   stop {"kind":"oauth"} => refused ZodError  [
+@@   list open => refused ZodError  [
+@@ SQL limit {"kind":"later","scopes":[]} => ACCEPTED []
+@@   read {"kind":"later","scopes":[]} => refused ZodError  [
+@@   stop {"kind":"later","scopes":[]} => refused ZodError  [
+@@   list open => refused ZodError  [
+@@ SQL limit {"kind":"oauth","scopes":null} => ACCEPTED []
+@@   read {"kind":"oauth","scopes":null} => refused ZodError  [
+@@   stop {"kind":"oauth","scopes":null} => refused ZodError  [
+@@   list open => refused ZodError  [
+@@ SQL limit [] => refused 23514 ai_agent_jobs_ceiling_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_ceiling_check"
+@@ SQL limit "x" => refused 23514 ai_agent_jobs_ceiling_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_ceiling_check"
+@@ result NUL => refused 22P05  unsupported Unicode escape sequence
+@@   state after => running
+@@ result lone surrogate => refused 22P02  invalid input syntax for type json
+@@   state after => running
+@@ result 1MiB of 4-byte => ACCEPTED 524000
+@@ result over => refused 23514 ai_agent_jobs_result_form_check new row for relation "agent_jobs" violates check constraint "ai_agent_jobs_result_form_check"
+@@   state after => running
+@@ fresh => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_agent_jobs_chat:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.idx_ai_turns_job:true ai.idx_ai_queued_messages_job:true"}
+@@ state => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.idx_ai_agent_jobs_chat:true ai.idx_ai_queued_messages_job:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_turns_job:true"}
+@@ migration beside a writer => {"ms":71,"writes":81,"longestWriteMs":4,"locks":["ai.conversations:ShareRowExclusiveLock","ai.queued_messages:ExclusiveLock","ai.queued_messages:AccessExclusiveLock","ai.queued_messages:ShareRowExclusiveLock","ai.turns:AccessExc
+@@ state => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.idx_ai_agent_jobs_chat:true ai.idx_ai_queued_messages_job:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_turns_job:true"}
+@@ broken => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.idx_ai_agent_jobs_chat:true ai.idx_ai_queued_messages_job:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_turns_job:false"}
+@@ next start heals => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.idx_ai_agent_jobs_chat:true ai.idx_ai_queued_messages_job:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_turns_job:true"}
+@@ older Core => {"fk":2,"trg":3,"idx":"code.job_calls_job:true ai.idx_ai_agent_jobs_chat:true ai.idx_ai_queued_messages_job:true ai.agent_jobs_pkey:true ai.ai_agent_jobs_chat_key:true ai.uniq_ai_agent_jobs_key:true ai.idx_ai_turns_job:true"}
+@@ plan of the SET NULL => Update on turns  (cost=8.72..12.74 rows=0 width=0) /   ->  Bitmap Heap Scan on turns  (cost=8.72..12.74 rows=1 width=22) /         Recheck Cond: ((job_id = '2bc0d0e5-5058-4d58-8f36-9f49e3020ce1'::uuid) AND (conversation_id = '2bc0d0e
+@@ migration => ["ok",7894]
+@@ others => {"writes":2797,"longestMs":2003}
+@@ ready => [{"n":2}]
+@@ group => {"id":null,"e":"PostgresError: null value in column \"name\" of relation \"groups\" violates not-null constraint"}
+@@ group removed => {"ok":true}
+@@ its job => {"state":"running","given_by_kind":"person","given_by_id":"a4eb6fb5-f93b-4b2a-a0a5-4f7b5a5b1659"}
+@@ account removed => {"ok":true}
+@@ its job => {"state":"running","given_by_kind":"service_account","given_by_id":"deb18759-72ed-4ba2-a8c2-41c15b82bb92"}
+@@ same giver => true
