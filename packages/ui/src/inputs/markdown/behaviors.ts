@@ -1,37 +1,23 @@
 import { replaceTextareaRange } from "../editor-dom";
 import { insertLink, toggleBold, toggleBulletList, toggleCode, toggleHeading, toggleItalic, toggleNumberedList } from "./actions";
+import { type EditorShortcut, editorShortcut } from "./shortcut-keys";
 
-const isMac = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
-
-type EditorAction = (element: HTMLTextAreaElement) => void;
-
-/** Keyed by `event.key.toLowerCase()`. A `Map` (not an object literal) so a
- *  key that collides with an `Object.prototype` member — `constructor`,
- *  `__proto__`, `valueOf`, … — resolves to "no shortcut" instead of picking
- *  up an inherited value and throwing inside the keydown handler. */
-const INLINE_ACTIONS = new Map<string, EditorAction>([
-  ["b", toggleBold],
-  ["i", toggleItalic],
-  ["e", toggleCode],
-  ["k", insertLink],
-]);
-
-/** Keyed by `event.code` (layout-independent physical key), so Shift+1 maps
- *  to H1 on QWERTY, AZERTY and German layouts alike. Same `Map` rationale. */
-const BLOCK_ACTIONS = new Map<string, EditorAction>([
-  ["Digit1", (element) => toggleHeading(element, 1)],
-  ["Digit2", (element) => toggleHeading(element, 2)],
-  ["Digit3", (element) => toggleHeading(element, 3)],
-  ["Digit7", toggleNumberedList],
-  ["Digit8", toggleBulletList],
-]);
+const ACTIONS: Record<EditorShortcut, (element: HTMLTextAreaElement) => void> = {
+  bold: toggleBold,
+  italic: toggleItalic,
+  code: toggleCode,
+  link: insertLink,
+  h1: (element) => toggleHeading(element, 1),
+  h2: (element) => toggleHeading(element, 2),
+  h3: (element) => toggleHeading(element, 3),
+  ordered: toggleNumberedList,
+  bullet: toggleBulletList,
+};
 
 export const handleShortcut = (event: KeyboardEvent, textarea: HTMLTextAreaElement): boolean => {
-  if (event.isComposing || event.altKey) return false;
-  if (!(isMac() ? event.metaKey : event.ctrlKey)) return false;
-  const action = event.shiftKey ? BLOCK_ACTIONS.get(event.code) : INLINE_ACTIONS.get(event.key.toLowerCase());
-  if (!action) return false;
-  action(textarea);
+  const shortcut = editorShortcut(event);
+  if (!shortcut) return false;
+  ACTIONS[shortcut](textarea);
   return true;
 };
 
