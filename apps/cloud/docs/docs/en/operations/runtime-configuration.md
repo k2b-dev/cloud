@@ -731,9 +731,8 @@ supported fields and errors.
 
 ### Machine model clients
 
-A program without a person needs a personal key for AI models too. Administrators cannot
-create such a key for a service account of the organization. The key uses the models that
-its person may use, and the chat allowance of this person. See
+No new key opens this API for a program without a person either. Nobody can create a key only
+for AI models, also not an administrator for a service account of the organization. See
 [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
 `ai.openai_api_max_concurrent_requests` applies per account across keys and

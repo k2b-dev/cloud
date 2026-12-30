@@ -835,9 +835,9 @@ resources where the account is eligible. The API refuses `access` and `scopes` w
 A new key never changes an existing one.
 
 A key of the organization does not work with the
-[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which so far accepts only keys
-that are limited to AI models. The administration no longer creates such keys for an account
-of the organization.
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which accepts only keys that are
+limited to AI models. Nobody can create such a key any more, neither for an account of the
+organization nor for one of a person.
 
 ## See every key and its owner
 

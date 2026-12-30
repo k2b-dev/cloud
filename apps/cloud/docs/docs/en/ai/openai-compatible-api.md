@@ -3,7 +3,7 @@ title: OpenAI-compatible API
 navTitle: OpenAI-compatible API
 section: AI
 order: 1025
-description: Connect external text clients to your allowed Assistant models with a models-only API key.
+description: Use your allowed Assistant models in external text clients that have a models-only API key. No new keys of this kind can be created.
 tags: [ai, models, api, authentication, streaming]
 updated: 2026-12-30
 ---
@@ -194,8 +194,8 @@ turns AI off during the request.
 
 ## Key isolation and revocation
 
-Models-only keys carry the reserved `ai:inference` purpose. Only the creation of a
-personal key issues it, through `access: "models"`. The Models API accepts exactly that purpose, with
+Models-only keys carry the reserved `ai:inference` purpose. No page, route or command
+creates a key with it any more. The Models API accepts exactly that purpose, with
 no other scopes. Resource-bound credentials cannot receive it.
 Central authentication rejects it on every other Cloud surface; only this
 endpoint authenticates it directly. Other scopes alongside it do not bypass
@@ -203,7 +203,7 @@ the rejection. Its secret is stored with a separate hash, so applications on
 an older `@k2b/cloud` version, which do not know the scope, reject the key
 instead of granting full access.
 
-Revoke the key like any personal key in your profile. In a terminal,
+Delete the key like any other key on the page **Service accounts**. In a terminal,
 `cld account service-accounts list` shows the account of the key, and
 `cld account service-accounts remove-key <account-id> --yes` ends the key.
 For machines, revoke the key in Accounts or disable its service account.

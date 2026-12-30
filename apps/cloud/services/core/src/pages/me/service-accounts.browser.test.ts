@@ -810,6 +810,24 @@ describe("an opened account", () => {
     });
   });
 
+  test("is deleted on the phone too, after the question", async () => {
+    const api = new Server(usual());
+    await withPage(api, { width: 390 }, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      const press = () => opened.getByRole("group", { name: "Delete service account" }).getByRole("button", { name: "Delete" }).click();
+      await press();
+      await question(tab).getByText("The program loses all access at once", { exact: false }).waitFor();
+      await question(tab).getByRole("button", { name: "Cancel" }).click();
+      await question(tab).waitFor({ state: "detached" });
+      expect(api.changes()).toEqual([]);
+      await press();
+      await question(tab).getByRole("button", { name: "Delete service account" }).click();
+      await allClosed(tab);
+      await row(tab, "Website form").waitFor({ state: "detached" });
+      expect(api.changes().map(({ method, path }) => `${method} ${path}`)).toEqual([`DELETE ${PATH}/${uuid(1)}`]);
+    });
+  });
+
   test("that an administrator disabled can be deleted and offers no new key, also when it happens meanwhile", async () => {
     const api = new Server(usual());
     await withPage(api, {}, async (tab) => {
@@ -1000,6 +1018,124 @@ describe("a sign-in that is too old", () => {
       await tab.goto(back);
       await settled(tab);
       expect(await tab.getByRole("dialog").count()).toBe(0);
+    });
+  });
+
+  describe("for an account on a later page of the list", () => {
+    /** Back from the sign-in for a new key of account 110 of 120, with the second page of the list on its way. */
+    const comeBack = async (api: Server, tab: Page) => {
+      const arrives = Promise.withResolvers<void>();
+      api.hold = arrives.promise;
+      const draft = {
+        personId: person.id,
+        accountId: uuid(110),
+        name: "Sensor 110",
+        access: "owner",
+        withKey: true,
+        wanted: { validity: "keep", endless: false },
+      };
+      await tab.evaluate((kept) => sessionStorage.setItem("k2b:confirm-identity:continue=service-account", kept), JSON.stringify(draft));
+      const asked = tab.waitForRequest((request) => request.url().includes(`${PATH}?page=2`));
+      await tab.goto(`${origin}${PAGE}?continue=service-account&reauthenticate=1`);
+      await asked;
+      // Only this one request waits.
+      api.hold = undefined;
+      return arrives.resolve;
+    };
+    const many = () =>
+      new Server(
+        Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`, { access: index < 70 ? "own" : "owner" })),
+      );
+    const replace = (tab: Page) => dialog(tab, "Replace the API key?");
+    const dropped = (tab: Page) =>
+      tab
+        .getByRole("region", { name: "Notifications" })
+        .getByText("The service account you signed in for got no new key: open it to start again.")
+        .waitFor();
+
+    test("it goes on once the page is there", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
+        const arrive = await comeBack(api, tab);
+        await settled(tab);
+        expect(await tab.getByRole("dialog").count()).toBe(0);
+        arrive();
+        await replace(tab).getByText(UI.en.opens).waitFor();
+        // Page 2 has the accounts up to 100, so page 3 was read too.
+        await replace(tab).getByRole("button", { name: "Replace" }).click();
+        await dialog(tab, /New API key/).waitFor();
+        expect(api.changes().map(({ path }) => path)).toEqual([`${PATH}/${uuid(110)}/keys/${uuid(1010)}/replace`]);
+      });
+    });
+
+    test("an account opened meanwhile stays open and usable", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
+        const arrive = await comeBack(api, tab);
+        const opened = await openAccount(tab, "Sensor 3");
+        await dropped(tab);
+        await opened.getByRole("textbox", { name: "Name" }).fill("Harbour gate");
+        arrive();
+        await settled(tab);
+        expect(await replace(tab).count()).toBe(0);
+        await opened.getByRole("button", { name: "Save" }).click();
+        await allClosed(tab);
+        await row(tab, "Harbour gate").waitFor();
+        await settled(tab);
+        expect(await tab.getByRole("dialog").count()).toBe(0);
+      });
+    });
+
+    test("an account created meanwhile shows its key", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
+        const arrive = await comeBack(api, tab);
+        const create = await startNew(tab);
+        await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        const ready = dialog(tab, "Harbour scale is ready");
+        await ready.getByText(tokenOf(1)).waitFor();
+        arrive();
+        await settled(tab);
+        await ready.getByRole("button", { name: "Copy" }).click();
+        expect(await tab.evaluate(() => Reflect.get(window, "copied"))).toEqual([tokenOf(1)]);
+        await ready.getByRole("button", { name: "Done" }).click();
+        await allClosed(tab);
+      });
+    });
+
+    test("what somebody types meanwhile stays when the page arrives", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
+        const arrive = await comeBack(api, tab);
+        const create = await startNew(tab);
+        await create.getByRole("textbox", { name: "Name" }).fill("Something typed");
+        const answered = tab.waitForResponse((response) => response.url().includes(`${PATH}?page=2`));
+        arrive();
+        await answered;
+        await dropped(tab);
+        await settled(tab);
+        expect(await replace(tab).count()).toBe(0);
+        expect(await create.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Something typed");
+      });
+    });
+
+    test("a page that cannot be read, or an account that is gone, ends it with a message", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
+        api.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+        (await comeBack(api, tab))();
+        await tab.getByText("The list may be out of date").waitFor();
+        await settled(tab);
+        expect(api.requests).toHaveLength(1);
+
+        api.refuse = undefined;
+        api.accounts = api.accounts.filter(({ id }) => id !== uuid(110));
+        (await comeBack(api, tab))();
+        await tab.getByRole("region", { name: "Notifications" }).getByText("no longer exists").waitFor();
+        expect(api.requests).toHaveLength(3);
+        await openAccount(tab, "Sensor 3");
+      });
     });
   });
 });

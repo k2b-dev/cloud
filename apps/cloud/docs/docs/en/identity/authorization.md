@@ -26,8 +26,9 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-The OpenAI-compatible API accepts only personal keys for AI models. A program without a
-person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) accepts only
+keys with the access **AI models only**. Nobody can create such a key any more, so no new key
+opens this API at the moment.
 
 ## Permission levels
 

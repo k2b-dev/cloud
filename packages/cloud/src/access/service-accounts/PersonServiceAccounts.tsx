@@ -1,7 +1,7 @@
 import { query } from "@k2b/stdlib/solid";
 import { Empty, Notice, Section, useLocale, useToast } from "@k2b/ui/v2";
 import type { InferResponseType } from "hono/client";
-import { createMemo, createSignal, type JSX, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, onMount, Show, untrack } from "solid-js";
 import { z } from "zod";
 import { cloudAvatarImage } from "../../account/avatar-url";
 import { coreClient } from "../../clients/core";
@@ -112,16 +112,26 @@ export const usePersonServiceAccounts = (props: {
     },
   });
 
-  onMount(async () => {
+  /** A draft whose account stands on a page of the list that is not here yet. */
+  const [waiting, setWaiting] = createSignal<AccountDraft | null>(null);
+  onMount(() => {
     const draft = DraftSchema.safeParse(props.takeDraft()).data;
     if (draft?.personId !== props.person.id) return;
-    if (!draft.accountId) return setOpened({ account: null, draft });
-    const known = () => accounts().find(({ id }) => id === draft.accountId);
-    while (!known() && list.hasMore() && !list.error()) await list.loadMore();
-    const account = known();
-    if (account?.status === "active") setOpened({ account, draft });
-    else if (account) setOpened({ account });
+    if (draft.accountId) setWaiting(draft);
+    else setOpened({ account: null, draft });
+  });
+  // Every read of the list that ends comes by here again: `loadMore` alone does not say whether it loaded anything.
+  createEffect(() => {
+    const draft = waiting();
+    if (!draft) return;
+    const account = accounts().find(({ id }) => id === draft.accountId);
+    // The person went on with something else. Their dialog stays, and none comes up after it.
+    if (opened()) toast(t().draftDropped);
+    else if (account) setOpened(account.status === "active" ? { account, draft } : { account });
+    else if (list.loadingMore() || list.refreshing()) return;
+    else if (list.hasMore() && !list.error()) return void untrack(list.loadMore);
     else toast(list.error() ? t().refreshFailedText : t().draftGone, { status: "bad" });
+    setWaiting(null);
   });
 
   /** One group. The list goes on in the last one, because the server sends the groups one after the other. */

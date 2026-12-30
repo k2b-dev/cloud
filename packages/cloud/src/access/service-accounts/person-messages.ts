@@ -37,6 +37,7 @@ const personMessages = i18n.define({
       signInText: "A new service account or key needs a sign-in from the last 10 minutes. What you entered stays here.",
       signIn: "Sign in again",
       draftGone: "The service account you wanted to give a key no longer exists.",
+      draftDropped: "The service account you signed in for got no new key: open it to start again.",
     },
     de: {
       createMeta: "Ein eigenes Konto für ein Programm, das für dich arbeitet",
@@ -72,6 +73,7 @@ const personMessages = i18n.define({
         "Für ein neues Dienstkonto oder einen neuen Schlüssel brauchst du eine Anmeldung aus den letzten 10 Minuten. Was du eingegeben hast, bleibt hier stehen.",
       signIn: "Erneut anmelden",
       draftGone: "Das Dienstkonto, für das du einen Schlüssel wolltest, gibt es nicht mehr.",
+      draftDropped: "Das Dienstkonto, für das du dich angemeldet hast, hat keinen neuen Schlüssel: Öffne es, um neu anzufangen.",
     },
   },
 });
