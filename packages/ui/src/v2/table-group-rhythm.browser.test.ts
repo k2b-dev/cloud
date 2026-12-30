@@ -6,12 +6,9 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-group-rhythm.client";
 
-// A group's head in a small table stands as a group inside a list (test/v2-table-group-rhythm.client.tsx, rule 9): 16 px
-// of air above its words against a row's 10, 6 px under them, the row's type in 600, one clear line above it that lies
-// over the quiet line of the row before, and no line under it. The first group draws no line and 12 px of air. A large
-// table keeps its tinted 36 px band. Without a window, the phone form's group heads take the same rhythm. Before, a
-// small table's group head was a 36 px row with its words in the middle, no more air than a row and a quiet line under
-// it, and the phone form's a tinted 36 px bar. `TABLE_GROUP_SHOTS=<dir>` keeps pictures.
+// A group's head is the same band in every table (test/v2-table-group-rhythm.client.tsx, #7367): 36 px high as the column
+// heads, its words in the middle in 600, on the surface, with no line of its own, in columns and in the phone form.
+// `TABLE_GROUP_SHOTS=<dir>` keeps pictures.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const dist = resolve(import.meta.dir, "../../dist");
@@ -42,114 +39,45 @@ const open = async (page: Page) => {
   await settled(page);
 };
 
-/** The group heads of one table: their height, the air above and under their words, the lines around them. */
-const heads = (page: Page, label: string) =>
-  page.evaluate((label) => {
-    const table = document.querySelector(`table[aria-label="${label}"]`)!;
-    const rows = Array.from(table.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
-    return rows.flatMap((row, index) => {
-      if (!row.hasAttribute("data-group")) return [];
-      const cell = row.cells[0]!;
-      const box = cell.getBoundingClientRect();
-      const words = cell.querySelector(".k2-group-row")!.getBoundingClientRect();
-      const style = getComputedStyle(cell);
-      const line = getComputedStyle(cell, "::before");
-      const before = rows[index - 1]?.cells[0];
-      return [
-        {
-          height: Math.round(box.height),
-          above: Math.round(words.top - box.top),
-          under: Math.round(box.bottom - words.bottom),
-          weight: getComputedStyle(cell.querySelector(".k2-group-row")!).fontWeight,
-          lineUnder: style.borderBottomWidth,
-          // the clear line lies on the last pixel of the row before, over its quiet line
-          lineAbove:
-            line.content === "none" || line.content === "normal"
-              ? null
-              : {
-                  top: line.top,
-                  height: line.height,
-                  onRowBefore: before ? Math.abs(before.getBoundingClientRect().bottom - box.top) < 0.5 : false,
-                },
+/** The group heads that show: their height, the air above and under their words, their ground and their lines. */
+const heads = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("tr[data-group] > td, .k2-table-phone .k2-bar[data-group]")]
+      .filter((head) => head.getClientRects().length > 0)
+      .map((head) => {
+        const box = head.getBoundingClientRect();
+        const row = head.querySelector(".k2-group-row")!;
+        const words = row.getBoundingClientRect();
+        const style = getComputedStyle(head);
+        return {
+          height: box.height,
+          centred: Math.abs(words.top - box.top - (box.bottom - words.bottom)) <= 1,
+          weight: getComputedStyle(row).fontWeight,
           background: style.backgroundColor,
-        },
-      ];
-    });
-  }, label);
-
-/** The air above and under the words of a row: its gap, which a group head's air must exceed by half (rule 9). */
-const rowGap = (page: Page, label: string) =>
-  page.evaluate((label) => {
-    const row = document.querySelector(`table[aria-label="${label}"] tbody > tr:not([data-group])`)!;
-    return Math.round((row.getBoundingClientRect().height - 20) / 2);
-  }, label);
+          lineUnder: style.borderBottomColor,
+          lineAbove: `${style.borderTopWidth} ${getComputedStyle(head, "::before").content}`,
+        };
+      }),
+  );
 
 for (const width of [1440, 390])
-  test(`${width} px: a small table's group heads stand as a list's, a large table keeps its band`, async () => {
+  test(`${width} px: a small table, a table with a phone form and a large table have the same group heads`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     page.setDefaultTimeout(3000);
     const errors = pageErrors(page);
     try {
       await open(page);
-      const [first, second] = await heads(page, "Speicher");
-      expect(first).toMatchObject({ height: 38, above: 12, under: 6, weight: "600", lineUnder: "0px", lineAbove: null });
-      expect(second).toMatchObject({
-        height: 42,
-        above: 16,
-        under: 6,
-        weight: "600",
-        lineUnder: "0px",
-        lineAbove: { top: "-1px", height: "1px", onRowBefore: true },
-      });
-      expect(second!.above).toBeGreaterThanOrEqual(1.5 * (await rowGap(page, "Speicher")));
-      // the large table: its band of 36 px on the surface, no grey band (on the phone its phone form stands instead, below)
-      if (width >= 480)
-        for (const band of await heads(page, "Speicher groß")) {
-          expect(band.height).toBe(36);
-          expect(band.lineAbove).toBeNull();
-          expect(band.background).toBe("rgb(255, 255, 255)");
-        }
-      // the phone form of a table: its group heads stand as a list's too
-      if (width < 480) {
-        /** The group heads of the phone form that follows the table with this label. */
-        const phoneBars = (label: string) =>
-          page.evaluate((label) => {
-            const form = document.querySelector(`table[aria-label="${label}"]`)!.closest(".k2-table-scroll")!.nextElementSibling!;
-            const list = form.querySelector(".k2-list")!;
-            const items = Array.from(list.children).filter((child) => !child.classList.contains("k2-hidden-text"));
-            return items.flatMap((item, index) => {
-              if (!item.classList.contains("k2-bar")) return [];
-              const box = item.getBoundingClientRect();
-              const words = item.querySelector(".k2-group-row")!.getBoundingClientRect();
-              const style = getComputedStyle(item);
-              const before = items[index - 1]?.getBoundingClientRect();
-              return [
-                {
-                  above: Math.round(words.top - box.top - Number.parseFloat(style.borderTopWidth)),
-                  under: Math.round(box.bottom - words.bottom),
-                  lineAbove: style.borderTopWidth,
-                  lineUnder: style.borderBottomWidth,
-                  weight: style.fontWeight,
-                  overRowBefore: before ? Math.abs(before.bottom - 1 - box.top) < 0.5 : null,
-                  height: Math.round(box.height),
-                  background: style.backgroundColor,
-                },
-              ];
-            });
-          }, label);
-        const bars = (await phoneBars("Speicher Telefon")).map(({ height: _height, background: _background, ...bar }) => bar);
-        expect(bars).toEqual([
-          { above: 12, under: 6, lineAbove: "0px", lineUnder: "0px", weight: "600", overRowBefore: null },
-          { above: 16, under: 6, lineAbove: "1px", lineUnder: "0px", weight: "600", overRowBefore: true },
-        ]);
-        // the phone form of the large table keeps its 36 px bars on the surface, as the large table keeps its band
-        const large = await phoneBars("Speicher groß");
-        expect(large.length).toBe(2);
-        for (const bar of large) {
-          expect(bar.height).toBe(36);
-          expect(bar.background).toBe("rgb(255, 255, 255)");
-        }
-      }
+      const found = await heads(page);
+      expect(found.length).toBe(6);
+      for (const head of found)
+        expect(head).toEqual({
+          height: 36,
+          centred: true,
+          weight: "600",
+          background: "rgb(255, 255, 255)",
+          lineUnder: "rgba(0, 0, 0, 0)",
+          lineAbove: "0px none",
+        });
       if (shots) {
         mkdirSync(shots, { recursive: true });
         await page.screenshot({ path: join(shots, `table-group-after-light-${width}.png`) });
