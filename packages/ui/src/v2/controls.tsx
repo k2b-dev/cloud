@@ -35,6 +35,10 @@ import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
+
+export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
+
+import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
@@ -2926,10 +2930,10 @@ export type ChoiceOption =
       short?: string;
       /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
       mark?: Pick<MarkProps, "icon" | "color">;
-      /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
+      /** One quiet line under the words, not in a row of chips: what the option holds, such as a template's tables. */
       meta?: string;
       /**
-       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * The other line `meta` can show, such as when an option below changes what the choice does: the option keeps the
        * height of the longer one, so nothing below it moves. Only the line shown is heard.
        */
       reserve?: string;
@@ -2939,6 +2943,8 @@ export type ChoiceOption =
        * same. Every option has one, or none has; it takes the place of `mark`.
        */
       picture?: JSX.Element;
+      // an option that holds more is a ChoiceDetailedOption
+      end?: never;
     };
 
 export type ChoiceProps = {
@@ -2946,7 +2952,10 @@ export type ChoiceProps = {
   id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
-  /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
+  /**
+   * The few options, all visible: words, a value with its words (and a `person` whose face leads them), or, without
+   * `inline`, a `ChoiceDetailedOption` with an amount or stronger words.
+   */
   options: readonly ChoiceOption[];
   /**
    * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
@@ -2992,12 +3001,58 @@ export type ChoiceProps = {
 );
 
 /**
+ * An option that shows more than its words and one quiet line: what people compare, or what they should notice. As
+ * points, as boxes and as `cards`; a row of `inline` chips has no room for it.
+ */
+export type ChoiceDetailedOption = {
+  /** What the form sends and `onChange` gets. */
+  value: string;
+  /** The words of the option, which also name it. */
+  label: string;
+  /** A person whose face leads the words, not on `cards`. */
+  person?: Person;
+  /** The sign of the option in a `cards` choice, before its words. */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /**
+   * One quiet line under the words. Where people should notice something in it, such as another address,
+   * `{ icon, strong, text }` leads the line with stronger words that say what is different.
+   */
+  meta?: ChoiceLine;
+  /** The other line `meta` can show: the option keeps the height of the longer one. Only the line shown is heard. */
+  reserve?: ChoiceLine;
+} & (
+  | {
+      /**
+       * What people compare before they choose, at the end of the option, such as an amount, with a quiet line below it.
+       * Where one option has no room for it beside its words, it stands below them in every option.
+       */
+      end?: ChoiceEnd;
+      picture?: never;
+    }
+  | {
+      /** A picture above the words in a `cards` choice, as in a `ChoiceOption`; it takes the place of an `end`. */
+      picture?: JSX.Element;
+      end?: never;
+    }
+);
+
+type WithDetails<Props> = Props extends unknown
+  ? Omit<Props, "options" | "inline"> & { options: readonly (ChoiceOption | ChoiceDetailedOption)[]; inline?: false }
+  : never;
+/** The props of a `Choice` with a `ChoiceDetailedOption` among its options: those of every choice, but no `inline`. */
+export type ChoiceDetailedProps = WithDetails<ChoiceProps>;
+
+/**
  * A few visible options, one of which is chosen: round points, each on one 20 px text line; with `multiple` boxes,
  * several of which are chosen. An option for a person leads with their face (20 px), and is named by its words alone.
  * With a `label` and no Field around it, it stands in a field of its own, so its question is visible and names the
  * group.
  */
-export const Choice = (incoming: ChoiceProps) => {
+export const Choice: {
+  // the last one is what a wrapper reads (`ComponentProps`) and what the documentation lists
+  (props: ChoiceDetailedProps): JSX.Element;
+  (props: ChoiceProps): JSX.Element;
+} = (incoming: ChoiceProps | ChoiceDetailedProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   if (!useField() && props.label !== undefined)
@@ -3009,7 +3064,7 @@ export const Choice = (incoming: ChoiceProps) => {
   return <ChoiceGroup {...props} />;
 };
 
-const ChoiceGroup = (props: ChoiceProps) => {
+const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -3018,8 +3073,15 @@ const ChoiceGroup = (props: ChoiceProps) => {
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
   // read once: an option may bring JSX, its picture
-  const options = createMemo(() => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option)));
-  const pictures = () => cards() && options().some((option) => "picture" in option && option.picture !== undefined);
+  const options = createMemo(() =>
+    props.options.map((option): ChoiceDetailedOption & { short?: string } =>
+      typeof option === "string" ? { value: option, label: option } : option,
+    ),
+  );
+  const pictures = () => cards() && options().some((option) => option.picture !== undefined);
+  const ends = createMemo(() => !inline() && options().some((option) => option.end !== undefined));
+  /** The options hold more than their words, so each needs its own room. */
+  const lines = () => !inline() && options().some((option) => detailed(option) || (!cards() && !!option.meta));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -3057,6 +3119,105 @@ const ChoiceGroup = (props: ChoiceProps) => {
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
   });
+  // new rows for each of the two places below: a browser takes the mark off a point that moves while another one has it
+  const rows = () => (
+    <For each={options()}>
+      {(option, index) => {
+        const on = () => chosen().includes(option.value);
+        const lineId = createUniqueId();
+        /** Its name is its words alone: what stands with them describes it. */
+        const described = () => cards() || detailed(option) || (!inline() && !!option.meta);
+        const box = (id: string) => (
+          <input
+            class="k2-mark-input"
+            type={props.multiple ? "checkbox" : "radio"}
+            name={props.name}
+            value={option.value}
+            checked={on()}
+            aria-invalid={field?.invalid ? "true" : undefined}
+            aria-label={described() ? option.label : undefined}
+            aria-describedby={[...(described() ? lineIds(option, id) : []), field?.described].filter(Boolean).join(" ") || undefined}
+            // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+            // so the form asks for one, and no box sounds mandatory on its own
+            required={(field?.required && !props.multiple) || undefined}
+            ref={(input: HTMLInputElement) => {
+              input.defaultChecked = initial.includes(option.value);
+              // the box that is first now: options that change their order hand the sentence on
+              if (props.multiple)
+                createRenderEffect(() =>
+                  input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                );
+            }}
+            disabled={props.disabled}
+            onChange={(event) => choose(option.value, event.currentTarget.checked)}
+          />
+        );
+        if (cards()) {
+          const { mark, picture } = option;
+          const content = {
+            // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+            ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
+            label: option.label,
+            get description() {
+              return !detailed(option) && typeof option.meta === "string" ? option.meta : undefined;
+            },
+            reserve: typeof option.reserve === "string" ? option.reserve : undefined,
+            get disabled() {
+              return props.disabled;
+            },
+          };
+          return (
+            <TileOption
+              checked={on()}
+              content={content}
+              lines={(id) => (
+                <Show when={detailed(option)}>
+                  <ChoiceLines option={option} id={id} />
+                </Show>
+              )}
+              input={box}
+            />
+          );
+        }
+        return (
+          <Show
+            when={inline()}
+            fallback={
+              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+              <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+                <ChoiceMark checked={on()} checkbox={props.multiple}>
+                  {box(lineId)}
+                </ChoiceMark>
+                <Show when={option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                <Show when={described()} fallback={<span class="k2-choice-text">{option.label}</span>}>
+                  <span class="k2-choice-copy">
+                    <span class="k2-choice-text">{option.label}</span>
+                    <ChoiceLines option={option} id={lineId} />
+                  </span>
+                </Show>
+              </label>
+            }
+          >
+            {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
+            <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
+              {box(lineId)}
+              <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
+                <Show when={option.short} fallback={option.label}>
+                  {(short) => (
+                    <>
+                      <span aria-hidden="true">{short()}</span>
+                      <span class="k2-hidden-text">{option.label}</span>
+                    </>
+                  )}
+                </Show>
+              </span>
+            </label>
+          </Show>
+        );
+      }}
+    </For>
+  );
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
@@ -3073,85 +3234,14 @@ const ChoiceGroup = (props: ChoiceProps) => {
       data-wide={inline() && props.wide ? "" : undefined}
       data-cards={cards() ? String(options().length) : undefined}
       data-pictures={pictures() ? String(options().length) : undefined}
+      data-lines={lines() ? "" : undefined}
+      data-ends={ends() ? (options().some((option) => (cards() ? option.mark : option.person)) ? "lead" : "") : undefined}
     >
-      <For each={options()}>
-        {(option, index) => {
-          const on = () => chosen().includes(option.value);
-          const box = (description?: string) => (
-            <input
-              class="k2-mark-input"
-              type={props.multiple ? "checkbox" : "radio"}
-              name={props.name}
-              value={option.value}
-              checked={on()}
-              aria-invalid={field?.invalid ? "true" : undefined}
-              aria-label={cards() ? option.label : undefined}
-              aria-describedby={
-                ["meta" in option && option.meta ? description : undefined, field?.described].filter(Boolean).join(" ") || undefined
-              }
-              // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
-              // so the form asks for one, and no box sounds mandatory on its own
-              required={(field?.required && !props.multiple) || undefined}
-              ref={(input: HTMLInputElement) => {
-                input.defaultChecked = initial.includes(option.value);
-                // the box that is first now: options that change their order hand the sentence on
-                if (props.multiple)
-                  createRenderEffect(() =>
-                    input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
-                  );
-              }}
-              disabled={props.disabled}
-              onChange={(event) => choose(option.value, event.currentTarget.checked)}
-            />
-          );
-          if (cards()) {
-            const mark = "mark" in option ? option.mark : undefined;
-            const picture = "picture" in option ? option.picture : undefined;
-            const content = {
-              // a card without a sign brings no empty place for one, so its words keep the distance to the edge
-              ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
-              label: option.label,
-              description: "meta" in option ? option.meta : undefined,
-              reserve: "reserve" in option ? option.reserve : undefined,
-              get disabled() {
-                return props.disabled;
-              },
-            };
-            return <TileOption checked={on()} content={content} input={box} />;
-          }
-          return (
-            <Show
-              when={inline()}
-              fallback={
-                // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-                  <ChoiceMark checked={on()} checkbox={props.multiple}>
-                    {box()}
-                  </ChoiceMark>
-                  <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
-                  <span class="k2-choice-text">{option.label}</span>
-                </label>
-              }
-            >
-              {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
-              {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
-              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
-                {box()}
-                <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
-                  <Show when={"short" in option && option.short} fallback={option.label}>
-                    {(short) => (
-                      <>
-                        <span aria-hidden="true">{short()}</span>
-                        <span class="k2-hidden-text">{option.label}</span>
-                      </>
-                    )}
-                  </Show>
-                </span>
-              </label>
-            </Show>
-          );
-        }}
-      </For>
+      <Show when={ends()} fallback={rows()}>
+        <ChoiceEnds options={options()} cards={cards()}>
+          {rows()}
+        </ChoiceEnds>
+      </Show>
     </div>
   );
 };

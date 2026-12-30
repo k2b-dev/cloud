@@ -500,6 +500,55 @@ test("new browser files and heavier unit suites grow the measured matrix without
   expect(() => measuredShardCount("webkit", suites(1), { ...weights, browser: { measured: 661 } })).toThrow("one suite exceeds");
 });
 
+test("more measured time adds an integration shard to the full set, and every suite still runs in exactly one", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-affected-integration-"));
+  try {
+    // joined, or the runner would take this file for an integration test
+    const gated = `import "${["..", "scripts", "fixtures", "test-infra"].join("/")}";`;
+    const files = Array.from({ length: 21 }, (_, index) => `s${index}.integration.test.ts`);
+    const sources: Record<string, string> = {
+      "package.json": JSON.stringify({ workspaces: { packages: ["apps/cloud/services/*"] } }),
+      "scripts/README.md": "",
+      "tests/README.md": "",
+      "apps/cloud/services/a/package.json": JSON.stringify({ name: "@x/a" }),
+      "apps/cloud/services/grids/package.json": JSON.stringify({ name: "@x/grids" }),
+      "apps/cloud/services/grids/g.integration.test.ts": gated,
+      ...Object.fromEntries(files.map((file) => [`apps/cloud/services/a/${file}`, gated])),
+    };
+    for (const [path, content] of Object.entries(sources)) {
+      await mkdir(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), content);
+    }
+    const timed = (seconds: number) => ({
+      unit: {},
+      browser: {},
+      // Grids has its own job: its time must not add a shard here.
+      integration: { "@x/grids g.integration.test.ts": 800, ...Object.fromEntries(files.map((file) => [`@x/a ${file}`, seconds])) },
+    });
+    // 21 suites fill seven shards of 15 minutes with 15% in reserve up to 255 s each.
+    for (const [seconds, count] of [
+      [10, 7],
+      [255, 7],
+      [256, 8],
+    ] as const) {
+      const weights = timed(seconds);
+      const counts = await testShardCounts("all", root, weights);
+      expect({ seconds, count: counts.integration }).toEqual({ seconds, count });
+      expect(fullSelection(counts).integrationshards).toEqual(Array.from({ length: count }, (_, index) => index + 1));
+      // What each job of the matrix runs, with the arguments of ci.yml.
+      const ran: string[] = [];
+      for (const shard of fullSelection(counts).integrationshards) {
+        const options = parseArgs(["--integration", "--exclude", "grids", "--shard", `${shard}/${count}`, "--workspaces", "all"]);
+        const suites = await discoverTestSuites(root, { ...options, shard: undefined });
+        ran.push(...selectSuites(suites, options, root, weights).map((suite) => suite.name));
+      }
+      expect(ran.toSorted()).toEqual(files.map((file) => `@x/a ${file}`).toSorted());
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("the real graph plans shards that fit the target for every single workspace", () => {
   for (const dir of real.keys()) {
     const selected = affectedWorkspaces([`${dir}/x`], real);
