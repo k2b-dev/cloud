@@ -135,15 +135,16 @@ for (const table of ["virtual", "grid"] as const) {
           row: start.row - by,
         });
       }
-      // far down: the column head stands right under the filter bar, and rows fill the view from it to its foot (a
-      // windowed table draws the rows the view shows, the table's room above them included)
+      // far down: the column head stands right under the filter bar, on the grey ground of every table's head (#7367), and
+      // rows fill the view from it to its foot (a windowed table draws the rows the view shows, the table's room above
+      // them included)
       await scrollTo(page, 5000);
       expect(
         await page.evaluate(() => {
           const color = (selector: string) => getComputedStyle(document.querySelector(selector)!).backgroundColor;
-          return color(".k2-ohead-tabs") === color(".k2-table thead");
+          return { tabs: color(".k2-ohead-tabs"), head: color(".k2-table thead"), name: color(".k2-table thead th") };
         }),
-      ).toBe(true);
+      ).toEqual({ tabs: "rgb(255, 255, 255)", head: "rgb(248, 249, 250)", name: "rgb(248, 249, 250)" });
       const far = await page.evaluate(() => {
         const th = document.querySelector(".k2-table th")!.getBoundingClientRect();
         const row = (y: number) => document.elementFromPoint(300, y)?.closest(".k2-table tbody tr") != null;

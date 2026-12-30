@@ -80,9 +80,15 @@ or address) is a quiet underlined link: `Text href` keeps the text's ink
 and draws the underline. Link the value, not its label; do not turn it blue
 or give it a button frame. A value with no destination stays text.
 
-When the whole entry opens, `Row` (`href` or `onOpen`) and `Table` (`open`)
-underline its title for you. The line strengthens on hover and keyboard
-focus, as it does on `Text href`. Completed tasks stay struck through.
+When the whole entry opens, `Row` (`href` or `onOpen`) underlines its title
+for you. The line strengthens on hover and keyboard focus, as it does on
+`Text href`. Completed tasks stay struck through.
+
+The first column of a `Table` is the name of the row. The table sets it in
+weight 500, also where the rows open nothing, and the first line of the phone
+rows too. Never wrap the name in strong text (`v2-table-names` reports it). With
+`open` the name has no line at rest. The line shows while the pointer is where a
+click opens the row; the keyboard's focus shows its ring alone.
 
 Every overview number, in a hero or a strip of figures, leads to what it
 counts with a quiet “›” after it. These limits apply to both rules:
@@ -168,7 +174,9 @@ compare first lines, not a second line to a first.
 
 Use up to three meaningful colours and two styles per row. A style combines font, size and weight
 (a name in 500 and the rest in 400, or a 13 px line over a 12 px meta
-line). Colour works inside them: quiet for what recedes (units, meta),
+line). Only a row of a `Table` may have three, and the table sets them: the
+name in 500, a quiet second line at 12 px and every other cell in 13 px at
+400, also in its phone rows. Colour works inside them: quiet for what recedes (units, meta),
 one state colour for what stands out. An accent is colour OR weight, never
 both: "2 damaged" is red in 400, not red in 500. Keep units the same
 size, only quiet. Numbers in a column (a table's end column, the time or
@@ -187,7 +195,7 @@ a single amount in a head or headline. One exception: an app with an
 approved money-direction language may use amount chips in rows, as a badge
 or as `variant="mark"` for the arrow in a circle and the number without a
 badge ground. Both keep the row's type and weight, never larger, so colour
-adds no third type style. The host sets `--k2-amount-in` and
+adds no type style. The host sets `--k2-amount-in` and
 `--k2-amount-out` as readable inks for each theme; the badge derives a 10%
 tint. Without them, incoming is text on the surface and outgoing secondary
 text on n100. The arrow names the direction in the inherited locale.
@@ -299,13 +307,17 @@ beside distinct surfaces, thick colour strips and grey heading bands.
 - The clear line (`--k2-hairline`) separates what must be told
   apart: a head from its content, a column head from the rows, a list from
   its detail, one section from the next, a frame.
-- The quiet line (`--k2-hairline-subtle`) separates adjacent rows. A current
-  or selected row parts by its tint alone: the lines above and below it lose
-  their ink and keep their place. The clear lines beside it stay. Lists and
-  tables, including grids, end without a line. No line separates a group
-  heading from its first row.
-- No lines between the columns of a table, and never two lines at one
-  edge. When a table follows a head block, `StatusRow` or `FilterBar`
+- The quiet line (`--k2-hairline-subtle`) separates adjacent rows of a list.
+  A current or selected row parts by its tint alone: the lines above and below
+  it lose their ink and keep their place. The clear lines beside it stay.
+- A table has one line of its own (`--k2-table-line`) between its rows and
+  between its columns: the text's colour at 7 percent over the ground of the
+  cell, 9 percent in dark. It shows equally on white, under the pointer, on a
+  chosen row and on the open one. No line stands beside the selection boxes or
+  a row's shortcuts. A table inside a `Group` draws no lines.
+- Lists and tables, including grids, end without a line. No line separates a
+  group heading from its first row.
+- Never two lines at one edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,
   one below.
   A toolbar draws no line, even on a phone.
@@ -334,9 +346,8 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). A small `Table` and its phone form draw their
-  group heads the same way; the large table (`select`, `sticky`) keeps its
-  36 px group row on the surface and a virtual table its fixed 36 px head. Place the text within that fixed box to meet
+  box (16 + 20 + 6 + 1 px). Every `Table` has group heads of 36 px on the
+  surface instead, also on the phone. In a list, place the text within that fixed box to meet
   the ratios; taller rows may need more space before the box. Its title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
@@ -379,7 +390,7 @@ state see [rule 7](#7-colour-only-for-problems).
 ### 9. Dense, not busy
 
 - Head 56 px; a toolbar under it `--k2-h-bar` (40 px); a table's column head 36 px
-  (`--k2-h-columns`) on the surface, quiet meta words over one clear line.
+  (`--k2-h-columns`), quiet meta words over one clear line.
 - Detail `Section`: no outer top padding, 8 px below; its head has a
   `--k2-h-status` minimum (52 px), 8 px top inset and no bottom inset,
   centred body type in 600. A long title grows the head. In `Pane side`,
@@ -505,7 +516,7 @@ Keep the list width while it has rows. With no matches, remove the empty preview
 
 The surface is white and calm; structure comes from type, one clear line
 and air, not from grey grounds. A screen that stacks grey bands (a grey
-column head, a grey hint row, boxed figure tiles) reads as an old admin
+group head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
 
 A calm screen still needs a centre: the open object or the main figure in
@@ -513,10 +524,11 @@ A calm screen still needs a centre: the open object or the main figure in
 in type and real data. Do not imitate depth with bevels, gloss or textures.
 Add no colour without a meaning.
 
-- **No grey bands.** Column heads, group heads, a "next step" line and a
-  strip of stage counts stand on the surface. A column head is quiet meta
-  words (500 12px/16px, subtle) over the clear line; a group head keeps its
-  own type. Grey ground is only for
+- **No grey bands.** Group heads, a "next step" line and a strip of stage
+  counts stand on the surface. A column head is quiet meta words (500
+  12px/16px, subtle) over the clear line. It stands on the quiet grey
+  (`--k2-n50`), and on the surface where the table has groups, so that these
+  lead. A group head keeps its own type. Otherwise grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.
 - **Colour sits on the sign, not on the words.** A state that is fine
