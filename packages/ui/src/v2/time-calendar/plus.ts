@@ -68,9 +68,10 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     aims = false;
     const free = creating.allowed() && !calendar.kept() && !calendar.window() && !creating.draft();
     if (!pointer || !free) return hide();
-    // Another view comes in a little smaller or larger, and the "+" goes along until that stands.
+    // Another view comes in a little smaller or larger, and the "+" goes along until that stands. The scale counts as 1 a few
+    // frames before.
     const scale = scaleOf(area);
-    if (scale !== 1) later();
+    if (scale !== 1 || area.getAnimations().length > 0) later();
     const spot = spotBelow(pointer);
     const handle = calendar.handle();
     if (!spot || !handle?.layerOf) return hide();

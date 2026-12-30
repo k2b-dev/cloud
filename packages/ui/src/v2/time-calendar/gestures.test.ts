@@ -158,6 +158,42 @@ test("five quick swings are five pages, taken over in the middle of the glide, a
   expect([target.page(), target.at()]).toEqual([30, 30]);
 });
 
+test("a gentle swipe back right after a page turned turns it back, however small its first steps are", () => {
+  for (const after of [20, 30, 45, 60]) {
+    for (const back of [
+      [-1, -2, -3, -5, -8, ...Array(12).fill(-9)],
+      [-4, -4, ...Array(12).fill(-9)],
+      Array(24).fill(-4),
+      Array(60).fill(-2),
+    ]) {
+      const target = pages();
+      target.clock.run(1000);
+      play(target, swing().slice(0, after));
+      expect({ after, page: target.page() }).toEqual({ after, page: 31 });
+      play(target, back);
+      target.clock.run(400);
+      expect({ after, back, page: target.page(), at: target.at() }).toEqual({ after, back, page: 30, at: 30 });
+    }
+  }
+});
+
+test("single small steps back while a turned page rolls out are no swipe back", () => {
+  const stroke = freshStroke();
+  let time = 0;
+  const begins = (step: number) => {
+    time += 8;
+    return beginsStroke(stroke, step, time);
+  };
+  expect(swing().slice(0, 30).filter(begins)).toEqual([2]);
+  stroke.spent = true;
+  expect(
+    swing()
+      .slice(30)
+      .flatMap((step) => [step, -4])
+      .filter(begins),
+  ).toEqual([]);
+});
+
 test("a short way goes back to its place, and a slow pull turns once it is let go", () => {
   const target = pages();
   target.clock.run(1000);
