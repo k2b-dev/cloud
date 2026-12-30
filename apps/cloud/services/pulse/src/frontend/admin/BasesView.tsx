@@ -40,6 +40,7 @@ import type {
   PulsePolicy,
   ReadProfileName,
 } from "../../store/admin-contracts";
+import { createKeptContent, createKeptEntries } from "../refreshed-lists";
 import { type HeroException, SourcesHeroDrawing } from "../screens/sources-drawings";
 import { baseColor, iconName } from "../screens/store-state";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
@@ -553,7 +554,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
       : t().basesSubtitleNoDisk({ count: total(), used: bytes(used(), locale()) });
   };
   // what needs a look, each with the bases it concerns; every other base is fine and stays quiet
-  const exceptions = (): HeroException[] => {
+  const exceptionWords = (): HeroException[] => {
     const named = (list: AdminBaseRow[]) =>
       `${list
         .slice(0, 2)
@@ -593,15 +594,34 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
     if (stale) return { status: "warn" as const, label: t().stateStale };
     return storeBadge(t(), row.store);
   };
-  const stateCell = (row: AdminBaseRow) => {
+  // Every read of a running base brings a new row: its cells keep their elements and only what they say changes, so a
+  // press on them arrives. Only the turn between the quiet word and a chip, at an operation's end, swaps the element.
+  const stateContent = createKeptContent<{ chip?: { label: string; status?: "warn" | "bad" } }>((says) => (
+    <Show when={says().chip} fallback={<Text>{t().stateActive}</Text>}>
+      {/* only a deleted base has a chip without a state; its row opens nothing */}
+      <Show when={says().chip?.status} fallback={<Chip>{says().chip?.label}</Chip>}>
+        {(status) => <Chip status={status()}>{says().chip?.label}</Chip>}
+      </Show>
+    </Show>
+  ));
+  const stateChip = (row: AdminBaseRow) => {
     const value = badge(row);
-    if (!value && row.rollupLag) return <Chip status="warn">{t().rollupLag}</Chip>;
     // an active store says so quietly, without colour (identity B, rule 7); only what needs a look gets a chip
-    if (!value) return <Text>{t().stateActive}</Text>;
-    return "status" in value && value.status ? <Chip status={value.status}>{value.label}</Chip> : <Chip>{value.label}</Chip>;
+    if (!value) return row.rollupLag ? { label: t().rollupLag, status: "warn" as const } : undefined;
+    return { label: value.label, status: "status" in value ? value.status : undefined };
   };
+  const adminsContent = createKeptContent<{ names: string[]; label: string }>((says) => {
+    const people = createKeptEntries(
+      () => says().names,
+      (name) => ({ name }),
+    );
+    return <Avatar.Stack people={people()} max={3} label={says().label} />;
+  });
   const admins = (row: AdminBaseRow) =>
     `${row.admins.length ? row.admins.join(", ") : t().noAdmins}${row.adminCount > row.admins.length ? ` ${t().adminsMore({ count: row.adminCount - row.admins.length })}` : ""}`;
+
+  // an entry that says the same stays the same object, so a read that changes one leaves the others' text selected
+  const exceptions = createKeptEntries(exceptionWords, (exception) => exception);
 
   return (
     <Pane label={props.label} scrollKey="pulse-admin-bases">
@@ -707,7 +727,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
                 row.name,
                 `${profileLabel(t(), row.store.profile)} · ${row.store.usage ? bytes(row.store.usage.bytes, locale()) : t().notMeasured}`,
               ],
-              marks: stateCell(row),
+              marks: stateContent(`phone ${row.id}`, { chip: stateChip(row) }),
             })}
             columns={[
               {
@@ -716,7 +736,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
                 mark: (row) => ({ icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") }),
                 cell: (row) => row.name,
               },
-              { title: t().colState, width: { min: 150, default: 170 }, cell: stateCell },
+              { title: t().colState, width: { min: 150, default: 170 }, cell: (row) => stateContent(row.id, { chip: stateChip(row) }) },
               // the amount as a whole figure, never cut; at this width a bar would squeeze it (columns drop, they do not shrink)
               {
                 title: t().colStorage,
@@ -735,7 +755,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
                 width: { min: 130, default: 160 },
                 drop: true,
                 // the admins as faces; the stack counts the ones it does not show
-                cell: (row) => <Avatar.Stack people={row.admins.map((name) => ({ name }))} max={3} label={admins(row)} />,
+                cell: (row) => adminsContent(row.id, { names: row.admins, label: admins(row) }),
               },
               {
                 title: t().colValues,

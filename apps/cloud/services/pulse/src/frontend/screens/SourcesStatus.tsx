@@ -1,10 +1,11 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Chip, Icon, List, Menu, Row, Section, StatusRow } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import type { SourceAttention, SourceFigures } from "../../contracts";
 import { localizedSourceError } from "../../messages";
 import type { AlertAttention } from "../../service/base-attention";
+import { ForEachId } from "../refreshed-lists";
 import { usePulseMessages } from "../use-messages";
 import { compactMoment, type PulseDateContext } from "../workspace/date-format";
 import { useScreenMessages } from "./messages";
@@ -112,45 +113,45 @@ export function AttentionSection(props: {
   return (
     <Section icon="alert-triangle" title={words().attentionTitle} count={sources() + props.alerts.length}>
       <List label={words().attentionTitle}>
-        <For each={props.figures.attention}>
+        <ForEachId each={props.figures.attention} id={(source) => source.id}>
           {(source) => (
             <Row
-              icon={source.state === "error" ? "circle-x" : "clock-exclamation"}
-              lines={sourceLines(source)}
-              href={props.sourceHref(source.id)}
+              icon={source().state === "error" ? "circle-x" : "clock-exclamation"}
+              lines={sourceLines(source())}
+              href={props.sourceHref(source().id)}
               // the way in, as the concept draws it on every entry
               end={<Icon name="chevron-right" tone="subtle" />}
             />
           )}
-        </For>
-        <For each={props.alerts}>
+        </ForEachId>
+        <ForEachId each={props.alerts} id={(alert) => alert.reference}>
           {(alert) => (
             <Row
-              icon={alert.state === "firing" ? "bell-ringing" : "help-circle"}
-              lines={[alertTitle(alert), alertLine(alert)]}
-              current={props.selectedAlert === alert.reference}
-              href={props.alertHref(alert.reference)}
+              icon={alert().state === "firing" ? "bell-ringing" : "help-circle"}
+              lines={[alertTitle(alert()), alertLine(alert())]}
+              current={props.selectedAlert === alert().reference}
+              href={props.alertHref(alert().reference)}
               end={
                 <>
-                  {alert.state === "firing" ? (
-                    <Chip status={alert.severity === "critical" ? "bad" : "warn"}>
-                      {alert.severity === "critical" ? t().severityCritical : t().severityWarning}
+                  {alert().state === "firing" ? (
+                    <Chip status={alert().severity === "critical" ? "bad" : "warn"}>
+                      {alert().severity === "critical" ? t().severityCritical : t().severityWarning}
                     </Chip>
                   ) : (
-                    <Chip status="warn">{alert.state === "error" ? t().error : t().noDataYet}</Chip>
+                    <Chip status="warn">{alert().state === "error" ? t().error : t().noDataYet}</Chip>
                   )}
                   {/* the deed is the same on every alarm, so it waits behind the row's "…" */}
                   <Menu
-                    label={`${t().adjustWithGustav}: ${alert.name}`}
+                    label={`${t().adjustWithGustav}: ${alert().name}`}
                     disabled={props.pending}
-                    items={[{ label: t().adjustWithGustav, icon: "sparkles", onClick: () => props.adjust(alert.reference) }]}
+                    items={[{ label: t().adjustWithGustav, icon: "sparkles", onClick: () => props.adjust(alert().reference) }]}
                   />
                   <Icon name="chevron-right" tone="subtle" />
                 </>
               }
             />
           )}
-        </For>
+        </ForEachId>
         <Show when={hidden() > 0}>
           <Row icon="dots" lines={[words().moreAttention({ count: number(hidden()) })]} />
         </Show>

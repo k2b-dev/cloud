@@ -73,7 +73,8 @@ export default function SettingsScreen(props: SettingsScreenProps) {
   const locale = useLocale();
   const store = () => baseStoreMessages.resolve([locale()]).t;
   const toast = useToast();
-  const [base, setBase] = createSignal(props.base);
+  // while an operation runs the base is read every 5 s; a read without news changes nothing on the page
+  const [base, setBase] = createSignal(props.base, { equals: (before, next) => JSON.stringify(before) === JSON.stringify(next) });
   const [loading, setLoading] = createSignal(false);
   const [refreshFailed, setRefreshFailed] = createSignal(false);
   const refreshBase = async () => {

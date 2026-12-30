@@ -85,7 +85,10 @@ const screen = (): JSX.Element => {
     return (
       <SettingsScreen
         nav={nav}
-        base={fixtureBases[0]!}
+        // `running`: the store is being set up, so the page reads the base again and again
+        base={
+          variant === "running" ? { ...fixtureBases[0]!, store: { ...fixtureBases[0]!.store, state: "provisioning" } } : fixtureBases[0]!
+        }
         tab={tab}
         canAdmin={variant !== "member"}
         admins={["Jana Petersen"]}

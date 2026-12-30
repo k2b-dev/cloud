@@ -28,12 +28,13 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { batch, createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AlertRule } from "../../alert-contracts";
 import type { FetchMinute, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
 import { localizedSourceError } from "../../messages";
 import { jsonFetch } from "../http";
+import { createKeptContent, createKeptEntries, createKeptSlots, ForEachId } from "../refreshed-lists";
 import { usePulseMessages } from "../use-messages";
 import { compactDate, compactDateWithDelta, compactMoment, type PulseDateContext } from "../workspace/date-format";
 import { installPeriodicRefresh } from "../workspace/periodic-refresh";
@@ -57,21 +58,24 @@ export type SourcesScreenProps = PulseWorkspaceProps & {
   sourceCount?: number;
 };
 
-type Words = ReturnType<ReturnType<typeof usePulseMessages>>;
-
-const stateWord = (source: PulseSource, t: Words, quiet = false) => {
-  const status = sourceStatus(source, t);
-  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
-  if (quiet) return <Text muted>{status.label}</Text>;
+type StateWord = Pick<ReturnType<typeof sourceStatus>, "label" | "tone"> & { quiet?: boolean };
+const stateWord = (state: () => StateWord) => {
   const tone = { ok: "ok", warning: "warn", error: "bad", neutral: undefined } as const;
-  const kind = tone[status.tone];
+  // while the store is gone every state is from before: quiet, without its colour (concept v3, image 10)
+  const kind = () => (state().quiet ? undefined : tone[state().tone]);
   return (
     <Inline>
-      <Text tone={kind} muted={kind === undefined}>
-        ●
-      </Text>
-      <Text tone={kind === "ok" ? undefined : kind} muted={kind === undefined} weight={kind === "ok" ? undefined : "medium"}>
-        {status.label}
+      <Show when={!state().quiet}>
+        <Text tone={kind()} muted={kind() === undefined}>
+          ●
+        </Text>
+      </Show>
+      <Text
+        tone={kind() === "ok" ? undefined : kind()}
+        muted={kind() === undefined}
+        weight={state().quiet || kind() === "ok" ? undefined : "medium"}
+      >
+        {state().label}
       </Text>
     </Inline>
   );
@@ -139,6 +143,25 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const words = useScreenMessages();
   const locale = useLocale();
   const toast = useToast();
+  // Every refresh brings new rows: each cell keeps one element and only what it says changes, so a press on it arrives.
+  const nameContent = createKeptContent<{ name: string; quiet: boolean }>((says) => (
+    <Text weight="strong" muted={says().quiet}>
+      {says().name}
+    </Text>
+  ));
+  const stateContent = createKeptContent<StateWord>(stateWord);
+  // "Letzter Eingang": plain words; muted while the store is gone, red and strong once the source is overdue
+  const lastContent = createKeptContent<{ words: string; look?: "quiet" | "overdue" }>((says) => (
+    <Text
+      muted={says().look === "quiet"}
+      tone={says().look === "overdue" ? "bad" : undefined}
+      weight={says().look === "overdue" ? "strong" : undefined}
+    >
+      {says().words}
+    </Text>
+  ));
+  const todayContent = createKeptContent<{ count: string; quiet: boolean }>((says) => <Text muted={says().quiet}>{says().count}</Text>);
+  const hourlySlots = createKeptSlots<{ name: string; label: string; hours: readonly number[] }>();
   const baseId = props.initialBaseId;
   const selectedSourceId = () => props.initialRouteState.sourceId;
   // someone who only reads the base sees no deed they cannot take, and one line that says why (concept v3, image 09)
@@ -209,6 +232,8 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const selected = () =>
     sources().find((source) => source.id === selectedSourceId()) ??
     (props.initialOpenSource?.id === selectedSourceId() ? props.initialOpenSource : null);
+  // Whether a source is open, which the layout asks: every refresh brings a new object for the same source.
+  const opened = createMemo(() => selected() !== null);
   const paging = queries.baseData;
   const readQueries = () =>
     // the figures belong to the page's reads, so a failed refresh of them shows like any other
@@ -231,15 +256,12 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const lastValues = (source: PulseSource) => {
     const now = readAt();
     const { at, overdue } = lastDelivery(source, now);
-    if (!at) return words().neverDelivered;
+    if (!at) return lastContent(source.id, { words: words().neverDelivered });
     const moment = compactMoment(at, { ...dateContext(), now });
-    if (store.down()) return <Text muted>{moment}</Text>;
-    if (!overdue) return moment;
-    return (
-      <Text tone="bad" weight="strong">
-        {`${moment} · ${dates.formatTimeSpan(at, { ...dateContext(), base: now })}`}
-      </Text>
-    );
+    if (store.down()) return lastContent(source.id, { words: moment, look: "quiet" });
+    if (!overdue) return lastContent(source.id, { words: moment });
+    const ago = dates.formatTimeSpan(at, { ...dateContext(), base: now });
+    return lastContent(source.id, { words: `${moment} · ${ago}`, look: "overdue" });
   };
   const when = (value: string) => compactDateWithDelta(value, dateContext());
   // what a source is under its name: its kind, and how often it fetches or when it is expected
@@ -390,12 +412,10 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
       view="sources"
       sourceCount={Math.max(props.sourceCount ?? 0, sources().length)}
       // A detail stands beside the list only while a source is open; without one the list has the whole width.
-      detail={selected() ? 420 : undefined}
+      detail={opened() ? 420 : undefined}
       more={[{ label: t().sqlAskAssistant, icon: "sparkles", disabled: assistantPending(), onClick: () => void askAssistant() }]}
       // an open source is its own page on the phone, without the list's floating "Neue Quelle"
-      primary={
-        selected() || !canWrite() ? undefined : { label: t().newSource, icon: "plus", onClick: () => openAdd(), disabled: loading() }
-      }
+      primary={opened() || !canWrite() ? undefined : { label: t().newSource, icon: "plus", onClick: () => openAdd(), disabled: loading() }}
       end={
         <>
           {/* the head's search stands as its symbol until it is pressed or holds words (design QA round 4) */}
@@ -423,7 +443,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
         <Pane
           label={words().sources}
           // beside an open source the list keeps a width of its own; alone it has the whole page
-          width={selected() ? { min: 360, default: 720 } : undefined}
+          width={opened() ? { min: 360, default: 720 } : undefined}
           scrollKey="pulse-sources"
           // the head of the concept: whether everything arrives, when the newest values came and how many today; a
           // search says what it found, a store that is gone and a base without sources say so instead
@@ -560,23 +580,21 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   mark: sourceMark,
                   // its name and what it is: the kind and how often it fetches or is expected (concept v3, image 01)
                   cell: (source) => ({
-                    lines: [
-                      <Text weight="strong" muted={store.down()}>
-                        {source.name}
-                      </Text>,
-                      kindLine(source),
-                    ],
+                    lines: [nameContent(source.id, { name: source.name, quiet: store.down() }), kindLine(source)],
                   }),
                 },
                 {
                   title: words().sourceStatusColumn,
                   // as wide as its longest word, "● Noch keine Daten", so no state is ever cut
                   width: { min: 160, default: 168 },
-                  cell: (source) => stateWord(source, t(), store.down()),
+                  cell: (source) => {
+                    const status = sourceStatus(source, t());
+                    return stateContent(source.id, { label: status.label, tone: status.tone, quiet: store.down() });
+                  },
                 },
                 // "Zuletzt" steps aside while a source is open: its detail says when it last delivered, and the list beside
                 // the detail keeps its name, state and values whole down to 1024 (columns drop on the phone only, rule 7)
-                ...(selected()
+                ...(opened()
                   ? []
                   : [
                       {
@@ -592,11 +610,14 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   width: { min: 110, default: 124 },
                   drop: true,
                   // one figure for every kind of source, so the column compares like with like; none today is a dash
-                  cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
+                  cell: (source) => {
+                    const count = source.todayCount ? number(source.todayCount) : "–";
+                    return todayContent(source.id, { count, quiet: store.down() });
+                  },
                 },
                 // "Eingang je Stunde" (concept v3): is data arriving, hour by hour over the last day; it steps aside while a
                 // source is open and drops on the phone, as the row's other figures over time did
-                ...(selected()
+                ...(opened()
                   ? []
                   : [
                       {
@@ -605,17 +626,17 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                         // the last column takes the rest with the name; its bars stand at the end of the row
                         align: "end" as const,
                         drop: true,
-                        cell: (source: PulseSource) =>
-                          source.hourly ? (
-                            <Canvas label={words().hourlyOf({ name: source.name })}>
-                              <HourlyDrawing
-                                hours={source.hourly}
-                                label={words().hourlyLabel({ count: number(source.hourly.reduce((sum, value) => sum + value, 0)) })}
-                              />
+                        cell: (source: PulseSource) => {
+                          const hours = source.hourly;
+                          if (!hours) return "";
+                          const name = words().hourlyOf({ name: source.name });
+                          const label = words().hourlyLabel({ count: number(hours.reduce((sum, value) => sum + value, 0)) });
+                          return hourlySlots(source.id, { name, label, hours }, (says) => (
+                            <Canvas label={says().name}>
+                              <HourlyDrawing hours={says().hours} label={says().label} />
                             </Canvas>
-                          ) : (
-                            ""
-                          ),
+                          ));
+                        },
                       },
                     ]),
               ]}
@@ -630,40 +651,50 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
             </Band>
           </Show>
         </Pane>
-        <Show when={selected()} keyed>
-          {(source) => (
-            <SourceDetail
-              source={source}
-              origin={props.initialOrigin}
-              when={when}
-              clock={(value) => compactDate(value, dateContext())}
-              loading={loading() || writeBlocked()}
-              scrapes={queries.currentDetail()?.scrapes ?? []}
-              minutes={queries.currentDetail()?.minutes ?? []}
-              alerts={queries.currentDetail()?.alerts ?? []}
-              history={queries.currentDetail()?.history ?? []}
-              alertHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
-              now={props.initialNow}
-              timeZone={dateContext().timeZone}
-              canWrite={canWrite()}
-              apiKeys={queries.currentDetail()?.apiKeys ?? []}
-              closeHref={listHref()}
-              edit={() => {
-                if (controller.requireWritable()) setEditing(source);
-              }}
-              toggle={() => void controller.toggleSource(source)}
-              scrape={() => void controller.scrape(source)}
-              remove={() => void controller.removeSource(source)}
-              createKey={(input) => controller.createApiKey(source, input)}
-              revokeKey={(credentialId) => controller.revokeApiKey(source, credentialId)}
-              copy={(text) =>
-                void clipboard.copy(text).then(
-                  () => toast(t().commandCopied, { status: "ok" }),
-                  () => toast(t().copySetupFailed, { status: "bad" }),
-                )
-              }
-            />
-          )}
+        {/* a detail belongs to the id of its source: a refresh changes only the values in it, and another source gets its own */}
+        <Show when={selected()?.id} keyed>
+          {(id) => {
+            const source = createMemo(
+              (before: PulseSource) => {
+                const next = selected();
+                return next?.id === id ? next : before;
+              },
+              untrack(() => selected()!),
+            );
+            return (
+              <SourceDetail
+                source={source()}
+                origin={props.initialOrigin}
+                when={when}
+                clock={(value) => compactDate(value, dateContext())}
+                loading={loading() || writeBlocked()}
+                scrapes={queries.currentDetail()?.scrapes ?? []}
+                minutes={queries.currentDetail()?.minutes ?? []}
+                alerts={queries.currentDetail()?.alerts ?? []}
+                history={queries.currentDetail()?.history ?? []}
+                alertHref={(alertId) => buildPulseWorkspaceHref({ baseId, state: { view: "sql", alertId } })}
+                now={props.initialNow}
+                timeZone={dateContext().timeZone}
+                canWrite={canWrite()}
+                apiKeys={queries.currentDetail()?.apiKeys ?? []}
+                closeHref={listHref()}
+                edit={() => {
+                  if (controller.requireWritable()) setEditing(source());
+                }}
+                toggle={() => void controller.toggleSource(source())}
+                scrape={() => void controller.scrape(source())}
+                remove={() => void controller.removeSource(source())}
+                createKey={(input) => controller.createApiKey(source(), input)}
+                revokeKey={(credentialId) => controller.revokeApiKey(source(), credentialId)}
+                copy={(text) =>
+                  void clipboard.copy(text).then(
+                    () => toast(t().commandCopied, { status: "ok" }),
+                    () => toast(t().copySetupFailed, { status: "bad" }),
+                  )
+                }
+              />
+            );
+          }}
         </Show>
       </Pane.Split>
       <NewSourceDialog
@@ -812,6 +843,7 @@ function SourceDetail(props: {
   // the newest fetches one per line: when, what came or why not, how long it took
   const logRows = () =>
     props.scrapes.slice(0, 5).map((scrape) => ({
+      id: scrape.startedAt,
       time: new Intl.DateTimeFormat(locale(), {
         hour: "2-digit",
         minute: "2-digit",
@@ -871,13 +903,14 @@ function SourceDetail(props: {
   };
   const activeKeys = () =>
     keys().filter((key) => !key.revokedAt && (!key.expiresAt || Date.parse(key.expiresAt) > Date.parse(props.now))).length;
-  const facts = () => [
+  // plain words first: an entry that says the same stays the same object, so `Facts` keeps its row
+  const factWords = () => [
     { label: words().kindColumn, value: source().kind === "metrics" ? t().metricsEndpoint : t().httpIngest },
     ...(source().kind === "http_ingest" ? [{ label: words().keysLabel, value: words().activeKeys({ count: activeKeys() }) }] : []),
     {
       label: t().target,
-      // an address breaks at its slashes like words, not sign by sign as a token would
-      value: atSegments(source().kind === "metrics" ? (source().endpointUrl ?? t().noEndpoint) : `POST ${props.origin}/api/pulse/ingest`),
+      value: source().kind === "metrics" ? (source().endpointUrl ?? t().noEndpoint) : `POST ${props.origin}/api/pulse/ingest`,
+      address: true,
       copy: source().kind === "metrics" ? (source().endpointUrl ?? undefined) : `${props.origin}/api/pulse/ingest`,
     },
     ...(source().kind === "metrics"
@@ -926,6 +959,8 @@ function SourceDetail(props: {
       value: new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(source().createdAt)),
     },
   ];
+  // an address breaks at its slashes like words, not sign by sign as a token would
+  const facts = createKeptEntries(factWords, (fact) => ("address" in fact ? { ...fact, value: atSegments(fact.value) } : fact));
   return (
     <Pane
       detail
@@ -966,7 +1001,7 @@ function SourceDetail(props: {
       {/* the state line under the head (concept v3, image 02): its state, what it is, who set it up */}
       <Band label={source().name}>
         <Inline>
-          {stateWord(source(), t())}
+          {stateWord(() => sourceStatus(source(), t()))}
           <Text muted>{metaLine()}</Text>
         </Inline>
       </Band>
@@ -1005,22 +1040,22 @@ function SourceDetail(props: {
       <Show when={props.alerts.length > 0}>
         <Section title={words().alertsWord} count={props.alerts.length}>
           <List label={words().alertsWord}>
-            <For each={props.alerts}>
+            <ForEachId each={props.alerts} id={(alert) => alert.id}>
               {(alert) => (
                 <Row
                   mark={
-                    alert.state === "firing"
-                      ? { icon: "bell-ringing", color: alert.severity === "critical" ? "#b91c1c" : "#b45309" }
-                      : alert.state === "no_data" || alert.state === "error"
+                    alert().state === "firing"
+                      ? { icon: "bell-ringing", color: alert().severity === "critical" ? "#b91c1c" : "#b45309" }
+                      : alert().state === "no_data" || alert().state === "error"
                         ? { icon: "bell-exclamation", color: "#b45309" }
                         : { icon: "bell", color: "var(--k2-muted)" }
                   }
-                  lines={[alert.name, alertLine(alert)]}
-                  strong={alert.state === "firing"}
-                  href={props.alertHref(alert.id)}
+                  lines={[alert().name, alertLine(alert())]}
+                  strong={alert().state === "firing"}
+                  href={props.alertHref(alert().id)}
                 />
               )}
-            </For>
+            </ForEachId>
           </List>
         </Section>
       </Show>
@@ -1072,18 +1107,18 @@ function SourceDetail(props: {
       <Show when={props.history.length > 0}>
         <Section title={words().historyTitle}>
           <List label={words().historyTitle}>
-            <For each={props.history}>
+            <ForEachId each={props.history} id={(event) => `${event.at} ${event.kind}`}>
               {(event) => (
                 <Row
-                  {...(event.actor
-                    ? { avatar: { name: event.actor.name } }
-                    : event.kind === "stale"
+                  {...(event().actor
+                    ? { avatar: { name: event().actor!.name } }
+                    : event().kind === "stale"
                       ? { mark: { icon: "plug-connected-x", color: "#b91c1c" } }
                       : { mark: { icon: "plug-connected", color: "var(--k2-muted)" } })}
-                  lines={[historyLine(event), props.when(event.at)]}
+                  lines={[historyLine(event()), props.when(event().at)]}
                 />
               )}
-            </For>
+            </ForEachId>
           </List>
         </Section>
       </Show>

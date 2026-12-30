@@ -19,7 +19,7 @@ import {
   type Settings,
   Text,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 import { accessMessages } from "./messages";
 import type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
 
@@ -155,42 +155,51 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
       </Show>
       <Show when={!editing()}>
         <Show when={keys().length > 0} fallback={<Empty quiet text={t().noApiKeys} />}>
-          <For each={keys()}>
-            {(key) => (
-              <>
-                <Row
-                  icon="key"
-                  lines={[key.name, dateLine(key)]}
-                  expanded={detail() === key.id}
-                  onOpen={() => setDetail(detail() === key.id ? undefined : key.id)}
-                  end={
-                    <>
-                      {key.permission === "none" ? <Chip status="bad">{levelLabel(key)}</Chip> : <Chip>{levelLabel(key)}</Chip>}
-                      <Menu
-                        label={t().keyActions({ name: key.name })}
-                        items={[
-                          {
-                            label: t().revoke,
-                            icon: "trash",
-                            danger: true,
-                            disabled: blocked(),
-                            onClick: () => {
-                              setRevokeFailed(false);
-                              setRevoking(key);
+          {/* one row per id: a page that reads its keys again hands new objects, and a row keeps its menu and focus */}
+          <For each={keys().map((key) => key.id)}>
+            {(id) => {
+              const key = createMemo(
+                (before: ResourceApiKey) => keys().find((each) => each.id === id) ?? before,
+                untrack(() => keys().find((each) => each.id === id)!),
+              );
+              return (
+                <>
+                  <Row
+                    icon="key"
+                    lines={[key().name, dateLine(key())]}
+                    expanded={detail() === key().id}
+                    onOpen={() => setDetail(detail() === key().id ? undefined : key().id)}
+                    end={
+                      <>
+                        <Show when={key().permission === "none"} fallback={<Chip>{levelLabel(key())}</Chip>}>
+                          <Chip status="bad">{levelLabel(key())}</Chip>
+                        </Show>
+                        <Menu
+                          label={t().keyActions({ name: key().name })}
+                          items={[
+                            {
+                              label: t().revoke,
+                              icon: "trash",
+                              danger: true,
+                              disabled: blocked(),
+                              onClick: () => {
+                                setRevokeFailed(false);
+                                setRevoking(key());
+                              },
                             },
-                          },
-                        ]}
-                      />
-                    </>
-                  }
-                />
-                <Show when={detail() === key.id}>
-                  <Text muted>
-                    {key.tokenPrefix} · {t().created({ date: dates.formatDate(key.createdAt, { locale: locale() }) })}
-                  </Text>
-                </Show>
-              </>
-            )}
+                          ]}
+                        />
+                      </>
+                    }
+                  />
+                  <Show when={detail() === key().id}>
+                    <Text muted>
+                      {key().tokenPrefix} · {t().created({ date: dates.formatDate(key().createdAt, { locale: locale() }) })}
+                    </Text>
+                  </Show>
+                </>
+              );
+            }}
           </For>
         </Show>
       </Show>
