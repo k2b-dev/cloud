@@ -23,12 +23,11 @@ afterAll(async () => {
 });
 
 /**
- * Every kind of the fixture, with the two forms of a notice apart, and the two blocks of this rule that it has only as
- * part of another kind or not at all.
+ * Every kind of the fixture, notices in the form of a quote, and the two blocks of this rule that it has only as part of
+ * another kind or not at all.
  */
 const SAMPLES: Record<string, string> = {
   ...KIND_SAMPLES,
-  notice: NOTICES.fenced,
   noticeQuote: NOTICES.quote,
   map: DRAWN_BLOCKS.map,
   formula: DRAWN_BLOCKS.formula,

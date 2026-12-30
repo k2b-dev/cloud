@@ -31,7 +31,7 @@ export const KIND_SAMPLES: Record<NoteBlockKind, string> = {
   anchor: "@prices",
   table:
     "| Item | Price | Quantity | Total |\n| --- | ---: | ---: | ---: |\n| Hosting #infra | 20 | 3 | =Price * Quantity |\n| Domain | 12 | 1 | =Price * Quantity |",
-  notice: `${NOTICES.fenced}\n\n${NOTICES.quote}`,
+  notice: NOTICES.fenced,
   data: "@project\n:::data\nstatus: planned\nowner: Ada\n:::",
   preview: Object.values(directives).join("\n\n"),
   section: "## A section\n\nText of the section.\n\n### Inside\n\nMore text.\n\n## The next section\n\nIts text.",
