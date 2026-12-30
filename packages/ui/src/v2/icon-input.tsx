@@ -18,13 +18,12 @@ import { localizedIconOptions } from "../inputs/icon-texts";
 import { revealInScroller } from "../internal/reveal-in-scroller";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { usePopover } from "./behavior/overlays";
 import { useSegmented } from "./behavior/segmented";
 import { Button } from "./button";
 import { FieldContext, Input, useField } from "./controls";
 import { Icon } from "./icon";
-import { alignTo } from "./menu";
 import { usePhone } from "./phone";
+import { labelWords, usePickerPanel } from "./picker-panel";
 import { safeProps } from "./safe-props";
 import { tipText } from "./tips";
 
@@ -67,26 +66,26 @@ export const IconInput = (incoming: IconInputProps) => {
   const label = () => selected()?.label ?? (value() || (props.placeholder ?? t().pickIcon));
   const symbol = () => iconName(selected()?.icon ?? (value() || "icons"));
   const valueId = createUniqueId();
-  const [open, setOpen] = createSignal(false);
-  const [align, setAlign] = createSignal<"start" | "end">("start");
   let trigger: HTMLElement | undefined;
   let input: HTMLInputElement | undefined;
   field?.named(() => trigger?.focus());
-  const picker = usePopover(() => ({
-    open: open(),
-    presentation: phone() ? "sheet" : "popover",
-    onOpenChange: (next) => {
-      if (next) setAlign(alignTo(trigger));
-      setOpen(next);
-    },
-  }));
+  const picker = usePickerPanel({
+    name: () => labelWords(field?.label) || props.label || t().pickIcon,
+    sheet: true,
+    class: "k2-icons",
+    content: () => (
+      <FieldContext.Provider value={undefined}>
+        <Picker />
+      </FieldContext.Provider>
+    ),
+  });
   createEffect(() => {
-    if (props.disabled) setOpen(false);
+    if (props.disabled) picker.close();
   });
   const choose = (next: string | null) => {
     if (props.disabled || trigger?.matches(":disabled")) return;
     const before = value();
-    setOpen(false);
+    picker.close();
     setOwn(next);
     props.onChange?.(next);
     // Let the form see only a choice the caller actually kept, as it does with Select.
@@ -108,8 +107,8 @@ export const IconInput = (incoming: IconInputProps) => {
   // An explicit filter survives a search and reopening. The initial recommendation is only a starting view.
   const [filter, setFilter] = createSignal<string>();
   const Picker = () => {
-    // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet.
-    const columns = phone() ? 4 : 5;
+    // Chosen once per opening, like the popover's presentation. Leave room for labels on a narrow sheet or panel.
+    const columns = phone() || picker.place() === "step" ? 4 : 5;
     const rowStyle = { "grid-template-columns": `repeat(${columns}, minmax(0, 1fr))` };
     const [query, setQuery] = createSignal("");
     const group = () => filter() ?? (query().trim() ? "all" : "recommended");
@@ -193,7 +192,9 @@ export const IconInput = (incoming: IconInputProps) => {
     };
     return (
       <>
-        <picker.Title class="k2-pop-title k2-hidden-text">{t().pickIcon}</picker.Title>
+        <Show when={picker.place() === "beside"}>
+          <picker.Title class="k2-pop-title k2-hidden-text">{t().pickIcon}</picker.Title>
+        </Show>
         <div class="k2-icons-head">
           <Input
             ref={(element) => {
@@ -219,9 +220,12 @@ export const IconInput = (incoming: IconInputProps) => {
               }
             }}
           />
-          <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
-            <Icon name="x" />
-          </picker.Close>
+          {/* in a panel the way back closes it, under its field its button */}
+          <Show when={picker.place() === "beside"}>
+            <picker.Close class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={words().close} data-k2-tip={tipText()}>
+              <Icon name="x" />
+            </picker.Close>
+          </Show>
         </div>
         <Show when={!props.options}>
           <groups.Root
@@ -332,7 +336,7 @@ export const IconInput = (incoming: IconInputProps) => {
         onKeyDown={(event: KeyboardEvent) => {
           if (isComposingKey(event) || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
           event.preventDefault();
-          trigger?.click();
+          if (!picker.open()) trigger?.click();
         }}
       >
         <Icon name={symbol()} />
@@ -365,11 +369,8 @@ export const IconInput = (incoming: IconInputProps) => {
         value={value()}
         onFocus={() => trigger?.focus()}
       />
-      <picker.Popup class="k2-pop k2-icons" data-k2-part="Popover" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
-        <FieldContext.Provider value={undefined}>
-          <Picker />
-        </FieldContext.Provider>
-      </picker.Popup>
+      <picker.Panel />
+      <picker.Below />
     </>
   );
 };

@@ -189,9 +189,11 @@ test("the chat's details save from a v2 dialog", async () => {
     await dialog.getByRole("textbox", { name: "Purpose", exact: true }).fill("Where the new name lives.");
     const icon = dialog.getByRole("button", { name: /^Icon / });
     await icon.click();
-    const picker = page.getByRole("dialog", { name: "Pick an icon..." });
+    // it unfolds in the dialog: no second window opens above it
+    const picker = dialog.getByRole("group", { name: "Icon", exact: true });
     await picker.getByRole("searchbox", { name: "Search", exact: true }).fill("Archive");
     await picker.getByRole("gridcell", { name: "Archive", exact: true }).click();
+    await picker.waitFor({ state: "detached" });
     expect(await icon.innerText()).toContain("Archive");
     await dialog.waitFor();
     const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });

@@ -309,6 +309,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
 // (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
 // bytes, with it 73 650 (833 more). No reserve is left, as before.
+// A popover can stand at a place of its own while a picker shows in it (#7405, `behavior/steps.ts`, which only the pickers
+// load). `Popover` and `Menu` share the module that knows this. Measured 30.12.2026 on top of main 998a7b065a: 73 650
+// bytes, with it 73 681 (31 more). No reserve is left, as before.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -353,7 +356,8 @@ const leanBudget =
   874 +
   29 +
   122 +
-  833;
+  833 +
+  31;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

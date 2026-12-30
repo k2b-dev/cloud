@@ -32,7 +32,6 @@ import { usePopover } from "./behavior/overlays";
 import { colorCode, useColor, useRange } from "./behavior/pickers";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
-import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
@@ -41,9 +40,9 @@ import { Ends } from "./ends";
 import type { LookupFace, LookupItem } from "./list-query";
 import type { LookupLoad, LookupResolve } from "./lookup-search";
 import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
-import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
+import { labelWords, usePickerPanel } from "./picker-panel";
 import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
 import { SelectSearch } from "./select-search";
@@ -1791,6 +1790,8 @@ const NO_COLOUR = "none";
 const BASE_COLOUR = "#000000";
 /** A swatch of a `ColorInput`: its colour, its tone of the data palette, and its name, if it has one. */
 type Swatch = { value: string; palette: DataColor | undefined; label: string | undefined };
+/** A named swatch shows its name in the page's one tip, which never keeps an Escape from the panel around it. */
+const swatchTip = (swatch: Swatch) => (swatch.label ? tipText() : undefined);
 
 /**
  * The swatches of a colour that may be none: "no colour" first, then the colours, one row with one Tab stop; the arrows
@@ -1801,8 +1802,6 @@ const SwatchChoice = (props: {
   /** The colour now, "" for none. */
   chosen: string;
   onPick: (value: string) => void;
-  /** Shows a named swatch's name as the picker's tip. */
-  bindTip: (item: HTMLElement, swatch: Swatch) => void;
   disabled?: boolean;
   labelledby?: string;
   label?: string;
@@ -1864,7 +1863,7 @@ const SwatchChoice = (props: {
             data-k2-data={swatch.palette}
             aria-label={swatch.label ?? t().color({ value: swatch.value })}
             style={{ "--color-picker-color": swatch.value }}
-            ref={(item: HTMLElement) => props.bindTip(item, swatch)}
+            data-k2-tip={swatchTip(swatch)}
           />
         )}
       </For>
@@ -1887,7 +1886,6 @@ export const ColorInput = (incoming: ColorInputProps) => {
   field?.group();
   const t = useControlMessages();
   const colorNames = useDataColorNames();
-  const picker = usePopover(() => ({}));
   // the code beside the swatch describes it: the swatch is named for its deed and says which colour it holds
   const code = field?.control ?? createUniqueId();
   // the colour now: the caller's while it holds it, else the picker's own; with `none`, "" is no colour, a state of this
@@ -1976,10 +1974,6 @@ export const ColorInput = (incoming: ColorInputProps) => {
       return { value, palette, label: typeof swatch === "string" ? palette && colorNames(palette) : swatch.label };
     }),
   );
-  // one tip for all swatches: each says its name in its own label, so the tip only shows it
-  const [tipText, setTipText] = createSignal<string>();
-  const tip = useTip(() => ({ onPayloadChange: (payload: unknown) => typeof payload === "string" && setTipText(payload) }), "visual");
-  const bindTip = (item: HTMLElement, swatch: Swatch) => swatch.label && onCleanup(tip.bindTrigger(item, swatch.label));
   // Keep the same code field and keyboard behaviour in the row and on the compact picker's panel.
   const Code = () => (
     <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
@@ -2021,7 +2015,34 @@ export const ColorInput = (incoming: ColorInputProps) => {
       </Show>
     </span>
   );
-  return (
+  const picker = usePickerPanel({
+    name: () => labelWords(field?.label) || props.label || t().customColor,
+    class: "k2-color-pop",
+    content: () => (
+      // it may stand outside the root, where nothing else gives the thumbs their colour
+      <div
+        class="k2-color-parts"
+        data-disabled={props.disabled ? "" : undefined}
+        style={{ "--color-picker-color": chosen() || BASE_COLOUR }}
+      >
+        <color.Area class="k2-color-area">
+          <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
+        </color.Area>
+        <color.Slider class="k2-color-hue" channel="hue">
+          <color.SliderThumb
+            class="k2-color-thumb"
+            channel="hue"
+            aria-label={t().hue}
+            valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
+          />
+        </color.Slider>
+        <Show when={props.compact}>
+          <Code />
+        </Show>
+      </div>
+    ),
+  });
+  const root = (
     <color.Root
       ref={(root: HTMLElement) => {
         element = root;
@@ -2062,7 +2083,7 @@ export const ColorInput = (incoming: ColorInputProps) => {
                     value={swatch.value}
                     data-k2-data={swatch.palette}
                     aria-label={swatch.label ?? t().color({ value: swatch.value })}
-                    ref={(item: HTMLElement) => bindTip(item, swatch)}
+                    data-k2-tip={swatchTip(swatch)}
                   />
                 )}
               </For>
@@ -2073,17 +2094,11 @@ export const ColorInput = (incoming: ColorInputProps) => {
             swatches={swatches()}
             chosen={chosen()}
             onPick={pick}
-            bindTip={bindTip}
             disabled={props.disabled}
             labelledby={named() ? field?.label : undefined}
             label={named() ? undefined : (props.label ?? t().colorCode)}
           />
         </Show>
-        <PageLayer from={() => element}>
-          <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8} aria-hidden="true">
-            {tipText()}
-          </tip.Popup>
-        </PageLayer>
       </Show>
       <Show when={props.custom !== false}>
         <Show when={props.compact}>
@@ -2100,26 +2115,17 @@ export const ColorInput = (incoming: ColorInputProps) => {
             <Icon name="color-picker" />
           </picker.Trigger>
         </Show>
-        <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
-          <color.Area class="k2-color-area">
-            <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
-          </color.Area>
-          <color.Slider class="k2-color-hue" channel="hue">
-            <color.SliderThumb
-              class="k2-color-thumb"
-              channel="hue"
-              aria-label={t().hue}
-              valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
-            />
-          </color.Slider>
-          <Show when={props.compact}>
-            <Code />
-          </Show>
-        </picker.Popup>
+        <picker.Panel />
       </Show>
       <color.HiddenInput />
       <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>
     </color.Root>
+  );
+  return (
+    <>
+      {root}
+      <picker.Below />
+    </>
   );
 };
 

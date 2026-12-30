@@ -9,7 +9,7 @@ import { dialog as dialogPrimitive } from "@ui-sdk/core/dialog";
 import { drawer as drawerPrimitive } from "@ui-sdk/core/drawer";
 import { menu as menuPrimitive } from "@ui-sdk/core/menu";
 import { popover as popoverPrimitive } from "@ui-sdk/core/popover";
-import { type JSX, onCleanup } from "solid-js";
+import { createSignal, type JSX, onCleanup } from "solid-js";
 import { belowModal } from "../../internal/open-layers";
 import { type PartProps, partId, popupComponent, type SlotComponent, slotComponent, usePrimitive } from "./adapter";
 import { bindSlot } from "./bind";
@@ -74,6 +74,13 @@ export type DialogOptions = OverlayOptions & {
  */
 const moves = (element: Element) => element.getAnimations().filter((animation) => animation.timeline === element.ownerDocument.timeline);
 
+/** Names the moves of a step in a popover (`steps.ts`), so `holdSheetBottom` tells them from core's spring. */
+export const STEP_MOVE = "k2-step";
+/** Where a popover stands while a step in it holds it (`steps.ts`): a place of its own, read on every frame. */
+export type Stand = { getBoundingClientRect: () => DOMRect };
+/** The popovers on the page: `hold` lets one stand at a place instead of its trigger; `anchor` is the one its caller gave. */
+export const standing: WeakMap<Element, { hold: (at: Stand | undefined) => void; anchor: () => unknown }> = /* @__PURE__ */ new WeakMap();
+
 /**
  * A sheet (a dialog's, or a popover's on the phone) stands on the bottom of the screen. Core answers a change of its
  * content's height with a spring that starts at the old height and moves the whole sheet: for a moment it stands off
@@ -90,7 +97,7 @@ const holdSheetBottom = (element: HTMLElement) => {
   let height: number | undefined;
   const after = new ResizeObserver(() => {
     after.disconnect();
-    for (const animation of moves(element)) animation.finish();
+    for (const animation of moves(element)) if (animation.id !== STEP_MOVE) animation.finish();
   });
   const sizes = new ResizeObserver(() => {
     const now = element.offsetHeight;
@@ -330,17 +337,28 @@ export function usePopover(
       return bindSlot(handle, "trigger", { id: boundId, disabled: !!props.disabled }, element);
     },
     // as a sheet on the phone it holds its bottom when its content changes height, as a dialog's sheet does
-    Popup: (props) => (
-      <Content
-        {...props}
-        ref={(element: HTMLElement) => {
-          surface = element;
-          holdSheetBottom(element);
-          holdSheetOpen(element);
-          props.ref?.(element);
-        }}
-      />
-    ),
+    Popup: (props) => {
+      const [at, hold] = createSignal<Stand>();
+      // functions of their own: a condition in the markup would make a memo each time core reads it in a handler
+      const anchor = () => at() ?? props.anchor;
+      const side = () => (at() ? "bottom" : props.side);
+      const sideOffset = () => (at() ? 0 : props.sideOffset);
+      return (
+        <Content
+          {...props}
+          anchor={anchor()}
+          side={side()}
+          sideOffset={sideOffset()}
+          ref={(element: HTMLElement) => {
+            surface = element;
+            standing.set(element, { hold, anchor: () => props.anchor });
+            holdSheetBottom(element);
+            holdSheetOpen(element);
+            props.ref?.(element);
+          }}
+        />
+      );
+    },
     Title: slotComponent(handle, "title", "h2"),
     Close: slotComponent(handle, "close", "button"),
   };

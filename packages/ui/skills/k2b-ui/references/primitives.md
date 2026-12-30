@@ -1900,11 +1900,17 @@ For mutation outcomes follow [Changes](data.md#changes).
   The built-in catalogue sends its full class, such as `"ti ti-book"`, to
   `onChange`. Clearing sends `null`. Set `clearable={false}` to keep a choice.
   Pass `options={[{ value: "book", label: "Book", icon: "ti ti-book" }]}`
-  for a smaller set that keeps the application's exact values. A phone
-  opens a sheet. Search, arrow keys and Enter work in either layout.
+  for a smaller set that keeps the application's exact values. Search,
+  arrow keys and Enter work in every layout. Its picker finds its place
+  itself, as that of `ColorInput`: on a page a panel at the field (a sheet
+  on the phone), in a `Popover` a step in the place of the content with an
+  arrow back, in a `Dialog` or any other window unfolded under the field.
+  A `Dialog stage` counts as a page unless it is the phone's sheet. Set
+  nothing for it, and never open a panel of your own around it.
 - `ColorInput`: a colour as `#rrggbb`: `value`, `onChange`, `onCommit`,
   `swatches` (presets), `disabled`. Swatch and code (any CSS colour typed
   in), a surface of saturation and brightness, a hue slider, the presets.
+  The picker opens where that of `IconInput` does.
   In a narrow inspector, `compact` puts a custom colour button after
   the presets and moves the code into its panel. Add `none` for an
   empty swatch that sends `""`. Use `custom={false}` to omit the button.

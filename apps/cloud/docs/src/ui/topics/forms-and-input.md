@@ -505,6 +505,14 @@ The value is always a code such as `#2563eb`.
 
 **Typing.** The code field takes any CSS colour, such as `teal` or `rgb(0 128 128)`, and turns it into a code on Enter or on leaving the field.
 
+**Where the picker opens.** It finds its own place, and you set nothing for it. The nearest window around the field decides:
+
+- **On a page** it opens in a panel at the field.
+- **In a `Popover`**, or its sheet on the phone, it takes the place of the content. An arrow leads back.
+- **In a `Dialog`**, a settings dialog or any other window it unfolds under the field. A `Dialog` with `stage` counts as a page while it is not a sheet on the phone.
+
+Escape first leads back or folds the picker, and only the next one closes the window. A `Popover` keeps its content while the picker shows, so nothing people typed is lost.
+
 <Props of="ColorInput" />
 
 ### IconInput
@@ -518,7 +526,8 @@ The value is a full class such as `ti ti-book`, but `Icon` and most other compon
 - **Own icons.** An option has a `value`, a `label` and an `icon`. You get back exactly its `value`, so it can be a word of your app such as `meeting`. The groups disappear.
 - **No icon.** People can clear the choice, and `onChange` then gets `null`. Set `clearable={false}` when there must always be one.
 - **Search.** The names follow the language of the page. English words find an icon in every language.
-- **Phone.** The catalogue opens as a sheet from the bottom.
+- **Phone.** On a page the catalogue opens as a sheet from the bottom.
+- **In a panel or a dialog** no second window opens: the catalogue shows inside it, as the picker of a [`ColorInput`](/en/ui/v2/forms-and-input/color-input) does.
 
 <Props of="IconInput" />
 

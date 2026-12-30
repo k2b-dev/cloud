@@ -12126,9 +12126,31 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
-.k2-ui .k2-icons[data-presentation="sheet"] :is(.k2-btn, .k2-seg-item) {
+.k2-ui :is(.k2-icons[data-presentation="sheet"], [data-presentation="sheet"] .k2-icons) :is(.k2-btn, .k2-seg-item) {
   min-height: 44px;
   min-width: 44px;
+}
+/* in a panel the parts stand on its edge, as in the picker's own; only the grid gives room in a low window */
+.k2-ui .k2-pop-step.k2-icons {
+  gap: 8px;
+}
+.k2-ui .k2-pop-step.k2-icons > :is(.k2-icons-head, .k2-icons-groups, .k2-icons-grid) {
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-grid {
+  flex: 0 1 auto;
+}
+.k2-ui .k2-pop-step.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
+}
+/* under its field in a dialog the picker is as wide as the field */
+.k2-ui .k2-below.k2-icons {
+  gap: 8px;
+}
+.k2-ui .k2-below.k2-icons > .k2-icons-choice {
+  margin-inline: 0;
+  padding-inline: 0;
 }
 /* a colour: its swatch and code in one line, the surface and the hue under it, the presets last */
 .k2-ui .k2-color {
@@ -12170,9 +12192,16 @@
   background: var(--color-picker-color);
 }
 /* the picker on its panel: area over hue, as wide as the panel */
-.k2-ui .k2-pop.k2-color-pop {
+.k2-ui .k2-color-parts {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
+}
+.k2-ui .k2-pop.k2-color-pop:not([data-step]) {
   padding: 12px;
+}
+.k2-ui .k2-pop-step > .k2-color-parts {
+  margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-color-head > .k2-input {
   flex: 1;
@@ -12291,7 +12320,7 @@
   outline: none;
   box-shadow: 0 0 0 2px var(--k2-surface), 0 0 0 4px var(--k2-blue-ring);
 }
-.k2-ui .k2-color[data-disabled] :is(.k2-color-area, .k2-color-hue, .k2-color-swatches) {
+.k2-ui :is(.k2-color, .k2-color-parts)[data-disabled] :is(.k2-color-area, .k2-color-hue, .k2-color-swatches) {
   opacity: 0.5;
 }
 /* A preset row in an inspector. Seven choices and the picker fit in 240 px. More choices
@@ -18813,7 +18842,7 @@
 }
 /* A panel's head: its name, which leads back to the entries it took the place of ("‹ Datum und Uhrzeit …"); a
    menu entry in look, the words strong as a sheet's step. 44 px for a finger in the phone's sheet. */
-.k2-ui .k2-pop > .k2-panel-back {
+.k2-ui :is(.k2-pop, .k2-pop-step) > .k2-panel-back {
   align-self: stretch;
   width: auto;
   margin-bottom: 4px;
@@ -18823,6 +18852,56 @@
 .k2-ui .k2-pop[data-presentation="sheet"] > .k2-panel-back {
   height: 44px;
   margin: 0 8px;
+}
+/* A step of a panel (behavior/steps.ts), such as the icons of an IconInput, takes the place of what the panel showed,
+   which waits unseen. Its way back stands where the panel's title stood. The panel itself then only cuts and glides. */
+.k2-ui .k2-pop[data-presentation][data-step] {
+  padding: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-pop[data-step] > :not(.k2-pop-step) {
+  display: none;
+}
+.k2-ui .k2-pop-step {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  gap: 12px;
+  min-height: 0;
+  padding: 6px 0 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.k2-ui .k2-pop-step > * {
+  flex: none;
+}
+.k2-ui .k2-pop-step > .k2-panel-back {
+  margin: 0 8px -4px;
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step {
+  padding: 16px 0 calc(24px + env(safe-area-inset-bottom));
+}
+.k2-ui .k2-pop[data-presentation="sheet"] > .k2-pop-step > .k2-panel-back {
+  height: 44px;
+}
+/* The picker of a control in a dialog unfolds under it. While it has no height it takes no gap either, so nothing jumps
+   as it comes and goes; what parts it from its control is the margin of its first part. */
+.k2-ui .k2-below {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-width: 0;
+  outline: none;
+}
+.k2-ui .k2-below > :first-child {
+  margin-top: 12px;
+}
+.k2-ui .k2-field > .k2-below {
+  margin-top: -4px;
+}
+.k2-ui :is(.k2-scroll, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-below {
+  margin: -12px var(--k2-edge) 0;
 }
 /* the menu a panel took the place of waits behind it, unseen, until the panel leads back */
 .k2-ui .k2-menu[data-covered] {
@@ -25782,6 +25861,12 @@
 .k2-ui .k2-field[data-setting][data-compact]:not([data-action]) > :not(.k2-field-label, .k2-field-message) {
   justify-self: end;
   max-width: 100%;
+}
+/* the picker of a setting in a dialog stands under the name and the value, over both columns */
+.k2-ui .k2-field[data-setting][data-k2-part] > .k2-below[role="group"] {
+  grid-row: 5;
+  grid-column: 1 / -1;
+  justify-self: stretch;
 }
 .k2-ui .k2-settings-panel .k2-field[data-setting]:not(:has(> .k2-field-message), [data-was]) {
   min-height: 44px;

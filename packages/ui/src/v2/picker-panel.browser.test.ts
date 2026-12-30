@@ -1,0 +1,553 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Browser, Locator, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-picker-panel.client";
+
+// The picker of a colour or an icon (test/v2-picker-panel.client.tsx) never opens a window above another one: on a page it
+// stands at its button, in a panel or its sheet it takes the place of the content, in a dialog it unfolds under its field.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const testCss = "body { margin: 0; height: 100vh; } .ti { display: inline-block; width: 1em; height: 1em; }";
+let browser: Browser;
+let bundle: string;
+beforeAll(async () => {
+  [browser, bundle] = await Promise.all([launchBrowser(), bundleV2Entry("v2-picker-panel.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+});
+
+type Setup = { width?: number; height?: number; still?: boolean; userAgent?: string; before?: () => void };
+const withPage = async ({ width = 1440, height = 800, still, userAgent, before }: Setup, run: (page: Page) => Promise<void>) => {
+  const phone = width < 1024;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    isMobile: phone,
+    hasTouch: phone,
+    reducedMotion: still ? "reduce" : "no-preference",
+    ...(userAgent && { userAgent }),
+  });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const errors = pageErrors(page);
+    await page.setContent(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+    );
+    if (before) await page.evaluate(before);
+    await page.addScriptTag({ content: bundle });
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+};
+
+const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+const field = (page: Page, name: string) =>
+  page.locator(".k2-field", { has: page.locator(".k2-field-name", { hasText: new RegExp(`^${name}$`) }) });
+const colour = (page: Page, name: string) => field(page, name).locator(".k2-color-swatch");
+const icon = (page: Page, name: string) => field(page, name).locator('[data-k2-part="IconInput"]');
+/** The windows a person sees, without the page's tip. */
+const windows = (page: Page) => page.locator(".k2-pop:visible, .k2-dialog:visible");
+const stepOf = (page: Page) => page.locator(".k2-pop-step");
+const below = (page: Page) => page.locator(".k2-below");
+const focused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
+const inFocus = (target: Locator) => target.evaluate((element) => element.contains(document.activeElement));
+const box = async (target: Locator) => (await target.boundingBox())!;
+const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+const press = async (page: Page, target: Locator) => ((page.viewportSize()?.width ?? 0) < 1024 ? target.tap() : target.click());
+
+for (const width of [1440, 390])
+  test(`${width}: in a panel both pickers take the place of the content and lead back to it`, async () => {
+    await withPage({ width }, async (page) => {
+      const panel = windows(page);
+      const step = stepOf(page);
+      await press(page, button(page, "Look"));
+      await panel.waitFor();
+      await field(page, "Title").getByRole("textbox").fill("Half a title");
+      await page.getByRole("checkbox", { name: "For every box" }).check();
+      await settled(page);
+      const before = await box(panel);
+      for (const [target, name] of [
+        [colour(page, "Fill"), "Fill"],
+        [icon(page, "Icon"), "Icon"],
+      ] as const) {
+        for (const way of ["Escape", "arrow"]) {
+          await press(page, target);
+          await step.waitFor();
+          await settled(page);
+          expect(await panel.count()).toBe(1);
+          expect(await step.getAttribute("aria-label")).toBe(name);
+          expect(await inFocus(step)).toBe(true);
+          expect(await page.getByText("For every box").isVisible()).toBe(false);
+          const during = await box(panel);
+          near(during.x, before.x);
+          near(during.width, before.width);
+          // its top stays, unless the window has no room for the picker under it
+          if (width === 1440) near(during.y, Math.min(before.y, 792 - during.height));
+          else near(during.y + during.height, 800);
+          if (way === "Escape") await page.keyboard.press("Escape");
+          else await press(page, page.getByRole("button", { name: `Back to ${name}` }));
+          await step.waitFor({ state: "detached" });
+          await settled(page);
+          expect(await focused(target)).toBe(true);
+          expect(await panel.boundingBox()).toEqual(before);
+        }
+      }
+      expect(await field(page, "Title").getByRole("textbox").inputValue()).toBe("Half a title");
+      expect(await page.getByRole("checkbox", { name: "For every box" }).isChecked()).toBe(true);
+      expect(await page.evaluate(() => window.__k2Built)).toBe(1);
+
+      // a choice leads back too
+      await press(page, icon(page, "Icon"));
+      await press(page, page.getByRole("gridcell").first());
+      await step.waitFor({ state: "detached" });
+      await settled(page);
+      expect(await focused(icon(page, "Icon"))).toBe(true);
+      expect(await panel.count()).toBe(1);
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      expect(await focused(button(page, "Look"))).toBe(true);
+    });
+  }, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width}: in a dialog both pickers unfold under their field`, async () => {
+    await withPage({ width }, async (page) => {
+      await press(page, button(page, "New label"));
+      const dialog = page.locator(".k2-dialog:visible");
+      await dialog.waitFor();
+      await settled(page);
+      for (const [target, name] of [
+        [colour(page, "Colour"), "Colour"],
+        [icon(page, "Label icon"), "Label icon"],
+      ] as const) {
+        const stood = await box(target);
+        expect(await target.getAttribute("aria-expanded")).toBe("false");
+        await press(page, target);
+        const picker = below(page);
+        await picker.waitFor();
+        await settled(page);
+        expect(await windows(page).count()).toBe(1);
+        expect(await picker.getAttribute("aria-label")).toBe(name);
+        expect(await target.getAttribute("aria-expanded")).toBe("true");
+        expect(await inFocus(picker)).toBe(true);
+        const at = await box(target);
+        const open = await box(picker);
+        expect(open.y).toBeGreaterThanOrEqual(at.y + at.height);
+        // whole in sight, above the foot
+        expect(open.y + open.height).toBeLessThanOrEqual((await box(button(page, "Save"))).y);
+        // the field stays where it was pressed; under the last field the picker needs room, and only as much as it needs
+        if (width === 1440 && name === "Colour") near(at.y, stood.y);
+        else expect(at.y).toBeLessThanOrEqual(stood.y + 1);
+        await page.keyboard.press("Escape");
+        await picker.waitFor({ state: "detached" });
+        await settled(page);
+        near((await box(target)).y, stood.y);
+        expect(await focused(target)).toBe(true);
+        expect(await dialog.isVisible()).toBe(true);
+        // folded, it lets go of the scroll place
+        const scrolled = await dialog.locator(".k2-dialog-body").evaluate(async (element) => {
+          element.style.maxHeight = "120px";
+          element.scrollTop = 40;
+          await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const at = element.scrollTop;
+          element.scrollTop = 0;
+          element.style.maxHeight = "";
+          return at;
+        });
+        expect(scrolled).toBe(40);
+      }
+      await press(page, icon(page, "Label icon"));
+      await press(page, page.getByRole("gridcell").first());
+      await below(page).waitFor({ state: "detached" });
+      expect(await focused(icon(page, "Label icon"))).toBe(true);
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+    });
+  }, 60_000);
+
+/** The height a person sees of the panel and the edge it stands on, on every frame until `run` has ended. */
+const watched = async (page: Page, run: () => Promise<void>) => {
+  await page.evaluate(() => {
+    const frames: { top: number; bottom: number }[] = [];
+    const read = () => {
+      const panel = [...document.querySelectorAll<HTMLElement>(".k2-pop")].find((element) => element.checkVisibility());
+      if (panel) {
+        const { top, bottom } = panel.getBoundingClientRect();
+        frames.push({ top, bottom });
+      }
+      watching = requestAnimationFrame(() => setTimeout(read));
+    };
+    let watching = 0;
+    read();
+    Object.assign(window, {
+      __k2Frames: () => {
+        cancelAnimationFrame(watching);
+        return frames;
+      },
+    });
+  });
+  await run();
+  return page.evaluate(() => (window as unknown as { __k2Frames: () => { top: number; bottom: number }[] }).__k2Frames());
+};
+
+for (const width of [1440, 390])
+  test(`${width}: the height glides without a jump, also when a person turns back at once`, async () => {
+    await withPage({ width }, async (page) => {
+      await press(page, button(page, "Look"));
+      await windows(page).waitFor();
+      await settled(page);
+      const before = await box(windows(page));
+      const target = icon(page, "Icon");
+      const frames = await watched(page, async () => {
+        for (let round = 0; round < 5; round++) {
+          await press(page, target);
+          await stepOf(page).waitFor();
+          await page.keyboard.press("Escape");
+          await stepOf(page).waitFor({ state: "detached" });
+        }
+        await press(page, target);
+        await settled(page);
+        await page.keyboard.press("Escape");
+        await settled(page);
+      });
+      expect(await windows(page).boundingBox()).toEqual(before);
+      const heights = frames.map(({ top, bottom }) => Math.round(Math.min(bottom, 800) - top));
+      const low = Math.round(before.height);
+      const high = Math.max(...heights);
+      expect(high - low).toBeGreaterThan(80);
+      expect(Math.min(...heights)).toBeGreaterThanOrEqual(low - 1);
+      // the edge it stands on stays on every frame
+      for (const { top, bottom } of frames) {
+        if (width === 1440) near(top, Math.min(before.y, 792 - (bottom - top)));
+        else expect(bottom).toBeGreaterThanOrEqual(799);
+      }
+      // a glide passes between the two heights: some frames show it on the way
+      expect(heights.some((height) => height > low + 8 && height < high - 8)).toBe(true);
+    });
+  }, 60_000);
+
+test("a person who prefers less motion sees the picker at once", async () => {
+  await withPage({ still: true }, async (page) => {
+    await button(page, "Look").click();
+    await settled(page);
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+    await page.keyboard.press("Escape");
+    await button(page, "New label").click();
+    await icon(page, "Label icon").click();
+    await below(page).waitFor();
+    expect(await page.evaluate(() => document.getAnimations().filter((move) => move.id === "k2-step").length)).toBe(0);
+  });
+}, 60_000);
+
+test("one Escape does one thing: a half-typed colour, the picker, the panel, the dialog", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "New label").click();
+    const dialog = page.locator(".k2-dialog:visible");
+    await dialog.waitFor();
+    await button(page, "More").click();
+    const panel = page.locator(".k2-pop:visible");
+    await panel.waitFor();
+    await colour(page, "Fill").click();
+    const code = stepOf(page).getByRole("textbox", { name: "Colour code" });
+    await code.fill("#12");
+    await page.keyboard.press("Escape");
+    expect(await code.inputValue()).toBe("#2563eb");
+    expect(await stepOf(page).count()).toBe(1);
+    await page.keyboard.press("Escape");
+    await stepOf(page).waitFor({ state: "detached" });
+    expect(await panel.isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    expect(await dialog.isVisible()).toBe(true);
+    expect(await focused(button(page, "More"))).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    expect(await page.evaluate(() => window.__k2PanelPicked)).toEqual([]);
+  });
+}, 60_000);
+
+test("a typed colour is kept as the arrow leads back", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "Look").click();
+    await colour(page, "Fill").click();
+    await stepOf(page).getByRole("textbox", { name: "Colour code" }).fill("#123456");
+    await page.keyboard.press("Enter");
+    await stepOf(page).getByRole("textbox", { name: "Colour code" }).fill("teal");
+    await button(page, "Back to Fill").click();
+    await stepOf(page).waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__k2PanelPicked)).toEqual(["#123456", "#008080"]);
+  });
+}, 60_000);
+
+test("an open tip on a colour takes no Escape", async () => {
+  await withPage({}, async (page) => {
+    const panel = page.locator(".k2-pop:visible");
+    // long enough for the tip to stand still: half a second later it took the first Escape in WebKit
+    const point = async () => {
+      await page.mouse.move(0, 0);
+      await field(page, "Fill").getByRole("option", { name: "Signal" }).hover();
+      await page.locator(".k2-tip:visible", { hasText: "Signal" }).waitFor();
+      await page.waitForTimeout(600);
+    };
+    await button(page, "Look").click();
+    await panel.waitFor();
+    await point();
+    await colour(page, "Fill").press("Enter");
+    await stepOf(page).waitFor();
+    await page.keyboard.press("Escape");
+    await stepOf(page).waitFor({ state: "detached" });
+    expect(await panel.isVisible()).toBe(true);
+    await point();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  });
+}, 60_000);
+
+test("the covered content is out of reach and keeps its scroll place", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "Long").click();
+    const panel = page.locator(".k2-pop:visible");
+    await panel.waitFor();
+    await settled(page);
+    const body = panel.locator(".k2-pop-body");
+    await body.evaluate((element) => {
+      element.scrollTop = 60;
+    });
+    const before = await box(panel);
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await settled(page);
+    await button(page, "Back to Icon").click();
+    await stepOf(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await body.evaluate((element) => element.scrollTop)).toBe(60);
+    expect(await panel.boundingBox()).toEqual(before);
+
+    // Tab goes through the picker, never into what it covers
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    const reached = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        if (active?.closest(".k2-pop-step")) return "picker";
+        return active?.closest(".k2-pop") ? "covered" : "outside";
+      });
+    const places: string[] = [];
+    while (places.at(-1) !== "outside" && places.length < 10) {
+      await page.keyboard.press("Tab");
+      places.push(await reached());
+    }
+    expect(places).toContain("picker");
+    expect(places).not.toContain("covered");
+  });
+}, 60_000);
+
+test("a panel above its button in the corner keeps its bottom and stays in the window as that changes", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "Corner").click();
+    const panel = page.locator(".k2-pop:visible");
+    await panel.waitFor();
+    await settled(page);
+    const before = await box(panel);
+    expect(before.y + before.height).toBeLessThan((await box(button(page, "Corner"))).y);
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await settled(page);
+    const during = await box(panel);
+    near(during.y + during.height, before.y + before.height);
+    near(during.x, before.x);
+    near(during.width, before.width);
+    // a low window: it moves up to its edge and no further, and its list gives the room
+    await page.setViewportSize({ width: 1200, height: 420 });
+    await settled(page);
+    await expectSoon(page, async () => {
+      const low = await box(panel);
+      return low.y >= 7.5 && low.y + low.height <= 412.5 && low.x + low.width <= 1192.5;
+    });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await settled(page);
+    await page.keyboard.press("Escape");
+    await stepOf(page).waitFor({ state: "detached" });
+    await settled(page);
+    await expectSoon(page, async () => JSON.stringify(await panel.boundingBox()) === JSON.stringify(before));
+  });
+}, 60_000);
+
+/** core places a panel again within half a second after the window changed */
+const expectSoon = async (page: Page, holds: () => Promise<boolean>) => {
+  for (let round = 0; round < 40 && !(await holds()); round++) await page.waitForTimeout(50);
+  expect(await holds()).toBe(true);
+};
+
+test("a press beside the panel closes it whole, and so does the application", async () => {
+  await withPage({}, async (page) => {
+    const panel = page.locator(".k2-pop:visible");
+    await button(page, "Look").click();
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await page.mouse.click(900, 400);
+    await panel.waitFor({ state: "hidden" });
+    // it opens on its own content again
+    await button(page, "Look").click();
+    await panel.waitFor();
+    expect(await stepOf(page).count()).toBe(0);
+    expect(await icon(page, "Icon").isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+
+    await button(page, "Corner").click();
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await page.evaluate(() => window.__k2Close?.());
+    await panel.waitFor({ state: "hidden" });
+    expect(await focused(button(page, "Corner"))).toBe(true);
+  });
+}, 60_000);
+
+test("the focus stays in the panel when the button is gone or takes none", async () => {
+  await withPage({}, async (page) => {
+    const panel = page.locator(".k2-pop:visible");
+    await button(page, "Look").click();
+    await panel.waitFor();
+    await settled(page);
+    const before = await box(panel);
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await page.evaluate(() => window.__k2Busy?.(true));
+    await stepOf(page).waitFor({ state: "detached" });
+    await page.waitForTimeout(100);
+    expect(await inFocus(panel)).toBe(true);
+    await page.evaluate(() => window.__k2Busy?.(false));
+    await icon(page, "Icon").click();
+    await stepOf(page).waitFor();
+    await page.evaluate(() => window.__k2Hide?.(true));
+    await stepOf(page).waitFor({ state: "detached" });
+    await settled(page);
+    await page.waitForTimeout(100);
+    expect(await inFocus(panel)).toBe(true);
+    const after = await box(panel);
+    near(after.y, before.y);
+    expect(after.height).toBeLessThan(before.height);
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+  });
+}, 60_000);
+
+test("two pickers in one dialog fold one after the other, the later one first", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "New label").click();
+    await colour(page, "Colour").click();
+    await icon(page, "Label icon").click();
+    expect(await below(page).count()).toBe(2);
+    await page.keyboard.press("Escape");
+    await expectSoon(page, async () => (await below(page).count()) === 1);
+    expect(await colour(page, "Colour").getAttribute("aria-expanded")).toBe("true");
+    await page.keyboard.press("Escape");
+    await expectSoon(page, async () => (await below(page).count()) === 0);
+    expect(await page.locator(".k2-dialog").isVisible()).toBe(true);
+    // its button folds it as well, and unfolds it again before it has gone
+    await colour(page, "Colour").click();
+    await colour(page, "Colour").click();
+    await colour(page, "Colour").click();
+    await settled(page);
+    expect(await below(page).count()).toBe(1);
+    expect(await inFocus(below(page))).toBe(true);
+  });
+}, 60_000);
+
+test("a large dialog in columns is as a page, settings and the phone's sheet are a dialog", async () => {
+  await withPage({}, async (page) => {
+    await button(page, "Large").click();
+    await colour(page, "Stage colour").click();
+    await page.locator(".k2-pop.k2-color-pop:visible").waitFor();
+    expect(await below(page).count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-pop.k2-color-pop:visible").waitFor({ state: "hidden" });
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-dialog:visible").waitFor({ state: "hidden" });
+    await button(page, "Settings").click();
+    await icon(page, "Sign").click();
+    await below(page).waitFor();
+    await settled(page);
+    const picker = await box(below(page));
+    expect(picker.y).toBeGreaterThanOrEqual((await box(icon(page, "Sign"))).y + 32);
+    expect(picker.width).toBeGreaterThan(280);
+  });
+  await withPage({ width: 390 }, async (page) => {
+    await button(page, "Large").tap();
+    await icon(page, "Stage icon").tap();
+    await below(page).waitFor();
+    expect(await windows(page).count()).toBe(1);
+  });
+}, 60_000);
+
+test("on a page a picker opens at its field, on the phone the icons are one sheet", async () => {
+  for (const width of [1440, 390])
+    await withPage({ width }, async (page) => {
+      await press(page, icon(page, "Page icon"));
+      const panel = windows(page);
+      await panel.waitFor();
+      await settled(page);
+      expect(await panel.count()).toBe(1);
+      expect(await panel.getAttribute("data-presentation")).toBe(width === 390 ? "sheet" : "popover");
+      if (width === 1440) near((await box(panel)).y, (await box(icon(page, "Page icon"))).y + 36 + 4);
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      expect(await focused(icon(page, "Page icon"))).toBe(true);
+      await press(page, colour(page, "Page colour"));
+      await panel.waitFor();
+      expect(await panel.getAttribute("data-presentation")).toBe("popover");
+    });
+}, 60_000);
+
+test("Android's back gesture leads back one step", async () => {
+  const before = () => {
+    const watchers: EventTarget[] = [];
+    class Watcher extends EventTarget {
+      constructor() {
+        super();
+        watchers.push(this);
+      }
+      destroy() {
+        const at = watchers.indexOf(this);
+        if (at >= 0) watchers.splice(at, 1);
+      }
+      requestClose() {}
+      close() {}
+    }
+    Object.assign(window, {
+      CloseWatcher: Watcher,
+      __k2Back: () => {
+        const last = watchers.pop();
+        last?.dispatchEvent(new Event("close"));
+      },
+    });
+  };
+  const userAgent = "Mozilla/5.0 (Linux; Android 15; Phone) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
+  await withPage({ width: 390, userAgent, before }, async (page) => {
+    const back = () => page.evaluate(() => (window as unknown as { __k2Back: () => void }).__k2Back());
+    await button(page, "Look").tap();
+    await settled(page);
+    await icon(page, "Icon").tap();
+    await stepOf(page).waitFor();
+    await settled(page);
+    await back();
+    await stepOf(page).waitFor({ state: "detached" });
+    await settled(page);
+    expect(await windows(page).count()).toBe(1);
+    expect(await focused(icon(page, "Icon"))).toBe(true);
+    // the next one is not for the picker
+    await back();
+    expect(await windows(page).count()).toBe(1);
+  });
+}, 60_000);
