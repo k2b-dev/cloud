@@ -494,7 +494,7 @@ describe("Assistant on v2", () => {
     }, 60_000);
 
     test(`${view.name}: a chat from a former Project and its "/" menu show no Project`, async () => {
-      expect(fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)?.projectId).not.toBeNull();
+      expect(fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)?.projectId).toBe("Prj03");
       const { context, page, errors, unanswered } = await open(view, "/app/assistant");
       try {
         await page.locator(".k2b-chat-message").first().waitFor();
