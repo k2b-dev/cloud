@@ -112,8 +112,9 @@ const large = async (kind: string, width: number) => {
     // Without compression it is as large as a file can be: nothing about it repeats.
     const file = createCipheriv("aes-256-ctr", Buffer.alloc(32, 7), Buffer.alloc(16)).update(Buffer.alloc(lines * 57));
     const text = Buffer.from(file.toString("base64"), "latin1");
-    const raw = Buffer.alloc(head.length + lines * 78, "\r\n");
+    const raw = Buffer.alloc(head.length + lines * 78);
     head.copy(raw);
+    raw.fill("\r\n", head.length);
     for (let line = 0; line < lines; line += 1) text.copy(raw, head.length + line * 78, line * 76, (line + 1) * 76);
     // A line of another length keeps the whole attachment in the form.
     if (width !== 76) raw.write("\r\n", head.length + 78 + width, "latin1");

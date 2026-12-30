@@ -215,10 +215,13 @@ const loadMessage = async (mailboxId: string, messageId: string): Promise<Inspec
   return message ?? null;
 };
 
-const SOURCE_UNBUILDABLE_MESSAGE =
-  "The original of this message cannot be built, because an attachment or its stored data is missing or damaged.";
 /** Mail has the original in its compact form but cannot give it. This is not "there is none": the message keeps its text. */
-const unbuildableSource = () => fail({ code: MESSAGE_SOURCE_UNBUILDABLE, status: 409 as const, message: SOURCE_UNBUILDABLE_MESSAGE });
+const unbuildableSource = () =>
+  fail({
+    code: MESSAGE_SOURCE_UNBUILDABLE,
+    status: 409 as const,
+    message: "The original of this message cannot be built, because an attachment or its stored data is missing or damaged.",
+  });
 
 const requireMessageRead = async (
   context: MailRequestContext,
@@ -334,7 +337,6 @@ export const inspectMessage = async ({
       } else
         warnings.push(error instanceof Error ? `Stored source could not be read: ${error.message}` : "Stored source could not be read.");
     }
-    if (sourceUnbuildable) warnings.push(SOURCE_UNBUILDABLE_MESSAGE);
   } else {
     warnings.push("The exact original message source is unavailable.");
   }
@@ -382,7 +384,7 @@ export const inspectMessage = async ({
       exact: sourceAvailable,
       byteLength: sourceSize === null ? null : toSafeNonNegativeInteger(sourceSize, "Message source size"),
       contentHash: sourceHash,
-      // Only when it is so: a page that an earlier release delivered refuses fields it does not know.
+      // The page and cld explain it in their own words, so there is no warning. Only when it is so: a page that an earlier release delivered refuses fields it does not know.
       ...(sourceUnbuildable && { unbuildable: true }),
     },
     headers: parsedHeaders.headers,

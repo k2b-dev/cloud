@@ -5166,7 +5166,7 @@ const specialistCommands = {
             inspector.source.available
               ? `${text.pprintBytes(inspector.source.byteLength ?? 0)} exact`
               : inspector.source.unbuildable
-                ? "cannot be built"
+                ? "cannot be built, because an attachment or its stored data is missing or damaged"
                 : "unavailable"
           }`,
         );

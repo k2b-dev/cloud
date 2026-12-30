@@ -338,7 +338,6 @@ suiteFor(
       unbuildable: true,
     });
     expect(inspected.data.headers.find(({ name }) => name === "Subject")?.value).toBe("Plan");
-    expect(inspected.data.warnings.join()).toContain("cannot be built");
     expect(await getMessage(params)).toMatchObject({ ok: true, data: { hydrationStatus: "complete" } });
     const read = await getMessage(params);
     expect(read.ok && read.data.plainText).toContain("the plan is attached.");
