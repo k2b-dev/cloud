@@ -14,6 +14,16 @@ const templates = [
   { value: "blank", label: "Blank", meta: "No tasks" },
   { value: "shop", label: "Shop", meta: "18 tasks" },
 ];
+const invoices = [
+  { value: "118", label: "Invoice 118", end: { text: "€64.90 → €84.90", meta: "2 → 3 articles" }, meta: "14 Linden Road, Sampletown" },
+  {
+    value: "121",
+    label: "Invoice 121",
+    end: { text: "€1,234.50 → €1,254.50", meta: "12 → 13 articles" },
+    meta: { icon: "map-pin", strong: "Different address:", text: "3 Harbour Street, Exampleton" },
+  },
+  { value: "125", label: "Invoice 125", end: { text: "€12.00 → €32.00", meta: "1 → 2 articles" }, meta: "Pickup" },
+];
 const directions = [
   {
     value: "send",
@@ -50,6 +60,7 @@ export default showcase(Choice, {
       values: {
         one: "One",
         people: "People",
+        amounts: "With an amount",
         cards: "Cards",
         pictures: "Cards with a picture",
         several: "Several",
@@ -70,6 +81,7 @@ export default showcase(Choice, {
     Cards: { kind: "cards", label: "Template" },
     "With a picture": { kind: "pictures", label: "How does the data arrive?" },
     People: { kind: "people", label: "Assigned to" },
+    "With an amount": { kind: "amounts", label: "Move the article to" },
     Error: { error: true },
     Disabled: { disabled: true },
   },
@@ -78,6 +90,7 @@ export default showcase(Choice, {
   example: (p) => {
     const [delivery, setDelivery] = createSignal(p.error ? "" : "Home delivery");
     const [person, setPerson] = createSignal("Lea Brandt");
+    const [invoice, setInvoice] = createSignal("118");
     const [template, setTemplate] = createSignal("shop");
     const [direction, setDirection] = createSignal("send");
     const [start, setStart] = createSignal("Review");
@@ -93,6 +106,7 @@ export default showcase(Choice, {
           <Choice name="delivery" options={deliveries} value={delivery()} onChange={setDelivery} disabled={p.disabled} />
         )}
         {p.kind === "people" && <Choice name="person" options={people} value={person()} onChange={setPerson} disabled={p.disabled} />}
+        {p.kind === "amounts" && <Choice name="invoice" options={invoices} value={invoice()} onChange={setInvoice} disabled={p.disabled} />}
         {p.kind === "cards" && (
           <Choice name="template" cards options={templates} value={template()} onChange={setTemplate} disabled={p.disabled} />
         )}

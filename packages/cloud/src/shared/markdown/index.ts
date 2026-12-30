@@ -165,8 +165,8 @@ const sanitizeRenderedHtml = (html: string, output: MarkdownOutput = "cloud"): s
  *
  * Supported features:
  * - GFM (GitHub Flavored Markdown)
- * - Info blocks (:::note, :::info, :::success, :::warning, :::danger), shared
- *   with `MarkdownView` from `@k2b/ui`
+ * - Info blocks (`> [!recipe] Title` with any word, and the older :::note, :::info,
+ *   :::success, :::warning, :::danger), shared with `MarkdownView` from `@k2b/ui`
  * - Task lists with checkboxes
  * - Tables with cell formatting
  * - Styled links and images
