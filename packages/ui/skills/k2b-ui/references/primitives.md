@@ -2516,9 +2516,9 @@ Give the visible search field a useful placeholder.
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
   A choice moves no row: it gets its tick where it stands, and the chosen
-  ones stand first after the next search. In a touch workspace the list holds
-  only the matches: use “Selected” to review or remove the chosen values, even
-  during a search.
+  ones stand first after the next search. Only with several values in a touch
+  workspace the list holds nothing but the matches: use “Selected” to review or
+  remove the chosen values, even during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.
 - The keys of a `Lookup` move the focus itself, and the row with the focus

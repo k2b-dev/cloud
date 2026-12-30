@@ -51,8 +51,8 @@ export type LookupProps = {
  * Its height never shrinks while it is open: a narrower search keeps the room the longer list took, so a sheet or a
  * dialog stays where it is while the person types. The hint about the limit shows only when a search filled it.
  * The values selected before a search appear first, above what it found. A choice moves no row: a value selected now
- * gets its tick where it stands, so a person can go on with the next row at once. In a touch workspace, use Selected to
- * review them separately.
+ * gets its tick where it stands, so a person can go on with the next row at once. With several values in a
+ * touch workspace, the list holds only the matches, and Selected shows the chosen ones.
  * The list uses the UI SDK listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, to the row that had the focus last, Arrow up from its first
  * entry back.
