@@ -17,13 +17,12 @@ export default function ChatSystemChats(props: {
 }) {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
+  // The chat's record is replaced on every update; a section the reader closed opens again only for another chat.
+  const currentId = createMemo(() => (props.current?.kind === "system" ? props.current.id : null));
   createEffect(
-    on(
-      () => (props.current?.kind === "system" ? props.current.id : null),
-      (id) => {
-        if (id) props.onExpanded(true);
-      },
-    ),
+    on(currentId, (id) => {
+      if (id) props.onExpanded(true);
+    }),
   );
   const rows = createMemo(() => {
     const rows = new Map(props.updates.filter((row) => row.kind === "system").map((row) => [row.id, row]));
@@ -36,13 +35,11 @@ export default function ChatSystemChats(props: {
   const trouble = () =>
     props.state.status() === "failed" || (props.state.status() === "ready" && Boolean(props.state.page()?.skipped.length));
   // Without known discussions, trouble opens the section, so its notice and retry are seen.
+  const troubled = createMemo(() => trouble() && rows().length === 0);
   createEffect(
-    on(
-      () => trouble() && rows().length === 0,
-      (failed) => {
-        if (failed) props.onExpanded(true);
-      },
-    ),
+    on(troubled, (failed) => {
+      if (failed) props.onExpanded(true);
+    }),
   );
   // While discovery has more pages, it is not known yet that there are none.
   const hasMore = () => Object.values(props.state.page()?.cursors ?? {}).some(Boolean);

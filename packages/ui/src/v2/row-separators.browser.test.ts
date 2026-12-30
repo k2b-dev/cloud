@@ -8,9 +8,10 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type { MarkedScene } from "../../test/v2-marked-rows.client";
 import { measureV2Layout } from "./testing";
 
-// A marked row (open or chosen) parts by its tint alone (test/v2-marked-rows.client.tsx): neither its own quiet line nor
-// the one of the row before it shows, and no row moves. The clear lines are no row's: the line under the column heads,
-// the one over a group and the one of a section stay, also beside a marked first or last row and with every row chosen.
+// A marked row (open or chosen) of a list parts by its tint alone (test/v2-marked-rows.client.tsx): neither its own quiet
+// line nor the one of the row before it shows, and no row moves. A table, in columns and in its phone form, keeps every
+// line, on a tint too (#7367). The clear lines are no row's: the line under the column heads, the one over a list's group
+// and the one of a section stay, also beside a marked first or last row and with every row chosen.
 // The test reads the lines off a picture: in a long list the marked row covers the line above it instead of asking its
 // neighbour to drop it (#6715), so the neighbour's own style still names a line that nobody sees.
 
@@ -54,10 +55,8 @@ const measure = async (page: Page) => {
     };
     // the last pixel of a row against the ground two pixels above it, in the middle and at the end of each of its cells
     const line = (row: HTMLElement) => {
-      // a group's head may lie over the row's last pixel: the clear line there is its own (`clear`)
+      // a list group's head may lie over the row's last pixel: the clear line there is its own (`clear`)
       const next = row.nextElementSibling;
-      const over = next instanceof HTMLTableRowElement && next.dataset.group !== undefined && getComputedStyle(next.cells[0]!, "::before");
-      if (over && over.content !== "none") return "none";
       if (next && shown(next) && next.getBoundingClientRect().top < row.getBoundingClientRect().bottom) return "none";
       const inks = (row instanceof HTMLTableRowElement ? [...row.cells] : [row]).flatMap((cell) => {
         const { left, right, bottom } = cell.getBoundingClientRect();
@@ -76,12 +75,7 @@ const measure = async (page: Page) => {
       detail: detail ? line(detail) : undefined,
       clear: [
         ...[...document.querySelectorAll("thead th")].filter(shown).map((head) => ink(getComputedStyle(head))),
-        ...[...document.querySelectorAll(".k2-list-group, .k2-table-phone .k2-bar")]
-          .filter(shown)
-          .map((head) => ink(getComputedStyle(head), "Top")),
-        ...[...document.querySelectorAll("tr[data-group] > td")]
-          .filter(shown)
-          .map((head) => getComputedStyle(head, "::before").backgroundColor),
+        ...[...document.querySelectorAll(".k2-list-group")].filter(shown).map((head) => ink(getComputedStyle(head), "Top")),
         ...[...document.querySelectorAll(".k2-sec")].filter(shown).map((section) => ink(getComputedStyle(section))),
       ],
     };
@@ -103,6 +97,11 @@ const parted: Partial<Record<MarkedScene, number[]>> = {
 const opensOnly: MarkedScene[] = ["table", "table-groups", "details", "virtual-details"];
 /** Rows of a section and of a table's section part with no line of their own on the phone. */
 const withoutLines = (scene: MarkedScene, width: number) => scene === "table" && width === 390;
+
+/** The rows of a Table, in columns or in its phone form. */
+const inTable = (scene: MarkedScene) => /table|grid|details/.test(scene);
+/** A table's line takes the ink of the tint under it, so only whether it is drawn counts. */
+const drawn = (lines: string[], table: boolean) => (table ? lines.map((line) => (line === "none" ? line : "drawn")) : lines);
 
 const scenes: MarkedScene[] = [
   "list",
@@ -156,29 +155,32 @@ for (const { name, css, theme } of [
           if (!withoutLines(scene, width)) expect(before.lines[0], scene).not.toBe("none");
           expect(before.lines.at(-1), scene).toBe("none");
           const apart = parted[scene] ?? [];
+          const table = inTable(scene);
+          const without = (gone: (at: number) => boolean) =>
+            drawn(
+              before.lines.map((line, at) => (!table && gone(at) ? "none" : line)),
+              table,
+            );
           // the first, a middle and the last row; the one after a group's head only where groups or details part the rows
           for (const index of apart.length ? [0, 2, 3, 4] : [0, 2, 4])
             for (const kind of opensOnly.includes(scene) ? (["current"] as const) : (["current", "selected"] as const)) {
               const key = keys[index]!;
               const marked = await mark(kind === "current" ? { current: key } : { selected: [key] });
-              const lines = before.lines.map((line, at) => (at === index || (at === index - 1 && !apart.includes(at)) ? "none" : line));
+              const lines = without((at) => at === index || (at === index - 1 && !apart.includes(at)));
               const label = `${scene}, ${kind} ${key}`;
-              expect({ label, lines: marked.lines }).toEqual({ label, lines });
+              expect({ label, lines: drawn(marked.lines, table) }).toEqual({ label, lines });
               expect({ label, boxes: marked.boxes }).toEqual({ label, boxes: before.boxes });
               expect({ label, clear: marked.clear }).toEqual({ label, clear: before.clear });
-              // the details of an open row end with the row's line, unless the next row is marked
-              expect({ label, detail: marked.detail }).toEqual({
-                label,
-                detail: index === 2 && scene.endsWith("details") ? "none" : before.detail,
-              });
+              // the details of an open row end with the row's line, also over a marked row
+              expect({ label, detail: marked.detail }).toEqual({ label, detail: before.detail });
             }
           if (!opensOnly.includes(scene)) {
             // a marked row beside a marked one: the line between them goes once, the tint of the upper one stays whole
             const two = await mark({ current: "c", selected: ["b"] });
-            const between = before.lines.map((line, at) => (at === 1 || at === 2 || (at === 0 && !apart.includes(0)) ? "none" : line));
-            expect({ scene, lines: two.lines }).toEqual({ scene, lines: between });
+            const between = without((at) => at === 1 || at === 2 || (at === 0 && !apart.includes(0)));
+            expect({ scene, lines: drawn(two.lines, table) }).toEqual({ scene, lines: between });
             const all = await mark({ selected: keys });
-            expect({ scene, lines: all.lines }).toEqual({ scene, lines: keys.map(() => "none") });
+            expect({ scene, lines: drawn(all.lines, table) }).toEqual({ scene, lines: without(() => true) });
             expect({ scene, clear: all.clear }).toEqual({ scene, clear: before.clear });
             expect({ scene, boxes: all.boxes }).toEqual({ scene, boxes: before.boxes });
           }
@@ -204,22 +206,27 @@ for (const width of [1440, 390])
         const before = await mark({});
         expect(before.lines[0], scene).not.toBe("none");
         const row = page.locator(".k2-row:visible, .k2-table > tbody > tr:visible").nth(2);
-        const without = (...gone: number[]) => before.lines.map((line, at) => (gone.includes(at) ? "none" : line));
+        const table = inTable(scene);
+        const without = (...gone: number[]) =>
+          drawn(
+            before.lines.map((line, at) => (!table && gone.includes(at) ? "none" : line)),
+            table,
+          );
         const press = (on: boolean) => row.evaluate((row, on) => row.toggleAttribute("data-touch-press", on), on);
         await press(true);
         const pressed = await mark({});
-        expect({ scene, lines: pressed.lines }).toEqual({ scene, lines: without(1, 2) });
+        expect({ scene, lines: drawn(pressed.lines, table) }).toEqual({ scene, lines: without(1, 2) });
         expect({ scene, boxes: pressed.boxes }).toEqual({ scene, boxes: before.boxes });
-        expect({ scene, lines: (await mark({ selected: ["b"] })).lines }).toEqual({ scene, lines: without(0, 1, 2) });
+        expect({ scene, lines: drawn((await mark({ selected: ["b"] })).lines, table) }).toEqual({ scene, lines: without(0, 1, 2) });
         await press(false);
         await settled(page);
         const { x, y, width: wide, height } = (await row.boundingBox())!;
         await page.mouse.move(x + wide / 2, y + height / 2);
         const under = await mark({});
-        expect({ scene, lines: under.lines }).toEqual({ scene, lines: without(1, 2) });
+        expect({ scene, lines: drawn(under.lines, table) }).toEqual({ scene, lines: without(1, 2) });
         expect({ scene, boxes: under.boxes }).toEqual({ scene, boxes: before.boxes });
-        expect({ scene, lines: (await mark({ selected: ["b"] })).lines }).toEqual({ scene, lines: without(0, 1, 2) });
-        expect({ scene, lines: (await mark({ selected: ["d"] })).lines }).toEqual({ scene, lines: without(1, 2, 3) });
+        expect({ scene, lines: drawn((await mark({ selected: ["b"] })).lines, table) }).toEqual({ scene, lines: without(0, 1, 2) });
+        expect({ scene, lines: drawn((await mark({ selected: ["d"] })).lines, table) }).toEqual({ scene, lines: without(1, 2, 3) });
         expect(errors).toEqual([]);
       } finally {
         await page.close();

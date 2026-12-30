@@ -241,6 +241,60 @@ test("shoot compares a row across its marked parts", async () => {
   ).toContain("3 type styles");
 }, 120_000);
 
+// A row as `Table` draws it (chip-amount-tokens.browser.test.ts holds the real one to the same three looks).
+test("shoot takes the three type styles of a table row, and no other three", async () => {
+  type Looks = { name?: string; line?: string; amount?: string };
+  const cells = ({ name = "500", line = "400", amount = "400" }: Looks) => [
+    `<span style="display:block;font-weight:${name}">Oak shelf</span><span style="display:block;font:var(--k2-t-meta);font-weight:${line}">Northwind Studio</span>`,
+    `<span style="font-weight:${amount}">240.00</span>`,
+  ];
+  const place = "position:fixed;top:100px;left:0;background:var(--k2-surface);font:var(--k2-t-row)";
+  const columns = (looks: Looks, mark = "") => {
+    const [first, last] = cells(looks);
+    return `<table data-v2="Table" style="${place}"><tbody><tr ${mark}><td style="vertical-align:baseline">${first}</td><td style="vertical-align:baseline">${last}</td></tr></tbody></table>`;
+  };
+  const compact = (holder: string) => {
+    const [first, last] = cells({});
+    return `<div data-v2="${holder}" style="${place}"><div data-v2="Row" style="display:flex;align-items:baseline;gap:12px"><div data-v2="Row.Title">${first}</div>${last}</div></div>`;
+  };
+  const look = (name: string, row: string) => shoot(name, row, "default", "1440");
+  const right = await Promise.all([
+    look("table-looks", columns({})),
+    look("table-looks-marked", columns({}, 'data-v2="Row"')),
+    look("table-looks-phone", compact("Table")),
+  ]);
+  const wrong = await Promise.all([
+    look("table-strong-amount", columns({ amount: "600" })),
+    look("table-heavy-line", columns({ line: "500" })),
+    look("table-strong-name", columns({ name: "600" })),
+    look("list-three-looks", compact("List")),
+  ]);
+  for (const output of right) expect(output).not.toContain("row type:");
+  for (const output of wrong) expect(output).toContain("3 type styles");
+  expect(wrong[0]).toContain("keep the three of a table");
+  expect(wrong.at(-1)).toContain("keep two");
+}, 120_000);
+
+test("the starter's table sets the name of a row like Table", async () => {
+  const browser = await launchBrowser();
+  try {
+    const page = await browser.newPage();
+    await page.setContent(starter);
+    await settled(page);
+    const found = await page.locator(".positions tbody tr").evaluateAll((rows) =>
+      rows.map((row) =>
+        [...row.querySelectorAll("td")].slice(0, 3).map((cell) => {
+          const style = getComputedStyle(cell.querySelector(".part, .num, a")!);
+          return `${style.fontSize}/${style.fontWeight}`;
+        }),
+      ),
+    );
+    expect(found).toEqual(Array(2).fill(["13px/500", "13px/400", "13px/400"]));
+  } finally {
+    await browser.close();
+  }
+}, 30_000);
+
 test("shoot allows the marked create and menu labels in a loading pane, not other content", async () => {
   const pane = (content: string) => `<div data-v2="Pane" style="position:fixed;top:0;left:0"><div class="tools">${content}</div></div>`;
   const chrome = '<button data-v2="Nav.Toggle"><span>Menü</span></button><button data-v2="Nav.Primary"><span>Neue Anfrage</span></button>';
