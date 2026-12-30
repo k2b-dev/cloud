@@ -1,5 +1,5 @@
 import { Button, Menu, type MenuEntry, SegmentedControl } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { MailReplyFrame, MailReplyFrameChoice, MailReplyFrameParts } from "../mail-reply-frame";
 import { MailComposeSendV2 } from "./MailComposeFrameV2";
 import type { MailV2Text } from "./mail-v2-messages";
@@ -342,6 +342,20 @@ export function MailReplyFrameV2(props: {
           </Show>
         </div>
       </footer>
+    </div>
+  );
+}
+
+/** The reply on a phone before its editor stands: to whom it goes, and the plain field of the first words. */
+export function MailReplyFirstWords(props: { text: MailV2Text; to: string; children: JSX.Element }) {
+  return (
+    <div class="mail-write mail-first-words" data-port="mail-reply">
+      <div class="mail-destination">
+        <span class="mail-target">
+          {props.text.to} <strong>{props.to}</strong>
+        </span>
+      </div>
+      {props.children}
     </div>
   );
 }

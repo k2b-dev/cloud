@@ -21,6 +21,7 @@ import {
   registerReplyBoxReturn,
 } from "./mail-compose-windows";
 import type { UnfinishedDraftUpload } from "./mail-composer-attachment-manager";
+import { mailComposerMessages } from "./mail-composer-messages";
 import { createDefaultMailComposerPanesLayout } from "./mail-composer-panes";
 import { whenBrowserIdle } from "./mail-composer-preload";
 import type { MailComposerSignatures } from "./mail-composer-signature";
@@ -1224,12 +1225,15 @@ export default function MailReplyBox(props: {
         </Show>
         <Show when={firstField()}>
           <div data-mail-reply-box="first" hidden={mode() === "note"}>
-            {props.frame?.afterText?.field({
-              ref: (element) => {
-                first = element;
-              },
-              onInput: () => storeText("pending", first?.value ?? ""),
-            })}
+            {/* Plain on purpose, like the editor package's own field while its editor loads: it never comes from the server. */}
+            {props.frame?.afterText?.around(
+              <textarea
+                ref={first}
+                aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
+                placeholder={props.frame.placeholder()}
+                onInput={() => storeText("pending", first?.value ?? "")}
+              />,
+            )}
           </div>
         </Show>
         <Show

@@ -14,7 +14,7 @@ import { mailReplyBoxMessages } from "../mail-reply-box-messages";
 import type { MailReplyFrame } from "../mail-reply-frame";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
 import { DraftFormatting } from "./MailDraftToolsV2";
-import { MailReplyFrameV2, MailReplyModes } from "./MailReplyFrameV2.port";
+import { MailReplyFirstWords, MailReplyFrameV2, MailReplyModes } from "./MailReplyFrameV2.port";
 import type { MailV2Text } from "./mail-v2-messages";
 
 export type MailV2Session = {
@@ -190,20 +190,10 @@ export function createMailV2Reply(props: {
       applies: () => phone() && !props.chat(),
       opened: expanded,
       textStands: () => props.textStands(conversationId),
-      field: (field) => (
-        <div class="mail-write mail-first-words">
-          <div class="mail-destination">
-            <span class="mail-target">
-              {props.text().to} <strong>{toLabel()}</strong>
-            </span>
-          </div>
-          <textarea
-            ref={field.ref}
-            aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
-            placeholder={props.text().replyPlaceholder}
-            onInput={field.onInput}
-          />
-        </div>
+      around: (field) => (
+        <MailReplyFirstWords text={props.text()} to={toLabel()}>
+          {field}
+        </MailReplyFirstWords>
       ),
     },
     modes: (state) => (

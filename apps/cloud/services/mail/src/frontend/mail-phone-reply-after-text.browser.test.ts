@@ -302,7 +302,7 @@ describe("the first words of a reply on a phone", () => {
       release();
       await editorStands(page);
       expect(await written(page)).toBe("");
-      expect(await page.locator(".mail-start").isVisible()).toBe(true);
+      await page.locator(".mail-start").waitFor({ state: "visible" });
       expect(room.content()).toBeUndefined();
       expect(seeds).toHaveLength(2);
       await page.goBack();

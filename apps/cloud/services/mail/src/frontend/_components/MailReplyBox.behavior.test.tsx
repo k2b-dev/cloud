@@ -404,11 +404,11 @@ describe("MailReplyBox", () => {
         applies: () => true,
         opened: () => false,
         textStands: () => false,
-        field: ({ ref, onInput }) => <textarea data-first-field ref={ref} on:input={onInput} />,
+        around: (field) => <div data-first-field>{field}</div>,
         ...over,
       },
     });
-    const field = () => dom.root.querySelector<HTMLTextAreaElement>("[data-first-field]");
+    const field = () => dom.root.querySelector<HTMLTextAreaElement>("[data-first-field] textarea");
     const write = (text: string) => {
       field()!.value = text;
       field()!.dispatchEvent(new Event("input", { bubbles: true }));
