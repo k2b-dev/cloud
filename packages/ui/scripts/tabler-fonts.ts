@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { codeRanges, emptyFont } from "./empty-font";
 
 const WEBFONT = "@tabler/icons-webfont/dist/tabler-icons-outline.min.css";
+const EMPTY_FONT = "data:font/ttf;base64,";
 
 /**
  * Tabler's outline icons under the family name `tabler-icons`, which applications name in their own styles. Newer
@@ -40,6 +42,20 @@ export function woff2Sources(css: string): { css: string; fonts: string[] } {
 }
 
 /**
+ * A face without ink for every icon that `css` names. Many icons have the code point of a real character, such as a
+ * Chinese or an Arabic letter. While the part for such an icon is on its way, a browser looks further and draws the
+ * letter from a font of the system. With this face it finds an empty place, one em wide like the icon. The face stands
+ * in the stylesheet itself, so it is there before the first icon, and before the parts, which take precedence over it.
+ */
+export function emptyIconFace(css: string): string {
+  const ranges = codeRanges([...css.matchAll(/content:\s*"\\([0-9a-f]+)"/g)].map((match) => Number.parseInt(match[1]!, 16)));
+  if (!ranges.length) throw new Error("@k2b/ui found no icon in the Tabler stylesheet");
+  const hex = (point: number) => point.toString(16);
+  const covered = ranges.map(([first, last]) => `U+${hex(first)}${last > first ? `-${hex(last)}` : ""}`).join(",");
+  return `@font-face{font-family:"tabler-icons";font-style:normal;font-weight:400;src:url(${EMPTY_FONT}${emptyFont(ranges).toString("base64")})format("truetype");unicode-range:${covered}}`;
+}
+
+/**
  * Writes `tabler.css` and one content-named WOFF2 file per Tabler font face to `outdir`. Bun would inline small font
  * files as data URLs, which turns the split fonts of Tabler 3.50 into a megabyte of blocking CSS, so the fonts are
  * copied here and reach the bundler only as external files. `webfont` is the Tabler stylesheet that the preset's
@@ -63,11 +79,11 @@ export async function buildTablerPreset(outdir: string, webfont = Bun.resolveSyn
   const work = await mkdtemp(join(tmpdir(), "k2b-ui-tabler-"));
   try {
     const entry = join(work, "tabler.css");
-    await writeFile(entry, `${css}\n${source.slice(importRule.length)}`);
+    await writeFile(entry, `${emptyIconFace(css)}\n${css}\n${source.slice(importRule.length)}`);
     const result = await Bun.build({ entrypoints: [entry], external: ["*.woff2"], minify: true });
     if (!result.success) throw new AggregateError(result.logs, "@k2b/ui tabler stylesheet build failed");
     const preset = await result.outputs[0]!.text();
-    if (preset.includes("data:font/")) throw new Error("@k2b/ui icon preset must not inline a font");
+    if (preset.replace(EMPTY_FONT, "").includes("data:font/")) throw new Error("@k2b/ui icon preset must not inline an icon font");
     // The minified glyph names are UTF-8 characters. A page without a declared encoding would read them as Latin-1,
     // which no unicode-range face covers, so the split font would never load; the preset declares its encoding.
     await writeFile(resolve(outdir, "tabler.css"), `@charset "UTF-8";\n${preset}`);

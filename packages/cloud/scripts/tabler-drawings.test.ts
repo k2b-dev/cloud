@@ -28,7 +28,10 @@ test("the icon font has every outline icon that Tabler draws", async () => {
 test("a browser finds a part of the font for every icon", async () => {
   const sheet = await iconSheet();
   const covered = new Set<number>();
-  for (const [, ranges] of sheet.matchAll(/unicode-range:([^;}]+)/g))
+  // Not the first face, which only keeps an empty place for every icon until its part is there.
+  const parts = [...sheet.matchAll(/@font-face\{[^}]*\}/g)].map(([face]) => face).filter((face) => face.includes(".woff2"));
+  expect(parts.length).toBeGreaterThan(40);
+  for (const [, ranges] of parts.join("").matchAll(/unicode-range:([^;}]+)/g))
     for (const range of ranges!.split(",")) {
       // `U+1021?` is every point from 10210 to 1021F.
       const [first, last = first] = range.trim().slice(2).split("-");

@@ -63,11 +63,82 @@ describe("Tabler icon preset", () => {
       await tab.evaluate(() => document.fonts.ready);
       const after = await measure();
 
-      expect([before.font, after.font]).toEqual([["loading"], ["loaded"]]);
+      // The face that keeps the places empty stands in the stylesheet, so it may be there before the parts.
+      expect(before.font).toContain("loading");
+      expect(after.font).toEqual(["loaded"]);
       expect(after.boxes.filter((box) => box.startsWith("i.ti ")).map((box) => box.split(" ").at(-1))).toEqual(["14", "14", "20"]);
       expect(before.boxes).toEqual(after.boxes);
     } finally {
       firstFrame.resolve();
+      await tab.close();
+    }
+  }, 30_000);
+
+  test("a menu that opens long after the page keeps an empty place for an icon until it is there", async () => {
+    const loaded = ["search", "check"];
+    // Both have the code point of a letter: a Chinese and an Arabic one.
+    const late = ["user-down", "lock-open-2"];
+    const tab = await browser.newPage();
+    const menuDrawn = Promise.withResolvers<void>();
+    try {
+      await tab.route("http://icons.test/**", async (route) => {
+        const { pathname } = new URL(route.request().url());
+        if (pathname === "/")
+          return route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html><html><head><meta charset="utf-8"><style>${preset}</style></head><body style="font:16px/1.5 sans-serif">${loaded.map((name) => `<i class="ti ti-${name}"></i>`).join(" ")}<div id="menu"></div></body></html>`,
+          });
+        if (pathname.endsWith(".woff2")) {
+          if (!pathname.includes("-core-")) await menuDrawn.promise;
+          return route.fulfill({ contentType: "font/woff2", path: resolve(dist, pathname.slice(1)) });
+        }
+        return route.fulfill({ status: 404, body: "" });
+      });
+      await tab.goto("http://icons.test/");
+      const settled = () => [...document.fonts].every((face) => face.status !== "loading");
+      await tab.waitForFunction(settled);
+      // In its first three seconds, a page hides the text of a font that is on its way. The menu opens after that.
+      await tab.waitForFunction(() => performance.now() > 3500);
+      await tab.evaluate(
+        (names) => {
+          document.querySelector("#menu")!.innerHTML = names
+            .map((name) => `<div><i class="ti ti-${name}"></i> <span>${name}</span></div>`)
+            .join("");
+        },
+        [...loaded, ...late],
+      );
+      // A picture of the page would wait for the held font, so a canvas draws the same characters with the same font.
+      const measure = () =>
+        tab.evaluate(() => {
+          const visible = (text: string, family: string) => {
+            const canvas = Object.assign(document.createElement("canvas"), { width: 60, height: 60 });
+            const context = canvas.getContext("2d")!;
+            context.font = `30px ${family}`;
+            context.fillText(text, 10, 40);
+            return context.getImageData(0, 0, 60, 60).data.some((value) => value > 0);
+          };
+          const icons = [...document.querySelectorAll("#menu .ti")].map((icon) => getComputedStyle(icon, "::before"));
+          return {
+            icons: icons.map((icon) => visible(icon.content.slice(1, -1), icon.fontFamily)),
+            letters: icons.slice(2).map((icon) => visible(icon.content.slice(1, -1), "sans-serif")),
+            labels: [...document.querySelectorAll("#menu span")].map((label) => {
+              const { x, y, width, height } = label.getBoundingClientRect();
+              return { x, y, width, height };
+            }),
+          };
+        });
+      const before = await measure();
+      menuDrawn.resolve();
+      await tab.waitForFunction(settled);
+      const after = await measure();
+
+      // Without a letter in the fonts of the system, this test would prove nothing.
+      expect(before.letters).toContain(true);
+      expect(before.icons).toEqual([true, true, false, false]);
+      expect(after.icons).toEqual([true, true, true, true]);
+      expect(after.labels).toEqual(before.labels);
+    } finally {
+      menuDrawn.resolve();
       await tab.close();
     }
   }, 30_000);

@@ -76,7 +76,8 @@ for (const [device, width] of [
           });
           return [...statuses];
         });
-      expect(await fontStatus()).toEqual(["loading"]);
+      // The face that keeps the places empty stands in the stylesheet, so it may be there already.
+      expect(await fontStatus()).toContain("loading");
       const before = await geometry();
       expect(before.filter((_, index) => index % 2 === 0).map((box) => box.width)).toEqual([24, 24, 24]);
       release();

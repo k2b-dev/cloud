@@ -250,7 +250,9 @@ keeps its unversioned URL.
 
 Core's icon stylesheet references each Tabler WOFF2 file of the icon preset at
 `/public/fonts/tabler-icons-<sha256>.woff2`. The font is divided into about
-fifty files, and a browser loads only those whose icons a page shows. Each
+fifty files, and a browser loads only those whose icons a page shows. The
+stylesheet itself holds a small font with empty glyphs, so the place of an icon
+stays empty until its file is there. Each
 filename hashes the font bytes; production
 serves them with immutable cache headers. The existing verified Cloud app asset
 catalog includes these fonts and their SHA-256, so a warm service worker can
