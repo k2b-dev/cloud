@@ -16,11 +16,17 @@ Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-
 
 **Breaking:** Cloud has no Projects any more. Chats that were started in a Project stay in the
 chat list of their owner and answer without it: for a new answer, Cloud reads no instructions,
-knowledge, files, or references of the Project, and it does not use its default model. The owner can
+knowledge, files, or references of the Project, and it no longer reads its default model. The owner can
 go on also when they had lost their access to the Project. Nobody else gets access to the chat.
 
 What a chat already holds from its Project belongs to the chat and stays, for example the result of an
 earlier tool call. The model still gets it as part of the history, and only the owner of the chat sees it.
+
+A chat also keeps the model of its last answer until somebody chooses another one, even if that was the
+default model of the Project. This is the same in every chat: a message that names no model, an alarm, and
+a message from a Code go on with that model. If the owner of the chat may not use it, the message is
+refused and the alarm counts as missed. If the model was deleted, Cloud uses the class the person chose,
+or else Balanced, and says so in the chat.
 
 The stored Projects, their knowledge, files, links and grants, and the Project of a chat stay in the
 database. Nothing in Cloud shows or changes them. You need no migration.

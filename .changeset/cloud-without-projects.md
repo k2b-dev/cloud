@@ -3,7 +3,7 @@
 "@k2b/cloud-product": minor
 ---
 
-**Breaking:** Projects are gone from Cloud. Chats that were started in a Project stay in the chat list of their owner and answer without the Project: for a new answer, Cloud reads none of its instructions, knowledge, files, or references, and does not use its default model. What a chat already holds from its Project stays in the chat, for example the result of an earlier tool call, and only the owner of the chat sees it. The owner can go on also when they had lost their access to the Project, and nobody else gets access to the chat. The stored Projects, their knowledge, files, links, and grants stay in the database, and you need no migration.
+**Breaking:** Projects are gone from Cloud. Chats that were started in a Project stay in the chat list of their owner and answer without the Project: for a new answer, Cloud reads none of its instructions, knowledge, files, or references, and no longer reads its default model. What a chat already holds from its Project stays in the chat, for example the result of an earlier tool call, and only the owner of the chat sees it. A chat also keeps the model of its last answer until somebody chooses another one, even if that was the default model of the Project. As in every chat, its owner must be allowed to use the model. The owner can go on also when they had lost their access to the Project, and nobody else gets access to the chat. The stored Projects, their knowledge, files, links, and grants stay in the database, and you need no migration.
 
 What people notice:
 
