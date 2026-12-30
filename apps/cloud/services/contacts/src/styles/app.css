@@ -140,17 +140,6 @@
   }
 }
 
-/* The name takes the app ink while the pointer or the keyboard focus is anywhere in its row. The rule names what it
-   colors: with `group-focus-within` each step of the focus styles rows that did not change. */
-.contacts-list__item:focus-within .contacts-list__name {
-  color: var(--ui-app-accent-text);
-}
-@media (hover: hover) {
-  .contacts-list__item:hover .contacts-list__name {
-    color: var(--ui-app-accent-text);
-  }
-}
-
 /* The focused editor has its own compact list chrome. CSS follows the actual
    editor in SSR and after hydration, so leaving it restores all normal tools. */
 .contacts-results__compact-heading,

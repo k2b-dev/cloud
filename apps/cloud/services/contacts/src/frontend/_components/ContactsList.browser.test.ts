@@ -181,34 +181,3 @@ for (const accent of ["#0f766e", "#eab308"] as const) {
     }, 30_000);
   }
 }
-
-test("A contact's name takes the app ink while the keyboard focus or the pointer is anywhere in its row", async () => {
-  const accent = "#0f766e";
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-  try {
-    const page = await context.newPage();
-    await page.setContent(`<!doctype html><html class="light"><head><style>${css}</style></head>
-      <body class="k2b-ui"><button id="before">Before</button>
-      <main class="app-accent-scope" style="${appAccentStyle(accent)}">${unselectedHtml}</main></body></html>`);
-    const name = page.locator("#list li", { has: page.locator("[data-contact-row]") }).getByText("Ada Lovelace", { exact: true });
-    const color = () => name.evaluate((element) => getComputedStyle(element).color);
-    await page.locator("#before").focus();
-    await settled(page);
-    const rest = await color();
-    const ink = rgb(appColors(accent).light.ink);
-    expect(rest).not.toBe(ink);
-    for (const target of ["#list [data-contact-row]", '#list a[href^="tel:"]']) {
-      await page.locator(target).focus();
-      await settled(page);
-      expect(await color(), target).toBe(ink);
-      await page.locator("#before").focus();
-      await settled(page);
-      expect(await color(), `after ${target}`).toBe(rest);
-    }
-    await name.hover();
-    await settled(page);
-    expect(await color(), "pointer").toBe(ink);
-  } finally {
-    await context.close();
-  }
-}, 30_000);

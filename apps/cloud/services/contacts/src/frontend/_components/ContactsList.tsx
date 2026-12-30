@@ -117,7 +117,7 @@ export default function ContactsList(props: Props) {
             const isChecked = () => props.selectedIds?.includes(contact.id) ?? false;
 
             return (
-              <li class="contacts-list__item relative">
+              <li class="group/contact relative">
                 <Show when={props.selectionMode}>
                   <span class="contacts-list__selection absolute left-3 top-1/2 z-10 flex -translate-y-1/2 items-center">
                     <Checkbox
@@ -145,7 +145,7 @@ export default function ContactsList(props: Props) {
                   <span class="min-w-0 flex-1">
                     <span class="flex min-w-0 items-center gap-2">
                       <span
-                        class="contacts-list__name truncate text-sm font-medium transition-colors"
+                        class="truncate text-sm font-medium transition-colors group-hover/contact:text-[var(--ui-app-accent-text)] group-focus-within/contact:text-[var(--ui-app-accent-text)]"
                         classList={{ "app-accent-text": isSelected(), "text-primary": !isSelected() }}
                       >
                         {name()}
