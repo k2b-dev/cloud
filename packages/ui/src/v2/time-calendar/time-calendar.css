@@ -2501,6 +2501,10 @@
   border-radius: 6px;
   color: var(--k2-grip);
 }
+/* It only passes below a pointer that rests, which means the day or the hour there. */
+.k2-ui .k2-tcal-plus[data-passing] {
+  pointer-events: none;
+}
 /* Drawn here and not as an icon of the font, so that it is there with the first movement of the pointer. */
 .k2-ui .k2-tcal-plus::before,
 .k2-ui .k2-tcal-plus::after {

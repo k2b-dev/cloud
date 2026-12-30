@@ -72,6 +72,12 @@ export const focusMonth = (from: Day, weeks: number): Month => {
   return best;
 };
 
+/** The one day of these weeks where the Tab key stops: the chosen one, or where the month in focus begins. */
+export const tabDayOf = (chosen: Day, { from, weeks }: { from: Day; weeks: number }, wholeMonth: boolean): Day => {
+  if (chosen >= from && chosen < from + 7 * weeks) return chosen;
+  return wholeMonth ? Math.max(from, firstOfMonth(focusMonth(from, weeks))) : from;
+};
+
 /** The first week of the band for a day: its own, or in a month the one of the 1st, unless the day would not show then. */
 export const topWeekFor = (day: Day, weeks: number, whole: boolean, weekStart: WeekStart): Day => {
   const own = startOfWeek(day, weekStart);
