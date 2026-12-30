@@ -105,9 +105,9 @@ used by your resource service:
 import { appAccess, type ResourceAppAccessAdapter } from "@k2b/cloud";
 import {
   buildAccessPrincipalCondition,
+  objectOfAccount,
   type ResourceAccessAdapter,
 } from "@k2b/cloud/server";
-import { isCodeAccount } from "@k2b/cloud/services";
 import { workspaceAccess } from "./service/access";
 
 const workspace = {
@@ -115,9 +115,8 @@ const workspace = {
   async hasAnyRight(subject, { authority, db, signal }) {
     signal.throwIfAborted();
     // The key of a workspace stays at its workspace. An account of another app has no binding here, and Code has none at all.
-    const account = "serviceAccount" in authority.actor ? authority.actor.serviceAccount : null;
-    const owner = account && !isCodeAccount(account) ? account.owner : undefined;
-    const bound = owner?.kind === "resource" && owner.ref.type === "inventory.workspace" ? owner.ref.id : null;
+    const object = objectOfAccount(authority);
+    const bound = object?.type === "inventory.workspace" ? object.id : null;
     const principal = buildAccessPrincipalCondition({
       subject,
       columns: {

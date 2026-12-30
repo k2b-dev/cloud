@@ -475,7 +475,7 @@ the credential allows, because an API key without scopes has no limit of its own
 ```ts
 import type { AccessSubject } from "@k2b/cloud/contracts";
 import { hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
-import { isCodeAccount, mail } from "@k2b/cloud/services";
+import { mail } from "@k2b/cloud/services";
 import { fail } from "@k2b/stdlib";
 
 export const createInvoiceMailReader =
@@ -490,12 +490,9 @@ export const createInvoiceMailReader =
     if (!page.ok) return page;
     const record = page.data.items[0];
     if (!record || record.appId !== "invoices" || record.ref?.scope !== "invoice") return hidden();
-    // The account of an object stays at its object. A person has no service account, and Code reaches what was shared with it.
-    if ("serviceAccount" in actor && !isCodeAccount(actor.serviceAccount)) {
-      const { owner } = actor.serviceAccount;
-      if (!owner) return hidden();
-      if (owner.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
-    }
+    // The account of an object stays at its object.
+    const object = objectOfAccount(authority);
+    if (object && (object.type !== "backoffice.invoice" || object.id !== record.ref.id)) return hidden();
     if (!(await mayReadInvoice(accessSubject, record.ref.id))) return hidden();
     return mail.content(record.id, { actor, requestId });
   };

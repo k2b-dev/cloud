@@ -9,8 +9,8 @@ import type {
   PlatformPermission,
   RequestActor,
 } from "@k2b/cloud/contracts";
-import { type AuthContext, auth, hasCredentialScope, type RequestAuthority } from "@k2b/cloud/server";
-import { isCodeAccount, mail, renderHtmlToPdf } from "@k2b/cloud/services";
+import { type AuthContext, auth, hasCredentialScope, objectOfAccount, type RequestAuthority } from "@k2b/cloud/server";
+import { mail, renderHtmlToPdf } from "@k2b/cloud/services";
 import { createPgOutbox } from "@k2b/cloud/services/outbox";
 import { fail } from "@k2b/stdlib";
 import { Hono } from "hono";
@@ -258,12 +258,9 @@ export const createInvoiceMailReader =
     if (!page.ok) return page;
     const record = page.data.items[0];
     if (!record || record.appId !== "invoices" || record.ref?.scope !== "invoice") return hidden();
-    // The account of an object stays at its object. A person has no service account, and Code reaches what was shared with it.
-    if ("serviceAccount" in actor && !isCodeAccount(actor.serviceAccount)) {
-      const { owner } = actor.serviceAccount;
-      if (!owner) return hidden();
-      if (owner.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
-    }
+    // The account of an object stays at its object.
+    const object = objectOfAccount(authority);
+    if (object && (object.type !== "backoffice.invoice" || object.id !== record.ref.id)) return hidden();
     if (!(await mayReadInvoice(accessSubject, record.ref.id))) return hidden();
     return mail.content(record.id, { actor, requestId });
   };

@@ -153,7 +153,7 @@ test("invoice content checks source, actual ref, scopes, resource binding and do
         "request",
       );
     expect(await byAccount({})).toEqual(hidden);
-    expect(await byAccount({ owner: undefined })).toEqual(hidden);
+    await expect(byAccount({ owner: undefined })).rejects.toThrow("does not name its object");
     expect(content).not.toHaveBeenCalled();
     expect(await byAccount({ owner: { kind: "resource", ref: { type: "backoffice.invoice", id: "42" } } })).toMatchObject({ ok: true });
     expect(await read(record.id, authority, "request")).toMatchObject({ ok: true, data: { text: "approved" } });

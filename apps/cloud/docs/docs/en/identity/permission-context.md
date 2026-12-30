@@ -36,17 +36,10 @@ import {
   authorizedId,
   createPermissionContext,
   grantRule,
+  objectOfAccount,
   type RequestAuthority,
 } from "@k2b/cloud/server";
-import { isCodeAccount } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
-
-/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
-const objectOfAccount = ({ actor }: RequestAuthority) => {
-  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
-  const { owner } = actor.serviceAccount;
-  return owner?.kind === "resource" ? owner.ref : null;
-};
 
 const document = grantRule({
   name: "inventory.document",

@@ -10,22 +10,15 @@ import {
   defineRule,
   getEffectivePermissions,
   grantRule,
+  objectOfAccount,
   type PermissionLevel,
   type RequestAuthority,
   respond,
 } from "@k2b/cloud/server";
-import { isCodeAccount } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 
 const canonicalize = (id: string) => (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null);
-
-/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
-const objectOfAccount = ({ actor }: RequestAuthority) => {
-  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
-  const { owner } = actor.serviceAccount;
-  return owner?.kind === "resource" ? owner.ref : null;
-};
 
 const document = grantRule({
   canonicalize,

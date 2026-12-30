@@ -11,16 +11,16 @@ import {
   getEffectivePermissions,
   getLocale,
   grantRule,
+  objectOfAccount,
   ok,
   type PermissionContext,
   type PermissionLevel,
-  type RequestAuthority,
   type ResourceAccessAdapter,
   type Result,
   readCodeOwnerAccount,
   requestCaller,
 } from "@k2b/cloud/server";
-import { isCodeAccount, type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import type { SQL } from "bun";
 import { type Context, Hono } from "hono";
 
@@ -101,13 +101,6 @@ export const provisionItemServiceAccount = async (input: {
   if (!access.ok) return access;
 
   return serviceAccount;
-};
-
-/** The object that a service account stays at. Null for a person and for every other account, also that of a Code. */
-const objectOfAccount = ({ actor }: RequestAuthority) => {
-  if (!("serviceAccount" in actor) || isCodeAccount(actor.serviceAccount)) return null;
-  const { owner } = actor.serviceAccount;
-  return owner?.kind === "resource" ? owner.ref : null;
 };
 
 const item = grantRule({
