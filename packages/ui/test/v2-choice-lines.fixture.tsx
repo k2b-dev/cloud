@@ -2,7 +2,8 @@ import { createSignal } from "solid-js";
 import { Button, Choice, type ChoiceDetailedOption, Dialog, Field, Workspace } from "../src/v2";
 
 export type Scene = {
-  kind: "points" | "boxes" | "cards";
+  /** `chips` and `several` (chips of which several may be chosen) show the words alone. */
+  kind: "points" | "boxes" | "cards" | "chips" | "several";
   lang: "de" | "en";
   /**
    * `invoices`: the example of the issue. `plain`: words alone. `short`: short words with short amounts. `amounts`:
@@ -15,8 +16,10 @@ export type Scene = {
   locked?: string[];
   /** The page holds no value: the choice keeps its own. */
   own?: boolean;
-  /** The page hears of a change and keeps its value. */
-  declines?: boolean;
+  /** The page hears of a change and takes the value only with `answer`, as one that saves first. */
+  late?: boolean;
+  /** `lock` changes the options in place, as a store does, and not with new objects. */
+  kept?: boolean;
   required?: boolean;
   dialog?: "usual" | "wide";
   error?: string;
@@ -32,6 +35,8 @@ declare global {
       setOptions: (change: (options: Item[]) => Item[]) => void;
       lock: (values: string[]) => void;
       setValue: (value: string[]) => void;
+      /** The page answers every change it has heard of, in their order, or refuses them all and stays at its value. */
+      answer: (refuses?: boolean) => void;
     };
   }
 }
@@ -106,25 +111,47 @@ const optionsOf = (scene: Scene): Item[] => {
 export const Fixture = (props: { scene: Scene }) => {
   const { scene } = props;
   const t = words[scene.lang];
-  const [options, setOptions] = createSignal(optionsOf(scene));
+  const [kept, setKept] = createSignal(scene.locked ?? []);
+  const inPlace = (option: Item): Item => ({
+    ...option,
+    get unavailable() {
+      return kept().includes(option.value) ? t.reason : undefined;
+    },
+  });
+  const [options, setOptions] = createSignal(scene.kept ? optionsOf(scene).map(inPlace) : optionsOf(scene));
   const [value, setValue] = createSignal<string[]>(scene.value ?? ["a"]);
   const calls: (string | string[])[] = [];
+  const waiting: string[][] = [];
   if (typeof window !== "undefined")
     window.__choice = {
       calls,
       setOptions,
-      lock: (values) =>
-        setOptions((all) => all.map((option): Item => ({ ...option, unavailable: values.includes(option.value) ? t.reason : undefined }))),
+      lock: (values) => {
+        if (scene.kept) setKept(values);
+        else
+          setOptions((all) =>
+            all.map((option): Item => ({ ...option, unavailable: values.includes(option.value) ? t.reason : undefined })),
+          );
+      },
       setValue,
+      answer: (refuses) => {
+        for (const next of waiting.splice(0)) setValue(refuses ? [...value()] : next);
+      },
     };
   const change = (next: string | string[]) => {
     calls.push(next);
-    if (scene.declines) return;
-    setValue(typeof next === "string" ? [next] : next);
+    const values = typeof next === "string" ? [next] : next;
+    if (scene.late) waiting.push(values);
+    else setValue(values);
   };
+  const bare = () => options().map(({ value, label }) => ({ value, label }));
   const choice = () => (
     <Field label={t.question} hint={t.hint} required={scene.required} error={scene.error}>
-      {scene.kind === "boxes" ? (
+      {scene.kind === "chips" ? (
+        <Choice name="invoice" inline options={bare()} value={value()[0]} onChange={change} />
+      ) : scene.kind === "several" ? (
+        <Choice name="invoice" inline multiple options={bare()} value={value()} onChange={change} />
+      ) : scene.kind === "boxes" ? (
         <Choice
           name="invoice"
           multiple

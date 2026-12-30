@@ -77,7 +77,7 @@ const state = async (page: Page) => {
     sent: new FormData(document.querySelector("form")!).getAll("invoice"),
     calls: window.__choice.calls,
     shown: [...document.querySelectorAll("label")]
-      .filter((label) => label.querySelector(".k2-mark [data-checked]"))
+      .filter((label) => label.querySelector(".k2-mark [data-checked], .k2-chip[data-pressed]"))
       .map((label) => label.querySelector("input")!.value),
   }));
 };
@@ -194,11 +194,17 @@ for (const kind of kinds) {
     }));
 
   // the marks alone can look right while the browser holds another answer, so every step reads both
-  for (const own of [false, true])
-    test(`${kind}: the form sends what shows as chosen after every step of a long walk, the ${own ? "choice" : "page"} holds the value`, () =>
-      withScene({ kind, lang: "en", value: ["a"], locked: [], own }, async (page) => {
+  for (const [holder, how] of [
+    ["the page holds the value", {}],
+    ["the choice holds the value", { own: true }],
+    ["the page answers later or refuses", { late: true }],
+    ["the page answers later or refuses, and locks in place", { late: true, kept: true }],
+  ] as const)
+    test(`${kind}: the form sends what shows as chosen after every step of a long walk, ${holder}`, () =>
+      withScene({ kind, lang: "en", value: ["a"], locked: [], ...how }, async (page) => {
         const wrong = await page.evaluate(
-          ({ several, own }) => {
+          ({ several, own, late }) => {
+            let waiting = false;
             let seed = 7026;
             const random = (below: number) => {
               seed = (seed * 48271) % 2147483647;
@@ -212,6 +218,7 @@ for (const kind of kinds) {
                 const open = inputs().filter((one) => !one.disabled);
                 const input = open[random(open.length || 1)];
                 input?.click();
+                waiting = late;
                 return input?.value;
               },
               lock: () => {
@@ -232,6 +239,12 @@ for (const kind of kinds) {
                 window.__choice.setValue(next);
                 return next;
               },
+              answer: () => {
+                const refuses = random(3) === 0;
+                window.__choice.answer(refuses);
+                waiting = false;
+                return refuses ? "no" : "yes";
+              },
               // some leave, come back or change places
               options: () => {
                 const next = some(3);
@@ -242,11 +255,23 @@ for (const kind of kinds) {
                 return next;
               },
             };
-            const names = ["press", "press", "press", "lock", "lock", "unlock", "value", "options"] as const;
+            const names = [
+              "press",
+              "press",
+              "press",
+              "lock",
+              "lock",
+              "unlock",
+              "value",
+              "options",
+              ...(late ? (["answer", "answer"] as const) : []),
+            ] as const;
             const path: string[] = [];
             for (let step = 0; step < 300; step++) {
               const name = names[random(names.length)]!;
               path.push(`${name} ${steps[name]() ?? ""}`);
+              // until the page has answered, the browser shows the form what the person pressed last
+              if (waiting) continue;
               const all = inputs();
               const shown = all.filter((one) => one.closest("label")!.querySelector(".k2-mark [data-checked]"));
               const list = (some: HTMLInputElement[]) => some.map((one) => one.value).join();
@@ -256,22 +281,10 @@ for (const kind of kinds) {
             }
             return "";
           },
-          { several: kind === "boxes", own },
+          { several: kind === "boxes", own: "own" in how, late: "late" in how },
         );
         expect(wrong).toBe("");
       }));
-
-  test(`${kind}: a change the page declines leaves the form as the choice shows it`, () =>
-    withScene({ kind, lang: "en", value: ["b"], locked: ["b"], declines: true }, async (page) => {
-      const several = kind === "boxes";
-      await card(page, "a").click();
-      expect(await state(page)).toEqual({ sent: [], calls: [several ? ["a", "b"] : "a"], shown: ["b"] });
-      await page.evaluate(() => window.__choice.lock([]));
-      expect(await state(page)).toMatchObject({ sent: ["b"], shown: ["b"] });
-      await option(page, "c").focus();
-      await page.keyboard.press("Space");
-      expect(await state(page)).toMatchObject({ sent: ["b"], shown: ["b"] });
-    }));
 
   test(`${kind}: the focus stays with its option when the order changes, and with the group when all are locked`, () =>
     withScene({ kind, lang: "en", value: ["b"], locked: [] }, async (page) => {
@@ -570,6 +583,86 @@ for (const kind of kinds) {
         expect(strengths).toEqual(Array.from({ length: 4 }, () => ["0.5", "1"]));
       }));
 }
+
+for (const kind of [...kinds, "chips", "several"] as const)
+  for (const options of ["plain", "invoices"] as const)
+    test(`${kind}: a person can change their mind while the page has not answered yet, ${options}`, () =>
+      withScene({ kind, lang: "en", options, value: ["a"], locked: [], late: true }, async (page) => {
+        const several = kind === "boxes" || kind === "several";
+        const answer = async () => {
+          await page.evaluate(() => window.__choice.answer());
+          return state(page);
+        };
+        const calls: (string | string[])[] = [];
+        await card(page, "b").click();
+        // the page has not answered: the old option still shows as chosen
+        expect((await state(page)).shown).toEqual(["a"]);
+        await card(page, several ? "b" : "a").click();
+        calls.push(...(several ? [["a", "b"], ["a"]] : ["b", "a"]));
+        expect(await answer()).toEqual({ sent: ["a"], calls, shown: ["a"] });
+        if (several) return;
+        // the same by the arrow keys
+        await option(page, "a").focus();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowUp");
+        calls.push("b", "a");
+        expect(await answer()).toEqual({ sent: ["a"], calls, shown: ["a"] });
+        // a second press on the same option tells the page nothing new
+        await card(page, "b").click();
+        await card(page, "b").click();
+        calls.push("b");
+        expect(await answer()).toEqual({ sent: ["b"], calls, shown: ["b"] });
+        if (options === "plain") return;
+        // away from a locked option, and on to another one before the answer
+        await page.evaluate(() => window.__choice.lock(["b"]));
+        await card(page, "c").click();
+        await card(page, "d").click();
+        await card(page, "c").click();
+        calls.push("c", "d", "c");
+        expect(await answer()).toEqual({ sent: ["c"], calls, shown: ["c"] });
+      }));
+
+for (const kind of kinds)
+  test(`${kind}: a lock, an option that leaves and a new order take no press back while the page has not answered yet`, () =>
+    withScene({ kind, lang: "en", value: ["a"], locked: [], late: true, kept: true }, async (page) => {
+      const several = kind === "boxes";
+      const between = {
+        "locked and open again": () => {
+          window.__choice.lock(["a"]);
+          window.__choice.lock([]);
+        },
+        "another one locked": () => window.__choice.lock(["c"]),
+        "one leaves": () => window.__choice.setOptions((all) => all.filter((one) => one.value !== "d")),
+        "a new order": () => window.__choice.setOptions((all) => [...all].reverse()),
+      };
+      const answer = async () => {
+        await page.evaluate(() => window.__choice.answer());
+        return state(page);
+      };
+      const calls: (string | string[])[] = [];
+      for (const [name, change] of Object.entries(between)) {
+        await card(page, "b").click();
+        await page.evaluate(change);
+        await card(page, several ? "b" : "a").click();
+        calls.push(...(several ? [["a", "b"], ["a"]] : ["b", "a"]));
+        expect({ name, ...(await answer()) }).toEqual({ name, sent: ["a"], calls, shown: ["a"] });
+      }
+      if (several) return;
+      const heard = (await state(page)).calls.length;
+      // the chosen one is locked first, so it stood outside the group while another one was pressed
+      await page.evaluate(() => window.__choice.lock(["a"]));
+      await card(page, "b").click();
+      await page.evaluate(() => window.__choice.lock([]));
+      await card(page, "a").click();
+      const back = await answer();
+      expect({ ...back, calls: back.calls.slice(heard) }).toEqual({ sent: ["a"], calls: ["b", "a"], shown: ["a"] });
+      // locked after the press: a second press tells the page nothing new
+      await card(page, "b").click();
+      await page.evaluate(() => window.__choice.lock(["a"]));
+      await card(page, "b").click();
+      const once = await answer();
+      expect({ ...once, calls: once.calls.slice(heard + 2) }).toEqual({ sent: ["b"], calls: ["b"], shown: ["b"] });
+    }));
 
 for (const lang of ["de", "en"] as const)
   for (const [options, columns] of [

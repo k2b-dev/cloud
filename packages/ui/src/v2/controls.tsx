@@ -3092,10 +3092,8 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const initial = untrack(given);
   const [own, setOwn] = createSignal<readonly string[]>(initial);
   const chosen = () => (props.onChange ? given() : own());
-  /** Puts the browser's own marks, which the form sends, back to what the choice shows. */
-  const show = () => {
-    for (const input of inputs()) input.checked = chosen().includes(input.value);
-  };
+  // The browser's own marks stay as the person left them until the value changes: a page may answer later, and until
+  // then a press on the option that still shows as chosen has to reach it too.
   const choose = (value: string, on: boolean) => {
     if (props.multiple) {
       const next = on ? [...chosen().filter((each) => each !== value), value] : chosen().filter((each) => each !== value);
@@ -3108,8 +3106,6 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
       setOwn([value]);
       props.onChange?.(value);
     }
-    // the browser marked the pressed one by itself, and the page may have kept its value
-    show();
   };
   /**
    * The chosen option is locked. A browser lets the Tab key into a group of points only at the chosen one, and that one
@@ -3124,11 +3120,13 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
     setOwn(initial);
     // A choice the page holds stays as the page holds it: the reset puts the inputs back to their defaults, so one
     // task later they show the page's choice again, and the form sends what the page holds.
-    const left = group;
+    const inputs = group;
     if (props.onChange)
       setTimeout(() => {
         // a group that left before the task (a dialog that closes on reset) has no inputs to set any more
-        if (left.isConnected) show();
+        if (!inputs.isConnected) return;
+        for (const input of inputs.querySelectorAll<HTMLInputElement>("input.k2-mark-input"))
+          input.checked = chosen().includes(input.value);
       });
   };
   onMount(() => {
@@ -3165,7 +3163,9 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   // one set of rows for both places below, so an option that gets its `end` later keeps its input
   const rows = resolveChildren(() => (
     <KeyedFor each={options()} by={(option) => option.value}>
-      {(option, index) => {
+      {(row, index) => {
+        // the same object is no change, also when another option comes, leaves or moves
+        const option = createMemo(row);
         const on = () => chosen().includes(option().value);
         const off = () => props.disabled || locked(option());
         const name = () => (lockedChosen() && on() ? undefined : props.name);
@@ -3193,14 +3193,25 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
             required={(field?.required && !props.multiple && !lockedChosen()) || undefined}
             ref={(input: HTMLInputElement) => {
               input.defaultChecked = initial.includes(untrack(option).value);
+              const join = (group: string | undefined) => {
+                if (group === undefined) input.removeAttribute("name");
+                else if (input.name !== group) input.name = group;
+              };
               // A checked point that joins a native group takes the mark from every other one. So one that is not chosen
               // lets go before it gets its name, and the chosen one takes the mark after it has its name.
               createRenderEffect(() => {
-                const [mark, sent] = [on(), name()];
+                const mark = on();
                 if (!mark) input.checked = false;
-                if (sent === undefined) input.removeAttribute("name");
-                else if (input.name !== sent) input.name = sent;
+                join(untrack(name));
                 if (mark) input.checked = true;
+              });
+              // The lock alone changes no mark, because the page may still owe an answer to a press: a point that comes
+              // back into the group leaves the mark with the one a person pressed since.
+              createRenderEffect(() => {
+                const group = name();
+                const back = group !== undefined && !input.name && !props.multiple;
+                if (back && (!untrack(on) || inputs().some((other) => other !== input && other.checked))) input.checked = false;
+                join(group);
               });
               // the box that is first now: options that change their order hand the sentence on
               if (props.multiple)
