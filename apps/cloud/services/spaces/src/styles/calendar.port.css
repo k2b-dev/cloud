@@ -296,7 +296,7 @@
 .sp-cal[data-view] .k2b-calendar-month__week {
   border-bottom-color: var(--sp-cal-n150);
 }
-.sp-cal[data-view] .k2b-calendar-month__week > * + * {
+.sp-cal[data-view] .k2b-calendar-month__week > :where(:not(:first-child)) {
   border-left: 1px solid var(--sp-cal-hair);
 }
 .sp-cal[data-view] .k2b-calendar-month__week-number {

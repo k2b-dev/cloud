@@ -5,7 +5,7 @@ section: Conventions
 order: 1284
 description: Look up visual UI, interaction, and accessibility rules with their canonical owners and checks.
 tags: [conventions, ui, interaction, accessibility, audit]
-updated: 2026-12-24
+updated: 2026-12-30
 ---
 
 # Frontend conventions
@@ -57,6 +57,7 @@ patterns with `rg -n` in the application's `src` directory.
 | UI-33 | Keep up to seven actions flat. Group longer menus by task in sets of two to five. Lead with frequent actions without a title, then use short localized headings. Keep Copy Cloud ID with sharing or at the end of the first group. Destructive actions come last in red. Space separates the groups, never a line, and a heading starts at the edge of the icons. | People can scan for a task without passing Delete to copy a link. | `bun scripts/check.ts menu-groups` checks literals. Check dynamic menus at their fullest. Count each submenu once and exclude value pickers, switchers and search results. | [Menu](/en/ui/v2/actions-and-menus) |
 | UI-34 | A button outside a `<form>`, or a key handler of your own, that saves typed dates or times asks the fields first: `createTypedFields` around them, and `if (!typed.check()) return;` at the start of the handler. | A date or time field keeps its last value while it refuses its text. Without the question the button stores a date that nobody sees, or none at all. | `bun scripts/check.ts refused-dates`; an exception names its reason with `refused-dates: allow <reason>`; Manual: type `31.11.2026`, press the button, and check that nothing is sent and the field has the focus. | [Type a date](/en/ui/input/date-picker#type-a-date-or-pick-one) |
 | UI-35 | A page that asks before leaving with unsaved changes, and has typed dates or times, counts what a field still holds: `typed.pending()` of `createTypedFields`. Discarding calls `reset` of each such field. | A day without its time, or text that is no date, never reaches the value of the page. A page that counts only its values closes, and the text is gone without a word. | Manual: type a day without a time, a time without a day, and `31.11.2026` into an empty field. Leave with a link, with Back, and with a reload. The page asks each time, and Discard empties the field. | [DateInput](/en/ui/v2/forms-and-input) |
+| UI-36 | In a stylesheet that every page loads, a rule with `+` or `~` names a class on at least one side, and `+ :not(.a)` does not count as a name. For the space between children use `gap` on the parent. Where the parent cannot do it, ask the child for its own place: `> :not(:first-child)`, or `:not(:nth-child(1 of :not([hidden])))` when hidden children do not count. Write `.a *`, not `[class~="a"] *`. | The browser notes for each rule which class, tag or attribute can make it apply. For `> * + *` it has nothing to note, so every element that comes or goes styles all elements after it again, with everything inside them. One such rule is enough: on a page with 3,400 elements it turned 0 into 3,282. `[class~="a"] *` does the same for every class that changes. | `bun scripts/check.ts css-page-wide-rules`; an exception stands in the rule with its reason. | [Semantic styling](/en/docs/frontend/styling-and-accessibility#style-app-owned-content-semantically) |
 
 ## Interaction and feedback (IX)
 

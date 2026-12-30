@@ -978,7 +978,7 @@
   margin: 0;
   white-space: pre-wrap;
 }
-.k2b-ui .k2b-markdown-editor .k2b-markdown-editor__read > * + * {
+.k2b-ui .k2b-markdown-editor .k2b-markdown-editor__read > :where(:not(:first-child)) {
   margin-block-start: 5px;
 }
 .k2b-ui .k2b-markdown-editor__read :is(ul, ol) {

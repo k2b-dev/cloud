@@ -162,17 +162,17 @@
 .it-tick > input:disabled {
   opacity: 0.55;
 }
-.it-tick > input + * {
+.it-tick > input + :where(.ti) {
   position: absolute;
   font-size: 12px;
   color: var(--k2-surface);
   opacity: 0;
   pointer-events: none;
 }
-.it-tick.it-tick-title > input + * {
+.it-tick.it-tick-title > input + :where(.ti) {
   font-size: 16px;
 }
-.it-tick > input:checked + * {
+.it-tick > input:checked + :where(.ti) {
   opacity: 1;
 }
 

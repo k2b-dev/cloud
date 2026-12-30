@@ -576,7 +576,7 @@
   border-bottom: 0;
 }
 
-.k2b-ui .k2b-calendar-month__week > * + * {
+.k2b-ui .k2b-calendar-month__week > :where(:not(:first-child)) {
   border-left: 1px solid var(--k2b-border);
 }
 
@@ -759,7 +759,7 @@
   grid-template-columns: 2rem repeat(7, minmax(0, 1fr));
 }
 
-.k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__week > * + * {
+.k2b-ui .k2b-calendar-month[data-lanes] .k2b-calendar-month__week > :where(:not(:first-child)) {
   border-left: 0;
 }
 
@@ -5520,11 +5520,11 @@
   color: var(--k2b-text-muted);
 }
 
-.k2b-ui .k2b-content-docs > * + * {
+.k2b-ui .k2b-content-docs > :where(:not(:first-child)) {
   @apply mt-6;
 }
 
-.k2b-ui .k2b-content-doc-section > * + * {
+.k2b-ui .k2b-content-doc-section > :where(:not(:first-child)) {
   @apply mt-3;
 }
 

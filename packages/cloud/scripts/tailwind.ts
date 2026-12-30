@@ -14,6 +14,19 @@ const colorMixPolyfill =
 const propertyFallback =
   /^@layer properties \{\n  @supports \(\(-webkit-hyphens: none\) and \( ?not \(margin-trim: inline\)\)\) or \(\(-moz-orient: inline\) and \( ?not \(color:rgb\(from red r g b\)\)\)\) \{\n    (?:\*, ::before, ::after, ::backdrop|:root, ?:host) \{\n      --/gm;
 
+// The typography plugin writes rules that depend on every element, so a small change styles the whole page again on
+// every page. It has no setting for them, so the build writes the same rules with a name in each place. `not-prose` was
+// an attribute selector on `class`, which every changed class touches; the class matches the same elements with the
+// same weight. What follows a heading was `*`; a list of the tags that a text can hold matches the same elements.
+const textTags =
+  "a, abbr, address, article, aside, audio, b, bdi, bdo, blockquote, br, button, canvas, center, cite, code, data, datalist, dd, del, " +
+  "details, dfn, dialog, dir, div, dl, dt, em, embed, fieldset, figcaption, figure, font, footer, form, h1, h2, h3, h4, h5, h6, header, " +
+  "hgroup, hr, i, iframe, img, input, ins, kbd, label, legend, li, main, map, mark, math, menu, meter, nav, object, ol, output, p, picture, " +
+  "pre, progress, q, ruby, s, samp, search, section, select, slot, small, solid-client, solid-island, span, strong, sub, summary, sup, svg, " +
+  "table, template, textarea, time, u, ul, var, video";
+const afterHeading = /:where\((h[1-6]|hr) ?\+ ?\*\)(?=:not\(:where\(\[class~="?not-prose)/g;
+const notProse = /\[class~="?not-prose"?\]/g;
+
 // Semicolons inside strings or functions belong to a value. A second
 // declaration on the same line is authored CSS and must remain untouched.
 const singleValue = (value: string): boolean => {
@@ -64,7 +77,9 @@ export function wrapTailwindPlugin(plugin: BunPlugin): BunPlugin {
           if (result?.loader !== "css" || !("contents" in result) || typeof result.contents !== "string") return result;
           const contents = result.contents
             .replace(colorMixPolyfill, unwrapColorMix)
-            .replace(propertyFallback, (match) => match.replace("margin-trim: inline", "margin-trim: block"));
+            .replace(propertyFallback, (match) => match.replace("margin-trim: inline", "margin-trim: block"))
+            .replace(afterHeading, `:where($1 + :where(${textTags}))`)
+            .replace(notProse, ".not-prose");
           return contents === result.contents ? result : { ...result, contents };
         });
         return wrappedBuild;
