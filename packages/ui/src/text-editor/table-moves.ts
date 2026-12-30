@@ -290,6 +290,20 @@ const textsBefore = (tables: readonly Table[], own: Mine[]) => {
   return texts;
 };
 type Cell = Table["lines"][number]["cells"][number];
+/** What stands in a cell beside one of the texts, the longest ones first, if `covers` says that it is this person's. */
+const beside = (cell: Cell, texts: readonly string[], covers: (more: string, text: string) => boolean): Range[] => {
+  for (const text of texts) {
+    const [lead = "", trail = ""] = added(text, cell.text) ?? [];
+    const more = bare(lead + trail);
+    if (!more || !covers(more, text)) continue;
+    return [
+      { from: cell.from, to: cell.from + lead.length },
+      { from: cell.to - trail.length, to: cell.to },
+    ].filter(({ from, to }) => from < to);
+  }
+  return [];
+};
+const longestFirst = (texts: Iterable<string>) => [...texts].sort((a, b) => b.length - a.length);
 /**
  * Letters of this person that the server took for the text of another cell when it wrote that one anew: the cell holds one
  * of the `texts`, and beside that only what `covers` says is theirs. `keep`: where their own cells begin, and their texts.
@@ -304,8 +318,7 @@ const swallowed = (
   typed?: Map<string, string>,
 ): Range[] => {
   const ranges: Range[] = [];
-  const sorted = (texts: Iterable<string>) => [...texts].sort((a, b) => b.length - a.length);
-  const longest = sorted(texts);
+  const longest = longestFirst(texts);
   for (const { cells, pipes } of tablesIn(seen.state).flatMap(({ lines }) => lines))
     for (const cell of cells) {
       const held = keep?.get(cell.from);
@@ -314,14 +327,8 @@ const swallowed = (
       if (!edges.some((pos) => pos !== undefined && fresh(seen.changes, pos))) continue;
       const others = cells.filter((other) => other !== cell);
       const old = typed?.get(cell.text);
-      for (const text of held ? sorted(held) : old === undefined ? longest : [old]) {
-        const [lead, trail] = added(text, cell.text) ?? [];
-        const more = bare(`${lead ?? ""}${trail ?? ""}`);
-        if (!more || !covers(more, others, text)) continue;
-        if (lead) ranges.push({ from: cell.from, to: cell.from + lead.length });
-        if (trail) ranges.push({ from: cell.to - trail.length, to: cell.to });
-        break;
-      }
+      const known = held ? longestFirst(held) : old === undefined ? longest : [old];
+      ranges.push(...beside(cell, known, (more, text) => covers(more, others, text)));
     }
   const place = (pos: number, side: number) => seen.real?.mapPos(pos, side) ?? pos;
   return ranges.map(({ from, to }) => ({ from: place(from, 1), to: place(to, -1) }));
@@ -533,6 +540,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   unsent.set(startState.doc, new Map(all.map(({ edit, at }) => [keyOf(at), edit])));
   const lost = new Map<Edit, Range[]>();
   const size = sizeOf(tablesIn(before.start));
+  let othersKnown: Set<string> | undefined;
+  const othersThen = () => (othersKnown ??= textsBefore(tablesIn(before.start), all));
   const textIn = (edit: Edit) => {
     const [own] = lettersOf(edit, update);
     return (edit.owed?.source ?? (own ? startState.sliceDoc(own.from, own.to) : "")).trim();
@@ -542,7 +551,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     const line = table && gridLine(table, at.r);
     const anew = !mine && line && edges(line, at.c).some((pos) => alive(before, tools, pos) === null);
     lost.set(edit, survivors(changes, anew ? lettersOf(edit, update) : (edit.owed?.left ?? [])));
-    if (anew || (edit.owed && !mine)) checkLater(view, tools, edit, { text: textIn(edit), size });
+    if (anew || (edit.owed && !mine)) checkLater(view, tools, edit, { text: textIn(edit), others: othersThen(), size });
   }
   if (sent && !strays.get(view)?.length) ghosts.set(view, ghosts.get(view)?.filter(({ until }) => Date.now() < until) ?? []);
   const clear = () => {
@@ -567,7 +576,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
       whole.push(bare(edit.owed?.source ?? (ranges[0] ? startState.sliceDoc(ranges[0].from, ranges[0].to) : "")));
     }
     const known = (ghosts.get(view) ?? []).map(({ text }) => text).slice(-MOST);
-    const others = textsBefore(tablesIn(before.start), all);
+    const others = othersThen();
     const sweep = (ranges: Range[]) => {
       if (!ranges.length) return;
       swept = true;
@@ -645,7 +654,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
         // Without letters on their way the server had all of it, and somebody took it away or moved it.
         const rest = lost.get(edit)!;
         if (rest.length || swept) recover(view, cellDisplayMap(text).text, "cellRemoved");
-        else if (text) checkLater(view, tools, edit, { text, size, gone: textsBefore(tablesIn(before.start), all) });
+        else if (text) checkLater(view, tools, edit, { text, others: othersThen(), size, gone: true });
         if (!now) takeAway(view, tools, rest);
         return false;
       }
@@ -660,8 +669,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   waits.get(view)?.follow(update);
 };
 
-/** What this person typed in cells that somebody else wrote anew. `gone`: not found again, and what the others held then. */
-type Check = { text: string; gone?: Set<string>; size: number };
+/** What this person typed in a cell that somebody else wrote anew, and what the others held then. `gone`: it is not found again. */
+type Check = { text: string; others: Set<string>; size: number; gone?: boolean };
 const checks = new WeakMap<EditorView, Map<Edit, Check>>();
 const sizeOf = (tables: readonly Table[]) => tables.reduce((size, table) => size + rowCount(table) * width(table), 0);
 /**
@@ -680,7 +689,9 @@ const checkLater = (view: EditorView, tools: TableTools, edit: Edit, check: Chec
     const tables = tablesIn(view.state);
     const choice = choices.get(view);
     const textAt = (at: Place) => cellOf(tables[at.table], at)?.text ?? "";
-    for (const [edit, { text, gone, size }] of all) {
+    const cells = tables.flatMap(({ lines }) => lines.flatMap(({ cells }) => cells));
+    const strange: Range[] = [];
+    for (const [edit, { text, others, gone, size }] of all) {
       if (choice?.edit === edit) {
         if (edit.from !== null && !edit.owed && textAt({ ...choice.a, table: choice.table }) !== edit.base.trim()) lose(view, choice);
         continue;
@@ -688,16 +699,26 @@ const checkLater = (view: EditorView, tools: TableTools, edit: Edit, check: Chec
       const left = leftCells.get(view)?.find((cell) => cell.edit === edit);
       if (left ? edit.owed || bare(textAt(left.at)).includes(bare(text)) : !gone) continue;
       if (gone) {
-        const cells = tables.flatMap(({ lines }) => lines.flatMap(({ cells }) => cells.map((cell) => cell.text)));
         // Somebody moved all of it, and no other cell reads the same.
-        if (!gone.has(text) && cells.includes(text)) continue;
+        if (!others.has(text) && cells.some((cell) => cell.text === text)) continue;
         // Somebody took the cell away, with all that it held.
-        const part = cells.some((cell) => !gone.has(cell) && [...bare(text)].some((sign) => cell.includes(sign)));
+        const part = cells.some((cell) => !others.has(cell.text) && [...bare(text)].some((sign) => cell.text.includes(sign)));
         if (sizeOf(tables) < size && !part) continue;
       }
       leftCells.set(view, leftCells.get(view)?.filter((cell) => cell !== left) ?? []);
       recover(view, cellDisplayMap(text).text, "cellRemoved");
+      // The person has all of it, so nothing of it stays with the text of somebody else.
+      const own = [
+        ...(leftCells.get(view) ?? []).map(({ at }) => at),
+        ...(left ? [left.at] : []),
+        ...(choice ? [{ ...choice.a, table: choice.table }] : []),
+      ];
+      const mine = own.map((at) => cellOf(tables[at.table], at)?.from);
+      const known = longestFirst(others);
+      for (const cell of cells)
+        if (!mine.includes(cell.from) && !others.has(cell.text)) strange.push(...beside(cell, known, (more) => madeOf(more, [bare(text)])));
     }
+    takeAway(view, tools, strange);
   });
 };
 

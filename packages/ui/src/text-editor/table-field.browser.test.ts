@@ -553,6 +553,23 @@ test("a cell, a row, a column or the whole table goes: everything typed comes ba
   expect(await text(page)).toEndWith("After!");
 }, 30_000);
 
+test("the table goes and the person presses in the text: what they typed comes back at once, also where timers are late", async () => {
+  const page = await open(small);
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, after = 0) => later(run, after + 400)) as typeof window.setTimeout;
+  });
+  for (const opened of [false, true]) {
+    await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+    await cell(page, 1, 1).click();
+    if (opened) await page.keyboard.press("F2");
+    await page.keyboard.type("abc");
+    await page.evaluate(() => window.sharedEditorHarness.remoteStructure("deleteTable", 0));
+    await page.locator(".cm-line", { hasText: "After" }).click();
+    expect(await errors(page)).toEqual(["cellRemoved", `recovery:${opened ? "two" : ""}abc`]);
+  }
+}, 20_000);
+
 test("a cell that was open is open again after undo, redo and something else that took the focus", async () => {
   const long = "a long text that took a while to write";
   const page = await open(small.replace("two", long));

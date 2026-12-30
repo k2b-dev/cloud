@@ -229,6 +229,32 @@ export const reshapeTable = (table: HTMLTableElement, next: HTMLTableElement) =>
   table.removeAttribute("aria-readonly");
 };
 
+/** Menus that wait until the right button goes up. */
+const releases = new WeakMap<EditorView, AbortController>();
+/**
+ * WebKit fires contextmenu on right-button down. Opening a native popover then lets that same press dismiss it on release.
+ * Chrome fires after up.
+ */
+export const afterRelease = (view: EditorView, { button, buttons }: MouseEvent, menu: () => void) => {
+  releases.get(view)?.abort();
+  if (button !== 2 || !(buttons & 2)) return menu();
+  const pending = new AbortController();
+  const { signal } = pending;
+  releases.set(view, pending);
+  const document = view.dom.ownerDocument;
+  document.addEventListener(
+    "mouseup",
+    (release) => {
+      if (release.button !== 2) return;
+      pending.abort();
+      menu();
+    },
+    { signal },
+  );
+  document.addEventListener("pointercancel", () => pending.abort(), { signal });
+  document.defaultView?.addEventListener("blur", () => pending.abort(), { signal });
+};
+
 /** The place in the source of a cell that is drawn at this point. */
 export const offsetAt = (cell: HTMLElement, source: string, x: number, y: number): number => {
   const document = cell.ownerDocument;

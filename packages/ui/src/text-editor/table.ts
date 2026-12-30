@@ -152,7 +152,6 @@ const waits = new WeakMap<EditorView, Waiting>();
 const writing = new WeakSet<EditorView>();
 /** A change that the table makes in itself, also where its last row ends. */
 const inTable = Annotation.define<true>();
-const pendingContextMenus = new WeakMap<EditorView, AbortController>();
 
 const scans = new WeakMap<Text, TableScan>();
 /** One reading serves everybody who asks about the same document; every edit makes a new one. */
@@ -554,6 +553,7 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
   });
 };
 
+const hasFocus = (field: HTMLElement) => field.ownerDocument.activeElement === field;
 const fieldOf = (wrap: HTMLElement) => wrap.querySelector<HTMLElement>(":scope > .k2b-ste-field")!;
 const spotOf = (cell: HTMLElement): Spot => ({ r: Number(cell.dataset.r), c: Number(cell.dataset.c) });
 const cellOf = (t: T.Table | undefined, { r, c }: Spot) => t && T.gridLine(t, r)?.cells[c];
@@ -750,7 +750,7 @@ const write = (field: HTMLElement, edit: Edit, { anchor, head }: { anchor: numbe
   };
   edit.caret = [offset(anchor), offset(head)];
   if (field.textContent !== text) field.textContent = text;
-  if (field.ownerDocument.activeElement === field) placeSelection(field, ...edit.caret);
+  if (hasFocus(field)) placeSelection(field, ...edit.caret);
 };
 
 /** After somebody else's change in the cell, or one that a command made: the field follows, and so does the caret. */
@@ -826,15 +826,17 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   const parts = deferredParts();
   parts?.followLetters(update, tableTools);
   const mine = writing.has(view);
-  if (!mine && update.docChanged)
+  const cells = left.get(view);
+  if (cells && !mine && update.docChanged)
     left.set(
       view,
       // Once the server has all letters, it moves them with their cell.
-      ((hostOf(view)?.structure?.available() === false && left.get(view)) || []).filter((cell) => {
-        const at = follow(update, cell.table, cell);
-        if (at) return Object.assign(cell, at);
-        recover(view, cell.text, "cellRemoved");
-      }),
+      hostOf(view)?.structure?.available() === false
+        ? cells.filter((cell) => {
+            const at = follow(update, cell.table, cell);
+            return at ? Object.assign(cell, at) : recover(view, cell.text, "cellRemoved");
+          })
+        : [],
     );
   const choice = choices.get(view);
   if (!choice) return;
@@ -1008,8 +1010,7 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   size(wrap.querySelector("table")!);
   const { r0, r1, c0, c1 } = areaOf(choice);
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cellAt(wrap, r, c)?.parentElement!.setAttribute("aria-selected", "true");
-  wrap.dataset.activeR = String(a.r);
-  wrap.dataset.activeC = String(a.c);
+  Object.assign(wrap.dataset, { activeR: a.r, activeC: a.c });
   if (r0 !== r1 || c0 !== c1) wrap.dataset.range = "";
   wrap
     .querySelectorAll(`tr[data-r="${a.r}"] .k2b-ste-rowMenu, .k2b-ste-columnMenu[data-c="${a.c}"]`)
@@ -1045,9 +1046,9 @@ const choose = (view: EditorView, wrap: HTMLElement, a: Spot, b = a) => {
   const choice: Choice = { table: tableIndex(view, wrap), a: inside(a), b: inside(b) };
   choices.set(view, choice);
   const field = fieldOf(wrap);
-  const moved = field.ownerDocument.activeElement === field;
+  const moved = hasFocus(field);
   own(view, () => field.focus({ preventScroll: true }));
-  choice.held = field.ownerDocument.activeElement === field;
+  choice.held = hasFocus(field);
   show(view, wrap);
   // The field keeps the focus, so nothing else tells a screen reader that the cell is another one.
   if (moved) field.nextElementSibling!.textContent = field.getAttribute("aria-label");
@@ -1356,6 +1357,8 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
   }
 };
 
+const cellIn = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest("th, td")?.querySelector<HTMLElement>(".k2b-ste-cell") : null;
 /** Another cell of the same press. A pointer that hardly moved still clicks, also when the text moved below it. */
 const DRAGS = 5;
 const pressCell = (view: EditorView, wrap: HTMLElement, cell: HTMLElement, event: MouseEvent) => {
@@ -1372,16 +1375,13 @@ const pressCell = (view: EditorView, wrap: HTMLElement, cell: HTMLElement, event
   const { a } = choices.get(view) ?? { a: at };
   const page = wrap.ownerDocument.defaultView!;
   const drag = new AbortController();
-  page.addEventListener("mouseup", () => drag.abort(), { signal: drag.signal });
   page.addEventListener(
     "mousemove",
     (move) => {
+      // The first move after the release ends it.
       if (!move.buttons || !wrap.isConnected) return drag.abort();
       if (Math.max(Math.abs(move.clientX - event.clientX), Math.abs(move.clientY - event.clientY)) < DRAGS) return;
-      const over = wrap.ownerDocument
-        .elementFromPoint(move.clientX, move.clientY)
-        ?.closest("th, td")
-        ?.querySelector<HTMLElement>(".k2b-ste-cell");
+      const over = cellIn(wrap.ownerDocument.elementFromPoint(move.clientX, move.clientY));
       const now = choices.get(view);
       if (!over || !wrap.contains(over) || !now || now.edit) return;
       const to = spotOf(over);
@@ -1394,8 +1394,6 @@ const pressCell = (view: EditorView, wrap: HTMLElement, cell: HTMLElement, event
 /** Every event of a grid. The cells and the grips come and go, so the grid listens for them. */
 const listen = (view: EditorView, wrap: HTMLElement) => {
   const field = fieldOf(wrap);
-  const cellIn = (target: EventTarget | null) =>
-    target instanceof Element ? (target.closest("th, td")?.querySelector<HTMLElement>(".k2b-ste-cell") ?? null) : null;
   wrap.addEventListener("mousedown", (event) => {
     const target = event.target as Element;
     if (target.closest(".k2b-ste-grip, .k2b-ste-table-add")) return event.preventDefault();
@@ -1421,31 +1419,14 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     const cell = event.target === field ? choice && cellAt(wrap, choice.a.r, choice.a.c) : cellIn(event.target);
     if (!cell) return;
     event.preventDefault();
-    pendingContextMenus.get(view)?.abort();
     if (view.state.readOnly) cell.focus({ preventScroll: true });
     else if (cell.parentElement!.ariaSelected !== "true") choose(view, wrap, spotOf(cell));
     const menu = () => {
       if (cell.isConnected) tell(wrap, "k2b-ste-cell-menu", { cell, x: event.clientX, y: event.clientY });
     };
-    // WebKit fires contextmenu on right-button down. Opening a native popover
-    // then lets that same press dismiss it on release. Chrome fires after up.
-    if (event.button === 2 && (event.buttons & 2) !== 0) {
-      const pending = new AbortController();
-      const { signal } = pending;
-      pendingContextMenus.set(view, pending);
-      const document = wrap.ownerDocument;
-      document.addEventListener(
-        "mouseup",
-        (release) => {
-          if (release.button !== 2) return;
-          pending.abort();
-          menu();
-        },
-        { signal },
-      );
-      document.addEventListener("pointercancel", () => pending.abort(), { signal });
-      document.defaultView?.addEventListener("blur", () => pending.abort(), { signal });
-    } else menu();
+    const parts = deferredParts();
+    if (parts) parts.afterRelease(view, event, menu);
+    else menu();
   });
   for (const name of ["pointerover", "pointerleave"] as const)
     wrap.addEventListener(name, ({ target }) => {
@@ -1464,8 +1445,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       const a = spotOf(target);
       const choice = { table: tableIndex(view, wrap), a, b: a };
       choices.set(view, choice);
-      wrap.dataset.activeR = target.dataset.r;
-      wrap.dataset.activeC = target.dataset.c;
+      Object.assign(wrap.dataset, { activeR: a.r, activeC: a.c });
       return void tellCell(wrap, choice);
     }
     const choice = choices.get(view);
@@ -1492,14 +1472,14 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     if (target !== field && !(target instanceof Element && target.matches(".k2b-ste-cell"))) return;
     queueMicrotask(() => {
       // CodeMirror drew the table anew (see `followChanges`), or only the window lost the focus.
-      if (!wrap.isConnected || field.ownerDocument.activeElement === field) return;
+      if (!wrap.isConnected || hasFocus(field)) return;
       const choice = choices.get(view);
       if (choice) choice.held = false;
       // A menu gives the focus back, so the cell stays as it is.
       const to = relatedTarget ?? field.ownerDocument.activeElement;
       if (to instanceof Element && to.closest('[role="menu"], [role="dialog"], dialog, [popover]')) return;
       const end = () => {
-        if (field.ownerDocument.activeElement === field) return;
+        if (hasFocus(field)) return;
         if (choice && choices.get(view) === choice && chosenWrap(view) === wrap) {
           const { edit } = choice;
           finish(view);
@@ -1523,8 +1503,11 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     choice.composing = true;
     show(view, wrap);
   });
-  // A table that goes takes the focus from its field, which gets it back at once.
-  field.addEventListener("blur", () => setTimeout(() => field.ownerDocument.activeElement === field || homeless.get(field)?.()));
+  // A table that goes takes the focus from its field, which gets it back at once. A press elsewhere leads somewhere.
+  field.addEventListener("blur", ({ relatedTarget }) => {
+    if (relatedTarget) homeless.get(field)?.();
+    else setTimeout(() => hasFocus(field) || homeless.get(field)?.());
+  });
   field.addEventListener("compositionend", () => {
     homeless.get(field)?.(REST_MS);
     const choice = choices.get(view);
@@ -1595,14 +1578,18 @@ const syncSelection = (view: EditorView) => {
   const choice = choices.get(view),
     wrap = chosenWrap(view);
   const field = wrap && fieldOf(wrap);
-  if (!choice || !field || choice.composing || field.ownerDocument.activeElement !== field || view.state.readOnly) return;
+  if (!choice || !field || choice.composing || !hasFocus(field) || view.state.readOnly) return;
   const { edit } = choice;
   let anchor: number | undefined, head: number | undefined;
   if (edit) {
     edit.caret = selectionOffsets(field);
     if (edit.from !== null) {
       const { offsets } = T.cellDisplayMap(edit.base);
-      [anchor, head] = edit.caret.map((offset) => edit.from! + (offsets[offset] ?? edit.base.length));
+      // Letters that are on their way can be missing in the note, or were just taken from another cell.
+      const { desc } = edit;
+      [anchor, head] = edit.caret.map((offset) =>
+        desc.mapPos(Math.min(edit.from! + (offsets[offset] ?? edit.base.length), desc.length), 1),
+      );
     }
   } else {
     anchor = head = cellOf(tableOf(view), choice.a)?.to;
@@ -1750,8 +1737,6 @@ export const tableGrid = (): Extension => [
     return {
       destroy() {
         resize?.disconnect();
-        pendingContextMenus.get(view)?.abort();
-        pendingContextMenus.delete(view);
         view.dom.ownerDocument.removeEventListener("selectionchange", selection);
         choices.delete(view);
         hostOf(view)?.onCellSelection?.(null);

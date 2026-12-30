@@ -153,6 +153,58 @@ test("a paste and letters on their way while the column moves: both keep their c
   }
 }, 60_000);
 
+test("a paste over cells that the person just wrote in, while others move columns and a row: no part of it stays with another cell", async () => {
+  const lanes = [0, 1, 2, 3].map(async (lane) => {
+    for (let round = lane; round < 20; round += 4) {
+      await using note = await open();
+      const { page } = note;
+      await page.evaluate(() => window.noteHarness.delay(120));
+      await cell(page, 0, 0).click();
+      await page.keyboard.type("first");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("second");
+      await cell(page, 1, 1).click();
+      await page.keyboard.type("third");
+      await cell(page, 0, 0).click();
+      await paste(
+        page,
+        [
+          ["p1", "p2"],
+          ["p3", "p4"],
+        ],
+        round % 2 === 0,
+      );
+      await cell(page, 1, 2).click();
+      const moving = page.evaluate(async (wait) => {
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        const { peerTable } = window.noteHarness;
+        await peerTable("moveColRight", 1, 0);
+        await peerTable("moveColLeft", 2, 0);
+        await peerTable("moveColRight", 1, 0);
+        await peerTable("moveRowUp", 0, 3);
+      }, round * 15);
+      await page.keyboard.type("own", { delay: 15 });
+      await moving;
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+      const known = new Set([...start.flat(), "first", "second", "third", "p1", "p2", "p3", "p4", "own", ""]);
+      const wrong = async () => {
+        const [cells, back] = [read(await text(page)).flat(), await recovered(page)];
+        const strange = cells.filter((cell) => !known.has(cell));
+        const missing = ["p1", "p2", "p3", "p4", "own"].filter((word) => !cells.includes(word) && !back.includes(word));
+        return strange.length || missing.length ? { round, strange, missing, cells, back } : null;
+      };
+      const until = performance.now() + 4_000;
+      let now = await wrong();
+      while (now && performance.now() < until) {
+        await page.waitForTimeout(50);
+        now = await wrong();
+      }
+      expect(now).toBeNull();
+    }
+  });
+  for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
+}, 60_000);
+
 for (const html of [false, true])
   for (const opened of [false, true])
     test(`typing goes on after a paste of cells that waits too long, as ${html ? "HTML" : "text"} over ${opened ? "an open" : "a chosen"} cell`, async () => {
