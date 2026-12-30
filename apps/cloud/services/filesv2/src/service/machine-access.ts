@@ -21,6 +21,7 @@ import {
   accounts,
   audit,
   isServiceAccountOAuthAuthorityCurrent,
+  mandates,
   secrets,
   serviceAccountCredentials,
   serviceAccounts,
@@ -466,32 +467,24 @@ type Ticket = {
   payload: string;
   expires_at: Date;
 };
-const LinkMandate = z.object({
-  mandateId: z.uuid(),
-  mandateRevision: z.number().int().positive(),
-  workloadType: z.string(),
-  workloadId: z.string(),
-});
+const LinkMandate = z.object({ mandateId: z.uuid(), mandateRevision: z.number().int().positive() });
 /**
  * A mandate for an account with all rights of its person has no key that could say later that it sets no limit. So the
  * link names the mandate itself.
  */
 const linkMandate = (actor: RequestActor) =>
-  actor.kind === "service_account" && actor.unscoped && actor.delegation?.credentialKind === "mandate"
-    ? LinkMandate.parse(actor.delegation)
-    : undefined;
-/** The caller of such a link as of now: the account, its person and the mandate all have to be current. */
-async function currentMandateActor(ticket: Ticket, mandate: z.infer<typeof LinkMandate>): Promise<RequestActor> {
-  const authority = await resolveInvocationAuthority({
-    ...invocationAuthorityFromMandate({
-      subject: { type: "service_account", id: ticket.principal_id },
-      personId: ticket.delegated_user_id,
-      ...mandate,
-    }),
-    act: { sub: "app:filesv2" },
-    jti: crypto.randomUUID(),
-    exp: Math.floor(Date.now() / 1_000) + 60,
-  });
+  "unscoped" in actor && actor.unscoped && actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
+/** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
+async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
+  const mandate = await mandates.get(mandateId);
+  const authority =
+    mandate &&
+    (await resolveInvocationAuthority({
+      ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      act: { sub: "app:filesv2" },
+      jti: crypto.randomUUID(),
+      exp: Math.floor(Date.now() / 1_000) + 60,
+    }));
   if (!authority) throw new FilesError("forbidden", 403);
   return authority.actor;
 }
@@ -529,7 +522,7 @@ export async function readTransferTicket(token: string) {
     .parse(stored);
   let actor: RequestActor;
   if (mandate) {
-    actor = await currentMandateActor(ticket, mandate);
+    actor = await currentMandateActor(mandate);
   } else if (ticket.principal_kind === "user") {
     const user = await accounts.users.get({ id: ticket.principal_id });
     if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now())) throw new FilesError("forbidden", 403);
