@@ -6,7 +6,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import * as arrivalText from "./arrival-text";
-import type { KilledTurn } from "./arrival-text.child-suite";
+import type { KilledTurn } from "./arrival-text.test-fixture";
 import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { createActorCommand } from "./commands";
@@ -509,6 +509,7 @@ suiteFor(
   test("a possible copy that is a message of its own starts its event with its text, or once the text is given up", async () => {
     for (const givenUp of [false, true]) {
       const fixture = await createFixture(`own-${givenUp}`);
+      answer = null;
       await arrive(fixture.folders.INBOX, mail("own", { messageId: `<reused-${givenUp}@example.test>` }));
       answer = async () => undefined;
       const other = mail("other", { messageId: `<reused-${givenUp}@example.test>`, body: "Another text" });
@@ -669,8 +670,6 @@ suiteFor(
       const mails = [mail(`killed-${stopAt}-1`), mail(`killed-${stopAt}-2`)];
       const turn: KilledTurn = {
         stopAt,
-        databaseUrl: process.env.DATABASE_URL!,
-        namespace: process.env.SYNC_NAMESPACE!,
         folderId: fixture.folders.INBOX.id,
         folderStableKey: "INBOX:10",
         mails: mails.map(({ envelope: { internalDate, sentAt: _sentAt, ...envelope }, source }) => ({
@@ -680,7 +679,7 @@ suiteFor(
         })),
       };
       const root = resolve(import.meta.dir, "../../../../../..");
-      const child = Bun.spawn([process.execPath, "--no-env-file", "test", resolve(import.meta.dir, "arrival-text.child-suite.ts")], {
+      const child = Bun.spawn([process.execPath, "--no-env-file", "test", resolve(import.meta.dir, "arrival-text.test-fixture.ts")], {
         cwd: root,
         env: { ...process.env, MAIL_ARRIVAL_KILLED_TURN: JSON.stringify(turn) },
         stdout: "pipe",

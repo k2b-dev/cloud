@@ -1,6 +1,8 @@
 import { spyOn, test } from "bun:test";
 import { startProcessSync } from "@k2b/cloud";
+import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import { initializeTestPlatform } from "../../../../../../scripts/fixtures/platform";
+import { mailCapabilities } from "../capabilities";
 import * as arrivalText from "./arrival-text";
 import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
 import * as providerLock from "./provider-operation-lock";
@@ -9,8 +11,6 @@ import { syncFolderBatch } from "./sync-runtime";
 /** What `arrival-text.integration.test.ts` hands to the process that it kills. */
 export type KilledTurn = {
   stopAt: "fetch" | "read" | "transaction" | "committed";
-  databaseUrl: string;
-  namespace: string;
   folderId: string;
   folderStableKey: string;
   mails: { envelope: Omit<ConnectorEnvelope, "remoteRef" | "internalDate" | "sentAt">; date: string; source: string }[];
@@ -18,9 +18,8 @@ export type KilledTurn = {
 
 test("one folder turn that stops where it is told to", async () => {
   const turn = JSON.parse(process.env.MAIL_ARRIVAL_KILLED_TURN ?? "") as KilledTurn;
-  process.env.DATABASE_URL = turn.databaseUrl;
-  process.env.SYNC_NAMESPACE = turn.namespace;
   await initializeTestPlatform("mail");
+  createAppEventTestHarness("mail", mailCapabilities);
   await startProcessSync({ application: "mail" });
 
   const reach = async (step: KilledTurn["stopAt"]): Promise<void> => {
