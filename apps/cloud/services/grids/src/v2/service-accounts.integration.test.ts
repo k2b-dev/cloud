@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
+import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
@@ -433,6 +434,15 @@ describe("Service accounts in Grids", () => {
       expect(await createRecord(open.id, "entry", file, alone())).toMatchObject({ ok: false, error: { code: "FILE_UNCLAIMED" } });
       expect(status(await createRecord(open.id, "entry", file, begins!()))).toBe(200);
     }
+
+    // An upload from before this rule carries the account and its subject in its key. The same request still finds it.
+    const old = contextOf(program(), open.id);
+    const before = must(await upload.run(scan, old));
+    const digest = createHash("sha256")
+      .update(JSON.stringify(["file.upload", old.target, `service_account:${script.id}`, old.accessSubject, old.idempotencyKey]))
+      .digest("hex");
+    await sql`UPDATE grids.file_uploads SET operation_key=${digest} WHERE id=${before.data.uploadId}::uuid`;
+    expect(must(await upload.run(scan, contextOf(program(), open.id, old.idempotencyKey))).data.uploadId).toBe(before.data.uploadId);
 
     const query = must(await saveSql(open.id, { name: "Both", sql: "SELECT 1" }, program()));
     must(await saveSql(open.id, { name: "Alone", sql: "SELECT 2" }, alone()));
