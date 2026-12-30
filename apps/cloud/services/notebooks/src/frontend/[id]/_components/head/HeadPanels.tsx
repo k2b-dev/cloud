@@ -1,19 +1,27 @@
-import { type DateContext, dates } from "@k2b/stdlib";
-import { personColor, useLocale } from "@k2b/ui";
-import { Button, Canvas, Failed, Popover, VirtualList } from "@k2b/ui/v2";
-import { createEffect, createSignal, Index, on, onCleanup, onMount, Show } from "solid-js";
+import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
+import { type DateContext, dates, fileIcons } from "@k2b/stdlib";
+import { fileKindLabel, formatFileViewSize, personColor, useLocale } from "@k2b/ui";
+import { Button, Canvas, Failed, Menu, type MenuEntry, Popover, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
+import type { PresentationMode } from "../../../../lib/presentation-mode";
+import type { Backlink } from "../../../../service/links";
 import { describeNoteActivityEntry } from "../../../activity-messages";
+import { attachmentPreviewKind, type PreviewAttachment } from "../../../lib/attachment-preview-kind";
+import { buildAttachmentContentUrl, confirmAndDownload } from "../../../lib/editor/attachment-url";
 import { dayAndTime, shortWhen } from "../../../lib/short-when";
-import { buildVersionsUrl } from "../../../params";
+import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { takeHeadPresses } from "../editor/early-input";
+import { NoteSymbolGlyph } from "../look/NoteLook";
 import type { NoteHeadStore } from "./head-store";
+import type { HeadPart } from "./note-head";
 
 /** Activity rows before "n more": enough to see what happened lately. */
 const NEWEST_ACTIVITY = 4;
 /** Words read per minute for the reading time. */
 const WORDS_PER_MINUTE = 200;
+const WIDTHS: Record<HeadPart, number> = { change: 340, links: 340, files: 340, tasks: 360 };
 
 type Props = {
   head: NoteHeadStore;
@@ -23,6 +31,8 @@ type Props = {
   dateConfig: DateContext;
   /** Offers the version history, which the server opens for no one else. */
   canWrite: boolean;
+  /** Book's links lead to the next note in Book; elsewhere a note opens as its notebook does. */
+  presentationMode?: PresentationMode;
 };
 
 const Face = (props: { actor: Pick<NotebookActivityActor, "kind" | "id" | "displayName" | "avatarHash"> | null; name: string }) => (
@@ -155,17 +165,158 @@ const ChangePanel = (props: Props) => {
   );
 };
 
+/** The notes that link here with the words around the link, then the notes this one links to. */
+const LinksPanel = (props: Props) => {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  const links = props.head.links;
+  const Rows = (rows: { label: string; items: Backlink[]; paging?: VirtualPaging }) => (
+    <Show when={rows.items.length > 0}>
+      <section aria-label={rows.label}>
+        <h4>{rows.label}</h4>
+        <VirtualList
+          items={rows.items}
+          rowKey={(link) => link.noteId}
+          label={rows.label}
+          rowHeight="auto"
+          paging={rows.paging}
+          row={(link) => (
+            <a class="nb-link" href={buildNoteUrl(link().notebookId, link().noteId, props.presentationMode)}>
+              <span class="nb-mark" aria-hidden="true">
+                <NoteSymbolGlyph icon={link().icon ?? null} fallback="ti ti-file-text" />
+              </span>
+              <span class="nb-lines">
+                <span class="nb-nm">{link().title || t().untitled}</span>
+                <Show when={link().sentence}>
+                  <small>{link().sentence}</small>
+                </Show>
+                <Show when={link().notebookId !== props.head.notebookId}>
+                  <small>{link().notebookName}</small>
+                </Show>
+              </span>
+            </a>
+          )}
+        />
+      </section>
+    </Show>
+  );
+  return (
+    <>
+      <Rows label={t().linkedBy} items={links.here()} paging={links.pages} />
+      <Rows label={t().linksTo} items={links.out()} />
+      <Show when={links.outError()}>
+        <Failed text={t().backlinksLoadShort} onRetry={links.retryOut} />
+      </Show>
+    </>
+  );
+};
+
+/** The note's files: what each is, its preview, and the way to its place in the text. */
+const FilesPanel = (props: Props & { close: () => void }) => {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  const href = (file: PreviewAttachment) => buildAttachmentContentUrl(props.head.notebookId, file.id);
+  // The viewer loads on its first use, so opening a note never waits for it.
+  const open = (file: PreviewAttachment) =>
+    void import("../../../lib/attachment-preview").then(
+      (preview) => preview.openAttachment(props.head.notebookId, file, props.head.files.shown()),
+      () => confirmAndDownload(file.filename, href(file)),
+    );
+  const show = (file: PreviewAttachment) => {
+    props.close();
+    // The panel gives the focus back first; the place in the text comes after it.
+    requestAnimationFrame(() => props.head.showFile(file.id));
+  };
+  const menu = (file: PreviewAttachment): MenuEntry[] => [
+    {
+      label: t().downloadNamedAttachment({ filename: file.filename }),
+      icon: "download",
+      onClick: () => void confirmAndDownload(file.filename, href(file)),
+    },
+    {
+      label: saveFilesLabel(locale(), { name: file.filename }),
+      icon: "cloud-upload",
+      onClick: () => void saveFiles([{ name: file.filename, content: href(file) }]),
+    },
+  ];
+  return (
+    <Show when={!props.head.files.error()} fallback={<Failed text={t().attachmentsNotLoaded} onRetry={props.head.files.retry} />}>
+      <ul class="nb-panel-files">
+        <For each={props.head.files.shown()}>
+          {(file) => (
+            <li>
+              <button type="button" class="nb-file" onClick={() => open(file)}>
+                <span class="nb-thumb" aria-hidden="true">
+                  <Show
+                    when={attachmentPreviewKind(file) === "image"}
+                    fallback={<i class={`ti ${fileIcons.getFileIcon({ name: file.filename, type: "file", mimeType: file.mimeType })}`} />}
+                  >
+                    <img src={href(file)} alt="" loading="lazy" />
+                  </Show>
+                </span>
+                <span class="nb-lines">
+                  <span class="nb-nm">{file.filename}</span>
+                  <small>
+                    {`${fileKindLabel({ name: file.filename, mediaType: file.mimeType }, locale())} · ${formatFileViewSize(file.sizeBytes, locale())}`}
+                  </small>
+                </span>
+              </button>
+              <Button
+                variant="ghost"
+                icon="focus-centered"
+                label={t().showFileInNote({ filename: file.filename })}
+                onClick={() => show(file)}
+              />
+              <Menu label={t().attachmentActions({ filename: file.filename })} items={menu(file)} />
+            </li>
+          )}
+        </For>
+      </ul>
+    </Show>
+  );
+};
+
+/** The note's tasks: a press here is a press in the text. */
+const TasksPanel = (props: Props) => {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  return (
+    <ul class="nb-panel-tasks">
+      {/* A task keeps its row while words change, so the focus stays on it. */}
+      <Index each={props.head.tasks()}>
+        {(task, index) => (
+          <li data-done={task().done ? "" : undefined}>
+            <label>
+              <input
+                type="checkbox"
+                checked={task().done}
+                disabled={!props.head.writable()}
+                onChange={(event) => {
+                  props.head.toggleTask(index);
+                  // The text decides: the box shows what it says now.
+                  event.currentTarget.checked = task().done;
+                }}
+              />
+              <span>{task().text || t().untitledTask}</span>
+            </label>
+          </li>
+        )}
+      </Index>
+    </ul>
+  );
+};
+
 /**
- * Answers the buttons under the title: the panel of the last change, and the contents. They are markup of the text
- * (`noteHeadHtml`): the server, the editor and Book draw them, so a press is taken here, at the note's surface, whoever
- * drew the button.
+ * What the buttons under the title open. The buttons are markup of the text (`noteHeadHtml`): the server, the editor
+ * and Book draw them, so a press is taken here, at the note's surface, whoever drew the button.
  */
 export function HeadPanels(props: Props) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
-  const [button, setButton] = createSignal<HTMLElement>();
+  const [button, setButton] = createSignal<{ part: HeadPart; element: HTMLElement }>();
   const [open, setOpen] = createSignal(false);
-  // Another note is open now.
+  const partOf = (element: HTMLElement) => element.dataset.nbPart as HeadPart;
+  // Another note is open now, such as after a press on one of the links.
   createEffect(on(props.head.noteId, () => setOpen(false), { defer: true }));
 
   onMount(() => {
@@ -181,7 +332,7 @@ export function HeadPanels(props: Props) {
       const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".nb-head button") : null;
       if (!target) return;
       // Known before the press reaches the button, so its own popover answers this very press.
-      if (target.hasAttribute("data-nb-part")) setButton(target);
+      if (target.hasAttribute("data-nb-part") && button()?.element !== target) setButton({ part: partOf(target), element: target });
       for (const [name, answer] of Object.entries(contents)) if (target.hasAttribute(name)) answer(target.getAttribute(name)!);
     };
     surface.addEventListener("click", onClick, true);
@@ -199,30 +350,46 @@ export function HeadPanels(props: Props) {
     // The text is drawn anew around a panel that is open or about to open, such as when the editor takes over: the new
     // button takes it.
     const redrawn = new MutationObserver(() => {
-      if (!button() || button()!.isConnected) return;
-      const drawn = surface.querySelector<HTMLElement>("[data-nb-part]");
-      if (drawn) setButton(drawn);
+      const now = button();
+      if (!now || now.element.isConnected) return;
+      const element = surface.querySelector<HTMLElement>(`[data-nb-part="${now.part}"]`);
+      if (element) setButton({ part: now.part, element });
     });
     redrawn.observe(surface, { childList: true, subtree: true });
     onCleanup(() => redrawn.disconnect());
   });
 
+  const label = (part: HeadPart) => ({ change: t().lastChange, links: t().noteLinks, files: t().attachmentFiles, tasks: t().tasks })[part];
+
   return (
     <Show when={button()}>
-      {(trigger) => (
+      {(shown) => (
         <Popover
-          trigger={trigger()}
-          label={t().lastChange}
-          width={340}
+          trigger={shown().element}
+          label={label(shown().part)}
+          width={WIDTHS[shown().part]}
           open={open()}
           onOpenChange={(next) => {
             setOpen(next);
-            if (next) props.head.versions.refresh();
+            if (next && shown().part === "change") props.head.versions.refresh();
           }}
           content={
-            <Canvas label={t().lastChange}>
-              <div class="nb-panel">
-                <ChangePanel {...props} />
+            <Canvas label={label(shown().part)}>
+              <div class="nb-panel" data-part={shown().part}>
+                <Switch>
+                  <Match when={shown().part === "change"}>
+                    <ChangePanel {...props} />
+                  </Match>
+                  <Match when={shown().part === "links"}>
+                    <LinksPanel {...props} />
+                  </Match>
+                  <Match when={shown().part === "files"}>
+                    <FilesPanel {...props} close={() => setOpen(false)} />
+                  </Match>
+                  <Match when={shown().part === "tasks"}>
+                    <TasksPanel {...props} />
+                  </Match>
+                </Switch>
               </div>
             </Canvas>
           }

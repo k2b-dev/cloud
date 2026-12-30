@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Continuous integration checks
@@ -359,7 +359,8 @@ script, and together they must run the same files. Cloud runs `src/ssr`,
 files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
 and browser behavior tests keep their separate suite. Spaces splits the
 folder of its Space page by file name: `workspace-item` runs the
-`space-screen-*` files, and `workspace` runs every other file there. A WebKit suite is one test
+`space-screen-*` files, and `workspace` runs every other file there. `board-panels` runs the board, the
+settings and the sidebar of a Space. A WebKit suite is one test
 file, so split the file. Each new file imports `packages/ui/test/browser` itself,
 because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.

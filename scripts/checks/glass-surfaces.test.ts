@@ -17,9 +17,6 @@ test("allows blur only on the overlay surface, dialog backdrops, and the privacy
         ".save-bar { backdrop-filter: none; }",
         "/* .comment { backdrop-filter: blur(2px); } */",
         ".save-bar { background: white; backdrop-filter: blur(12px); }",
-        ".k2-ui .k2-overlay-surface { backdrop-filter: blur(22px) saturate(1.6); }",
-        ".k2-ui .k2-lightbox-tools { backdrop-filter: blur(22px); }",
-        ".k2-ui .k2-overlay-surface-note { backdrop-filter: blur(22px); }",
         "@utility menu-surface { -webkit-backdrop-filter: blur(14px); }",
         "@media (min-width: 40rem) { .chip { @apply backdrop-blur-sm; } }",
       ].join("\n"),
@@ -37,11 +34,9 @@ test("allows blur only on the overlay surface, dialog backdrops, and the privacy
     }
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map((finding) => `${relative(root, finding.file ?? "")}:${finding.line}`).sort()).toEqual([
-      "apps/cloud/services/demo/src/app.css:10",
-      "apps/cloud/services/demo/src/app.css:11",
-      "apps/cloud/services/demo/src/app.css:12",
       "apps/cloud/services/demo/src/app.css:4",
       "apps/cloud/services/demo/src/app.css:7",
+      "apps/cloud/services/demo/src/app.css:8",
       "apps/cloud/services/demo/src/app.css:9",
       "apps/cloud/services/demo/src/page.tsx:2",
       "apps/cloud/services/demo/src/page.tsx:3",

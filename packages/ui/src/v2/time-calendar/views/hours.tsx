@@ -25,6 +25,7 @@ import {
 } from "../hours-plan";
 import type { Placed } from "../lanes";
 import { openingMinute } from "../measures";
+import { laidOut, shownAt } from "../scale";
 import type { ViewEntry, ViewProps } from "../view";
 
 /** A day or a week that is drawn. */
@@ -260,14 +261,6 @@ const Hours = (props: ViewProps) => {
     times.addEventListener("pointercancel", endPull);
     times.addEventListener("lostpointercapture", endPull);
     times.addEventListener("dblclick", onReset);
-    // A click on free time takes the keyboard there; the calendar itself chooses the day.
-    const onClick = (event: MouseEvent) => {
-      if (!(event.target instanceof Element) || event.target.closest("a, button")) return;
-      if (!event.target.closest(".k2-tcal-hour-day")) return;
-      setCursor(clamp(Math.floor(engine.at(0, event.clientY - engine.box().top).minute / 60), 0, 23));
-      toCursor();
-    };
-    net.addEventListener("click", onClick);
     // While someone drags, Safari scrolls sideways by itself, and another week would stand there. It does not once the press
     // is taken from it. It then sets no focus either, so that happens here.
     const onPress = (event: MouseEvent) => {
@@ -290,16 +283,17 @@ const Hours = (props: ViewProps) => {
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
       show: (how, minute) => opened && engine.show(how, minute === "now" ? () => untrack(opening) : minute),
-      spotAt({ x, y }, exact) {
+      spotAt(at, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
-        const [across, width] = [x - box.left - left, days * column];
-        if (exact && (across < 0 || across >= width || y < box.top + NAMES_HEIGHT || y >= box.bottom)) return undefined;
-        const inside = engine.at(clamp(across, 0, width - 1), clamp(y - box.top, 0, box.height));
+        const { x, y } = laidOut(scroller, at);
+        const [across, down, width] = [x - box.left - left, y - box.top, days * column];
+        if (exact && (across < 0 || across >= width || down < NAMES_HEIGHT || at.y >= box.bottom)) return undefined;
+        const inside = engine.at(clamp(across, 0, width - 1), clamp(down, 0, scroller.offsetHeight));
         // While a page glides in, the days of the one it takes the place of are in the picture as well.
-        const at = Math.floor(inside.x / column);
-        const day = calendar.from() + (Math.abs(engine.shift()) > 1 ? at : clamp(at, 0, days - 1));
-        if (y < box.top + engine.headEnd()) return { day };
+        const beside = Math.floor(inside.x / column);
+        const day = calendar.from() + (Math.abs(engine.shift()) > 1 ? beside : clamp(beside, 0, days - 1));
+        if (down < engine.headEnd()) return { day };
         return { day, minute: clamp(inside.minute, 0, DAY_MINUTES - 1) };
       },
       rectOf({ day, days: count = 1, from, to }) {
@@ -313,7 +307,8 @@ const Hours = (props: ViewProps) => {
         const box = engine.box();
         const [top, bottom] =
           from === undefined ? [NAMES_HEIGHT, engine.headEnd()] : [engine.yOf(from), engine.yOf(to ?? Math.min(DAY_MINUTES, from + 60))];
-        return new DOMRect(box.left + left + placeOfPage(first), box.top + top, (last - first) * column, bottom - top);
+        const piece = new DOMRect(box.left + left + placeOfPage(first), box.top + top, (last - first) * column, bottom - top);
+        return shownAt(scroller, piece);
       },
       layerOf: ({ day, from }) =>
         root.querySelector<HTMLElement>(
@@ -337,6 +332,10 @@ const Hours = (props: ViewProps) => {
         if (minute === undefined) return;
         setCursor(clamp(Math.floor(minute / 60), 0, 23));
         engine.revealHour(Math.floor(minute / 60) * 60);
+      },
+      stand(minute) {
+        setCursor(clamp(Math.floor(minute / 60), 0, 23));
+        toCursor();
       },
       finish: (there) => engine.finish(there),
       wheel: { pages: { axis: "x", swipe: engine.swipe }, rolls: engine.rolls },

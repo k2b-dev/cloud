@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPageAsync } from "../../test/browser";
-import { quickBars } from "../../test/lightbox-states";
 import { pdfFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
 
@@ -160,7 +159,7 @@ const load = async ({ files, search = "", width = 1440, phone, hold }: Options):
       contentType: "text/html",
       body:
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<style>${fullCss}</style><style>${v2Css}</style>${quickBars}<style>body{margin:0}</style></head>` +
+        `<style>${fullCss}</style><style>${v2Css}</style><style>body{margin:0}</style></head>` +
         `<body class="k2b-ui"><main id="app" class="k2-ui" style="height:700px"></main><p id="around">The page around the viewer.</p>` +
         `<script type="module" src="/entry.js"></script></body></html>`,
     });
@@ -188,16 +187,7 @@ const drawn = async (page: Page, file: keyof typeof DRAWN) => {
   await page.waitForFunction(() => document.querySelector<HTMLElement>(".k2-lightbox-content")?.dataset.state === "ready");
   await settled(page);
 };
-/** The scale of the file. A phone names it only in "…", so there the drawn file itself says it. */
-const percent = (page: Page) =>
-  page.evaluate(() => {
-    const words = document.querySelector(".k2-lightbox-percent")?.textContent;
-    if (words) return Number.parseFloat(words);
-    const sheet = document.querySelector<HTMLElement>("[data-pdf-page]");
-    if (sheet) return Math.round(Number(sheet.style.getPropertyValue("--total-scale-factor")) * 75);
-    const image = document.querySelector<HTMLImageElement>(".k2-lightbox-image")!;
-    return Math.round((image.getBoundingClientRect().width / image.naturalWidth) * 100);
-  });
+const percent = async (page: Page) => Number.parseFloat((await page.locator(".k2-lightbox-percent").textContent()) ?? "");
 /** The part of the file under a place on the screen: its page, or its only sheet, and the share of it. */
 const partUnder = (page: Page, at: Point) =>
   page.evaluate(({ x, y }) => {
@@ -805,7 +795,7 @@ describe("the browser zooms its page nowhere in the viewer", () => {
         ".k2-lightbox-actions",
         ".k2-lightbox-strip",
         ".k2-lightbox-thumb",
-        ".k2-lightbox-arrow",
+        ".k2-lightbox-edge",
         ".k2-lightbox-panel",
         ".k2-lightbox-panel-body",
         ".k2-lightbox-pages button",
@@ -817,7 +807,7 @@ describe("the browser zooms its page nowhere in the viewer", () => {
       await settled(page);
       await still(page, [".k2-menu", ".k2-menu [role=menuitemradio]"]);
       await page.keyboard.press("Escape");
-      await hoverInPlace(page.locator(".k2-lightbox-arrow").last());
+      await hoverInPlace(page.locator(".k2-lightbox-edge").first());
       await page.locator(".k2-tip").filter({ visible: true }).first().waitFor();
       await still(page, [".k2-tip"]);
     } finally {
@@ -829,7 +819,7 @@ describe("the browser zooms its page nowhere in the viewer", () => {
     const page = await load({ files: "offer,photo", width: 390, phone: true });
     try {
       await drawn(page, "offer");
-      await still(page, [".k2-lightbox-head", ".k2-lightbox-edge", ".k2-lightbox-strip"]);
+      await still(page, [".k2-lightbox-head", ".k2-lightbox-tools", ".k2-lightbox-strip"]);
       await page.locator(".k2-lightbox-info button").click();
       await page.locator(".k2-lightbox-below").waitFor();
       await settled(page);

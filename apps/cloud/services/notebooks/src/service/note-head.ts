@@ -1,15 +1,20 @@
 import { logger } from "@k2b/cloud/services";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
+import { drawnInEditor, partsOf } from "../lib/drawn-parts";
 import {
   countWords,
   extractHeadingLines,
-  extractOutline,
   hasOwnContents,
   isTitled,
+  LINKED_NOTES_MAX,
+  type NoteParts,
+  type NoteTask,
   type OutlineItem,
   outlineSections,
 } from "../lib/note-insights";
+import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
+import type { Backlink } from "./links";
 import type { Note, NoteVersion } from "./notes";
 
 const log = logger("notebooks:note-head");
@@ -27,12 +32,19 @@ export type NoteActivitySnapshot = {
 };
 export const NOTE_ACTIVITY_PAGE = 10;
 
+/**
+ * Notes that link here, in the first picture: the most one page of the API returns (`PaginationQuerySchema`'s `per_page`
+ * maximum). The list loads further ones page by page.
+ */
+export const NOTE_LINKS_PAGE = 100;
 /** Versions the panel of the last change shows; the rest are in the version history. */
 const NOTE_VERSIONS_SHOWN = 3;
 /** "Changed since yesterday" compares with the newest version older than this. */
 const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
 
-/** What stands under a note's title: its last change with the lists of its panel, and its contents. */
+export type PublicAttachment = Omit<Attachment, "shortId">;
+
+/** What stands under a note's title: its last change, links, files and tasks, and its contents, each with its panel's list. */
 export type NoteHeadData = {
   noteId: string;
   createdAt: string;
@@ -46,7 +58,19 @@ export type NoteHeadData = {
   titled: boolean;
   /** The text has contents of its own (`:::toc`). */
   ownContents: boolean;
+  tasks: NoteTask[];
   words: number;
+  /** The files the text names, by their short ids, also those that do not exist here. */
+  fileIds: string[];
+  /** The ones of them that this notebook has. */
+  attachments: PublicAttachment[];
+  /** The first page of the readable notes that link here; `backlinksTotal` counts them all. */
+  backlinks: Backlink[];
+  backlinksTotal: number;
+  /** The notes the text names, by their short ids, also those the reader cannot open. */
+  linkedIds: string[];
+  /** The readable ones of them. */
+  outgoing: Backlink[];
   /** The newest versions, for those who may write; the server opens versions for no one else. */
   versions: { items: Pick<NoteVersion, "id" | "createdAt" | "contributors">[]; total: number } | null;
   /** Each section of the newest version older than a day; null without one, "failed" when it could not be read. */
@@ -57,44 +81,46 @@ export type NoteHeadData = {
 export const loadNoteHead = async (params: {
   requestId: string;
   note: Note;
+  notebookShortId: string;
   /** The reader may write in this notebook, also where the note is locked. */
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
-  /** The places of the headings in Book's page, by their source line. */
-  anchors?: readonly { id: string; line?: number }[];
+  /** Book's page of the note: the places of its headings, by their source line, and what it drew. Else the editor draws it. */
+  book?: { headings: readonly { id: string; line?: number }[]; parts: NoteParts };
 }): Promise<NoteHeadData> => {
   const { note } = params;
-  const { note: notes, activity } = notebooksService;
+  const { note: notes, attachment, activity } = notebooksService;
+  const reader = { userId: params.userId, bypassAccess: params.bypassAccess };
   /** A part that fails leaves the note open and says so in its own place. */
   const failed = (part: string) => (error: unknown) => {
     log.error("A part under the title failed", { requestId: params.requestId, part, error });
     return null;
   };
-  const [noteAuthors, latest, versions, before] = await Promise.all([
+  const { links: linkedIds, files: fileIds, tasks } = params.book?.parts ?? partsOf(drawnInEditor(note.contentMd));
+  const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
+    fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
+    notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
+    notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
     activity.noteAuthors({ noteId: note.id }).catch(failed("authors")),
-    activity
-      .list({
-        notebookId: note.notebookId,
-        noteId: note.id,
-        userId: params.userId,
-        bypassAccess: params.bypassAccess,
-        limit: NOTE_ACTIVITY_PAGE,
-      })
-      .catch(failed("activity")),
+    activity.list({ notebookId: note.notebookId, noteId: note.id, ...reader, limit: NOTE_ACTIVITY_PAGE }).catch(failed("activity")),
     params.canWrite
       ? notes.versions.list({ noteId: note.id, pagination: { page: 1, perPage: NOTE_VERSIONS_SHOWN, offset: 0 } }).catch(failed("versions"))
       : null,
     notes.versions
       .latestBefore({ noteId: note.id, before: new Date(Date.now() - CHANGED_SINCE_MS) })
-      .then((version) => version && extractOutline(version.contentMd).map(({ id, digest }) => ({ id, digest })))
+      .then(
+        (version) =>
+          version &&
+          outlineSections(version.contentMd, extractHeadingLines(version.contentMd), []).map(({ id, digest }) => ({ id, digest })),
+      )
       .catch((error: unknown) => {
         failed("yesterday")(error);
         return "failed" as const;
       }),
   ]);
   const headings = extractHeadingLines(note.contentMd);
-  const anchors = new Map(params.anchors?.map(({ id, line }) => [line, id]));
+  const anchors = new Map(params.book?.headings.map(({ id, line }) => [line, id]));
   return {
     noteId: note.shortId,
     createdAt: note.createdAt,
@@ -112,15 +138,31 @@ export const loadNoteHead = async (params: {
       })),
       nextCursor: latest.nextCursor,
     },
-    tocItems: outlineSections(note.contentMd, headings).flatMap((item, index) => {
-      if (!params.anchors) return item;
+    tocItems: outlineSections(note.contentMd, headings, tasks).flatMap((item, index) => {
+      if (!params.book) return item;
       const anchor = anchors.get(headings[index]!.line);
       // A heading Book does not draw, such as one inside a block, cannot be opened there.
       return anchor === undefined ? [] : { ...item, anchor };
     }),
     titled: isTitled(note.contentMd),
     ownContents: hasOwnContents(note.contentMd),
+    tasks,
     words: countWords(note.contentMd),
+    fileIds,
+    attachments: files.map((file) => ({
+      id: file.shortId,
+      notebookId: params.notebookShortId,
+      filename: file.filename,
+      mimeType: file.mimeType,
+      sizeBytes: file.sizeBytes,
+      kind: file.kind,
+      createdBy: file.createdBy,
+      createdAt: file.createdAt,
+    })),
+    backlinks: backlinks.items,
+    backlinksTotal: backlinks.total,
+    linkedIds,
+    outgoing,
     versions: versions && {
       items: versions.versions.map(({ id, createdAt, contributors }) => ({ id, createdAt, contributors })),
       total: versions.total,

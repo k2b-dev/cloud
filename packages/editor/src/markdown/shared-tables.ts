@@ -1,5 +1,6 @@
 /** Notebook presentation only. The public grid owns editing, focus, history and source writes. */
 import { completionStatus } from "@codemirror/autocomplete";
+import { ensureSyntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, type Range, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin } from "@codemirror/view";
 import { i18n } from "@k2b/stdlib";
@@ -10,8 +11,12 @@ import { isFormula } from "../formula";
 import { moveTableFormulas, renameTableColumn } from "../formula-references";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
 import { escapeHtml } from "./_lib/escape-html";
+import type { DrawnPart } from "./_lib/html-widget";
+import { connectReferences } from "./_lib/inline-references";
+import { linkDefinitions, type NamedAddress } from "./_lib/link-target";
 import { applyLigatures } from "./ligatures";
 import {
+  cellReferences,
   createPrettyTablePresentation,
   formatFormulaError,
   formatFormulaValue,
@@ -20,9 +25,11 @@ import {
 } from "./pretty-table";
 import { formulaPreviewWidget } from "./tables";
 
-export type TablePresentationOptions = Omit<PrettyTableOptions, "locale"> & {
+export type TablePresentationOptions = Omit<PrettyTableOptions, "locale" | "named"> & {
   /** Pass the inherited UI locale accessor, not a separate locale signal. */
   locale?: () => string;
+  /** Opens a file of a cell; without it the browser follows the file's address. */
+  openLink?: (url: string, ref: string, label: string) => void;
 };
 
 const copyMessages = i18n.define({
@@ -39,6 +46,30 @@ const presentationData = (table: Table): PrettyTableData => {
   const values = (line: Table["lines"][number] | undefined) =>
     Array.from({ length: width }, (_, column) => displayCell(line?.cells[column]?.text ?? ""));
   return { headers: values(table.lines[0]), rows: table.lines.slice(2).map(values), align: table.align };
+};
+
+/** The note around each table. The grid hands over its tables alone. */
+const noteOf = new WeakMap<Table, EditorState>();
+const tablesOfNote = StateField.define<null>({
+  create: (state) => rememberTables(state),
+  update: (_, tr) => (tr.docChanged ? rememberTables(tr.state) : null),
+});
+const rememberTables = (state: EditorState) => {
+  for (const table of tablesIn(state)) noteOf.set(table, state);
+  return null;
+};
+/**
+ * Finds the addresses that the cells of a note name by a word. The grid draws its cells after an edit and not again when
+ * the parser gets further, so the note is read to its end, once and only if it has such an address.
+ */
+const addressesOf = (state: EditorState): NamedAddress => {
+  let known: ReturnType<typeof linkDefinitions> | undefined;
+  return (word) => {
+    known ??= state.doc.toString().includes("]:")
+      ? linkDefinitions(state, ensureSyntaxTree(state, state.doc.length, 200) ?? undefined)
+      : new Map();
+    return known.get(word);
+  };
 };
 
 const presentationTheme = EditorView.theme({
@@ -145,7 +176,7 @@ const connectCopyButton = (button: HTMLButtonElement, locale: string) => {
  * right below it, described to screen readers. Reuse the same evaluation as
  * the inactive grid and exports. */
 let resultIds = 0;
-const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
+const activeFormulaPreview = (optionsFor: (table: Table, locale: string) => PrettyTableOptions, currentLocale: () => string): Extension =>
   ViewPlugin.define((view) => {
     let cell: HTMLElement | null = null;
     let result: HTMLElement | null = null;
@@ -202,8 +233,8 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
           addEventListener("scroll", place, true);
           addEventListener("resize", place);
         }
-        const locale = options.locale?.() ?? (target.ownerDocument.documentElement.lang || "en");
-        const presentation = createPrettyTablePresentation(presentationData(table), { ...options, locale });
+        const locale = currentLocale();
+        const presentation = createPrettyTablePresentation(presentationData(table), optionsFor(table, locale));
         const evaluated = presentation.rows[row - 1]?.cells[column]?.result;
         if (!evaluated) {
           clear();
@@ -255,29 +286,36 @@ export const createNotebookTablePresentation = (
 ): {
   cellHtml: (raw: string, table: Table, row: number, column: number) => string;
   connectCell: (element: HTMLElement) => void;
+  /** The links and files that the cells of a table draw. */
+  drawn: (state: EditorState, table: Table) => DrawnPart[];
   renderCell: NonNullable<TableHost["renderCell"]>;
   formulas: NonNullable<TableHost["formulas"]>;
   extension: Extension;
-  /** The cells' look alone, which `extension` holds too. */
-  theme: Extension;
+  /** What the cells need on a page without a browser, too: their look and the note around them. `extension` holds it. */
+  cells: Extension;
 } => {
   const snapshots = new WeakMap<Table, { locale: string; presentation: ReturnType<typeof createPrettyTablePresentation> }>();
   const currentLocale = () => options.locale?.() ?? (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+  const optionsFor = (table: Table, locale: string): PrettyTableOptions => {
+    const note = noteOf.get(table);
+    return { ...options, locale, named: note && addressesOf(note) };
+  };
   const cellHtml = (_raw: string, table: Table, row: number, column: number) => {
     const locale = currentLocale();
     let snapshot = snapshots.get(table);
     if (!snapshot || snapshot.locale !== locale) {
       snapshot = {
         locale,
-        presentation: createPrettyTablePresentation(presentationData(table), { ...options, locale }),
+        presentation: createPrettyTablePresentation(presentationData(table), optionsFor(table, locale)),
       };
       snapshots.set(table, snapshot);
     }
     const { presentation } = snapshot;
-    if (row === 0) return applyLigatures(presentation.headerHtml(column));
-    const cell = presentation.rows[row - 1]?.cells[column];
     // Links stay usable without focusing the cell and replacing the anchor with raw source.
-    let html = applyLigatures(presentation.cellHtml(row - 1, column).replaceAll("<a ", '<a contenteditable="false" '));
+    const drawn = (html: string) => applyLigatures(html.replaceAll("<a ", '<a contenteditable="false" '));
+    if (row === 0) return drawn(presentation.headerHtml(column));
+    const cell = presentation.rows[row - 1]?.cells[column];
+    let html = drawn(presentation.cellHtml(row - 1, column));
     if (cell && isFormula(cell.raw) && cell.result.kind === "ok") {
       const copy = copyButtonHtml(formatFormulaValue(cell.result.value, locale), locale);
       html = html.replace(/<\/span>$/, () => `${copy}</span>`);
@@ -290,21 +328,30 @@ export const createNotebookTablePresentation = (
     if (copy) connectCopyButton(copy, currentLocale());
     // Links remain usable without focusing the cell and replacing the anchor
     // with raw source before the browser can complete its click.
-    for (const link of element.querySelectorAll<HTMLAnchorElement>("a")) {
-      link.onmousedown = (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      };
-      link.onclick = (event) => event.stopPropagation();
-      link.onkeydown = (event) => event.stopPropagation();
-    }
+    connectReferences(element, options.openLink);
   };
+  const drawn = (state: EditorState, table: Table) => {
+    const references = { ...options, named: addressesOf(state) };
+    return table.lines.flatMap((line, index) =>
+      index === 1
+        ? []
+        : line.cells.flatMap((cell) =>
+            cellReferences(displayCell(cell.text), index === 0, references).map(({ url, from }): DrawnPart => {
+              // A cell shows an escaped pipe as "|", so the address is looked up in its source, behind the ones in code before it.
+              const at = state.sliceDoc(cell.from, cell.to).indexOf(url, from);
+              return { kind: "link", url, from: cell.from + Math.max(0, at) };
+            }),
+          ),
+    );
+  };
+  const cells: Extension = [presentationTheme, tablesOfNote];
   return {
-    extension: [presentationTheme, activeFormulaPreview(options)],
+    extension: [cells, activeFormulaPreview(optionsFor, currentLocale)],
     formulas: { move: moveTableFormulas, rename: renameTableColumn },
-    theme: presentationTheme,
+    cells,
     cellHtml,
     connectCell,
+    drawn,
     renderCell(element, raw, table, row, column) {
       element.innerHTML = cellHtml(raw, table, row, column);
       // The cell keeps its mark while a person writes in it and its content is the raw text.
