@@ -43,6 +43,8 @@ const allowedModelIds = async (modelIds: string[], subject: AccessSubject | null
       authenticatedOnly: sql`access.authenticated_only`,
       basisId: sql`access.basis_id`,
       basisInherited: sql`access.basis_inherited`,
+      // The settings refuse public entries for a model.
+      permission: null,
     },
   });
   const rows = await db<{ model_id: string }[]>`

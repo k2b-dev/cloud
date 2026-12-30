@@ -74,6 +74,7 @@ suite("authoritative local machine groups", () => {
               authenticatedOnly: sql`a.authenticated_only`,
               basisId: sql`a.basis_id`,
               basisInherited: sql`a.basis_inherited`,
+              permission: null,
             },
           });
           const rows = await db<{ id: string }[]>`SELECT a.id FROM auth.access a WHERE a.id = ${grant.id}::uuid AND ${condition}`;

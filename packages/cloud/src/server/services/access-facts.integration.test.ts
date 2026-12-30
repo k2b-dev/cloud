@@ -125,11 +125,10 @@ const joinedLevels = async (subject: AccessSubject | null, accessIds: readonly s
   return new Map(rows.map((row) => [row.id, row.permission]));
 };
 
-/** A query that does not name the level, so it could not tell that an account may only read a public entry. */
-const matchedWithoutLevel = async (subject: AccessSubject | null, accessIds: readonly string[]) => {
-  const { permission: _, ...withoutLevel } = columns();
+/** A query that says with `null` that public entries do not count for the accounts that may only read them. */
+const matchedWithNull = async (subject: AccessSubject | null, accessIds: readonly string[]) => {
   const rows = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a
-    WHERE a.id = ANY(${toPgUuidArray([...accessIds])}::uuid[]) AND ${buildAccessPrincipalCondition({ subject, columns: withoutLevel })}`;
+    WHERE a.id = ANY(${toPgUuidArray([...accessIds])}::uuid[]) AND ${buildAccessPrincipalCondition({ subject, columns: { ...columns(), permission: null } })}`;
   return new Set(rows.map((row) => row.id));
 };
 
@@ -241,7 +240,7 @@ suite("access by the owner and the access of an account", () => {
       subject,
       cases.map((entry) => entry.accessId),
     );
-    const withoutLevel = await matchedWithoutLevel(
+    const withNull = await matchedWithNull(
       subject,
       cases.map((entry) => entry.accessId),
     );
@@ -254,7 +253,7 @@ suite("access by the owner and the access of an account", () => {
       expect(batched[index], name).toBe(expected);
       expect(joined.get(accessId) ?? "none", name).toBe(expected);
       // Nothing public instead of the full level of the entry.
-      expect(withoutLevel.has(accessId), name).toBe(given[sort][tier] === true);
+      expect(withNull.has(accessId), name).toBe(given[sort][tier] === true);
       if (readers[0])
         expect(await getEffectivePermissions({ accessIds: [accessId], subjects: [readers[0].subject] }), name).toEqual([expected]);
       // What is public makes nobody a member.
@@ -262,6 +261,16 @@ suite("access by the owner and the access of an account", () => {
     }
     const all = cases.map((entry) => entry.accessId);
     expect(await getEffectivePermission({ accessIds: all, subject })).toBe(highest(cases.map((entry) => entry.expected)));
+  });
+
+  test("a query says whether public entries count, or it does not compile", () => {
+    const { permission: _, ...withoutLevel } = columns();
+    const withNull = { ...withoutLevel, permission: null };
+    // @ts-expect-error The level of the entry or `null` is required.
+    expect(buildAccessPrincipalCondition({ subject: null, columns: withoutLevel })).toBeDefined();
+    expect(buildAccessPrincipalCondition({ subject: null, columns: withNull })).toBeDefined();
+    // @ts-expect-error Without the column there is no level to read.
+    expect(() => buildAccessPrincipalPermission({ subject: null, columns: withNull })).not.toThrow();
   });
 
   test("the readers of a resource keep the binding of a key", async () => {

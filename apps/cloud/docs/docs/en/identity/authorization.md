@@ -438,8 +438,9 @@ Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
 
 A matching row does not always give the level it names: Code and an account of an
-object get at most `read` from a public row. Pass the column with the level as
-`permission`, and read the level with `buildAccessPrincipalPermission()`:
+object get at most `read` from a public row. Two things belong together: pass the
+column with the level as `permission`, and read the level only with
+`buildAccessPrincipalPermission()`:
 
 ```ts
 const subject = authority.accessSubject;
@@ -461,16 +462,21 @@ const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
 `;
 ```
 
-Without the `permission` column, a public row matches no Code account, no account
-of an object, and no
-[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-An existing query therefore cannot give them more than reading by mistake. It
-reports no error either: these accounts just do not find what is public. So pass
-the column also in a query that needs no level, such as
-[`hasAnyRight()`](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions),
-unless its objects can never be public or it refuses these accounts before.
+With the column, a public row matches these accounts whatever level it gives. So never
+compare, sort by, aggregate, or return `a.permission` itself in such a query: a public
+row with `write` would let the key of an object write. Only `a.permission <> 'none'`
+and a list of all three levels are safe, because they ask for no more than `read`.
 
-`basisId` and `basisInherited` are required. An entry for an account of a person
+`permission` is required. With `null` instead of the column, a public row matches no
+Code account, no account of an object, and no
+[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own):
+these accounts do not find what is public. So pass the column also in a query that
+needs no level, such as
+[`hasAnyRight()`](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions).
+Pass `null` only if its objects can never be public, or if it refuses these accounts
+before.
+
+`basisId` and `basisInherited` are required, too. An entry for an account of a person
 counts only while the entry it rests on does, and the condition checks both. If your
 objects inherit entries, such as those of a folder, also pass
 [`resourceAccessIds`](/en/docs/identity/service-accounts#if-objects-inherit-entries).

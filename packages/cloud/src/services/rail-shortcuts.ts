@@ -98,6 +98,7 @@ export const createRailShortcutsService = (injectedDb?: SQL) => {
           authenticatedOnly: db()`a.authenticated_only`,
           basisId: db()`a.basis_id`,
           basisInherited: db()`a.basis_inherited`,
+          permission: null,
         },
       });
       const rows = await db()<{ shortcut: unknown }[]>`

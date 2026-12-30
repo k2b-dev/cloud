@@ -153,9 +153,9 @@ it cannot delete an object.
 ## A shared query names the basis of a grant
 
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
-and `buildAccessPrincipalTierConditions()` now requires `basisId` and
-`basisInherited`. Pass the columns `basis_id` and `basis_inherited` of the same
-`auth.access` row, and `permission` with them:
+and `buildAccessPrincipalTierConditions()` now requires `basisId`, `basisInherited` and
+`permission`. Pass the columns `basis_id`, `basis_inherited` and `permission` of the
+same `auth.access` row:
 
 ```ts
 basisId: sql`a.basis_id`,
@@ -163,11 +163,22 @@ basisInherited: sql`a.basis_inherited`,
 permission: sql`a.permission`,
 ```
 
-The type does not require `permission`, and there is no error without it. But then the key
-of an object and Code no longer match a public entry; see
+With `permission`, the key of an object and Code match a public entry, whatever level it
+gives, but they only read what is public. So change the rest of the query in the same
+step: where it compares, sorts by, aggregates or returns `a.permission`, put
+`buildAccessPrincipalPermission()` with the same `subject` and `columns` instead:
+
+```ts
+// Before: with the new column, a public entry with `write` lets the key of an object write.
+sql`a.permission IN ('write', 'admin')`;
+// After
+sql`${buildAccessPrincipalPermission({ subject, columns })} IN ('write', 'admin')`;
+```
+
+Only `a.permission <> 'none'` and a list of all three levels can stay. Pass
+`permission: null` if no object of the query can be public, or if it never asks for such
+an account. They then match no public entry; see
 [Authenticated grants apply only to people](#authenticated-grants-apply-only-to-people).
-Read a level with `buildAccessPrincipalPermission()` and not from this column, because
-these accounts only read what is public.
 
 `ServiceAccount.kind` can be `null`. This is an account that a person owns and that
 has rights of its own. Code that asks for one of the kinds treats it as none of
@@ -406,11 +417,14 @@ only if `columns` names the level of the entry:
 permission: sql`a.permission`,
 ```
 
-Without this column there is no error, but the key of an object no longer finds what is
-public. Add it also to `hasAnyRight()` if your application declares
+The type requires `permission`. With `null`, the key of an object does not find what is
+public. With the column, read the level only with `buildAccessPrincipalPermission()`, or
+a public grant with `write` lets the key write; see
+[A shared query names the basis of a grant](#a-shared-query-names-the-basis-of-a-grant).
+Pass the column also in `hasAnyRight()` if your application declares
 `appAccess.resources()`: the
 [example](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions)
-of earlier versions did not have it, and without it a key does not enter through a
+of earlier versions did not have it, and with `null` a key does not enter through a
 public grant.
 
 Give affected machines a direct or group grant before upgrading. Third-party apps using an older

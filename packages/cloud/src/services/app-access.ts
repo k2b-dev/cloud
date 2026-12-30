@@ -177,6 +177,8 @@ export const usableAppIds = async (
         authenticatedOnly: db`a.authenticated_only`,
         basisId: db`a.basis_id`,
         basisInherited: db`a.basis_inherited`,
+        // The query leaves public entries out.
+        permission: null,
       },
     });
     const states = await db<GrantState[]>`

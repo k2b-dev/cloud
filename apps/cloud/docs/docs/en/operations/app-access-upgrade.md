@@ -241,8 +241,9 @@ For application authors: an app that checks its own resources with
 `authenticated` grant gave them. Align everything the app shows about access
 with it: a preview of who may do what, a count of an audience, or a copy of
 the predicate must count people only for `authenticated`. A query with
-`buildAccessPrincipalCondition` also needs the column `permission`, or the key of an
-object no longer finds what is public; see
+`buildAccessPrincipalCondition` must also name the column `permission`: with `null`, the
+key of an object no longer finds what is public, and with the column, the query reads the
+level only with `buildAccessPrincipalPermission`; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql). The remedy for a
 machine that needs access is an explicit grant for it, or for a local group it
 belongs to; there is no setting that restores the old tier.

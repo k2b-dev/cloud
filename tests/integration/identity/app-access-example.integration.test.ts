@@ -1,6 +1,5 @@
 // The example for `appAccess.resources()` in the documentation, taken from the page as it is. An application that copies
-// it lets the key of an object in when the object is public. A query without the column `permission` does not, and nothing
-// reports that.
+// it lets the key of an object in when the object is public. A query that passes `null` for the column `permission` does not.
 
 import { afterAll, expect, test } from "bun:test";
 import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app-access-resources";
