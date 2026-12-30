@@ -93,14 +93,14 @@ describe("cld account service-accounts", () => {
     ]);
     expect(errors).toEqual([
       "Disabled: an administrator disabled this account. Only an administrator can enable it again. You can delete it.",
-      `Create a service account or an API key on this page: ${PAGE}`,
+      `Create a service account with an API key on this page: ${PAGE}`,
     ]);
     const german = await invoke(["list"], {}, { locale: "de" });
     expect(german.printed[0]).toEqual(["NAME", "ZUGRIFF", "SCHLÜSSEL ENDET", "SCHLÜSSELSTATUS", "ZULETZT BENUTZT", "STATUS", "ID"]);
     expect(german.printed.at(-1)).toContain("Deaktiviert");
     expect(german.errors.join(" ")).toContain("Nur ein Administrator kann es wieder aktivieren.");
     // Nothing is disabled here, so nothing explains it. An empty list still says where to start.
-    expect((await invoke(["list"], {}, { items: [] })).errors).toEqual([`Create a service account or an API key on this page: ${PAGE}`]);
+    expect((await invoke(["list"], {}, { items: [] })).errors).toEqual([`Create a service account with an API key on this page: ${PAGE}`]);
   });
 
   test("list answers programs with what the server says, and pages through long lists", async () => {
@@ -115,12 +115,15 @@ describe("cld account service-accounts", () => {
 
   test("remove-key ends the key and keeps the account, after a confirmation", async () => {
     const unsure = await invoke(["remove-key", id(1)]);
-    expect(unsure.refused).toBe('Programs that use the key of "Backup" can no longer sign in. Confirm with --yes.');
+    expect(unsure.refused).toBe(
+      'Programs that use the key of "Backup" can no longer sign in, and emails scheduled with it are not sent. Confirm with --yes.',
+    );
     expect(changes(unsure.asked)).toEqual([]);
     const done = await invoke(["remove-key", id(1).toUpperCase()], { yes: true });
     expect(changes(done.asked)).toEqual([{ method: "DELETE", path: `${PATH}/${id(1)}/keys/${key.id}` }]);
     expect(done.printed).toEqual(['API key of "Backup" removed. The service account keeps its access.']);
-    expect(done.errors).toEqual([`Create a new key on this page: ${PAGE}`]);
+    // The page of today creates a new account with each key, so nothing sends the person there for this one.
+    expect(done.errors).toEqual(["Nobody can sign in with this account until it gets a new key."]);
     expect((await invoke(["remove-key", id(1)], { yes: true }, { output: "json" })).printed).toEqual([{ ...backup, key: null }]);
     const none = await invoke(["remove-key", id(3)], { yes: true });
     expect([none.refused, changes(none.asked)]).toEqual(['"Empty" has no API key. There is nothing to remove.', []]);
@@ -129,7 +132,7 @@ describe("cld account service-accounts", () => {
   test("delete removes the account after a confirmation, also one on a later page or a disabled one", async () => {
     const unsure = await invoke(["delete", id(1)], {}, { locale: "de" });
     expect(unsure.refused).toBe(
-      "„Backup“ verliert sofort den API-Schlüssel und jeden Zugriff, und das lässt sich nicht rückgängig machen. Bestätige mit --yes.",
+      "„Backup“ verliert sofort den API-Schlüssel und jeden Zugriff, damit geplante E-Mails werden nicht gesendet, und das lässt sich nicht rückgängig machen. Bestätige mit --yes.",
     );
     expect(changes(unsure.asked)).toEqual([]);
     const many = [...Array.from({ length: 120 }, (_, n) => ({ ...backup, id: crypto.randomUUID(), name: `Other ${n}` })), all[3]!];

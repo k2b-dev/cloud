@@ -120,16 +120,16 @@ export const accountServiceAccountCommands = (locale?: string) => {
   });
   const hint = (ctx: CloudCliContext) =>
     t(
-      `Create a service account or an API key on this page: ${pageAddress(ctx)}`,
-      `Dienstkonten und API-Schlüssel erstellst du auf dieser Seite: ${pageAddress(ctx)}`,
+      `Create a service account with an API key on this page: ${pageAddress(ctx)}`,
+      `Ein Dienstkonto mit einem API-Schlüssel erstellst du auf dieser Seite: ${pageAddress(ctx)}`,
     );
 
   return [
     command("service-accounts list", {
       summary: t("List your service accounts", "Deine Dienstkonten auflisten"),
       description: t(
-        "Create accounts and API keys in the browser under My account, API keys. Accounts that Cloud or an application looks after are not listed.",
-        "Konten und API-Schlüssel erstellst du im Browser unter Mein Konto, API Keys. Konten, um die sich Cloud oder eine Anwendung kümmert, stehen nicht in der Liste.",
+        "Create an account with an API key in the browser under My account, API keys. Accounts that Cloud or an application looks after are not listed.",
+        "Ein Konto mit einem API-Schlüssel erstellst du im Browser unter Mein Konto, API Keys. Konten, um die sich Cloud oder eine Anwendung kümmert, stehen nicht in der Liste.",
       ),
       flags: paginationFlags({ maxPerPage: PAGE_SIZE }),
       async run({ ctx, flags }) {
@@ -184,8 +184,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         "API-Schlüssel eines Dienstkontos entfernen, das Konto bleibt",
       ),
       description: t(
-        "Programs that use the key can no longer sign in. The account keeps its access, and you can create a new key for it in the browser. Background work that runs with this account goes on.",
-        "Programme mit diesem Schlüssel können sich nicht mehr anmelden. Das Konto behält seinen Zugriff, und du kannst im Browser einen neuen Schlüssel erstellen. Hintergrundaufgaben, die mit diesem Konto laufen, laufen weiter.",
+        "Nobody can sign in with this account until it gets a new key. The account keeps its access. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts, and nobody gets a message.",
+        "Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Das Konto behält seinen Zugriff. Seine Mandate laufen weiter, weil sie den Schlüssel nicht benutzen. Eine E-Mail, die mit diesem Schlüssel geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht.",
       ),
       args: { id },
       flags: { yes: confirmFlag(t("Remove the API key", "Den API-Schlüssel entfernen")) },
@@ -199,8 +199,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         if (!flags.yes)
           throw new Error(
             t(
-              `Programs that use the key of "${name}" can no longer sign in. Confirm with --yes.`,
-              `Programme mit dem Schlüssel von „${name}“ können sich dann nicht mehr anmelden. Bestätige mit --yes.`,
+              `Programs that use the key of "${name}" can no longer sign in, and emails scheduled with it are not sent. Confirm with --yes.`,
+              `Programme mit dem Schlüssel von „${name}“ können sich dann nicht mehr anmelden, und damit geplante E-Mails werden nicht gesendet. Bestätige mit --yes.`,
             ),
           );
         const account = await changed(ctx, () => ask(ctx, PersonServiceAccountSchema, `/${id}/keys/${key.id}`, "DELETE"));
@@ -214,8 +214,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         if (account.status === "active")
           ctx.error(
             t(
-              `Create a new key on this page: ${pageAddress(ctx)}`,
-              `Einen neuen Schlüssel erstellst du auf dieser Seite: ${pageAddress(ctx)}`,
+              "Nobody can sign in with this account until it gets a new key.",
+              "Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt.",
             ),
           );
       },
@@ -223,8 +223,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
     command("service-accounts delete", {
       summary: t("Delete a service account with its API key and all its access", "Dienstkonto mit API-Schlüssel und jedem Zugriff löschen"),
       description: t(
-        "This cannot be undone. Background work that runs with this account ends. Histories still show its name.",
-        "Das lässt sich nicht rückgängig machen. Hintergrundaufgaben, die mit diesem Konto laufen, enden. Verläufe zeigen weiter seinen Namen.",
+        "This cannot be undone. The mandates of this account are deleted. An email that was scheduled with it is not sent. When it is due, it goes back to the drafts, and nobody gets a message. Histories still show the name of the account.",
+        "Das lässt sich nicht rückgängig machen. Die Mandate dieses Kontos werden gelöscht. Eine E-Mail, die damit geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht. Verläufe zeigen weiter den Namen des Kontos.",
       ),
       args: { id },
       flags: { yes: confirmFlag(t("Delete the service account", "Das Dienstkonto löschen")) },
@@ -234,8 +234,8 @@ export const accountServiceAccountCommands = (locale?: string) => {
         if (!flags.yes)
           throw new Error(
             t(
-              `"${name}" loses its API key and all its access at once, and this cannot be undone. Confirm with --yes.`,
-              `„${name}“ verliert sofort den API-Schlüssel und jeden Zugriff, und das lässt sich nicht rückgängig machen. Bestätige mit --yes.`,
+              `"${name}" loses its API key and all its access at once, emails scheduled with it are not sent, and this cannot be undone. Confirm with --yes.`,
+              `„${name}“ verliert sofort den API-Schlüssel und jeden Zugriff, damit geplante E-Mails werden nicht gesendet, und das lässt sich nicht rückgängig machen. Bestätige mit --yes.`,
             ),
           );
         await changed(ctx, () => ask(ctx, DeletedSchema, `/${id}`, "DELETE"));

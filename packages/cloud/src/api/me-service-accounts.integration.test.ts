@@ -777,7 +777,6 @@ suiteFor(
       await Promise.resolve(accountCommands.run(ctx)).catch((error: unknown) => print(error instanceof Error ? error.message : error));
       return lines;
     };
-    const page = "https://cloud.example.test/me/security?view=keys";
     expect((await cld(anna.token, ["list"]))[0]).toBe(
       `Night backup | everything you may do | never | Active | ${(await list(anna.token))[0]!.key!.lastUsedAt ?? "—"} | Active | ${account.id}`,
     );
@@ -787,7 +786,7 @@ suiteFor(
     expect((await serviceAccounts.setStatus({ id: account.id, status: "active" })).ok).toBe(true);
     expect(await cld(anna.token, ["remove-key", account.id], true)).toEqual([
       'API key of "Night backup" removed. The service account keeps its access.',
-      `Create a new key on this page: ${page}`,
+      "Nobody can sign in with this account until it gets a new key.",
     ]);
     expect(await signsIn(key.token)).toBe(false);
     expect(await stored(account.id)).toMatchObject({ status: "active", valid: 0 });

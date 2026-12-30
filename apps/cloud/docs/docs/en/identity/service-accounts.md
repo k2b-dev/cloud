@@ -178,18 +178,26 @@ An account has one key at most.
 
 The next request with an old key is refused, and its live connections close.
 
-**Background work goes on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
-that acts with an `owner` account does not use the key, so replacing or removing the key does not stop
-it. To stop this work too, delete the account or revoke the mandate.
+**Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+that acts with an `owner` account does not use the key, so replacing or removing the key does
+not stop it. To stop it, delete the account or revoke the mandate.
+
+**Scheduled emails are not sent.** Mail checks the key again before it sends an email that a
+program scheduled with it. If this key was replaced or removed or has expired, Mail does not
+send the email. When the email is due, it goes back to the drafts, and nobody gets a message.
+A new key does not change this. Before you end a key, look in Mail for scheduled emails of
+the program, and schedule them again afterwards.
 
 ### Delete an account
 
 Deleting an account ends its key, removes its access everywhere, closes its live
-connections, and deletes the mandates that act with it. This cannot be undone. Histories still show the name of the account until the
-person is deleted. If a program repeats a request after its `owner` account is
-gone, now with another key of the same person, Cloud knows the
-[idempotency key](/en/docs/platform/capabilities#retry-an-action-safely) and does not run
-the request again.
+connections, and deletes the mandates that act with it. Emails that a program scheduled with
+it [are not sent](#change-the-key). This cannot be undone.
+
+Histories still show the name of the account until the person is deleted. If a program
+repeats a request after its `owner` account is gone, now with another key of the same person,
+Cloud knows the [idempotency key](/en/docs/platform/capabilities#retry-an-action-safely) and
+does not run the request again.
 
 ### When an administrator disabled an account
 
@@ -208,8 +216,8 @@ cld account service-accounts delete <account-id> --yes
 ```
 
 `list` also says when an administrator disabled an account, and prints the address of the
-page where the person creates an account or a key. `cld` creates neither, because
-both need the confirmed browser sign-in.
+page where the person creates an account with a key. `cld` creates neither an account nor a
+key, because both need the confirmed browser sign-in.
 
 ### In your application
 

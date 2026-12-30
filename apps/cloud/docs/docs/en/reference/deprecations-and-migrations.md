@@ -18,8 +18,8 @@ service accounts that you created, those with rights of their own too.
 | Before | Now |
 | --- | --- |
 | `cld account api-keys list` | `cld account service-accounts list` |
-| `cld account api-keys revoke <key> --yes` | `cld account service-accounts remove-key <account-id> --yes` ends the key and keeps the account. `cld account service-accounts delete <account-id> --yes` deletes both |
-| `cld account api-keys create <name>` | Create the key in the browser, under **My account → API keys** (`/me/security?view=keys`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
+| `cld account api-keys revoke <key> --yes` | `cld account service-accounts remove-key <account-id> --yes` ends the key and keeps the account. Nobody can sign in with it until it gets a new key. `cld account service-accounts delete <account-id> --yes` deletes both |
+| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → API keys** (`/me/security?view=keys`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
 
 The new commands take the ID of the account, not the ID, the prefix, or the name of the key.
 With `--json`, `list` answers `items` and `pagination`. Each item is an account with its
@@ -33,7 +33,7 @@ With `--json`, `list` answers `items` and `pagination`. Each item is an account 
   be `null` in the answer to `POST`. Read `access` if your program needs only one sort.
 - **`serviceAccounts.ownActors()` and `serviceAccounts.ownActorsSql()`** also name the deleted
   accounts of a person. If your applications have separate database roles, each of them needs
-  `SELECT` on `auth.deleted_service_accounts`.
+  `SELECT` on `auth.deleted_service_accounts`. Without it, the functions fail with an error.
 
 See [Service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person).
 

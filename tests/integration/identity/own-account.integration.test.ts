@@ -6,6 +6,8 @@ import type { SQLQuery } from "bun";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { z } from "zod";
+import { commandStillAuthorized } from "../../../apps/cloud/services/mail/src/service/command-authorization";
+import { createMailbox } from "../../../apps/cloud/services/mail/src/service/mailboxes";
 import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app-access-resources";
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import me from "../../../packages/cloud/src/api/me";
@@ -38,6 +40,7 @@ import { serviceAccountCredentials } from "../../../packages/cloud/src/services/
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { session } from "../../../packages/cloud/src/services/session";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import * as settings from "../../../packages/cloud/src/services/settings";
 import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
 import { meterSql } from "../../../scripts/fixtures/sql-meter";
@@ -383,6 +386,55 @@ suiteFor(
       }
     },
   );
+
+  // The help of `cld`, the routes and the documentation tell people this before they end a key.
+  test.each(ends.slice(0, 3))("after %s, Mail no longer sends an email that was scheduled with the key", async (way) => {
+    const user = await loadCurrentUser({ userId: await addPerson() });
+    if (!user) throw new Error("Missing fixture account");
+    const mailbox = await createMailbox(
+      { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, requestId: "own-account" },
+      { name: "Office" },
+    );
+    if (!mailbox.ok) throw new Error(mailbox.error.message);
+    const session = await createTestSession(user.id);
+    const send = (method: string, path: string, body?: unknown) =>
+      app.request(`/api/me/service-accounts${path}`, {
+        method,
+        headers: { authorization: `Bearer ${session}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    const { account, key } = CreatePersonServiceAccountResponseSchema.parse(
+      await (await send("POST", "", { access: "owner", name: "Newsletter", key: {} })).json(),
+    );
+    if (!key) throw new Error("The new account has no key");
+    const maySend = () =>
+      commandStillAuthorized(
+        {
+          id: crypto.randomUUID(),
+          kind: "send",
+          target: { draftId: crypto.randomUUID() },
+          mailbox_id: mailbox.data.id,
+          actor_kind: "service_account",
+          actor_id: account.id,
+          initiator_actor_kind: null,
+          initiator_actor_id: null,
+          access_subject_kind: "user",
+          access_subject_id: user.id,
+          credential_scopes: [],
+          credential_id: key.id,
+          credential_expires_at: null,
+        },
+        "write",
+      );
+    expect(await maySend()).toBe(true);
+    const keyPath = `/${account.id}/keys/${key.id}`;
+    const answer =
+      way === "replacing the key"
+        ? await send("POST", `${keyPath}/replace`, {})
+        : await send("DELETE", way === "removing the key" ? keyPath : `/${account.id}`);
+    expect(answer.ok).toBe(true);
+    expect(await maySend()).toBe(false);
+  });
 
   type At = { person: string; group: string; child: string; row: string };
   type Change = { by: "person" | "group" | "nested"; end: (at: At) => Promise<unknown>; back?: (at: At) => Promise<unknown> };

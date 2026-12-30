@@ -1031,7 +1031,7 @@ const app = new Hono<AuthContext>()
       tags: ["Me"],
       summary: "Delete current user service account",
       description:
-        "Delete a service account of the authenticated person with its API key and all its access, also one that an administrator disabled. Background work that runs with this account ends. Histories keep its name.",
+        "Delete a service account of the authenticated person with its API key and all its access, also one that an administrator disabled. The mandates of this account are deleted. An email that was scheduled with it is not sent. When it is due, it goes back to the drafts. Histories keep the name of the account.",
       ...requiresAuth,
       responses: { ...serviceAccountChangeErrors, 200: jsonResponse(ServiceAccountDeletedSchema, "Service account deleted") },
     }),
@@ -1124,7 +1124,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Me"],
       summary: "Replace the API key of current user service account",
-      description: "The old key ends at once, and the account keeps all its access. Of two replacements at the same time one is refused.",
+      description:
+        "The old key ends at once, and the account keeps all its access. Its mandates go on, because they do not use the key. An email that was scheduled with the old key is not sent. When it is due, it goes back to the drafts. Of two replacements at the same time one is refused.",
       ...requiresAuth,
       responses: {
         ...serviceAccountKeyErrors,
@@ -1155,7 +1156,7 @@ const app = new Hono<AuthContext>()
       tags: ["Me"],
       summary: "Remove the API key of current user service account",
       description:
-        "End the API key of a service account of the authenticated person. The account and its access stay, and it can get a new key later. Background work that runs with this account goes on, because it does not use the key.",
+        "End the API key of a service account of the authenticated person. The account and its access stay, and it can get a new key later. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts.",
       ...requiresAuth,
       responses: { ...serviceAccountChangeErrors, 200: jsonResponse(PersonServiceAccountSchema, "API key removed") },
     }),

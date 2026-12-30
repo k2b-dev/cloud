@@ -45,12 +45,14 @@ A program signs in to Cloud with the API key of a service account. `list` shows 
 created. `access` is `own` for an account that reaches only what the person added it to, and `owner` for one that may do
 everything the person may do. `key.state` says whether the key works, and `key` is `null` for an account without one.
 
-- `remove-key` stops the key at once. The account keeps its access and can get a new key later.
+- `remove-key` stops the key at once. The account keeps its access, but nobody can sign in with it until it gets a new key.
 - `delete` removes the account with its key and all its access. This cannot be undone.
-- Background work that runs with an account ends when the account is deleted, not when its key is removed.
+- Mandates of the account go on after `remove-key`, because they do not use the key. `delete` deletes them.
+- After `remove-key` and `delete`, an email that was scheduled with the key is not sent. When it is due, it goes back to
+  the drafts, and nobody gets a message. Tell the person before you run one of the two.
 
 `cld` creates neither an account nor a key, because both need a sign-in that was just confirmed in the browser. The page
-is `/me/security?view=keys` on this Cloud, and `list` prints its full address.
+`/me/security?view=keys` on this Cloud creates an account together with its key, and `list` prints its full address.
 
 When `status` is `disabled`, an administrator disabled the account, and only an administrator can enable it again. The
 person can still delete it. All three commands need the person's own sign-in: an API key cannot run them.
