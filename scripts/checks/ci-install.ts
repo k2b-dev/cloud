@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { listFiles } from "./files";
+import { dockerfilePattern, listFiles } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const workflowSchema = z.object({
@@ -138,7 +138,7 @@ export const rule: Rule = {
         }
       }
     }
-    for (const file of listFiles(workspaceRoot, /^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/).sort()) {
+    for (const file of listFiles(workspaceRoot, dockerfilePattern).sort()) {
       const text = readFileSync(file, "utf8");
       const imageLine = text.split(/\r?\n/).findIndex((line) => !/^\s*#/.test(line) && /scripts\/ci-install\.ts\b.*--image\b/.test(line));
       if (imageLine !== -1 && !/^[ \t]*ARG[ \t]+INSTALL_LIMIT_SECONDS(?:[= \t]|$)/im.test(text)) {

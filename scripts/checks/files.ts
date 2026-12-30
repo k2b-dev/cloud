@@ -6,6 +6,9 @@ import type { Finding } from "./rule";
 
 const skippedDirectories = new Set(["node_modules", "dist", "build", "_ssr", ".local"]);
 
+/** The file names of image builds: `Dockerfile`, `Dockerfile.dev` and `checker.Dockerfile`. */
+export const dockerfilePattern = /^(?:Dockerfile(?:\..+)?|.+\.Dockerfile)$/;
+
 /** Recursively lists files below `dir` whose name matches `pattern`, skipping build outputs. */
 export const listFiles = (dir: string, pattern: RegExp, out: string[] = []): string[] => {
   if (!existsSync(dir)) return out;

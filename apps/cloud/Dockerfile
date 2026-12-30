@@ -26,9 +26,9 @@ COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.
 # --production keeps CI/dev-only tools (Biome, TypeScript, @types, etc.) out
 # of production images. This avoids optional platform binaries in multi-arch
 # Docker installs while preserving runtime/build dependencies.
-# --ignore-scripts: bun-plugin-tailwind declares `bun` as a peer dep, which
-# pulls the npm `bun` package whose postinstall extracts a platform binary
-# and fails inside the build sandbox. We don't need it (the base image has bun).
+# --ignore-scripts: bun-plugin-tailwind declares `bun` as a peer dep, so the
+# lockfile holds the npm `bun` package. Its postinstall only unpacks a second
+# copy of Bun, which nothing starts: the base image has bun.
 RUN bun scripts/ci-install.ts --image --ignore-scripts --production
 
 # ──────────────────────────────────────────────────────────────────────
