@@ -3,6 +3,7 @@ import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fi
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
 import { accounts } from "../services";
+import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
 import { processAiDictation } from "./dictation-runtime";
@@ -10,6 +11,7 @@ import { aiDictations } from "./dictations";
 import { AiTurnExecutor } from "./executor";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
+import { countAiOpenQuestions, listAiOpenQuestions } from "./open-questions";
 import { FORMER_PROJECT_WORDS, insertFormerProject } from "./projects.test-fixture";
 import { AI_QUEUE_PROJECT_FILE_GONE } from "./queue-contracts";
 import { aiRoutes } from "./routes";
@@ -466,20 +468,21 @@ suiteFor(
 
   /**
    * The first table of the Projects that a statement wants to read while `run` is pending. All of them are locked
-   * meanwhile, so such a statement waits and is seen, also when its caller would hide a failure. Two triggers stay off,
-   * because they only look up the id that a chat still stores: the foreign key, and live events until #7308.
+   * meanwhile, so such a statement waits and is seen, also when its caller would hide a failure. Only the foreign key of
+   * the chats stays off, because PostgreSQL looks up the id that a chat still stores. Live updates stay on.
    */
   const projectTableRead = async (run: () => Promise<unknown>): Promise<string | null> => {
     const tables = await sql<{ id: number; name: string }[]>`SELECT c.oid::int AS id,c.oid::regclass::text AS name FROM pg_class c
       WHERE c.relnamespace='ai'::regnamespace AND c.relkind='r' AND c.relname LIKE 'project%' ORDER BY 2`;
     expect(tables.map((table) => table.name)).toEqual(expect.arrayContaining(["ai.projects", "ai.project_access", "ai.project_knowledge"]));
-    const live = await sql<{ name: string; owner: string }[]>`SELECT quote_ident(tgname) AS name,tgrelid::regclass::text AS owner
-      FROM pg_trigger WHERE tgname LIKE 'ai_live_%' AND NOT tgisinternal`;
-    const setTriggers = async (state: "ENABLE" | "DISABLE") => {
-      await sql.unsafe(`ALTER TABLE ai.conversations ${state} TRIGGER ALL`);
-      for (const trigger of live) await sql.unsafe(`ALTER TABLE ${trigger.owner} ${state} TRIGGER ${trigger.name}`);
+    const foreignKey = await sql<{ name: string }[]>`SELECT quote_ident(t.tgname) AS name FROM pg_trigger t
+      JOIN pg_constraint c ON c.oid=t.tgconstraint
+      WHERE t.tgrelid='ai.conversations'::regclass AND c.conrelid=t.tgrelid AND c.confrelid='ai.projects'::regclass`;
+    expect(foreignKey.length).toBeGreaterThan(0);
+    const setForeignKey = async (state: "ENABLE" | "DISABLE") => {
+      for (const trigger of foreignKey) await sql.unsafe(`ALTER TABLE ai.conversations ${state} TRIGGER ${trigger.name}`);
     };
-    await setTriggers("DISABLE");
+    await setForeignKey("DISABLE");
     try {
       let work: Promise<unknown> = Promise.resolve();
       const read = await sql.begin(async (tx) => {
@@ -502,7 +505,7 @@ suiteFor(
       await work;
       return read;
     } finally {
-      await setTriggers("ENABLE");
+      await setForeignKey("ENABLE");
     }
   };
 
@@ -573,22 +576,23 @@ suiteFor(
       expect(JSON.stringify(list)).not.toContain(chat.shortId);
     }, 30_000);
 
+  const survey = {
+    title: "Stand",
+    questions: [
+      {
+        type: "single",
+        id: "size",
+        label: "Wie breit?",
+        options: [
+          { value: "a", label: "3 m" },
+          { value: "b", label: "5 m" },
+        ],
+      },
+    ],
+  };
+
   test("a turn that waited for an answer with a Project in its stored settings goes on without it", async () => {
     const chat = await formerChat("closed");
-    const survey = {
-      title: "Stand",
-      questions: [
-        {
-          type: "single",
-          id: "size",
-          label: "Wie breit?",
-          options: [
-            { value: "a", label: "3 m" },
-            { value: "b", label: "5 m" },
-          ],
-        },
-      ],
-    };
     await send(chat, "Frag mich nach der Breite.");
     answers = [calls("load", "load_tools", { names: ["survey"] }), calls("ask", "survey", survey)];
     expect(await settle(chat)).toBe("waiting_for_action");
@@ -605,6 +609,115 @@ suiteFor(
     expect(await settle(chat, "waiting")).toBe("completed");
     expectClean(PROJECT_MODEL, "Frag mich nach der Breite.");
   }, 30_000);
+
+  /** What the owner's list of open questions says about the chat, and how many wait for them in all. */
+  const openQuestions = async (chat: Chat) => {
+    const list = await listAiOpenQuestions({ ownerUserId: people.owner.id, locale: "de", timeZone: "Europe/Berlin" });
+    return {
+      count: await countAiOpenQuestions(people.owner.id),
+      listed: list.items.map(({ id: _id, createdAt: _createdAt, conversationId, ...question }) => ({
+        ...question,
+        here: conversationId === chat.shortId,
+      })),
+    };
+  };
+  /** Lets the chat wait for its owner in every way, one after the other, and tells what they see and what their answer does. */
+  const waitsAndAnswers = async (chat: Chat) => {
+    const seen: unknown[] = [];
+    const answer = async (turnShortId: string, callId: string, event: unknown) => {
+      const pending = async () => {
+        const active = await aiConversations.getActiveTurn({ conversationId: chat.id });
+        const actions = active ? await aiConversations.listPendingActionRecords({ conversationId: chat.id, turnId: active.turn.id }) : [];
+        return actions.filter((action) => action.status === "pending").map((action) => [action.name, action.kind, action.args]);
+      };
+      seen.push(await openQuestions(chat), await pending());
+      const response = await owner("POST", `/conversations/${chat.shortId}/turns/${turnShortId}/actions/${callId}`, event);
+      seen.push(response.status, await openQuestions(chat), await pending());
+    };
+    const wait = async (action: { name: string; kind: "approval" | "client_tool"; args: Record<string, unknown> }) => {
+      const turn = await runningTurn(chat);
+      const callId = `call-${action.name}`;
+      const approval =
+        action.kind === "approval"
+          ? await approvals.request({
+              appId: "mail",
+              action: "draft.send",
+              requester: { kind: "assistant_turn", appId: "assistant", ref: `${turn.id}/${callId}` },
+              subjectId: people.owner.id,
+              approverUserId: people.owner.id,
+              assurance: "standard",
+              sentence: "Entwurf senden",
+              input: {},
+              expiresInMs: 600_000,
+            })
+          : null;
+      if (approval && !approval.ok) throw new Error("Missing approval");
+      const block = {
+        kind: "tool",
+        id: `tool-${callId}`,
+        callId,
+        name: action.name,
+        status: action.kind === "approval" ? "awaiting_approval" : "awaiting_client",
+        args: action.args,
+      };
+      await sql`UPDATE ai.turns SET status='waiting_for_action',live_blocks=${JSON.stringify([block])}::text::jsonb WHERE id=${turn.id}::uuid`;
+      await aiConversations.savePendingTurnAction({
+        ...(approval ? { approvalId: approval.id } : {}),
+        ...action,
+        conversationId: chat.id,
+        turnId: turn.id,
+        callId,
+        status: "pending",
+        allowAlways: false,
+        approvalScope: action.name,
+        resolvedEvent: null,
+      });
+      return { turn, callId };
+    };
+
+    const approval = await wait({ name: "mail.draft.send", kind: "approval", args: {} });
+    await answer(approval.turn.shortId, approval.callId, { type: "approval_response", approved: false });
+    await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${approval.turn.id}::uuid`;
+    const secret = await wait({ name: "code_secret", kind: "client_tool", args: { name: "API" } });
+    await answer(secret.turn.shortId, secret.callId, { type: "tool_result", result: { failed: true, error: "Abgebrochen" } });
+    await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${secret.turn.id}::uuid`;
+
+    requests = [];
+    await send(chat, "Frag mich nach der Breite.");
+    answers = [calls("load", "load_tools", { names: ["survey"] }), calls("ask", "survey", survey)];
+    seen.push(await settle(chat));
+    const { turn } = (await aiConversations.getActiveTurn({ conversationId: chat.id }))!;
+    const [question] = await aiConversations.listPendingActionRecords({ conversationId: chat.id, turnId: turn.id });
+    await answer(turn.shortId, question!.callId, { type: "tool_result", result: { submitted: true, answers: { size: "b" } } });
+    seen.push(await settle(chat, "waiting"));
+    expectClean(PROJECT_MODEL, "Frag mich nach der Breite.", "size");
+    return seen;
+  };
+
+  test("waits with an approval, a secret and a question and takes the answers like the same chat without a Project", async () => {
+    const ordinary = await answeredChat();
+    await answeredBy(ordinary, PROJECT_MODEL);
+    const expected = await waitsAndAnswers(ordinary);
+    // Each of the first two stands in the list until it is answered; a question of the model waits in the chat only.
+    const nothing = { count: 0, listed: [] };
+    const waiting = (kind: string) => ({
+      count: 1,
+      listed: [expect.objectContaining({ kind, here: true, conversationTitle: "Standplan" })],
+    });
+    expect(expected).toEqual([
+      ...[waiting("approval"), [["mail.draft.send", "approval", {}]], 200, nothing, []],
+      ...[waiting("secret"), [["code_secret", "client_tool", { name: "API" }]], 200, nothing, []],
+      ...["waiting_for_action", nothing, [["survey", "client_tool", survey]], 200, nothing, [], "completed"],
+    ]);
+    for (const access of ["open", "closed"] as const) {
+      const chat = await formerChat(access);
+      let seen: unknown[] = [];
+      const read = await projectTableRead(async () => {
+        seen = await waitsAndAnswers(chat);
+      });
+      expect({ access, read, seen }).toEqual({ access, read: null, seen: expected });
+    }
+  }, 60_000);
 
   /** A message that waited behind a running turn since before, with a file of the Project in it. */
   const queuedWithFile = async (chat: Chat) => {
