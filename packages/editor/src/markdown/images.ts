@@ -4,11 +4,11 @@ import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
-import { caretPlaces, drawInPlace, drawnBlockKeys, sourceZone } from "./_lib/drawn-blocks";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { linkDefinitions, picturesIn, targetOf } from "./_lib/link-target";
-import { drawnLink, LinkWidget } from "./_lib/link-widget";
+import { drawnLink, type LinkWidget } from "./_lib/link-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
 import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
@@ -24,6 +24,8 @@ const imageFrame = (size: { width: number; height: number }) => {
   return { width: Math.max(1, Math.round(size.width * scale)) + 2, height: Math.max(1, Math.round(size.height * scale)) + 2 };
 };
 
+type LinkAround = { link: LinkWidget; from: number; to: number };
+
 class ImageWidget extends HtmlWidget {
   constructor(
     /** The address as the text names it, and where it leads. */
@@ -34,14 +36,14 @@ class ImageWidget extends HtmlWidget {
     private height: string | null,
     private title: string | null,
     private options: MarkdownUrlOptions,
-    /** The link around the picture, which takes the place of the caption. `below`: it stands below a later picture. */
-    private link: LinkWidget | "below" | null,
+    /** The link around the picture. Its signs stay text, so the first picture of a link also says where that link leads. */
+    private around: LinkAround | null,
   ) {
     super();
   }
 
   override drawn(state: EditorState, from: number): DrawnPart[] {
-    return [...(this.link instanceof LinkWidget ? this.link.drawn(state, from) : []), { kind: "link", url: this.ref, from }];
+    return [...(this.around ? this.around.link.drawn(state, this.around.from) : []), { kind: "link", url: this.ref, from }];
   }
 
   override html() {
@@ -70,14 +72,13 @@ class ImageWidget extends HtmlWidget {
             : "height: auto"
       }"`,
     ];
-    const words = this.link === "below" ? "" : (this.link?.html() ?? escapeHtml(this.alt));
-    const caption = words ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${words}</figcaption>` : "";
+    const caption = this.alt
+      ? `<figcaption class="text-sm not-dark:text-gray-500 dark:text-gray-400 mt-2 italic">${escapeHtml(this.alt)}</figcaption>`
+      : "";
     return `<div class="${box}" contenteditable="false" tabindex="0"><figure class="flex flex-col items-start max-w-full"><img ${attributes.filter(Boolean).join(" ")}>${caption}</figure></div>`;
   }
 
-  protected override connect(container: HTMLElement, view: EditorView) {
-    const link = container.querySelector<HTMLElement>("figcaption > *");
-    if (link && this.link instanceof LinkWidget) this.link.connect(link, view);
+  protected override connect(container: HTMLElement) {
     const drawn = container.querySelector("img");
     if (!drawn) return;
     const loaded = this.options.loadedImage?.(this.url);
@@ -117,8 +118,7 @@ class ImageWidget extends HtmlWidget {
       other.alt === this.alt &&
       other.width === this.width &&
       other.height === this.height &&
-      other.title === this.title &&
-      (other.link === this.link || (this.link instanceof LinkWidget && other.link instanceof LinkWidget && other.link.eq(this.link)))
+      other.title === this.title
     );
   }
 
@@ -128,12 +128,7 @@ class ImageWidget extends HtmlWidget {
 }
 
 /** The picture a node of the tree draws; `null` where the text stays as it is written. */
-const drawnImage = (
-  state: EditorState,
-  node: SyntaxNode,
-  options: MarkdownUrlOptions,
-  link: LinkWidget | "below" | null,
-): ImageWidget | null => {
+const drawnImage = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions, around: LinkAround | null): ImageWidget | null => {
   const target = targetOf(
     node,
     (from, to) => state.sliceDoc(from, to),
@@ -149,60 +144,45 @@ const drawnImage = (
   // the same URL typed into the text stays source.
   const hostBlob = resolvedUrl !== url && resolvedUrl.startsWith("blob:");
   if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return null;
-  return new ImageWidget(url, resolvedUrl, label, width, height, title, options, link);
+  return new ImageWidget(url, resolvedUrl, label, width, height, title, options, around);
 };
 
-/** The pictures a link draws above its name. One that stays as it is written is only a word of that name. */
+/** The pictures in the name of a link that are drawn. One that stays as it is written is only a word of that name. */
 export const drawnPictures = (state: EditorState, link: SyntaxNode, options: MarkdownUrlOptions): SyntaxNode[] =>
   picturesIn(link).filter((image) => drawnImage(state, image, options, null));
 
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
 const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
-  const blocks: Range<Decoration>[] = [];
-  const edges: Range<Decoration>[] = [];
+  const decorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
+  let around: LinkAround | null = null;
 
   syntaxTree(state).iterate({
     enter: ({ name, node }) => {
-      if (name !== "Link" && name !== "Image") return;
-      const link = name === "Link" ? drawnLink(state, node, options) : null;
-      const pictures = link ? drawnPictures(state, node, options) : [];
-      if (name === "Link" && !pictures.length) return;
-
-      // A caret in the lines beside a picture shows its source. A picture in a link stands between the signs of the link, so
-      // there only the lines of the link count.
-      const beside = link ? 0 : 1;
-      const from = state.doc.lineAt(Math.max(node.from - beside, 0)).from;
-      const to = state.doc.lineAt(Math.min(node.to + beside, state.doc.length)).to;
-      ranges.push({ from, to });
-      if (link) ranges.push(...caretPlaces(state, [sourceZone(state, node.from, node.to)]));
-      if (selectionIntersectsRange(cursor, from, to)) return false;
-
-      if (!link) {
-        const widget = drawnImage(state, node, options, null);
-        if (widget) blocks.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
-        return false;
+      if (name === "Link") {
+        const link = drawnLink(state, node, options);
+        around = link && { link, from: node.from, to: node.to };
+        return;
       }
-      // The pictures of a link stand for the whole link: one below the other, and the link as the caption of the last.
-      for (const [index, image] of pictures.entries()) {
-        const next = pictures[index + 1];
-        const widget = drawnImage(state, image, options, next ? "below" : link);
-        if (!widget) continue;
-        const drawn = drawInPlace(state, widget, index ? image.from : node.from, next?.from ?? node.to, "whole");
-        blocks.push(drawn.block);
-        edges.push(...drawn.edges);
-      }
+      if (name !== "Image") return;
+
+      const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
+      const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
+      ranges.push({ from: prevLine.from, to: nextLine.to });
+      if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
+
+      const widget = drawnImage(state, node, options, around && node.to <= around.to ? around : null);
+      if (!widget) return false;
+      around = null;
+      decorations.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
       return false;
     },
   });
 
-  return {
-    decorations: blocks.length > 0 ? RangeSet.of([...blocks, ...edges], true) : Decoration.none,
-    atomicDecorations: blocks.length > 0 ? RangeSet.of(blocks, true) : Decoration.none,
-    ranges,
-  };
+  const drawn = decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none;
+  return { decorations: drawn, atomicDecorations: drawn, ranges };
 };
 
 export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
@@ -223,5 +203,5 @@ export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
 
   // No view-level mousedown handler needed — the widget container swallows
   // its own clicks (preventDefault + stopPropagation in toDOM).
-  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).atomicDecorations ?? Decoration.none }), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

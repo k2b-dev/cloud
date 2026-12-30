@@ -178,6 +178,10 @@ note does not list it. The same holds for a `note://` address on its own: write
 it as `[Name](note://…)`. Links from and to notes you cannot open are not counted
 and not listed. Deleted files and files of other notebooks do not count.
 
+A picture in a link counts as a file, and the link counts too. In Book, the
+picture is the link. In the text, the signs of the link stand as text above and
+below the picture.
+
 The text and Book show some notes differently, and each counts what it shows:
 
 - A task in a quote or in a notice has a box in Book. In the text it has none.

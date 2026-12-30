@@ -19,7 +19,7 @@ const findLinks = (state: EditorState, options: MarkdownUrlOptions): CursorZoneS
       if (selectionIntersectsRange(cursor, from, to)) return;
 
       const widget = drawnLink(state, node, options);
-      // Pictures in the name of a link stand with the link below them (`imageExtension`).
+      // Only the pictures in the name of a link are drawn (`imageExtension`). The signs of the link around them stay text.
       if (widget && !drawnPictures(state, node, options).length) decorations.push(Decoration.replace({ widget }).range(from, to));
     },
   });

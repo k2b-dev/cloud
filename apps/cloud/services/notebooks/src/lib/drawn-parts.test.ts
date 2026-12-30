@@ -119,7 +119,7 @@ describe("links", () => {
     expect([text, inEditor(text).links, inBook(text).links]).toEqual([text, [], []]);
   });
 
-  test("a link draws every picture in its name, in the text and in Book", async () => {
+  test("a link around pictures counts with every picture in its name, in the text and in Book", async () => {
     const [one, two] = ["![Stage](attach://file01)", "![Gate](attach://file02 =120x80)"];
     for (const text of [
       `[${one} ${two}](note://${ID})`,
@@ -135,9 +135,10 @@ describe("links", () => {
     }
     const page = editorPage(`[${one} ${two}](note://${ID})`);
     expect(page.match(/<img [^>]*alt="(Stage|Gate)"/g)).toHaveLength(2);
-    // The name of the link stands once, below the last picture.
-    expect(page.match(/<figcaption/g)).toHaveLength(1);
-    expect(page.indexOf("<figcaption")).toBeGreaterThan(page.indexOf('alt="Gate"'));
+    // In the text only the pictures are drawn, each with its own name. The signs of the link stay text around them.
+    expect(page.match(/<figcaption[^>]*>(Stage|Gate)</g)).toHaveLength(2);
+    expect(page.replace(/<[^>]*>/g, "")).toBe(`[Stage Gate](note://${ID})`);
+    expect(page).not.toContain("data-note-href");
   });
 
   /** The guide names these ("Links, files and tasks"). When both draw them alike one day, the guide changes with this test. */

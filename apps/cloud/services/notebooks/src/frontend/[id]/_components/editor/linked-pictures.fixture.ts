@@ -1,10 +1,11 @@
 /**
- * What each key, press and edit beside a picture does (#6947). A picture in a link is drawn in place of the whole link, so
- * nothing of the link stands beside it. The keys and the edits still give what they gave when the signs of the link stood
- * there. A comment says where that is something else on purpose.
+ * What each key, press and edit beside a picture does (#6947). The editor draws a picture in a link as any other picture, and
+ * the signs of the link stay text above and below it. So the picture stays drawn while the caret is in the lines beside the
+ * link, and a press beside the picture goes into the signs.
  *
  * "⏎" is a line break, "|" the caret and "‹" the other end of a selection. `<drawn>` is the picture with its link, and
  * `<source>` the same as text. A caret inside stands with its distance from the start, or from the end as a negative number.
+ * "…" ends a row where the browsers, and one browser at two times, treat the mark of the next list item differently.
  */
 
 /** What an action leads to with a picture in a link, and with one that has no link where that is something else. */
@@ -37,21 +38,20 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["Backspace", "First⏎Abov|⏎<drawn>⏎Below⏎Last", "First⏎Abov|⏎<source>⏎Below⏎Last"],
       ["Delete", "First⏎Above|<source>⏎Below⏎Last"],
       ["the browser deletes back", "First⏎Abov|⏎<drawn>⏎Below⏎Last", "First⏎Abov|⏎<source>⏎Below⏎Last"],
-      // The browser put a line break into the link here.
-      ["the browser deletes", "First⏎Above|<source>⏎Below⏎Last"],
+      // The first sign of the link stands in a line of its own here, and the browser joins only that one (#6791).
+      ["the browser deletes", "First⏎Above|[⏎<source without its first sign>⏎Below⏎Last", "First⏎Above|<source>⏎Below⏎Last"],
       ["Enter", "First⏎Above⏎|⏎<drawn>⏎Below⏎Last", "First⏎Above⏎|⏎<source>⏎Below⏎Last"],
       ["letter", "First⏎Abovez|⏎<drawn>⏎Below⏎Last", "First⏎Abovez|⏎<source>⏎Below⏎Last"],
       ["text without a key", "First⏎Abovehi|⏎<drawn>⏎Below⏎Last", "First⏎Abovehi|⏎<source>⏎Below⏎Last"],
       ["click above", "First⏎Above|⏎<drawn>⏎Below⏎Last", "First⏎Above|⏎<source>⏎Below⏎Last"],
       ["click below", "First⏎Above⏎<drawn>⏎Below|⏎Last", "First⏎Above⏎<source>⏎Below|⏎Last"],
       ["click left", "First⏎Above⏎<source |1>⏎Below⏎Last", "First⏎Above⏎|<source>⏎Below⏎Last"],
-      // The signs of the link stood here, and such a press went into them.
-      ["click right", "First⏎Above⏎<drawn>⏎|Below⏎Last", "First⏎Above⏎<source>|⏎Below⏎Last"],
+      ["click right", "First⏎Above⏎<source |-16>⏎Below⏎Last", "First⏎Above⏎<source>|⏎Below⏎Last"],
     ],
-    // The browser put a line break into the link here.
+    // The first sign of the link stands in a line of its own here, and the browser joins only that one (#6791).
     "line above, selected": [
-      ["letter", "First⏎z|<source>⏎Below⏎Last"],
-      ["the browser deletes back", "First⏎|<source>⏎Below⏎Last"],
+      ["letter", "First⏎z|[⏎<source without its first sign>⏎Below⏎Last", "First⏎z|<source>⏎Below⏎Last"],
+      ["the browser deletes back", "First⏎|[⏎<source without its first sign>⏎Below⏎Last", "First⏎|<source>⏎Below⏎Last"],
     ],
     start: [
       ["ArrowUp", "First⏎|Above⏎<drawn>⏎Below⏎Last", "First⏎|Above⏎<source>⏎Below⏎Last"],
@@ -112,6 +112,12 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["letter", "First⏎Above⏎<drawn>⏎z|Below⏎Last", "First⏎Above⏎<source>⏎z|Below⏎Last"],
       ["text without a key", "First⏎Above⏎<drawn>⏎hi|Below⏎Last", "First⏎Above⏎<source>⏎hi|Below⏎Last"],
     ],
+    "break below, selected": [
+      ["words", "First⏎Above⏎<source>two words|Below⏎Last"],
+      ["the browser deletes back", "First⏎Above⏎<source>|Below⏎Last"],
+      ["the browser deletes", "First⏎Above⏎<source>|Below⏎Last"],
+      ["a key without a name deletes back", "First⏎Above⏎<source>|Below⏎Last"],
+    ],
     "below, middle": [
       ["ArrowUp", "First⏎Ab|ove⏎<drawn>⏎Below⏎Last", "First⏎Above⏎<source |3>⏎Below⏎Last"],
       ["Shift+ArrowUp", "First⏎Ab|ove⏎<source>⏎Be‹low⏎Last", "First⏎Above⏎<source |3>⏎Be‹low⏎Last"],
@@ -123,9 +129,8 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["ArrowRight", "First⏎Above⏎|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎|⏎<source>⏎⏎Below⏎Last"],
       ["click above", "First⏎Above|⏎⏎<drawn>⏎⏎Below⏎Last"],
       ["click below", "First⏎Above⏎⏎<drawn>⏎⏎Below|⏎Last"],
-      // The signs of the link stood here, and such a press went into them.
-      ["click left", "First⏎Above⏎|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎|⏎<source>⏎⏎Below⏎Last"],
-      ["click right", "First⏎Above⏎⏎<drawn>⏎|⏎Below⏎Last", "First⏎Above⏎⏎<source>⏎|⏎Below⏎Last"],
+      ["click left", "First⏎Above⏎⏎<source |1>⏎⏎Below⏎Last", "First⏎Above⏎|⏎<source>⏎⏎Below⏎Last"],
+      ["click right", "First⏎Above⏎⏎<source |-16>⏎⏎Below⏎Last", "First⏎Above⏎⏎<source>⏎|⏎Below⏎Last"],
     ],
     "empty line above": [
       ["ArrowUp", "First⏎|Above⏎⏎<drawn>⏎⏎Below⏎Last"],
@@ -143,11 +148,17 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["Backspace", "First⏎Above|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above|⏎<source>⏎⏎Below⏎Last"],
       ["Delete", "First⏎Above⏎|<source>⏎⏎Below⏎Last"],
       ["the browser deletes back", "First⏎Above|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above|⏎<source>⏎⏎Below⏎Last"],
-      // The browser put a line break into the link here.
-      ["the browser deletes", "First⏎Above⏎|<source>⏎⏎Below⏎Last"],
+      // The first sign of the link stands in a line of its own here, and the browser joins only that one (#6791).
+      ["the browser deletes", "First⏎Above⏎|[⏎<source without its first sign>⏎⏎Below⏎Last", "First⏎Above⏎|<source>⏎⏎Below⏎Last"],
       ["Enter", "First⏎Above⏎⏎|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎⏎|⏎<source>⏎⏎Below⏎Last"],
       ["letter", "First⏎Above⏎z|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎z|⏎<source>⏎⏎Below⏎Last"],
       ["text without a key", "First⏎Above⏎hi|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎hi|⏎<source>⏎⏎Below⏎Last"],
+    ],
+    "break below, selected": [
+      ["words", "First⏎Above⏎⏎<source>two words|⏎Below⏎Last"],
+      ["the browser deletes back", "First⏎Above⏎⏎<source>|⏎Below⏎Last"],
+      ["the browser deletes", "First⏎Above⏎⏎<source>|⏎Below⏎Last"],
+      ["a key without a name deletes back", "First⏎Above⏎⏎<source>|⏎Below⏎Last"],
     ],
     "empty line below": [
       ["ArrowUp", "First⏎Above⏎|⏎<drawn>⏎⏎Below⏎Last", "First⏎Above⏎⏎|<source>⏎⏎Below⏎Last"],
@@ -173,6 +184,31 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
     "below, start": [
       ["ArrowUp", "First⏎Above⏎⏎<drawn>⏎|⏎Below⏎Last", "First⏎Above⏎⏎<source>⏎|⏎Below⏎Last"],
       ["ArrowLeft", "First⏎Above⏎⏎<drawn>⏎|⏎Below⏎Last", "First⏎Above⏎⏎<source>⏎|⏎Below⏎Last"],
+    ],
+  },
+  "- First⏎- <P>⏎- Below⏎- Last": {
+    "break below, selected": [
+      ["words", "- First⏎- <source>two words|…"],
+      ["the browser deletes back", "- First⏎- <source>|…"],
+      ["the browser deletes", "- First⏎- <source>|…"],
+      ["a key without a name deletes back", "- First⏎- <source>|…"],
+    ],
+    "break and mark below, selected": [
+      ["words", "- First⏎- <source>two words|Below⏎- Last"],
+      ["the browser deletes back", "- First⏎- <source>|Below⏎- Last"],
+      ["the browser deletes", "- First⏎- <source>|Below⏎- Last"],
+      ["a key without a name deletes back", "- First⏎- <source>|Below⏎- Last"],
+    ],
+    "mark below": [
+      ["words", "- First⏎- <drawn>⏎two words|- Below⏎- Last", "- First⏎- <source>⏎two words|- Below⏎- Last"],
+      ["the browser deletes back", "- First⏎- <source>|…"],
+      ["a key without a name deletes back", "- First⏎- <source>|…"],
+    ],
+    "below, start": [
+      ["words", "- First⏎- <drawn>⏎- two words|Below⏎- Last", "- First⏎- <source>⏎- two words|Below⏎- Last"],
+      ["the browser deletes back", "- First⏎- <drawn>⏎- |Below⏎- Last", "- First⏎- <source>⏎- |Below⏎- Last"],
+      ["the browser deletes", "- First⏎- <drawn>⏎- |elow⏎- Last", "- First⏎- <source>⏎- |elow⏎- Last"],
+      ["a key without a name deletes back", "- First⏎- <drawn>⏎- |Below⏎- Last", "- First⏎- <source>⏎- |Below⏎- Last"],
     ],
   },
   "<P>⏎Below⏎Last": {
@@ -216,8 +252,8 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["Backspace", "First⏎Abov|⏎<drawn>", "First⏎Abov|⏎<source>"],
       ["Delete", "First⏎Above|<source>"],
       ["the browser deletes back", "First⏎Abov|⏎<drawn>", "First⏎Abov|⏎<source>"],
-      // The browser put a line break into the link here.
-      ["the browser deletes", "First⏎Above|<source>"],
+      // The first sign of the link stands in a line of its own here, and the browser joins only that one (#6791).
+      ["the browser deletes", "First⏎Above|[⏎<source without its first sign>", "First⏎Above|<source>"],
       ["Enter", "First⏎Above⏎|⏎<drawn>", "First⏎Above⏎|⏎<source>"],
       ["letter", "First⏎Abovez|⏎<drawn>", "First⏎Abovez|⏎<source>"],
       ["text without a key", "First⏎Abovehi|⏎<drawn>", "First⏎Abovehi|⏎<source>"],
@@ -232,8 +268,8 @@ export const BESIDE_PICTURES: Record<string, Record<string, readonly Row[]>> = {
       ["Backspace", "First⏎Above|⏎<drawn>", "First⏎Above|⏎<source>"],
       ["Delete", "First⏎Above⏎|<source>"],
       ["the browser deletes back", "First⏎Above|⏎<drawn>", "First⏎Above|⏎<source>"],
-      // The browser put a line break into the link here.
-      ["the browser deletes", "First⏎Above⏎|<source>"],
+      // The first sign of the link stands in a line of its own here, and the browser joins only that one (#6791).
+      ["the browser deletes", "First⏎Above⏎|[⏎<source without its first sign>", "First⏎Above⏎|<source>"],
       ["Enter", "First⏎Above⏎⏎|⏎<drawn>", "First⏎Above⏎⏎|⏎<source>"],
       ["letter", "First⏎Above⏎z|⏎<drawn>", "First⏎Above⏎z|⏎<source>"],
       ["text without a key", "First⏎Above⏎hi|⏎<drawn>", "First⏎Above⏎hi|⏎<source>"],

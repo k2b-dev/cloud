@@ -1,10 +1,10 @@
 /**
- * A person writes beside a picture in a link, and moves past it, as if the link were not drawn as one with it (#6947): the
- * picture stays drawn while the caret is in the lines beside it. `linked-pictures.fixture.ts` says what each action does.
+ * What a person writes and deletes beside a picture in a link, and where the caret goes (#6947). `linked-pictures.fixture.ts`
+ * says what each action does.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { EDITS } from "./drawn-blocks.fixture";
 import { BESIDE_PICTURES } from "./linked-pictures.fixture";
 import { openNote } from "./long-note.browser";
@@ -91,14 +91,19 @@ const act = (page: Page, action: string) => {
 /** Where a person starts, as the ends of the selection. */
 const startsAt = (note: string, source: string, place: string): [anchor: number, head: number] => {
   const from = note.indexOf(source);
+  const to = from + source.length;
   if (place === "line above, selected") return [note.indexOf("Above"), from];
+  // As with Shift+ArrowLeft from the line below.
+  if (place === "break below, selected") return [to + 1, to];
+  if (place === "break and mark below, selected") return [note.indexOf("Below"), to];
   const caret = {
     "above, middle": note.indexOf("Above") + 2,
     "above, end": note.indexOf("Above") + 5,
     "empty line above": from - 1,
     start: from,
-    end: from + source.length,
-    "empty line below": from + source.length + 1,
+    end: to,
+    "empty line below": to + 1,
+    "mark below": to + 1,
     "below, start": note.indexOf("Below"),
     "below, middle": note.indexOf("Below") + 2,
   }[place]!;
@@ -109,10 +114,13 @@ for (const [kind, source] of Object.entries(SOURCES))
   test(`what the arrow keys, the other keys, a press and an edit do beside ${kind}`, async () => {
     const jobs = Object.entries(BESIDE_PICTURES)
       // The first and the last line of a note matter to the link, however many pictures it holds.
-      .filter(([lines]) => kind === "a picture in a link" || (lines.startsWith("First") && lines.endsWith("Last")))
+      .filter(([lines]) => kind === "a picture in a link" || (lines.includes("First") && lines.includes("Last")))
       .flatMap(([lines, places]) =>
         Object.entries(places).flatMap(([place, rows]) =>
-          rows.map(([action, linked, plain = linked]) => ({ lines, place, action, expected: kind === "a picture" ? plain : linked })),
+          rows
+            // Only Chromium lets a test delete with a key that has no name.
+            .filter(([action]) => browserName === "chromium" || action !== "a key without a name deletes back")
+            .map(([action, linked, plain = linked]) => ({ lines, place, action, expected: kind === "a picture" ? plain : linked })),
         ),
       );
     const found: Record<string, string> = {};
@@ -129,9 +137,12 @@ for (const [kind, source] of Object.entries(SOURCES))
         await act(page, action);
         const after = await look(page, null);
         const seen = told(after, source);
-        if (seen !== expected) found[name] = `${seen}, and not ${expected}`;
+        const right = expected.endsWith("…") ? seen.startsWith(expected.slice(0, -1)) : seen === expected;
+        if (!right) found[name] = `${seen}, and not ${expected}`;
         if (after.text === note) continue;
-        const back = await look(page, "undo");
+        let back = await look(page, "undo");
+        // Typed words can be more than one step.
+        for (let step = 0; action === "words" && back.text !== note && step < 2; step++) back = await look(page, "undo");
         if (back.text !== note || back.pictures !== before.pictures) found[`${name}, undone`] = told(back, source);
       }
       await page.close();

@@ -1,4 +1,4 @@
-/** How a link of the text is drawn, on its own (`links.ts`) and as the caption of the picture it holds (`images.ts`). */
+/** How a link of the text is drawn (`links.ts`), and where it leads when only the pictures in it are drawn (`images.ts`). */
 import type { EditorState } from "@codemirror/state";
 import type { EditorView, WidgetType } from "@codemirror/view";
 import {
@@ -59,7 +59,7 @@ export class LinkWidget extends HtmlWidget {
     return [{ kind: "link", url: this.linkData.url, from }];
   }
 
-  override connect(element: HTMLElement, view: EditorView) {
+  protected override connect(element: HTMLElement, view: EditorView) {
     const { label, options, reference, resolvedUrl, url } = this.linkData;
     if (reference) {
       // The whole pill acts while the editor keeps its cursor: an attachment opens its preview (or asks to download),
