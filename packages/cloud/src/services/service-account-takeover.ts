@@ -55,7 +55,9 @@ type KeyRow = {
   live: boolean;
 };
 /** One account with what belongs to it. `keys` starts with the one used last. */
-type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; grants: PermissionLevel[] };
+type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; hasGrant: boolean };
+/** Access that ended with the takeover. */
+type Removed = { grants: number; highest: PermissionLevel };
 
 /**
  * PostgreSQL has room for a limited number of locks, about 6,400 for the whole database with its default settings, and
@@ -112,8 +114,8 @@ const failedPackage = ({ appId, before }: Source) => `The service accounts of ${
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
-/** What the scopes of a key gave in an application, or without one in every application. */
-const levelOfScopes = (scopes: KeyRow["scopes"], appId: string | null): PermissionLevel =>
+/** What the scopes of a key gave in an application. */
+const levelOfScopes = (scopes: KeyRow["scopes"], appId: string): PermissionLevel =>
   credentialScopeCeiling({ credentialKind: "api_key", scopes: scopes?.filter((scope) => scope !== null) ?? null }, appId);
 
 /** What a key opened at its object, before the grant of its account lowers it. */
@@ -183,8 +185,8 @@ const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | 
       c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at > now()) AS live
     FROM auth.service_account_credentials c WHERE c.service_account_id = ANY(${ids}::uuid[]) AND c.kind = 'api_token'
     ORDER BY c.last_used_at DESC NULLS LAST, c.created_at DESC, c.id FOR UPDATE`;
-  const grants = await tx<{ service_account_id: string; permission: PermissionLevel }[]>`
-    SELECT service_account_id, permission FROM auth.access WHERE service_account_id = ANY(${ids}::uuid[])`;
+  const grants = await tx<{ id: string }[]>`
+    SELECT DISTINCT service_account_id AS id FROM auth.access WHERE service_account_id = ANY(${ids}::uuid[])`;
   // The table belongs to another application, which may never have run here.
   const [oauth] = await tx<{ exists: boolean }[]>`SELECT to_regclass('oauth.clients') IS NOT NULL AS exists`;
   const clients = oauth?.exists
@@ -192,12 +194,12 @@ const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | 
     : [];
   const withClient = new Set(clients.map(({ id }) => id));
   const keysOf = Map.groupBy(keys, (key) => key.service_account_id);
-  const grantsOf = Map.groupBy(grants, (grant) => grant.service_account_id);
+  const withGrant = new Set(grants.map(({ id }) => id));
   return accounts.map((account) => ({
     ...account,
     keys: keysOf.get(account.id) ?? [],
     hasClient: withClient.has(account.id),
-    grants: (grantsOf.get(account.id) ?? []).map(({ permission }) => permission),
+    hasGrant: withGrant.has(account.id),
   }));
 };
 
@@ -236,50 +238,34 @@ const objectsToday = async (tx: TransactionSQL, source: Source, attempt: Attempt
 const nameOf = (account: Taken, keeper?: KeyRow) =>
   (keeper ?? (account.keys.length === 1 && !account.hasClient ? account.keys[0] : undefined))?.name.trim() || NEUTRAL_NAME;
 
+/** An entry in the application's own list of who may enter it. Any other level lets nobody in. */
+const entersApp = (appId: string) => sql`EXISTS (SELECT 1 FROM auth.app_access entry WHERE entry.access_id = a.id
+  AND entry.app_id = ${appId}) AND a.permission IN ('read', 'admin')`;
+
 /**
- * Gives the account of the key used last the level of this key. The account can have grants at other objects as well, and
- * the scopes of the key lowered them there, too. Whose objects these are is not known here, so only a scope counts that
- * holds in every application.
+ * Leaves the account its level at its own object and its entry in the list of its own application, and removes every other
+ * grant. Which grant stands at the object only the application knows, so it goes first and comes back at the end.
  */
-const limitKeptAccount = async (
+const keepOwnAccess = async (
   tx: TransactionSQL,
-  source: Source,
+  { appId, declaration }: Source,
   object: ServiceAccountObject,
   account: Taken,
-  key: KeyRow,
   level: { before: PermissionLevel; now: PermissionLevel },
-): Promise<void> => {
-  const { grants } = source.declaration;
-  const elsewhere = levelOfScopes(key.scopes, null);
-  const limited = account.grants.some((permission) => higher(permission, elsewhere));
-  if (!limited && level.now === level.before) return;
-  // Without the grant at the object itself, all that is left stands elsewhere.
-  if (grants && level.before !== "none" && (limited || level.now === "none")) await orThrow(grants.remove(tx, object, account.id));
-  if (limited) {
-    const changed =
-      elsewhere === "none"
-        ? await tx`DELETE FROM auth.access WHERE service_account_id = ${account.id}::uuid AND permission > 'none'`
-        : await tx`UPDATE auth.access SET permission = ${elsewhere}::auth.permission_level
-            WHERE service_account_id = ${account.id}::uuid AND permission > ${elsewhere}::auth.permission_level`;
-    if (changed.count)
-      await audit.record(
-        entryOf(
-          source,
-          "service_account.update",
-          { type: "service_account", id: account.id, label: key.name },
-          {
-            serviceAccountId: account.id,
-            changedAccessAtOtherObjects: changed.count,
-            highestLevelThere: elsewhere,
-          },
-        ),
-        tx,
-      );
-  }
+): Promise<Removed> => {
+  const { grants } = declaration;
+  if (!account.hasGrant && level.now === level.before) return { grants: 0, highest: "none" };
+  if (grants && level.before !== "none") await orThrow(grants.remove(tx, object, account.id));
+  const rows = await tx<{ permission: PermissionLevel }[]>`DELETE FROM auth.access a
+    WHERE a.service_account_id = ${account.id}::uuid AND a.permission > 'none' AND NOT (${entersApp(appId)}) RETURNING a.permission`;
   if (grants && level.now !== "none") await orThrow(grants.write(tx, object, { serviceAccountId: account.id, level: level.now }));
+  return { grants: rows.length, highest: PERMISSION_LEVELS.findLast((one) => rows.some(({ permission }) => permission === one)) ?? "none" };
 };
 
-const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: string, account: Taken): Promise<void> => {
+/** The accounts that the other keys of an account got. */
+type TakenOver = { removed: Removed; added: string[] };
+
+const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: string, account: Taken): Promise<TakenOver> => {
   const { appId, type, declaration } = source;
   const { grants } = declaration;
   const object: ServiceAccountObject = { id: objectId, ref: { type: `${appId}.${type}`, id: objectId } };
@@ -290,13 +276,13 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
   const signsIn = account.hasClient || keeper !== undefined;
   const name = nameOf(account, keeper);
 
-  // Active also for one that an administrator disabled: a grant can only go to an active account. Its block comes back
-  // below, and nobody sees the time between.
+  // Always active at first, because a grant can only go to an active account. One that nobody may use is disabled below, and
+  // nobody sees the time between.
   // The older columns get the new type and id, too. An older container of the application looks for its account there and
   // would raise the access of the one key that the account belongs to now.
   await tx`UPDATE auth.service_accounts SET name = ${name}, resource_type = ${type}, resource_id = ${object.id},
       owned_by_type = ${object.ref.type}, owned_by_id = ${object.id},
-      status = ${signsIn ? "active" : "disabled"}, awaits_app = false, taken_over_at = now()
+      status = 'active', awaits_app = false, taken_over_at = now()
     WHERE id = ${account.id}::uuid`;
 
   for (const key of live) {
@@ -306,32 +292,42 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
     await audit.record(keyEnded(source, account, key, why), tx);
   }
 
-  const [stored] = grants && keys.length ? await grants.read(tx, object, [account.id]) : [];
-  const grantBefore: PermissionLevel = stored?.level ?? "none";
-  const accountIds = [account.id];
+  const [stored] = grants ? await grants.read(tx, object, [account.id]) : [];
+  const before: PermissionLevel = stored?.level ?? "none";
+  const levelFor = (key: KeyRow) => (grants ? lower(before, levelOfKey(source, key)) : levelOfKey(source, key));
+  // A program that keeps the account, or nobody at all, leaves the level at the object as it is.
+  const removed = await keepOwnAccess(tx, source, object, account, { before, now: keeper ? levelFor(keeper) : before });
+  if (removed.grants)
+    await audit.record(
+      entryOf(
+        source,
+        "service_account.update",
+        { type: "service_account", id: account.id, label: name },
+        { serviceAccountId: account.id, removedGrants: removed.grants, highestRemovedLevel: removed.highest },
+      ),
+      tx,
+    );
+  const added: string[] = [];
   for (const key of keys) {
-    const opened = levelOfKey(source, key);
-    const level = grants ? lower(grantBefore, opened) : opened;
-    if (key === keeper) {
-      await limitKeptAccount(tx, source, object, account, key, { before: grantBefore, now: level });
-      continue;
-    }
-    const [added] = await tx<{ id: string }[]>`
+    if (key === keeper) continue;
+    const level = levelFor(key);
+    const [row] = await tx<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access,
         created_by, taken_over_at)
       VALUES (${key.name.trim() || NEUTRAL_NAME}, 'resource_bound', ${appId}, ${type}, ${object.id}, ${object.ref.type},
         ${object.id}, 'own', ${key.created_by}::uuid, now())
       RETURNING id`;
-    accountIds.push(added!.id);
-    await tx`UPDATE auth.service_account_credentials SET service_account_id = ${added!.id}::uuid WHERE id = ${key.id}::uuid`;
-    if (grants && level !== "none") await orThrow(grants.write(tx, object, { serviceAccountId: added!.id, level }));
+    const { id } = row!;
+    added.push(id);
+    await tx`UPDATE auth.service_account_credentials SET service_account_id = ${id}::uuid WHERE id = ${key.id}::uuid`;
+    if (grants && level !== "none") await orThrow(grants.write(tx, object, { serviceAccountId: id, level }));
     await audit.record(
       entryOf(
         source,
         "service_account.create",
-        { type: "service_account", id: added!.id, label: key.name },
+        { type: "service_account", id, label: key.name },
         {
-          serviceAccountId: added!.id,
+          serviceAccountId: id,
           previousServiceAccountId: account.id,
           credentialId: key.id,
         },
@@ -339,12 +335,12 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
       tx,
     );
   }
-  const ids = toPgUuidArray(accountIds);
+  const ids = toPgUuidArray([account.id, ...added]);
   // Also of keys that have ended: from now on a list of scopes says that a key is from before.
   await tx`UPDATE auth.service_account_credentials SET scopes = NULL
     WHERE service_account_id = ANY(${ids}::uuid[]) AND kind = 'api_token' AND scopes IS NOT NULL`;
-  if (blocked) await tx`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ANY(${ids}::uuid[]) AND status <> 'disabled'`;
-  else if (!signsIn)
+  if (blocked || !signsIn) await tx`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ANY(${ids}::uuid[])`;
+  if (!blocked && !signsIn)
     await audit.record(
       entryOf(
         source,
@@ -357,10 +353,39 @@ const takeOverAccount = async (tx: TransactionSQL, source: Source, objectId: str
       ),
       tx,
     );
+  return { removed, added };
+};
+
+/**
+ * Lets the new accounts into their application if the account before them may enter, and leaves every entry at `read`.
+ * It comes last in a package: whoever changes this list waits for it from the first statement on.
+ */
+const enterOwnApp = async (
+  tx: TransactionSQL,
+  { appId }: Source,
+  before: string[],
+  added: { id: string; from: string }[],
+): Promise<void> => {
+  const [ids, from] = [toPgUuidArray(added.map(({ id }) => id)), toPgUuidArray(added.map((account) => account.from))];
+  if (added.length) {
+    const entered = await tx`WITH granted AS (
+        INSERT INTO auth.access (service_account_id, permission)
+        SELECT DISTINCT added.id, 'read'::auth.permission_level FROM unnest(${ids}::uuid[], ${from}::uuid[]) added(id, before)
+        JOIN auth.access a ON a.service_account_id = added.before AND ${entersApp(appId)} RETURNING id)
+      INSERT INTO auth.app_access (app_id, access_id) SELECT ${appId}, id FROM granted`;
+    // The statement can have waited for a manager who took the old account out of the list. Now nobody can change it.
+    if (entered.count)
+      await tx`DELETE FROM auth.access a USING unnest(${ids}::uuid[], ${from}::uuid[]) added(id, before)
+        WHERE a.service_account_id = added.id AND ${entersApp(appId)} AND NOT EXISTS (
+          SELECT 1 FROM auth.access old JOIN auth.app_access entry ON entry.access_id = old.id AND entry.app_id = ${appId}
+          WHERE old.service_account_id = added.before AND old.permission IN ('read', 'admin'))`;
+  }
+  await tx`UPDATE auth.access a SET permission = 'read' WHERE a.service_account_id = ANY(${toPgUuidArray(before)}::uuid[])
+    AND a.permission = 'admin' AND ${entersApp(appId)}`;
 };
 
 /** One package: how many accounts it took over, how many go on waiting because their object is missing, and its last object. */
-type Done = { accounts: number; objectMissing: number; last: string };
+type Done = { accounts: number; removedGrants: number; objectMissing: number; last: string };
 
 /**
  * Takes over the accounts of the next objects, everything in one transaction. An account whose object is missing stays as it
@@ -391,16 +416,23 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, attempt: Atte
   const ids = [...new Set(accounts.map((account) => account.object_before))];
   if (!ids.length) return null;
   const objects = await objectsToday(tx, source, attempt, ids);
-  const done: Done = { accounts: 0, objectMissing: 0, last: "" };
+  const done: Done = { accounts: 0, removedGrants: 0, objectMissing: 0, last: "" };
+  const before: string[] = [];
+  const added: { id: string; from: string }[] = [];
   for (const account of accounts) {
     const today = objects.get(account.object_before);
     if (!today) {
       done.objectMissing++;
       continue;
     }
-    await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
+    const taken = await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
     done.accounts++;
+    done.removedGrants += taken.removed.grants;
+    if (!account.hasGrant) continue;
+    before.push(account.id);
+    added.push(...taken.added.map((id) => ({ id, from: account.id })));
   }
+  if (before.length) await enterOwnApp(tx, source, before, added);
   const [{ last }] = await tx<[{ last: string }]>`SELECT max(id) AS last FROM unnest(${toPgTextArray(ids)}::text[]) id`;
   return { ...done, last };
 };
@@ -432,8 +464,9 @@ const runPackage = async (db: SQL, source: Source, after: string | null): Promis
  * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
  *
  * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
- * of the old grant and the old scopes, and never more. Like every account of an object it also reads what is public, and
- * only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what the application
+ * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and
+ * it can still enter its own application. Every other grant is removed. Like every account of an object it also reads what
+ * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what the application
  * created the old way since, and accounts whose object was missing. Those go on waiting until their object is there again.
  * It takes over a limited number of objects in each transaction. If one fails, it throws, and the next start goes on there.
  */
@@ -474,10 +507,12 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       },
     );
   let accounts = 0;
+  let removedGrants = 0;
   let stillWaitingBecauseObjectIsMissing = 0;
   let reported = started;
   for (let done = await runPackage(sql, source, null); done; done = await runPackage(sql, source, done.last)) {
     accounts += done.accounts;
+    removedGrants += done.removedGrants;
     stillWaitingBecauseObjectIsMissing += done.objectMissing;
     if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
     reported = performance.now();
@@ -492,6 +527,7 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
     log.info("Took over service accounts from before", {
       ...about,
       accounts,
+      removedGrants,
       stillWaitingBecauseObjectIsMissing,
       seconds: Math.round((performance.now() - started) / 1000),
     });

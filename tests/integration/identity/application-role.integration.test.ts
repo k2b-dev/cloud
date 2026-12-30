@@ -203,13 +203,13 @@ databaseSuite()("an application with a database role of its own", () => {
     const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: LIBRARY });
     try {
       const takeOver = () => takeOverServiceAccounts(library, "shelf", shelvesBefore);
-      // No other work of an application reads the table of OAuth.
+      // Nothing else that such an application does needs these tables.
       await sql
         .unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA oauth FROM ${role}; REVOKE ALL ON SCHEMA oauth FROM ${role};
-        REVOKE ALL ON auth.service_account_changeover FROM ${role}`)
+        REVOKE ALL ON auth.service_account_changeover, auth.app_access FROM ${role}`)
         .simple();
-      const needed = grants.filter((grant) => /oauth|service_account_changeover/.test(grant));
-      expect(needed).toHaveLength(3);
+      const needed = grants.filter((grant) => /oauth|service_account_changeover|app_access/.test(grant));
+      expect(needed).toHaveLength(4);
       for (const grant of needed) {
         // Its message says what the application was doing.
         expect(await refused(takeOver)).toMatchObject({

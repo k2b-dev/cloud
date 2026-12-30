@@ -24,7 +24,9 @@ import {
   type PermissionLevel,
 } from "../../../packages/cloud/src/server";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
+import { canUseApp } from "../../../packages/cloud/src/services/app-access";
 import { ensureManagedServiceAccount } from "../../../packages/cloud/src/services/object-service-accounts";
+import { toPgTextArray } from "../../../packages/cloud/src/services/postgres";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { type ServiceAccountsBefore, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
@@ -57,6 +59,7 @@ await import("../../../scripts/fixtures/authorization-preload");
 const TITLE = "Salaries";
 const PAST = "2001-02-03T04:05:00Z";
 const day = (n: number) => `2026-05-${String(n).padStart(2, "0")}T08:00:00Z`;
+const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
 const fixture = new URL("./service-account-takeover.test-fixture.ts", import.meta.url).pathname;
 
 /** Only what stands in the database, for an account whose keys a test measures itself. */
@@ -84,7 +87,7 @@ type AccountBefore = {
   disabled?: true;
   client?: true;
   keys: Record<string, KeyBefore>;
-  after: { name: string; status: string; grant?: PermissionLevel; elsewhere?: PermissionLevel };
+  after: { name: string; status: string; grant?: PermissionLevel };
 };
 const NO: Opens = { here: "no sign-in" };
 const nothing: Opens = { here: "none" };
@@ -97,7 +100,7 @@ const shelfAccounts = {
     grant: "write",
     grantElsewhere: "admin",
     keys: {
-      Writer: { scopes: ["write"], used: day(20), before: here("write", "write"), after: here("write", "write"), keeps: true },
+      Writer: { scopes: ["write"], used: day(20), before: here("write", "write"), after: here("write"), keeps: true },
       Reader: { scopes: ["read"], used: day(19), before: here("read", "read"), after: here("read") },
       Everything: { scopes: ["admin"], used: day(18), before: here("write", "admin"), after: here("write") },
       "Of this app": { scopes: ["library:read"], before: here("read", "read"), after: here("read") },
@@ -110,7 +113,7 @@ const shelfAccounts = {
       Expired: { scopes: ["admin"], used: day(28), expires: PAST, before: NO, after: NO },
       Revoked: { scopes: ["admin"], used: day(27), revoked: true, before: NO, after: NO },
     },
-    after: { name: "Writer", status: "active", grant: "write", elsewhere: "write" },
+    after: { name: "Writer", status: "active", grant: "write" },
   },
   withClient: {
     at: "main",
@@ -121,7 +124,7 @@ const shelfAccounts = {
       "Beside a program": { scopes: ["write"], used: day(20), before: here("write", "write"), after: here("write") },
       "Second beside it": { scopes: ["admin"], before: here("admin", "write"), after: here("admin") },
     },
-    after: { name: "API key", status: "active", grant: "admin", elsewhere: "write" },
+    after: { name: "API key", status: "active", grant: "admin" },
   },
   grantRemoved: {
     at: "main",
@@ -208,6 +211,8 @@ suiteFor(
   "nats",
 )("an application takes over the service accounts of its objects", () => {
   let count = 0;
+  /** What the query in the update notes finds before the update. */
+  let listed: Record<string, unknown>[];
   let person: string;
   let administrator: string;
   const made = { shelves: {} as Record<string, Made>, sensors: {} as Record<string, Made> };
@@ -246,6 +251,17 @@ suiteFor(
       INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${level}) RETURNING id`;
     await sql`INSERT INTO library_access (shelf_id, access_id) VALUES (${shelfId}, ${access!.id}::uuid)`;
   };
+  /** An entry in the list of those who may enter an application. */
+  const enter = async (appId: string, accountId: string, level: PermissionLevel) => {
+    await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES (${appId}, now()) ON CONFLICT DO NOTHING`;
+    await sql`WITH granted AS (INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${level}) RETURNING id)
+      INSERT INTO auth.app_access (app_id, access_id) SELECT ${appId}, id FROM granted`;
+  };
+  const entryIn = async (appId: string, accountId: string) =>
+    (
+      await sql<{ permission: PermissionLevel }[]>`SELECT a.permission FROM auth.app_access e JOIN auth.access a ON a.id = e.access_id
+        WHERE e.app_id = ${appId} AND a.service_account_id = ${accountId}::uuid`
+    ).map((row) => row.permission);
   /** Writes like a release that knows only the columns from before. */
   const addAccount = async ([app, type, objectId]: readonly [string, string, string], account: StoredAccount): Promise<Made> => {
     const [row] = await sql<
@@ -298,6 +314,27 @@ suiteFor(
     });
     const ceiling = credentialScopeCeiling({ credentialKind: "api_key", scopes }, LIBRARY);
     return hasPermission(grant, ceiling) ? ceiling : grant;
+  };
+  /** Whether a key may enter an application whose managers keep a list. */
+  const enters = async (token: string, appId: string) => {
+    const signedIn = await signIn(token);
+    if (!signedIn) return false;
+    const { account, scopes } = signedIn;
+    return canUseApp(
+      {
+        actor: {
+          kind: "service_account",
+          serviceAccount: account,
+          delegatedUser: null,
+          scopes: scopes ?? [],
+          ...(scopes === null ? { unscoped: true as const } : {}),
+        },
+        accessSubject: { type: "service_account", serviceAccountId: account.id },
+        credentialKind: "api_key",
+        scopes: scopes ?? [],
+      },
+      { id: appId, access: { kind: "grants" } },
+    );
   };
   /** The meters compared the account from before by its old id, and compare the owner now. */
   const levelAtSensor = async (token: string, sensorId: string): Promise<PermissionLevel | "no sign-in"> => {
@@ -356,6 +393,7 @@ suiteFor(
       'keys', (SELECT jsonb_agg(to_jsonb(c) - 'last_used_at' ORDER BY c.id) FROM auth.service_account_credentials c),
       'access', (SELECT jsonb_agg(to_jsonb(x) || jsonb_build_object('written', x.xmin::text) ORDER BY x.id) FROM auth.access x),
       'grants', (SELECT jsonb_agg(to_jsonb(g) ORDER BY g.access_id) FROM library_access g),
+      'apps', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.access_id) FROM auth.app_access e),
       'ended', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.type, e.id) FROM auth.ended_resources e),
       'deleted', (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.id) FROM auth.deleted_service_accounts d),
       'audit', (SELECT count(*) FROM audit.events WHERE metadata->>'changeover' = 'true')) AS all`;
@@ -447,6 +485,10 @@ suiteFor(
       made.shelves[name] = await addShelfAccount(account.at === "main" ? shelf.main : shelf.second, account);
     for (const [name, account] of Object.entries<AccountBefore>(sensorAccounts))
       made.sensors[name] = await addAccount([METERS, "meters_probe", sensor.old[sensor.main]!], account);
+    await enter(LIBRARY, made.shelves.sameObject!.id, "read");
+    const query = (await Bun.file(notes).text()).match(/```sql\n(SELECT account\.name[^`]*)```/)?.[1];
+    if (!query) throw new Error("The update notes have no query for accounts with other access");
+    listed = await sql.unsafe<Record<string, unknown>[]>(query);
     await migrateAuth();
     await migrateRoomAccess();
     await changeOver();
@@ -541,7 +583,7 @@ suiteFor(
     expect(await snapshot()).toEqual(before);
 
     // The first grant that the application writes, and the last one, when every other account has its new state.
-    for (const failing of [1, 11]) {
+    for (const failing of [1, 15]) {
       let writes = 0;
       hooks.before = async (what) => {
         if (what === "write" && ++writes === failing) {
@@ -558,7 +600,7 @@ suiteFor(
   test("every key opens what the lower one of its grant and its scopes allowed, and never more", async () => {
     const before = await beforeTheUpdate(() => levels("before"));
     expect(before.found).toEqual(before.said);
-    expect(await totals(LIBRARY)).toEqual({ accounts: 8, waiting: 6, active: 0, disabled: 2, validKeys: 19, grants: 11 });
+    expect(await totals(LIBRARY)).toEqual({ accounts: 8, waiting: 6, active: 0, disabled: 2, validKeys: 19, grants: 12 });
     expect(await totals(METERS)).toEqual({ accounts: 3, waiting: 3, active: 0, disabled: 0, validKeys: 8, grants: 0 });
     for (const token of [made.shelves.shared!.keys.Writer!.token, made.sensors.shared!.keys.Station!.token])
       expect(await signIn(token)).toBeNull();
@@ -575,7 +617,7 @@ suiteFor(
 
     const after = await levels("after");
     expect(after.found).toEqual(after.said);
-    expect(await totals(LIBRARY)).toEqual({ accounts: 20, waiting: 0, active: 17, disabled: 3, validKeys: 18, grants: 17 });
+    expect(await totals(LIBRARY)).toEqual({ accounts: 20, waiting: 0, active: 17, disabled: 3, validKeys: 18, grants: 16 });
     expect(await totals(METERS)).toEqual({ accounts: 5, waiting: 0, active: 4, disabled: 1, validKeys: 3, grants: 0 });
     expect(await accountRow(managed.data.id)).toEqual(managedBefore);
   }, 30_000);
@@ -611,7 +653,7 @@ suiteFor(
             of: name,
             level: account.after.grant,
           });
-          expect({ of: name, level: await grantAt(shelf.elsewhere, id) }).toEqual({ of: name, level: account.after.elsewhere });
+          expect({ of: name, level: await grantAt(shelf.elsewhere, id) }).toEqual({ of: name, level: undefined });
         }
         const accountsOfLiveKeys: string[] = [];
         for (const [keyName, key] of Object.entries(account.keys)) {
@@ -653,16 +695,35 @@ suiteFor(
         // An account without a valid key was disabled by Core already.
         const waited = !account.disabled && Object.values(account.keys).some((key) => !key.revoked && !key.expires);
         const disabledNow = waited && account.after.status === "disabled";
-        const limited = account.grantElsewhere !== account.after.elsewhere;
+        const removed = account.grantElsewhere !== undefined;
         expect({ of: name, entries }).toEqual({
           of: name,
-          entries: [...(limited ? ["service_account.update"] : []), ...(disabledNow ? ["service_account.disable"] : [])],
+          entries: [...(removed ? ["service_account.update"] : []), ...(disabledNow ? ["service_account.disable"] : [])],
         });
       }
     }
     const [clients] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM oauth.clients
       WHERE service_account_id IN (${made.shelves.withClient!.id}::uuid, ${made.sensors.withClient!.id}::uuid)`;
     expect(clients!.n).toBe(2);
+  });
+
+  test("the query in the update notes lists the accounts that have access at more than their own object", async () => {
+    const expected = Object.entries<AccountBefore>(shelfAccounts)
+      .filter(([, account]) => account.grantElsewhere)
+      .map(([, { at }]) => ({
+        name: `${TITLE} API keys`,
+        application: LIBRARY,
+        type: "bookcase",
+        object: shelf.old[at === "main" ? shelf.main : shelf.second]!,
+        grants: 2,
+      }));
+    expect(expected).toHaveLength(4);
+    expect(listed.map((row) => ({ ...row }))).toEqual(expected);
+    // The takeover removed something from exactly these.
+    const removed = await sql<{ id: string }[]>`SELECT target_id AS id FROM audit.events
+      WHERE action = 'service_account.update' AND metadata->>'service' = ${LIBRARY} AND (metadata->>'removedGrants')::int = 1`;
+    const withMore = Object.entries<AccountBefore>(shelfAccounts).filter(([, account]) => account.grantElsewhere);
+    expect(removed.map((row) => row.id).sort()).toEqual(withMore.map(([name]) => made.shelves[name]!.id).sort());
   });
 
   test("no name holds the title of the object any more, and no entry holds a secret", async () => {
@@ -935,7 +996,14 @@ suiteFor(
   test("the log says how much there is to do and when it is done, without a name or an id", async () => {
     await forgetWaiting();
     const id = await addShelf();
-    const { id: accountId } = await addShelfAccount(id, { grant: "write", keys: { Import: { scopes: ["write"] } } });
+    const { id: accountId } = await addShelfAccount(id, {
+      grant: "write",
+      grantElsewhere: "read",
+      keys: { Import: { scopes: ["write"] } },
+    });
+    await addGrant(shelf.second, accountId, "admin");
+    await enter(LIBRARY, accountId, "read");
+    await enter(METERS, accountId, "read");
     const gone = await addShelf();
     for (const key of ["Export", "Backup"]) await addShelfAccount(gone, { keys: { [key]: { scopes: ["read"] } } });
     await sql`DELETE FROM library_shelves WHERE id = ${gone}`;
@@ -964,15 +1032,18 @@ suiteFor(
       ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
       [
         "Took over service accounts from before",
-        { type: "library.shelf", accounts: 1, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
+        { type: "library.shelf", accounts: 1, removedGrants: 3, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
       ],
       [expect.stringMatching(/can take minutes/), { type: "library.shelf", accounts: 2 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 2 }],
       [
         "Took over service accounts from before",
-        { type: "library.shelf", accounts: 0, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
+        { type: "library.shelf", accounts: 0, removedGrants: 0, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
       ],
     ]);
+    const [entry] = await sql<{ metadata: Record<string, unknown> }[]>`SELECT metadata FROM audit.events
+      WHERE target_id = ${accountId} AND action = 'service_account.update' AND metadata->>'service' = ${LIBRARY}`;
+    expect(entry!.metadata).toMatchObject({ serviceAccountId: accountId, removedGrants: 3, highestRemovedLevel: "admin" });
     for (const word of [TITLE, "Import", "Export", accountId, id, shelf.old[id]!, gone, shelf.old[gone]!])
       expect(JSON.stringify(own)).not.toContain(word);
   });
@@ -1031,6 +1102,230 @@ suiteFor(
         "writer without a grant": "write",
       });
     });
+  });
+
+  describe("an account has access only at its own object, and it can still enter its own application", () => {
+    /** An object of another application, with grants in a table that the library does not know. */
+    const noteGrants = async () => {
+      await sql`CREATE TABLE IF NOT EXISTS meters_note_access (access_id uuid NOT NULL REFERENCES auth.access(id) ON DELETE CASCADE)`;
+      return (await sql<{ access_id: string }[]>`SELECT access_id FROM meters_note_access`).map((row) => row.access_id);
+    };
+    const addNoteGrant = async (accountId: string, level: PermissionLevel) => {
+      await noteGrants();
+      await sql`WITH granted AS (INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${level}) RETURNING id)
+        INSERT INTO meters_note_access (access_id) SELECT id FROM granted`;
+    };
+    const levelAtNote = async (accountId: string) =>
+      getEffectivePermission({ accessIds: await noteGrants(), subject: { type: "service_account", serviceAccountId: accountId } });
+    const SCOPES = [["read"], ["write"], ["admin"], ["library:read"], ["library:*"]];
+
+    test("with every kind of scope, alone or beside other keys, and beside a program", async () => {
+      await forgetWaiting();
+      const open = await addShelf();
+      await sql`WITH granted AS (INSERT INTO auth.access (permission) VALUES ('write') RETURNING id)
+        INSERT INTO library_access (shelf_id, access_id) SELECT ${open}, id FROM granted`;
+      const other = await addShelf();
+      const add = async (account: Pick<StoredAccount, "keys" | "client" | "disabled">, entry: PermissionLevel) => {
+        const id = await addShelf();
+        const added = await addShelfAccount(id, { grant: "write", ...account });
+        await addGrant(other, added.id, "admin");
+        await addNoteGrant(added.id, "admin");
+        await enter(LIBRARY, added.id, entry);
+        await enter(METERS, added.id, entry);
+        return { ...added, shelf: id, scopes: Object.fromEntries(Object.entries(account.keys).map(([name, key]) => [name, key.scopes])) };
+      };
+      const each = Object.fromEntries(SCOPES.map((scopes, index) => [scopes[0]!, { scopes, used: day(index + 1) }]));
+      const accounts = [];
+      for (const [name, key] of Object.entries(each)) accounts.push(await add({ keys: { [name]: key } }, "read"));
+      accounts.push(await add({ keys: each }, "admin"));
+      const program = await add({ keys: each, client: true }, "admin");
+      accounts.push(program);
+      const blocked = await add({ keys: each, disabled: true }, "read");
+      const states = [];
+      for (const appId of [LIBRARY, METERS])
+        states.push((await sql`SELECT configured_at FROM auth.app_access_state WHERE app_id = ${appId}`)[0]);
+
+      const opens = async () => {
+        const found = [];
+        for (const { shelf: own, keys, scopes } of accounts)
+          for (const [name, { token }] of Object.entries(keys)) {
+            const { account } = (await signIn(token))!;
+            found.push({
+              scopes: scopes[name]!,
+              own: await levelAtShelf(token, own),
+              open: await levelAtShelf(token, open),
+              other: await levelAtShelf(token, other),
+              note: await levelAtNote(account.id),
+              library: await enters(token, LIBRARY),
+              meters: await enters(token, METERS),
+            });
+          }
+        return found;
+      };
+      const before = await opens();
+      expect(before).toHaveLength(15);
+      for (const key of before) expect(key).toMatchObject({ library: true, note: "admin" });
+      await startLibrary();
+
+      const after = await opens();
+      expect(after).toEqual(
+        before.map(({ scopes }) => ({
+          scopes,
+          own: ["read", "library:read"].includes(scopes[0]!) ? "read" : "write",
+          open: "read",
+          other: "none",
+          note: "none",
+          library: true,
+          meters: false,
+        })),
+      );
+      for (const [index, key] of after.entries()) expect(key.own).toBe(before[index]!.own);
+      // The program keeps the account with its level at the object.
+      expect({ own: await grantAt(program.shelf, program.id), apps: await entryIn(LIBRARY, program.id) }).toEqual({
+        own: "write",
+        apps: ["read"],
+      });
+      const all = await sql<{ id: string; status: string; grants: number }[]>`SELECT a.id, a.status,
+          (SELECT count(*)::int FROM auth.access x WHERE x.service_account_id = a.id) AS grants
+        FROM auth.service_accounts a WHERE a.owned_by_type = 'library.shelf' AND a.owned_by_id = ANY(${toPgTextArray(
+          [...accounts, blocked].map((account) => account.shelf),
+        )}::text[])`;
+      // Five with one key, five for five keys, six beside the program, and five that stay blocked.
+      expect(all).toHaveLength(21);
+      expect(all.filter((account) => account.status === "disabled")).toHaveLength(5);
+      for (const { id, grants } of all) {
+        expect(grants).toBe(2);
+        expect(await entryIn(LIBRARY, id)).toEqual(["read"]);
+        expect(await entryIn(METERS, id)).toEqual([]);
+      }
+      const now = [];
+      for (const appId of [LIBRARY, METERS])
+        now.push((await sql`SELECT configured_at FROM auth.app_access_state WHERE app_id = ${appId}`)[0]);
+      expect(now).toEqual(states);
+    }, 60_000);
+
+    test("an account that was not in the list of its application does not get into it", async () => {
+      const id = await addShelf();
+      const { keys } = await addShelfAccount(id, {
+        grant: "write",
+        grantElsewhere: "write",
+        keys: { One: { scopes: ["write"], used: day(2) }, Two: { scopes: ["write"] } },
+      });
+      await sql`INSERT INTO auth.app_access_state (app_id, configured_at) VALUES (${LIBRARY}, now()) ON CONFLICT DO NOTHING`;
+      await startLibrary();
+      for (const { token } of Object.values(keys)) {
+        expect(await levelAtShelf(token, id)).toBe("write");
+        expect(await enters(token, LIBRARY)).toBe(false);
+      }
+    });
+
+    test("without grants of its own, the application leaves its accounts no grant at all", async () => {
+      const id = await addSensor();
+      const { id: accountId, keys } = await addAccount([METERS, "meters_probe", sensor.old[id]!], {
+        keys: { One: { scopes: ["write"], used: day(2) }, Two: { scopes: ["admin"] } },
+      });
+      await addGrant(shelf.elsewhere, accountId, "admin");
+      await enter(METERS, accountId, "admin");
+      await enter(LIBRARY, accountId, "admin");
+      await startMeters();
+      for (const { token } of Object.values(keys)) {
+        expect(await levelAtSensor(token, id)).toBe("write");
+        expect(await levelAtShelf(token, shelf.elsewhere)).toBe("none");
+        expect({ meters: await enters(token, METERS), library: await enters(token, LIBRARY) }).toEqual({ meters: true, library: false });
+      }
+    });
+
+    test("access that somebody gives afterwards stays at every further start", async () => {
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, {
+        grant: "write",
+        grantElsewhere: "admin",
+        keys: { One: { scopes: ["write"], used: day(2) }, Two: { scopes: ["write"] } },
+      });
+      await startLibrary();
+      const second = (await keyRow(keys.Two!.id))!.account;
+      for (const account of [accountId, second]) {
+        expect(await grantAt(shelf.elsewhere, account)).toBeUndefined();
+        await addGrant(shelf.elsewhere, account, "write");
+        await enter(LIBRARY, account, "admin");
+        await enter(METERS, account, "read");
+      }
+      const before = await snapshot();
+      for (let start = 0; start < 2; start++) {
+        await startLibrary();
+        await startMeters();
+      }
+      expect(await snapshot()).toEqual(before);
+      for (const { token } of Object.values(keys)) expect(await levelAtShelf(token, shelf.elsewhere)).toBe("write");
+    });
+
+    test("an account that people created since then keeps all its access, also under the same name of the type", async () => {
+      const id = await addShelf();
+      const user = (await loadCurrentUser({ userId: person }))!;
+      const created = await as(LIBRARY, () =>
+        serviceAccountCredentials.createServiceAccountWithKey({
+          owner: {
+            type: "resource",
+            appId: LIBRARY,
+            resourceType: "shelf",
+            resourceId: id,
+            actor: user,
+            accessSubject: { type: "user", userId: person },
+            authorize: async () => ok(),
+          },
+          name: "Today",
+        }),
+      );
+      if (!created.ok) throw new Error(created.error.message);
+      const today = created.data.credential.serviceAccountId;
+      await addGrant(id, today, "write");
+      await addGrant(shelf.elsewhere, today, "admin");
+      await enter(LIBRARY, today, "admin");
+      await enter(METERS, today, "read");
+      const old = await addAccount([LIBRARY, "shelf", id], { keys: { Import: { scopes: ["write"] } } });
+      const before = await sql`SELECT * FROM auth.access WHERE service_account_id = ${today}::uuid ORDER BY id`;
+      expect(before).toHaveLength(4);
+      await startLibrary();
+      await startLibrary({ type: "shelf", objects: async (_tx, ids) => ids.map((known) => ({ before: known, id: known })) });
+      expect(await accountRow(old.id)).toMatchObject({ name: "Import" });
+      expect(await sql`SELECT * FROM auth.access WHERE service_account_id = ${today}::uuid ORDER BY id`).toEqual(before);
+    });
+
+    test("a manager who changes the list meanwhile waits for no function of the application, and has the last word", async () => {
+      await forgetWaiting();
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, {
+        grant: "write",
+        keys: { One: { scopes: ["write"], used: day(2) }, Two: { scopes: ["write"] } },
+      });
+      for (const appId of [LIBRARY, METERS]) await enter(appId, accountId, "read");
+      const removes = await sql.reserve();
+      let writes = 0;
+      hooks.before = async (what) => {
+        if (what !== "write") return;
+        // As the settings of an application lock its list.
+        for (const appId of [LIBRARY, METERS])
+          await sql.begin((tx) => tx`SELECT 1 FROM auth.app_access_state WHERE app_id = ${appId} FOR UPDATE NOWAIT`.execute());
+        if (++writes !== 2) return;
+        await removes`BEGIN`;
+        await removes`SELECT 1 FROM auth.app_access_state WHERE app_id = ${LIBRARY} FOR UPDATE`;
+        await removes`DELETE FROM auth.access a USING auth.app_access e
+          WHERE e.access_id = a.id AND e.app_id = ${LIBRARY} AND a.service_account_id = ${accountId}::uuid`;
+      };
+      const taking = startLibrary(withoutIdleLimit(shelvesBefore));
+      try {
+        await somebodyWaits();
+      } finally {
+        await removes`COMMIT`;
+        removes.release();
+      }
+      await taking;
+      expect(writes).toBe(2);
+      for (const { token } of Object.values(keys)) {
+        expect(await levelAtShelf(token, id)).toBe("write");
+        expect(await enters(token, LIBRARY)).toBe(false);
+      }
+    }, 30_000);
   });
 
   describe("an object that is gone", () => {
@@ -1516,6 +1811,7 @@ suiteFor(
       const atShelf = await addShelfAccount(await addShelf(), { grant: "admin", keys: { One: { scopes: ["library:read"] } } });
       const atSensor = await addAccount([METERS, "meters_probe", sensor.old[sensorId]!], { keys: { One: { scopes: ["meters:send"] } } });
       await addGrant(shelf.elsewhere, atSensor.id, "write");
+      for (const appId of [LIBRARY, METERS]) await enter(appId, atShelf.id, "admin");
       const [group] = await sql<
         { id: string }[]
       >`INSERT INTO auth.groups (cn, provider, name) VALUES ('takeover', 'local', 'Takeover') RETURNING id`;
@@ -1535,6 +1831,9 @@ suiteFor(
         expect(await promptly((tx) => deleteAccess({ id: share!.id }, tx))).toMatchObject({ ok: true });
         await promptly((tx) => tx`DELETE FROM auth.user_groups_v2 WHERE group_id = ${group!.id}::uuid`.execute());
         await as(LIBRARY, () => promptly((tx) => resourceEnded(tx, { type: "library.shelf", id: ended })));
+        // The managers of both applications can change who may enter.
+        for (const appId of [LIBRARY, METERS])
+          await promptly((tx) => tx`SELECT 1 FROM auth.app_access_state WHERE app_id = ${appId} FOR UPDATE`.execute());
         expect(await accountRow(atEnded.id)).toBeUndefined();
 
         let lookups = 0;

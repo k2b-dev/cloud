@@ -433,10 +433,14 @@ Cloud cannot turn it into "Try again" for you.
   then has no scopes, so people see and change its access at the object. A key whose
   scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
   A key that only opens AI models always ends.
-- **Grants at other objects** stay with the old account, at most at the level of the key
-  that keeps it. Only `read`, `write` and `admin` count there, because Cloud cannot tell
-  to which application another object belongs. The other keys lose this access.
-- **An OAuth client** keeps the old account with its grants, and every key gets a new one.
+- **After the takeover, an account has access only at its own object, and it can still enter
+  its own application.** If the old account stood in the
+  [list of who may enter](/en/docs/identity/app-access) your application, every account that
+  comes from it stands there with `read`. Every other grant is removed. If one key opened
+  several objects in your application, somebody gives its account this access again
+  afterwards. Say so in your release notes.
+- **An OAuth client** keeps the old account with its grant at the object, and every key gets
+  a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
 - **An account of an object that is gone or in the trash** stays as it is. The last line in
@@ -451,7 +455,8 @@ share:
 - Every old key can read what is public, also one whose scopes opened nothing.
 
 New names never contain the title of an object. Every new account, every key that ended
-and every account that became disabled has an entry in the audit log.
+and every account that became disabled has an entry in the audit log. So has every account
+that lost grants, with their number and the highest level among them.
 
 From then on, the account has the type and ID of today everywhere, also in `resourceType`
 and `resourceId`. If your application still compares these two, let it expect the new

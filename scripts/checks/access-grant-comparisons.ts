@@ -58,8 +58,8 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "admin rows of accounts of the organization, which have no basis",
   },
   "packages/cloud/src/services/service-account-takeover.ts": {
-    count: 3,
-    why: "lowers every row of an account at an object, also one that does not count",
+    count: 7,
+    why: "removes, lowers and copies the rows of an account at an object, also one that does not count",
   },
 };
 

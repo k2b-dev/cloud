@@ -120,6 +120,42 @@ mails are back in the drafts, and plan those again: open the draft in the mailbo
 it with a key that works. The result contains subjects of mails and names of people, so
 only administrators may see it.
 
+### Find the accounts of objects that have other access
+
+An application takes over the accounts of its objects at a start after the update. After the
+takeover, an account has access only at its own object, and it can still enter its own
+application. The takeover removes every other permission of the account:
+
+- at other objects, in the same application and in others, also for an AI model or a Skill;
+- in the lists of who may enter other applications.
+
+This holds for every account that is taken over, also for one that an OAuth client uses or
+that is disabled. The takeover does not ask first, so look up these accounts now. This query
+only reads and runs on Cloud 0.102.0. It lists every account of an object that has more than
+one permission. It does not count the permission to enter its own application:
+
+```sql
+SELECT account.name, account.app_id AS application, account.resource_type AS type, account.resource_id AS object,
+  count(*)::int AS grants
+FROM auth.service_accounts account
+JOIN auth.access granted ON granted.service_account_id = account.id AND granted.permission > 'none'
+LEFT JOIN auth.app_access entry ON entry.access_id = granted.id AND entry.app_id = account.app_id
+WHERE account.kind = 'resource_bound' AND account.resource_type <> 'cloud.app' AND entry.access_id IS NULL
+GROUP BY account.id
+HAVING count(*) > 1
+ORDER BY account.app_id, account.resource_type, account.resource_id;
+```
+
+An account with a single permission is not in the list, because this is normally the one at
+its own object. Metrics tokens and source keys of Pulse need none there, so such an account
+loses a single permission as well.
+
+Ask the people who use these keys whether a program needs the other access. If it does, you
+have two ways:
+
+- Give the program one key for each object. This works right after the update.
+- After the takeover, give the account the permission again. It then stays.
+
 ### Update
 
 1. Stop all applications of Cloud, also Core.
@@ -162,9 +198,10 @@ GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_r
 GRANT SELECT ON auth.service_account_changeover TO application_role;
 GRANT USAGE ON SCHEMA oauth TO application_role;
 GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
+GRANT SELECT, INSERT ON auth.app_access TO application_role;
 ```
 
-Leave out the last two lines if the application OAuth has never run in your installation.
+Leave out the two lines with `oauth` if the application OAuth has never run in your installation.
 
 Each table is needed for something else:
 
@@ -200,6 +237,9 @@ Each table is needed for something else:
   application reads both when it
   [takes over the accounts of its objects](#when-an-application-takes-over-its-accounts).
   Without the grants, such an application does not start.
+- **`auth.app_access`** exists already and holds the lists of who may enter an application.
+  An application that takes over its accounts lets them go on entering it. Without the grant,
+  it does not start.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -264,14 +304,18 @@ You do nothing. Its release notes say so. Afterwards every old key has an accoun
 own. The access of this account at the object is the same as before, or less. The audit log
 says which keys ended.
 
-Three things are different from before:
+After the takeover, an account has access only at its own object, and it can still enter its
+own application. Every other permission is removed. The audit log says for each account how
+many there were (`removedGrants`) and the highest level among them (`highestRemovedLevel`). If
+a program needs such access again, give it to the account after the takeover. It then stays,
+also at every further start.
+
+Two more things are different from before:
 
 - An old key only reads what is public. A key that could write only through a public share
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
 - Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
   that must not do this.
-- If an old account had several keys and access to other objects as well, only the key that
-  was used last keeps this access.
 
 An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
 The application starts all the same. If you need such a key, restore the object and start the
@@ -282,8 +326,9 @@ The application is not ready until it has taken over all its accounts. In our me
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
-it is. Its last line says how long it took and how many accounts still wait because their
-object is missing (`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
+it is. Its last line says how long it took, how many permissions it removed
+(`removedGrants`), and how many accounts still wait because their object is missing
+(`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
 long as such accounts are there.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
