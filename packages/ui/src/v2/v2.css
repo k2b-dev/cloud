@@ -24069,7 +24069,7 @@
     background: var(--k2-n100);
   }
 }
-.k2-ui .k2-opt:focus-visible {
+.k2-ui :is(.k2-opt:focus-visible, .k2-lookup .k2-opt:focus) {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-blue);
 }

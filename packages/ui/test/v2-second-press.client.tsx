@@ -1,7 +1,21 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Chip, Dialog, Field, Inline, type LookupLoad, Pane, Picker, Section, Select, TagsInput, Workspace } from "../src/v2";
+import {
+  Button,
+  Chip,
+  Dialog,
+  Field,
+  Inline,
+  Lookup,
+  type LookupLoad,
+  Pane,
+  Picker,
+  Section,
+  Select,
+  TagsInput,
+  Workspace,
+} from "../src/v2";
 
 // One field that searches while a person types, alone on a page or in a dialog (`#dialog`), or at the end of a long one
 // (`#dialog&long`), where its list opens above it: `#part=` names it. The name of
@@ -9,7 +23,7 @@ import { Button, Chip, Dialog, Field, Inline, type LookupLoad, Pane, Picker, Sec
 // answer comes only when the test gives it from `__pressAnswers`, in any order and as often as it likes, also one that the
 // field no longer waits for. Time stands still between two presses until the test moves `__clock`, however busy the machine is.
 
-export type Part = "select" | "closing" | "options" | "eight" | "picker" | "tags" | "chips";
+export type Part = "select" | "closing" | "options" | "eight" | "picker" | "lookup" | "one" | "tags" | "chips";
 declare global {
   interface Window {
     __k2Mounted?: boolean;
@@ -61,6 +75,8 @@ const Fields = () => {
         Team
       </Picker>
     ),
+    lookup: () => <Lookup label="People" load={load} value={chosen()} known={known()} onChange={choose} />,
+    one: () => <Lookup label="People" single load={load} value={chosen()} known={known()} onChange={choose} />,
     tags: () => <TagsInput value={chosen()} suggestions={people} onChange={choose} />,
     chips: () => (
       <Inline wrap>
@@ -71,7 +87,7 @@ const Fields = () => {
     ),
   };
   const part = (options.get("part") ?? "select") as Part;
-  return part === "chips" ? (
+  return part === "lookup" || part === "one" || part === "chips" ? (
     fields[part]()
   ) : (
     <Field label="People" name="people">
