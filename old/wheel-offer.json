@@ -1,0 +1,203 @@
+[
+ [
+  "start",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "1",
+   "file": [
+    165.5,
+    78,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  [
+   500,
+   400,
+   -120
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "1",
+   "file": [
+    98.4,
+    13.4,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   400,
+   -240
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "144 %",
+   "page": "1",
+   "file": [
+    18.3,
+    -63.8,
+    1142,
+    1616
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   700,
+   300,
+   120
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "1",
+   "file": [
+    131.7,
+    -3.2,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   300,
+   27,
+   -240
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "1",
+   "file": [
+    131.7,
+    -3.2,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   880,
+   -240
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "1",
+   "file": [
+    131.7,
+    -3.2,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   400,
+   480
+  ],
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "1",
+   "file": [
+    193.2,
+    64.1,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ]
+]

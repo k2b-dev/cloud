@@ -1,0 +1,50 @@
+{
+ "v2 menu: Escape": [
+  "DIV Newest first k2-menu",
+  "BUTTON Order k2-btn",
+  1
+ ],
+ "v2 menu: another file": "DIV Archive.zipThere is  k2-lightbox-stage",
+ "select: Escape": [
+  "DIV Alder k2-mi",
+  "BUTTON Tree k2-input",
+  1
+ ],
+ "select: another file": "BODY View filesSwitch fil k2b-ui",
+ "date: Escape": [
+  "BUTTON Wednesday, December 30, 2026 k2-cal-day",
+  "BUTTON Open calendar k2-btn",
+  1
+ ],
+ "date: another file": "BODY View filesSwitch fil k2b-ui",
+ "question: Escape": [
+  "DIV Remove?It is gone th k2-dialog",
+  "BUTTON Remove ",
+  1
+ ],
+ "question: another file": "BODY View filesSwitch fil k2b-ui",
+ "classic menu: Escape": [
+  "BUTTON Newest first k2b-dropdown__item",
+  "BUTTON Order k2b-button",
+  1
+ ],
+ "classic menu: another file": "BODY View filesSwitch fil k2b-ui",
+ "classic question: Escape": [
+  "BUTTON Yes ",
+  "BUTTON Ask ",
+  1
+ ],
+ "classic question: another file": "BUTTON Yes ",
+ "popover: Escape": [
+  "DIV More k2b-anchored-popover",
+  "BUTTON More ",
+  1
+ ],
+ "popover: another file": "BODY View filesSwitch fil k2b-ui",
+ "emoji: Escape": [
+  "INPUT Search emoji ",
+  "BUTTON Emoji ",
+  1
+ ],
+ "emoji: another file": "BODY View filesSwitch fil k2b-ui"
+}

@@ -1,0 +1,387 @@
+[
+ [
+  "start",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "1",
+   "file": [
+    165.5,
+    78,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "End",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "3",
+   "file": [
+    165.5,
+    -2198,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Home",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "1",
+   "file": [
+    165.5,
+    78,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "1",
+   "file": [
+    86,
+    1,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Offer.pdf",
+   "percent": "144 %",
+   "page": "1",
+   "file": [
+    24,
+    -91,
+    1142,
+    1616
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "PageDown",
+  {
+   "name": "Offer.pdf",
+   "percent": "144 %",
+   "page": "2",
+   "file": [
+    24,
+    -1554,
+    1142,
+    1616
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "-",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "2",
+   "file": [
+    86,
+    -1222,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "2",
+   "file": [
+    24,
+    -735,
+    1347,
+    952
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "2",
+   "file": [
+    86,
+    -1222,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "2",
+   "file": [
+    24,
+    -735,
+    1347,
+    952
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Offer.pdf",
+   "percent": "120 %",
+   "page": "2",
+   "file": [
+    86,
+    -1222,
+    952,
+    1347
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "0",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    165.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    323.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    165.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Control+f",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    165.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "search": "",
+   "printed": "",
+   "focus": "INPUT Find in document"
+  }
+ ],
+ [
+  "Escape",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    165.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV Offer.pdf"
+  }
+ ],
+ [
+  "ArrowRight",
+  {
+   "name": "Meadow.png",
+   "percent": "67 %",
+   "file": [
+    24,
+    83.3,
+    1076,
+    672.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "BODY k2b-ui"
+  }
+ ],
+ [
+  "ArrowLeft",
+  {
+   "name": "Offer.pdf",
+   "percent": "100 %",
+   "page": "2",
+   "file": [
+    165.5,
+    -944,
+    793,
+    1122
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "BODY k2b-ui"
+  }
+ ],
+ [
+  "Escape",
+  {
+   "closed": true,
+   "focus": "View files"
+  }
+ ]
+]

@@ -1,0 +1,219 @@
+[
+ [
+  "start",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "ArrowRight",
+  {
+   "name": "Meadow.png",
+   "percent": "23 %",
+   "file": [
+    10,
+    243.4,
+    370,
+    231.3
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "ArrowLeft",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "BUTTON Close details"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Control+p",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Tab",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "BUTTON A1 A1 of 1"
+  }
+ ],
+ [
+  "Tab",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "BUTTON "
+  }
+ ],
+ [
+  "Tab",
+  {
+   "name": "Costs.xlsx",
+   "file": [
+    0,
+    49,
+    390,
+    742
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "BUTTON "
+  }
+ ],
+ [
+  "Escape",
+  {
+   "closed": true,
+   "focus": "View files"
+  }
+ ]
+]

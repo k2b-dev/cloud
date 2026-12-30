@@ -1,0 +1,196 @@
+[
+ [
+  "start",
+  {
+   "name": "Meadow.png",
+   "percent": "67 %",
+   "file": [
+    24,
+    83.3,
+    1076,
+    672.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  [
+   500,
+   400,
+   -120
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "81 %",
+   "file": [
+    -71.2,
+    19.9,
+    1291.2,
+    807
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   400,
+   -240
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "97 %",
+   "file": [
+    -185.5,
+    -56.1,
+    1549.4,
+    968.4
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   700,
+   300,
+   120
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "81 %",
+   "file": [
+    -37.9,
+    3.2,
+    1291.2,
+    807
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   300,
+   27,
+   -240
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "81 %",
+   "file": [
+    -37.9,
+    3.2,
+    1291.2,
+    807
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   880,
+   -240
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "81 %",
+   "file": [
+    -37.9,
+    3.2,
+    1291.2,
+    807
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ],
+ [
+  [
+   500,
+   400,
+   480
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "67 %",
+   "file": [
+    51.8,
+    69.3,
+    1076,
+    672.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   1,
+   1440
+  ]
+ ]
+]

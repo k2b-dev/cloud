@@ -1,0 +1,158 @@
+[
+ [
+  "start",
+  {
+   "name": "Meadow.png",
+   "percent": "23 %",
+   "file": [
+    10,
+    243.4,
+    370,
+    231.3
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  [
+   {
+    "x": 180,
+    "y": 350
+   },
+   {
+    "x": 180,
+    "y": 350
+   },
+   2
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "46 %",
+   "file": [
+    -160,
+    136.8,
+    740,
+    462.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   390
+  ]
+ ],
+ [
+  [
+   {
+    "x": 180,
+    "y": 350
+   },
+   {
+    "x": 210,
+    "y": 420
+   },
+   1.3
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "60 %",
+   "file": [
+    -232,
+    142.8,
+    962,
+    601.3
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   390
+  ]
+ ],
+ [
+  [
+   {
+    "x": 180,
+    "y": 350
+   },
+   {
+    "x": 180,
+    "y": 350
+   },
+   0.4
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "24 %",
+   "file": [
+    15.2,
+    267.1,
+    384.8,
+    240.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   390
+  ]
+ ],
+ [
+  [
+   {
+    "x": 190,
+    "y": 25
+   },
+   {
+    "x": 190,
+    "y": 25
+   },
+   1.8
+  ],
+  {
+   "name": "Meadow.png",
+   "percent": "24 %",
+   "file": [
+    15.2,
+    267.1,
+    384.8,
+    240.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  },
+  [
+   1,
+   390
+  ]
+ ]
+]

@@ -1,0 +1,189 @@
+[
+ [
+  "start",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  " ",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": false,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  " ",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "ArrowRight",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "ArrowLeft",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "paused": true,
+   "printed": "",
+   "focus": "BUTTON Close details"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Visit.webm",
+   "file": [
+    22,
+    322.7,
+    346,
+    194.6
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "paused": true,
+   "printed": "",
+   "focus": "VIDEO Visit.webm"
+  }
+ ],
+ [
+  "Escape",
+  {
+   "closed": true,
+   "focus": "View files"
+  }
+ ]
+]

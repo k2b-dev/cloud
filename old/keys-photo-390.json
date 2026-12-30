@@ -1,0 +1,290 @@
+[
+ [
+  "start",
+  {
+   "name": "Meadow.png",
+   "percent": "23 %",
+   "file": [
+    10,
+    243.4,
+    370,
+    231.3
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Meadow.png",
+   "percent": "28 %",
+   "file": [
+    -27,
+    220.3,
+    444,
+    277.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "+",
+  {
+   "name": "Meadow.png",
+   "percent": "33 %",
+   "file": [
+    -71,
+    192.5,
+    532.8,
+    333
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "-",
+  {
+   "name": "Meadow.png",
+   "percent": "28 %",
+   "file": [
+    -27,
+    220.3,
+    444,
+    277.5
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "r",
+  {
+   "name": "Meadow.png",
+   "percent": "28 %",
+   "file": [
+    56.3,
+    137,
+    277.5,
+    444
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "0",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": true,
+   "printed": "",
+   "focus": "BUTTON Close details"
+  }
+ ],
+ [
+  "i",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Control+p",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "p",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Meta+p",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "pp",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "ArrowRight",
+  {
+   "name": "Offer.pdf",
+   "percent": "47 %",
+   "page": "1",
+   "file": [
+    10,
+    59,
+    370,
+    523
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "pp",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "ArrowLeft",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "pp",
+   "focus": "DIV k2-lightbox-stage"
+  }
+ ],
+ [
+  "Tab",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "pp",
+   "focus": "DIV k2-lightbox-picture"
+  }
+ ],
+ [
+  "Tab",
+  {
+   "name": "Meadow.png",
+   "percent": "100 %",
+   "file": [
+    -305,
+    -535,
+    1000,
+    1600
+   ],
+   "scroll": [
+    0,
+    0
+   ],
+   "panel": false,
+   "printed": "pp",
+   "focus": "BUTTON Previous file"
+  }
+ ],
+ [
+  "Escape",
+  {
+   "closed": true,
+   "focus": "View files"
+  }
+ ]
+]

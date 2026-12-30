@@ -1,0 +1,134 @@
+{
+ "smaller, keys": {
+  "moved": 0,
+  "scale": "48 %",
+  "pageTwo": [
+   [
+    529,
+    68
+   ],
+   "2"
+  ],
+  "hit": {
+   "marked": [
+    [
+     "k2-lightbox-match",
+     [
+      607,
+      163
+     ]
+    ],
+    [
+     "k2-lightbox-current-match",
+     [
+      575,
+      113
+     ]
+    ]
+   ],
+   "view": [
+    1440,
+    900
+   ]
+  }
+ },
+ "larger, keys": {
+  "moved": 0,
+  "scale": "207 %",
+  "pageTwo": [
+   [
+    68,
+    68
+   ],
+   "2"
+  ],
+  "hit": {
+   "marked": [
+    [
+     "k2-lightbox-match",
+     [
+      403,
+      481
+     ]
+    ],
+    [
+     "k2-lightbox-current-match",
+     [
+      267,
+      266
+     ]
+    ]
+   ],
+   "view": [
+    1440,
+    900
+   ]
+  }
+ },
+ "smaller, two fingers": {
+  "moved": 1,
+  "scale": "83 %",
+  "pageTwo": [
+   [
+    390,
+    68
+   ],
+   "2"
+  ],
+  "hit": {
+   "marked": [
+    [
+     "k2-lightbox-match",
+     [
+      524,
+      234
+     ]
+    ],
+    [
+     "k2-lightbox-current-match",
+     [
+      469,
+      147
+     ]
+    ]
+   ],
+   "view": [
+    1440,
+    900
+   ]
+  }
+ },
+ "larger, two fingers": {
+  "moved": 1,
+  "scale": "120 %",
+  "pageTwo": [
+   [
+    244,
+    68
+   ],
+   "2"
+  ],
+  "hit": {
+   "marked": [
+    [
+     "k2-lightbox-match",
+     [
+      438,
+      307
+     ]
+    ],
+    [
+     "k2-lightbox-current-match",
+     [
+      359,
+      183
+     ]
+    ]
+   ],
+   "view": [
+    1440,
+    900
+   ]
+  }
+ }
+}

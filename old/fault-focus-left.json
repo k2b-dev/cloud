@@ -1,0 +1,16 @@
+{
+ "Zoom in at its end": "BODY View filesSwitch fil k2b-ui",
+ "Zoom out at its end": "BODY View filesSwitch fil k2b-ui",
+ "Find in document, offer to archive": "BODY View filesSwitch fil k2b-ui",
+ "Open in new tab, offer to archive": "BODY View filesSwitch fil k2b-ui",
+ "Print, offer to archive": "BODY View filesSwitch fil k2b-ui",
+ "Download, offer to archive": "A Download k2-btn",
+ "More actions, offer to archive": "BUTTON More actions k2-btn",
+ "Zoom in, offer to archive": "BODY View filesSwitch fil k2b-ui",
+ "Details, offer to archive": "BUTTON Details k2-btn",
+ "Pine, costs to photo": "BODY View filesSwitch fil k2b-ui",
+ "More actions, costs to photo": "BUTTON More actions k2-btn",
+ "Print, photo to film": "VIDEO Visit.webm k2-lightbox-video",
+ "More actions, photo to film": "BUTTON More actions k2-btn",
+ "Fit width, photo to film": "VIDEO Visit.webm k2-lightbox-video"
+}
