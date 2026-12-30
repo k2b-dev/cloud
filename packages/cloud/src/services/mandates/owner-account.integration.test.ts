@@ -633,7 +633,7 @@ suiteFor(
 
     test("only the one of a personal agent acts with all rights of a person, and only that one stops when the person is locked", async () => {
       const person = await agents.addPerson("Anna Berger");
-      const [personal, shared] = [await agents.addPersonal(person, { isDefault: true }), await agents.addTeam()];
+      const [personal, shared] = [await agents.addPersonal(person), await agents.addTeam()];
       const ofPersonal = await create(person, personal.accountId);
       const ofShared = valueOf(await mandates.create({ ...order(shared.accountId), authority: asAdmin(admin) }));
       expect([ofPersonal.personId, ofShared.personId]).toEqual([person, null]);
@@ -668,7 +668,7 @@ suiteFor(
 
     test("the limit of the sign-in that gave the order counts beside all rights of the person", async () => {
       const person = await agents.addPerson("Anna Berger");
-      const mandate = await create(person, (await agents.addPersonal(person, { isDefault: true })).accountId);
+      const mandate = await create(person, (await agents.addPersonal(person)).accountId);
       const box = await addBox({ type: "user", userId: person });
       const levels = async (kind: SignInLimit["kind"], ...scopes: string[]) => {
         const before = opened.length;
