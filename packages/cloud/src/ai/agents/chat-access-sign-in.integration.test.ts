@@ -9,6 +9,7 @@ import { createPwaPhoneRoutes } from "../../api/pwa-phone";
 import { PWA_API_PATH, PWA_AUTH_PATH } from "../../contracts/pwa";
 import { sql } from "../../runtime/clients";
 import { type AuthContext, auth } from "../../server";
+import { requestCaller } from "../../server/caller";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
 import { createTestSession } from "../../services/session/session.test-fixture";
@@ -16,6 +17,7 @@ import { useTestSettings } from "../../services/settings/settings.test-fixture";
 import { prepareAgents } from "./agents.test-fixture";
 import { chatAccess } from "./chat-access";
 import { addChat, passedOn } from "./chat-access.test-fixture";
+import { SIGN_IN_OF_A_PERSON } from "./in-person";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("chat_sign_in");
@@ -97,13 +99,9 @@ suiteFor(
     team = await addChat({ agentId: (await agents.addTeam({ grants: [...grants] })).id });
   }, 60_000);
 
-  test("a browser session is the person, until an application passes the call on", async () => {
-    const browser = await signedIn({ cookie: `session_token=${sessionToken}` });
-    expect(await levels(browser)).toEqual(themselves);
-    expect(await levels(await passedOn(browser))).toEqual(forThem);
-  });
+  const inTheBrowser = async () => [await signedIn({ cookie: `session_token=${sessionToken}` })];
 
-  test("the mobile app on a paired phone is the person", async () => {
+  const onThePhone = async () => {
     const send = async (path: string, cookie: string, body?: unknown) => {
       const response = await cloud.request(path, {
         method: "POST",
@@ -125,13 +123,10 @@ suiteFor(
     await send(`${PWA_API_PATH}/pairings/${pairing.id}/confirm`, browser, { code });
     const phone = cookies(await send(`${PWA_AUTH_PATH}/pairings/complete`, cookies(claimed)));
 
-    const authority = await signedIn({ cookie: phone, "sec-fetch-mode": "navigate" }, "/pwa/example");
-    expect(authority.actor.kind === "user" && authority.actor.sessionKind).toBe("app");
-    expect(await levels(authority)).toEqual(themselves);
-    expect(await levels(await passedOn(authority))).toEqual(forThem);
-  });
+    return [await signedIn({ cookie: phone, "sec-fetch-mode": "navigate" }, "/pwa/example")];
+  };
 
-  test("`cld` signs in through OAuth and is a program: it keeps the chats of the personal agent and only reads in a private one", async () => {
+  const withCld = async () => {
     const { routes, resolveDeviceView, completeDeviceDecision } = await loadOAuth();
     const form = (values: Record<string, string>) => ({
       method: "POST",
@@ -166,21 +161,40 @@ suiteFor(
     expect(issued.status).toBe(200);
     const { access_token } = (await issued.json()) as { access_token: string };
 
-    const program = await signedIn({ authorization: `Bearer ${access_token}` });
-    expect(program.credentialKind).toBe("oauth");
-    expect(await levels(program)).toEqual(forThem);
-    expect(await levels(await passedOn(program))).toEqual(forThem);
-  });
+    return [await signedIn({ authorization: `Bearer ${access_token}` })];
+  };
 
-  test("the API keys of a person are programs", async () => {
+  const withApiKeys = async () => {
     const keys = await personalApiKeys(person, sessionToken);
     // Also the key that may only read: the limits of a key are checked beside this rule.
-    for (const headers of [keys.full, keys.read, keys.write]) {
-      const program = await signedIn(headers);
-      expect(await levels(program)).toEqual(forThem);
-      expect(await levels(await passedOn(program))).toEqual(forThem);
-    }
+    return [await signedIn(keys.full), await signedIn(keys.read), await signedIn(keys.write)];
+  };
+
+  const signIns: Record<
+    string,
+    { title: string; signIn: () => Promise<RequestAuthority[]>; expected: typeof themselves | typeof forThem }
+  > = {
+    session: { title: "a browser session is the person", signIn: inTheBrowser, expected: themselves },
+    mobile: { title: "the mobile app on a paired phone is the person", signIn: onThePhone, expected: themselves },
+    oauth: {
+      title: "`cld` signs in through OAuth and is a program: it keeps the chats of the personal agent and only reads in a private one",
+      signIn: withCld,
+      expected: forThem,
+    },
+    api_key: { title: "the API keys of a person are programs", signIn: withApiKeys, expected: forThem },
+  };
+  test("every sign-in that Cloud knows is tried here", () => {
+    expect(Object.keys(signIns).sort()).toEqual(Object.keys(SIGN_IN_OF_A_PERSON).sort());
   });
+  for (const [kind, { title, signIn, expected }] of Object.entries(signIns))
+    test(title, async () => {
+      for (const authority of await signIn()) {
+        expect(requestCaller(authority).credential?.kind as string).toBe(kind);
+        expect(await levels(authority)).toEqual(expected);
+        // Once an application passes the call on, nobody is there themselves.
+        expect(await levels(await passedOn(authority))).toEqual(forThem);
+      }
+    });
 
   test("the session of somebody else gets nothing", async () => {
     const stranger = await agents.addPerson();

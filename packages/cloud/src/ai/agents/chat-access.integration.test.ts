@@ -3,6 +3,7 @@ import { measureSingleConnectionSql } from "../../../../../scripts/fixtures/sing
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import type { Principal } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { requestCaller } from "../../server/caller";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { createAccess } from "../../server/services/access";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
@@ -11,7 +12,8 @@ import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
 import { CHAT_LEVELS, type ChatAccess, type ChatLevel, chatAccess, chatAccessSql, chatLevelReaches } from "./chat-access";
 import { addChat, asAccount, inBrowser, passedOn } from "./chat-access.test-fixture";
-import type { AgentAccessLevel } from "./contracts";
+import { AGENT_ACCESS_LEVELS, type AgentAccessLevel } from "./contracts";
+import { SIGN_IN_OF_A_PERSON } from "./in-person";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
 const PEOPLE = ["owner", "use", "use by group", "manage", "manage by group", "stranger"] as const;
@@ -19,17 +21,20 @@ const ACCOUNTS = ["account with use", "account with use by group", "account with
 type Person = (typeof PEOPLE)[number];
 type Asker = Person | (typeof ACCOUNTS)[number];
 
-/** Every way in which something acts with the rights of a person, and whether it is the person themselves. */
+/**
+ * Every way in which something acts with the rights of a person: whether it is the person themselves, and which sign-in of
+ * Cloud it shows. Without `signIn` something stands between the sign-in and the chat.
+ */
 const WAYS = {
-  browser: true,
-  phone: true,
-  "OAuth program": false,
-  "API key": false,
-  "own agent": false,
-  "own agent with a session": false,
-  "passed on by an app": false,
-  "work that Cloud calls a session": false,
-} as const;
+  browser: { inPerson: true, signIn: "session" },
+  phone: { inPerson: true, signIn: "mobile" },
+  "OAuth program": { inPerson: false, signIn: "oauth" },
+  "API key": { inPerson: false, signIn: "api_key" },
+  "own agent": { inPerson: false },
+  "own agent with a session": { inPerson: false },
+  "passed on by an app": { inPerson: false },
+  "work that Cloud calls a session": { inPerson: false },
+} as const satisfies Record<string, { inPerson: boolean; signIn?: string }>;
 type Way = keyof typeof WAYS;
 
 /** A single level counts for every way, and a pair is `[they themselves, a program or an agent for them]`. */
@@ -103,7 +108,7 @@ const listed = async (authority: RequestAuthority | null, atLeast: Exclude<ChatL
     SELECT chat.id, ${chats.level} AS level FROM ai.conversations chat WHERE ${chats.condition}`;
   return new Map(rows.map((row) => [row.id, row.level]));
 };
-const LISTED = ["read", "use", "manage"] as const satisfies readonly ChatLevel[];
+const LISTED = CHAT_LEVELS.filter((level) => level !== "none");
 /** The answer for every chat, asked one by one, and proof that the lists say the same. */
 const levels = async (authority: RequestAuthority | null, chatIds: readonly string[]) => {
   const single = new Map<string, Awaited<ReturnType<typeof chatAccess>>>();
@@ -198,6 +203,7 @@ databaseSuite()("who may use a chat", () => {
       // Opens nothing: a chat is never public.
       { principal: { type: "public" }, level: "admin" },
     ];
+    expect([...new Set(grants.map(({ level }) => level))].sort()).toEqual([...AGENT_ACCESS_LEVELS].sort());
     shared.team = (await agents.addTeam({ grants })).id;
     shared.private = (await agents.addPrivateChats({ grants })).id;
     // Without any grant for the people here, so that nobody gets something from a chat beside them.
@@ -230,6 +236,16 @@ databaseSuite()("who may use a chat", () => {
     ).toEqual(Object.keys(chats).sort());
   });
 
+  test("the table has a row for every sign-in of Cloud", () => {
+    const shown = Object.entries(WAYS).flatMap(([way, facts]) => ("signIn" in facts ? [{ way, signIn: facts.signIn }] : []));
+    expect(shown.map(({ signIn }) => signIn).sort()).toEqual(Object.keys(SIGN_IN_OF_A_PERSON).sort());
+    for (const person of PEOPLE)
+      for (const { way, signIn } of shown) {
+        const { credential, relayedBy, mandate } = requestCaller(authorities.get(`${person} / ${way}`)!);
+        expect({ way, signIn: credential?.kind, relayedBy, mandate }).toEqual({ way, signIn, relayedBy: null, mandate: null });
+      }
+  });
+
   const rows: Record<string, Row> = Object.assign({}, ...Object.values(TABLE));
   const cell = (chat: string, asker: Asker, inPerson: boolean) => {
     const level: Cell = rows[chat]?.[asker] ?? "none";
@@ -250,7 +266,7 @@ databaseSuite()("who may use a chat", () => {
     expect(actual).toEqual(expected);
   };
   for (const person of PEOPLE)
-    for (const [way, inPerson] of Object.entries(WAYS))
+    for (const [way, { inPerson }] of Object.entries(WAYS))
       test(`${person}, ${way}`, () => check(authorities.get(`${person} / ${way}`)!, person, inPerson));
   // An account with rights of its own is nobody's "themselves", so its cells have only one level.
   for (const account of ACCOUNTS) test(account, () => check(authorities.get(account)!, account, false));
@@ -442,7 +458,7 @@ databaseSuite()("who may use a chat", () => {
     for (let index = 0; index < 8; index++) {
       const grants = principals()
         .filter(() => below(2) === 0)
-        .map((principal) => ({ principal, level: pick(["read", "admin"] as const) }));
+        .map((principal) => ({ principal, level: pick(AGENT_ACCESS_LEVELS) }));
       agentIds.push((await (below(2) ? agents.addTeam({ grants }) : agents.addPrivateChats({ grants }))).id);
     }
     const ids: string[] = [];
