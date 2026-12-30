@@ -113,9 +113,10 @@ else {
     async (path) => {
       const opened: string[] = [];
       const viewed: AiTurnBlock = {
-        id: "tool-view",
+        // The session remembers an opened step by its id, so every case has its own.
+        id: `tool-view-${path}`,
         kind: "tool",
-        callId: "view",
+        callId: `view-${path}`,
         name: "view_image",
         args: { path },
         status: "completed",
