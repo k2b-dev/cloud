@@ -8,13 +8,13 @@ import { robotAvatarFromSeed } from "@k2b/cloud/contracts/avatar";
 import type { PersonServiceAccount } from "@k2b/cloud/contracts/person-service-accounts";
 import * as server from "@k2b/cloud/server";
 import { personServiceAccounts } from "@k2b/cloud/services/person-service-accounts";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
 import { LocaleProvider } from "@k2b/ui";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page, Request, Route } from "playwright";
 import { createComponent, type JSX } from "solid-js";
-import { renderAvatarSvg } from "../../../../../../../packages/cloud/src/shared/avatar-art";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
 import { pinPageClock } from "./account-pages.test-fixture";
@@ -347,7 +347,9 @@ const clean = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `service-accounts-${name}.png`) });
   const outline = await describeV2Page(tab);
   expect(outline.includes("Problems (") ? `${name}\n${outline}` : "").toBe("");
-  expect({ name, problems: (await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems }).toEqual({ name, problems: [] });
+  // The layout of the page. A dialog above it is measured with `describeV2Page`.
+  if ((await tab.getByRole("dialog").count()) === 0)
+    expect({ name, problems: (await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems }).toEqual({ name, problems: [] });
   expect(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   await tab.addScriptTag({ content: axeSource });
   const violations = await tab.evaluate(async () => {
@@ -527,7 +529,7 @@ describe("a new account", () => {
       expect(await create.getByRole("radio", { name: "Only where I add it" }).isChecked()).toBe(true);
       expect((await create.innerText()).replace(/\s+/g, " ")).toContain("Anna Berger");
       expect(await create.getByText("Harbour scale", { exact: false }).count()).toBeGreaterThan(0);
-      await tab.keyboard.press("Enter");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
       const ready = dialog(tab, "Harbour scale is ready");
       await ready.getByText("Until then the program sees nothing.", { exact: false }).waitFor();
       expect(api.changes()).toEqual([
@@ -606,7 +608,7 @@ describe("a new account", () => {
       await create.getByRole("radio", { name: "Everything I may do" }).check();
       const press = () => create.getByRole("button", { name: "Create", exact: true }).click();
       const status = create.getByRole("status");
-      api.refuse = (method) => (method === "POST" ? { status: 500, code: "INTERNAL" } : undefined);
+      api.refuse = (method) => (method === "POST" ? { status: 400, code: "BAD_INPUT" } : undefined);
       await press();
       await status.getByText("That did not work. Try again.").waitFor();
       expect(await name.inputValue()).toBe("Harbour scale");

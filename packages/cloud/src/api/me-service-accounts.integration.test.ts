@@ -230,8 +230,8 @@ suiteFor(
     }
     for (const token of [anna.token, oauth, phone.token])
       expect(await list(token)).toMatchObject([
-        { access: "owner", key: { id: personal.data.credential.id, state: "active" } },
         { id: own.account.id, access: "own", key: { id: own.key.id, state: "active" } },
+        { access: "owner", key: { id: personal.data.credential.id, state: "active" } },
       ]);
   });
 

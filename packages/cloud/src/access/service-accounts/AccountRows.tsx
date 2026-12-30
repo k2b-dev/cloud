@@ -19,14 +19,18 @@ export function AccountRows<A extends HomeAccount>(props: {
       items={props.accounts}
       rowKey={(account) => account.id}
       lines={2}
-      // The end of a key and its last use are what people look for here, so a narrow list wraps the line and cuts nothing.
       rowHeight="auto"
       loadingShape={{ lead: "avatar" }}
       paging={props.paging}
       row={(account) => (
         <Row
           avatar={{ name: account().name, image: accountImage(account()) }}
-          lines={[account().name, props.line(account())]}
+          lines={[
+            account().name,
+            // The end of a key and its last use are what people look for here. The list cuts a line that is too long, and
+            // words that may wrap are never too long.
+            <span style={{ "white-space": "normal" }}>{props.line(account())}</span>,
+          ]}
           end={
             <>
               <Show when={accountMark(account(), props.time)}>{(mark) => <Chip status={mark().status}>{mark().label}</Chip>}</Show>

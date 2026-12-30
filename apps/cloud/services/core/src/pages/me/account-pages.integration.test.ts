@@ -69,8 +69,8 @@ suiteFor(
     for (const index of [1, 2, 3]) {
       const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name, status, owned_by_user_id, account_access)
         VALUES (${`Konto ${index}`}, 'active', ${userId}::uuid, 'own') RETURNING id`;
-      await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, token_prefix, secret_hash)
-        VALUES (${account!.id}::uuid, ${`Konto ${index}`}, ${`fixture-key-${index}`}, ${`hash-${index}`})`;
+      await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, token_prefix, secret_hash, scopes)
+        VALUES (${account!.id}::uuid, ${`Konto ${index}`}, ${`fixture-key-${index}`}, ${`hash-${index}`}, NULL)`;
     }
     // three actions that wait for the person's approval
     for (const index of [1, 2, 3])
