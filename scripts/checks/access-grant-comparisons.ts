@@ -33,6 +33,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 2,
     why: "lists the grants of the accounts of an object, and finds the row to change",
   },
+  "packages/cloud/examples/service-accounts/src/boards.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a board, and finds the row to change",
+  },
   "apps/cloud/services/core/src/migrate/core/access-basis.ts": { count: 1, why: "the database's own rule for the basis" },
   "apps/cloud/services/core/src/migrate/core/code-activation.ts": { count: 1, why: "moves stored grants of Code accounts" },
   "apps/cloud/services/core/src/migrate/core/service-account-objects.ts": {
@@ -56,6 +60,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
   "packages/cloud/src/services/app-access-management.ts": {
     count: 1,
     why: "admin rows of accounts of the organization, which have no basis",
+  },
+  "packages/cloud/src/services/service-account-takeover.ts": {
+    count: 7,
+    why: "removes, lowers and copies the rows of an account at an object, also one that does not count",
   },
 };
 

@@ -700,7 +700,7 @@ describe("Approval scenes", () => {
       await lightbox.locator(".k2-lightbox-view .k2b-dashboard-frame__content table").first().waitFor();
       const name = () => lightbox.locator(".k2-lightbox-name").textContent();
       // the origin is the hint of the name
-      const origin = () => lightbox.locator(".k2-lightbox-name button").getAttribute("data-k2-tip");
+      const origin = () => lightbox.locator(".k2-lightbox-name").getAttribute("title");
       expect(await name()).toContain("PayPal-Buchungen im November");
       expect(await origin()).toContain("Mail · Tabelle · Stand");
       // Only a picture needs the Lightbox at rest: under its blur a frame takes about two seconds in WebKit without a GPU.

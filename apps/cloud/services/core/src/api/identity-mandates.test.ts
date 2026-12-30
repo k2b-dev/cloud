@@ -14,6 +14,7 @@ const CREDENTIAL_ID = "44444444-4444-4444-8444-444444444444";
 const mandate: Mandate = {
   id: MANDATE_ID,
   subject: { type: "user", id: USER_ID },
+  personId: USER_ID,
   ownerAppId: "mail",
   workloadType: "incoming.automation",
   workloadId: "automation-1",

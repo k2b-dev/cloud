@@ -11,6 +11,7 @@ import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { type AuthContext, auth, createAccess, type RequestAuthority, requireInvocation } from "../../../packages/cloud/src/server";
 import { appEventBroker, startAppEventBroker } from "../../../packages/cloud/src/services/app-events";
+import { type Mandate, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -352,4 +353,40 @@ suiteFor(
       await stopBroker();
     }
   }, 60_000);
+
+  test("it cannot create, widen or resume a mandate for an account with all rights of Anna, and gives such a call no more than Anna has", async () => {
+    const account = valueOf(await serviceAccounts.createUserDelegated({ name: "Night work", delegatedUserId: anna })).id;
+    expect(await post(`/accounts/${account}/mandate/${anna}`)).toMatchObject({ ok: false });
+
+    const mandate = valueOf(
+      await mandates.create({
+        authority: { kind: "interactive", userId: anna },
+        subject: { type: "service_account", id: account },
+        ownerAppId: MIDDLE,
+        workloadType: "middleapp.job",
+        workloadId: "one",
+        policy: { version: 1, apps: [OLD], operations: ["capability.query:box.read"], actions: "deny" },
+      }),
+    );
+    const read = async ({ id: mandateId, revision: mandateRevision }: Mandate) =>
+      (await dispatch(OLD, "box.read", { id: "one" }, { mandate: { mandateId, mandateRevision, ownerAppId: MIDDLE } })).status;
+    await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM olderapp.box_access WHERE box = 'one')`;
+    // A grant to the account itself does not count.
+    expect(await read(mandate)).toBe(404);
+    const grantOfAnna = await grant({ type: "user", userId: anna }, "read");
+    expect(await read(mandate)).toBe(200);
+    await sql`DELETE FROM auth.access WHERE id = ${grantOfAnna}::uuid`;
+    expect(await read(mandate)).toBe(404);
+
+    const now = async () => {
+      const current = await mandates.get(mandate.id);
+      return { state: current?.state, apps: current?.policy?.apps };
+    };
+    expect(await post(`/mandates/${mandate.id}/widen/${anna}`)).toMatchObject({ ok: false });
+    expect(await now()).toEqual({ state: "active", apps: [OLD] });
+    // Taking authority away works in every version.
+    expect(await post(`/mandates/${mandate.id}/pause/${anna}`)).toEqual({ ok: true });
+    expect(await post(`/mandates/${mandate.id}/resume/${anna}`)).toMatchObject({ ok: false });
+    expect(await now()).toEqual({ state: "paused", apps: [OLD] });
+  });
 });

@@ -313,6 +313,23 @@ suite("Assistant quota PostgreSQL boundaries", () => {
       await expect(aiQuotas.assertAllowed(account, "a")).rejects.toMatchObject({ code: "quota_exhausted" });
     }
   });
+  test("an account of a person with rights of its own keeps its limit", async () => {
+    const own = crypto.randomUUID();
+    await sql`INSERT INTO auth.service_accounts(id,name,owned_by_user_id,account_access) VALUES (${own}::uuid,'Program',${user}::uuid,'own')`;
+    try {
+      const account = { type: "service_account" as const, serviceAccountId: own };
+      await save([{ ...rule("a", 100), grants: [{ principal: account, limit: 100 }] }]);
+      expect(await aiQuotas.assertAllowed(account, "a")).toBe(true);
+      expect((await aiQuotas.snapshot(account, "a")).balances).toMatchObject([{ limit: 100, sources: ["Program"] }]);
+      await fixtureCalls.finish(await fixtureCalls.begin(account, "a", turn), { input: 60, output: 40 });
+      await expect(aiQuotas.assertAllowed(account, "a")).rejects.toMatchObject({ code: "quota_exhausted" });
+      // The limit of the account is not one of its person, nor of another account.
+      for (const other of [subject, { type: "service_account" as const, serviceAccountId: service }])
+        expect((await aiQuotas.snapshot(other, "a")).balances).toMatchObject([{ limit: 0, sources: [] }]);
+    } finally {
+      await sql`DELETE FROM auth.service_accounts WHERE id=${own}::uuid`;
+    }
+  });
   test("service accounts have separate personal usage", async () => {
     const agent = { type: "service_account" as const, serviceAccountId: service };
     const code = { type: "service_account" as const, serviceAccountId: codeService };

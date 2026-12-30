@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Service accounts
@@ -17,7 +17,7 @@ owner:
 
 | Owner | Example | Who creates it |
 | --- | --- | --- |
-| A person | The account of a personal API key | The person, under **My account** |
+| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under **My account** or over a [route of Core](#service-accounts-of-a-person) |
 | An object of an application | The account of an API key at a Space | A person who manages the object |
 | The organization | The account of a nightly export or a coding agent | An administrator |
 
@@ -100,6 +100,160 @@ Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
 Core or another application manages, and for an account that a person owns.
 
+## Service accounts of a person
+
+A person can create service accounts for their own programs. The person chooses the
+access once, and it never changes:
+
+- **`own`:** the account reaches only what the person adds it to. The next section,
+  [An account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own),
+  says what your application does for it.
+- **`owner`:** the account may do everything the person may do. See
+  [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
+
+These routes of Core are for both:
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/me/service-accounts` | Lists the accounts, the oldest first, with `page` and `per_page` |
+| `POST /api/me/service-accounts` | Creates an account, with or without an API key |
+| `PATCH /api/me/service-accounts/<account>` | Changes the `name` |
+| `GET`, `PUT` and `DELETE /api/me/service-accounts/<account>/avatar` | Reads, changes and clears the picture |
+| `POST /api/me/service-accounts/<account>/keys` | Creates a key for an account without one |
+| `POST /api/me/service-accounts/<account>/keys/<key>/replace` | Ends the key and creates a new one |
+| `DELETE /api/me/service-accounts/<account>/keys/<key>` | Ends the key and keeps the account |
+| `DELETE /api/me/service-accounts/<account>` | Deletes the account, its key and its access |
+
+### Create one
+
+```http
+POST /api/me/service-accounts
+Content-Type: application/json
+
+{"access":"own","name":"Backup","key":{"expiresAt":"2027-06-30T00:00:00Z"}}
+```
+
+The name has at most 120 characters, and two accounts may have the same one. For a key
+without an end, send `"key": {}`. Without `key`, nobody can sign in with the account until
+it gets a key. `picture` takes the same value as `PUT` on the picture; without it, the
+account gets a robot of its own. Account, picture and key are one step: if one of them
+fails, nothing remains. An end in the past is refused with `400` and the code
+`API_KEY_END_IN_PAST`.
+
+The answer has the `account` and the new `key`. `key.token` is the API key itself, and no
+later answer contains it. If the answer gets lost, the account may exist all the same.
+Read the list before you try again, and replace or remove a key that nobody has seen.
+
+Every route describes an account with `id`, `name`, `avatarHash`, `access`, `status`,
+`key` and `createdAt`. Its `key` has the same fields as the key of an account
+[of an object](/en/docs/identity/resource-api-keys#the-routes), and `key.state` says
+[whether the key works](#whether-a-key-works). `key` is `null` for an account without a
+key. A key that has reached its end stays there with the `state` `expired`.
+
+### Who may use these routes
+
+- Creating an account and creating or replacing a key need a browser sign-in that the
+  person [confirmed in the last ten minutes](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
+  API keys, OAuth sign-ins, the Cloud app on a phone and background mandates are refused.
+  The emergency account gets neither an account nor a key.
+- Everything else needs no confirmation, but the person has to be signed in. A
+  program that signed in as the person with OAuth can read the accounts. With the scope
+  `write` or `admin` it can change the name and the picture, remove a key and delete an
+  account. `cld` signs in this way. The Cloud app can read the accounts and change the name
+  and the picture, but it cannot remove a key or delete an account.
+- No API key can use these routes, also not one of the person.
+- Everyone else gets the same `404` as for an account that does not exist,
+  administrators too.
+
+The list has only accounts that the person created. It leaves out accounts that Cloud or
+an application manages, and accounts that Core disabled at the
+[changeover to one account for each key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+because they had no valid key any more. If an administrator enables such an account, it
+appears.
+
+### Change the key
+
+An account has one key at most.
+
+- **Replace** ends the old key at once and returns a new one for the same account. The
+  account keeps its access everywhere. Without `expiresAt`, the new key ends when the old
+  one would have ended. If the key was replaced or removed meanwhile, the answer is `409`.
+- **Remove** ends the key. The account keeps its access, and it can get a new key later.
+  A key only for AI models is followed by another key only for AI models.
+- **Create** answers `409` if the account has a valid key already. Replace that one.
+
+The next request with an old key is refused, and its live connections close.
+
+**Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+that acts with an `owner` account does not use the key, so replacing or removing the key does
+not stop it. To stop it, delete the account or revoke the mandate.
+
+**Scheduled emails are not sent.** Mail checks the key again before it sends an email that a
+program scheduled with it. If this key was replaced or removed or has expired, Mail does not
+send the email. When the email is due, it goes back to the drafts, and nobody gets a message.
+A new key does not change this. Before you end a key, look in Mail for scheduled emails of
+the program, and schedule them again afterwards.
+
+### Delete an account
+
+Deleting an account ends its key, removes its access everywhere, closes its live
+connections, and deletes the mandates that act with it. Emails that a program scheduled with
+it [are not sent](#change-the-key). This cannot be undone.
+
+Histories still show the name of the account until the person is deleted. If a program
+repeats a request after its `owner` account is gone, now with another key of the same person,
+Cloud knows the [idempotency key](/en/docs/platform/capabilities#retry-an-action-safely) and
+does not run the request again.
+
+### When an administrator disabled an account
+
+`status` is `disabled` then, and the `state` of its key is `account_disabled` unless the
+key has expired. The person can rename the account, remove its key and delete it. A new key
+is refused with `400` and the code `SERVICE_ACCOUNT_NOT_ACTIVE`, and nothing but
+[an administrator](#disable-and-enable) enables the account again. A person cannot disable
+an account. They remove its key instead.
+
+### From the terminal
+
+```bash
+cld account service-accounts list
+cld account service-accounts remove-key <account-id> --yes
+cld account service-accounts delete <account-id> --yes
+```
+
+`list` also says when an administrator disabled an account, and prints the address of the
+page where the person creates an account with a key. `cld` creates neither an account nor a
+key, because both need the confirmed browser sign-in.
+
+### In your application
+
+The functions that create an account of a person or add a key to one work only in
+Core. In every other application, they throw an error:
+
+- `createServiceAccountWithKey()` with a person as owner and `createUserApiToken()`
+- `serviceAccounts.createOwnOfPerson()` and `serviceAccounts.createUserDelegated()`
+- `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
+  also when its old key has expired
+
+The error says what your application does instead: send the person to **API
+keys** in their settings, or use
+[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
+for the work of the application itself.
+
+## An account with all rights of its person
+
+An account with `owner.kind === "person"` and `access === "owner"` may do what its
+person may do, such as the account of a personal API key. Shares and groups of the
+person count, and the account never has more access than the person.
+
+It can also be the subject of a
+[mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person). Only
+the person who owns the account creates, widens and resumes this mandate. If the person is
+locked or expires, or the account is disabled, Cloud pauses the mandate, and it stays
+paused until the person resumes it. An API key of the account works again right after the
+unlock. A mandate does not need a key, so it goes on when the
+[key is replaced or removed](#change-the-key).
+
 ## An account of a person with rights of its own
 
 [Who may do what](/en/docs/identity/access-model#give-a-program-less-than-you-have)
@@ -111,15 +265,11 @@ loads something personal finds no person and must refuse, as for an account of t
 `account.ownerName` of the [caller](/en/docs/identity/authentication); the ID of
 the owner is not.
 
-### Create one
+### What it can have
 
-For now, no page and no route creates such an account. These rules hold for the
-functions of Core and in the database:
+The person [creates it](#create-one) with `access: "own"`.
 
-- Creating one needs a browser sign-in that the person confirmed in the last ten
-  minutes, as for a personal API key.
-- `createServiceAccountWithKey()` creates the account and its API key in one step. The
-  account has no permission at first, and only its access limits it.
+- It has no permission at first, and only its access limits it.
 - It has only API keys without scopes, no OAuth client and no
   [mandate](/en/docs/identity/background-mandates). The functions of Cloud refuse
   anything else with an error. The database also refuses a key with scopes and a
@@ -127,26 +277,10 @@ functions of Core and in the database:
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- When its key is revoked, the requests of the key are refused and its live connections
-  close. The account stays with its permissions.
-- **API keys** in the settings and `cld account` list only the keys that act with all
-  rights of the person, so its key is not among them.
+- **API keys** in the settings lists only the keys that act with all rights of the
+  person, so its key is not among them.
 - The audit log has the entry `service_account_credential.create` with
   `access: "own"`. The key of a person with all their rights has `access: "full"`.
-
-The functions that create an account of a person or add a key to one work only in
-Core, both for this kind and for a personal API key. In every other application, they
-throw an error:
-
-- `createServiceAccountWithKey()` with a person as owner and `createUserApiToken()`
-- `serviceAccounts.createOwnOfPerson()` and `serviceAccounts.createUserDelegated()`
-- `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
-  also when its old key has expired
-
-The error says what your application does instead: send the person to **API
-keys** in their settings, or use
-[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
-for the work of the application itself.
 
 ### Add it to an object
 
@@ -302,10 +436,11 @@ name of the agent, so a history shows, for example, "Anna Berger via Gustav".
   stays until the person is removed. What the agent wrote or created for its person stays
   theirs. Ask with [`ownActors()`](#what-a-person-and-their-keys-share), which also finds
   the account of a deleted agent.
-- **It appears in no list.** The keys of a person, the accounts of the organization, the
-  search for people and groups, the section "Service accounts" of an object, and the costs
-  and limits of AI leave it out. What an agent uses counts for its person. Only the search
-  of the audit log finds an agent by its name, because the log names it in its entries.
+- **It appears in no list.** The keys and [service accounts](#service-accounts-of-a-person) of
+  a person, the accounts of the organization, the search for people and groups, the section
+  "Service accounts" of an object, and the costs and limits of AI leave it out. What an agent
+  uses counts for its person. Only the search of the audit log finds an agent by its name,
+  because the log names it in its entries.
   An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
   The answer says that Core keeps it for an agent, and names the person.
 
@@ -345,11 +480,11 @@ in an application:
 
 Outside Core, both refuse an account of a person.
 
-When a person ends a personal API key, which acts with all their rights, Cloud also
-disables its account, so that older history entries still show its name.
-`serviceAccounts.delete()` refuses such an account; it goes together with the person.
-An account [with rights of its own](#an-account-of-a-person-with-rights-of-its-own)
-stays active when its key ends, and `serviceAccounts.delete()` deletes it.
+When a key of a person ends, its account stays active, with or without rights of its own.
+Older history entries still show the name of an account after it was deleted.
+`serviceAccounts.delete()` deletes only accounts with rights of their own. An account that
+acts with all rights of a person is deleted by [this person](#delete-an-account), or
+together with them.
 
 Nobody finds the keys of another person. The
 [directory search](/en/docs/identity/authorization#discover-principals-safely)
@@ -363,7 +498,8 @@ key that acted.
 
 What is somebody's own follows whose rights apply. A personal key acts with all
 rights of its person. So the person in the browser and all their personal keys
-share what one of them made, also after a key has ended. This covers:
+share what one of them made, also after a key has ended or its account was deleted. This
+covers:
 
 - repeated requests with the same idempotency key, see
   [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
@@ -406,7 +542,7 @@ const mine = await sql`
 ```
 
 `serviceAccounts.ownActors({ kind, id })` returns the same pairs as a list. The
-person comes first, then the accounts, the oldest first. The first pair is the same
+person comes first, then the accounts, the oldest first, and the deleted ones last. The first pair is the same
 for all of them, so a lock can use it. `serviceAccounts.isOwnActor(own, kind, id)`
 says whether a stored entry is in this list. Entries from before are found too, as
 long as they name the person or the account that acted.
@@ -436,8 +572,12 @@ functions from `@k2b/cloud/server`, which know every sort of credential:
 - `actorCredentialScopeCeiling(actor, appId)` returns the highest level that the
   credential allows. Take the lower one of this level and the access of the object.
 
-An application that stores a caller for later work must also store that the key had
-no limit, or read the key again. An empty list alone allows nothing. An application
+A call under a [mandate for an account of a person](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
+has an empty list and `actor.unscoped` too, because the policy of the mandate is the limit.
+
+An application that stores a caller for later work must also store that there was
+no limit, or read the key again. An empty list alone allows nothing. A mandate has no
+key: store the level that `actorCredentialScopeCeiling()` returns. An application
 with an older `@k2b/cloud` refuses a request that another application passes on for
 such a key.
 
@@ -475,8 +615,29 @@ administrator shared with exactly this account.
 An account of an object from before the changeover has the status **Waiting for its
 app**, `waiting` in the API. No key, no OAuth client, no call that another
 application passes on and no order in the background works with it. Its access stays
-as it is. It works again when a version of the application has taken it over. Until
-then, a new key at the object works, because it gets an account of its own.
+as it is. Until a version of the application takes it over, a new key at the object works,
+because it gets an account of its own.
+
+Afterwards the old keys work again. Every valid key has an account of its own at the
+object. The access of this account is at most what the key opened before. A key whose
+scopes did not open the object gets an account without access or ends, and an account
+without a valid key or an OAuth client is disabled.
+
+Like every account of an object, it only reads what is public. So an old key that could
+write only through a public share can only read afterwards and needs a permission of its
+own. And every old key can read what is public, also one whose scopes opened nothing.
+Administrators can
+[find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
+before the update.
+
+An account whose object is gone or in the trash goes on waiting. If somebody restores the
+object, the application takes the account over at its next start.
+
+Application authors find the
+[complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
+Administrators can still show, disable and enable these accounts with the commands below.
+An account whose keys have all ended opens nothing, also after somebody enables it. Create
+a new account with a key at the object instead.
 
 Nobody can end the wait by hand, neither in Accounts nor with `cld` or the API,
 which answers `409`. A waiting account can be disabled. When it is enabled later, it
@@ -774,9 +935,9 @@ first one from the top of this table:
 not decide from them whether a key works.
 
 People see the state of their own keys too, under **My account → API keys**, in
-`GET /api/me/api-keys` and in `cld account api-keys list`. If an administrator disabled the
-account of a key, the person reads "Account disabled". They can revoke the key, but only an
-administrator can enable the account. They do not learn which administrator it was.
+`GET /api/me/service-accounts` and in `cld account service-accounts list`. If an
+administrator disabled the account of a key, the person reads "Account disabled". They can
+remove the key or delete the account, but only an administrator can enable the account. They do not learn which administrator it was.
 
 `state` does not know the [account categories](/en/docs/operations/account-categories): if
 the installation turns off sign-in for a whole category, keys of these people stop as well,
@@ -817,7 +978,9 @@ An account that [waits for its application](#accounts-that-wait-for-their-applic
 be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
 it waited waits again. A disabled account whose object no longer exists stays disabled; the answer
 is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`. The account of a personal agent that was deleted stays
-disabled too; the answer is `409` with `SERVICE_ACCOUNT_AGENT_ENDED`.
+disabled too; the answer is `409` with `SERVICE_ACCOUNT_AGENT_ENDED`. If the application takes the
+account over at the same moment, the answer is `409` with `CONFLICT` and nothing changes: each key
+has an account of its own then, so check them and try again.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service

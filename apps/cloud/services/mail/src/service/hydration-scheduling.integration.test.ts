@@ -293,6 +293,8 @@ suite("mail body hydration scheduling", () => {
           .slice(0, request.limit);
         return { messages, nextHighUid: null };
       }),
+      // This server leaves every text to the hydration job, whose batches these tests watch.
+      spyOn(imapSmtpConnector, "fetchSmallSources").mockResolvedValue(undefined),
       spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, folderPath, requests, consume) => {
         downloads.push(labels.get(config.username) ?? config.username);
         await downloadGate;

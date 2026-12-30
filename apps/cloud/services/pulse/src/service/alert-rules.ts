@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/contracts";
 import { err, fail, ok, type Result } from "@k2b/cloud/server";
-import { isUniqueViolation, serviceAccounts } from "@k2b/cloud/services";
+import { isUniqueViolation, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { z } from "zod";
 import { type AlertRule, AlertThresholdSchema, type AlertThresholds } from "../alert-contracts";
 import { withShortId } from "../lib/short-id";
@@ -98,34 +98,45 @@ const get = async (input: BaseInput & { ruleId: string }): Promise<Result<AlertR
 };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const actorId = (actor: RequestActor) => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
-const receiptKey = async (input: BaseInput & { idempotencyKey?: string }, operation: string) => {
+/** The key of a new receipt, then every other key under which an earlier one of the same caller can stand. */
+type ReceiptKeys = [string, ...string[]];
+const receiptKeys = async (input: BaseInput & { idempotencyKey?: string }, operation: string): Promise<ReceiptKeys | null> => {
   if (input.idempotencyKey === undefined) return null;
-  // The API keys of one person share their receipts, so the oldest account stands for all of them. A stored key holds
-  // one id and the kind of the caller, so the browser of this person still has receipts of its own.
   const { kind } = input.actor;
-  const actor = (await serviceAccounts.ownActors({ kind, id: actorId(input.actor) })).find((own) => own.kind === kind)?.id;
-  const subject =
-    input.accessSubject.type === "user" && input.accessSubject.delegatedByServiceAccountId
-      ? { ...input.accessSubject, delegatedByServiceAccountId: actor }
-      : input.accessSubject;
-  return digest([operation, kind, actor, subject, input.idempotencyKey]);
+  const { accessSubject, idempotencyKey } = input;
+  const keyOf = (actor: string) => {
+    const subject =
+      accessSubject.type === "user" && accessSubject.delegatedByServiceAccountId
+        ? { ...accessSubject, delegatedByServiceAccountId: actor }
+        : accessSubject;
+    return digest([operation, kind, actor, subject, idempotencyKey]);
+  };
+  // The API keys of one person share their receipts, so the oldest account stands for all of them. That one changes when
+  // the person deletes it. A stored key holds one id and the kind of the caller, so the browser of this person still has
+  // receipts of its own.
+  const self = actorId(input.actor);
+  const [first = self, ...others] = (await serviceAccounts.ownActors({ kind, id: self })).flatMap((own) =>
+    own.kind === kind ? [own.id] : [],
+  );
+  return [keyOf(first), ...others.map(keyOf)];
 };
 const idempotencyValid = (key: string | undefined) =>
   key === undefined || (key.trim().length > 0 && new TextEncoder().encode(key).length <= 200);
-const receipt = async <T>(db: typeof sql, baseId: string, key: string | null, hash: string): Promise<Result<T> | null> => {
+const receipt = async <T>(db: typeof sql, baseId: string, keys: ReceiptKeys | null, hash: string): Promise<Result<T> | null> => {
   // Match ingest's 24-hour replay contract. A small batch bounds cleanup on each mutation.
   await db`WITH expired AS (SELECT operation_key FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid AND expires_at<=now() LIMIT 1000)
     DELETE FROM pulse.alert_rule_operations op USING expired WHERE op.base_id=${baseId}::uuid AND op.operation_key=expired.operation_key`;
-  if (!key) return null;
+  if (!keys) return null;
   const [row] = await db<
     { input_hash: string; response: T }[]
-  >`SELECT input_hash,response FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid AND operation_key=${key} AND expires_at>now()`;
+  >`SELECT input_hash,response FROM pulse.alert_rule_operations WHERE base_id=${baseId}::uuid
+    AND operation_key=ANY(${toPgTextArray(keys)}::text[]) AND expires_at>now() ORDER BY input_hash=${hash} DESC LIMIT 1`;
   return row ? (row.input_hash === hash ? ok(row.response) : fail(err.conflict("Idempotency-Key was used for different input"))) : null;
 };
-const record = async (db: typeof sql, baseId: string, key: string | null, hash: string, response: unknown) => {
-  if (key)
+const record = async (db: typeof sql, baseId: string, keys: ReceiptKeys | null, hash: string, response: unknown) => {
+  if (keys)
     await db`INSERT INTO pulse.alert_rule_operations(base_id,operation_key,input_hash,response)
-    VALUES(${baseId}::uuid,${key},${hash},(${JSON.stringify(response)}::jsonb #>> '{}')::jsonb)
+    VALUES(${baseId}::uuid,${keys[0]},${hash},(${JSON.stringify(response)}::jsonb #>> '{}')::jsonb)
     ON CONFLICT(base_id,operation_key) DO UPDATE SET input_hash=EXCLUDED.input_hash,response=EXCLUDED.response,expires_at=EXCLUDED.expires_at`;
 };
 const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
@@ -149,7 +160,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
   }
   const params = Object.fromEntries(Object.entries(input.params ?? {}).sort(([a], [b]) => a.localeCompare(b)));
   const { baseId: target, scope } = authorized.data,
-    key = await receiptKey(input, "save"),
+    keys = await receiptKeys(input, "save"),
     hash = digest([input.ruleId ?? null, input.expectedRevision ?? null, name, checked.sql, params, rule]);
   try {
     return await withShortId("alert_rule", (shortId) =>
@@ -158,7 +169,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
         const access = await authorizeBase(target, scope, "write", tx);
         if (!access.ok) return access;
         const baseId = baseIdFor(access.data, "write");
-        const replay = await receipt<AlertRule>(tx, baseId, key, hash);
+        const replay = await receipt<AlertRule>(tx, baseId, keys, hash);
         if (replay) return replay;
         const active = await requireBaseActive(baseId, tx);
         if (!active.ok) return active;
@@ -199,7 +210,7 @@ const save = async (input: SaveAlertRuleInput): Promise<Result<AlertRule>> => {
           kind: "alert_saved",
           data: { id: result.id, name: result.name, revision: result.revision },
         });
-        await record(tx, baseId, key, hash, result);
+        await record(tx, baseId, keys, hash, result);
         return ok(result);
       }),
     );
@@ -215,14 +226,14 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
   if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1)
     return fail(err.badInput("expectedRevision is required for deletion"));
   const { baseId: target, scope } = authorized.data,
-    key = await receiptKey(input, "delete"),
+    keys = await receiptKeys(input, "delete"),
     hash = digest([input.ruleId, input.expectedRevision]);
   return sql.begin(async (tx): Promise<Result<void>> => {
     await tx`SELECT id FROM pulse.bases WHERE id=${target}::uuid FOR UPDATE`;
     const access = await authorizeBase(target, scope, "write", tx);
     if (!access.ok) return access;
     const baseId = baseIdFor(access.data, "write");
-    const replay = await receipt<null>(tx, baseId, key, hash);
+    const replay = await receipt<null>(tx, baseId, keys, hash);
     if (replay) return replay.ok ? ok() : replay;
     const active = await requireBaseActive(baseId, tx);
     if (!active.ok) return active;
@@ -237,7 +248,7 @@ const remove = async (input: BaseInput & { ruleId: string; expectedRevision: num
       kind: "alert_deleted",
       data: { id: row.short_id, name: row.name },
     });
-    await record(tx, baseId, key, hash, null);
+    await record(tx, baseId, keys, hash, null);
     return ok();
   });
 };

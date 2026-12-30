@@ -13,10 +13,17 @@ export type ObjectServiceAccountCaller = { authority: RequestAuthority; locale?:
 const lockedAndManaged: unique symbol = Symbol("locked and managed");
 
 /**
- * An object that is locked, and whose caller manages it. Only `lock()` below makes one, and `grants.write` and
- * `grants.remove` of an application take nothing else: code that forgets the check does not compile.
+ * An object that is locked, and whose caller manages it. Only `lock()` below makes one, and `objectForTakeover()` where
+ * nobody asks. `grants.write` and `grants.remove` of an application take nothing else: code that forgets the check does not
+ * compile.
  */
 export type ManagedServiceAccountObject = ServiceAccountObject & { readonly [lockedAndManaged]: true };
+
+/**
+ * Only for the takeover of the accounts from before. The application does it at its own start, so there is no caller who
+ * could manage the object. The takeover has locked the object, and no key gets more there than its account had.
+ */
+export const objectForTakeover = (object: ServiceAccountObject): ManagedServiceAccountObject => ({ ...object, [lockedAndManaged]: true });
 
 /**
  * An object that this transaction has locked for a caller who manages it. The functions that change a grant exist only

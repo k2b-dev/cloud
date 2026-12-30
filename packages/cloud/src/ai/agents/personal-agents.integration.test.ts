@@ -6,7 +6,7 @@ import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicat
 import { sql } from "../../runtime/clients";
 import * as localUsers from "../../services/providers/local/users";
 import { serviceAccounts } from "../../services/service-accounts";
-import { prepareAgents } from "./agents.test-fixture";
+import { addMandate, prepareAgents } from "./agents.test-fixture";
 import type { Agent } from "./contracts";
 import { prepareJobs } from "./jobs.test-fixture";
 import { createPersonalAgent, deletePersonalAgent, ensureDefaultAgent, hasDefaultAgent, makeDefaultAgent } from "./personal-agents";
@@ -227,6 +227,22 @@ databaseSuite()("the personal agents of a person", () => {
     expect(await left()).toEqual([given.id]);
     expect(await accountsOf(anna)).toEqual([]);
     expect(await sql`SELECT given_by_id FROM ai.agent_jobs`.values()).toEqual([[second.accountId]]);
+  });
+
+  test("what an agent may do for its person at any time stops with the agent, and goes with the person", async () => {
+    const anna = await agents.addPerson();
+    const [one, two] = await three(anna);
+    const mandates = [await addMandate(one.accountId, anna), await addMandate(two.accountId, anna)];
+    const left = async () =>
+      (await sql<{ id: string; state: string }[]>`SELECT id, state FROM auth.mandates`)
+        .filter(({ id }) => mandates.includes(id))
+        .map(({ id, state }) => `${id === mandates[0] ? "One" : "Two"} ${state}`)
+        .toSorted();
+
+    expect(said(await deletePersonalAgent({ userId: anna, shortId: two.shortId }))).toBe("ok");
+    expect(await left()).toEqual(["One active", "Two paused"]);
+    expect(said(await removePerson(anna))).toBe("ok");
+    expect(await left()).toEqual([]);
   });
 
   test("removing a person ends their agents and all accounts of these, and a shared agent continues", async () => {

@@ -44,6 +44,8 @@ Declare `serviceAccounts` at the type of the object in your capabilities. Cloud
 then adds the routes with which people create service accounts and API keys for
 one object. You write no route, no key handling and no audit entry of your own.
 Show the accounts on your page with [one component](#show-the-section).
+The [notice boards example](/en/docs/frontend/service-accounts-example) is a small
+application with all of it.
 
 Each account belongs to one object, has at most one key and has one level at that
 object. An account without a key keeps its access and only cannot sign in.
@@ -123,6 +125,12 @@ Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 in `authorize`, never the one you received. Cloud compares the two and answers `404` if
 they differ. A `uuid` column also finds an ID in capitals, and an account
 with that spelling would not end with its object.
+
+For these routes, Cloud itself checks how much the sign-in allows. In your own routes, use
+the lower one of the access at the object and
+[what the credential allows](/en/docs/identity/service-accounts#ask-the-platform-what-a-credential-allows).
+Otherwise a program that may only read and write can delete the object of a person who
+manages it.
 
 Put rules of your application into `authorize`. For example, a source of
 measurements can be changed only while its base is active. Read the level first and
@@ -355,21 +363,27 @@ Call `resourceEnded()` in the transaction that deletes the object, also for a so
 delete. Call it for every object that goes with another one, too:
 
 ```ts
-import { resourceEnded, resourceRestored, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, resourceRestored, sql } from "@k2b/cloud";
 
 const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
-    await resourceEnded(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceEnded(tx, itemRef(item.id));
+    }),
+  );
 
 export const restoreItem = (id: string) =>
-  sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
-    await resourceRestored(tx, itemRef(id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceRestored(tx, itemRef(item.id));
+    }),
+  );
 ```
 
 `resourceEnded()` stops every account of the object, whoever manages it. The keys
@@ -385,6 +399,10 @@ The rules for both functions:
 
 - Use the type and ID that the accounts have. For accounts from the routes, this is
   `<app>.<type>` and the ID that `authorize` returns.
+- Take the ID from your table, as the example does with `RETURNING id`, never from the
+  request. A `uuid` column also finds an ID in capitals, but Cloud finds no account with
+  it. The object would then be gone, while its keys go on working at every other object that
+  somebody shared with their accounts.
 - Lock the object first, for example with the `UPDATE` above.
 - Use an ordinary transaction. Both refuse another isolation level than
   `READ COMMITTED`. The same applies when you add an account to an object, move it
@@ -397,9 +415,18 @@ The rules for both functions:
   your transaction is over and then ends the account too.
 - Only the application of the object can call them. They throw for a type of another
   application.
-- Both throw `AccessMutationBusyError` if someone changes the object or one of its
-  accounts at the same time. Do not catch it inside your transaction. Answer with
-  `409`; the person can try again.
+- Put `busyOnLockConflict()` around the whole transaction, as in the example, and around
+  every other transaction of yours that locks the object. When several people change the
+  object and its accounts at the same moment, their transactions can block each other.
+  PostgreSQL then ends one of them, and it can be one that only waits for the object. The
+  function turns this error into `AccessMutationBusyError`, which answers `409`. Nothing
+  is saved, so the person can try again.
+- Both throw `AccessMutationBusyError` themselves if someone changes the object or one of
+  its accounts at the same time. Do not catch it inside your transaction.
+- If you delete the row for good, delete the grants that are left at the object in the
+  same transaction, with `deleteAccess()` for each entry. `resourceEnded()` removes only the
+  grants of the object's own accounts, so those of people and groups would stay behind.
+  After a soft delete keep them, because the object can come back.
 - Do not call `resourceEnded()` when your application only goes offline.
 
 Every application needs a test for this, because Cloud cannot notice a missing call.
@@ -437,7 +464,8 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 ```
 
 `owner` is the object that the account belongs to, and `for` is the thing it works
-for. Both must be types of your application. The account has no access at first. Give
+for. Both must be types of your application. Take the ID in `owner` from your table too, or
+the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
@@ -450,6 +478,171 @@ throw `AccessMutationBusyError` if another transaction gets in the way. Let it e
 transaction, and run the whole transaction again or answer with `409`. Never put
 the title of an object into the name, because the name
 [stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
+
+## Take over the accounts from before
+
+Skip this section if your application never created API keys for its objects before it
+declared `serviceAccounts`.
+
+At its first start, the new Core lets every account that belongs to an object wait for
+its application. Nobody can sign in with such an account, neither with a key nor with an
+OAuth client. Only your application knows its objects today, so only it can end the wait.
+[Declare the type](#offer-service-accounts-for-your-objects) and call
+`takeOverServiceAccounts()` for it:
+
+```ts
+import { takeOverServiceAccounts } from "@k2b/cloud";
+
+export const takeOverItemAccounts = () =>
+  takeOverServiceAccounts(inventoryAccountCapabilities, "item", {
+    // The `resourceType` that your application used for these accounts until now.
+    type: "inventory_item",
+    objects: async (tx, ids) => {
+      const items = await tx<{ id: string; old_id: string }[]>`
+        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      const today = new Map(items.map((item) => [item.old_id, item.id]));
+      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+    },
+    // Only for scopes that Cloud does not know.
+    scopes: { "inventory:import": "write" },
+  });
+```
+
+Call it in [`lifecycle.setup`](/en/docs/build/lifecycle), after your own
+migrations and before your application answers requests:
+
+```ts
+await app.start({
+  fetch: router.fetch,
+  lifecycle: {
+    setup: async () => {
+      await migrate();
+      await takeOverItemAccounts();
+    },
+  },
+});
+```
+
+| Field | Required | What it says |
+| --- | --- | --- |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `scopes` | Without `grants` | The level that a scope of your own gave |
+
+`grants` and `levels` come from the declaration. Pass the definitions of all your types.
+The function throws before it changes anything if `type` names another one of them,
+because it cannot tell whose the accounts are.
+
+Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
+does in the example. The function does not touch its accounts. They go on waiting, their keys
+stay refused, and your application starts. Once somebody restores the object, the next start
+of your application takes them over. A missing answer stops the takeover.
+
+If your application gives the ID of a deleted object to a new one, answer `null` for the
+accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
+to use an ID again.
+
+Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
+`<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
+scope that opened the object, and give each one the level of the declaration. All other
+keys end.
+
+### Lock the objects that you look up
+
+End the query in `objects` with `ORDER BY id FOR SHARE`, as in the example. A person can
+delete an object while your application takes over its accounts. With the lock, the deletion
+waits until the package is done and then ends the new accounts with the object.
+
+Without it, the two can block each other if you delete the row before you call
+[`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
+with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
+again", but the lock avoids it.
+
+### What happens to each account
+
+- **Every valid key** gets an account of its own at the object, with the name of the
+  key. The key that was used last keeps the old account with its ID.
+- **The access of a key** is the lower of the old grant and the old scopes. The key
+  then has no scopes, so people see and change its access at the object. A key whose
+  scopes gave nothing keeps an account without a grant. Without `grants` such a key ends.
+  A key that only opens AI models always ends.
+- **After the takeover, an account has access only at its own object, and it can still enter
+  its own application.** If the old account stood in the
+  [list of who may enter](/en/docs/identity/app-access) your application, every account that
+  comes from it stands there with `read`. Every other grant is removed, also at AI models
+  and Skills. If one key opened several objects in your application, somebody gives its
+  account this access again afterwards. Say so in your release notes, and link to
+  [where that is done](/en/docs/operations/deployment-upgrades#give-an-account-other-access-again).
+- **An OAuth client** keeps the old account with its grant at the object, and every key gets
+  a new one.
+- **An account that an administrator disabled** stays disabled. An account without a
+  valid key and without an OAuth client becomes disabled.
+- **An account of an object that is gone or in the trash** stays as it is. The last line in
+  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
+
+Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
+Two things can change, so say them in your release notes if your objects can have a public
+share:
+
+- A key that could write only through a public share can only read afterwards. It needs a
+  grant of its own.
+- Every old key can read what is public, also one whose scopes opened nothing.
+
+New names never contain the title of an object. Every new account, every key that ended
+and every account that became disabled has an entry in the audit log. So has every account
+that lost grants, with their number and the highest level among them.
+
+From then on, the account has the type and ID of today everywhere, also in `resourceType`
+and `resourceId`. If your application still compares these two, let it expect the new
+values in the same release. A manager of the object cannot enable a disabled account. An
+administrator can [disable and enable](/en/docs/identity/service-accounts#disable-and-enable) it.
+
+### Run it at every start
+
+An account that is taken over once stays as it is, also when a person changes its access
+later. Stop using `createResourceApiToken()` in the same release.
+
+If your application still creates a key the old way, for example in an older container that
+runs beside the new one, no key that is there gets more access. `getByResource()` and
+`getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
+an account of its own, and the next start takes it over. It must have the old type and the
+old ID, because your query gets this ID.
+
+There is one exception. A container with a version of `@k2b/cloud` from before this function
+still finds the account if neither the type nor the ID has changed. If it raises the access
+of the account for the new key, the key that is there gets this access, and creating the
+new one fails. So stop all containers of the older version before you start the new
+one, as the [update notes](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+say for the update to this version.
+
+The function works through 100 objects at a time, each time in one transaction. If one
+fails, this package changes nothing, the function throws, and your application does not
+start. The packages before stay. The next start goes on there. The error names the account
+and the object, or your application and the old type if the package failed outside of a
+single account, for example in `objects` or because the database was gone.
+
+Several applications can start at the same time, and none of them waits until another one
+is done. Two containers of your application take turns, one package at a time. If another
+transaction blocks a package, for example because somebody is changing access at that moment,
+the package waits and tries again. After five minutes the function throws, and the error
+names the application, the old type and the reason.
+
+If your application hangs in the middle of a package, PostgreSQL ends the transaction after
+five seconds without a statement. The package then changes nothing, what it had locked is
+free again, and the function throws. So use only the database in `objects` and in your
+`grants`, and do not wait for anything else. A slow query does not count.
+
+Your application is not ready until the function is done. With thousands of keys this can
+take minutes. The log shows the progress, and a restart meanwhile does no harm.
+
+It throws before it changes anything if Core has not converted the accounts yet, or if the
+database uses another isolation level than `READ COMMITTED`.
+
+### If you never call it
+
+The accounts wait forever. Their keys and OAuth clients are refused, and Accounts shows
+them as **Waiting for its app**. No administrator can end the wait. People can create new
+keys at the same object, and an administrator can revoke the old ones.
 
 ## Create a key with your own routes
 

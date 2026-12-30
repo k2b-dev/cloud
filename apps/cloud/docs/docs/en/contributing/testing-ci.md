@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Continuous integration checks
@@ -257,10 +257,11 @@ still control the other optional jobs; failed or cancelled jobs fail the gate.
 The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
-The full test set uses at least fifteen unit shards and thirty WebKit shards,
-and seven integration shards. Unit and WebKit counts follow the total measured
+The full test set uses at least fifteen unit shards, thirty WebKit shards,
+and seven integration shards. All three counts follow the total measured
 weight, reserving 15% of aggregate capacity for growth. The actual plan must
-still fit the existing 15-minute unit or 11-minute WebKit target on every shard.
+still fit the target on every shard: 15 minutes for unit and integration, 11
+minutes for WebKit.
 CI discovers the actual suites, so new files also contribute
 their table's estimate for an unmeasured suite. The minimum counts preserve existing headroom;
 the 20-minute execution budgets stay unchanged. A suite that exceeds the
@@ -359,7 +360,8 @@ script, and together they must run the same files. Cloud runs `src/ssr`,
 files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
 and browser behavior tests keep their separate suite. Spaces splits the
 folder of its Space page by file name: `workspace-item` runs the
-`space-screen-*` files, and `workspace` runs every other file there. A WebKit suite is one test
+`space-screen-*` files, and `workspace` runs every other file there. `board-panels` runs the board, the
+settings and the sidebar of a Space. A WebKit suite is one test
 file, so split the file. Each new file imports `packages/ui/test/browser` itself,
 because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
@@ -370,8 +372,8 @@ An integration suite that
 a package runs through its own script splits with `test:integration:list`,
 which turns each listed file into a suite of its own; the runner test fails
 when a single integration suite is weighted above 10 minutes. Commit the
-refreshed weights and adjust the matrix together; keep the 20-minute execution
-budget unchanged. Refresh after browser suites grow or timings drift, even
+refreshed weights; the shard counts follow from them. Keep the 20-minute
+execution budget unchanged. Refresh after browser suites grow or timings drift, even
 when the jobs still pass. An outdated table can balance predicted times while
 leaving actual times far apart.
 
@@ -421,8 +423,8 @@ A new suite or part may carry a weight estimated from an
 earlier run until the next refresh measures it.
 These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
-Refresh the weights and reconsider the matrix when the measured workload grows;
-keep the execution budget at 20 minutes.
+Refresh the weights when the measured workload grows; keep the execution budget
+at 20 minutes.
 
 ### How much slower a shard runs than planned
 

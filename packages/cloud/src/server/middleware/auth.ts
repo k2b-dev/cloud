@@ -99,8 +99,9 @@ export type ServiceAccountRequestActor =
       delegatedUser: null;
       scopes: string[];
       /**
-       * An API key without scopes of its own: only the access of its account limits it. `scopes` is then empty, so code
-       * that compares names refuses. Ask `actorCredentialScopeCeiling` or `hasCredentialScope` instead of this field.
+       * An API key without scopes of its own: only the access of its account limits it. For an account that acts with all
+       * rights of its person also a call under a mandate: its policy is the limit. `scopes` is then empty, so code that
+       * compares names refuses. Ask `actorCredentialScopeCeiling` or `hasCredentialScope` instead of this field.
        */
       unscoped?: true;
       credentialId?: string | null;
