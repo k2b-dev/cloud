@@ -219,7 +219,7 @@ describe("Mail reader with a text whose attachments are not there", () => {
         await page.evaluate(() => window.setAttachments("complete"));
         await picture;
         await card.locator("[data-mail-attachments-state]").waitFor({ state: "detached" });
-        expect(await file.isEnabled()).toBe(true);
+        expect(await card.getByRole("button", { name: /^Open Stand plans\.pdf/u }).isEnabled()).toBe(true);
         // The text a person is reading stays where it is.
         expect(await text.evaluate((element) => element.getBoundingClientRect().top)).toBe(textTop);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
