@@ -3,6 +3,7 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import {
   chain,
+  DELAYS,
   DOUBLE_CLICK_MS,
   drop,
   FORMS,
@@ -250,6 +251,38 @@ for (const [form, look, width] of FORMS)
           await Bun.sleep(200);
           expect({ key, asked: seen.asked, pages: context.pages().length }).toEqual({ key, asked: [aimed!], pages });
         }
+      } finally {
+        await context.close();
+      }
+    });
+
+    test.skipIf(phone)("F2 right after a folder opens does nothing, and works once its entries have stood", async () => {
+      const files = chain();
+      const { tab, context, changed } = await openPresses(browser, files, look, width);
+      try {
+        const lines: string[] = [];
+        for (const [index, delay] of DELAYS.entries()) {
+          changed.clear();
+          await follow(tab, folder(index + 1));
+          await tab.waitForURL(`**/app/files/${folder(index + 1)}*`);
+          // settled: the key comes right after the focus has come to the first entry
+          await until("the focus", () => changed.has("focus"));
+          await Bun.sleep(delay);
+          await tab.keyboard.press("F2");
+          const stood = await tab.evaluate(() => window.__press.at - window.__since.focus);
+          await Bun.sleep(200);
+          const opened = (await tab.getByRole("dialog").count()) > 0;
+          lines.push(`${Math.round(stood)} ms after the focus, ${opened ? "opens" : "nothing"}`);
+          if (stood < STOOD_MS) expect({ delay, stood, opened }).toEqual({ delay, stood, opened: false });
+          if (!opened) {
+            await Bun.sleep(400);
+            await tab.keyboard.press("F2");
+          }
+          await tab.getByRole("dialog").waitFor();
+          await tab.keyboard.press("Escape");
+          await tab.getByRole("dialog").waitFor({ state: "detached" });
+        }
+        console.info(`${form} ${width} F2 | ${lines.join(" | ")}`);
       } finally {
         await context.close();
       }
