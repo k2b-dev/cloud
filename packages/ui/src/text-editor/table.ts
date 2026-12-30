@@ -1235,6 +1235,9 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     event.preventDefault();
     event.stopPropagation();
   };
+  // Past the end of the field, WebKit deletes on in the note.
+  const end = key === "Backspace" ? 0 : key === "Delete" ? field.textContent!.length : -1;
+  if ((!choice || choice.edit) && selectionOffsets(field).every((offset) => offset === end)) return taken();
   if (!choice) {
     // The chosen cell is gone, and the first key chooses again.
     if (arrow || key === "Tab" || key === "Enter") {

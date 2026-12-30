@@ -493,7 +493,7 @@ for (const opened of [false, true])
         expect((await text(page)).split("\n").length).toBe(small.split("\n").length);
       }
     expect(await errors(page)).toEqual([]);
-  });
+  }, 30_000);
 
 test("a cell, a row, a column or the whole table goes: everything typed comes back, also the letters after that", async () => {
   const page = await open(small);
@@ -602,6 +602,23 @@ test("text without a key replaces the content once: words of a phone, dictated o
   await page.evaluate(() => document.execCommand("insertText", false, "Hello"));
   await page.evaluate(() => document.execCommand("insertText", false, " world"));
   expect(await text(page)).toBe(small.replace("one", "Hello world"));
+});
+
+test("Backspace and Delete end where the text of a cell ends, and leave everything around it", async () => {
+  const page = await open(small);
+  for (const [keys, left] of [
+    [["F2", "Home", "Backspace", "Control+Backspace"], "one"],
+    [["F2", "End", "Delete", "Control+Delete"], "one"],
+    [["F2", "Backspace", "Backspace", "Backspace", "Backspace", "Delete"], ""],
+    [["x", "Backspace", "Backspace", "Delete"], ""],
+    [["Delete", "F2", "Backspace", "Delete"], ""],
+  ] as const) {
+    await page.evaluate((doc) => window.sharedEditorHarness.load(doc), small);
+    await cell(page, 1, 0).click();
+    for (const key of keys) await page.keyboard.press(key);
+    const now = (await text(page)).replace(/\| +\|/, "||");
+    expect({ keys, now }).toEqual({ keys, now: left ? small : small.replace("| one |", "||") });
+  }
 });
 
 test("fast typing with Tab and Enter loses no letter", async () => {
@@ -901,6 +918,6 @@ for (const seed of [1, 2, 3, 4])
       });
       if (state !== "chosen") expect(shown.slice(2).join(" ")).toBe(rows[at.r]![at.c]!);
       const doc = await text(page);
-      expect([doc.startsWith("Before\n\n|"), doc.endsWith("|\n\nAfter")]).toEqual([true, true]);
+      expect({ log: log.join(" "), around: doc.replace(/\|[^]*\|/, "|") }).toEqual({ log: log.join(" "), around: "Before\n\n|\n\nAfter" });
     }
   }, 30000);

@@ -148,13 +148,13 @@ for (const opened of [false, true])
     }
   }, 60_000);
 
-test("Alt+Arrow and typing at once: every letter is in the cell that moved, also after Tab, and undo goes step by step", async () => {
-  for (const [key, move, [r, c]] of [
-    ["Alt+ArrowRight", ["moveColRight", 1, 0], [1, 2]],
-    ["Alt+ArrowLeft", ["moveColLeft", 1, 0], [1, 0]],
-    ["Alt+ArrowDown", ["moveRowDown", 0, 1], [2, 1]],
-    ["Alt+ArrowUp", ["moveRowUp", 0, 2], [1, 1]],
-  ] as const)
+for (const [key, move, [r, c]] of [
+  ["Alt+ArrowRight", ["moveColRight", 1, 0], [1, 2]],
+  ["Alt+ArrowLeft", ["moveColLeft", 1, 0], [1, 0]],
+  ["Alt+ArrowDown", ["moveRowDown", 0, 1], [2, 1]],
+  ["Alt+ArrowUp", ["moveRowUp", 0, 2], [1, 1]],
+] as const)
+  test(`${key} and typing at once: every letter is in the cell that moved, and undo goes step by step`, async () => {
     for (const pause of [0, 20, 60]) {
       await using note = await open();
       const { page } = note;
@@ -176,7 +176,9 @@ test("Alt+Arrow and typing at once: every letter is in the cell that moved, also
       await holds(page, start, name);
       await page.waitForFunction(() => window.noteHarness.text() !== "" && document.activeElement?.matches(".k2b-ste-field"));
     }
-  // On to the next cell, while the server still works.
+  }, 60_000);
+
+test("Alt+Arrow, typing and Tab at once: the text of the cell that the person leaves waits for the server as well", async () => {
   await using note = await open();
   const { page } = note;
   await cell(page, 1, 0).click();
