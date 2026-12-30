@@ -45,6 +45,16 @@ export const passedOn = async (request: RequestAuthority): Promise<RequestAuthor
   return authority;
 };
 
+/** An account with all rights of its person acts only under a mandate that is active now. */
+const mandateOf = async (accountId: string, personId: string): Promise<string> => {
+  const [mandate] = await sql<{ id: string }[]>`
+    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
+    RETURNING id`;
+  if (!mandate) throw new Error("The prepared mandate is missing");
+  return mandate.id;
+};
+
 /** An account that works on its own order, such as an agent. `personId`: it uses the rights of this person. */
 export const asAccount = async (accountId: string, personId?: string): Promise<RequestAuthority> => {
   const authority = await resolveIssuanceAuthority(
@@ -56,7 +66,7 @@ export const asAccount = async (accountId: string, personId?: string): Promise<R
       ...(personId ? { delegated_user_id: personId } : {}),
       credential_kind: "mandate",
       scopes: [],
-      mandate_id: crypto.randomUUID(),
+      mandate_id: personId ? await mandateOf(accountId, personId) : crypto.randomUUID(),
       mandate_revision: 1,
       workload_type: "example",
       workload_id: "example",

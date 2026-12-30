@@ -562,6 +562,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
   /** The other triggers of these tables. They decide nothing about what refers to an account. */
   const TELLS = "tells live connections of a change";
   const NO_RULE: Record<string, string> = {
+    "auth.access.agent_access_level": "says which levels a grant to use an agent can have, whoever has it",
     "auth.access.ai_live_project_access_deleting": TELLS,
     "auth.access.ai_live_project_access_permission_changed": TELLS,
     "auth.access.ai_live_project_access_permission_changing": TELLS,
@@ -571,6 +572,7 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     "auth.mandates.ai_retired_routine_mandate": "refuses a kind of work that ended, whatever account it names",
     "auth.mandates.owner_mandate_policy": "says who changes the policy of a mandate, not which account has it",
     "auth.service_account_credentials.room_credential_changed": TELLS,
+    "auth.service_accounts.agent_account_kept": "keeps the owner, the access and the agent of the account of an agent",
     "auth.service_accounts.owner_mandates_with_account": "pauses the mandates of an account that changes, and refuses none",
     "auth.service_accounts.room_access_changed": TELLS,
     "auth.service_accounts.room_own_account_deadline": TELLS,
