@@ -1,0 +1,101 @@
+Trials of the reviewer with 120 accounts and a draft for account 110. 'gets' lists the pages of the list that were asked for.
+The one red trial is a wrong limit of the trial itself: 6 requests are right (page 2 broken off by the browser, 2, 3, then the opened dialog reads 1, 2, 3).
+
+bun test v1.4.4 (38afee6c8)
+
+src/pages/me/zz-review.browser.test.ts:
+REPORT chromium never answers, after 3 s: {"gets":["2"],"ms":7,"dialogs":0}
+REPORT chromium never answers, toast: 1
+REPORT chromium never answers, end: ["2","1","1"]
+(pass) search > page 2 never answers: the page stays usable, asks once, and an account can be renamed [6901.70ms]
+REPORT chromium restored, before the first answer: {"gets":["2","2","3","1","2","3"],"dialogs":1}
+REPORT chromium restored, end: {"gets":["2","2","3","1","2","3"]}
+482 |       report("restored, before the first answer", { gets: api.gets, dialogs: await tab.getByRole("dialog").count() });
+483 |       first.resolve();
+484 |       await replaceDialog(tab).waitFor();
+485 |       await settled(tab);
+486 |       report("restored, end", { gets: api.gets });
+487 |       expect(api.gets.length).toBeLessThan(6);
+                                    ^
+error: expect(received).toBeLessThan(expected)
+
+Expected: < 6
+Received: 6
+
+(fail) search > the browser brings the page back while page 2 is on its way: the search goes on [3507.66ms]
+REPORT chromium scrolling: ["2","3","1","2","3"]
+(pass) search > the person scrolls while the search runs: each page is asked once [4887.82ms]
+REPORT chromium nothing new: ["2","3","1","2","3"]
+(pass) search > a page that brings nothing new does not stop or repeat the search [3512.51ms]
+REPORT chromium same page for ever: {"gets":["2"],"texts":"The latest changes could not be loaded."}
+(pass) search > a server that sends the same page number for ever ends it with a message [5044.15ms]
+REPORT chromium page 3 fails 502: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+REPORT chromium page 3 fails 401: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+REPORT chromium page 3 fails 429: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+(pass) search > page 3 fails after page 2: a message, no repeat, and trying again works [17230.28ms]
+REPORT chromium no connection: ["lost"]
+(pass) search > no connection at all ends it with a message [4550.01ms]
+(pass) search > disabled meanwhile: the account opens, says so and offers no key [3452.15ms]
+(pass) search > a dialog that was opened and closed again: nothing comes up later, in German too [4304.83ms]
+(pass) late answers in the dialog > a read that comes late keeps what was typed and shows the new key end [2022.70ms]
+(pass) late answers in the dialog > a read from before the replacement never brings the old key back, nor hides the new one [2750.18ms]
+(pass) late answers in the dialog > deleted elsewhere while the key is in sight, and while the end is chosen [2387.67ms]
+(pass) late answers in the dialog > a slow refusal for the sign-in keeps everything, and Back in the browser asks nothing twice [2124.11ms]
+(pass) video [20063.64ms]
+
+ 13 pass
+ 1 fail
+ 38 expect() calls
+Ran 14 tests across 1 file. [89.56s]
+bun test v1.4.4 (38afee6c8)
+
+src/pages/me/zz-review.browser.test.ts:
+REPORT webkit never answers, after 3 s: {"gets":["2"],"ms":28,"dialogs":0}
+REPORT webkit never answers, toast: 1
+REPORT webkit never answers, end: ["2","1","1"]
+(pass) search > page 2 never answers: the page stays usable, asks once, and an account can be renamed [14387.05ms]
+REPORT webkit restored, before the first answer: {"gets":["2","2","3","1","2","3"],"dialogs":1}
+REPORT webkit restored, end: {"gets":["2","2","3","1","2","3"]}
+482 |       report("restored, before the first answer", { gets: api.gets, dialogs: await tab.getByRole("dialog").count() });
+483 |       first.resolve();
+484 |       await replaceDialog(tab).waitFor();
+485 |       await settled(tab);
+486 |       report("restored, end", { gets: api.gets });
+487 |       expect(api.gets.length).toBeLessThan(6);
+                                    ^
+error: expect(received).toBeLessThan(expected)
+
+Expected: < 6
+Received: 6
+
+(fail) search > the browser brings the page back while page 2 is on its way: the search goes on [6653.84ms]
+REPORT webkit scrolling: ["2","3","1","2","3"]
+(pass) search > the person scrolls while the search runs: each page is asked once [9049.82ms]
+REPORT webkit nothing new: ["2","3","1","2","3"]
+(pass) search > a page that brings nothing new does not stop or repeat the search [6235.46ms]
+REPORT webkit same page for ever: {"gets":["2"],"texts":"The latest changes could not be loaded."}
+(pass) search > a server that sends the same page number for ever ends it with a message [6842.37ms]
+REPORT webkit page 3 fails 502: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+REPORT webkit page 3 fails 401: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+REPORT webkit page 3 fails 429: {"gets":["2","3"],"toast":"The latest changes could not be loaded.","dialogs":0}
+(pass) search > page 3 fails after page 2: a message, no repeat, and trying again works [27274.46ms]
+REPORT webkit no connection: ["lost"]
+(pass) search > no connection at all ends it with a message [7669.06ms]
+(pass) search > disabled meanwhile: the account opens, says so and offers no key [6722.91ms]
+(pass) search > a dialog that was opened and closed again: nothing comes up later, in German too [8951.63ms]
+(pass) late answers in the dialog > a read that comes late keeps what was typed and shows the new key end [3547.90ms]
+(pass) late answers in the dialog > a read from before the replacement never brings the old key back, nor hides the new one [5354.37ms]
+(pass) late answers in the dialog > deleted elsewhere while the key is in sight, and while the end is chosen [4293.90ms]
+(pass) late answers in the dialog > a slow refusal for the sign-in keeps everything, and Back in the browser asks nothing twice [4730.74ms]
+
+ 12 pass
+ 1 fail
+ 37 expect() calls
+Ran 13 tests across 1 file. [118.47s]
+
+The page's own tests without the correction:
+(pass) a sign-in that is too old > for an account on a later page of the list > it goes on once the page is there [4230.40ms]
+(fail) a sign-in that is too old > for an account on a later page of the list > an account opened meanwhile stays open and usable [12873.40ms]
+(fail) a sign-in that is too old > for an account on a later page of the list > an account created meanwhile shows its key [13110.81ms]
+(fail) a sign-in that is too old > for an account on a later page of the list > what somebody types meanwhile stays when the page arrives [13670.99ms]
+(pass) a sign-in that is too old > for an account on a later page of the list > a page that cannot be read, or an account that is gone, ends it with a message [4888.92ms]
