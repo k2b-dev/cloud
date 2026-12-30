@@ -27,7 +27,7 @@ type Tone = "ok" | "run" | "warn" | "bad" | undefined;
  * mark, its schedule or place, its state and why it failed, when it last ran, its runs of 30 days and its pages. One
  * table at every width; the phone hides the head row and the columns after the first, and the first column then says
  * the state, the last run, its failure reason and any page links. Own Code: `createCodeOverview` with live runs as before; Code of places and the runs of
- * every Code: Core's overview reads (`code-list-v4`). Styles: `@k2b/cloud` `styles/code-project.port.css` (`.cp`).
+ * every Code: Core's overview reads (`code-list-v4`). Styles: `@k2b/cloud` `styles/code-project.port.css`; its frame `.cp` stands around it (`AppsView`).
  */
 export default function AssistantAppsV2(
   props: CodeOverviewProps & {
@@ -189,205 +189,198 @@ export default function AssistantAppsV2(
     </Button>
   );
   return (
-    <div class="cp" data-port="">
+    <Show
+      when={o.page() !== null}
+      fallback={<Failed fill illustration={<Illustration name="error" />} text={t().codeLoadFailed} onRetry={() => void o.load()} />}
+    >
       <Show
-        when={o.page() !== null}
-        fallback={<Failed fill illustration={<Illustration name="error" />} text={t().codeLoadFailed} onRetry={() => void o.load()} />}
-      >
-        <Show
-          when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
-          fallback={
-            // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
-            <div class="cp-empty">
-              <Empty fill illustration={<Illustration name="welcome" />} text={v2().codeEmptyText} />
-              <div class="cp-sugg">
-                <For each={[v2().codeExample1, v2().codeExample2]}>
-                  {(example) => (
-                    <button type="button" onClick={() => props.onCreateInChat(example)}>
-                      <i class="ti ti-message" aria-hidden="true" />
-                      {locale().startsWith("de") ? `„${example}“` : `“${example}”`}
-                    </button>
-                  )}
-                </For>
-              </div>
-              {createWords()}
+        when={!(o.empty() && managedComplete() && managedRows().length === 0 && !managedLast()?.nextCursor)}
+        fallback={
+          // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
+          <div class="cp-empty">
+            <Empty fill illustration={<Illustration name="welcome" />} text={v2().codeEmptyText} />
+            <div class="cp-sugg">
+              <For each={[v2().codeExample1, v2().codeExample2]}>
+                {(example) => (
+                  <button type="button" onClick={() => props.onCreateInChat(example)}>
+                    <i class="ti ti-message" aria-hidden="true" />
+                    {locale().startsWith("de") ? `„${example}“` : `“${example}”`}
+                  </button>
+                )}
+              </For>
             </div>
-          }
-        >
-          <div class="cp-bar">
-            {/* While the list loads it names no number that is not true yet; with further pages it says "+". */}
-            <span class="cp-stmt">
-              {t().myCode}
-              <Show when={o.page() && managed() !== undefined}>
-                {" "}
-                <span class="cp-c">{v2().codeCount({ count: count(), more: more() })}</span>
-              </Show>
-            </span>
-            <span class="cp-sp" />
             {createWords()}
           </div>
-          <div class="cp-full">
-            <table class="cp-t cp-clist" aria-rowcount={more() ? -1 : undefined}>
-              <colgroup>
-                <col class="cp-ci" />
-                <col class="cp-cz" />
-                <col class="cp-cl" />
-                <col class="cp-cr" />
-                <col class="cp-cs" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th scope="col">{v2().codeColumnInfo}</th>
-                  <th scope="col">{v2().codeColumnState}</th>
-                  <th scope="col">{v2().codeColumnLast}</th>
-                  <th scope="col">{v2().codeColumnRuns}</th>
-                  <th scope="col">{v2().codeColumnPages}</th>
-                </tr>
-              </thead>
-              <Show
-                when={o.page() !== undefined}
-                fallback={
-                  <tbody>
-                    <CodeRowsLoading />
-                  </tbody>
-                }
-              >
-                <VirtualTableBody
-                  items={entries()}
-                  rowKey={(entry) => entry.key}
-                  columns={5}
-                  estimate={(entry) => (entry.kind === "group" ? 37 : 53)}
-                  restoreKey="assistant-code-list"
-                  paging={codePaging}
-                  // One <tr> per entry, chosen when the row is made: a key names its kind, so a row's kind never
-                  // changes; its data does, read through the entry as it is now.
-                  row={(entry) => {
-                    const first = entry();
-                    if (first.kind === "group") {
-                      const group = createMemo((before: GroupEntry) => {
-                        const now = entry();
-                        return now.kind === "group" ? now : before;
-                      }, first);
-                      return <GroupRow title={group().title} count={group().count} />;
-                    }
-                    if (first.kind === "own") {
-                      const own = createMemo((before: OwnEntry) => {
-                        const now = entry();
-                        return now.kind === "own" ? now : before;
-                      }, first);
-                      return (
-                        <CodeRow
-                          href={codeHref(own().item.id)}
-                          title={own().item.title}
-                          mark={<Mark icon="code" />}
-                          meta={cardDescription(own().item, t(), locale())}
-                          state={ownState(own().item)}
-                          last={last(own().item)}
-                          stats={stats()[own().item.id]}
-                          pages={() => pages(own().item)}
-                          end={own().end}
-                        />
-                      );
-                    }
-                    const managed = createMemo((before: ManagedEntry) => {
+        }
+      >
+        <div class="cp-bar">
+          {/* While the list loads it names no number that is not true yet; with further pages it says "+". */}
+          <span class="cp-stmt">
+            {t().myCode}
+            <Show when={o.page() && managed() !== undefined}>
+              {" "}
+              <span class="cp-c">{v2().codeCount({ count: count(), more: more() })}</span>
+            </Show>
+          </span>
+          <span class="cp-sp" />
+          {createWords()}
+        </div>
+        <div class="cp-full">
+          <table class="cp-t cp-clist" aria-rowcount={more() ? -1 : undefined}>
+            <colgroup>
+              <col class="cp-ci" />
+              <col class="cp-cz" />
+              <col class="cp-cl" />
+              <col class="cp-cr" />
+              <col class="cp-cs" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col">{v2().codeColumnInfo}</th>
+                <th scope="col">{v2().codeColumnState}</th>
+                <th scope="col">{v2().codeColumnLast}</th>
+                <th scope="col">{v2().codeColumnRuns}</th>
+                <th scope="col">{v2().codeColumnPages}</th>
+              </tr>
+            </thead>
+            <Show
+              when={o.page() !== undefined}
+              fallback={
+                <tbody>
+                  <CodeRowsLoading />
+                </tbody>
+              }
+            >
+              <VirtualTableBody
+                items={entries()}
+                rowKey={(entry) => entry.key}
+                columns={5}
+                estimate={(entry) => (entry.kind === "group" ? 37 : 53)}
+                restoreKey="assistant-code-list"
+                paging={codePaging}
+                // One <tr> per entry, chosen when the row is made: a key names its kind, so a row's kind never
+                // changes; its data does, read through the entry as it is now.
+                row={(entry) => {
+                  const first = entry();
+                  if (first.kind === "group") {
+                    const group = createMemo((before: GroupEntry) => {
                       const now = entry();
-                      return now.kind === "managed" ? now : before;
+                      return now.kind === "group" ? now : before;
+                    }, first);
+                    return <GroupRow title={group().title} count={group().count} />;
+                  }
+                  if (first.kind === "own") {
+                    const own = createMemo((before: OwnEntry) => {
+                      const now = entry();
+                      return now.kind === "own" ? now : before;
                     }, first);
                     return (
                       <CodeRow
-                        href={managed().row.href}
-                        title={managed().row.title}
-                        mark={<Mark icon={managed().row.mark.icon} color={managed().row.mark.color} />}
-                        meta={managed().row.place}
-                        state={managedState(managed().row)}
-                        last={managedLastRun(managed().row)}
-                        stats={stats()[managed().row.id]}
-                        waitingVersion={managed().row.waitingVersion}
-                        linkedPages
-                        pages={() =>
-                          namedPages(managed().row).length || remainingPages(managed().row) ? (
-                            <>
-                              <For each={namedPages(managed().row)}>
-                                {(page, index) => (
-                                  <>
-                                    <Show when={index() > 0}>, </Show>
-                                    <a href={page.href} target="_blank" rel="noopener" title={page.title ?? undefined}>
-                                      {page.title}
-                                      <i class="ti ti-external-link" aria-hidden="true" />
-                                    </a>
-                                  </>
-                                )}
-                              </For>
-                              <Show when={remainingPages(managed().row)}>
-                                {(count) => (
-                                  <>
-                                    <Show when={namedPages(managed().row).length}>, </Show>
-                                    <Show
-                                      when={managed().row.href}
-                                      fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
-                                    >
-                                      {(href) => (
-                                        <a class="cp-muted" href={href()}>
-                                          {v2().codeMorePages({ count: count() })}
-                                        </a>
-                                      )}
-                                    </Show>
-                                  </>
-                                )}
-                              </Show>
-                            </>
-                          ) : null
-                        }
+                        href={codeHref(own().item.id)}
+                        title={own().item.title}
+                        mark={<Mark icon="code" />}
+                        meta={cardDescription(own().item, t(), locale())}
+                        state={ownState(own().item)}
+                        last={last(own().item)}
+                        stats={stats()[own().item.id]}
+                        pages={() => pages(own().item)}
+                        end={own().end}
                       />
                     );
-                  }}
-                />
-                <tbody>
-                  {/* Further Code loads before the list's end: rows in the shape of a Code meanwhile; a failed page says so
-                          with its retry. */}
-                  <Show when={codePaging.hasMore()}>
-                    <Show when={codePaging.error()} fallback={<CodeRowsLoading />}>
-                      <tr class="cp-gnote">
-                        <td colSpan={5}>
-                          <Failed quiet text={t().codeLoadMoreFailed} onRetry={() => void codePaging.loadMore()} />
-                        </td>
-                      </tr>
-                    </Show>
-                  </Show>
-                  <Show when={managedHere() && (managed() === null || managedPartial())}>
-                    {/* Places that did not answer: said in words beside the group; "Try again" reads it from the start. */}
+                  }
+                  const managed = createMemo((before: ManagedEntry) => {
+                    const now = entry();
+                    return now.kind === "managed" ? now : before;
+                  }, first);
+                  return (
+                    <CodeRow
+                      href={managed().row.href}
+                      title={managed().row.title}
+                      mark={<Mark icon={managed().row.mark.icon} color={managed().row.mark.color} />}
+                      meta={managed().row.place}
+                      state={managedState(managed().row)}
+                      last={managedLastRun(managed().row)}
+                      stats={stats()[managed().row.id]}
+                      waitingVersion={managed().row.waitingVersion}
+                      linkedPages
+                      pages={() =>
+                        namedPages(managed().row).length || remainingPages(managed().row) ? (
+                          <>
+                            <For each={namedPages(managed().row)}>
+                              {(page, index) => (
+                                <>
+                                  <Show when={index() > 0}>, </Show>
+                                  <a href={page.href} target="_blank" rel="noopener" title={page.title ?? undefined}>
+                                    {page.title}
+                                    <i class="ti ti-external-link" aria-hidden="true" />
+                                  </a>
+                                </>
+                              )}
+                            </For>
+                            <Show when={remainingPages(managed().row)}>
+                              {(count) => (
+                                <>
+                                  <Show when={namedPages(managed().row).length}>, </Show>
+                                  <Show
+                                    when={managed().row.href}
+                                    fallback={<span class="cp-muted">{v2().codeMorePages({ count: count() })}</span>}
+                                  >
+                                    {(href) => (
+                                      <a class="cp-muted" href={href()}>
+                                        {v2().codeMorePages({ count: count() })}
+                                      </a>
+                                    )}
+                                  </Show>
+                                </>
+                              )}
+                            </Show>
+                          </>
+                        ) : null
+                      }
+                    />
+                  );
+                }}
+              />
+              <tbody>
+                {/* Further Code loads before the list's end: rows in the shape of a Code meanwhile; a failed page says so
+                        with its retry. */}
+                <Show when={codePaging.hasMore()}>
+                  <Show when={codePaging.error()} fallback={<CodeRowsLoading />}>
                     <tr class="cp-gnote">
                       <td colSpan={5}>
-                        <span class="cp-err">{managed() === null ? v2().codeManagedFailed : v2().codeManagedPartial}</span>
-                        <Button
-                          variant="text"
-                          icon="refresh"
-                          busy={managedBusy() === "loading"}
-                          onClick={() => void readManaged(undefined)}
-                        >
-                          {v2().codeTryAgain}
-                        </Button>
+                        <Failed quiet text={t().codeLoadMoreFailed} onRetry={() => void codePaging.loadMore()} />
                       </td>
                     </tr>
                   </Show>
-                  <Show when={statsUnavailable().length > 0}>
-                    {/* Runs and failures Core could not answer: the rows show "–" and "Unbekannt", this line reads them again. */}
-                    <tr class="cp-gnote">
-                      <td colSpan={5}>
-                        <span class="cp-err">{v2().codeStatsFailed}</span>
-                        <Button variant="text" icon="refresh" busy={statsBusy()} onClick={() => void retryStats()}>
-                          {v2().codeTryAgain}
-                        </Button>
-                      </td>
-                    </tr>
-                  </Show>
-                </tbody>
-              </Show>
-            </table>
-          </div>
-        </Show>
+                </Show>
+                <Show when={managedHere() && (managed() === null || managedPartial())}>
+                  {/* Places that did not answer: said in words beside the group; "Try again" reads it from the start. */}
+                  <tr class="cp-gnote">
+                    <td colSpan={5}>
+                      <span class="cp-err">{managed() === null ? v2().codeManagedFailed : v2().codeManagedPartial}</span>
+                      <Button variant="text" icon="refresh" busy={managedBusy() === "loading"} onClick={() => void readManaged(undefined)}>
+                        {v2().codeTryAgain}
+                      </Button>
+                    </td>
+                  </tr>
+                </Show>
+                <Show when={statsUnavailable().length > 0}>
+                  {/* Runs and failures Core could not answer: the rows show "–" and "Unbekannt", this line reads them again. */}
+                  <tr class="cp-gnote">
+                    <td colSpan={5}>
+                      <span class="cp-err">{v2().codeStatsFailed}</span>
+                      <Button variant="text" icon="refresh" busy={statsBusy()} onClick={() => void retryStats()}>
+                        {v2().codeTryAgain}
+                      </Button>
+                    </td>
+                  </tr>
+                </Show>
+              </tbody>
+            </Show>
+          </table>
+        </div>
       </Show>
-    </div>
+    </Show>
   );
 }
 

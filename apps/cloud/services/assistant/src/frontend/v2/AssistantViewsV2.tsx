@@ -50,7 +50,9 @@ export const AppsView = (
     <Pane label={label()} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
       {/* Outside the drawing: a pane of the panel takes its height from the canvas right in it. */}
       <Canvas label={label()} height="fill">
-        <AppsContent {...props} />
+        <div class="cp">
+          <AppsContent {...props} />
+        </div>
       </Canvas>
       <Show when={props.end} keyed>
         {(end) => (
