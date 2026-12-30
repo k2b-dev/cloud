@@ -136,7 +136,7 @@ const isForeignKeyViolation = (error: unknown): boolean => {
  * account as `du`. Every place that shows, counts or returns a key reads this. It names the reasons in the order in which
  * they last: a revoked key stays revoked, whatever happens to its account.
  */
-const keyStateSql = () => sql`CASE
+export const keyStateSql = () => sql`CASE
     WHEN c.status <> 'active' THEN 'revoked'
     WHEN c.expires_at <= now() THEN 'expired'
     WHEN sa.status = 'disabled' THEN 'account_disabled'
@@ -299,7 +299,7 @@ const insertApiToken = async (
   if (params.expiresAt) {
     expiresAt = new Date(params.expiresAt);
     if (Number.isNaN(expiresAt.getTime())) return fail(err.badInput("Invalid expiry date"));
-    if (expiresAt.getTime() <= Date.now()) return fail(err.badInput("Expiry must be in the future"));
+    if (expiresAt.getTime() <= Date.now()) return fail(endInPast);
   }
 
   if (params.scopes !== null && isOwnAccountOfPerson(serviceAccountFacts(account)))
@@ -356,6 +356,10 @@ const insertApiToken = async (
     throw error;
   }
 };
+
+/** With codes of their own, so that a page and `cld` can say them in the language of the person and name their own field. */
+const endInPast: ServiceError = { code: "API_KEY_END_IN_PAST", status: 400, message: "Expiry must be in the future" };
+const accountNotActive: ServiceError = { code: "SERVICE_ACCOUNT_NOT_ACTIVE", status: 400, message: "Service account is disabled" };
 
 /** New and replaced keys of one account follow each other. Taken after the row lock of the account. */
 const lockAccountKeys = (db: SqlRunner, serviceAccountId: string) =>
@@ -654,7 +658,7 @@ export const replaceApiKey = async (params: {
         SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
       `;
       if (!account) return refuse(err.notFound("API key"));
-      if (account.status !== "active") return refuse(err.badInput("Service account is disabled"));
+      if (account.status !== "active") return refuse(accountNotActive);
       const [old] = await db<DbCredentialRow[]>`
         UPDATE auth.service_account_credentials
         SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid

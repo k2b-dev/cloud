@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Resource API keys
@@ -25,7 +25,7 @@ The API stores every account without a person under the technical name
 | Kind | What it is | Grants |
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
+| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and reading what is public |
 | `agent`, `standalone` | An account of the organization | Explicit grants to that account |
 | `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 | `null` | An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Explicit grants to that account while the person manages the object, and reading what is public |
@@ -145,7 +145,7 @@ of the OpenAPI document of your application.
 | Route | What it does |
 | --- | --- |
 | `GET /<object>` | Lists every account of the object, also those that Cloud or your application manages |
-| `POST /<object>` | Creates an account with `name`, `level` and, if `key` is an object, a key |
+| `POST /<object>` | Creates an account with `name`, `level` and, if `key` is an object, a key. `picture` is optional and takes what `PUT …/avatar` takes; without it the account gets a robot |
 | `PATCH /<object>/<account>` | Changes the name, the level, or both |
 | `DELETE /<object>/<account>` | Deletes the account with its key and all its access |
 | `GET`, `PUT`, `DELETE /<object>/<account>/avatar` | Reads, changes or deletes the picture |
@@ -153,7 +153,26 @@ of the OpenAPI document of your application.
 | `POST /<object>/<account>/key/<key>/replace` | Ends the key and returns a new one |
 | `DELETE /<object>/<account>/key/<key>` | Deletes the key; the account and its access stay |
 
-A new key is in the answer once, as `key.token`. Cloud cannot show it again.
+Write the ID of the object as one part of the path, for example with
+`encodeURIComponent(id)`. An ID can hold `/`, `?`, `#` or `%`, and `hc` from
+`hono/client` does not encode a parameter. `cld` does this itself.
+An object whose ID is exactly `.` or `..` cannot have service accounts, because an
+address drops these parts even when they are encoded.
+
+A new key is in the answer once, as `key.token`. Cloud cannot show it again. If the
+answer to creating or replacing gets lost, the change may be done all the same. Read the
+list before you try again, and replace a key that nobody has seen.
+
+`key.state` says [whether the key works, and what stops
+it](/en/docs/identity/service-accounts#whether-a-key-works). Show it, and do not work it out
+from `expiresAt`, because the clock of a person's device can be wrong. An end in the past is
+refused with `400` and the code `API_KEY_END_IN_PAST`.
+
+`key.lastUsedAt` is the last use of the key. An account of Code has no key, so
+`managedBy.lastRunAt` names the last run of its Code. It is `null` for every other
+account and also while Cloud has no run on record, because it deletes old runs. So `null`
+does not mean "never used". An application with a database role of its own needs
+[read access to four columns of `code.runs`](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 
 Only a person who has `admin` at the object right now can use these routes:
 
@@ -175,11 +194,36 @@ The person can try again.
 An account keeps working after the person who created it is gone. Each change
 writes one entry to the audit log, with the person who made it.
 
+To find these routes from the type alone, ask Core with
+`GET /api/resources/types/<app>.<type>/service-accounts`. The answer has the `path` before
+`/<object>` and the `levels` of the type. It is `404` with the code
+`RESOURCE_TYPE_UNKNOWN` if no running application has the type or the caller cannot use
+that application, and `404` with `SERVICE_ACCOUNTS_NOT_OFFERED` if the type has no service
+accounts. `cld` uses this address.
+
+### Use the command line
+
+`cld service-accounts` manages the accounts of every type that offers service accounts. Your
+application supplies nothing for it:
+
+```bash
+cld service-accounts ls inventory.item 42
+cld service-accounts add inventory.item 42 --name "Website form" --level write --out ./form.key
+cld service-accounts set inventory.item 42 <account> --level read
+cld service-accounts replace-key inventory.item 42 <account> --out ./new.key --yes
+cld service-accounts rm inventory.item 42 <account> --yes
+```
+
+A Cloud link can stand in place of the type and the ID. `--out` writes the key to a new
+file that only the person can read. Without it the key is on standard output once.
+`cld service-accounts reference` explains every command.
+
 ### What a new key can enter
 
 The key enters every application that is open to all signed-in people, also one with
-`noGuests()` when a guest created the key. There it gets only what is public or shared
-with its account. It never enters an
+`noGuests()` when a guest created the key. There it can read what is public, and gets
+what is shared with its account. A public share never lets it change anything, also not
+with `write` or `admin`. The key never enters an
 application for administrators, and it enters an application with a list only if
 its account is on that list. See [app access](/en/docs/identity/app-access).
 

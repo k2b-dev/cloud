@@ -80,6 +80,8 @@ type RestArgSpec = {
   description?: string;
   valueLabel?: string;
   required?: boolean;
+  /** What a person reads who leaves a required one out. Without it: "Missing <valueLabel>." */
+  missing?: string;
 };
 
 export type CliArgSpec = RequiredArgSpec | OptionalArgSpec | RestArgSpec;
@@ -500,7 +502,7 @@ const parseCommandArgs = (rawArgs: readonly string[], specs: CliArgSpecs | undef
   for (const [key, spec] of Object.entries(specs ?? {})) {
     if (spec.kind === "rest") {
       const rest = rawArgs.slice(index);
-      if (spec.required && rest.length === 0) throw new Error(`Missing ${spec.valueLabel ?? key}.`);
+      if (spec.required && rest.length === 0) throw new Error(spec.missing ?? `Missing ${spec.valueLabel ?? key}.`);
       parsed[key] = rest;
       index = rawArgs.length;
       break;

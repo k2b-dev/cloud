@@ -5,7 +5,7 @@ section: Data
 order: 410
 description: Query application-owned Postgres data with the shared database connection.
 tags: [data, postgres, sql, queries]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 
 # Postgres queries
@@ -233,8 +233,9 @@ pagination.
 
 Use `buildAccessPrincipalCondition()` instead of loading every row and checking
 it in JavaScript. Reject a resource-bound credential or restrict the query to
-its exact resource. When the query also returns the level of the caller, read it
-with `buildAccessPrincipalPermission()`. See
+its exact resource. Pass the column `permission` if a resource can be public, or the
+key of an object does not find it. When the query also returns the level of the caller,
+read it with `buildAccessPrincipalPermission()`. See
 [Resource authorization](/en/docs/identity/authorization#filter-lists-in-sql).
 
 Use [Pagination and filtering](/en/docs/server/pagination-and-filtering) for

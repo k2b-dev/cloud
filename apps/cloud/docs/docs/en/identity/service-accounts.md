@@ -50,8 +50,8 @@ account of a program. An account of the organization authenticates as a
   key.
 - `resource_bound` carries an API key at one resource, such as a Space or a
   Pulse source, and reaches that resource. The key can also sign in to other
-  applications that are open to all signed-in people. There it gets only what is
-  public or shared with this account; see [Which shares count](#which-shares-count).
+  applications that are open to all signed-in people. There it can read what is
+  public, and gets what is shared with this account; see [Which shares count](#which-shares-count).
   An account that an application keeps for an automation has this kind too, but no key.
   Applications [offer these accounts](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   for their objects. Such an account can have `admin` only at
@@ -82,11 +82,13 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization | Yes | Yes | No | Yes |
-| Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
+| Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
+| Kept by an app for itself | Yes | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
-Code reads what is public and never changes it, also when the public share
-allows Edit or Manage. To let Code write, share the target with its account.
+An API key of an object and Code read what is public and never change it, also
+when the public share allows Edit or Manage. To let them write, share the target
+with their account.
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -186,7 +188,8 @@ can have shares of a part that the entry does not show.
 
 `getEffectivePermission()`, `getEffectivePermissions()`, `grantRule`, and the
 functions that build a condition for SQL know this rule. Your query passes the
-columns `basis_id` and `basis_inherited`; the type requires them. Never compare
+columns `basis_id` and `basis_inherited`; the type requires them. It also passes
+`permission`, or the account does not find what is public. Never compare
 `auth.access.service_account_id` with the caller yourself: that finds permissions
 that no longer count. For a query over accounts instead of one caller, such as
 "who can be assigned here", use `buildAccessServiceAccountCondition()` from
@@ -497,6 +500,7 @@ binding requirements. Neither predicate authorizes a request. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
+Pass the column `permission` too, or the key of an object cannot read what is public.
 A query that takes the level from the access entry itself also uses
 `buildAccessPrincipalPermission`; see
 [Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
@@ -609,6 +613,9 @@ matter which code deletes it. Three limits apply:
 
 With separate database roles, each application role needs
 [read access to the kept names](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+An application that offers service accounts for its objects also needs read access to
+four columns of `code.runs`, because the list names the last run of a Code. The same
+section has the grants.
 
 ## Create the account
 
@@ -692,7 +699,8 @@ of another account answers `404`. Every route here requires an administrator.
 ### Whether a key works
 
 A key can be fine itself and still not work, because its account is disabled or the person
-who owns the account may not sign in. So the lists above, the list of a person's own keys, and
+who owns the account may not sign in. So the lists above, the list of a person's own keys, the
+[service accounts of an object](/en/docs/identity/resource-api-keys#the-routes), and
 `serviceAccountCredentials` give every key a `state`. If several things stop a key, it names the
 first one from the top of this table:
 
@@ -791,7 +799,7 @@ management authority, or an installation role. See
 Two limits apply to every request, and the lower one wins:
 
 - the account's grant on the resource, resolved through the same shared
-  resolver as for a user (direct grant, local group grants, authenticated, and public grants);
+  resolver as for a user (direct grant, local group grants, and public grants);
 - the scopes of an OAuth token or of an API key that has some. A token with only
   `read` cannot write, even with a `write` grant; a token without `read` reaches
   nothing. A key without scopes sets no limit, so only the grant counts.

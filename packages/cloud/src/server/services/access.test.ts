@@ -202,7 +202,8 @@ suite("listUsersWithAccess", () => {
         accessIds: [fixture.publicAccessId],
         subject: { type: "service_account", serviceAccountId: fixture.serviceAccountId },
       });
-      expect(serviceAccountPublicPermission).toBe("admin");
+      // The account belongs to an object, so it only reads what is public.
+      expect(serviceAccountPublicPermission).toBe("read");
 
       const serviceAccountAuthenticatedPermission = await getEffectivePermission({
         accessIds: [fixture.authenticatedAccessId],
