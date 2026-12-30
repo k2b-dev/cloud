@@ -1,0 +1,88 @@
+=== bootstrap: exit 0, 23 s; 
+=== me-service-accounts.integration.test.ts: exit 0, 12 s; 19 pass, 0 fail
+=== shared-person.integration.test.ts: exit 0, 16 s; 180 pass, 0 fail
+=== zz-attack.integration.test.ts: exit 0, 18 s; 4 pass, 0 fail
+ZZ object: 404 404 404 404 404 404 404 404 — same as an invented ID, nothing changed
+ZZ organization: 404 404 404 404 404 404 404 404 — same as an invented ID, nothing changed
+ZZ app: 404 404 404 404 404 404 404 404 — same as an invented ID, nothing changed
+ZZ Code: 404 404 404 404 404 404 404 404 — same as an invented ID, nothing changed
+ZZ foreign key under an own account: replace 409, remove 404
+ZZ foreign key under an own account: replace 409, remove 404
+ZZ own keys, locked meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own replace, locked meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own create, locked meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ own rename, locked meanwhile: 200 ; account unchanged false; new accounts 1
+ZZ own picture, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own remove, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own delete, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own keys, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own replace, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own create, expired meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ own rename, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own picture, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own remove, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own delete, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ own keys, signed out meanwhile: 403 REAUTHENTICATE; account unchanged true; new accounts 0
+ZZ own replace, signed out meanwhile: 403 REAUTHENTICATE; account unchanged true; new accounts 0
+ZZ own create, signed out meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ own rename, signed out meanwhile: 200 ; account unchanged false; new accounts 1
+ZZ own picture, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own remove, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own delete, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ own keys, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ own replace, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ own rename, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ own picture, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ own remove, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ own delete, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner keys, locked meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner replace, locked meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner create, locked meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ owner rename, locked meanwhile: 200 ; account unchanged false; new accounts 1
+ZZ owner picture, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner remove, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner delete, locked meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner keys, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner replace, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner create, expired meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ owner rename, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner picture, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner remove, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner delete, expired meanwhile: 403 FORBIDDEN; account unchanged true; new accounts 0
+ZZ owner keys, signed out meanwhile: 403 REAUTHENTICATE; account unchanged true; new accounts 0
+ZZ owner replace, signed out meanwhile: 403 REAUTHENTICATE; account unchanged true; new accounts 0
+ZZ owner create, signed out meanwhile: 409 CONFLICT; account unchanged true; new accounts 0
+ZZ owner rename, signed out meanwhile: 200 ; account unchanged false; new accounts 1
+ZZ owner picture, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner remove, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner delete, signed out meanwhile: 200 ; account unchanged false; new accounts 0
+ZZ owner keys, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner replace, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner rename, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner picture, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner remove, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ owner delete, account gone meanwhile: 404 NOT_FOUND; account unchanged false; new accounts 0
+ZZ list: [["First","active","old core","active"]]
+ZZ replace old core: 409 This API key was already replaced or removed. Load the list again.
+ZZ replace first: 409 This API key was already replaced or removed. Load the list again.
+ZZ replace old core: 409 This API key was already replaced or removed. Load the list again.
+ZZ create: 409 This service account already has a valid API key. Replace that key instead.
+ZZ remove what the list shows: 200; list [["First","active","first","active"]]
+ZZ remove what the list shows: 200; list [["First","active",null,null]]
+ZZ create afterwards: 201
+ZZ older Core ends the key: [["First","active",null,null]]
+ZZ own: deleted 200; grants left 1 of 2 (the other account keeps its own); oauth [{"service_account_id":null}]
+ZZ own: ownActors of the deleted account: service_account
+ZZ owner: deleted 200; grants left 1 of 2 (the other account keeps its own); oauth [{"service_account_id":null}]
+ZZ owner: ownActors of the deleted account: user,service_account,service_account
+=== own-account.integration.test.ts: exit 0, 20 s; 32 pass, 0 fail
+=== owner-account.integration.test.ts: exit 0, 12 s; 29 pass, 0 fail
+=== history-actors.integration.test.ts: exit 0, 9 s; 21 pass, 0 fail
+=== service-account-keys.integration.test.ts: exit 0, 8 s; 18 pass, 0 fail
+=== administer-service-accounts.integration.test.ts: exit 0, 10 s; 12 pass, 0 fail
+=== deleted-service-accounts.integration.test.ts: exit 0, 4 s; 5 pass, 0 fail
+=== claims.integration.test.ts: exit 0, 4 s; 25 pass, 0 fail
+=== older-core-start.integration.test.ts: exit 0, 3 s; 9 pass, 0 fail
+=== alert-rules.integration.test.ts: exit 0, 7 s; 7 pass, 0 fail
+=== object-service-accounts.integration.test.ts: exit 0, 33 s; 102 pass, 0 fail
+=== service-account-rules.integration.test.ts: exit 0, 56 s; 143 pass, 0 fail

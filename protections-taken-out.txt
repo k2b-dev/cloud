@@ -1,0 +1,21 @@
+--- without: the person is not in the condition
+=== mutant-0: exit 1, 12 s; 6 pass, 13 fail
+(fail) the service accounts of a person > account and key come together, without any access, and the log says that the account has rights of its own [217.57ms]
+(fail) the service accounts of a person > a wrong request writes nothing, and names may repeat [710.40ms]
+(fail) the service accounts of a person > only the person sees the account and ends its key, and the account stays [272.48ms]
+(fail) the service accounts of a person > an expired key is refused and stays in the list as expired [188.65ms]
+(fail) the service accounts of a person > an account comes with either access, with and without a key, and with a picture, in one step [757.65ms]
+(fail) the service accounts of a person > a key is replaced, removed and created again, and every grant stays [742.88ms]
+(fail) the service accounts of a person > a deleted account is gone with its key and its access, and only its name stays [852.26ms]
+(fail) the service accounts of a person > nobody else reaches an account: not another person, an administrator, a key of the person or its own key [234.60ms]
+(fail) the service accounts of a person > what an administrator disabled stays disabled, whatever the person does, and can be deleted [116.13ms]
+(fail) the service accounts of a person > the list leaves out what nobody made by hand and what the changeover disabled [133.73ms]
+(fail) the service accounts of a person > of two requests at the same moment one wins, and never are two keys valid [200.24ms]
+(fail) the service accounts of a person > cld lists the accounts, removes a key and deletes an account over these routes [128.34ms]
+(fail) the service accounts of a person > a list of 200 accounts costs as many statements as a list with one [222.43ms]
+--- without: no browser check at replace
+=== mutant-1: exit 1, 25 s; 18 pass, 1 fail
+(fail) the service accounts of a person > nobody creates anything without a confirmed browser sign-in, also no account without a key [889.12ms]
+--- without: no check for a disabled account at all
+=== mutant-2: exit 1, 25 s; 18 pass, 1 fail
+(fail) the service accounts of a person > what an administrator disabled stays disabled, whatever the person does, and can be deleted [264.42ms]

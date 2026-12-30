@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { newShortId } from "./lib/short-id";
+import { executeOutboxSubmission } from "./service/command-runtime";
+import { createMailbox } from "./service/mailboxes";
+import { sql } from "../../../../../packages/cloud/src/runtime/clients";
+import { serviceAccounts } from "../../../../../packages/cloud/src/services/service-accounts";
+import { personServiceAccounts } from "../../../../../packages/cloud/src/services/person-service-accounts";
+import { createTestBrowserSignIn } from "../../../../../packages/cloud/src/services/session/session.test-fixture";
+import { loadCurrentUser } from "../../../../../packages/cloud/src/services/session/user";
+import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+suiteFor("database","valkey","nats")("zz mail", () => {
+  test("a due email whose key ended", async () => {
+    
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES ('zz-mail', 'local', 'user', 'Mia Muster') RETURNING id`;
+    const user = (await loadCurrentUser({ userId: person!.id }))!;
+    const created = await createMailbox(
+      { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id }, requestId: "zz-mail" },
+      { name: "Office" },
+    );
+    if (!created.ok) throw new Error(created.error.message);
+    const mailbox = created.data.id;
+    const [resource] = await sql<
+      { id: string }[]
+    >`INSERT INTO mail.remote_resources (mailbox_id, remote_locator, server_identity, scope_fingerprint, status)
+      VALUES (${mailbox}::uuid, '{}', '{}', ${"d".repeat(64)}, 'active') RETURNING id`;
+    const [connection] = await sql<{ id: string }[]>`INSERT INTO mail.provider_connections (owner_mailbox_id, name, email, username,
+        imap_host, imap_port, imap_tls_mode, smtp_host, smtp_port, smtp_tls_mode, secret_kind, encrypted_secret, status)
+      VALUES (${mailbox}::uuid, 'Office', 'office@example.test', 'office@example.test', 'imap.example.test', 993, 'implicit',
+        'smtp.example.test', 465, 'implicit', 'password', 'x', 'active') RETURNING id`;
+    const [binding] = await sql<
+      { id: string }[]
+    >`INSERT INTO mail.provider_bindings (remote_resource_id, connection_id, state, remote_locator,
+        verified_scope_fingerprint, verified_secret_revision)
+      VALUES (${resource!.id}::uuid, ${connection!.id}::uuid, 'active', '{}', ${"d".repeat(64)}, 1) RETURNING id`;
+    const [identity] = await sql<
+      { id: string }[]
+    >`INSERT INTO mail.sender_identities (short_id, mailbox_id, label, display_name, from_address,
+        is_default, status)
+      VALUES (${newShortId()}, ${mailbox}::uuid, 'Office', 'Office', 'office@example.test', true, 'verified') RETURNING id`;
+
+    const caller = { user, browserSignIn: await createTestBrowserSignIn(user.id) };
+    for (const way of ["replace", "remove", "delete"]) {
+      const made = await personServiceAccounts.create(caller, { access: "owner", name: `Planner ${way}`, key: { expiresAt: null } }); if (!made.ok) throw new Error(made.error.message);
+      const { account } = made.data; const keyId = account.key!.id;
+      const [draft] = await sql<{ id: string }[]>`INSERT INTO mail.drafts (short_id, mailbox_id, sender_identity_id, subject, author_kind, author_id, last_editor_kind, last_editor_id, state)
+        VALUES (${newShortId()}, ${mailbox}::uuid, ${identity!.id}::uuid, ${way}, 'service_account', ${account.id}::uuid, 'service_account', ${account.id}::uuid, 'scheduled') RETURNING id`;
+      const [command] = await sql<{ id: string }[]>`INSERT INTO mail.commands (mailbox_id, kind, actor_kind, actor_id, idempotency_key, request_hash, target, payload, access_subject_kind, access_subject_id, credential_id, credential_scopes, selected_binding_id, selected_secret_revision)
+        VALUES (${mailbox}::uuid, 'send', 'service_account', ${account.id}::uuid, ${way}, ${"f".repeat(64)}, ${{ draftId: draft!.id }}::jsonb, '{}', 'user', ${user.id}::uuid, ${keyId}::uuid, '{}'::text[], ${binding!.id}::uuid, 1) RETURNING id`;
+      const [outbox] = await sql<{ id: string }[]>`INSERT INTO mail.outbox_submissions (short_id, mailbox_id, draft_id, command_id, sender_identity_id, selected_binding_id, stable_message_id, state, requested_at, mime_date, scheduled_at)
+        VALUES (${newShortId()}, ${mailbox}::uuid, ${draft!.id}::uuid, ${command!.id}::uuid, ${identity!.id}::uuid, ${binding!.id}::uuid, ${`<${draft!.id}@example.test>`}, 'scheduled', now(), now(), now() - interval '1 minute') RETURNING id`;
+      const done = way === "replace" ? await personServiceAccounts.addKey(caller, account.id, { replaces: keyId }) : way === "remove" ? await personServiceAccounts.removeKey(caller, account.id, keyId) : await personServiceAccounts.remove(caller, account.id);
+      expect(done.ok).toBe(true);
+      const answer = await executeOutboxSubmission(outbox!.id).catch((e) => `threw ${e.message}`);
+      const [now] = await sql<{ draft: string; outbox: string; code: string | null }[]>`SELECT d.state AS draft, o.state AS outbox, c.last_error_code AS code FROM mail.outbox_submissions o JOIN mail.drafts d ON d.id=o.draft_id JOIN mail.commands c ON c.id=o.command_id WHERE o.id=${outbox!.id}::uuid`;
+      const mine = (await serviceAccounts.ownActors({ kind: "user", id: user.id })).some((o) => o.id === account.id);
+      console.log(`ZZ mail after ${way}: ${answer}; ${JSON.stringify(now)}; the draft still counts as the person's own: ${mine}`);
+      expect(now).toMatchObject({ draft: "draft", outbox: "failed", code: "ACCESS_REVOKED" }); expect(mine).toBe(true);
+    }
+  }, 60_000);
+});

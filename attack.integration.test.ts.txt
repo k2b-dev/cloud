@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
+import { sql } from "../runtime/clients";
+import { createAccess } from "../server/services/access";
+import { accounts } from "../services/accounts";
+import { serviceAccountCredentials } from "../services/service-account-credentials";
+import { serviceAccounts } from "../services/service-accounts";
+import { session } from "../services/session";
+import { createTestSession } from "../services/session/session.test-fixture";
+import * as settings from "../services/settings";
+import me from "./me";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("me_zz_attack");
+  afterAll(() => database.drop());
+}
+await import("../../../../scripts/fixtures/authorization-preload");
+const log = (line: string) => console.log(`ZZ ${line}`);
+const P = "/service-accounts";
+const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+const person = async (name = "Anna Beispiel", admin = false) => {
+  const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
+    VALUES (${`zz-${crypto.randomUUID()}`}, 'local', 'user', ${name}, ${admin}) RETURNING id`;
+  const user = (await accounts.users.get({ id: row!.id }))!;
+  const token = await createTestSession(user.id);
+  const s = await session.authenticate(token);
+  return { user, token, sid: s!.data.sid };
+};
+const send = async (method: string, path: string, token: string | null, body?: unknown, language = "en") => {
+  const r = await me.request(path, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }), "accept-language": language },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const text = await r.text();
+  let json: any = text; try { json = JSON.parse(text); } catch {}
+  return { status: r.status, body: json };
+};
+const make = async (token: string, access: string, extra: object = {}) => {
+  const r = await send("POST", P, token, { access, name: "Backup", key: {}, ...extra });
+  expect(r.status).toBe(201);
+  return r.body as { account: any; key: any };
+};
+const signsIn = async (t: string) => (await serviceAccountCredentials.authenticateApiToken(t)) !== null;
+const row = async (id: string) => (await sql`SELECT to_jsonb(sa) AS a, (SELECT jsonb_agg(to_jsonb(c) - 'last_used_at' ORDER BY c.id) FROM auth.service_account_credentials c WHERE c.service_account_id=sa.id) AS k FROM auth.service_accounts sa WHERE id=${id}::uuid`)[0] ?? null;
+const steps = (id: string, keyId: string): [string, string, unknown][] => [
+  ["PATCH", `/${id}`, { name: "Taken" }], ["GET", `/${id}/avatar`, undefined], ["PUT", `/${id}/avatar`, { dataUrl: PHOTO }], ["DELETE", `/${id}/avatar`, undefined],
+  ["POST", `/${id}/keys`, {}], ["POST", `/${id}/keys/${keyId}/replace`, {}], ["DELETE", `/${id}/keys/${keyId}`, undefined], ["DELETE", `/${id}`, undefined],
+];
+const must = <T>(r: { ok: true; data: T } | { ok: false; error: any }): T => { if (!r.ok) throw new Error(r.error.message); return r.data; };
+
+suiteFor("database", "valkey", "nats")("zz attack", () => {
+  beforeAll(() => settings.set("security.rate_limit_per_second", 100_000));
+
+  test("accounts that are not Anna's own, although she created them or is an administrator", async () => {
+    const anna = await person("Anna", true);
+    const object = must(await serviceAccounts.createResourceBound({ name: "Space key", appId: "spaces", resourceType: "space", resourceId: crypto.randomUUID(), createdBy: anna.user.id }));
+    const objectKey = must(await serviceAccountCredentials.createResourceApiToken({ serviceAccountId: object.id, actor: anna.user, name: "k", scopes: ["read"] }));
+    const org = must(await serviceAccounts.createStandalone({ name: `Org ${crypto.randomUUID()}`, createdBy: anna.user.id }));
+    const orgKey = must(await serviceAccountCredentials.createStandaloneApiToken({ serviceAccountId: org.id, actor: anna.user, name: "k" }));
+    const app = must(await serviceAccounts.createResourceBound({ name: "App", appId: "zzapp", resourceType: "cloud.app", resourceId: "zzapp", createdBy: anna.user.id }));
+    const code = await insertCodeAccount(`core.user:${anna.user.id}`);
+    const invented = steps(crypto.randomUUID(), crypto.randomUUID());
+    for (const [what, id, key] of [["object", object.id, objectKey.credential.id], ["organization", org.id, orgKey.credential.id], ["app", app.id, crypto.randomUUID()], ["Code", code.id, crypto.randomUUID()]] as const) {
+      const before = await row(id); expect(before).not.toBeNull();
+      const got: number[] = [];
+      for (const [i, step] of steps(id, key).entries()) {
+        const a = await send(step[0], P + step[1], anna.token, step[2]); const b = await send(invented[i]![0], P + invented[i]![1], anna.token, invented[i]![2]);
+        expect(a, `${what} ${step[0]} ${step[1]}`).toEqual(b); got.push(a.status);
+      }
+      expect(await row(id)).toEqual(before);
+      log(`${what}: ${got.join(" ")} — same as an invented ID, nothing changed`);
+    }
+    // The key of such an account through an own account of Anna.
+    const own = await make(anna.token, "own");
+    for (const key of [objectKey, orgKey]) {
+      const r = await send("POST", `${P}/${own.account.id}/keys/${key.credential.id}/replace`, anna.token, {}); const d = await send("DELETE", `${P}/${own.account.id}/keys/${key.credential.id}`, anna.token);
+      log(`foreign key under an own account: replace ${r.status}, remove ${d.status}`); expect(r.status).toBe(409); expect(d.status).toBe(404); expect(await signsIn(key.token)).toBe(true);
+    }
+    expect(await signsIn(own.key.token)).toBe(true);
+    expect((await send("GET", P, anna.token)).body.items.map((i: any) => i.id)).toEqual([own.account.id]);
+  }, 60_000);
+
+  test("the person is locked, runs out or is gone, or the account is gone, while a request waits", async () => {
+    for (const access of ["own", "owner"]) for (const what of ["locked", "expired", "signed out", "account gone"]) for (const step of ["keys", "replace", "create", "rename", "picture", "remove", "delete"]) {
+      if (step === "create" && what === "account gone") continue;
+      const anna = await person(); const { account, key } = await make(anna.token, access, step === "keys" ? { key: null } : {});
+      const at = `${P}/${account.id}`;
+      let asked: ReturnType<typeof send> | undefined;
+      const before = await row(account.id);
+      await sql.begin(async (tx) => {
+        if (step === "create" || what !== "account gone") await tx`SELECT 1 FROM auth.users WHERE id=${anna.user.id}::uuid FOR UPDATE`;
+        await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.change:' || ${account.id}, 0))`;
+        asked = step === "keys" ? send("POST", `${at}/keys`, anna.token, {}) : step === "replace" ? send("POST", `${at}/keys/${key.id}/replace`, anna.token, {}) : step === "create" ? send("POST", P, anna.token, { access, name: "Late", key: {} })
+          : step === "rename" ? send("PATCH", at, anna.token, { name: "Late" }) : step === "picture" ? send("PUT", `${at}/avatar`, anna.token, { dataUrl: PHOTO }) : step === "remove" ? send("DELETE", `${at}/keys/${key.id}`, anna.token) : send("DELETE", at, anna.token);
+        await Bun.sleep(150);
+        if (what === "locked") await tx`UPDATE auth.users SET status='locked' WHERE id=${anna.user.id}::uuid`.catch(async (e: Error) => { throw new Error(`lock: ${e.message}`); });
+        else if (what === "expired") await tx`UPDATE auth.users SET account_expires = now() - interval '1 minute' WHERE id=${anna.user.id}::uuid`;
+        else if (what === "signed out") await tx`UPDATE auth.session_families SET revoked_at = now() WHERE sid=${anna.sid}::uuid`;
+        else await tx`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
+      }).catch((e) => log(`tx ${what}: ${e.message}`));
+      const r = await asked!; const after = await row(account.id);
+      const made = (await sql<{ n: number }[]>`SELECT count(*)::int n FROM auth.service_accounts WHERE owned_by_user_id=${anna.user.id}::uuid AND name='Late'`)[0]!.n;
+      const same = JSON.stringify(before) === JSON.stringify(after);
+      log(`${access} ${step}, ${what} meanwhile: ${r.status} ${r.body?.code ?? ""}; account unchanged ${same}; new accounts ${made}`);
+      expect(r.status).toBeLessThan(500);
+      if (["keys", "replace", "create"].includes(step)) expect(r.status).toBeGreaterThanOrEqual(400);
+      if (what === "account gone") { expect(r.status).toBe(404); expect(after).toBeNull(); }
+    }
+  }, 180_000);
+
+  test("a key that an older Core added beside the valid one", async () => {
+    const anna = await person(); const { account, key } = await make(anna.token, "owner", { name: "First" });
+    const [old] = await sql<{ id: string; scopes: string[] | null }[]>`INSERT INTO auth.service_account_credentials (service_account_id,name,token_prefix,secret_hash,scopes,created_by)
+      VALUES (${account.id}::uuid,'Old Core',${crypto.randomUUID().slice(0, 12)},${`sha256:${"0".repeat(64)}`},'{}'::text[],${anna.user.id}::uuid) RETURNING id, scopes`;
+    const listed = async () => (await send("GET", P, anna.token)).body.items.map((i: any) => [i.name, i.status, i.key?.id === key.id ? "first" : i.key?.id === old!.id ? "old core" : i.key ? "new" : null, i.key?.state]);
+    log(`list: ${JSON.stringify(await listed())}`);
+    for (const id of [old!.id, key.id, old!.id]) { const r = await send("POST", `${P}/${account.id}/keys/${id}/replace`, anna.token, {}); log(`replace ${id === key.id ? "first" : "old core"}: ${r.status} ${r.body.message ?? "ok"}`); }
+    const c = await send("POST", `${P}/${account.id}/keys`, anna.token, {}); log(`create: ${c.status} ${c.body.message ?? "ok"}`);
+    for (let i = 0; i < 3; i++) { const now = (await send("GET", P, anna.token)).body.items[0]; if (!now.key) break; const r = await send("DELETE", `${P}/${account.id}/keys/${now.key.id}`, anna.token); log(`remove what the list shows: ${r.status}; list ${JSON.stringify(await listed())}`); }
+    const again = await send("POST", `${P}/${account.id}/keys`, anna.token, {}); log(`create afterwards: ${again.status}`); expect(again.status).toBe(201);
+    // An older Core ends the key: only the key.
+    await sql`UPDATE auth.service_account_credentials SET status='revoked', revoked_at=now() WHERE id=${again.body.account.key.id}::uuid`;
+    log(`older Core ends the key: ${JSON.stringify(await listed())}`);
+    expect((await send("DELETE", `${P}/${account.id}`, anna.token)).status).toBe(200); expect((await send("GET", P, anna.token)).body.items).toEqual([]);
+  }, 60_000);
+
+  test("delete an account with a mandate row, grants, an OAuth client and several keys", async () => {
+    for (const access of ["own", "owner"]) {
+      const anna = await person(); const { account, key } = await make(anna.token, access);
+      const other = await make(anna.token, access, { name: "Stays" });
+      const grants: string[] = [];
+      for (const target of [account.id, other.account.id]) { const a = must(await createAccess({ principal: { type: "user", userId: anna.user.id }, permission: "admin" })); grants.push(must(await createAccess({ principal: { type: "service_account", serviceAccountId: target }, permission: "write", resourceAccess: { own: [a.id], inherited: null } })).id); }
+      const hasOauth = (await sql<{ t: string | null }[]>`SELECT to_regclass('oauth.clients')::text t`)[0]!.t;
+      if (hasOauth) await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id, client_secret_hash) VALUES ('Bound', '{}', ${account.id}::uuid, 'x')`;
+      const r = await send("DELETE", `${P}/${account.id}`, anna.token); expect(r.status).toBe(200);
+      const left = await sql`SELECT id FROM auth.access WHERE id = ANY(${sql.array(grants, "UUID")})`;
+      log(`${access}: deleted ${r.status}; grants left ${left.length} of 2 (the other account keeps its own); oauth ${hasOauth ? JSON.stringify(await sql`SELECT service_account_id FROM oauth.clients WHERE name='Bound'`) : "no table"}`);
+      expect(left.length).toBe(1); expect(await signsIn(key.token)).toBe(false); expect(await signsIn(other.key.token)).toBe(true);
+      if (hasOauth) await sql`DELETE FROM oauth.clients WHERE name='Bound'`;
+      const own = await serviceAccounts.ownActors({ kind: "user", id: anna.user.id });
+      expect(own.some((o) => o.id === account.id)).toBe(access === "owner");
+      const ben = await person("Ben"); expect((await serviceAccounts.ownActors({ kind: "user", id: ben.user.id })).length).toBe(1);
+      const gone = await serviceAccounts.ownActors({ kind: "service_account", id: account.id }); log(`${access}: ownActors of the deleted account: ${gone.map((g) => g.kind).join(",")}`);
+      await sql`DELETE FROM auth.users WHERE id=${anna.user.id}::uuid`;
+      expect((await sql`SELECT 1 FROM auth.deleted_service_accounts WHERE person_id=${anna.user.id}::uuid OR id=${account.id}::uuid`).length).toBe(0);
+      expect((await serviceAccounts.ownActors({ kind: "service_account", id: account.id })).length).toBe(1);
+    }
+  }, 60_000);
+});

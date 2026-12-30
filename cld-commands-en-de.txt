@@ -1,0 +1,425 @@
+$ cld account help   [en]
+cld account
+
+Manage the authenticated account, profile, service accounts, and SSH keys.
+
+Usage:
+  cld account <command> [options]
+  cld account help
+
+Commands:
+  activity       List recent account activity
+  avatar         Show and change the profile picture: photo, built avatar, or initials
+  extend         Request account extension
+  password       Change the account password
+  profile        Show and update the account profile
+  service-accounts Show and end your service accounts and their API keys
+  ssh-keys       Manage SSH public keys
+  whoami         Show the authenticated account
+(exit 0)
+
+$ cld account service-accounts --help   [en]
+cld account service-accounts
+
+Show and end your service accounts and their API keys
+
+Usage:
+  cld account service-accounts <command> [options]
+  cld account service-accounts help
+
+Commands:
+  delete         Delete a service account with its API key and all its access
+  list           List your service accounts
+  remove-key     Remove the API key of a service account and keep the account
+(exit 0)
+
+$ cld account service-accounts   [en]
+Unknown account command "service-accounts". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts list --help   [en]
+cld account service-accounts list
+
+List your service accounts
+
+Usage:
+  cld account service-accounts list [options]
+
+Flags:
+  --page <value>                   Page number. Default: 1.
+  --per-page <value>, --per_page   Items per page. Default: 50.
+
+Create an account with an API key in the browser under My account, API keys. Accounts that Cloud or an application looks after are not listed.
+(exit 0)
+
+$ cld account service-accounts remove-key --help   [en]
+cld account service-accounts remove-key
+
+Remove the API key of a service account and keep the account
+
+Usage:
+  cld account service-accounts remove-key <account-id> [options]
+
+Arguments:
+  <account-id>  The ID of the service account, from the list
+
+Flags:
+  --yes                            Remove the API key
+
+Examples:
+  cld account service-accounts remove-key 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes
+
+Nobody can sign in with this account until it gets a new key. The account keeps its access. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts, and nobody gets a message.
+(exit 0)
+
+$ cld account service-accounts delete --help   [en]
+cld account service-accounts delete
+
+Delete a service account with its API key and all its access
+
+Usage:
+  cld account service-accounts delete <account-id> [options]
+
+Arguments:
+  <account-id>  The ID of the service account, from the list
+
+Flags:
+  --yes                            Delete the service account
+
+Examples:
+  cld account service-accounts delete 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes
+
+This cannot be undone. The mandates of this account are deleted. An email that was scheduled with it is not sent. When it is due, it goes back to the drafts, and nobody gets a message. Histories still show the name of the account.
+(exit 0)
+
+$ cld account service-accounts list   [en]
+NAME                          ACCESS                 KEY ENDS                  KEY STATE         LAST USED  STATUS    ID
+----------------------------  ---------------------  ------------------------  ----------------  ---------  --------  ------------------------------------
+Nightly backup                everything you may do  2999-01-01T00:00:00.000Z  Active            —          Active    21311c8b-0c62-442f-ac1b-fe4ee54fdc19
+Camera                        only where you add it  never                     Active            —          Active    3341909b-3897-441f-bd7e-a33586c5e5a0
+Blocked                       only where you add it  never                     Account disabled  —          Disabled  1d24ad1d-d933-42df-99dd-435aa79a2640
+No key yet                    only where you add it  no key                    —                 —          Active    e7c4bf63-9691-4220-a98d-b70f88f5fae6
+Transcripts (AI models only)  everything you may do  never                     Active            —          Active    757f6e1d-1c0d-48bd-bad4-bccb3abfdc46
+Disabled: an administrator disabled this account. Only an administrator can enable it again. You can delete it.
+Create a service account with an API key on this page: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --per-page 2   [en]
+NAME            ACCESS                 KEY ENDS                  KEY STATE  LAST USED  STATUS  ID
+--------------  ---------------------  ------------------------  ---------  ---------  ------  ------------------------------------
+Nightly backup  everything you may do  2999-01-01T00:00:00.000Z  Active     —          Active  21311c8b-0c62-442f-ac1b-fe4ee54fdc19
+Camera          only where you add it  never                     Active     —          Active  3341909b-3897-441f-bd7e-a33586c5e5a0
+Page 1 of 3. Use --page for the next one.
+Create a service account with an API key on this page: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --page 9   [en]
+Create a service account with an API key on this page: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --state x   [en]
+Unknown flag: --state
+(exit 1)
+
+$ cld account service-accounts disable 21311c8b-0c62-442f-ac1b-fe4ee54fdc19   [en]
+Unknown account command "service-accounts disable 21311c8b-0c62-442f-ac1b-fe4ee54fdc19". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts create x   [en]
+Unknown account command "service-accounts create x". Run `cld account help`.
+(exit 1)
+
+$ cld account api-keys list   [en]
+Unknown account command "api-keys list". Run `cld account help`.
+(exit 1)
+
+$ cld account api-keys create x   [en]
+Unknown account command "api-keys create x". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts remove-key   [en]
+Missing account-id.
+(exit 1)
+
+$ cld account service-accounts remove-key Camera   [en]
+"Camera" is not the ID of a service account. `cld account service-accounts list` shows the IDs.
+(exit 1)
+
+$ cld account service-accounts remove-key 3341909b-3897-441f-bd7e-a33586c5e5a0   [en]
+Programs that use the key of "Camera" can no longer sign in, and emails scheduled with it are not sent. Confirm with --yes.
+(exit 1)
+
+$ cld account service-accounts delete 3341909b-3897-441f-bd7e-a33586c5e5a0   [en]
+"Camera" loses its API key and all its access at once, emails scheduled with it are not sent, and this cannot be undone. Confirm with --yes.
+(exit 1)
+
+$ cld account service-accounts delete d05256ab-f2e5-410f-948c-3d40bdff8f34 --yes   [en]
+You have no service account with the ID "d05256ab-f2e5-410f-948c-3d40bdff8f34". `cld account service-accounts list` shows the IDs.
+(exit 1)
+
+$ cld account service-accounts list   [en]
+Only you can see and change your service accounts. An API key cannot, and neither can a sign-in that may only read. Sign in as yourself with: cld login
+(exit 1)
+
+$ cld account service-accounts delete 3341909b-3897-441f-bd7e-a33586c5e5a0 --yes   [en]
+Only you can see and change your service accounts. An API key cannot, and neither can a sign-in that may only read. Sign in as yourself with: cld login
+(exit 1)
+
+$ cld account service-accounts list   [en]
+You are not signed in, or your sign-in has ended. Sign in with: cld login
+(exit 1)
+
+$ cld account help   [de]
+cld account
+
+Manage the authenticated account, profile, service accounts, and SSH keys.
+
+Usage:
+  cld account <command> [options]
+  cld account help
+
+Commands:
+  activity       List recent account activity
+  avatar         Show and change the profile picture: photo, built avatar, or initials
+  extend         Request account extension
+  password       Change the account password
+  profile        Show and update the account profile
+  service-accounts Deine Dienstkonten und ihre API-Schlüssel ansehen und beenden
+  ssh-keys       Manage SSH public keys
+  whoami         Show the authenticated account
+(exit 0)
+
+$ cld account service-accounts --help   [de]
+cld account service-accounts
+
+Deine Dienstkonten und ihre API-Schlüssel ansehen und beenden
+
+Usage:
+  cld account service-accounts <command> [options]
+  cld account service-accounts help
+
+Commands:
+  delete         Dienstkonto mit API-Schlüssel und jedem Zugriff löschen
+  list           Deine Dienstkonten auflisten
+  remove-key     API-Schlüssel eines Dienstkontos entfernen, das Konto bleibt
+(exit 0)
+
+$ cld account service-accounts   [de]
+Unknown account command "service-accounts". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts list --help   [de]
+cld account service-accounts list
+
+Deine Dienstkonten auflisten
+
+Usage:
+  cld account service-accounts list [options]
+
+Flags:
+  --page <value>                   Page number. Default: 1.
+  --per-page <value>, --per_page   Items per page. Default: 50.
+
+Ein Konto mit einem API-Schlüssel erstellst du im Browser unter Mein Konto, API Keys. Konten, um die sich Cloud oder eine Anwendung kümmert, stehen nicht in der Liste.
+(exit 0)
+
+$ cld account service-accounts remove-key --help   [de]
+cld account service-accounts remove-key
+
+API-Schlüssel eines Dienstkontos entfernen, das Konto bleibt
+
+Usage:
+  cld account service-accounts remove-key <account-id> [options]
+
+Arguments:
+  <account-id>  Die ID des Dienstkontos aus der Liste
+
+Flags:
+  --yes                            Den API-Schlüssel entfernen
+
+Examples:
+  cld account service-accounts remove-key 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes
+
+Mit diesem Konto kann sich niemand anmelden, bis es einen neuen Schlüssel bekommt. Das Konto behält seinen Zugriff. Seine Mandate laufen weiter, weil sie den Schlüssel nicht benutzen. Eine E-Mail, die mit diesem Schlüssel geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht.
+(exit 0)
+
+$ cld account service-accounts delete --help   [de]
+cld account service-accounts delete
+
+Dienstkonto mit API-Schlüssel und jedem Zugriff löschen
+
+Usage:
+  cld account service-accounts delete <account-id> [options]
+
+Arguments:
+  <account-id>  Die ID des Dienstkontos aus der Liste
+
+Flags:
+  --yes                            Das Dienstkonto löschen
+
+Examples:
+  cld account service-accounts delete 5f0e8a7c-3a52-4b7e-9f0d-2f4f6a1c9b10 --yes
+
+Das lässt sich nicht rückgängig machen. Die Mandate dieses Kontos werden gelöscht. Eine E-Mail, die damit geplant wurde, wird nicht gesendet. Zum geplanten Zeitpunkt kommt sie zurück in die Entwürfe, und niemand bekommt eine Nachricht. Verläufe zeigen weiter den Namen des Kontos.
+(exit 0)
+
+$ cld account service-accounts list   [de]
+NAME                          ZUGRIFF                  SCHLÜSSEL ENDET           SCHLÜSSELSTATUS    ZULETZT BENUTZT           STATUS       ID
+----------------------------  -----------------------  ------------------------  -----------------  ------------------------  -----------  ------------------------------------
+Nightly backup                alles, was du darfst     2999-01-01T00:00:00.000Z  Aktiv              —                         Aktiv        21311c8b-0c62-442f-ac1b-fe4ee54fdc19
+Camera                        nur wo du es hinzufügst  nie                       Aktiv              2026-12-30T12:43:16.180Z  Aktiv        3341909b-3897-441f-bd7e-a33586c5e5a0
+Blocked                       nur wo du es hinzufügst  nie                       Konto deaktiviert  —                         Deaktiviert  1d24ad1d-d933-42df-99dd-435aa79a2640
+No key yet                    nur wo du es hinzufügst  kein Schlüssel            —                  —                         Aktiv        e7c4bf63-9691-4220-a98d-b70f88f5fae6
+Transcripts (AI models only)  alles, was du darfst     nie                       Aktiv              —                         Aktiv        757f6e1d-1c0d-48bd-bad4-bccb3abfdc46
+Deaktiviert: Ein Administrator hat dieses Konto deaktiviert. Nur ein Administrator kann es wieder aktivieren. Löschen kannst du es.
+Ein Dienstkonto mit einem API-Schlüssel erstellst du auf dieser Seite: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --per-page 2   [de]
+NAME            ZUGRIFF                  SCHLÜSSEL ENDET           SCHLÜSSELSTATUS  ZULETZT BENUTZT           STATUS  ID
+--------------  -----------------------  ------------------------  ---------------  ------------------------  ------  ------------------------------------
+Nightly backup  alles, was du darfst     2999-01-01T00:00:00.000Z  Aktiv            —                         Aktiv   21311c8b-0c62-442f-ac1b-fe4ee54fdc19
+Camera          nur wo du es hinzufügst  nie                       Aktiv            2026-12-30T12:43:16.180Z  Aktiv   3341909b-3897-441f-bd7e-a33586c5e5a0
+Seite 1 von 3. Mehr mit --page.
+Ein Dienstkonto mit einem API-Schlüssel erstellst du auf dieser Seite: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --page 9   [de]
+Ein Dienstkonto mit einem API-Schlüssel erstellst du auf dieser Seite: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts list --state x   [de]
+Unknown flag: --state
+(exit 1)
+
+$ cld account service-accounts disable 21311c8b-0c62-442f-ac1b-fe4ee54fdc19   [de]
+Unknown account command "service-accounts disable 21311c8b-0c62-442f-ac1b-fe4ee54fdc19". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts create x   [de]
+Unknown account command "service-accounts create x". Run `cld account help`.
+(exit 1)
+
+$ cld account api-keys list   [de]
+Unknown account command "api-keys list". Run `cld account help`.
+(exit 1)
+
+$ cld account api-keys create x   [de]
+Unknown account command "api-keys create x". Run `cld account help`.
+(exit 1)
+
+$ cld account service-accounts remove-key   [de]
+Missing account-id.
+(exit 1)
+
+$ cld account service-accounts remove-key Camera   [de]
+„Camera“ ist keine ID eines Dienstkontos. `cld account service-accounts list` zeigt die IDs.
+(exit 1)
+
+$ cld account service-accounts remove-key 3341909b-3897-441f-bd7e-a33586c5e5a0   [de]
+Programme mit dem Schlüssel von „Camera“ können sich dann nicht mehr anmelden, und damit geplante E-Mails werden nicht gesendet. Bestätige mit --yes.
+(exit 1)
+
+$ cld account service-accounts delete 3341909b-3897-441f-bd7e-a33586c5e5a0   [de]
+„Camera“ verliert sofort den API-Schlüssel und jeden Zugriff, damit geplante E-Mails werden nicht gesendet, und das lässt sich nicht rückgängig machen. Bestätige mit --yes.
+(exit 1)
+
+$ cld account service-accounts delete d05256ab-f2e5-410f-948c-3d40bdff8f34 --yes   [de]
+Du hast kein Dienstkonto mit der ID „d05256ab-f2e5-410f-948c-3d40bdff8f34“. `cld account service-accounts list` zeigt die IDs.
+(exit 1)
+
+$ cld account service-accounts list   [de]
+Deine Dienstkonten siehst und änderst nur du selbst. Ein API-Schlüssel kann es nicht, und eine Anmeldung, die nur lesen darf, auch nicht. Melde dich selbst an mit: cld login
+(exit 1)
+
+$ cld account service-accounts delete 3341909b-3897-441f-bd7e-a33586c5e5a0 --yes   [de]
+Deine Dienstkonten siehst und änderst nur du selbst. Ein API-Schlüssel kann es nicht, und eine Anmeldung, die nur lesen darf, auch nicht. Melde dich selbst an mit: cld login
+(exit 1)
+
+$ cld account service-accounts list   [de]
+Du bist nicht angemeldet, oder deine Anmeldung ist abgelaufen. Melde dich an mit: cld login
+(exit 1)
+
+$ cld account service-accounts remove-key 3341909b-3897-441f-bd7e-a33586c5e5a0 --yes   [en]
+API key of "Camera" removed. The service account keeps its access.
+Nobody can sign in with this account until it gets a new key.
+(exit 0)
+
+$ cld account service-accounts remove-key 3341909b-3897-441f-bd7e-a33586c5e5a0 --yes   [en]
+"Camera" has no API key. There is nothing to remove.
+(exit 1)
+
+$ cld account service-accounts list   [en]
+NAME                          ACCESS                 KEY ENDS                  KEY STATE         LAST USED  STATUS    ID
+----------------------------  ---------------------  ------------------------  ----------------  ---------  --------  ------------------------------------
+Nightly backup                everything you may do  2999-01-01T00:00:00.000Z  Active            —          Active    21311c8b-0c62-442f-ac1b-fe4ee54fdc19
+Camera                        only where you add it  no key                    —                 —          Active    3341909b-3897-441f-bd7e-a33586c5e5a0
+Blocked                       only where you add it  never                     Account disabled  —          Disabled  1d24ad1d-d933-42df-99dd-435aa79a2640
+No key yet                    only where you add it  no key                    —                 —          Active    e7c4bf63-9691-4220-a98d-b70f88f5fae6
+Transcripts (AI models only)  everything you may do  never                     Active            —          Active    757f6e1d-1c0d-48bd-bad4-bccb3abfdc46
+Disabled: an administrator disabled this account. Only an administrator can enable it again. You can delete it.
+Create a service account with an API key on this page: http://localhost:PORT/me/security?view=keys
+(exit 0)
+
+$ cld account service-accounts remove-key 1d24ad1d-d933-42df-99dd-435aa79a2640 --yes   [de]
+API-Schlüssel von „Blocked“ entfernt. Das Dienstkonto behält seinen Zugriff.
+(exit 0)
+
+$ cld account service-accounts delete 1d24ad1d-d933-42df-99dd-435aa79a2640 --yes   [de]
+Dienstkonto „Blocked“ gelöscht.
+(exit 0)
+
+$ cld account service-accounts delete 21311c8b-0c62-442f-ac1b-fe4ee54fdc19 --yes --json   [en]
+{
+  "id": "21311c8b-0c62-442f-ac1b-fe4ee54fdc19",
+  "deleted": true
+}
+(exit 0)
+
+$ cld account service-accounts list --json   [en]
+{
+  "items": [
+    {
+      "id": "3341909b-3897-441f-bd7e-a33586c5e5a0",
+      "name": "Camera",
+      "avatarHash": null,
+      "access": "own",
+      "status": "active",
+      "key": null,
+      "createdAt": "2026-12-30T12:43:11.367Z"
+    },
+    {
+      "id": "e7c4bf63-9691-4220-a98d-b70f88f5fae6",
+      "name": "No key yet",
+      "avatarHash": null,
+      "access": "own",
+      "status": "active",
+      "key": null,
+      "createdAt": "2026-12-30T12:43:11.579Z"
+    },
+    {
+      "id": "757f6e1d-1c0d-48bd-bad4-bccb3abfdc46",
+      "name": "Transcripts (AI models only)",
+      "avatarHash": null,
+      "access": "owner",
+      "status": "active",
+      "key": {
+        "id": "8a8bcf56-c5ee-4445-82dc-a8104b76ae90",
+        "state": "active",
+        "createdAt": "2026-12-30T12:43:12.007Z",
+        "expiresAt": null,
+        "lastUsedAt": null
+      },
+      "createdAt": "2026-12-30T12:43:12.007Z"
+    }
+  ],
+  "pagination": {
+    "page": 1,
+    "per_page": 50,
+    "total": 3,
+    "total_pages": 1,
+    "has_next": false
+  }
+}
+(exit 0)
+
