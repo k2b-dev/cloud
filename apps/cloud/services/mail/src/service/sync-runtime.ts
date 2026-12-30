@@ -3761,7 +3761,7 @@ const storeFirstTexts = async (params: {
 }): Promise<Set<string>> => {
   const tooLargeIds = new Set<string>();
   const planned = params.candidates.flatMap((candidate) => {
-    const plan = candidate.first_text ? planFirstText(candidate.first_text.mimeStructure) : null;
+    const plan = candidate.first_text ? planFirstText(candidate.first_text.mimeStructure, Number(candidate.size_bytes)) : null;
     const tooLarge = Number(candidate.size_bytes) > MAX_IMAP_LITERAL_BYTES;
     return plan && (tooLarge || !candidate.first_text?.knownCopy) ? [{ candidate, plan, tooLarge }] : [];
   });

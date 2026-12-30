@@ -6,7 +6,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import { type BuiltMimeMessage, base64Lines, buildMimeMessage, type MimePart } from "../../test/fixtures/mime-message";
+import { answerSections, type BuiltMimeMessage, base64Lines, buildMimeMessage, type MimePart } from "../../test/fixtures/mime-message";
 import { mailCapabilities } from "../capabilities";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
@@ -393,7 +393,7 @@ suiteFor(
       }),
       spyOn(imapSmtpConnector, "fetchMessageParts").mockImplementation(async (config, path, request) => {
         const section = folderOf(config.username, path).mails[request.uid - 1]?.section;
-        return section ? new Map(request.parts.map(({ key }) => [key, section(key) ?? Buffer.alloc(0)])) : null;
+        return section ? answerSections({ section }, request.parts) : null;
       }),
       spyOn(imapSmtpConnector, "fetchSourcePiece").mockImplementation(async (config, path, request) => {
         pieces.push({ uid: request.uid, start: request.start, maxBytes: request.maxBytes });

@@ -1401,6 +1401,32 @@ describe("Parts and pieces of one large message", () => {
     expect(client.queries).toHaveLength(2);
   });
 
+  test("the message as sent comes with its parts, and only when its size is right", async () => {
+    const windows = {
+      uidValidity: "10",
+      uid: 7,
+      parts: [
+        { key: "HEADER", maxBytes: 100 },
+        { key: "TEXT", maxBytes: 4, beginning: true as const },
+        { key: "", start: 6, maxBytes: 4, sizeBytes: 4 },
+      ],
+    };
+    const answers = (source: string) => {
+      const client = clientFor({ parts: { ...text, TEXT: Buffer.from("0123456789") } });
+      const { fetchOne } = client;
+      client.fetchOne = async (uid, query) => {
+        const answer = await fetchOne(uid, { bodyParts: query.bodyParts });
+        expect(query.source).toEqual({ start: 6, maxLength: 5 });
+        return answer && { ...answer, source: Buffer.from(source) };
+      };
+      return client;
+    };
+    const fetched = await fetchSelectedMessageParts(answers("6789"), windows);
+    expect([fetched?.get("TEXT")?.toString(), fetched?.get("")?.toString()]).toEqual(["0123", "6789"]);
+    expect(await fetchSelectedMessageParts(answers("678"), windows)).toBeNull();
+    expect(await fetchSelectedMessageParts(answers("6789+"), windows)).toBeNull();
+  });
+
   const piece = (start: number, maxBytes: number) => ({ uidValidity: "10", uid: 7, start, maxBytes });
   test("reads a source piece by piece up to its end", async () => {
     const client = clientFor({ source: Buffer.from("0123456789") });

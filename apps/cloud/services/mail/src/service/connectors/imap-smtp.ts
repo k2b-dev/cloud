@@ -1489,17 +1489,29 @@ export const fetchSelectedMessageParts = async (
   request: MessagePartsRequest,
 ): Promise<Map<string, Buffer> | null> => {
   assertSelectedMailbox(client, request.uidValidity);
+  // One byte more than allowed tells a part that is larger.
+  const ranges = request.parts.map(({ key, start = 0, maxBytes, beginning }) => ({
+    key,
+    start,
+    maxLength: beginning ? maxBytes : maxBytes + 1,
+  }));
+  const source = ranges.find(({ key }) => key === "");
   const message = await client.fetchOne(
     request.uid,
-    // One byte more than allowed tells a part that is larger.
-    { uid: true, bodyParts: request.parts.map((part) => ({ key: part.key, start: 0, maxLength: part.maxBytes + 1 })) },
+    {
+      uid: true,
+      bodyParts: ranges.filter(({ key }) => key !== ""),
+      ...(source ? { source: { start: source.start, maxLength: source.maxLength } } : {}),
+    },
     { uid: true },
   );
   if (!message) return null;
   const parts = new Map<string, Buffer>();
   for (const { key, maxBytes, sizeBytes } of request.parts) {
-    const bytes = key === "HEADER" ? message.headers : message.bodyParts?.get(key.toLowerCase());
+    const bytes = key === "HEADER" ? message.headers : key === "" ? message.source : message.bodyParts?.get(key.toLowerCase());
     if (!bytes || bytes.length > maxBytes) return null;
+    // Its place in the message is only known when the announced size of the message is right.
+    if (key === "" && bytes.length !== sizeBytes) return null;
     if (sizeBytes !== undefined && bytes.length < sizeBytes) {
       // Some servers announce more than they have. Only an empty answer at the next byte proves the end.
       const probe = await client.fetchOne(

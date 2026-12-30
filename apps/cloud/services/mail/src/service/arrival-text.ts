@@ -103,7 +103,7 @@ const arrivalsToFetch = async (mailboxId: string, folderId: string, messages: Co
   return messages.flatMap((message) => {
     if (message.remoteRef.kind !== "imap") return [];
     if (message.messageId && known.has(`${message.sizeBytes}:${message.messageId.toLowerCase()}`)) return [];
-    const plan = message.sizeBytes > LARGE_MESSAGE_BYTES ? planFirstText(message.mimeStructure) : null;
+    const plan = message.sizeBytes > LARGE_MESSAGE_BYTES ? planFirstText(message.mimeStructure, message.sizeBytes) : null;
     if (message.sizeBytes > LARGE_MESSAGE_BYTES && !plan) return [];
     const fetchedBytes = plan ? plan.textBytes : message.sizeBytes;
     if (bytes + fetchedBytes > ARRIVAL_SOURCES_BYTES) return [];

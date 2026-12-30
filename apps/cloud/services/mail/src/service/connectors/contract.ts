@@ -83,7 +83,11 @@ export type SourceDownload = SourceDownloadRequest & {
 export type MessagePartsRequest = {
   uidValidity: string;
   uid: number;
-  parts: readonly { key: string; maxBytes: number; sizeBytes?: number }[];
+  /**
+   * Body sections as in IMAP. An empty key is the message as sent, which must have exactly
+   * `sizeBytes` from `start` on. `beginning`: the section may go on after `maxBytes`.
+   */
+  parts: readonly { key: string; start?: number; maxBytes: number; sizeBytes?: number; beginning?: true }[];
 };
 
 export type SourcePieceRequest = { uidValidity: string; uid: number; start: number; maxBytes: number };

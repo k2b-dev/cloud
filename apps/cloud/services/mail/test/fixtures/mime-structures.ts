@@ -9,6 +9,8 @@ export const file = (name: string, options: Partial<MimePart> = {}): MimePart =>
   content: base64Lines(`generated ${name} `.repeat(200)),
   ...options,
 });
+/** Too large to be read along with the text before it. */
+export const largeFile = (name: string): MimePart => file(name, { content: base64Lines(`generated ${name} `.repeat(5000)) });
 export const text = (content: string, options: Partial<MimePart> = {}): MimePart => ({
   type: "text/plain",
   parameters: { charset: "utf-8" },
@@ -197,4 +199,124 @@ export const structures: { name: string; root: MimePart; early: boolean }[] = [
   { name: "one plain text", root: text("Only text"), early: false },
   { name: "texts without a file", root: multipart("alternative", [text("Plain"), html("<p>Rich</p>")]), early: false },
   { name: "a text that is itself large", root: multipart("mixed", [text("x".repeat(1024 * 1024 + 1)), file("a.pdf")]), early: false },
+];
+
+const between = (boundary: string, children: MimePart[], subtype = "mixed"): MimePart =>
+  multipart(subtype, children, { parameters: { boundary } });
+
+/**
+ * Messages with a line in the content that starts like one of their boundaries. `doubt`: the message
+ * is loaded as a whole, whatever the server makes of that line, or only when the server took it for a boundary.
+ */
+export const linesLikeBoundaries: { name: string; root: MimePart; doubt: boolean | "if divided there" }[] = [
+  ...["m", "mi", "mix"].flatMap((boundary) =>
+    [
+      { place: "at the start", content: `--${boundary}ture\r\nLast line` },
+      { place: "in the middle", content: `First line\r\n--${boundary}ture\r\nLast line` },
+      { place: "before a blank line", content: `First line\r\n--${boundary}ture\r\n\r\nLast line` },
+      { place: "at the end", content: `First line\r\n--${boundary}ture` },
+      { place: "that looks like the last boundary", content: `First line\r\n--${boundary}--ture\r\nLast line` },
+      {
+        place: "before a quoted header",
+        content: `First line\r\n--${boundary}ture\r\nContent-Type: text/plain\r\n\r\nLast line`,
+      },
+    ].map(({ place, content }) => ({
+      name: `a line like the boundary "${boundary}" ${place}`,
+      root: between(boundary, [text(content), file("a.pdf")]),
+      doubt: true,
+    })),
+  ),
+  {
+    name: "a line like a boundary in HTML",
+    root: between("mix", [html("<pre>First\r\n--mixture\r\nLast</pre>"), file("a.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like the boundary of a nested part",
+    root: between("mix", [between("alt", [text("First\r\n--alter\r\nLast"), html("<p>First</p>")], "alternative"), file("a.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like the last boundary of a nested part",
+    root: between("mix", [between("alt", [text("Plain"), html("<p>First\r\n--alt--er\r\nLast</p>")], "alternative"), file("a.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like the outer boundary in a nested part",
+    root: between("mix", [between("alt", [text("First\r\n--mixture\r\nLast"), html("<p>First</p>")], "alternative"), file("a.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like a boundary behind the attachment",
+    root: between("mix", [text("Body"), file("a.pdf"), text("First\r\n--mixture\r\nLast")]),
+    doubt: true,
+  },
+  {
+    name: "a line like the last boundary behind the attachment",
+    root: between("mix", [text("Body"), file("a.pdf"), text("First\r\n--mix--ture\r\nLast")]),
+    doubt: true,
+  },
+  {
+    name: "a line like a boundary between two small attachments",
+    root: between("mix", [text("Body"), file("a.pdf"), text("First\r\n--mixture\r\nLast"), file("b.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like a boundary between two large attachments",
+    root: between("mix", [text("Body"), largeFile("a.pdf"), text("First\r\n--mixture\r\nLast"), largeFile("b.pdf")]),
+    doubt: "if divided there",
+  },
+  // The rest of these texts looks like a header without content.
+  ...["--mixt\r\nLast", "--mixtu\r\nLast\r\n", "--mixtu\r\n", "--mixture\r\nLast: line\r\n", "--mixABCD\r\nLast"].map((rest) => ({
+    name: `the text ${JSON.stringify(rest)} between two large attachments`,
+    root: between("mix", [text("Body"), largeFile("a.pdf"), text(`First\r\n${rest}`), largeFile("b.pdf")]),
+    doubt: "if divided there" as const,
+  })),
+  {
+    name: "a line like the last boundary of a nested part between two large attachments",
+    root: between("mix", [largeFile("a.pdf"), between("alt", [text("First\r\n--alt--er\r\nLast")], "alternative"), largeFile("b.pdf")]),
+    doubt: true,
+  },
+  {
+    name: "a line like a boundary in an attached text",
+    root: between("mix", [
+      text("Body"),
+      text("First\r\n--mixture\r\nLast", { disposition: "attachment", filename: "notes.txt" }),
+      file("b.pdf"),
+    ]),
+    doubt: true,
+  },
+  {
+    name: "a line like a boundary in a large attached text",
+    root: between("mix", [
+      text("Body"),
+      text(`${"Long line\r\n".repeat(10_000)}--mixture\r\n${"Long line\r\n".repeat(1000)}`, {
+        disposition: "attachment",
+        filename: "notes.txt",
+      }),
+      largeFile("b.pdf"),
+    ]),
+    doubt: "if divided there",
+  },
+  {
+    name: "nested boundaries that begin alike",
+    root: between("part", [between("part-alt", [text("Plain"), html("<p>Rich</p>")], "alternative"), file("a.pdf")]),
+    doubt: false,
+  },
+  {
+    name: "a nested boundary that is the beginning of the outer one",
+    root: between("=_10", [between("=_1", [text("Plain"), html("<p>Rich</p>")], "alternative"), file("a.pdf")]),
+    doubt: false,
+  },
+  { name: "a signature line", root: between("mix", [text("Regards\r\n-- \r\nSender"), file("a.pdf")]), doubt: false },
+  {
+    name: "texts and pictures in turns",
+    root: between("mix", [text("One"), file("1.png"), text("Two"), file("2.png"), text("Three"), file("3.png"), text("")]),
+    doubt: false,
+  },
+  {
+    name: "texts and large pictures in turns",
+    root: between("mix", [text("One"), largeFile("1.png"), text("Two"), largeFile("2.png"), text("Three"), largeFile("3.png"), text("")]),
+    doubt: false,
+  },
 ];
