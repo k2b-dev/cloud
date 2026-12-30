@@ -84,8 +84,14 @@ export const toReleaseSchema = async () => {
     CREATE UNIQUE INDEX uniq_service_accounts_user_delegated ON auth.service_accounts(delegated_user_id)
       WHERE kind = 'user_delegated' AND delegated_user_id IS NOT NULL`.simple();
   await withoutFacts();
-  // Agents, with the rules that they need at grants and accounts, and what a chat says about them.
-  await sql`ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
+  // Agents and their jobs, with the rules that they need at grants and accounts, and what a chat says about them.
+  await sql`DROP TRIGGER chat_agent_kept ON ai.conversations;
+    ALTER TABLE ai.queued_messages DROP COLUMN job_id;
+    ALTER TABLE ai.turns DROP COLUMN job_id;
+    DROP TABLE ai.agent_jobs;
+    DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
+      ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
+    ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
     DROP TRIGGER agent_access_level ON auth.access;
     DROP TABLE ai.agent_changeover, ai.agent_places, ai.agent_rules, ai.agent_access, ai.agents;
     DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.end_agent_account(),
