@@ -134,6 +134,19 @@ suiteFor(
     const lookedInto = (mailbox: CheckedMailbox): boolean =>
       server.statuses.some((status) => status.look && status.account === mailbox.account);
 
+    /**
+     * Waits for folder jobs of a mailbox without looks. A wake-up that falls into the end of a job gets
+     * lost, and its line stands still until the scheduler wakes it with the next round (#6781).
+     */
+    const waitForJobs = async (mailbox: CheckedMailbox, ready: () => Promise<boolean> | boolean, what: string): Promise<void> => {
+      const nextRound = setInterval(() => void leases.wakeParkedProviderWaiter(mailbox.resourceId), 2_000);
+      try {
+        await waitFor(ready, what);
+      } finally {
+        clearInterval(nextRound);
+      }
+    };
+
     // The guard of #7077: what a quiet mailbox costs the broker does not grow with its folders.
     test("quiet folders cost the broker nothing", async () => {
       const small = await server.connect("budget-small", { folders: 2 });
@@ -250,7 +263,7 @@ suiteFor(
         } finally {
           looked.mockRestore();
         }
-        await waitFor(() => new Set(server.checked(mailbox)).size === 4, "the check of every folder");
+        await waitForJobs(mailbox, () => new Set(server.checked(mailbox)).size === 4, "the check of every folder");
       });
 
     test("a run that stops during its looks fails and queues nothing, so it comes again with the same folders", async () => {
@@ -319,7 +332,7 @@ suiteFor(
         await onlyDue(mailbox);
         const message = server.deliver(mailbox, "Folder-7");
         await submitDueFolderSyncs(EVERY_FOLDER);
-        await waitFor(async () => (await server.stored(mailbox, "Folder-7")).length === 1, "the message");
+        await waitForJobs(mailbox, async () => (await server.stored(mailbox, "Folder-7")).length === 1, "the message");
         expect(await server.stored(mailbox, "Folder-7")).toEqual([message]);
         expect(server.statuses.filter((status) => !status.look && status.account === mailbox.account).map((status) => status.path)).toEqual(
           expect.arrayContaining(["Folder-7"]),
@@ -328,14 +341,46 @@ suiteFor(
         // Without the common command, every folder has a job. While one of them waits, the scheduler
         // takes only one folder of the mailbox into a round (`boundDueFolders`).
         const checked = () => new Set(server.statuses.filter((status) => status.account === mailbox.account).map((status) => status.path));
-        await waitFor(() => checked().size === mailbox.folders.size, "the check of every folder");
+        await waitForJobs(mailbox, () => checked().size === mailbox.folders.size, "the check of every folder");
         // fixed wait: the last job ends shortly after its answer; a request during it would join it.
         await Bun.sleep(1_000);
         // If a minute ended meanwhile, what it served would bound the next round.
         for (const key of await redis.keys(`mail:sync-served:{${mailbox.resourceId}}:*`)) await redis.del(key);
         await submitDueFolderSyncs(EVERY_FOLDER);
-        await waitFor(async () => (await server.storedRead(mailbox, "Folder-7")) === 1, "the flag");
+        await waitForJobs(mailbox, async () => (await server.storedRead(mailbox, "Folder-7")) === 1, "the flag");
       }, 30_000);
+
+    // Only folder jobs run here, so a text that is there can only have come with its message.
+    test("a message that a look finds appears with its text, like one that a folder job finds by itself", async () => {
+      const appears = async (listStatus: boolean) => {
+        server.listStatus = listStatus;
+        const mailbox = await server.connect(`text-${listStatus}`, { folders: 4 });
+        await onlyDue(mailbox);
+        server.deliver(mailbox, "Folder-2");
+        await submitDueFolderSyncs(EVERY_FOLDER);
+        await waitForJobs(mailbox, async () => (await server.stored(mailbox, "Folder-2")).length > 0, "the message");
+        const rows = await sql<{ status: string; attempt: number; text: string | null; loads: number; events: number }[]>`
+          SELECT message.hydration_status AS status, message.hydration_attempt AS attempt, message.plain_text AS text,
+            (SELECT count(*)::int FROM mail.hydration_work work WHERE work.mailbox_id = message.mailbox_id AND work.job_id IS NOT NULL) AS loads,
+            (SELECT count(*)::int FROM events.outbox WHERE app_id = 'mail' AND kind = 'event' AND payload->'subject'->>'id' = message.short_id) AS events
+          FROM mail.message_contents message
+          WHERE message.mailbox_id = ${mailbox.mailboxId}::uuid
+        `;
+        const jobs = new Set(
+          server.statuses.filter((status) => !status.look && status.account === mailbox.account).map((status) => status.path),
+        );
+        return { rows: [...rows], looked: lookedInto(mailbox), jobs: [...jobs] };
+      };
+      const found = await appears(true);
+      expect(found).toEqual({
+        rows: [{ status: "complete", attempt: 1, text: expect.stringMatching(/^Text\s*$/), loads: 0, events: 1 }],
+        looked: true,
+        jobs: ["Folder-2"],
+      });
+      const alone = await appears(false);
+      expect(alone.looked).toBe(false);
+      expect(alone.rows).toEqual(found.rows);
+    }, 30_000);
 
     test("a folder job that is woken while it ends goes on without the next round", async () => {
       const mailbox = await server.connect("woken", { folders: 4 });

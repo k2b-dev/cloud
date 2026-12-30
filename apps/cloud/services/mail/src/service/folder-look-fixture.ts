@@ -44,6 +44,9 @@ const connectionInput = (account: string): ProviderConnectionInput => ({
 
 const UID_VALIDITY = "10";
 
+const sourceOf = (messageId: string): Buffer =>
+  Buffer.from(`Message-ID: ${messageId}\r\nFrom: sender@example.test\r\nSubject: Test\r\n\r\nText`);
+
 type StoredFolder = { modseq: number; entries: Map<number, { messageId: string; flags: string[]; modseq: number }>; nextUid: number };
 type StatusRead = { account: string; path: string; look: boolean };
 
@@ -124,7 +127,7 @@ export const useCheckedMailboxes = () => {
       subject: message.messageId,
       sentAt: new Date(Date.UTC(2026, 0, 1)),
       internalDate: new Date(Date.UTC(2026, 0, 1)),
-      sizeBytes: 100,
+      sizeBytes: sourceOf(message.messageId).length,
       flags: message.flags,
       labels: [],
       addresses: {
@@ -330,13 +333,20 @@ export const useCheckedMailboxes = () => {
           .filter(([uid]) => uid >= low && uid <= high)
           .map(([uid, message]) => ({ uid, modseq: null, flags: message.flags, labels: [] }));
       }),
+      spyOn(imapSmtpConnector, "fetchSmallSources").mockImplementation(async (config, path, request, deliver) => {
+        await Bun.sleep(state.answerMs);
+        for (const { uid } of request.messages) {
+          const message = folderOf(config.username, path).entries.get(uid);
+          if (message) deliver(uid, sourceOf(message.messageId));
+        }
+      }),
       spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, path, requests, consume) => {
         await Bun.sleep(state.answerMs);
         for (const request of requests) {
           const message = folderOf(config.username, path).entries.get(request.uid);
           if (!message) continue;
-          const source = `Message-ID: ${message.messageId}\r\nFrom: sender@example.test\r\nSubject: Test\r\n\r\nText`;
-          if ((await consume({ ...request, expectedSize: source.length, stream: Readable.from([Buffer.from(source)]) })) === "stop") return;
+          const source = sourceOf(message.messageId);
+          if ((await consume({ ...request, expectedSize: source.length, stream: Readable.from([source]) })) === "stop") return;
         }
       }),
     );
