@@ -268,7 +268,9 @@ describe("notebook page presentation authorization", () => {
       expect(data.bookHtml).toContain("<strong>handbook</strong>");
       expect(data.ctx.tags).toEqual([{ tag: "team", count: 1 }]);
       expect(data).not.toHaveProperty("initialCommentsPage");
-      expect(calls.backlinks).not.toHaveBeenCalled();
+      // what stands under the title comes with the page, and its links are asked for as this reader
+      expect(calls.backlinks).toHaveBeenCalledTimes(1);
+      expect(calls.backlinks.mock.calls[0]?.[0]).toMatchObject({ noteId: note.id, userId: user.id, bypassAccess: false });
       expect(calls.comments).not.toHaveBeenCalled();
       expect(calls.graph).not.toHaveBeenCalled();
       expect(calls.versions).not.toHaveBeenCalled();
@@ -364,7 +366,6 @@ for (const [permission, query, shell, from] of [
     expect(data.selectedNote).not.toHaveProperty("yjsSnapshot");
     expect(data.bookHtml).toBeNull();
     expect(data.selectedRouteState).toBeNull();
-    expect(data.backlinks).toEqual([]);
     expect(data.head).toBeNull();
     expect(data).not.toHaveProperty("initialCommentsPage");
     expect(data.showDetailPanel).toBe(false);

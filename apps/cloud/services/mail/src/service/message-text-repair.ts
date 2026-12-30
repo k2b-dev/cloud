@@ -3,17 +3,18 @@ import { pipeline } from "node:stream/promises";
 import { lazySync, sql } from "@k2b/cloud";
 import { logger } from "@k2b/cloud/services";
 import { type AttachmentStream, MailParser, type MessageText } from "mailparser";
-import { messageTextRepairCandidate } from "../message-repair-indexes";
+import { messageHasSource, messageTextRepairCandidate } from "../message-repair-indexes";
 import { withLeaseHeartbeat } from "./lease-heartbeat";
 import { enqueueMailInvalidation, mailLive } from "./live";
-import { createBlobReadable, storeReadableBlob } from "./message-blobs";
+import { storeReadableBlob } from "./message-blobs";
+import { openMessageSourceBytes } from "./message-source";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH, MESSAGE_TEXT_REPAIR_FAILED } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { splitSearchText } from "./search-chunks";
 
 /** Queries in this module and the detail reader use the same `mc` alias. */
 export const missingMessageTextSql = (retry = false) => sql`(
-  ${sql.unsafe(messageTextRepairCandidate("mc."))}
+  ${sql.unsafe(messageTextRepairCandidate("mc."))} AND ${sql.unsafe(messageHasSource)}
   AND (${retry} OR mc.hydration_error_code IS DISTINCT FROM ${MESSAGE_TEXT_REPAIR_FAILED})
 )`;
 
@@ -25,8 +26,8 @@ const repairTextProjection = async (params: {
   signal?: AbortSignal;
 }): Promise<"repaired" | "failed" | "skipped"> => {
   params.signal?.throwIfAborted();
-  const [message] = await sql<{ mailbox_id: string; source_blob_id: string; size_bytes: string | number; html_bytes: number }[]>`
-    SELECT mc.mailbox_id, mc.source_blob_id, mc.size_bytes, octet_length(mc.sanitized_html) AS html_bytes
+  const [message] = await sql<{ mailbox_id: string; size_bytes: string | number; html_bytes: number }[]>`
+    SELECT mc.mailbox_id, mc.size_bytes, octet_length(mc.sanitized_html) AS html_bytes
     FROM mail.message_contents mc
     WHERE mc.id = ${params.messageId}::uuid AND ${missingMessageTextSql(params.retry)}
   `;
@@ -43,13 +44,15 @@ const repairTextProjection = async (params: {
         signal: params.signal,
       },
       async () => {
+        const original = await openMessageSourceBytes(params.messageId);
+        if (!original) throw Object.assign(new Error("Message source is gone"), { code: "MESSAGE_SOURCE_MISSING" });
         const parser = new MailParser({
           skipHtmlToText: true,
           skipTextToHtml: true,
           skipImageLinks: true,
           maxHtmlLengthToParse: MAX_HYDRATION_HTML_LENGTH,
         });
-        const source = createBlobReadable(message.source_blob_id);
+        const source = original.read();
         const parsing = pipeline(source, parser, { signal: params.signal });
         // Attach rejection handling immediately; the iterator can be awaiting an attachment.
         void parsing.catch(() => undefined);

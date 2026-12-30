@@ -12,12 +12,13 @@ import {
 } from "../contracts/object-service-accounts";
 import { AvatarStateSchema, MAX_AVATAR_DATA_URL_LENGTH, SaveServiceAccountAvatarSchema } from "../contracts/profile";
 import {
-  ApiKeyStateSchema,
   createPagination,
   ErrorResponseSchema,
+  NewServiceAccountKeySchema,
   PaginationQuerySchema,
   PaginationResponseSchema,
   parsePagination,
+  ServiceAccountKeySchema,
 } from "../contracts/shared";
 import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, respond, v } from "../server";
 import {
@@ -41,18 +42,7 @@ export const ObjectServiceAccountSchema = z.object({
   avatarHash: z.string().nullable(),
   level: z.enum(OBJECT_SERVICE_ACCOUNT_LEVELS).nullable().describe("The level at this object. Null while the account has no access here."),
   status: z.enum(["active", "disabled", "waiting"]),
-  key: z
-    .object({
-      id: z.uuid(),
-      state: ApiKeyStateSchema.describe(
-        "Whether the key works, and what stops it. Show this and do not work it out from the other fields.",
-      ),
-      createdAt: z.string(),
-      expiresAt: z.string().nullable().describe("When the key ends, also in the past. Null for a key without an end."),
-      lastUsedAt: z.string().nullable(),
-    })
-    .nullable()
-    .describe("The API key, never its secret. Null means that nobody can sign in with this account."),
+  key: ServiceAccountKeySchema.nullable().describe("The API key, never its secret. Null means that nobody can sign in with this account."),
   managedBy: z
     .object({
       appId: z.string(),
@@ -66,14 +56,9 @@ export const ObjectServiceAccountSchema = z.object({
     .describe("Null for an account created by hand. Cloud or the application looks after the others, so they are read-only here."),
   createdAt: z.string(),
 });
-const NewKeySchema = z.object({
-  id: z.uuid(),
-  expiresAt: z.string().nullable(),
-  token: z.string().describe("The API key itself. This is the only answer that contains it."),
-});
 const ListSchema = z.object({ items: z.array(ObjectServiceAccountSchema), pagination: PaginationResponseSchema });
-const ChangedKeySchema = z.object({ account: ObjectServiceAccountSchema, key: NewKeySchema });
-const CreatedSchema = z.object({ account: ObjectServiceAccountSchema, key: NewKeySchema.nullable() });
+const ChangedKeySchema = z.object({ account: ObjectServiceAccountSchema, key: NewServiceAccountKeySchema });
+const CreatedSchema = z.object({ account: ObjectServiceAccountSchema, key: NewServiceAccountKeySchema.nullable() });
 
 const ObjectParams = z.object({ objectId: z.string().min(1).max(CLOUD_RESOURCE_ID_MAX_LENGTH) });
 const AccountParams = ObjectParams.extend({ accountId: z.uuid() });

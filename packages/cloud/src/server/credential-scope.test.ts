@@ -92,8 +92,8 @@ test("a key without scopes has no limit of its own; code that compares names sti
       false,
     );
   }
-  // Only an API key can be without scopes; every other sign-in without them opens nothing.
-  for (const kind of ["oauth", "mandate", "session"] as const)
+  // Every other sign-in without scopes opens nothing.
+  for (const kind of ["oauth", "session"] as const)
     expect(credentialScopeCeiling({ credentialKind: kind, scopes: null }, "demo")).toBe("none");
 });
 
@@ -136,4 +136,19 @@ test("of the limit and the own scopes of a call the narrower one is the ceiling,
   }
   expect(ceilings({ kind: "api_key", scopes: ["demo:read"] })).toEqual(["read", "read"]);
   expect(ceilings({ kind: "api_key", scopes: ["other:admin"] })).toEqual(["none", "none"]);
+});
+
+test("under a mandate only an account with all rights of its person has no limit of its own", () => {
+  const under = (credentialKind: "mandate" | "oauth", unscoped?: true): Extract<RequestActor, { kind: "service_account" }> => ({
+    ...actor,
+    ...(unscoped ? { unscoped } : {}),
+    delegation: { kind: "invocation", callingAppId: "core", credentialKind, invocationId: "scope" },
+  });
+  const ofPerson = under("mandate", true);
+  expect(actorCredentialScopeCeiling(ofPerson, "demo")).toBe("admin");
+  expect(ofPerson.scopes).toEqual([]);
+  // The mandate of any other account, and an OAuth sign-in with an empty list.
+  for (const other of [under("mandate"), under("oauth"), under("oauth", true)]) {
+    expect(actorCredentialScopeCeiling(other, "demo")).toBe("none");
+  }
 });

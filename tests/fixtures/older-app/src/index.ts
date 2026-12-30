@@ -120,6 +120,23 @@ const router = new Hono<AuthContext>()
       ),
     ),
   )
+  .post("/mandates/:mandate/:change/:user", async (c) => {
+    const { mandate: mandateId, change, user: userId } = c.req.param();
+    const authority = { kind: "admin", userId } as const;
+    const mandate = await mandates.get(mandateId);
+    if (!mandate) return c.json({ ok: false, message: "Missing" });
+    const input = { mandateId, expectedRevision: mandate.revision, authority };
+    const policy = { version: 1, apps: [APP, "middleapp"], operations: ["capability.query:box.read"], actions: "deny" } as const;
+    return c.json(
+      await attempt(() =>
+        change === "widen"
+          ? mandates.updatePolicy({ ...input, policy })
+          : change === "pause"
+            ? mandates.pause(input)
+            : mandates.resume(input),
+      ),
+    );
+  })
   .route(
     "/live",
     live.routes({

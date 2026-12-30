@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Deprecations and migrations
@@ -118,12 +118,19 @@ says what an administrator does.
   `active` as refused. `serviceAccounts.setStatus()` returns the new status.
 - **You look up the account of an application or an object.**
   `serviceAccounts.getByResource()` returns only the managed account of an application,
-  and leaves out accounts of objects that wait or that the changeover disabled.
+  and leaves out accounts of objects that wait, that the changeover disabled or that
+  the application has taken over.
+- **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
+  until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
+  Without this call the keys never work again. See
+  [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
 
 ## Accounts and keys of a person are created in Core
 
 Only Core gives a person an account or an API key, because it asks the person to
 [confirm this in a browser](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
+A person creates an account with rights of its own over
+[`POST /api/me/service-accounts`](/en/docs/identity/service-accounts#create-one).
 
 - **Your application creates a key or an account for a person.**
   `serviceAccountCredentials.createUserApiToken()`,

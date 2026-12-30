@@ -71,6 +71,29 @@ describe("durable Mail credential snapshots", () => {
     expect(durableCredentialSnapshot(passedOn("oauth"))?.credentialExpiresAt).toBe(call);
   });
 
+  test("stores the level only for a mandate that its policy limits; an empty list of any other caller stays empty", () => {
+    const credentialExpiresAt = new Date(Date.now() + 60_000).toISOString();
+    const scopesOf = (credential: { credentialId?: string; credentialKind?: "mandate" | "oauth"; unscoped?: true }) => {
+      const { credentialId = null, credentialKind, unscoped } = credential;
+      const context = serviceContext({ credentialId, credentialExpiresAt });
+      if (context.actor.kind !== "service_account") throw new Error("Not a service account");
+      const actor = {
+        ...context.actor,
+        scopes: [],
+        ...(unscoped ? { unscoped } : {}),
+        ...(credentialKind
+          ? { delegation: { kind: "invocation" as const, callingAppId: "core", credentialKind, invocationId: "one" } }
+          : {}),
+      };
+      return durableCredentialSnapshot({ ...context, actor })?.scopes;
+    };
+    expect(scopesOf({ credentialKind: "mandate", unscoped: true })).toEqual(["admin"]);
+    expect(scopesOf({ credentialKind: "mandate" })).toEqual([]);
+    expect(scopesOf({ credentialKind: "oauth" })).toEqual([]);
+    expect(scopesOf({})).toEqual([]);
+    expect(scopesOf({ credentialId: "446650b9-972e-4859-93f0-84d39c4efb88", unscoped: true })).toEqual([]);
+  });
+
   test("rejects legacy service work without credential provenance", () => {
     expect(durableCredentialSnapshot(serviceContext({ credentialId: null, credentialExpiresAt: null }))).toBeNull();
   });

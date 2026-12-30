@@ -30,10 +30,16 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       FOR EACH ROW EXECUTE FUNCTION auth.bump_personal_rail_cache()`.simple();
     // Membership changes are rare. Invalidating all rail snapshots avoids tracking the
     // potentially unbounded transitive set of users affected by nested groups.
-    for (const table of ["rail_shortcuts", "rail_shortcut_access", "user_groups_v2", "group_groups_v2", "groups"]) {
+    for (const table of ["rail_shortcuts", "user_groups_v2", "group_groups_v2", "groups"]) {
       await tx.unsafe(`CREATE OR REPLACE TRIGGER rail_cache AFTER INSERT OR UPDATE OR DELETE OR TRUNCATE ON auth.${table}
         FOR EACH STATEMENT EXECUTE FUNCTION auth.bump_rail_cache()`);
     }
+    // Every removed access cascades to this table, almost always without a row. A trigger for each statement would still
+    // lock the one row of the state until the end of that transaction, and every other removal in the Cloud would wait.
+    await tx`CREATE OR REPLACE TRIGGER rail_cache AFTER INSERT OR UPDATE OR DELETE ON auth.rail_shortcut_access
+      FOR EACH ROW EXECUTE FUNCTION auth.bump_rail_cache()`.simple();
+    await tx`CREATE OR REPLACE TRIGGER rail_cache_truncate AFTER TRUNCATE ON auth.rail_shortcut_access
+      FOR EACH STATEMENT EXECUTE FUNCTION auth.bump_rail_cache()`.simple();
     await tx`CREATE OR REPLACE FUNCTION auth.bump_rail_access_cache() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         IF EXISTS (SELECT 1 FROM auth.rail_shortcut_access WHERE access_id = OLD.id) THEN

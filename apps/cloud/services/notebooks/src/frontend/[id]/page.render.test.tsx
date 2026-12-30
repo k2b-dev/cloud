@@ -194,10 +194,10 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
 /** `sidebarCollapsed`: the app's workspace cookie as Cloud's layout writes it, with the notebooks app registered. */
 /** What stands under the title, read from the note's text as the server does. */
 const mockNoteHead = () =>
-  spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
+  spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, book }) => {
     const text = note.contentMd ?? "";
     const lines = extractHeadingLines(text);
-    const places = new Map(anchors?.map(({ id, line }) => [line, id]));
+    const places = new Map(book?.headings.map(({ id, line }) => [line, id]));
     const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
     return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
   });
@@ -497,11 +497,7 @@ const renderNotebookWithNotes = async (
         note: { ...note("note01", "Private folder"), id: "note01" },
         head: noteHeadOf("# Private folder", { noteAuthors }),
         readonlyMode: mode === "readonly",
-        taskProgress: { total: 0, done: 0 },
-        panelAttachments: [],
-        backlinks: [],
-        backlinksTotal: 0,
-        relations: { outgoing: [], tags: [] },
+        tags: [],
         namedBlocks: [],
       }),
     );
@@ -613,11 +609,7 @@ const renderEditorPage = async (
       note: { ...note, id: note.shortId },
       head: noteHeadOf(note.contentMd ?? "", { noteAuthors, updatedAt: note.updatedAt }),
       readonlyMode: !!options.locked,
-      taskProgress: { total: 0, done: 0 },
-      panelAttachments: [],
-      backlinks: [],
-      backlinksTotal: 0,
-      relations: { outgoing: [], tags: [] },
+      tags: [],
       namedBlocks: [],
     }),
   );
@@ -1043,7 +1035,7 @@ for (const permission of ["write", "read"] as const) {
   });
 }
 
-test.each(["write", "readonly"] as const)("%s: what stands under the title travels once, for its line, panel and editor", async (mode) => {
+test.each(["write", "readonly"] as const)("%s: what stands under the title travels once, for its line, panels and editor", async (mode) => {
   const html = await renderEditorPage({ mode });
   const { note } = await noteOf(html);
   expect(note.head.noteAuthors).toEqual(noteAuthors);
@@ -1129,12 +1121,14 @@ test("the title is the first line and a quiet line with the last change follows 
 });
 
 for (const mode of ["write", "readonly", "book"] as const)
-  test(`${mode}: the last change and the contents are in the first HTML, without a script`, async () => {
+  test(`${mode}: the line's parts and the contents are in the first HTML, without a script`, async () => {
     const markdown = "# Plan\n\n## Aims\n\n- [x] Agree\n- [ ] Print\n\n## Dates\n\nSoon.\n\n## People\n\nAll of us.";
     const html = mode === "book" ? await renderBookPage({}, { markdown }) : await renderEditorPage({ mode, markdown });
     const root = mode === "book" ? "#notebook-book-content" : "#notebook-note-preview";
+    // The parts without a value are missing: this note has no links and no files.
     const parts = await select(html, `${root} .nb-title-meta [data-nb-part]`);
-    expect(parts.map((part) => part.attributes["data-nb-part"])).toEqual(["change"]);
+    expect(parts.map((part) => part.attributes["data-nb-part"])).toEqual(["change", "tasks"]);
+    expect(parts[1]?.text).toContain("1 von 2");
     expect((await select(html, `${root} .nb-contents li .nb-nm`)).map((item) => item.text)).toEqual(["Aims", "Dates", "People"]);
     // Book is read without a script too: its entries are links to the headings.
     expect(await select(html, `${root} .nb-contents li a[href^="#"]`)).toHaveLength(mode === "book" ? 3 : 0);
