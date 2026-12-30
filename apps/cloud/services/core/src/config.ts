@@ -130,6 +130,7 @@ export const app = defineApp({
     apps: { module: "src/cli/apps.ts", references: "src/cli-references/apps" },
     events: { module: "src/cli/events.ts", references: "src/cli-references/events" },
     capabilities: { module: "src/cli/capabilities.ts", references: "src/cli-references/capabilities" },
+    "service-accounts": { module: "src/cli/service-accounts.ts", references: "src/cli-references/service-accounts" },
   },
   name: "Cloud",
   icon: "ti ti-cloud",

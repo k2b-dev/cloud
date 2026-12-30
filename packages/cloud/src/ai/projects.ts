@@ -212,6 +212,8 @@ export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery =>
           authenticatedOnly: sql`access.authenticated_only`,
           basisId: sql`access.basis_id`,
           basisInherited: sql`access.basis_inherited`,
+          // A project has no public entry, see `AuthenticatedPrincipalSchema`.
+          permission: null,
         },
       });
 };

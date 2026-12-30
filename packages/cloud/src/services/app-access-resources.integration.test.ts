@@ -61,6 +61,7 @@ suite("resource-derived app entry and discovery", () => {
                   authenticatedOnly: db`a.authenticated_only`,
                   basisId: db`a.basis_id`,
                   basisInherited: db`a.basis_inherited`,
+                  permission: db`a.permission`,
                 },
               });
               const [row] = await db<

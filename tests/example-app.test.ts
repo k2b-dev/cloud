@@ -16,13 +16,25 @@ describe.each([...EXAMPLE_APP_VERSIONS])("the %s example app", (version) => {
     const entry = exampleAppEntry(example);
     const catalog = buildAiToolCatalog([], buildAiCapabilityCatalog([entry]));
     expect(catalog.map((tool) => tool.name).sort()).toEqual(
-      ["bed.read", "helper.invite", "plant.list", "plant.read", "plant.remove", "plant.water"].map((name) => `${example.id}.${name}`),
+      [
+        "bed.read",
+        "bed.share",
+        "door.open",
+        "helper.invite",
+        "helper.write",
+        "plant.list",
+        "plant.move",
+        "plant.read",
+        "plant.remove",
+        "plant.rename",
+        "plant.water",
+      ].map((name) => `${example.id}.${name}`),
     );
     expect(searchAiTools(catalog, { query: "water a plant" }).tools[0]?.name).toBe(`${example.id}.plant.water`);
 
     const sdk = generateCodeSdk([entry.manifest], { mode: "personal" });
     expect(sdk.manifest.apps).toMatchObject([{ appId: example.id }]);
-    if (full) expect(sdk.manifest.apps[0]?.exportName).toBe("greenhouse");
+    if (full) expect(sdk.manifest.apps[0]?.exportName).toBe(`my_${example.id.replaceAll("-", "_")}`);
     expect(sdk.manifest.operations.map((operation) => operation.capability)).toContain(`${example.id}.plant.water`);
   });
 
@@ -110,6 +122,12 @@ test("the bare version declares only what the contract requires", () => {
   expect(added("actions", "plant.water")).toEqual(["policy", "review"]);
   expect(added("actions", "helper.invite")).toEqual(["policy", "review"]);
   expect(added("actions", "plant.remove")).toEqual(["policy"]);
-  expect(added("events", "plant.watered")).toEqual(["place"]);
+  expect(added("actions", "plant.move")).toEqual(["policy", "review"]);
+  expect(added("actions", "plant.rename")).toEqual(["approval"]);
+  expect(added("actions", "bed.share")).toEqual(["policy", "review"]);
+  expect(added("actions", "helper.write")).toEqual(["policy"]);
+  expect(added("actions", "door.open")).toEqual(["unattended"]);
+  expect(added("events", "plant.watered")).toEqual(["place", "group"]);
+  expect(added("events", "plant.removed")).toEqual(["place"]);
   expect(Object.keys(full ?? {}).filter((key) => !(key in (bare ?? {})))).toEqual(["sdkExportName", "presentation"]);
 });

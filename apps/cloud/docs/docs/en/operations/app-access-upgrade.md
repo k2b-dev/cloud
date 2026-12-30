@@ -5,7 +5,7 @@ section: Operations
 order: 1190
 description: Roll out application access rules and check affected callers before upgrading.
 tags: [operations, upgrades, identity]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Upgrade application access declarations
@@ -208,8 +208,9 @@ entry, and matching search and CLI visibility before adopting the rule.
 **Breaking:** `authenticated` object and app-list grants now match people
 (`AccessSubject.type === "user"`), including guests. Service accounts with rights of their
 own no longer inherit that tier. A person's session, personal API key,
-OAuth credential, invocation or mandate still acts as that person. Public,
-direct and group grants keep their behavior. Fixed application entry rules
+OAuth credential, invocation or mandate still acts as that person. Direct and
+group grants keep their behavior. A public grant now gives an account of an object,
+such as an API key of a Space, `read` at most. Fixed application entry rules
 such as `appAccess.signedIn()` are unchanged.
 
 Before upgrading:
@@ -221,7 +222,8 @@ Before upgrading:
    authenticated permission they lose.
    A result is excluded only when an own, recursively inherited local-group,
    or supported public grant retains at least that permission (`read` < `write`
-   < `admin`). A `none` row never excludes a result. Only accounts of the
+   < `admin`). A public grant counts as `read` for the account of an object. A `none`
+   row never excludes a result. Only accounts of the
    organization inherit local groups. Files storage includes grants on ancestor paths.
 2. For every result, decide whether the machine should retain access. Add an
    explicit row or a local-group grant through the owning app before switching.
@@ -238,7 +240,11 @@ For application authors: an app that checks its own resources with
 `@k2b/cloud`; service accounts then lose access that only an
 `authenticated` grant gave them. Align everything the app shows about access
 with it: a preview of who may do what, a count of an audience, or a copy of
-the predicate must count people only for `authenticated`. The remedy for a
+the predicate must count people only for `authenticated`. A query with
+`buildAccessPrincipalCondition` must also name the column `permission`: with `null`, the
+key of an object no longer finds what is public, and with the column, the query reads the
+level only with `buildAccessPrincipalPermission`; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql). The remedy for a
 machine that needs access is an explicit grant for it, or for a local group it
 belongs to; there is no setting that restores the old tier.
 
@@ -264,8 +270,9 @@ it keeps access: review it in the owning app. The result does not depend on
 the session's `search_path`.
 `assistant.artifact_machine_rights` is grant metadata, not another object
 link. The second result lists grants for all signed-in people that no table
-links with a foreign key. An application keeps their IDs elsewhere; ask its
-owner which resources they belong to. Mail's assigned-conversation
+links with a foreign key. Either an application that Cloud does not ship keeps
+their IDs elsewhere; then ask its owner which resources they belong to. Or they are
+left over from an object that is already deleted, and need no action. Mail's assigned-conversation
 links are included for any stored audience grants; mailbox-wide alternatives
 exclude them only at an equal or higher permission, and conversation assignments
 still restrict actual reads.
@@ -330,7 +337,7 @@ WITH known(link_table, resource_expression, public_allowed) AS (
 )
 SELECT format($inventory$
 WITH RECURSIVE machines AS (
-  SELECT id, name, kind FROM auth.service_accounts
+  SELECT id, name, kind, kind = 'resource_bound' AND resource_type <> 'cloud.app' AS of_object FROM auth.service_accounts
   WHERE status = 'active' AND kind IN ('agent', 'standalone', 'resource_bound')
 ), machine_groups AS (
   SELECT m.id AS service_account_id, sg.group_id
@@ -362,7 +369,8 @@ WHERE a.authenticated_only AND a.permission IN ('read', 'write', 'admin')
         >= CASE a.permission WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END
       AND (other.service_account_id = m.id
         OR other.group_id IN (SELECT group_id FROM machine_groups WHERE service_account_id = m.id)
-        OR (other.public_allowed AND NOT other.authenticated_only
+        -- The account of an object only reads what is public.
+        OR (other.public_allowed AND NOT other.authenticated_only AND (a.permission = 'read' OR NOT m.of_object)
           AND other.user_id IS NULL AND other.group_id IS NULL AND other.service_account_id IS NULL
           AND other.permission IN ('read', 'write', 'admin')))
   )

@@ -31,7 +31,7 @@ import {
 } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import { type NotebookMinimum, type NotebookPermissions, notebookGrant, notebookMember } from "../permissions";
 import { resolveNotebookApiKeyPermission } from "./api-key-permissions";
 import { invalidated, workspaceTransaction } from "./workspace-events";
@@ -98,7 +98,7 @@ export const mayReadAcrossNotebooks = async (params: {
 type NotebookReader = { userId?: string | null; serviceAccountId?: string | null };
 const readerGrant = (
   params: NotebookReader,
-): { subject: AccessSubject | null; columns: AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> } => ({
+): { subject: AccessSubject | null; columns: AccessPrincipalColumns & { permission: SQLQuery } } => ({
   subject: params.userId
     ? { type: "user", userId: params.userId }
     : params.serviceAccountId

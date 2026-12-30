@@ -5,7 +5,7 @@ section: AI
 order: 1040
 description: Let models request application actions while keeping authorization and approval explicit.
 tags: [ai, tools, approvals]
-updated: 2026-11-29
+updated: 2026-12-30
 ---
 
 # Tools and approvals
@@ -29,7 +29,8 @@ permissions still apply to every permitted operation.
 Applications can declare [Action policies, per-call reviews, and receipts](/en/docs/platform/capabilities#describe-each-call-with-policy-and-typed-slots).
 By default a silent policy offers to remember approval for a scope. An app
 can opt a low-risk Action into automatic execution in a signed-in personal
-turn. An asking policy still requires a decision for each call.
+turn. An asking policy still requires a decision for each call in a chat.
+For an agent, a person can [decide otherwise](#who-decides-what-an-agent-does-alone).
 
 ## Define a server tool
 
@@ -559,7 +560,7 @@ contract lives in [App capabilities](/en/docs/platform/capabilities).
 
 ### Approve Capability Actions
 
-AI Core treats capability operation kinds as the approval boundary:
+In a chat, AI Core treats capability operation kinds as the approval boundary:
 
 | Capability kind | AI Core behavior |
 | --- | --- |
@@ -582,8 +583,8 @@ review for the concrete arguments. A remembered choice matches the current
 actor, qualified Action, and exact scope, and a chat choice also the chat. AI
 Core never infers a broader scope from an attachment, resource ID, or
 presentation metadata. A review that returns no `approvalScope` for particular
-arguments makes that call ask every time, for example a copy into another
-storage base.
+arguments makes that call ask every time in the chat, for example a copy into
+another storage base.
 
 The browser no longer offers **Always approve**. Choices made earlier still
 apply until the next major release. A remembered choice never bypasses current
@@ -600,6 +601,30 @@ runs, AI Core reviews the call again and uses the approval once. When the
 review changed in the meantime, the turn asks again with the current review
 instead of running the Action. When a restart interrupted the Action after its
 approval was used, the call ends with an error instead of running again.
+
+### Who decides what an agent does alone
+
+For each Action and Query of an app, an agent does it alone (`auto`), asks first
+(`ask`), or never does it (`never`). These rules decide, in this order:
+
+1. The app can keep an Action for people with `unattended: false`. Then the
+   answer is `never`, and nobody can change it.
+2. A person who manages the agent can set the answer. The setting `auto` counts
+   only for the meaning that the Action had at that time. When the app raises its
+   `revision`, the setting no longer counts. `ask` and `never` stay.
+3. Without a setting, the app suggests the answer. A Query and an Action with a
+   silent policy run alone, unless the review asks for this call. Every other
+   Action asks.
+4. A call that changes who has access is never `auto`. The same holds when the
+   Action has a review and the app gave none for this call, or one that Cloud
+   cannot read.
+
+A person can therefore allow an agent to send mail or to delete something
+without a question. The answer always comes with its reason. It gives no access:
+the app still checks what the account of the agent may do.
+
+[What an agent may do alone](/en/docs/platform/capabilities#what-an-agent-may-do-alone)
+shows what an app declares for this.
 
 ### Show an optional Action review
 
@@ -788,9 +813,9 @@ a minute and can be checked again. A settled check answers again
 with its stored result without running the Query, so a client whose response
 got lost can recover. The response is `{ state, receipt?, at }`.
 
-The owning app sets this policy in its manifest. Users and administrators
-cannot loosen it; a user can only remember an approval where the Action offers
-it. Users can list and revoke the choices that apply everywhere under
+The owning app sets this policy in its manifest. In a chat, users and
+administrators cannot loosen it; a user can only remember an approval where the
+Action offers it. Users can list and revoke the choices that apply everywhere under
 **Assistant settings > Approvals**, and those of one chat under
 **Secrets & approvals** in the chat's context panel
 (`GET /api/ai/approval-preferences?conversation=<chat>`). Revocation is

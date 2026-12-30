@@ -1,0 +1,11 @@
+{
+  "name": "older-app",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@k2b/cloud": "0.91.0",
+    "hono": "4.13.26",
+    "solid-js": "1.9.18",
+    "zod": "4.6.7"
+  }
+}

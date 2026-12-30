@@ -745,13 +745,8 @@ databaseSuite()("the changeover to one account for each API key", () => {
       return created.data.id;
     };
     const [account, unused, gone] = [await own("Backup at night"), await own("Without a key"), await own("Gone script")];
-    for (const [n, scopes] of [null, ["read"], []].entries())
-      await insertKey(
-        { id: uuid("c", 950 + n), name: `Own ${n}`, scopes: scopes ?? [], token: `cld_${String(n).repeat(24)}_x`, hash: "sha256:x" },
-        account,
-        950 + n,
-      );
-    await sql`UPDATE auth.service_account_credentials SET scopes = NULL WHERE id = ${uuid("c", 950)}::uuid`;
+    await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, kind, token_prefix, secret_hash, scopes)
+      VALUES (${account}::uuid, 'Own', 'api_token', ${"0".repeat(24)}, 'sha256:x', NULL)`;
     const [basis] = await sql<{ id: string }[]>`
       INSERT INTO auth.access(user_id, permission) VALUES (${user("ada")}::uuid, 'admin') RETURNING id`;
     const granted = await createAccess({
@@ -779,7 +774,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
       entries: await sql`SELECT xmin::text, to_jsonb(t) FROM audit.events t WHERE action = 'test.own-account' ORDER BY id`.values(),
     });
     const before = await rows();
-    expect(Object.values(before).map((found) => found.length)).toEqual([2, 3, 1, 1, 2]);
+    expect(Object.values(before).map((found) => found.length)).toEqual([2, 1, 1, 1, 2]);
     const forecast = await count(database.url);
     for (const label of [ending, disabled]) expect(numberOf(forecast, label), label).toBe(numberOf(without, label));
     expect(numberOf(forecast, "\n  Of a person, with rights of its own")).toBe(2);

@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Browser testing
@@ -197,6 +197,10 @@ WebKit then sends a `pointermove` without any mouse movement, up to about
 100 ms later. Do not mix clicks into a keyboard flow that scrolls: press the
 control by keyboard instead. See `showFirst` and the repeated enhancement case
 in `apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts`.
+The menus and lists of `@k2b/ui/v2` ignore that event. A list of your own that
+marks the row under the mouse has to tell it from a movement. To test that, send
+the event as `reportAgain` does in
+`packages/ui/src/v2/resting-mouse.browser.test.ts`.
 
 WebKit sends no `pointerleave` when the element under the pointer leaves the
 document, as when a row drops a line while the pointer rests on it. A state

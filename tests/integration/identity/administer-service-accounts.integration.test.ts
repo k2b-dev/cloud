@@ -111,10 +111,12 @@ suiteFor(
     return row!.id;
   };
   const key = async (serviceAccountId: string, expiresAt?: string) => {
+    const facts = await serviceAccounts.get({ id: serviceAccountId });
     const created = await serviceAccountCredentials.createApiToken({
       serviceAccountId,
       name: `Key ${++number}`,
-      scopes: ["read"],
+      // Several keys at one account of a person or an object have scopes. One with rights of its own never has any.
+      scopes: facts?.owner?.kind === "person" && facts.access === "own" ? null : ["read"],
       ...(expiresAt ? { expiresAt } : {}),
     });
     if (!created.ok) throw new Error(created.error.message);
@@ -170,14 +172,18 @@ suiteFor(
     test(`${sort}: one of two keys, then the account, then the account again`, async () => {
       const owner = ofPerson(sort) ? await person() : adminId;
       const id = await account(sort, owner);
-      const [first, second] = [await key(id), await key(id)];
+      const first = await key(id);
+      // An account of a person with rights of its own has one key at a time, so its second key comes after the first.
+      const beside = sort === "own" ? null : await key(id);
       const other = await key(await account(sort, ofPerson(sort) ? await person() : adminId));
       // OAuth signs in with an account of the organization or of an object, never with one of a person
       const oauth = ofPerson(sort) ? null : await oauthToken(id);
-      const own = [first.token, second.token, ...(oauth ? [oauth.token] : [])];
-      expect(await statuses([...own, other.token])).toEqual([...own.map(() => 204), 204]);
+      const before = [first.token, ...(beside ? [beside.token] : []), ...(oauth ? [oauth.token] : []), other.token];
+      expect(await statuses(before)).toEqual(before.map(() => 204));
 
       expect((await asAdmin(`/service-accounts/${id}/api-keys/${first.id}`, { method: "DELETE" })).status).toBe(200);
+      const second = beside ?? (await key(id));
+      const own = [first.token, second.token, ...(oauth ? [oauth.token] : [])];
       expect(await statuses([...own, other.token])).toEqual([401, ...own.slice(1).map(() => 204), 204]);
 
       const disabled = await setStatus(id, "disabled");
@@ -270,6 +276,24 @@ suiteFor(
     expect((await asAdmin(`/service-accounts/${ofMia}/api-keys/${personal.id}`, { method: "DELETE" })).status).toBe(200);
     await says(ofMia, personal, "revoked");
 
+    // The same for an account of the person with rights of its own.
+    const lea = await person();
+    const ofLea = await account("own", lea);
+    const nightly = await key(ofLea);
+    await says(ofLea, nightly, "active");
+    expect((await setStatus(ofLea, "disabled")).status).toBe(200);
+    await says(ofLea, nightly, "account_disabled");
+    expect((await asked(lea, `/service-accounts/${ofLea}`, { method: "PATCH", body: { status: "active" } })).status).toBe(403);
+    await says(ofLea, nightly, "account_disabled");
+    expect((await setStatus(ofLea, "active")).status).toBe(200);
+    await says(ofLea, nightly, "active");
+    await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${nightly.id}::uuid`;
+    await setStatus(ofLea, "disabled");
+    await says(ofLea, nightly, "expired");
+    await setStatus(ofLea, "active");
+    expect((await asAdmin(`/service-accounts/${ofLea}/api-keys/${nightly.id}`, { method: "DELETE" })).status).toBe(200);
+    await says(ofLea, nightly, "revoked");
+
     const object = await account("object");
     const ofObject = await key(object);
     await says(object, ofObject, "active");
@@ -306,10 +330,14 @@ suiteFor(
   test("enabling brings back nothing that has ended", async () => {
     for (const sort of SORTS) {
       const id = await account(sort, sort === "person" ? await person() : adminId);
+      const inAnHour = () => key(id, new Date(Date.now() + HOUR).toISOString());
       const revoked = await key(id);
-      const short = await key(id, new Date(Date.now() + HOUR).toISOString());
-      expect(await statuses([revoked.token, short.token]), sort).toEqual([204, 204]);
+      // An account of a person with rights of its own has one key at a time, so its second key comes after the first.
+      const beside = sort === "own" ? null : await inAnHour();
+      expect(await statusFor(revoked.token), sort).toBe(204);
       expect((await asAdmin(`/service-accounts/${id}/api-keys/${revoked.id}`, { method: "DELETE" })).status).toBe(200);
+      const short = beside ?? (await inAnHour());
+      expect(await statusFor(short.token), sort).toBe(204);
       await sql`UPDATE auth.service_account_credentials SET expires_at = now() - interval '1 minute' WHERE id = ${short.id}::uuid`;
       expect((await setStatus(id, "disabled")).status).toBe(200);
       expect((await setStatus(id, "active")).status).toBe(200);

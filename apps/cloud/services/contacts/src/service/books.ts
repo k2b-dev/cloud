@@ -8,6 +8,7 @@ import {
 } from "@k2b/cloud/server";
 import { escapeLikePattern } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
+import type { SQLQuery } from "bun";
 import { withShortId } from "../lib/short-id";
 import {
   addBookAccess,
@@ -62,7 +63,7 @@ const mapAdminBook = (row: DbAdminBook): ContactBookAdminListItem => ({
 });
 
 /** The columns of a joined `auth.access a` row. */
-const accessRow = (): AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> => ({
+const accessRow = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
   userId: sql`a.user_id`,
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,

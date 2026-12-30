@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Background authority mandates
@@ -140,6 +140,10 @@ Active accounts of the organization can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
 
+An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+cannot be the subject. `mandates.create()` answers with an error, and the database
+refuses such a mandate too.
+
 ## The limit of the sign-in that gave the order
 
 A mandate itself has no scopes. But the person may have given the order through a program
@@ -222,13 +226,14 @@ scope is not additional authority for Code.
 
 Spaces declares `silent: "shared"` on both `task.create` and `task.update`.
 An approved version with the matching mandate and Space access can create
-or update tasks unattended. Creating from a template or with assignees
-still requires confirmation for that call.
+or update tasks unattended. It cannot create from a template or with
+assignees, because the review asks for such a call.
 
 Only `task.create` of these two Actions adds `chat: "automatic"`. It allows
 a person to create ordinary tasks in a signed-in chat without another prompt.
-For task edits the person can remember approval for the Space. A per-call
-confirmation cannot be remembered. Deletes and sends still require confirmation.
+For task edits the person can remember approval for the Space. In a chat, a
+per-call confirmation cannot be remembered, and deletes and sends still require
+confirmation.
 
 The signed invocation carries empty credential scopes. Once the platform has
 verified its current version mandate and Code principal, the mandate replaces

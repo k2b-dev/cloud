@@ -12,6 +12,7 @@ import {
   type MessageStructureObject,
   type StatusObject,
 } from "imapflow";
+import { normalizePath } from "imapflow/lib/tools.js";
 import { simpleParser } from "mailparser";
 import nodemailer, { type Transporter } from "nodemailer";
 import SMTPConnection from "nodemailer/lib/smtp-connection";
@@ -195,7 +196,15 @@ export const runImapSession = async <T>(
   }
 };
 
-type SharedImapSession = <T>(fn: (client: ImapFlowWithNamespaces) => Promise<T>, signal?: AbortSignal) => Promise<T>;
+type ImapOperationOptions = {
+  /** The operation only asks for the status of this folder. Without it, the operation may read any folder. */
+  statusOf?: string;
+};
+type SharedImapSession = <T>(
+  fn: (client: ImapFlowWithNamespaces) => Promise<T>,
+  signal?: AbortSignal,
+  options?: ImapOperationOptions,
+) => Promise<T>;
 
 /** Configurations created by `withSharedImapSession`, and the connection their operations share. */
 const sharedImapSessions = new WeakMap<ProviderConnectionInput, SharedImapSession>();
@@ -242,12 +251,47 @@ export const closeReusableImapSessions = async (): Promise<void> => {
   await Promise.all(entries.map((entry) => disposeImapClient(entry.session.client)));
 };
 
+/** How long a refresh may take before a new connection replaces the one that does not answer. */
+const IMAP_REFRESH_TIMEOUT_MS = 5_000;
+
+/** ImapFlow's own `noop()` hides whether the server accepted the command. */
+type RefreshableImapFlow = ImapFlow & { run(command: "NOOP"): Promise<boolean> };
+
+/**
+ * Brings the open folder of a used connection up to date; returns whether the connection still serves.
+ * A server may answer STATUS for the open folder with what it last told this connection about it (RFC 3501,
+ * section 6.3.10), so new mail and flag changes stay hidden until then. NOOP changes nothing in the folder.
+ * CLOSE, which ImapFlow's `mailboxClose` sends, would remove every message marked as deleted.
+ * A connection that refuses, fails or does not answer in time is closed.
+ */
+const refreshOpenFolder = async (session: ImapSession, signal: AbortSignal | undefined): Promise<boolean> => {
+  const client = session.client as RefreshableImapFlow;
+  const close = (): void => {
+    if (client.usable) client.close();
+  };
+  const timer = setTimeout(close, IMAP_REFRESH_TIMEOUT_MS);
+  signal?.addEventListener("abort", close, { once: true });
+  try {
+    if ((await client.run("NOOP")) && client.usable && !session.failure()) return true;
+  } catch {
+    // The connection is gone; the caller opens a new one.
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", close);
+  }
+  close();
+  return false;
+};
+
 /**
  * Runs `fn` with a copy of `config` whose operations share one connection, created by `createSession` on
  * first use and disposed when `fn` settles. With `reuseKey`, a connection the last session with that key
- * kept serves this one, and a usable connection outlives a successful `fn` for the next one. Each operation is checked like one in `runImapSession`. An
- * operation that finds the connection closed or failed, for example by the idle socket timeout while the
- * caller worked between two operations, opens a new one, exactly as a step on its own connection would.
+ * kept serves this one, and a usable connection outlives a successful `fn` for the next one. The folder
+ * that is still open on a kept connection is refreshed before the first operation that may read it, and
+ * the open folder of any connection before `getFolderStatus` asks for its status. Each operation is
+ * checked like one in `runImapSession`. An operation that finds the connection closed or failed, for
+ * example by the idle socket timeout while the caller worked between two operations, opens a new one,
+ * exactly as a step on its own connection would.
  */
 export const withSharedImapSession = async <C extends ProviderConnectionInput, T>(
   config: C,
@@ -262,6 +306,8 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
     current = Promise.resolve({ session: reused, connected: Promise.resolve(null) });
     opened.push(current);
   }
+  // The open folder of a kept connection may still show what the last session saw.
+  let outdated = Boolean(reused?.client.mailbox);
   // The session succeeded and may hand its connection on.
   let succeeded = false;
   const open = async (): Promise<SharedImapConnection> => {
@@ -279,10 +325,21 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
     if (!settled || (await settled.connected)) return false;
     return settled.session.client.usable && !settled.session.failure();
   };
-  const run: SharedImapSession = async (operation, signal) => {
+  const refreshed = async (connection: Promise<SharedImapConnection>, signal?: AbortSignal, statusOf?: string): Promise<boolean> => {
+    const { session } = await connection;
+    const folder = session.client.mailbox && session.client.mailbox.path;
+    const reads = folder && (statusOf === undefined ? outdated : normalizePath(session.client, statusOf) === folder);
+    // The status of another folder leaves the open one as it is.
+    if (!reads) return true;
+    outdated = false;
+    return refreshOpenFolder(session, signal);
+  };
+  const run: SharedImapSession = async (operation, signal, { statusOf } = {}) => {
     throwIfAborted(signal);
     // Opened on the first operation, so a caller that never reaches the provider opens nothing.
-    if (!current || !(await usable(current))) {
+    if (!current || !(await usable(current)) || !(await refreshed(current, signal, statusOf))) {
+      throwIfAborted(signal);
+      outdated = false;
       current = open();
       opened.push(current);
     }
@@ -346,9 +403,10 @@ const withImapClient = async <T>(
   config: ProviderConnectionInput,
   fn: (client: ImapFlowWithNamespaces) => Promise<T>,
   signal?: AbortSignal,
+  options?: ImapOperationOptions,
 ): Promise<T> => {
   const shared = sharedImapSessions.get(config);
-  if (shared) return shared(fn, signal);
+  if (shared) return shared(fn, signal, options);
   throwIfAborted(signal);
   const endpoint = await resolvePublicEndpoint(config.imap);
   return runImapSession(createImapClient(config, endpoint), fn, signal);
@@ -1181,6 +1239,7 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
         }),
       ),
     signal,
+    { statusOf: folderPath },
   );
 
 const fetchFlagChanges = async (

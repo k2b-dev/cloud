@@ -344,14 +344,46 @@
   border-radius: var(--k2b-radius-control);
   pointer-events: none;
 }
-/* The way back from a block's source rests on its first line and takes no room from the text. */
-.cm-block-source-line {
+/* The button `</>` of a drawn block rests at its top right corner. */
+:is(.cm-katex-block, .cm-data-block-widget, .cm-mermaid-widget) {
   position: relative;
 }
-.cm-block-source-toggle {
+.cm-drawn-block-toggle {
   position: absolute;
+  z-index: 10;
   top: 0;
   right: 0;
+}
+/* The formula stays in the middle of the text, and the button never covers it. */
+.cm-katex-block {
+  padding-inline: 2.25rem;
+}
+/* In the first row of the data, whose value ends before the button. */
+.cm-data-block-widget > .cm-drawn-block-toggle {
+  top: calc(0.5rem + 2px);
+  right: 2px;
+}
+.cm-data-block-widget .md-data-row:first-child > .md-data-value,
+.cm-data-block-widget .md-data-empty {
+  padding-right: 2.25rem;
+}
+.cm-mermaid-widget > .cm-drawn-block-toggle {
+  top: 0.5rem;
+  right: 0.5rem;
+}
+.k2b-ui .cm-mermaid-widget .k2b-zoom-pan__controls {
+  right: 2.5rem;
+}
+/* Keeps the browser's own deletion away from the block beside the caret, without taking room. */
+.cm-content > :is(.cm-drawn-block-edge, .cm-line:has(.cm-drawn-block-rest)) {
+  height: 0;
+  overflow: hidden;
+  padding-block: 0;
+}
+/* The way back from a block's source lies over its first line and takes no room from the text. */
+.cm-block-source-toggle {
+  position: absolute;
+  z-index: 1;
 }
 .cm-block-source-toggle .k2b-button[aria-pressed="true"] {
   color: var(--k2b-action);

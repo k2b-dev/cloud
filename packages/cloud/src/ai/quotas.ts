@@ -66,6 +66,8 @@ export const aiQuotas = {
           // A limit of the administration, not a row of auth.access.
           basisId: sql`NULL::uuid`,
           basisInherited: sql`false`,
+          // The settings refuse a public limit.
+          permission: null,
         },
       });
     const balances: AiQuotaSnapshot["balances"] = [];

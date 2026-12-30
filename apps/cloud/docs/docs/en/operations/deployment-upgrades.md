@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Coordinate deployment upgrades
@@ -43,10 +43,50 @@ to create a new key after the update. Part 5 says how many OAuth clients use the
 account of an object. Part 6 says how many accounts Core disables.
 The output contains names of people, so only administrators may see it.
 
+### Find what is shared publicly with Edit or Manage
+
+Until now, an API key of an object could change what is shared publicly with **Edit** or
+**Manage**. After the update, such a key only reads what is public. This holds for every
+key of an object that works, such as a new one. The keys of objects that your programs use
+now are refused at first, also where they only read, as described at the top of this page. A
+permission of their own does not change that.
+
+This query lists the public shares above **View**. It only reads. For each application that
+never ran in your installation, remove the line that begins with `UNION ALL` and has its name:
+
+```sql
+SELECT share.permission, object.app, object.name, share.id AS share_id
+FROM auth.access share
+LEFT JOIN (
+  SELECT NULL::text AS app, NULL::text AS name, NULL::uuid AS access_id WHERE false
+  UNION ALL SELECT 'Contacts', book.name, link.access_id FROM contacts.book_access link JOIN contacts.books book ON book.id = link.book_id
+  UNION ALL SELECT 'Grids', base.name, link.access_id FROM grids.base_access link JOIN grids.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Notebooks', notebook.name, link.access_id FROM notebooks.notebook_access link JOIN notebooks.notebooks notebook ON notebook.id = link.notebook_id
+  UNION ALL SELECT 'Pulse', base.name, link.access_id FROM pulse.base_access link JOIN pulse.bases base ON base.id = link.base_id
+  UNION ALL SELECT 'Spaces', space.name, link.access_id FROM spaces.space_access link JOIN spaces.spaces space ON space.id = link.space_id
+  UNION ALL SELECT 'Venue', venue.name, link.access_id FROM venue.venue_access link JOIN venue.venues venue ON venue.id = link.venue_id
+) object ON object.access_id = share.id
+WHERE share.user_id IS NULL AND share.group_id IS NULL AND share.service_account_id IS NULL
+  AND NOT share.authenticated_only AND share.permission > 'read'
+ORDER BY object.app, object.name;
+```
+
+A row without a name belongs to an application that Cloud does not ship, or it is left over
+from an object that is already deleted. If no such application runs in your installation, all
+rows without a name are left over. They need no action.
+
+If the list is empty or holds only such leftovers, there is nothing to do here. Otherwise ask
+the people who manage these objects whether a program writes there with a key of an object. If
+it does, give the account of the new key **Edit** at the object that it changes, because it
+can write only with a permission of its own.
+
 ### Update
 
 1. Stop all applications of Cloud, also Core.
-2. Back up the database. This backup is the only way back.
+2. Back up the database. This backup is the only way back, together with the old
+   versions of Core and of all applications. Never take a single application back to an
+   older version of Cloud, because it does not know that
+   [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 3. Start the new Core and wait until it is ready.
 4. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).
@@ -78,6 +118,8 @@ GRANT SELECT ON auth.service_accounts TO application_role;
 GRANT SELECT ON auth.deleted_service_accounts TO application_role;
 GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
+GRANT USAGE ON SCHEMA code TO application_role;
+GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
 ```
 
 Each table is needed for something else:
@@ -104,6 +146,12 @@ Each table is needed for something else:
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
+
+- **`code.runs`** exists already. The list of the service accounts of an object names the
+  last run of its Code. Without the grant, an application that
+  [offers service accounts for its objects](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
+  cannot list, create or change them. Grant only these four columns. The others hold what
+  every Code of the installation received and answered.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -362,9 +410,8 @@ Notebook, or application-schema upgrade checks.
    [snapshot cutover check](/en/docs/operations/notebooks-snapshot-cutover).
    That NATS check does not inspect Redis-backed Sync v5 history; a v5 upgrade
    needs snapshot coverage established against the old release first.
-5. Stop all old application processes after their drain checks pass. Take a
-   consistent recovery backup of Postgres, the applicable broker state, file
-   storage, and the independent deployment secrets. Verify the restore path
+5. Stop all old application processes after their drain checks pass. Make a
+   [complete backup](/en/docs/operations/back-up-and-restore). Verify the restore path
    before allowing new migrations to run. Keep ingress restricted.
 
 ### Start the new release and verify it
@@ -645,9 +692,10 @@ configuration uses `ghcr.io/k2b-dev/filegate:7.1.0`; production operators update
 their independently managed Filegate service.
 
 Stop Filegate and take a coordinated backup of its roots, including `.filegate`,
-and its complete `state_dir`, preserving ownership, ACLs, extended attributes,
-and inode identity. Keep the root paths, configuration, token and state directory
-in place. The first 7.1.0 startup rebuilds each index still stored in format 2
+and its complete `state_dir`, preserving ownership, ACLs, and extended attributes.
+A file copy
+[does not bring back links and saved versions](/en/apps/filesv2/automation#check-root-capabilities-and-transfers).
+Keep the root paths, configuration, token and state directory in place. The first 7.1.0 startup rebuilds each index still stored in format 2
 once; allow additional startup time for large roots. File IDs, managed revisions,
 versions and upload sessions are retained. Do not delete the state directory to
 force a rebuild.

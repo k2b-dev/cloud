@@ -5,7 +5,7 @@ section: Operations
 order: 1125
 description: Choose Cloud applications and identify their infrastructure, secrets, feature dependencies, startup order, and verification checks.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Deployment requirements
@@ -480,7 +480,7 @@ release. See [Action contract migration](/en/docs/platform/capabilities#migrate-
 
 Spaces now uses typed reviews for task and event creation, task updates, and
 resource linking. Upgrade Action callers before Spaces. Plain calls can be
-authorized for background work; template use and assignee changes still ask.
+authorized for background work; template use and assignee changes cannot.
 
 ## Enable addresses and places
 

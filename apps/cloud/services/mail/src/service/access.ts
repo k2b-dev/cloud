@@ -61,6 +61,8 @@ export const mailboxAccessPrincipalCondition = (subject: AccessSubject | null) =
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // A mailbox has no public entry, see `assertShareablePrincipal()`.
+      permission: null,
     },
   });
 

@@ -5,7 +5,7 @@ section: Work
 order: 101
 description: Draft a reply in a private chat, check sources, and reuse a workflow as a Skill.
 tags: [assistant, gustav, guide, chats, files, skills]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Work with Gustav
@@ -77,7 +77,7 @@ Open **Waiting for you** to find unanswered requests. Check the app, target,
 and preview. For email, verify the sender, recipients, text, and attachments.
 If anything is wrong, decline and describe the correction in the chat.
 
-- Sending email and deleting data require a fresh decision each time.
+- In a chat, sending email and deleting data require a fresh decision each time.
 - **Don't ask again in this chat**, when offered, covers matching requests in
   this chat. Review or revoke those choices under **Secrets & approvals**.
   **Personalize → Approvals** lists choices that apply across chats, including
