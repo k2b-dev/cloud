@@ -54,7 +54,7 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
   let editor: CodeContext;
   let versionId: string,
     number = 0;
-  const runs = () => sql`SELECT * FROM code.runs WHERE code_id=${codeId} ORDER BY created_at,id`;
+  const runs = () => sql<{ input: unknown }[]>`SELECT * FROM code.runs WHERE code_id=${codeId} ORDER BY created_at,id`;
   const waitUntil = async (condition: () => Promise<boolean>) => {
     const deadline = performance.now() + 15_000;
     while (!(await condition())) {

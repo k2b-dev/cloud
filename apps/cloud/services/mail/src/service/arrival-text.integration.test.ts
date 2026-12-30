@@ -1046,6 +1046,13 @@ suiteFor(
   });
 
   test("the number of events for each way that a mail can take", async () => {
+    // After a first import, the next turn compares the whole folder with the server.
+    const window = spyOn(imapSmtpConnector, "fetchUidWindow").mockImplementation(async (config, path, _uidValidity, low, high) =>
+      folderOf(config.username, path)
+        .mails.map((_mail, index) => ({ uid: index + 1, modseq: null, flags: [], labels: [] }))
+        .filter(({ uid }) => uid >= low && uid <= high),
+    );
+    spies.push(window);
     const count = async (label: string, steps: (fixture: Fixture) => Promise<unknown>, earlier: Mail[] = []): Promise<[string, number]> => {
       const fixture = await createFixture(`count-${crypto.randomUUID().slice(0, 6)}`, earlier);
       await sql`
@@ -1094,6 +1101,7 @@ suiteFor(
       }),
       await count("a first import of three", async () => undefined, [mail("import-1"), mail("import-2"), mail("import-3")]),
     ];
+    window.mockRestore();
     console.info("Events for each way", JSON.stringify(counts));
     expect(counts).toEqual([
       ["normal", 1],

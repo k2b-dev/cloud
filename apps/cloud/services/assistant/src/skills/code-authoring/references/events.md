@@ -56,20 +56,19 @@ and `data`. Data holds references, never content, and the event grants no
 access. Read the current state through the SDK. Cloud checks that the
 executing account can still read the place before it admits a run and again before each attempt.
 
+`code_sdk` names the type of the group where an event declares one. Subjects
+that belong together name the same group, so use it to keep them together. It
+says where the subject belonged when the event was written, and stays that way
+when a person moves the subject later. Before you read or change the group, read
+the subject and take the current ID from there: the ID of a group that is gone
+opens nothing. An event from before its app named groups has none, so check for it.
+
 ## Handle incoming mail
 
 `mail.message.received` fires once per received message, for the first copy
 outside All Mail. Trash, Junk, outgoing mail and the mailbox's own sender do
 not fire. Later moves and labels do not fire again. `event.subject.id` is the
 message ID; `event.data.receiptId` identifies the receipt.
-
-`event.group` is the conversation of the message (`mail.conversation`). Messages
-of one conversation name the same one, so use it to keep them together. It says
-where the message belonged when it arrived and stays that way when a person
-later joins, splits or moves. Before you read or change the conversation, take
-`conversationId` from `mail.message.read`: that is the current one, and the ID
-of a conversation that is gone opens nothing. The group is missing in an event
-from before Mail named conversations, so check for it.
 
 <!-- check: resource mail.mailbox -->
 ```ts
