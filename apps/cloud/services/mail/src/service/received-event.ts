@@ -13,7 +13,7 @@ const isReceivingFolder = (folderId: SqlFragment): SqlFragment =>
  * message with the same Message-ID, or for a message without one the same subject, can have the
  * same source. Mail never merges a JMAP message.
  */
-const mayBeMergedLater = sql`(
+const mayBeMergedLater = () => sql`(
   m.hydration_status <> 'complete'
   AND NOT (m.hydration_status = 'failed' AND m.hydration_attempt >= 5)
   AND NOT EXISTS (SELECT 1 FROM mail.remote_message_refs jmap WHERE jmap.message_id = m.id AND jmap.remote_id IS NOT NULL)
@@ -50,7 +50,7 @@ export const publishOwedReceivedEvent = async (db: typeof sql, messageId: string
       ORDER BY ref.first_seen_at, ref.id
       LIMIT 1
     ) receipt
-    WHERE m.id = ${messageId}::uuid AND m.receipt_pending AND NOT ${mayBeMergedLater}
+    WHERE m.id = ${messageId}::uuid AND m.receipt_pending AND NOT ${mayBeMergedLater()}
     RETURNING m.mailbox_id, receipt.id AS receipt_id
   `;
   if (owed) await publishMessageReceived(db, messageId, owed.mailbox_id, owed.receipt_id);

@@ -645,6 +645,7 @@ suiteFor(
                 sourceConversationId: source.id,
                 expectedTargetRevision: Number(target.revision),
                 expectedSourceRevision: Number(source.revision),
+                confirm: true,
               },
             });
             if (merged.ok) return;
@@ -679,10 +680,12 @@ suiteFor(
         })),
       };
       const root = resolve(import.meta.dir, "../../../../../..");
-      const child = Bun.spawn(
-        [process.execPath, "--no-env-file", "test", resolve(import.meta.dir, "arrival-text.child-suite.ts")],
-        { cwd: root, env: { ...process.env, MAIL_ARRIVAL_KILLED_TURN: JSON.stringify(turn) }, stdout: "pipe", stderr: "pipe" },
-      );
+      const child = Bun.spawn([process.execPath, "--no-env-file", "test", resolve(import.meta.dir, "arrival-text.child-suite.ts")], {
+        cwd: root,
+        env: { ...process.env, MAIL_ARRIVAL_KILLED_TURN: JSON.stringify(turn) },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
       const errors = new Response(child.stderr).text();
       let output = "";
       try {
