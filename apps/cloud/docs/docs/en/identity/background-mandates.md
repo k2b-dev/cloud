@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Background authority mandates
@@ -133,12 +133,64 @@ operations. Missing, paused, expired or revoked authority must not be replaced
 with a user's browser session or silently recreated by a worker.
 
 Only a current interactive subject or administrator can create, resume, or
-broaden a mandate. The owning workload may narrow, pause, or revoke it. A
-revoked mandate is terminal.
+broaden a mandate. For an account of a person, only
+[this person](#act-with-an-account-of-a-person) can. The owning workload may
+narrow, pause, or revoke it. A revoked mandate is terminal.
+
+A mandate that names a person directly works again after this person is unlocked or
+gets more time. Nobody has to resume it.
 
 Active accounts of the organization can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
+
+A person can also have work done through one of their service accounts. See
+[Act with an account of a person](#act-with-an-account-of-a-person).
+
+## Act with an account of a person
+
+The subject of a mandate can be a service account that acts with all rights of its
+person (`access: "owner"`). A call with this mandate may do what the person may do
+at that moment, within the policy of the mandate. The history of the target names
+both, such as "Anna via Night work".
+
+| Who | Create, widen, resume | Narrow, pause, revoke |
+| --- | --- | --- |
+| The person who owns the account | Yes | Yes |
+| An administrator | Only for an account of their own | Yes |
+| The application that owns the work | No | Yes |
+| Everyone else | No | No |
+
+Creating, widening and resuming such a mandate work only in Core. In every other
+application, `mandates.create()`, `mandates.createPending()`,
+`mandates.updatePolicy()` with a wider policy, and `mandates.resume()` throw an
+error that says so.
+
+The mandate works only while the person and the account are both active. Cloud
+pauses it, and writes the reason to the audit log, when:
+
+- the person is locked, expires, or is removed from their account source
+- an administrator disables the account
+- the account gets another owner or other rights
+
+If the person or the account is deleted, the mandate is deleted too. A call that
+Core has already signed is refused as well.
+
+**The mandate stays paused after the cause is gone.** An unlock, more time for the
+person, or an enabled account does not start it again. The person has to resume it.
+There is no page and no route for this yet: `mandates.resume()` does it in Core, with
+the authority of the person. While the cause lasts, it answers with an error. Show in
+your application that the work is paused and that its owner has to resume it.
+
+If an administrator turns off a whole
+[category of accounts](/en/docs/operations/account-categories), the mandate has no
+effect meanwhile. It works again when the category is back, because no person was locked.
+
+In the target, `actor.scopes` is empty and `actor.unscoped` is `true`, because the
+policy is the limit. Ask
+[the platform what a credential allows](/en/docs/identity/service-accounts#ask-the-platform-what-a-credential-allows)
+instead of comparing scopes. An application with an older `@k2b/cloud` may refuse
+the call where it checks scopes.
 
 An [account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
 cannot be the subject. `mandates.create()` answers with an error, and the database
@@ -380,7 +432,9 @@ the helper returns `ACTION_OUTCOME_UNKNOWN` and the worker must reconcile
 instead of retrying blindly.
 
 Users can inspect their own mandates through the bounded
-`GET /api/me/mandates` listing. Administrators use
+`GET /api/me/mandates` listing, including those of their service accounts that act
+with all their rights. In every listing, `subject` says who acts and `personId` whose
+rights count. It is `null` for an account with rights of its own. Administrators use
 `GET /api/admin/identity/mandates`; owning applications keep product-specific
 routine and automation presentation in their own UI. Lifecycle and issuance audit
 records include subject and workload provenance, target application, operation,

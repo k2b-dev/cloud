@@ -9,10 +9,12 @@ import { isAccountCategoryAllowed } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "../accounts/identity";
 import { audit } from "../audit";
+import { mandatePrincipal } from "../identity/invocation-mandate";
 import { requireRegisteredAppAccess, resolveIssuanceAuthority } from "../identity/issue-invocation";
 import { logger } from "../logging";
 import { parsePgJsonValue } from "../postgres";
 import { startRuntimeInterval } from "../runtime-lifecycle";
+import { requireCoreForPerson } from "../service-accounts";
 import {
   isCodeVersionWorkload,
   isMandatePolicyNarrowing,
@@ -52,6 +54,11 @@ export const MANDATE_MAX_PENDING_PER_USER = 100;
 export type Mandate = {
   id: string;
   subject: MandateSubject;
+  /**
+   * The person whose rights count: the subject itself, or the person who owns an account that acts with all their rights.
+   * Null for an account with rights of its own.
+   */
+  personId: string | null;
   ownerAppId: string;
   workloadType: string;
   workloadId: string;
@@ -122,6 +129,8 @@ export type MandateIssueAuthority = {
   mandateId: string;
   mandateRevision: number;
   subject: MandateSubject;
+  /** See {@link Mandate.personId}. */
+  personId: string | null;
   ownerAppId: string;
   workloadType: string;
   workloadId: string;
@@ -139,6 +148,8 @@ type MandateRow = {
   subject_kind: MandateSubject["type"];
   subject_user_id: string | null;
   subject_service_account_id: string | null;
+  /** Who owns the account of the subject, if it acts with all rights of this person. */
+  account_person_id: string | null;
   owner_app_id: string;
   workload_type: string;
   workload_id: string;
@@ -186,6 +197,7 @@ const subjectFromRow = (row: MandateRow): MandateSubject =>
 const mapMandate = (row: MandateRow): Mandate => ({
   id: row.id,
   subject: subjectFromRow(row),
+  personId: row.subject_user_id ?? row.account_person_id,
   ownerAppId: row.owner_app_id,
   workloadType: row.workload_type,
   workloadId: row.workload_id,
@@ -208,19 +220,31 @@ const mapMandate = (row: MandateRow): Mandate => ({
   revokeReason: row.revoke_reason,
 });
 
-const selectMandate = (extra = sql``) => sql`
-  SELECT id, subject_kind, subject_user_id, subject_service_account_id,
+/** The person who owns the account of a mandate, if the account acts with all rights of this person. */
+const accountPersonSql = () => sql`(SELECT account.owned_by_user_id FROM auth.service_accounts account
+  WHERE account.id = auth.mandates.subject_service_account_id AND account.account_access = 'owner')`;
+
+const mandateColumns = () => sql`
+  id, subject_kind, subject_user_id, subject_service_account_id, ${accountPersonSql()} AS account_person_id,
     owner_app_id, workload_type, workload_id, policy, state, revision, expires_at,
     confirmed_at, confirmation_deadline,
     created_by_user_id, created_at, updated_at, revoked_at, revoked_by_user_id,
-    revoked_by_app_id, revoke_reason ${extra}
-  FROM auth.mandates
-`;
+    revoked_by_app_id, revoke_reason`;
+
+const selectMandate = (extra = sql``) => sql`SELECT ${mandateColumns()} ${extra} FROM auth.mandates`;
 
 const reservedSubjectDenied = () =>
   fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
 
-const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<void>> => {
+/** For an account that acts with all rights of a person, `personId` names this person. Then both have to be active. */
+const checkSubject = async (subject: MandateSubject, personId: string | null, db: SQL): Promise<Result<void>> => {
+  if (subject.type === "service_account" && personId !== null) {
+    const person = await checkSubject({ type: "user", id: personId }, personId, db);
+    if (!person.ok) return person;
+    const [account] = await db`SELECT 1 FROM auth.service_accounts WHERE id = ${subject.id}::uuid
+      AND owned_by_user_id = ${personId}::uuid AND account_access = 'owner' AND status = 'active'`;
+    return account ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
+  }
   if (subject.type === "user") {
     const [row] = await db<{ uid: string; provider: "local" | "ipa"; profile: "guest" | "user" }[]>`
         SELECT uid, provider, profile FROM auth.users
@@ -239,14 +263,32 @@ const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<vo
   return row ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
 };
 
+const isAccountOfPerson = ({ subject, personId }: Pick<Mandate, "subject" | "personId">): boolean =>
+  subject.type === "service_account" && personId !== null;
+
+/**
+ * Holds the person and the account as they are until the transaction ends: a lock of the person waits, then finds the
+ * mandate and pauses it. The person comes first, as when Cloud deletes a person together with the accounts.
+ */
+const lockAccountOfPerson = async (accountId: string, personId: string, db: SQL): Promise<void> => {
+  await db`SELECT 1 FROM auth.users WHERE id = ${personId}::uuid FOR SHARE`;
+  await db`SELECT 1 FROM auth.service_accounts WHERE id = ${accountId}::uuid FOR SHARE`;
+};
+
+const requireCoreToGive = (): void =>
+  requireCoreForPerson(
+    "A mandate for an account that acts with all rights of its person is created, widened and resumed only in Core, by this person. An application can narrow, pause and revoke it.",
+  );
+
 const subjectAppAccess = async (
-  subject: MandateSubject,
+  mandate: Pick<Mandate, "subject" | "personId">,
   appIds: readonly string[],
   db: SQL,
   serviceAccountKind?: string,
 ): Promise<boolean> => {
+  const { subject } = mandate;
   try {
-    if (subject.type === "service_account") {
+    if (subject.type === "service_account" && !isAccountOfPerson(mandate)) {
       const account = serviceAccountKind
         ? { kind: serviceAccountKind }
         : (await db<{ kind: string }[]>`SELECT kind FROM auth.service_accounts WHERE id = ${subject.id}::uuid`)[0];
@@ -257,18 +299,7 @@ const subjectAppAccess = async (
         return true;
       }
     }
-    const authority = await resolveIssuanceAuthority(
-      {
-        sub: subject.id,
-        principal_type: subject.type,
-        access_subject_type: subject.type,
-        access_subject_id: subject.id,
-        credential_kind: "mandate",
-        scopes: [],
-      },
-      "core",
-      db,
-    );
+    const authority = await resolveIssuanceAuthority(mandatePrincipal(mandate), "core", db);
     for (const appId of new Set(appIds)) await requireRegisteredAppAccess(authority, appId, { db });
     return true;
   } catch {
@@ -276,8 +307,12 @@ const subjectAppAccess = async (
   }
 };
 
-const canActForSubject = (authority: MandateInteractiveAuthority | MandateAdminAuthority, subject: MandateSubject): boolean =>
-  authority.kind === "admin" || (subject.type === "user" && subject.id === authority.userId);
+/**
+ * Who may give this authority: create, widen and resume. For an account that acts with all rights of a person that is only
+ * this person, so an administrator does not decide for the account of somebody else.
+ */
+const mayGive = (authority: MandateMutationAuthority, mandate: Pick<Mandate, "subject" | "personId">): boolean =>
+  authority.kind !== "workload" && (authority.userId === mandate.personId || (authority.kind === "admin" && !isAccountOfPerson(mandate)));
 
 const parsePolicyForWorkload = (
   policy: unknown,
@@ -301,8 +336,11 @@ const load = async (mandateId: string, db: SQL): Promise<Mandate | null> => {
   return row ? mapMandate(row) : null;
 };
 
+/** Who may take authority away: pause, revoke and narrow. */
 const mutationAccess = (mandate: Mandate, authority: MandateMutationAuthority): boolean =>
-  authority.kind === "workload" ? authority.ownerAppId === mandate.ownerAppId : canActForSubject(authority, mandate.subject);
+  authority.kind === "workload"
+    ? authority.ownerAppId === mandate.ownerAppId
+    : authority.kind === "admin" || authority.userId === mandate.personId;
 
 const mutationAuditActor = (authority: MandateMutationAuthority): { userId: string } | null =>
   (authority.kind === "interactive" || authority.kind === "admin") && UUID.safeParse(authority.userId).success
@@ -390,14 +428,24 @@ const createMandateInDb = async (
   const workloadType = WorkloadTypeSchema.safeParse(input.workloadType);
   const workloadId = WorkloadIdSchema.safeParse(input.workloadId);
   if (!ownerAppId.success || !workloadType.success || !workloadId.success) return fail(err.badInput("Invalid mandate workload"));
-  if (!canActForSubject(input.authority, input.subject)) return fail(err.forbidden("Cannot create a mandate for this subject"));
+  let personId: string | null = null;
+  if (input.subject.type === "user") personId = input.subject.id;
+  else {
+    const [account] = await db<{ person: string }[]>`SELECT owned_by_user_id AS person FROM auth.service_accounts
+      WHERE id = ${input.subject.id}::uuid AND account_access = 'owner'`;
+    personId = account?.person ?? null;
+  }
+  if (input.subject.type === "service_account" && personId !== null) requireCoreToGive();
+  if (!mayGive(input.authority, { subject: input.subject, personId }))
+    return fail(err.forbidden("Cannot create a mandate for this subject"));
   const policy = parsePolicyForWorkload(input.policy, input);
   if (!policy.ok) return policy;
   const expiresAt = input.expiresAt == null ? null : new Date(input.expiresAt);
   if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() <= Date.now())) {
     return fail(err.badInput("Mandate expiry must be in the future"));
   }
-  const subject = await checkSubject(input.subject, db);
+  if (input.subject.type === "service_account" && personId !== null) await lockAccountOfPerson(input.subject.id, personId, db);
+  const subject = await checkSubject(input.subject, personId, db);
   if (!subject.ok) return subject;
   if (input.subject.type === "service_account") {
     const [account] = await db<{ kind: string }[]>`SELECT kind FROM auth.service_accounts WHERE id = ${input.subject.id}::uuid`;
@@ -441,7 +489,7 @@ const createMandateInDb = async (
       ${input.authority.userId}::uuid
     )
     ON CONFLICT DO NOTHING
-    RETURNING *
+    RETURNING ${mandateColumns()}
   `;
   return row ? ok(mapMandate(row)) : fail(err.conflict("Mandate workload already exists"));
 };
@@ -502,7 +550,13 @@ export const listMandates = async (config: {
   const conditions = [sql`TRUE`];
   if (config.scope.kind === "user") {
     const userId = UUID.safeParse(config.scope.userId);
-    conditions.push(userId.success ? sql`subject_kind = 'user' AND subject_user_id = ${userId.data}::uuid` : sql`FALSE`);
+    conditions.push(
+      userId.success
+        ? sql`(subject_user_id = ${userId.data}::uuid OR subject_service_account_id IN (
+            SELECT account.id FROM auth.service_accounts account
+            WHERE account.owned_by_user_id = ${userId.data}::uuid AND account.account_access = 'owner'))`
+        : sql`FALSE`,
+    );
   } else if (config.scope.kind === "owner") {
     const owner = CapabilityAppIdSchema.safeParse(config.scope.ownerAppId);
     conditions.push(owner.success ? sql`owner_app_id = ${owner.data}` : sql`FALSE`);
@@ -531,7 +585,7 @@ const confirmMandateInDb = async (
   await lockWorkload(existing.ownerAppId, existing.workloadType, existing.workloadId, db);
   const [current] = await db<(MandateRow & { reserved_subject: boolean })[]>`
     ${selectMandate(sql`, EXISTS (
-      SELECT 1 FROM auth.users u WHERE u.id=auth.mandates.subject_user_id
+      SELECT 1 FROM auth.users u WHERE u.id=COALESCE(auth.mandates.subject_user_id, ${accountPersonSql()})
         AND ${reservedEmergencyIdentitySql("u")}
     ) AS reserved_subject`)} WHERE id=${input.mandateId}::uuid
   `;
@@ -557,7 +611,7 @@ const confirmMandateInDb = async (
       AND state <> 'revoked'
       AND confirmed_at IS NULL
       AND confirmation_deadline > now()
-    RETURNING *
+    RETURNING ${mandateColumns()}
   `;
   return row ? ok(mapMandate(row)) : fail(err.conflict("Mandate confirmation expired or changed"));
 };
@@ -590,20 +644,21 @@ const updateMandatePolicyInDb = async (
     // Removing an old policy requires a new activation, never a policy update or resume.
     if (current.policy !== null && policy.data === null)
       return fail(err.forbidden("Activate a new Code version to confirm a policy-free entry"));
-    if (
-      input.authority.kind === "workload" &&
-      current.policy !== null &&
-      policy.data !== null &&
-      !isMandatePolicyNarrowing(current.policy, policy.data)
-    ) {
-      return fail(err.forbidden("Workloads may only narrow mandate policy"));
+    const ofPerson = isAccountOfPerson(current);
+    if (current.policy !== null && policy.data !== null && !isMandatePolicyNarrowing(current.policy, policy.data)) {
+      if (input.authority.kind === "workload") return fail(err.forbidden("Workloads may only narrow mandate policy"));
+      if (!mayGive(input.authority, current))
+        return fail(err.forbidden("Only the person who owns this service account may widen the mandate policy"));
+      if (ofPerson) requireCoreToGive();
     }
     if (JSON.stringify(current.policy) === JSON.stringify(policy.data)) return ok(current);
+    // The database refuses a change of this policy from a version that does not check who may widen it.
+    if (ofPerson) await db`SELECT set_config('cloud.checked_mandate_policy', ${current.id}, true)`;
     const [row] = await db<MandateRow[]>`
       UPDATE auth.mandates
       SET policy = ${policy.data}::jsonb, revision = revision + 1, updated_at = now()
       WHERE id = ${current.id}::uuid AND revision = ${input.expectedRevision}::bigint AND state <> 'revoked'
-      RETURNING *
+      RETURNING ${mandateColumns()}
     `;
     return ok(row ?? null);
   });
@@ -632,11 +687,18 @@ const setMandateState = async (
   const db = options.db ?? sql;
   return changedRow(input.mandateId, input.expectedRevision, input.authority, db, async (current) => {
     if (state === "active" && input.authority.kind === "workload") return fail(err.forbidden("Workloads cannot resume mandates"));
-    if (state === "active" && !(await checkSubject(current.subject, db)).ok) return ok(null);
+    if (state === "active" && isAccountOfPerson(current) && current.personId !== null) {
+      if (!mayGive(input.authority, current))
+        return fail(err.forbidden("Only the person who owns this service account may resume the mandate"));
+      requireCoreToGive();
+      await lockAccountOfPerson(current.subject.id, current.personId, db);
+      const subject = await checkSubject(current.subject, current.personId, db);
+      if (!subject.ok) return subject;
+    } else if (state === "active" && !(await checkSubject(current.subject, current.personId, db)).ok) return ok(null);
     if (
       state === "active" &&
       !(await subjectAppAccess(
-        current.subject,
+        current,
         [
           current.ownerAppId === "runner" && current.workloadType === "code.version" ? "core" : current.ownerAppId,
           ...(current.policy === null || current.policy.apps === "*" ? [] : current.policy.apps),
@@ -653,7 +715,7 @@ const setMandateState = async (
       UPDATE auth.mandates
       SET state = ${state}, revision = revision + 1, updated_at = now()
       WHERE id = ${current.id}::uuid AND revision = ${input.expectedRevision}::bigint AND state = ${current.state}
-      RETURNING *
+      RETURNING ${mandateColumns()}
     `;
     return ok(row ?? null);
   });
@@ -701,7 +763,7 @@ const revokeMandateInDb = async (
         revoked_by_app_id = ${input.authority.kind === "workload" ? input.authority.ownerAppId : null},
         revoke_reason = ${reason}
     WHERE id = ${existing.id}::uuid AND revision = ${input.expectedRevision}::bigint AND state <> 'revoked'
-    RETURNING *
+    RETURNING ${mandateColumns()}
   `;
   return row ? ok(mapMandate(row)) : fail(err.conflict("Mandate changed; read it and retry"));
 };
@@ -749,14 +811,14 @@ export const validateMandateIssueAuthority = async (
   const db = options.db ?? sql;
   const [row] = await db<MandateCurrentRow[]>`
     SELECT mandate.*, service_account.kind AS service_account_kind,
+      CASE WHEN service_account.account_access = 'owner' THEN service_account.owned_by_user_id END AS account_person_id,
       (mandate.expires_at IS NULL OR mandate.expires_at > now()) AS not_expired,
       CASE mandate.subject_kind
         WHEN 'user' THEN user_account.id IS NOT NULL
           AND (user_account.account_expires IS NULL OR user_account.account_expires > now())
           AND NOT ${accountLockedSql(sql`user_account.id`)}
         WHEN 'service_account' THEN service_account.id IS NOT NULL
-          AND service_account.account_access = 'own'
-          AND service_account.owned_by_user_id IS NULL
+          AND (service_account.account_access = 'owner') = (service_account.owned_by_user_id IS NOT NULL)
           AND service_account.status = 'active'
         ELSE false
       END AS subject_active
@@ -769,7 +831,9 @@ export const validateMandateIssueAuthority = async (
   `;
   if (!row || (row.owner_app_id === "core" && row.workload_type === "ai.chat-task"))
     return denyMandateIssue(err.forbidden("Mandate is unavailable"));
-  if (!row.subject_active || (row.subject_kind === "user" && !(await checkSubject(subjectFromRow(row), db)).ok))
+  const personId = row.subject_user_id ?? row.account_person_id;
+  // The query has checked the account already. For an account that acts with all rights of a person, the person decides too.
+  if (!row.subject_active || (personId !== null && !(await checkSubject({ type: "user", id: personId }, personId, db)).ok))
     return denyMandateIssue(err.forbidden("Mandate subject is unavailable"));
   if (row.owner_app_id !== owner.data) {
     return denyMandateIssue(err.forbidden("Mandate owner does not match"));
@@ -808,12 +872,7 @@ export const validateMandateIssueAuthority = async (
   if (row.service_account_kind === "code" && !isCodeVersionWorkload(mandate))
     return denyMandateIssue(err.forbidden("Code requires a Core version mandate"));
   if (
-    !(await subjectAppAccess(
-      mandate.subject,
-      [codeVersion ? "core" : mandate.ownerAppId, target.data],
-      db,
-      row.service_account_kind ?? undefined,
-    ))
+    !(await subjectAppAccess(mandate, [codeVersion ? "core" : mandate.ownerAppId, target.data], db, row.service_account_kind ?? undefined))
   ) {
     return denyMandateIssue(err.forbidden("App access was denied. Ask someone who manages access before running this mandate."));
   }
@@ -821,6 +880,7 @@ export const validateMandateIssueAuthority = async (
     mandateId: mandate.id,
     mandateRevision: mandate.revision,
     subject: mandate.subject,
+    personId: mandate.personId,
     ownerAppId: mandate.ownerAppId,
     workloadType: mandate.workloadType,
     workloadId: mandate.workloadId,

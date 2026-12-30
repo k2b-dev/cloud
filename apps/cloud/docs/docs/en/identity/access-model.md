@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Who may do what
@@ -31,11 +31,24 @@ Cloud uses five words and three rules to explain access.
    in a setting. An app may call platform services without a person
    (`appCaller()`), but that reaches no object.
 3. Background work runs as its owner, like crontab, with the owner's current
-   permissions.
+   permissions. The owner can also let it run through one of their service accounts that
+   have all their rights. Then the history names both.
 
 The administrator is root: able to repair access, but with no automatic access
 to content. The exception is outgoing app mail in the administrator's
 notification view.
+
+## Who decides about background work
+
+A [mandate](/en/docs/identity/background-mandates) lets an application work later
+without a sign-in.
+
+| The mandate acts as | Create, widen, resume | Pause, revoke | After an unlock |
+| --- | --- | --- | --- |
+| A person | This person or an administrator | Also the application that owns the work | Works again |
+| A service account with all rights of its person | Only this person | This person, an administrator, or the application that owns the work | Stays paused until this person resumes it |
+| A service account of a person with rights of its own | Nobody, there is no such mandate | – | – |
+| A service account of the organization or of an object | An administrator | Also the application that owns the work | Works again when the account is enabled |
 
 ## Give a program less than you have
 
