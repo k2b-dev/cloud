@@ -1,0 +1,364 @@
+/**
+ * What a table does beyond the keys that choose and write: its menus, a paste and the formats. It loads as soon as a text
+ * has a table, and takes everything it shares with the grid as `tools`; with imports of its own, the bundler would split
+ * the first part of the editor.
+ */
+import type { EditorView } from "@codemirror/view";
+import { convertHtml, parseClipboardHtml } from "./clipboard-html";
+import type { InlineFormat } from "./format";
+import type { MenuAction } from "./markdown-table";
+import { inspectClipboard } from "./paste-text";
+import type { Spot, TableTarget, TableTools } from "./table";
+import { CELLS, type Change, escapeCell, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import * as T from "./table-ops";
+
+/** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
+export const focusTableTarget = (view: EditorView, { choose, findWrap, firstRow, tablesIn }: TableTools, target: TableTarget | null) => {
+  if (!target || !view.dom.isConnected || view.state.readOnly) return;
+  const tables = tablesIn(view.state);
+  const index = tables.findIndex((table) => table.from === target.tableFrom);
+  const table = tables[index];
+  if (
+    !table ||
+    target.row < firstRow(table) ||
+    gridLine(table, target.row)?.from !== target.rowFrom ||
+    table.lines[0]?.cells[target.column]?.from !== target.columnFrom
+  )
+    return;
+  const wrap = findWrap(view, index);
+  if (wrap) choose(view, wrap, { r: target.row, c: target.column });
+};
+
+/** How long an action waits for the server to have what was typed just before it. */
+const SENT_WITHIN_MS = 3_000;
+
+/** The server plans an action only in a text it knows, so an action right after typing waits for that. */
+const whenSent = (
+  view: EditorView,
+  tools: TableTools,
+  index: number,
+  r: number,
+  c: number,
+  action: MenuAction,
+  options: { follow?: boolean },
+) => {
+  const { tableHost, tablesIn } = tools;
+  const read = () => {
+    const table = tablesIn(view.state)[index];
+    return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
+  };
+  const before = read()?.source;
+  const until = Date.now() + SENT_WITHIN_MS;
+  const focused = view.dom.ownerDocument.activeElement;
+  const check = () => {
+    const host = view.state.facet(tableHost);
+    if (!host?.structure || !view.dom.isConnected) return;
+    const table = read();
+    // Another change came first: the row and column may be others now, and the person can press the keys again.
+    if (!table || table.source !== before) return host.onError("structureFailed");
+    const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
+    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow });
+    else if (Date.now() < until) setTimeout(check, 50);
+    else host.onError("structureUnavailable");
+  };
+  setTimeout(check, 50);
+};
+
+/** Structural actions also work in source mode, without a mounted table widget. */
+export const changeTable = (
+  view: EditorView,
+  tools: TableTools,
+  tableFrom: number,
+  r: number,
+  c: number,
+  action: MenuAction,
+  /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
+  options: { follow?: boolean },
+) => {
+  const { choices, choose, expectChange, findWrap, finish, restructure, tableHost, tablesIn } = tools;
+  // The formulas take over a changed title first, so the action moves formulas that name their columns.
+  const wrote = finish(view);
+  const tables = tablesIn(view.state);
+  const index = tables.findIndex((table) => table.from === tableFrom);
+  const t = tables[index];
+  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return;
+  const host = view.state.facet(tableHost);
+  if (host?.structure) {
+    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, options);
+    if (!host.structure.available()) {
+      host.onError("structureUnavailable");
+      return;
+    }
+    const row = gridLine(t, r);
+    const column = t.lines[0]?.cells[Math.min(c, t.columns - 1)];
+    if (!row || !column) {
+      host.onError("structureFailed");
+      return;
+    }
+    expectChange(view);
+    // A new user gesture while waiting owns the caret. Remote redraws do not.
+    const interactionRoot = view.dom;
+    let follow = options.follow !== false,
+      settled = false;
+    const relinquish = () => {
+      follow = false;
+    };
+    const finish = () => {
+      settled = true;
+      interactionRoot.removeEventListener("pointerdown", relinquish, true);
+      interactionRoot.removeEventListener("keydown", relinquish, true);
+    };
+    queueMicrotask(() => {
+      if (settled) return;
+      interactionRoot.addEventListener("pointerdown", relinquish, true);
+      interactionRoot.addEventListener("keydown", relinquish, true);
+    });
+    // Invocation is synchronous so a host can capture CRDT anchors before any await.
+    try {
+      void host.structure
+        .perform(action, { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c })
+        .then((resolve) => {
+          const focused = view.dom.ownerDocument.activeElement;
+          const ownsFocus =
+            !focused ||
+            focused === view.dom.ownerDocument.body ||
+            view.dom.contains(focused) ||
+            focused.closest(".k2b-gesture-menu__sheet-menu");
+          if (follow && ownsFocus && resolve) focusTableTarget(view, tools, resolve());
+        })
+        .catch(() => host.onError("structureFailed"))
+        .finally(finish);
+    } catch {
+      finish();
+      host.onError("structureFailed");
+    }
+    return;
+  }
+  const ops: Record<MenuAction, (source: string, t: Table) => Change[]> = {
+    completeColumns: (_, t) => T.completeColumns(t),
+    rowAbove: (_, t) => insertRow(t, Math.max(0, r - 1)),
+    rowBelow: (_, t) => insertRow(t, r),
+    colLeft: (_, t) => T.insertColumn(t, c),
+    colRight: (_, t) => T.insertColumn(t, c + 1),
+    deleteRow: (_, t) => T.deleteRow(t, r),
+    deleteCol: (_, t) => T.deleteColumn(t, c),
+    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
+    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
+    moveColLeft: (_, t) => T.moveColumn(t, c, c - 1),
+    moveColRight: (_, t) => T.moveColumn(t, c, c + 1),
+    toggleHeader: (source, t) => T.toggleHeader(source, t),
+    deleteTable: (_, t) => T.deleteTable(t),
+    alignLeft: (_, t) => T.setAlign(t, c, "left"),
+    alignCenter: (_, t) => T.setAlign(t, c, "center"),
+    alignRight: (_, t) => T.setAlign(t, c, "right"),
+  };
+  const next = {
+    moveRowUp: [r - 1, c],
+    moveRowDown: [r + 1, c],
+    moveColLeft: [r, c - 1],
+    moveColRight: [r, c + 1],
+    toggleHeader: [hasHeader(t) ? r + 1 : Math.max(0, r - 1), c],
+    rowAbove: [r === 0 ? 1 : r, c],
+    rowBelow: [r + 1, c],
+    colLeft: [r, c],
+    colRight: [r, c + 1],
+    deleteRow: [Math.max(1, r - 1), c],
+    deleteCol: [r, Math.max(0, c - 1)],
+  } as Record<string, [number, number]>;
+  if (!restructure(view, t, T.stepOf(t, action, r, c), ops[action]) || options.follow === false) return;
+  if (action === "deleteTable") {
+    choices.delete(view);
+    view.focus();
+    view.dispatch({ selection: { anchor: Math.min(t.from, view.state.doc.length) } });
+    return;
+  }
+  const target = next[action] ?? [r, c];
+  const wrap = findWrap(view, index);
+  // A modal sheet makes the grid inert. The choice still follows, and the focus returns when the sheet closes.
+  if (wrap) choose(view, wrap, { r: target[0]!, c: target[1]! });
+};
+
+/** Cells one paste may write; larger blocks are refused visibly instead of running thousands of transactions. */
+const MAX_PASTE_CELLS = 2000;
+
+/** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
+const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
+  const { ChangeSet, choose, currentTable, expectChange, findTables, setCellText, tableHost, Text, writeCells } = tools;
+  const host = view.state.facet(tableHost);
+  const cellCount = grid.reduce((n, row) => n + row.length, 0);
+  if (view.state.readOnly) return;
+  if (cellCount > (host?.maxPasteCells ?? MAX_PASTE_CELLS)) {
+    host?.onError("pasteTooLarge");
+    wrap.dispatchEvent(new CustomEvent("k2b-ste-paste-too-large", { bubbles: true, detail: { cells: cellCount, max: MAX_PASTE_CELLS } }));
+    return;
+  }
+  const initial = currentTable(view, wrap);
+  if (!initial) return;
+  // One transaction gives paste a single undo step and avoids a partial paste.
+  const before = view.state.sliceDoc(initial.from, initial.to);
+  let text = before;
+  let composed = ChangeSet.empty(text.length);
+  let t = findTables(text)[0]!;
+  const apply = (changes: Change[]) => {
+    const set = ChangeSet.of(
+      changes.map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
+      text.length,
+    );
+    text = set.apply(Text.of(text.split("\n"))).toString();
+    composed = composed.compose(set);
+    t = findTables(text)[0]!;
+  };
+  const columns = at.c + Math.max(...grid.map((row) => row.length));
+  const wider = columns > initial.columns;
+  while (t.columns < columns) apply(T.insertColumn(t, t.columns));
+  const missing = at.r + grid.length - rowCount(t);
+  if (missing > 0) apply(insertRow(t, rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
+  if (grid.some((row, i) => gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
+  apply(grid.flatMap((row, i) => row.flatMap((value, j) => setCellText(t, at.r + i, at.c + j, raw ? value : escapeCell(value)))));
+  if (wider && host?.structure) {
+    // Only the host adds columns to a table that others write in.
+    const { available, replaceSource } = host.structure;
+    if (!replaceSource || !available()) return host.onError("structureUnavailable");
+    const [header] = initial.lines;
+    expectChange(view);
+    replaceSource({ tableFrom: initial.from, rowFrom: header!.from, columnFrom: header!.cells[0]!.from, row: 0, column: 0 }, before, text, {
+      row: at.r,
+      column: at.c,
+    }).then(
+      (resolve) => resolve && focusTableTarget(view, tools, resolve()),
+      () => host.onError("structureFailed"),
+    );
+    return;
+  }
+  const changes: Change[] = [];
+  composed.iterChanges((from, to, _newFrom, _newTo, insert) =>
+    changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
+  );
+  writeCells(view, initial, changes);
+  choose(view, wrap, at, { r: at.r + grid.length - 1, c: columns - 1 });
+};
+
+/** A paste into the chosen or open cell. */
+export const pasteCells = (view: EditorView, tools: TableTools, wrap: HTMLElement, event: ClipboardEvent) => {
+  const { areaOf, choices, findTables, finish, tableHost } = tools;
+  const data = event.clipboardData;
+  const choice = choices.get(view);
+  if (view.state.readOnly || !data || !choice) return;
+  const host = view.state.facet(tableHost);
+  const clipboard = inspectClipboard(
+    data,
+    { maxLength: host?.maxLength ?? Infinity, maxPasteCells: host?.maxPasteCells ?? MAX_PASTE_CELLS },
+    findTables,
+  );
+  if ("error" in clipboard) return host?.onError(clipboard.error);
+  const { html, text, images, files } = clipboard;
+  if (images) host?.onDroppedImages?.(images, files);
+  const copied: string[][] | null = data.getData(CELLS) ? JSON.parse(data.getData(CELLS)) : null;
+  const grid = copied ?? (html ? htmlTableGrid(html) : null) ?? T.parseTsv(text);
+  const inline = ((html && convertHtml(html, false)?.markdown) || text).replace(/\s*\r?\n\s*/g, " ");
+  const { r0, r1, c0, c1 } = areaOf(choice);
+  if (choice.edit && !(grid && (grid.length > 1 || grid[0]!.length > 1))) document.execCommand("insertText", false, inline);
+  else if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
+    finish(view);
+    pasteGrid(view, tools, wrap, { r: r0, c: c0 }, grid, !!copied);
+  } else if (copied || inline) {
+    // One value fills every chosen cell.
+    const value = copied?.[0]?.[0] ?? inline;
+    pasteGrid(
+      view,
+      tools,
+      wrap,
+      { r: r0, c: c0 },
+      Array.from({ length: r1 - r0 + 1 }, () => Array.from({ length: c1 - c0 + 1 }, () => value)),
+      !!copied,
+    );
+  }
+};
+
+/** First `<table>` of pasted HTML as a grid (Excel, Sheets, Word, web pages). */
+const htmlTableGrid = (html: string): string[][] | null => {
+  const doc = parseClipboardHtml(html);
+  const table = doc.querySelector("table");
+  if (!table) return null;
+  const rows = [...table.querySelectorAll("tr")].map((tr) =>
+    [...tr.querySelectorAll("th,td")].map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim()),
+  );
+  return rows.filter((row) => row.length).length ? rows.filter((row) => row.length) : null;
+};
+
+/** Formats the selection in the open cell, or everything in the chosen ones, instead of the hidden caret of the text. */
+export const formatCells = (view: EditorView, tools: TableTools, wrap: HTMLElement, name: InlineFormat): void => {
+  const { areaOf, cellAtPos, cellDisplayMap, cellOf, ChangeSet, choices, dispatchChanges, EditorSelection, EditorState, fieldOf } = tools;
+  const { findTables, formatLabels, formatMarker, inlineFormat, open, queueSelection, selectionOffsets, setCellText, show, sources } =
+    tools;
+  const { sync, tableHost, tableOf, titleOf, write, writeCells } = tools;
+  const source = sources.get(wrap);
+  if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
+    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
+    return;
+  }
+  const choice = choices.get(view);
+  const table = tableOf(view);
+  if (!choice || !table || view.state.readOnly) return;
+  const { edit } = choice;
+  const field = fieldOf(wrap);
+  if (edit && field.ownerDocument.activeElement === field) edit.caret = selectionOffsets(field);
+  let doc = view.state.doc;
+  let first = ChangeSet.empty(doc.length);
+  const ranges: ReturnType<typeof EditorSelection.range>[] = [];
+  if (edit && edit.from !== null) {
+    const { offsets } = cellDisplayMap(edit.base);
+    const position = (offset: number) => edit.from! + (offsets[offset] ?? edit.base.length);
+    ranges.push(EditorSelection.range(position(edit.caret[0]), position(edit.caret[1])));
+  } else {
+    const { r0, r1, c0, c1 } = areaOf(choice);
+    const one = r0 === r1 && c0 === c1;
+    let t = table;
+    if (one && !cellOf(t, choice.a)) {
+      // A short row gets its cell together with the format.
+      first = view.state.changes(setCellText(t, r0, c0, ""));
+      doc = first.apply(doc);
+      t = findTables(doc.toString()).find(({ from }) => from === table.from)!;
+    }
+    const marker = formatMarker(name);
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const cell = cellOf(t, { r, c });
+        if (!cell || (!cell.text && !one)) continue;
+        // A cell that has the format already loses it.
+        const inside = marker && cell.text.length > 2 * marker.length && cell.text.startsWith(marker) && cell.text.endsWith(marker);
+        const by = inside ? marker.length : 0;
+        ranges.push(EditorSelection.range(cell.from + by, cell.to - by));
+      }
+  }
+  if (!ranges.length) return;
+  const base = EditorState.create({
+    doc,
+    selection: EditorSelection.create(ranges),
+    extensions: [EditorState.allowMultipleSelections.of(true), formatLabels.of(view.state.facet(formatLabels))],
+  });
+  const formatted = base.update(inlineFormat(base, name));
+  const changes: Change[] = [];
+  first.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
+  // An empty cell and a link need more typing, so the cell opens for it.
+  if (!edit && ranges.length === 1 && (ranges[0]!.empty || name === "link")) open(view, wrap);
+  const now = choice.edit;
+  const { anchor, head } = formatted.newSelection.main;
+  if (!now) {
+    writeCells(view, table, changes);
+    show(view, wrap);
+    return;
+  }
+  now.title ??= choice.a.r === 0 ? { title: titleOf(table, choice.a.c), start: table, shown: new Set() } : undefined;
+  if (!now.wrote) now.closeUndo = view.state.facet(tableHost)?.groupUndo?.();
+  if (!dispatchChanges(view, changes, "whole", { anchor, head })) return;
+  now.wrote = true;
+  const hit = cellAtPos(view.state, head);
+  if (!hit) return;
+  now.title?.shown.add(titleOf(hit.table, hit.c));
+  sync(view, now, hit.cell.from, hit.cell.to);
+  show(view, wrap);
+  fieldOf(wrap).focus({ preventScroll: true });
+  write(fieldOf(wrap), now, { anchor, head });
+  queueSelection(view);
+};

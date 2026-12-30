@@ -34,18 +34,13 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import {
-  convertClipboardHtml,
-  htmlClipboardReady,
-  inspectClipboard,
-  loadHtmlClipboard,
-  openTableSource,
-  parseClipboardHtml,
-} from "./clipboard";
+import { type Deferred, deferredParts, loadDeferredParts } from "./clipboard";
 import { clipboardLoading } from "./clipboard-loading";
 import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
+import { CELLS, hasHeader } from "./table-lines";
+import { actionAllowed } from "./table-ops";
 import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
@@ -110,7 +105,7 @@ export type MenuAction = T.MenuAction;
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
 
-type Spot = { r: number; c: number };
+export type Spot = { r: number; c: number };
 /** What a person writes in the chosen cell: from the first letter, or from opening it, until they leave it. */
 type Edit = {
   /** Typing replaced the content, so the arrow keys go on to the next cell. */
@@ -245,7 +240,6 @@ const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
   } else selection.setBaseAndExtent(el, 0, el, 0);
 };
 
-export const hasHeader = (t: T.Table) => t.lines[0]!.cells.some((cell) => cell.text.length > 0);
 const firstRow = (t: T.Table) => (hasHeader(t) ? 0 : 1);
 const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
@@ -394,29 +388,23 @@ type SourceSession = {
 const sources = new WeakMap<HTMLElement, SourceSession>();
 
 /**
- * What the source editor uses of this file and its libraries: with imports of its own, the bundler would split them all.
- * A function, so that an editor without the source editor does not carry them.
+ * Runs something that no first key needs. That part loads as soon as a text has a table. An action that comes earlier
+ * waits for it, and goes on only in the text it was meant for.
  */
-const sourceTools = () => ({
-  ...{ Compartment, EditorState, EditorView, history, historyKeymap, keymap },
-  ...{ applyChanges: T.applyChanges, cellChanges: T.cellChanges, completeColumns: T.completeColumns, displayCell: T.displayCell },
-  ...{ findTables: T.findTables, gridLine: T.gridLine, rowCount: T.rowCount, scanTables, shapeOf, tableIssues },
-  ...{ cellAtPos, currentTable, sources, tableHost },
-  chosen: (view: EditorView) => choices.get(view)?.a,
-  choose: (view: EditorView, wrap: HTMLElement, spot: Spot) => choose(view, wrap, spot),
-  finish: (view: EditorView) => finish(view),
-  focusTableTarget: (view: EditorView, target: TableTarget | null) => focusTableTarget(view, target),
-  replace: (view: EditorView, changes: T.Change[]) => dispatchChanges(view, changes, "whole"),
-});
-export type SourceTools = ReturnType<typeof sourceTools>;
-/** Opens the Markdown of one table in its place. That editor loads with the first focus. */
-export const editTableSource = (view: EditorView, wrap: HTMLElement): void => {
-  if (htmlClipboardReady()) return openTableSource(view, wrap, sourceTools());
-  loadHtmlClipboard().then(
-    () => wrap.isConnected && editTableSource(view, wrap),
-    () => view.state.facet(tableHost)?.onError("structureFailed"),
-  );
+const later = (view: EditorView, run: (parts: Deferred) => void): void => {
+  const parts = deferredParts();
+  if (parts) return run(parts);
+  const { doc } = view.state;
+  const failed = () => view.state.facet(tableHost)?.onError("structureFailed");
+  loadDeferredParts().then(() => {
+    if (view.dom.isConnected && view.state.doc.eq(doc)) later(view, run);
+    else if (view.dom.isConnected) failed();
+  }, failed);
 };
+
+/** Opens the Markdown of one table in its place. */
+export const editTableSource = (view: EditorView, wrap: HTMLElement): void =>
+  later(view, ({ openTableSource }) => openTableSource(view, wrap, sourceTools()));
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   // While the document opens, the grid keeps the look and the room of one that can be edited.
@@ -437,6 +425,8 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   // The rest stays until this changes. A new grid does not have it yet.
   if (grid?.getAttribute("aria-readonly") === String(!on)) return;
   grid?.setAttribute("aria-readonly", String(!on));
+  // The menus and a paste load now, so they are there before anybody needs them. A focus tries again.
+  if (looksEditable) loadDeferredParts().catch(() => {});
   const field = fieldOf(wrap);
   const waited = field.contentEditable === "false";
   field.contentEditable = on ? "plaintext-only" : "false";
@@ -1112,31 +1102,6 @@ const lastRow = (wrap: HTMLElement | null, t: T.Table) => {
   return wrap?.querySelector(`tr[data-r="${last}"] [data-notebook-total]`) ? last - 1 : last;
 };
 
-/** Source identities, never visual row indexes, decide menu and shortcut boundaries. */
-const actionAllowed = (t: T.Table, r: number, c: number, action: MenuAction): boolean => {
-  if (!Number.isInteger(r) || !Number.isInteger(c) || r < 0 || r >= T.rowCount(t) || c < 0 || c >= T.width(t)) return false;
-  switch (action) {
-    case "rowAbove":
-    case "deleteRow":
-      return r > 0;
-    case "moveRowUp":
-      return r > 1;
-    case "moveRowDown":
-      return r > 0 && r < T.rowCount(t) - 1;
-    case "deleteCol":
-      return t.columns > 1 || c >= t.columns;
-    case "moveColLeft":
-    case "moveColRight":
-      return (
-        c < t.columns && (action === "moveColLeft" ? c > 0 : c < t.columns - 1) && t.lines.every((line) => line.cells.length === t.columns)
-      );
-    case "toggleHeader":
-      return hasHeader(t) || !!(t.lines[2]?.cells.some((cell) => cell.text) && t.lines[2].cells.length <= t.columns);
-    default:
-      return true;
-  }
-};
-
 export const tableActionEnabled = (view: EditorView, wrap: HTMLElement, action: MenuAction): boolean => {
   const t = currentTable(view, wrap),
     choice = choices.get(view);
@@ -1195,47 +1160,11 @@ export const runMenuAction = (view: EditorView, wrap: HTMLElement, action: MenuA
   if (t && choice) runTableAction(view, t.from, choice.a.r, choice.a.c, action);
 };
 
-/** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
-const focusTableTarget = (view: EditorView, target: TableTarget | null) => {
-  if (!target || !view.dom.isConnected || view.state.readOnly) return;
-  const tables = tablesIn(view.state);
-  const index = tables.findIndex((table) => table.from === target.tableFrom);
-  const table = tables[index];
-  if (
-    !table ||
-    target.row < firstRow(table) ||
-    T.gridLine(table, target.row)?.from !== target.rowFrom ||
-    table.lines[0]?.cells[target.column]?.from !== target.columnFrom
-  )
-    return;
-  const wrap = findWrap(view, index);
-  if (wrap) choose(view, wrap, { r: target.row, c: target.column });
-};
-
-/** How long an action waits for the server to have what was typed just before it. */
-const SENT_WITHIN_MS = 3_000;
-
-/** The server plans an action only in a text it knows, so an action right after typing waits for that. */
-const whenSent = (view: EditorView, index: number, r: number, c: number, action: MenuAction, options: { follow?: boolean }) => {
-  const read = () => {
-    const table = tablesIn(view.state)[index];
-    return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
-  };
-  const before = read()?.source;
-  const until = Date.now() + SENT_WITHIN_MS;
-  const focused = view.dom.ownerDocument.activeElement;
-  const check = () => {
-    const host = view.state.facet(tableHost);
-    if (!host?.structure || !view.dom.isConnected) return;
-    const table = read();
-    // Another change came first: the row and column may be others now, and the person can press the keys again.
-    if (!table || table.source !== before) return host.onError("structureFailed");
-    const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
-    if (host.structure.available()) runTableAction(view, table.from, r, c, action, { follow });
-    else if (Date.now() < until) setTimeout(check, 50);
-    else host.onError("structureUnavailable");
-  };
-  setTimeout(check, 50);
+/** Changes rows or columns in one step, together with the formulas that name them. */
+const restructure = (view: EditorView, t: T.Table, step: T.TableStep | null, plan: (source: string, t: T.Table) => T.Change[]) => {
+  const edits = (step && view.state.facet(tableHost)?.formulas?.move(t, step)) ?? [];
+  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, edits, plan);
+  return dispatchChanges(view, [...cells, ...structure], "whole");
 };
 
 /** Structural actions also work in source mode, without a mounted table widget. */
@@ -1248,113 +1177,19 @@ export const runTableAction = (
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   options: { follow?: boolean } = {},
 ) => {
-  // The formulas take over a changed title first, so the action moves formulas that name their columns.
-  const wrote = finish(view);
-  const tables = tablesIn(view.state);
-  const index = tables.findIndex((table) => table.from === tableFrom);
-  const t = tables[index];
-  if (!t || view.state.readOnly || !actionAllowed(t, r, c, action)) return;
-  const host = view.state.facet(tableHost);
-  // F3 A: only a new row at the end is safe without the server.
-  if (host?.structure && !(action === "rowBelow" && r >= lastRow(findWrap(view, index), t))) {
-    if (wrote && !host.structure.available()) return whenSent(view, index, r, c, action, options);
-    if (!host.structure.available()) {
-      host.onError("structureUnavailable");
-      return;
-    }
-    const row = T.gridLine(t, r);
-    const column = t.lines[0]?.cells[Math.min(c, t.columns - 1)];
-    if (!row || !column) {
-      host.onError("structureFailed");
-      return;
-    }
-    expectChange(view);
-    // A new user gesture while waiting owns the caret. Remote redraws do not.
-    const interactionRoot = view.dom;
-    let follow = options.follow !== false,
-      settled = false;
-    const relinquish = () => {
-      follow = false;
-    };
-    const finish = () => {
-      settled = true;
-      interactionRoot.removeEventListener("pointerdown", relinquish, true);
-      interactionRoot.removeEventListener("keydown", relinquish, true);
-    };
-    queueMicrotask(() => {
-      if (settled) return;
-      interactionRoot.addEventListener("pointerdown", relinquish, true);
-      interactionRoot.addEventListener("keydown", relinquish, true);
-    });
-    // Invocation is synchronous so a host can capture CRDT anchors before any await.
-    try {
-      void host.structure
-        .perform(action, { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c })
-        .then((resolve) => {
-          const focused = view.dom.ownerDocument.activeElement;
-          const ownsFocus =
-            !focused ||
-            focused === view.dom.ownerDocument.body ||
-            view.dom.contains(focused) ||
-            focused.closest(".k2b-gesture-menu__sheet-menu");
-          if (follow && ownsFocus && resolve) focusTableTarget(view, resolve());
-        })
-        .catch(() => host.onError("structureFailed"))
-        .finally(finish);
-    } catch {
-      finish();
-      host.onError("structureFailed");
-    }
-    return;
-  }
-  const ops: Record<MenuAction, (source: string, t: T.Table) => T.Change[]> = {
-    completeColumns: (_, t) => T.completeColumns(t),
-    rowAbove: (_, t) => T.insertRow(t, Math.max(0, r - 1)),
-    rowBelow: (_, t) => T.insertRow(t, r),
-    colLeft: (_, t) => T.insertColumn(t, c),
-    colRight: (_, t) => T.insertColumn(t, c + 1),
-    deleteRow: (_, t) => T.deleteRow(t, r),
-    deleteCol: (_, t) => T.deleteColumn(t, c),
-    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
-    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
-    moveColLeft: (_, t) => T.moveColumn(t, c, c - 1),
-    moveColRight: (_, t) => T.moveColumn(t, c, c + 1),
-    toggleHeader: (source, t) => T.toggleHeader(source, t),
-    deleteTable: (_, t) => T.deleteTable(t),
-    alignLeft: (_, t) => T.setAlign(t, c, "left"),
-    alignCenter: (_, t) => T.setAlign(t, c, "center"),
-    alignRight: (_, t) => T.setAlign(t, c, "right"),
-  };
-  const step = T.stepOf(t, action, r, c);
-  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, (step && host?.formulas?.move(t, step)) ?? [], ops[action]);
-  const next = {
-    moveRowUp: [r - 1, c],
-    moveRowDown: [r + 1, c],
-    moveColLeft: [r, c - 1],
-    moveColRight: [r, c + 1],
-    toggleHeader: [hasHeader(t) ? r + 1 : Math.max(0, r - 1), c],
-    rowAbove: [r === 0 ? 1 : r, c],
-    rowBelow: [r + 1, c],
-    colLeft: [r, c],
-    colRight: [r, c + 1],
-    deleteRow: [Math.max(1, r - 1), c],
-    deleteCol: [r, Math.max(0, c - 1)],
-  } as Record<string, [number, number]>;
-  if (!dispatchChanges(view, [...cells, ...structure], "whole") || options.follow === false) return;
-  if (action === "deleteTable") {
-    choices.delete(view);
-    view.focus();
-    view.dispatch({ selection: { anchor: Math.min(t.from, view.state.doc.length) } });
-    return;
-  }
-  const target = next[action] ?? [r, c];
-  const wrap = findWrap(view, index);
-  // A modal sheet makes the grid inert. The choice still follows, and the focus returns when the sheet closes.
-  if (wrap) choose(view, wrap, { r: target[0]!, c: target[1]! });
+  const at = () => tablesIn(view.state).findIndex((table) => table.from === tableFrom);
+  const index = at();
+  const t = tablesIn(view.state)[index];
+  // A new row at the end is safe without the server, and the next letters already belong into it.
+  if (!t || view.state.readOnly || action !== "rowBelow" || r < lastRow(findWrap(view, index), t))
+    return later(view, ({ changeTable }) => changeTable(view, tableTools, tableFrom, r, c, action, options));
+  // The formulas take over a changed title first.
+  finish(view);
+  const now = tablesIn(view.state)[at()];
+  if (!now || !restructure(view, now, { kind: "insert", axis: "row", at: r + 1 }, (_, t) => T.insertRow(t, r))) return;
+  const wrap = findWrap(view, at());
+  if (wrap && options.follow !== false) choose(view, wrap, { r: r + 1, c });
 };
-
-/** The raw content of copied cells, beside what they show: a formula stays one. */
-const CELLS = "application/x-k2b-cells";
 
 const copyCells = (view: EditorView, event: ClipboardEvent): boolean => {
   const choice = choices.get(view),
@@ -1393,96 +1228,6 @@ const writeCells = (view: EditorView, t: T.Table, changes: T.Change[]) => {
   const now = tableOf(view);
   for (let c = 0; now && c < t.columns; c++)
     if (titleOf(now, c) !== titleOf(t, c)) renameTitle(view, c, { title: titleOf(t, c), start: t, shown: new Set([titleOf(now, c)]) });
-};
-
-/** Cells one paste may write; larger blocks are refused visibly instead of running thousands of transactions. */
-const MAX_PASTE_CELLS = 2000;
-
-/** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
-const pasteGrid = (view: EditorView, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const host = view.state.facet(tableHost);
-  const cellCount = grid.reduce((n, row) => n + row.length, 0);
-  if (view.state.readOnly) return;
-  if (cellCount > (host?.maxPasteCells ?? MAX_PASTE_CELLS)) {
-    host?.onError("pasteTooLarge");
-    wrap.dispatchEvent(new CustomEvent("k2b-ste-paste-too-large", { bubbles: true, detail: { cells: cellCount, max: MAX_PASTE_CELLS } }));
-    return;
-  }
-  const initial = currentTable(view, wrap);
-  if (!initial) return;
-  // One transaction gives paste a single undo step and avoids a partial paste.
-  const before = view.state.sliceDoc(initial.from, initial.to);
-  let text = before;
-  let composed = ChangeSet.empty(text.length);
-  let t = T.findTables(text)[0]!;
-  const apply = (changes: T.Change[]) => {
-    const set = ChangeSet.of(
-      changes.map((change) => ({ ...change, insert: Text.of(change.insert.split("\n")) })),
-      text.length,
-    );
-    text = set.apply(Text.of(text.split("\n"))).toString();
-    composed = composed.compose(set);
-    t = T.findTables(text)[0]!;
-  };
-  const columns = at.c + Math.max(...grid.map((row) => row.length));
-  const wider = columns > initial.columns;
-  while (t.columns < columns) apply(T.insertColumn(t, t.columns));
-  const missing = at.r + grid.length - T.rowCount(t);
-  if (missing > 0) apply(T.insertRow(t, T.rowCount(t) - 1).map((change) => ({ ...change, insert: change.insert.repeat(missing) })));
-  if (grid.some((row, i) => T.gridLine(t, at.r + i)!.cells.length < at.c + row.length)) apply(T.completeColumns(t));
-  apply(grid.flatMap((row, i) => row.flatMap((value, j) => T.setCellText(t, at.r + i, at.c + j, raw ? value : T.escapeCell(value)))));
-  if (wider && host?.structure) {
-    // Only the host adds columns to a table that others write in.
-    const { available, replaceSource } = host.structure;
-    if (!replaceSource || !available()) return host.onError("structureUnavailable");
-    const [header] = initial.lines;
-    expectChange(view);
-    replaceSource({ tableFrom: initial.from, rowFrom: header!.from, columnFrom: header!.cells[0]!.from, row: 0, column: 0 }, before, text, {
-      row: at.r,
-      column: at.c,
-    }).then(
-      (resolve) => resolve && focusTableTarget(view, resolve()),
-      () => host.onError("structureFailed"),
-    );
-    return;
-  }
-  const changes: T.Change[] = [];
-  composed.iterChanges((from, to, _newFrom, _newTo, insert) =>
-    changes.push({ from: initial.from + from, to: initial.from + to, insert: insert.toString() }),
-  );
-  writeCells(view, initial, changes);
-  choose(view, wrap, at, { r: at.r + grid.length - 1, c: columns - 1 });
-};
-
-const paste = (view: EditorView, wrap: HTMLElement, event: ClipboardEvent) => {
-  event.preventDefault();
-  const data = event.clipboardData;
-  const choice = choices.get(view);
-  if (view.state.readOnly || !data || !choice) return;
-  const host = view.state.facet(tableHost);
-  const clipboard = inspectClipboard(data, { maxLength: host?.maxLength ?? Infinity, maxPasteCells: host?.maxPasteCells ?? 2000 });
-  if ("error" in clipboard) return host?.onError(clipboard.error);
-  const { html, text, images, files } = clipboard;
-  if (images) host?.onDroppedImages?.(images, files);
-  const copied: string[][] | null = data.getData(CELLS) ? JSON.parse(data.getData(CELLS)) : null;
-  const grid = copied ?? (html ? htmlTableGrid(html) : null) ?? T.parseTsv(text);
-  const inline = ((html && convertClipboardHtml(html, false)?.markdown) || text).replace(/\s*\r?\n\s*/g, " ");
-  const { r0, r1, c0, c1 } = areaOf(choice);
-  if (choice.edit && !(grid && (grid.length > 1 || grid[0]!.length > 1))) document.execCommand("insertText", false, inline);
-  else if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
-    finish(view);
-    pasteGrid(view, wrap, { r: r0, c: c0 }, grid, !!copied);
-  } else if (copied || inline) {
-    // One value fills every chosen cell.
-    const value = copied?.[0]?.[0] ?? inline;
-    pasteGrid(
-      view,
-      wrap,
-      { r: r0, c: c0 },
-      Array.from({ length: r1 - r0 + 1 }, () => Array.from({ length: c1 - c0 + 1 }, () => value)),
-      !!copied,
-    );
-  }
 };
 
 /** Undo and redo end the writing, and the field goes to the cell that they changed. */
@@ -1828,81 +1573,20 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
   field.addEventListener("cut", (event) => {
     if (!view.state.readOnly && copyCells(view, event)) clearCells(view, wrap);
   });
-  field.addEventListener("paste", (event) => paste(view, wrap, event));
+  field.addEventListener("paste", (event) => {
+    event.preventDefault();
+    const parts = deferredParts();
+    if (parts) return parts.pasteCells(view, tableTools, wrap, event);
+    // `clipboardLoading` keeps everything else until the parts are there.
+    if (!view.state.readOnly) document.execCommand("insertText", false, event.clipboardData?.getData("text/plain"));
+  });
 };
 
 /** Formats the selection in the open cell, or everything in the chosen ones, instead of the hidden caret of the text. */
 export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean => {
-  const choice = choices.get(view);
   const wrap = chosenWrap(view);
-  const table = tableOf(view);
-  const source = wrap && sources.get(wrap);
-  if (source?.element.contains(view.dom.ownerDocument.activeElement)) {
-    if (!view.state.readOnly && !source.editor.state.readOnly) source.editor.dispatch(inlineFormat(source.editor.state, name));
-    return true;
-  }
-  if (!choice || !wrap || !table || view.state.readOnly) return false;
-  const { edit } = choice;
-  const field = fieldOf(wrap);
-  if (edit && field.ownerDocument.activeElement === field) edit.caret = selectionOffsets(field);
-  let doc = view.state.doc;
-  let first = ChangeSet.empty(doc.length);
-  const ranges: ReturnType<typeof EditorSelection.range>[] = [];
-  if (edit && edit.from !== null) {
-    const { offsets } = T.cellDisplayMap(edit.base);
-    const position = (offset: number) => edit.from! + (offsets[offset] ?? edit.base.length);
-    ranges.push(EditorSelection.range(position(edit.caret[0]), position(edit.caret[1])));
-  } else {
-    const { r0, r1, c0, c1 } = areaOf(choice);
-    const one = r0 === r1 && c0 === c1;
-    let t = table;
-    if (one && !cellOf(t, choice.a)) {
-      // A short row gets its cell together with the format.
-      first = view.state.changes(T.setCellText(t, r0, c0, ""));
-      doc = first.apply(doc);
-      t = T.findTables(doc.toString()).find(({ from }) => from === table.from)!;
-    }
-    const marker = formatMarker(name);
-    for (let r = r0; r <= r1; r++)
-      for (let c = c0; c <= c1; c++) {
-        const cell = cellOf(t, { r, c });
-        if (!cell || (!cell.text && !one)) continue;
-        // A cell that has the format already loses it.
-        const inside = marker && cell.text.length > 2 * marker.length && cell.text.startsWith(marker) && cell.text.endsWith(marker);
-        const by = inside ? marker.length : 0;
-        ranges.push(EditorSelection.range(cell.from + by, cell.to - by));
-      }
-  }
-  if (!ranges.length) return true;
-  const base = EditorState.create({
-    doc,
-    selection: EditorSelection.create(ranges),
-    extensions: [EditorState.allowMultipleSelections.of(true), formatLabels.of(view.state.facet(formatLabels))],
-  });
-  const formatted = base.update(inlineFormat(base, name));
-  const changes: T.Change[] = [];
-  first.compose(formatted.changes).iterChanges((from, to, _a, _b, insert) => changes.push({ from, to, insert: insert.toString() }));
-  // An empty cell and a link need more typing, so the cell opens for it.
-  if (!edit && ranges.length === 1 && (ranges[0]!.empty || name === "link")) open(view, wrap);
-  const now = choice.edit;
-  const { anchor, head } = formatted.newSelection.main;
-  if (!now) {
-    writeCells(view, table, changes);
-    show(view, wrap);
-    return true;
-  }
-  now.title ??= choice.a.r === 0 ? { title: titleOf(table, choice.a.c), start: table, shown: new Set() } : undefined;
-  if (!now.wrote) now.closeUndo = view.state.facet(tableHost)?.groupUndo?.();
-  if (!dispatchChanges(view, changes, "whole", { anchor, head })) return true;
-  now.wrote = true;
-  const hit = cellAtPos(view.state, head);
-  if (!hit) return true;
-  now.title?.shown.add(titleOf(hit.table, hit.c));
-  sync(view, now, hit.cell.from, hit.cell.to);
-  show(view, wrap);
-  fieldOf(wrap).focus({ preventScroll: true });
-  write(fieldOf(wrap), now, { anchor, head });
-  queueSelection(view);
+  if (!wrap || (view.state.readOnly && !sources.get(wrap)?.element.contains(view.dom.ownerDocument.activeElement))) return false;
+  later(view, ({ formatCells }) => formatCells(view, tableTools, wrap, name));
   return true;
 };
 
@@ -1970,17 +1654,6 @@ const leave = (view: EditorView, wrap: HTMLElement, where: "before" | "after") =
   const anchor = where === "before" ? Math.max(0, t.from - 1) : Math.min(view.state.doc.length, t.to + 1);
   view.focus();
   own(view, () => view.dispatch({ selection: { anchor }, scrollIntoView: true }));
-};
-
-/** First `<table>` of pasted HTML as a grid (Excel, Sheets, Word, web pages). */
-export const htmlTableGrid = (html: string): string[][] | null => {
-  const doc = parseClipboardHtml(html);
-  const table = doc.querySelector("table");
-  if (!table) return null;
-  const rows = [...table.querySelectorAll("tr")].map((tr) =>
-    [...tr.querySelectorAll("th,td")].map((cell) => (cell.textContent ?? "").replace(/\s+/g, " ").trim()),
-  );
-  return rows.filter((row) => row.length).length ? rows.filter((row) => row.length) : null;
 };
 
 const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc): DecorationSet => {
@@ -2097,3 +1770,20 @@ export const tableGrid = (): Extension => [
   keepTextBeside,
   followChanges,
 ];
+
+/** What `table-changes.ts` uses of this file and its libraries. */
+const tableTools = {
+  ...{ areaOf, cellAtPos, cellDisplayMap: T.cellDisplayMap, cellOf, ChangeSet, choices, choose, currentTable, dispatchChanges },
+  ...{ EditorSelection, EditorState, expectChange, fieldOf, findTables: T.findTables, findWrap, finish },
+  ...{ firstRow, formatLabels, formatMarker, inlineFormat, open, queueSelection, restructure },
+  ...{ selectionOffsets, setCellText: T.setCellText, show, sources, sync, tableHost, tableOf, tablesIn, Text, titleOf, write, writeCells },
+};
+export type TableTools = typeof tableTools;
+
+/** What `table-source.ts` uses. A function, so that an editor without that part does not carry it. */
+const sourceTools = () => ({
+  ...tableTools,
+  ...{ applyChanges: T.applyChanges, cellChanges: T.cellChanges, displayCell: T.displayCell, scanTables, shapeOf, tableIssues },
+  ...{ Compartment, EditorView, history, historyKeymap, keymap },
+});
+export type SourceTools = ReturnType<typeof sourceTools>;

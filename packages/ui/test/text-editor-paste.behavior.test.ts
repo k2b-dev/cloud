@@ -30,9 +30,11 @@ Object.defineProperty(prototype, "querySelectorAll", {
     return querySelectorAll.call(this, selectors.replace(",o\\:p", ""));
   },
 });
-const { cleanPaste, htmlToMarkdown } = await import("../src/text-editor/paste");
-const { loadHtmlClipboard } = await import("../src/text-editor/clipboard");
-await loadHtmlClipboard();
+const { cleanPaste } = await import("../src/text-editor/paste");
+const { convertHtml } = await import("../src/text-editor/clipboard-html");
+const htmlToMarkdown = (html: string) => convertHtml(html, false);
+const { loadDeferredParts } = await import("../src/text-editor/clipboard");
+await loadDeferredParts();
 const { tableHost } = await import("../src/text-editor/table");
 afterAll(() => {
   prototype.querySelectorAll = querySelectorAll;

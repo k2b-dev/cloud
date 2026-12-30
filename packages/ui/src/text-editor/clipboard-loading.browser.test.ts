@@ -205,3 +205,77 @@ test("public tableGrid composition lazily loads its HTML paste parser", async ()
     await context.close();
   }
 });
+
+for (const outcome of ["late", "gone"] as const)
+  test(`the part for menus and pastes comes ${outcome === "late" ? "late" : "never"}: no letter is lost, and nothing fails in silence`, async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const failures = pageErrors(page);
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let requests = 0;
+    await page.route(`**${sanitizerPath}`, async (route) => {
+      requests++;
+      await blocked;
+      if (outcome === "gone") await route.abort();
+      else await route.continue();
+    });
+    const text = () => page.evaluate(() => window.sharedEditorHarness.text());
+    const reported = () => page.evaluate(() => window.sharedEditorHarness.errors());
+    const plain = (content: string) =>
+      page.evaluate((content) => {
+        const data = new DataTransfer();
+        data.setData("text/plain", content);
+        document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+      }, content);
+    try {
+      await page.goto(server.url.href);
+      // A text with a table asks for it at once, before anybody clicks.
+      await page.waitForSelector(".k2b-ste-cell");
+      // Every key works without it, also the one that adds a row, and a line of plain text.
+      await page.locator('.k2b-ste-cell[data-r="2"][data-c="0"]').click();
+      await page.keyboard.type("Pens");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("7");
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("Dye");
+      await page.keyboard.press("Tab");
+      await plain("12");
+      const typed = "Before\n\n| Product | Count |\n| :--- | ---: |\n| Paper | 4 |\n| Pens | 7 |\n| Dye | 12 |\n\nAfter";
+      expect(await text()).toBe(typed);
+      expect(requests).toBe(1);
+      await page.keyboard.press("Alt+ArrowUp");
+      expect(await text()).toBe(typed);
+      release();
+      if (outcome === "late") {
+        await page.waitForFunction((typed) => window.sharedEditorHarness.text() !== typed, typed);
+        expect(await text()).toBe(typed.replace("| Pens | 7 |\n| Dye | 12 |", "| Dye | 12 |\n| Pens | 7 |"));
+        // The row took the choice along.
+        await plain("a\tb");
+        expect(await text()).toContain("| Dye | a | b |");
+        expect(await reported()).toEqual([]);
+      } else {
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
+        expect(await reported()).toEqual(["structureFailed"]);
+        // The person gets a paste that needs it back as text.
+        await plain("a\tb");
+        await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
+        expect((await reported()).at(-1)).toBe("recovery:a\tb");
+        expect(await text()).toBe(typed);
+        // In the text it goes in as it is.
+        await page.locator(".cm-line", { hasText: "After" }).click();
+        await page.keyboard.press("End");
+        await plain(" a | b");
+        await page.waitForFunction(() => window.sharedEditorHarness.text().endsWith("After a | b"));
+        expect((await reported()).length).toBe(2);
+      }
+      await page.keyboard.type("on");
+      expect(await text()).toContain("on");
+      expect(failures).toEqual([]);
+    } finally {
+      release();
+      await context.close();
+    }
+  });

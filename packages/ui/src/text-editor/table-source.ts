@@ -3,16 +3,17 @@
  * everything it shares with the grid as `tools`.
  */
 import type { EditorView } from "@codemirror/view";
-import type { Change } from "./markdown-table";
 import { textEditorMessages } from "./messages";
 import type { SourceTools } from "./table";
+import { focusTableTarget } from "./table-changes";
+import { type Change, gridLine, rowCount } from "./table-lines";
+import { completeColumns } from "./table-ops";
 
 /** A local source draft for one table. Invalid drafts never replace shared text.
  * Collaborative structure changes require the host's confirmed anchored action. */
 export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: SourceTools) => {
-  const { applyChanges, cellAtPos, cellChanges, choose, chosen, Compartment, completeColumns, currentTable, displayCell, EditorState } =
-    tools;
-  const { EditorView, findTables, finish, focusTableTarget, gridLine, history, historyKeymap, keymap, replace, rowCount } = tools;
+  const { applyChanges, cellAtPos, cellChanges, choices, choose, Compartment, currentTable, dispatchChanges, displayCell } = tools;
+  const { EditorState, EditorView, findTables, finish, history, historyKeymap, keymap } = tools;
   const { scanTables, shapeOf, sources, tableHost, tableIssues } = tools;
   if (view.state.readOnly || sources.has(wrap)) return;
   finish(view);
@@ -35,7 +36,7 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
     complete: en.completeColumns,
   };
   const base = view.state.sliceDoc(table.from, table.to);
-  const original = chosen(view);
+  const original = choices.get(view)?.a;
   const originalCell = original && gridLine(table, original.r)?.cells[original.c];
   const overlay = document.createElement("div");
   overlay.className = "k2b-ste-table-source";
@@ -216,7 +217,7 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
             if (settled()) {
               const restoreFocus = overlay.contains(view.dom.ownerDocument.activeElement);
               close(0, 0, changed, false);
-              if (restoreFocus && resolve) focusTableTarget(view, resolve());
+              if (restoreFocus && resolve) focusTableTarget(view, tools, resolve());
             }
           },
           () => {
@@ -234,7 +235,7 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
       }
       return;
     }
-    if (changes.length && !replace(view, changes)) return;
+    if (changes.length && !dispatchChanges(view, changes, "whole")) return;
     close(hit?.r ?? original?.r ?? 0, hit?.c ?? original?.c ?? 0, changed);
   };
   const readOnly = new Compartment();

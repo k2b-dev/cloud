@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { loadHtmlClipboard } from "../src/text-editor/clipboard";
+import { loadDeferredParts } from "../src/text-editor/clipboard";
 import { findTables, gridLine } from "../src/text-editor/markdown-table";
 import { editTableSource, type TableFocusTarget, type TableHost, tableGrid, tableHost } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
@@ -57,7 +57,7 @@ const mount = () => {
     },
   };
 };
-beforeAll(loadHtmlClipboard);
+beforeAll(loadDeferredParts);
 const flush = async () => {
   await Promise.resolve();
   await Promise.resolve();

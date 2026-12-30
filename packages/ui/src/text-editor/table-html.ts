@@ -1,7 +1,8 @@
 /** What a page without a browser shows of the tables in a text. */
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
-import { gridHtml, hasHeader } from "./table";
+import { gridHtml } from "./table";
+import { hasHeader } from "./table-lines";
 
 /**
  * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add

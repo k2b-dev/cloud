@@ -1,7 +1,8 @@
 import type { EditorSelection } from "@codemirror/state";
 import { type EditorView, ViewPlugin } from "@codemirror/view";
-import { htmlClipboardReady, loadHtmlClipboard } from "./clipboard";
+import { deferredParts, loadDeferredParts } from "./clipboard";
 import type { TableHost } from "./table";
+import { CELLS } from "./table-lines";
 
 type PendingPaste = {
   selection: EditorSelection;
@@ -17,16 +18,22 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
     let disposed = false;
     let pending: PendingPaste | undefined;
     const preload = () => {
-      void loadHtmlClipboard().catch(() => {});
+      void loadDeferredParts().catch(() => {});
     };
     const paste = (event: ClipboardEvent) => {
       const host = getHost(view);
       const data = event.clipboardData;
-      if (view.state.readOnly || htmlClipboardReady() || !data?.getData("text/html")) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
+      if (view.state.readOnly || deferredParts() || pending?.replaying || !data) return;
+      const field = event.target instanceof Element && event.target.closest(".k2b-ste-field");
+      const cells = data.getData(CELLS);
       const text = data.getData("text/plain");
       const html = data.getData("text/html");
+      // Plain text needs nothing that is still loading, unless it holds a table or goes into several cells.
+      const waits =
+        html || cells || data.files.length || /[\t|]/.test(text) || (field && (/[\r\n]/.test(text) || field.closest("[data-range]")));
+      if (!waits) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
       if (text.length > (host?.maxLength ?? Infinity) || html.length > (host?.maxLength ?? Infinity)) {
         host?.onError("textTooLarge");
         return;
@@ -38,7 +45,8 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
       syncSelection?.(view);
       const clipboard = new DataTransfer();
       clipboard.setData("text/plain", text);
-      clipboard.setData("text/html", html);
+      if (html) clipboard.setData("text/html", html);
+      if (cells) clipboard.setData(CELLS, cells);
       for (const file of data.files) clipboard.items.add(file);
       const target = event.target;
       const focused = view.dom.ownerDocument.activeElement;
@@ -51,7 +59,11 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         replaying: false,
       };
       pending = queued;
-      void loadHtmlClipboard()
+      void loadDeferredParts()
+        .catch((error: unknown) => {
+          // In the text, plain text goes in as it is.
+          if (html || field) throw error;
+        })
         .then(() => {
           // Publish a native cell selection before deciding if a newer gesture took over.
           if (!disposed) syncSelection?.(view);

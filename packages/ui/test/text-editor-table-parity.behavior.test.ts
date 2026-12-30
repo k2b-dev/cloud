@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { loadHtmlClipboard } from "../src/text-editor/clipboard";
+import { loadDeferredParts } from "../src/text-editor/clipboard";
 import {
   copyTable,
   editTableSource,
@@ -16,7 +16,7 @@ import {
 import { createDomTestHarness } from "./dom";
 import { chooseCell, chosenCell, pressInTable, tableField } from "./table-field";
 
-beforeAll(loadHtmlClipboard);
+beforeAll(loadDeferredParts);
 
 const initial = "Intro\n\n| Item | Cost |\n| --- | ---: |\n| Paper | 4 |\n| Ink | 2 |\n\nAfter";
 const mount = (structure?: TableHost["structure"], doc = initial, renderCell?: TableHost["renderCell"]) => {
