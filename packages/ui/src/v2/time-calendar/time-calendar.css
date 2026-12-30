@@ -1165,6 +1165,10 @@
   white-space: nowrap;
   color: var(--k2-subtle);
 }
+/* The pages have places that stay, and lie where they would lie without them. */
+.k2-ui :is(.k2-tcal-page-places, .k2-tcal-page-place) {
+  display: contents;
+}
 .k2-ui .k2-tcal-heads {
   position: absolute;
   top: 0;

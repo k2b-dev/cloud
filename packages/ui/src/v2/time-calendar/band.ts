@@ -70,6 +70,11 @@ export const createBand = (options: BandOptions) => {
   let held: number | undefined;
   /** The upper edge in rows, as the browser named it last. */
   let last = MIDDLE_ROW;
+  /**
+   * That is still where the band stands, so nobody has to ask again: from a scroll until the end of the frame that draws it.
+   * An answer in between would make the browser lay out what other parts of the page changed in the same frame.
+   */
+  let isKnown = false;
   /** Someone moves the band. What follows without a longer pause still belongs to it. */
   let rolling = false;
   let input = Number.NEGATIVE_INFINITY;
@@ -93,7 +98,7 @@ export const createBand = (options: BandOptions) => {
   const isHidden = () => scroller.clientHeight === 0;
   const position = () => {
     if (held !== undefined) return held;
-    if (!isHidden()) last = scroller.scrollTop / height;
+    if (!isKnown && !isHidden()) last = scroller.scrollTop / height;
     return last;
   };
   const topRow = () => (free ? top : Math.round(position()));
@@ -112,11 +117,13 @@ export const createBand = (options: BandOptions) => {
     scroller.style.height = `${options.room() - rest}px`;
   };
   const setHeight = (next: number) => {
+    isKnown = false;
     height = next;
     scroller.style.gridAutoRows = `${height}px`;
   };
   const scrollTo = (y: number) => {
     put = y;
+    isKnown = false;
     scroller.scrollTo({ top: y, behavior: "instant" });
   };
   const takes = () => {
@@ -248,14 +255,17 @@ export const createBand = (options: BandOptions) => {
     if (brake.finger() || input > scrolledAt) rolling = true;
     else if (now - scrolledAt > PAUSE) rolling = false;
     scrolledAt = now;
+    isKnown = false;
+    position();
+    isKnown = held === undefined;
     cancelFrame ??= clock.frame(() => {
       cancelFrame = undefined;
       if (free) return;
-      // Asked before the new weeks are drawn, because the browser would lay all of them out for the answer.
       const row = topRow();
       draw();
       options.arrive(weekOf(row), false);
       options.onMoved(rolling);
+      isKnown = false;
     });
   };
   scroller.addEventListener("scroll", scrolled, { passive: true, signal: listening.signal });
@@ -277,6 +287,7 @@ export const createBand = (options: BandOptions) => {
     top = clamp(Math.round(at), 0, BAND_ROWS - weeksNow());
     draw();
     put = row * height - offset;
+    isKnown = false;
     scroller.scrollTop = put;
     options.arrive(weekOf(top), false);
     options.onMoved(true);

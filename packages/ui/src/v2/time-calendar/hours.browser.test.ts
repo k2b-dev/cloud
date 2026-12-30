@@ -780,6 +780,71 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
   });
 }, 40_000);
 
+test("a page comes and goes in a place that stays, and the focus and a marked text beside it stay, also when all places move", async () => {
+  await pages.open(scene({ events: manyEvents(300) }), WIDE, async (page) => {
+    await rested(page);
+    await page.evaluate(() => {
+      const seen = { moved: 0 };
+      const watch = new MutationObserver((records) => {
+        for (const { addedNodes, removedNodes } of records) seen.moved += addedNodes.length + removedNodes.length;
+      });
+      for (const places of document.querySelectorAll(".k2-tcal-page-places")) watch.observe(places, { childList: true });
+      Reflect.set(window, "places", { seen, watch });
+    });
+    const places = () =>
+      page.evaluate(() => {
+        const { seen, watch }: { seen: { moved: number }; watch: MutationObserver } = Reflect.get(window, "places");
+        for (const { addedNodes, removedNodes } of watch.takeRecords()) seen.moved += addedNodes.length + removedNodes.length;
+        const pages = [...document.querySelectorAll<HTMLElement>(".k2-tcal-heads")].map(({ dataset }) => dataset.start!);
+        const most = Math.max(...[...document.querySelectorAll(".k2-tcal-page-place")].map((place) => place.childElementCount));
+        const { moved } = seen;
+        seen.moved = 0;
+        return {
+          moved,
+          most,
+          inOrder: pages.join() === pages.toSorted().join(),
+          focused: document.activeElement?.getAttribute("data-entry"),
+        };
+      });
+    const turn = async (times: number) => {
+      for (let count = 0; count < times; count++) {
+        await arrow(page, "on").click();
+        await rested(page);
+      }
+    };
+    /** Takes an entry of the week in front by its focus and marks its title. */
+    const take = () =>
+      front(page, "[data-entry]:not([data-look='bar'])")
+        .first()
+        .evaluate((entry: HTMLElement) => {
+          entry.focus({ preventScroll: true });
+          getSelection()!.selectAllChildren(entry);
+          return { id: entry.dataset.entry!, text: entry.textContent! };
+        });
+    // The range itself, because nobody can mark an entry with the mouse and the selection leaves out such text.
+    const marked = () => page.evaluate(() => (getSelection()!.rangeCount > 0 ? getSelection()!.getRangeAt(0).toString() : undefined));
+
+    const before = await take();
+    expect(before.text).not.toBe("");
+    await turn(2);
+    expect(await marked()).toBe(before.text);
+    expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
+
+    // Close to its end all places move to the middle, and the week in front stays what it is.
+    await turn(20);
+    expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
+    await arrow(page, "on").click();
+    await front(page, "[data-entry]:not([data-look='bar'])").first().waitFor();
+    const { id, text } = await take();
+    await rested(page);
+    const after = await places();
+    expect(after).toMatchObject({ most: 1, inOrder: true, focused: id });
+    expect(after.moved).toBeGreaterThan(0);
+    expect(await marked()).toBe(text);
+    expect(await stand(page)).toMatchObject({ day: week(23), off: 0 });
+  });
+}, 40_000);
+
 test.skipIf(browserName === "webkit")(
   "a finger swipes one page, however far and fast, and the browser itself snaps it",
   async () => {

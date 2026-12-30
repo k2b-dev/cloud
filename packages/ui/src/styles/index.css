@@ -1368,12 +1368,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 0.96;
 }
 
-.k2b-ui.k2b-panes__drag-preview[aria-hidden="true"] > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .k2b-ui .k2b-panes__tab-button:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: calc(-1 * var(--k2b-focus-width));
