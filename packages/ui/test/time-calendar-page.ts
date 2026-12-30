@@ -254,18 +254,25 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
 export const fingers = async (page: Page) => {
   const cdp = await page.context().newCDPSession(page);
   return async (way: (share: number) => { x: number; y: number }[], ms: number, middle?: () => Promise<unknown>) => {
-    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one.
-    const [begin, moves] = [Date.now(), Math.round(ms / 12)]; // real clock: the browser measures the speed of a touch by these time stamps
+    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one. With more than
+    // about 40 ms between two touches Chromium gives it no speed, and a page that only its speed turns stays where it is.
+    const moves = Math.round(ms / 12);
+    let begin = Date.now(); // real clock: the browser measures the speed of a touch by these time stamps
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
       cdp.send("Input.dispatchTouchEvent", {
         type,
         touchPoints: type === "touchEnd" ? [] : way(at / moves).map((point, id) => ({ id, ...point })),
-        ...(!middle && { timestamp: (begin + at * 12) / 1000 }),
+        timestamp: (begin + at * 12) / 1000,
       });
     await touch("touchStart", 0);
     for (let at = 1; at <= moves; at++) {
       await touch("touchMove", at);
-      if (at === Math.round(moves / 2)) await middle?.();
+      if (middle && at === Math.round(moves / 2)) {
+        // The fingers rest for as long as this really takes, and then go on as quickly as before.
+        const rests = Date.now(); // real clock: the page lives through this rest, so the time stamps have to hold it too
+        await middle();
+        begin += Date.now() - rests; // real clock: as above
+      }
       await page.waitForTimeout(12);
     }
     await touch("touchEnd", moves + 0.5);
