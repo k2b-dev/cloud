@@ -1045,19 +1045,37 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       for (const level of ["read", "write", "read"] as const) await share(three, { serviceAccountId: account }, level);
       for (const userId of people) await share(ofPeople, { userId }, "write");
 
-      /** What `run` reads of the accounts. The numbers of a connection can hold older transactions, so the difference counts. */
-      const reads = (run: (db: SQL) => Promise<unknown>) =>
-        sql.begin(async (tx) => {
-          const now = async () => {
-            const [row] = await tx<{ scans: number; loaded: number }[]>`SELECT seq_scan::int AS scans, idx_tup_fetch::int AS loaded
-              FROM pg_stat_xact_user_tables WHERE relid = 'auth.service_accounts'::regclass`;
-            return row ?? { scans: 0, loaded: 0 };
-          };
-          const before = await now();
-          await run(tx);
-          const after = await now();
-          return { scans: after.scans - before.scans, loaded: after.loaded - before.loaded };
+      type Plan = {
+        Alias?: string;
+        "Relation Name"?: string;
+        "Index Name"?: string;
+        "Actual Rows": number;
+        "Actual Loops": number;
+        Plans?: Plan[];
+      };
+      const nodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(nodes)];
+      /**
+       * The accounts that the statement of `run` loads, and how. From its plan, by name: the question for the groups of an
+       * account may load it too, and whether it does depends on the statistics that PostgreSQL has at that moment.
+       */
+      const accountsLoaded = async (run: (db: SQL) => Promise<unknown>, by?: "basis_free") => {
+        let plan: Plan | undefined;
+        const explained = new Proxy(sql, {
+          apply: async (target, _receiver, statement) => {
+            const [row] = await target<
+              { "QUERY PLAN": { Plan: Plan }[] }[]
+            >`EXPLAIN (ANALYZE, FORMAT JSON) ${Reflect.apply(target, undefined, statement)}`;
+            plan = row?.["QUERY PLAN"][0]?.Plan;
+            return [];
+          },
         });
+        await run(explained);
+        if (!plan) throw new Error("no plan");
+        const loads = nodes(plan).filter(
+          (node) => node["Relation Name"] === "service_accounts" && node["Actual Loops"] > 0 && (!by || node.Alias === by),
+        );
+        return loads.map((node) => ({ by: node["Index Name"], loaded: node["Actual Rows"] * node["Actual Loops"] }));
+      };
       const list = (entry: Thing) => (db: SQL) =>
         db`SELECT a.id, ${accessAtRest()} AS at_rest FROM auth.access a WHERE a.id = ANY(${toPgUuidArray(entry.ids)}::uuid[])`;
       const persons = people.map((userId): AccessSubject => ({ type: "user", userId }));
@@ -1065,19 +1083,25 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       if (!person) throw new Error("fixture");
       expect({
         // Three grants to one account.
-        single: await reads((db) => getEffectivePermission({ accessIds: three.ids, subject: subjectOf(account) }, db)),
-        batch: await reads((db) => getEffectivePermissions({ accessIds: thing.ids, subjects: accounts.map(subjectOf) }, db)),
-        list: await reads(list(thing)),
-        singlePerson: await reads((db) => getEffectivePermission({ accessIds: ofPeople.ids, subject: person }, db)),
-        batchOfPeople: await reads((db) => getEffectivePermissions({ accessIds: ofPeople.ids, subjects: persons }, db)),
-        listOfPeople: await reads(list(ofPeople)),
+        single: await accountsLoaded(
+          (db) => getEffectivePermission({ accessIds: three.ids, subject: subjectOf(account) }, db),
+          "basis_free",
+        ),
+        batch: await accountsLoaded(
+          (db) => getEffectivePermissions({ accessIds: thing.ids, subjects: accounts.map(subjectOf) }, db),
+          "basis_free",
+        ),
+        list: await accountsLoaded(list(thing), "basis_free"),
+        singlePerson: await accountsLoaded((db) => getEffectivePermission({ accessIds: ofPeople.ids, subject: person }, db)),
+        batchOfPeople: await accountsLoaded((db) => getEffectivePermissions({ accessIds: ofPeople.ids, subjects: persons }, db)),
+        listOfPeople: await accountsLoaded(list(ofPeople)),
       }).toEqual({
-        single: { scans: 0, loaded: 1 },
-        batch: { scans: 0, loaded: accounts.length },
-        list: { scans: 0, loaded: accounts.length },
-        singlePerson: { scans: 0, loaded: 0 },
-        batchOfPeople: { scans: 0, loaded: 0 },
-        listOfPeople: { scans: 0, loaded: 0 },
+        single: [{ by: "service_accounts_pkey", loaded: 1 }],
+        batch: [{ by: "service_accounts_pkey", loaded: accounts.length }],
+        list: [{ by: "service_accounts_pkey", loaded: accounts.length }],
+        singlePerson: [],
+        batchOfPeople: [],
+        listOfPeople: [],
       });
 
       const meter = await meterSql();

@@ -35,9 +35,9 @@ export type AccessBasisColumns = {
  * The last part is a function, because PostgreSQL would otherwise plan and compile the whole question for every caller, also
  * for the many that have no grant with a basis. In a batch a reader who is a person has no account, and leaves at once.
  *
- * The account is loaded only for a grant to an account without a basis, by its primary key: a subquery for one value is never
- * turned into a scan of all accounts, as `EXISTS` can be. Where the account is one value for the whole statement, PostgreSQL
- * asks for it once.
+ * Without a basis the account is loaded by its primary key, and never for a person: a subquery for one value is never turned
+ * into a scan of all accounts, as `EXISTS` can be. Where the account is one value for the whole statement, PostgreSQL asks
+ * for it once.
  */
 export const basisCountsSql = (grant: AccessBasisColumns & { serviceAccountId: SQLQuery }): SQLQuery =>
   sql`(CASE WHEN ${grant.basisId} IS NOT NULL THEN ${grant.serviceAccountId} IS NOT NULL AND ${
