@@ -94,8 +94,26 @@ const untilStored = async (room: Room, body: string) => {
   expect(room.content()?.body).toBe(body);
 };
 const createdDrafts = (room: Room) => room.calls.filter((call) => call === "POST /draft-seeds/materialize").length;
-/** Where the message below the reply begins; the editor that replaces the first field must not move it. */
-const messageTop = (page: Page) => page.locator(".mail-stream").evaluate((stream) => stream.getBoundingClientRect().top + window.scrollY);
+/** Records in every frame from now on where the message below the open reply begins. */
+const watchMessage = (page: Page) =>
+  page.evaluate(() => {
+    const tops: number[] = [];
+    Object.assign(window, { messageTops: tops });
+    const frame = () => {
+      const open = document.querySelector(".reply [data-mail-reply-box]")?.checkVisibility();
+      const stream = document.querySelector(".mail-stream");
+      if (open && stream) tops.push(Math.round(stream.getBoundingClientRect().top + window.scrollY));
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+/** The places the message had, each once. */
+const messageTops = (page: Page) => page.evaluate(() => [...new Set(Reflect.get(window, "messageTops") as number[])]);
+/** The signature comes after the editor; two more frames then show what it moved. */
+const signatureStands = async (page: Page) => {
+  await page.locator(".reply [data-mail-draft-signature]").getByText("Tischlerei Solberg & Kramer").waitFor();
+  await settled(page);
+};
 const places = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll(".mail-start button, .mail-stream")].map((element) => {
@@ -200,16 +218,12 @@ describe("the first words of a reply on a phone", () => {
       await page.keyboard.press("ControlOrMeta+v");
       for (let step = 0; step < "passt".length; step++) await page.keyboard.press("ArrowLeft");
       expect(seeds).toHaveLength(1);
-      await settled(page);
-      const below = await messageTop(page);
       release();
       await page.keyboard.type("uns gut, ", { delay: 15 });
       await editorHasFocus(page);
       await page.keyboard.type("Montag ");
       const text = "Guten Tag\nKW 49 passt\nKW 49 uns gut, Montag passt";
       expect(await written(page)).toBe(text);
-      await settled(page);
-      expect(Math.abs((await messageTop(page)) - below)).toBeLessThanOrEqual(1);
       await untilStored(room, text);
       expect(createdDrafts(room)).toBe(1);
       expect(await page.evaluate((kept) => localStorage.getItem(kept), KEPT)).toBeNull();
@@ -217,6 +231,161 @@ describe("the first words of a reply on a phone", () => {
     } finally {
       release();
       await page.close();
+    }
+  }, 60_000);
+
+  test("a second tap, the Tab key and a tap on the recipient leave the caret in the reply, before and after the editor", async () => {
+    for (const away of ["second tap", "Tab", "recipient"] as const) {
+      const { page, room, release } = await openPhone({ hold: true });
+      try {
+        const reply = page.locator(".mail-start").getByRole("button", { name: "Antworten", exact: true });
+        const box = await reply.boundingBox();
+        if (!box) throw new Error("Reply has no place");
+        const tap = () => page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await tap();
+        await page.locator(FIRST).waitFor();
+        if (away === "second tap") await tap();
+        else if (away === "Tab") await page.keyboard.press("Tab");
+        else await page.locator(".reply .mail-first-words .mail-target").click();
+        await page.keyboard.type("Hallo ");
+        expect(await page.locator(FIRST).inputValue()).toBe("Hallo ");
+        // The focus is elsewhere again at the moment the editor comes.
+        if (away === "Tab") await page.keyboard.press("Tab");
+        else await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+        release();
+        await editorHasFocus(page);
+        await page.keyboard.type("Welt");
+        expect(await written(page)).toBe("Hallo Welt");
+        await untilStored(room, "Hallo Welt");
+      } finally {
+        release();
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  for (const width of [390, 1440])
+    test(`a double tap on Reply or Forward chooses nothing else at ${width} px, also when the editor stands already`, async () => {
+      for (const [name, taps] of [
+        ["Antworten", 2],
+        ["Antworten", 3],
+        ["Weiterleiten", 2],
+      ] as const) {
+        const { page } = await openPhone({ width });
+        try {
+          await editorStands(page);
+          const box = await page.locator(".mail-start").getByRole("button", { name, exact: true }).boundingBox();
+          if (!box) throw new Error(`${name} has no place`);
+          await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: taps });
+          const text = name === "Antworten" ? EDITOR : "[data-mail-compose-window] .cm-content";
+          await page.locator(`${text}:focus`).first().waitFor();
+          await page.keyboard.type("Hallo");
+          expect(await page.locator(text).first().innerText()).toStartWith("Hallo");
+          expect(await page.locator('[data-mail-reply-box="note"]').count()).toBe(0);
+        } finally {
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+  test("whoever goes on writing in another field stays there", async () => {
+    const { page, room, release } = await openPhone({ hold: true });
+    try {
+      await tapReply(page);
+      await page.keyboard.type("Hallo");
+      await page.evaluate(() => {
+        const other = document.createElement("input");
+        other.id = "other-field";
+        document.body.append(other);
+        other.focus();
+      });
+      release();
+      await editorStands(page);
+      await page.keyboard.type("Suche");
+      expect(await page.locator("#other-field").inputValue()).toBe("Suche");
+      expect(await written(page)).toBe("Hallo");
+      await untilStored(room, "Hallo");
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const signature of ["late", "none"] as const)
+    test(`the message below keeps its place in every frame, with ${signature === "late" ? "a signature that comes late" : "no signature"}`, async () => {
+      for (const layout of ["phone", "turned wide"] as const) {
+        const { page, release } = await openPhone({ hold: true });
+        try {
+          if (signature === "late")
+            await page.route("**/Box001/compose-signature", async (route) => {
+              await Bun.sleep(300);
+              await route.fallback();
+            });
+          else await page.route("**/Box001/compose-templates", (route) => route.fulfill({ json: [] }));
+          await page.locator(".mail-start").waitFor();
+          await settled(page);
+          await watchMessage(page);
+          await tapReply(page);
+          await page.keyboard.type("Guten Tag");
+          if (layout === "turned wide") {
+            await page.keyboard.press("Enter");
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await settled(page);
+            await watchMessage(page);
+          }
+          release();
+          await editorHasFocus(page);
+          if (signature === "late") await signatureStands(page);
+          // fixed wait: a late part of the editor would move the message only now
+          await page.waitForTimeout(500);
+          const tops = await messageTops(page);
+          expect({ layout, tops }).toEqual({ layout, tops: tops.slice(0, 1) });
+        } finally {
+          release();
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+  test("the first field shows all its lines when the phone turns, also when the reply cannot be prepared", async () => {
+    for (const reply of ["on its way", "failed"] as const) {
+      const { page, room, release } = await openPhone({ hold: true, fail: reply === "failed" ? 1 : 0 });
+      try {
+        await tapReply(page);
+        for (const line of ["Zeile eins", "zwei", "drei"]) {
+          await page.keyboard.type(line);
+          if (line !== "drei") await page.keyboard.press("Enter");
+        }
+        const retry = page.locator('.reply [data-mail-reply-box="pending"]').getByRole("button");
+        if (reply === "failed") {
+          release();
+          await retry.waitFor();
+        }
+        for (const width of [1180, 390, 1440]) {
+          await page.setViewportSize({ width, height: 844 });
+          await settled(page);
+          const look = await page.locator(FIRST).evaluate((field) => {
+            const style = getComputedStyle(field);
+            const own = field.getBoundingClientRect();
+            const around = field.closest(".mail-first-words")!.getBoundingClientRect();
+            return {
+              wide: Math.round(around.width - own.width),
+              hidden: field.scrollHeight - field.clientHeight,
+              room: own.height - 3 * Number.parseFloat(style.lineHeight) > 100,
+              frame: `${style.borderTopWidth} ${style.outlineStyle} ${style.resize}`,
+            };
+          });
+          expect(look).toEqual({ wide: 0, hidden: 0, room: true, frame: "0px none none" });
+        }
+        if (reply === "failed") await retry.click();
+        else release();
+        await editorStands(page);
+        expect(await written(page)).toBe("Zeile eins\nzwei\ndrei");
+        await untilStored(room, "Zeile eins\nzwei\ndrei");
+      } finally {
+        release();
+        await page.close();
+      }
     }
   }, 60_000);
 

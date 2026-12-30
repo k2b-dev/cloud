@@ -414,17 +414,19 @@
   .mail-rp.thread:not([data-chat]) .mail-write[data-fields] .mail-address-toggle {inset-inline-end:calc(var(--mail-inset) + 60px)}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child {display:none}
 }
+/* The first words of a reply on a phone, before its editor stands: its text begins where the editor's does, and each line
+   makes it as high as the editor with its signature, so the message below stays where it is. A phone that is turned to
+   the wide layout meanwhile keeps it. */
+.mail-rp.thread .mail-first-words .mail-destination {min-height:45px}
+.mail-rp.thread .mail-first-words textarea {
+  display:block;box-sizing:border-box;width:100%;padding:14px 0 162px;border:0;outline:none;resize:none;
+  field-sizing:content;background:transparent;font:400 14px/23px var(--k2-font);color:var(--k2-text)
+}
+.mail-rp.thread .mail-first-words textarea::placeholder {color:var(--k2-muted);opacity:1}
 @media not all and (min-width:1024px) {
   .mail-rp.thread .mail-write .mail-reply-frame-body {font-size:16px;line-height:26px}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-reply-frame-body {--mail-caret-room:15px}
-  /* The first words of a reply, before its editor stands: its text begins where the editor's does, and each
-     line makes it as high as the editor with its signature, so the message below stays where it is. */
-  .mail-rp.thread .mail-first-words .mail-destination {min-height:45px}
-  .mail-rp.thread .mail-first-words textarea {
-    display:block;box-sizing:border-box;width:100%;min-height:203px;padding:15px 0 162px;border:0;outline:none;resize:none;
-    field-sizing:content;background:transparent;font:400 16px/26px var(--k2-font);color:var(--k2-text)
-  }
-  .mail-rp.thread .mail-first-words textarea::placeholder {color:var(--k2-muted);opacity:1}
+  .mail-rp.thread .mail-first-words textarea {padding-block-start:15px;font-size:16px;line-height:26px}
 }
 @media (min-width:1800px){
   .mail-rp.thread[data-port][data-chat]{--mail-inset:15px}

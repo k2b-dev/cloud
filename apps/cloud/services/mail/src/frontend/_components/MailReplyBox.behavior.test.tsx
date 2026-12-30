@@ -129,9 +129,14 @@ describe("MailReplyBox", () => {
         text: () => typed,
         changed: () => typed !== "",
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
-        takeOver: (field) => {
-          typed = field.value + typed;
-        },
+        takeOver: spyOn(
+          {
+            fn: (field: HTMLTextAreaElement, _focus: boolean) => {
+              typed = field.value + typed;
+            },
+          },
+          "fn",
+        ),
         quoteText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         release: spyOn({ fn: async () => undefined }, "fn"),
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
@@ -472,6 +477,35 @@ describe("MailReplyBox", () => {
       expect(posts("/draft-seeds")).toHaveLength(1);
       expect(mounts[0]!.controls.appendText).not.toHaveBeenCalled();
       expect(localStorage.getItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:pending`)).toBeNull();
+    });
+
+    test("the caret goes to the editor from any button, not from another field or a note", async () => {
+      const several = { ...message, cc: [{ name: null, address: "copy@example.test" }] };
+      for (const [mode, place, focus] of [
+        ["reply", "button", true],
+        ["reply_all", "button", true],
+        ["reply", "input", false],
+      ] as const) {
+        const { api, mounted } = await mountWaiting({ frame: phone(), canReplyAll: true });
+        api.open(mode, mode === "reply_all" ? { message: several } : {});
+        write("Hello Mara");
+        const other = dom.document.body.appendChild(dom.document.createElement(place));
+        other.focus();
+        await mounted;
+        expect(mounts.at(-1)!.initialSeed?.intent).toBe(mode);
+        expect(mounts.at(-1)!.controls.takeOver).toHaveBeenCalledWith(expect.anything(), focus);
+        other.remove();
+        dispose();
+        mounts = [];
+        typed = "";
+      }
+      const { api, mounted } = await mountWaiting({ frame: phone() });
+      api.open("reply");
+      write("Hello Mara");
+      api.open("note");
+      await mounted;
+      expect(mounts[0]!.controls.takeOver).toHaveBeenCalledWith(expect.anything(), false);
+      expect(typed).toBe("Hello Mara");
     });
 
     test("a draft that opens instead never gets the words; they wait beside it", async () => {

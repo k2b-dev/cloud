@@ -102,6 +102,12 @@ class NoVerifiedSender extends Error {}
 const TEXT_WAIT_MS = 3_000;
 /** How long the first field keeps a word that is still being composed or dictated after its last change. */
 const WORD_WAIT_MS = 1_000;
+/** Two taps this close to each other are one double tap. */
+const DOUBLE_TAP_MS = 500;
+const DOUBLE_TAP_PX = 24;
+/** Where someone writes or chooses something else. */
+const OTHER_PLACE =
+  "input:not([type=radio],[type=checkbox],[type=button]), textarea, select, [contenteditable=true], [role=menu], [role=listbox], [role=dialog], dialog";
 
 /** The modes a frame offers as one choice, in the order of the v1 menu. */
 const frameModes = ["reply", "reply_all", "forward", "note"] as const satisfies readonly MailReplyMode[];
@@ -333,7 +339,10 @@ export default function MailReplyBox(props: {
     batch(() => {
       setWaiting(false);
       // A draft that exists is no place for these words: they wait as a copy to restore (below).
-      if (target.kind === "draft") setFirstField(false);
+      if (target.kind === "draft") {
+        if (firstField() && wantsToWrite()) options = { ...options, autofocus: true };
+        setFirstField(false);
+      }
       setControls(null);
       setMount(null);
       setLoadError(null);
@@ -493,13 +502,68 @@ export default function MailReplyBox(props: {
     first.addEventListener("input", composing);
     first.addEventListener("compositionend", composing);
   };
+  /** The person who asked for the reply still wants to write in it, unless they went to another place to write or choose. */
+  const wantsToWrite = () => {
+    const active = document.activeElement;
+    const place = active === first ? null : active?.closest(OTHER_PLACE);
+    return mode() !== "note" && (!place || place.contains(frame ?? null));
+  };
+  // The second tap of a double tap on Reply or Forward lands on the ways to answer, which stand there now. It chooses
+  // nothing, and the caret stays in the reply.
+  let lastTap: MouseEvent | undefined;
+  const tappedTwice = (event: MouseEvent) => {
+    const opening = lastTap;
+    lastTap = event;
+    const modes = event.target instanceof Element && event.target.closest(".mail-reply-modes");
+    if (!opening || !modes || !frame?.contains(modes) || (opening.target instanceof Node && frame.contains(opening.target))) return;
+    const apart = Math.hypot(event.clientX - opening.clientX, event.clientY - opening.clientY);
+    if (event.detail === 0 || event.timeStamp - opening.timeStamp > DOUBLE_TAP_MS || apart > DOUBLE_TAP_PX) return;
+    lastTap = opening; // a third quick tap is one too many as well
+    event.preventDefault();
+    event.stopPropagation();
+    if (windowIntent() || !wantsToWrite()) return;
+    if (firstField()) first?.focus({ preventScroll: true });
+    else controls()?.focusText();
+  };
+  onMount(() => {
+    document.addEventListener("click", tappedTwice, true);
+    onCleanup(() => document.removeEventListener("click", tappedTwice, true));
+  });
+  // Until the editor stands, a tap or the Tab key moves the focus off the field, to a button that was not meant. A tap in
+  // the box brings it back, and so does the first letter typed, which would be a shortcut or lost there.
+  createEffect(() => {
+    if (!firstField()) return;
+    const box = frame;
+    const tapped = () => {
+      if (wantsToWrite() && !loadError() && !noSender()) first?.focus({ preventScroll: true });
+    };
+    const typed = (event: KeyboardEvent) => {
+      if (document.activeElement === first || !wantsToWrite()) return;
+      if (event.key.length !== 1 || event.key === " " || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.stopImmediatePropagation();
+      first?.focus({ preventScroll: true });
+    };
+    box?.addEventListener("click", tapped);
+    window.addEventListener("keydown", typed, true);
+    onCleanup(() => {
+      box?.removeEventListener("click", tapped);
+      window.removeEventListener("keydown", typed, true);
+    });
+  });
   // The editor stands: it takes the text, the caret and the focus over in one step, so no key falls between the two.
   createEffect(() => {
     if (!firstField() || !controls()?.ready()) return;
     untrack(() => {
+      const writing = wantsToWrite();
       // The editor keeps the text from now on, also in this place while an earlier send still holds it.
       storeText("pending", "");
-      if (first) controls()?.takeOver(first);
+      if (first) controls()?.takeOver(first, writing);
+      if (pending()?.kind === "focus") setPending(null);
+      // The signature is still on its way: the editor keeps the field's room, so the message below does not move twice.
+      const height = (box: string) => frame?.querySelector<HTMLElement>(`[data-mail-reply-box="${box}"]`)?.offsetHeight ?? 0;
+      const text = frame?.querySelector<HTMLElement>('[data-mail-reply-box="mail"] [data-mail-compose-body]');
+      const missing = height("first") - height("mail");
+      if (text && missing > 0) text.style.minHeight = `${text.offsetHeight + missing}px`;
       setFirstField(false);
     });
   });
@@ -809,7 +873,7 @@ export default function MailReplyBox(props: {
         return;
       }
       if (options.window) setWindowIntent(intent);
-      // The editor gets the caret from the first field, where it stands there.
+      // The first field hands the caret over itself.
       setPending(quote ? { kind: "quote", text: quote } : firstField() ? null : { kind: "focus" });
       if (!current && !loading) settle({ autofocus: true });
     },
