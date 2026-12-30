@@ -1,0 +1,94 @@
+Who gets an answer from the route and the two pages. facts = how many names, IDs or counts of the service accounts stand in the answer or its headers.
+listReads = how often the list of accounts was read for this request.
+
+browser cookie                               /api/me/service-accounts                                   200 facts=9 listReads=1
+browser cookie                               /me/service-accounts                                       200 facts=9 listReads=1
+browser cookie                               /me/security                                               200 facts=1 listReads=1
+browser token                                /api/me/service-accounts                                   200 facts=9 listReads=1
+browser token                                /me/service-accounts                                       200 facts=9 listReads=1
+browser token                                /me/security                                               200 facts=1 listReads=1
+OAuth read                                   /api/me/service-accounts                                   200 facts=9 listReads=1
+OAuth read                                   /me/service-accounts                                       200 facts=9 listReads=1
+OAuth read                                   /me/security                                               200 facts=1 listReads=1
+OAuth write                                  /api/me/service-accounts                                   200 facts=9 listReads=1
+OAuth write                                  /me/service-accounts                                       200 facts=9 listReads=1
+OAuth write                                  /me/security                                               200 facts=1 listReads=1
+OAuth admin                                  /api/me/service-accounts                                   200 facts=9 listReads=1
+OAuth admin                                  /me/service-accounts                                       200 facts=9 listReads=1
+OAuth admin                                  /me/security                                               200 facts=1 listReads=1
+Cloud app cookie                             /api/me/service-accounts                                   200 facts=9 listReads=1
+Cloud app cookie                             /me/service-accounts                                       200 facts=9 listReads=1
+Cloud app cookie                             /me/security                                               200 facts=1 listReads=1
+Cloud app + stale web cookie                 /api/me/service-accounts                                   200 facts=9 listReads=1
+Cloud app + stale web cookie                 /me/service-accounts                                       200 facts=9 listReads=1
+Cloud app + stale web cookie                 /me/security                                               200 facts=1 listReads=1
+browser cookie + own key as bearer           /api/me/service-accounts                                   403 facts=0 listReads=0
+browser cookie + own key as bearer           /me/service-accounts                                       403 facts=0 listReads=0
+browser cookie + own key as bearer           /me/security                                               403 facts=0 listReads=0
+browser cookie                               /me/service-accounts?continue=service-account&reauthenticate=1 200 facts=9 listReads=1
+browser cookie                               /me/security?view=keys                                     302 facts=0 listReads=0 -> /me/service-accounts
+browser cookie                               /me/security?create=api-key&reauthenticate=1               302 facts=0 listReads=0 -> /me/service-accounts
+browser cookie                               /me/developer?create=api-key                               302 facts=0 listReads=0 -> /me/service-accounts
+browser cookie                               /me/security?activityDays=30                               302 facts=0 listReads=0 -> /me/activity?activityDays=30&kind=sign-ins
+browser cookie                               /me/security?pair=1                                        200 facts=1 listReads=1
+create with a sign-in of 11 minutes ago: 403 REAUTHENTICATE
+browser, signed in 11 minutes ago            /api/me/service-accounts                                   200 facts=9 listReads=1
+browser, signed in 11 minutes ago            /me/service-accounts                                       200 facts=9 listReads=1
+browser, signed in 11 minutes ago            /me/security                                               200 facts=1 listReads=1
+another person                               /api/me/service-accounts                                   200 facts=0 listReads=1
+another person                               /me/service-accounts                                       200 facts=0 listReads=1
+another person                               /me/security                                               200 facts=0 listReads=1
+another person, administrator                /api/me/service-accounts                                   200 facts=0 listReads=1
+another person, administrator                /me/service-accounts                                       200 facts=0 listReads=1
+another person, administrator                /me/security                                               200 facts=0 listReads=1
+guest                                        /api/me/service-accounts                                   200 facts=0 listReads=1
+guest                                        /me/service-accounts                                       200 facts=0 listReads=1
+guest                                        /me/security                                               200 facts=0 listReads=1
+directory person                             /api/me/service-accounts                                   200 facts=0 listReads=1
+directory person                             /me/service-accounts                                       200 facts=0 listReads=1
+directory person                             /me/security                                               200 facts=0 listReads=1
+emergency account                            /api/me/service-accounts                                   200 facts=0 listReads=1
+emergency account                            /me/service-accounts                                       200 facts=0 listReads=1
+emergency account                            /me/security                                               200 facts=0 listReads=1
+key own                                      /api/me/service-accounts                                   403 facts=0 listReads=0
+key own                                      /me/service-accounts                                       403 facts=0 listReads=0
+key own                                      /me/security                                               403 facts=0 listReads=0
+key own                                      /me/security?view=keys                                     403 facts=0 listReads=0
+key own                                      /me/service-accounts?continue=service-account              403 facts=0 listReads=0
+key owner (person is admin)                  /api/me/service-accounts                                   403 facts=0 listReads=0
+key owner (person is admin)                  /me/service-accounts                                       403 facts=0 listReads=0
+German refusal says: true
+key owner (person is admin)                  /me/security                                               403 facts=0 listReads=0
+key owner (person is admin)                  /me/security?view=keys                                     403 facts=0 listReads=0
+key owner (person is admin)                  /me/service-accounts?continue=service-account              403 facts=0 listReads=0
+key owner + stale web cookie                 /api/me/service-accounts                                   403 facts=0 listReads=0
+key owner + stale web cookie                 /me/service-accounts                                       403 facts=0 listReads=0
+key owner + stale web cookie                 /me/security                                               403 facts=0 listReads=0
+key owner + stale web cookie                 /me/security?view=keys                                     403 facts=0 listReads=0
+key owner + stale web cookie                 /me/service-accounts?continue=service-account              403 facts=0 listReads=0
+key owner in session cookie                  /api/me/service-accounts                                   401 facts=0 listReads=0
+key owner in session cookie                  /me/service-accounts                                       302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts
+key owner in session cookie                  /me/security                                               302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity
+key owner in session cookie                  /me/security?view=keys                                     302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity%3Fview%3Dkeys
+key owner in session cookie                  /me/service-accounts?continue=service-account              302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts%3Fcontinue%3Dservice-account
+key owner in app cookie                      /api/me/service-accounts                                   401 facts=0 listReads=0
+key owner in app cookie                      /me/service-accounts                                       302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts
+key owner in app cookie                      /me/security                                               302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity
+key owner in app cookie                      /me/security?view=keys                                     302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity%3Fview%3Dkeys
+key owner in app cookie                      /me/service-accounts?continue=service-account              302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts%3Fcontinue%3Dservice-account
+OAuth of owner account                       /api/me/service-accounts                                   403 facts=0 listReads=0
+OAuth of owner account                       /me/service-accounts                                       403 facts=0 listReads=0
+OAuth of owner account                       /me/security                                               403 facts=0 listReads=0
+OAuth of owner account                       /me/security?view=keys                                     403 facts=0 listReads=0
+OAuth of owner account                       /me/service-accounts?continue=service-account              403 facts=0 listReads=0
+OAuth of own account                         /api/me/service-accounts                                   401 facts=0 listReads=0
+OAuth of own account                         /me/service-accounts                                       302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts
+OAuth of own account                         /me/security                                               302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity
+OAuth of own account                         /me/security?view=keys                                     302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity%3Fview%3Dkeys
+OAuth of own account                         /me/service-accounts?continue=service-account              302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts%3Fcontinue%3Dservice-account
+nobody                                       /api/me/service-accounts                                   401 facts=0 listReads=0
+nobody                                       /me/service-accounts                                       302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts
+nobody                                       /me/security                                               302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity
+nobody                                       /me/security?view=keys                                     302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fsecurity%3Fview%3Dkeys
+nobody                                       /me/service-accounts?continue=service-account              302 facts=0 listReads=0 -> /auth/login?redirectTo=%2Fme%2Fservice-accounts%3Fcontinue%3Dservice-account
+refusal the same with 3 and with 1 account: true (length 40620)
