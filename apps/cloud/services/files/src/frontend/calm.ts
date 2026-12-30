@@ -10,6 +10,8 @@ const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PX = 8;
 /** The click of a finger comes after the finger is up. After this long there is none, as when it was held for a menu. */
 const CLICK_MS = 500;
+/** With these keys a person scrolls the list. */
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "];
 
 /** What moves its entries by itself: the list of a folder, and the storages in the sidebar. */
 type Area = "list" | "nav";
@@ -50,7 +52,10 @@ export const createCalm = (): Calm => {
   /** Since when the entries of each area have been on the screen. */
   const seen = { list: 0, nav: 0 };
   const frames = { list: 0, nav: 0 };
+  /** The person has scrolled the list since it changed. Until then it scrolls by itself, on its way to an earlier place. */
+  let scrolls = false;
   const changed = (area: Area) => {
+    if (area === "list") scrolls = false;
     cancelAnimationFrame(frames[area]);
     seen[area] = Number.POSITIVE_INFINITY;
     // The next frame draws them, which may take long. The one after it begins once they are drawn.
@@ -77,6 +82,8 @@ export const createCalm = (): Calm => {
     };
     const down = (event: PointerEvent) => {
       deeds++;
+      // Beside the entries lies the scroll bar.
+      if (event.target === listColumn()) scrolls = true;
       clearTimeout(release);
       setPressed(true);
       const second =
@@ -99,6 +106,7 @@ export const createCalm = (): Calm => {
     };
     const key = (event: KeyboardEvent) => {
       deeds++;
+      if (SCROLL_KEYS.includes(event.key) && areaOf(event.target) === "list") scrolls = true;
       if (!["Enter", " ", "F2", "ContextMenu", "F10"].includes(event.key) || !(event.target instanceof Element && entryOf(event.target)))
         return;
       // A key that is held down presses again and again: one press is one deed.
@@ -114,6 +122,14 @@ export const createCalm = (): Calm => {
       if (areaOf(event.target) === "list") aims++;
     };
     const deed = () => void deeds++;
+    const swipe = (event: Event) => {
+      deeds++;
+      if (areaOf(event.target) === "list") scrolls = true;
+    };
+    // The place that Back or a reload leads to may be there only once the rest of the folder has come.
+    const scrolled = (event: Event) => {
+      if (event.target === listColumn() && !scrolls) changed("list");
+    };
     const ends = new AbortController();
     const on = <Name extends keyof WindowEventMap>(names: Name[], listener: (event: WindowEventMap[Name]) => void, passive = false) => {
       // On the window, before anything on the page answers.
@@ -127,7 +143,8 @@ export const createCalm = (): Calm => {
     on(["mousedown", "click", "auxclick", "dblclick", "contextmenu"], click);
     on(["keydown"], key);
     on(["input"], deed);
-    on(["wheel", "touchmove"], deed, true);
+    on(["wheel", "touchmove"], swipe, true);
+    on(["scroll"], scrolled, true);
     on(["pointermove"], move, true);
     // A focus that goes with its menu tells nobody, so what closes a menu looks too.
     on(["focusin", "focusout", "click", "keyup"], menu);

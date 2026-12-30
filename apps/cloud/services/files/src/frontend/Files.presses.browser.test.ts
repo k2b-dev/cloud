@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../packages/ui/test/browser";
 import { chain, DELAYS, drop, FORMS, folder, follow, openPresses, STOOD_MS, under, until } from "./files-presses.fixture";
 import { GARDEN } from "./files-scenes.fixture";
-import type { FakeFiles } from "./files-server.fixture";
+import { type FakeFiles, idOf } from "./files-server.fixture";
 import { comeBack, prepareShell, stand } from "./files-shell.fixture";
 
 // After the rows have changed, a press on them counts only once they have been on the screen for 300 ms. Each way in which
@@ -177,4 +177,68 @@ for (const [form, look, width] of FORMS)
     };
     for (const name of Object.keys(changes)) test(`by ${phone ? "finger" : "mouse"}: ${name}`, () => run(name, false));
     for (const name of FOCUS) test(`by key: ${name}`, () => run(name, true));
+
+    test("a place far down that comes only with the rest of the folder", async () => {
+      const files = chain();
+      for (let index = 0; index < 700; index++) files.add(folder(1), `Ende ${index}.txt`, 100, { id: idOf(0x50000 + index) });
+      const { tab, context, changed, point, errors } = await openPresses(browser, files, look, width);
+      const press = () => (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
+      const lines: string[] = [];
+      try {
+        await follow(tab, folder(1));
+        await tab.waitForURL(`**/app/files/${folder(1)}*`);
+        await settled(tab);
+        // Far below the first page. Tiles are drawn only as far as somebody has scrolled.
+        const column = tab.locator('[data-scroll-preserve="files"]');
+        await until("the end of the folder", async () => {
+          await column.evaluate((area) => area.scrollTo(0, area.scrollHeight));
+          await settled(tab);
+          return (await column.locator(`a[href*="${idOf(0x50000 + 699)}"]`).count()) > 0;
+        });
+        await column.evaluate((area) => area.scrollTo(0, area.scrollHeight * 0.8));
+        await settled(tab);
+        if (!phone) await tab.mouse.move(...point);
+        for (const delay of DELAYS) {
+          await tab.evaluate(() => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+            history.back();
+          });
+          await tab.waitForURL(`**/app/files/${GARDEN}*`);
+          await settled(tab);
+          const rest = Promise.withResolvers<void>();
+          let views = 0;
+          files.before = ({ path }) => (path.endsWith("/view") && views++ > 0 ? rest.promise : undefined);
+          await tab.evaluate(() => history.forward());
+          await until("the rest is asked for", () => views > 1);
+          await Bun.sleep(600);
+          const asked: string[] = [];
+          files.before = ({ method, path }) =>
+            void (method === "GET" && /^\/entries\/[^/]+$/.test(path) && asked.push(path.split("/")[2]!));
+          changed.clear();
+          rest.resolve();
+          // settled: the press comes right after the list has gone to its place
+          await until("the place", () => changed.has("place"));
+          await Bun.sleep(delay);
+          await press();
+          const { at, on, since } = await tab.evaluate(() => window.__press);
+          const stood = at - since.place;
+          await Bun.sleep(150);
+          lines.push(`${delay} ms: ${Math.round(stood)} ms after the change, ${asked.length ? "acts" : "nothing"}`);
+          if (stood < STOOD_MS) expect({ delay, stood, asked }).toEqual({ delay, stood, asked: [] });
+          if (asked.length === 0) {
+            await Bun.sleep(600);
+            await stand(tab);
+            const hit = await under(tab, point);
+            await press();
+            await until("the next press", () => asked.length > 0);
+            expect({ delay, asked }).toEqual({ delay, asked: [hit!] });
+          } else expect({ delay, asked: `${on.place}` }).toEqual({ delay, asked: `/api/files/entries/${asked[0]}/content` });
+          await Bun.sleep(600);
+        }
+        console.info(`${form} ${width} ${phone ? "finger" : "mouse"} | the place comes with the rest | ${lines.join(" | ")}`);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
   });
