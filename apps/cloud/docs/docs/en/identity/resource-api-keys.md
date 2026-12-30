@@ -879,11 +879,16 @@ one-time token and revoke confirmation appear in place. Keep the token
 out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
-only the resource-bound entries that `ResourceApiKeys` manages:
+only the entries of the accounts that `ResourceApiKeys` shows. Compare the
+account of each key:
 
 ```tsx
+const keyAccounts = new Set(apiKeys.map((key) => key.serviceAccountId));
+
 <PermissionEditor
-  initialEntries={entries.filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+  initialEntries={entries.filter(
+    ({ principal }) => principal.type !== "service_account" || !keyAccounts.has(principal.serviceAccountId),
+  )}
   grantAccess={grantAccess}
   updateAccess={updateAccess}
   revokeAccess={revokeAccess}
