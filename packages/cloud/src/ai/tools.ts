@@ -10,7 +10,6 @@ import type {
   AiDataBoundary,
   AiFrontendToolMode,
   AiLoadToolsResult,
-  AiProjectFileToolSource,
   AiResolvedModel,
   AiRuntimeTool,
   AiSkillFileToolSource,
@@ -67,7 +66,6 @@ export const defineAiTool = <TInput extends z.ZodType, TOutput extends z.ZodType
           attachedFilePaths?: ReadonlySet<string>;
           localToolsEnabled?: boolean;
           allowedDataBoundaries?: AiDataBoundary[];
-          projectFiles?: AiProjectFileToolSource;
           skillFiles?: AiSkillFileToolSource;
           selectedModel?: AiResolvedModel;
           locale?: string;
@@ -129,7 +127,6 @@ export type AiToolPreparationContext = {
   attachedFilePaths?: ReadonlySet<string>;
   localToolsEnabled?: boolean;
   allowedDataBoundaries?: AiDataBoundary[];
-  projectFiles?: AiProjectFileToolSource;
   skillFiles?: AiSkillFileToolSource;
   selectedModel?: AiResolvedModel;
   locale?: string;
@@ -270,7 +267,6 @@ export const prepareAiTools = (input: AiToolPreparationContext & { tools?: AiRun
           attachedFilePaths: input.attachedFilePaths,
           localToolsEnabled: input.localToolsEnabled,
           allowedDataBoundaries: input.allowedDataBoundaries,
-          projectFiles: input.projectFiles,
           skillFiles: input.skillFiles,
           selectedModel: input.selectedModel,
           locale: input.locale,

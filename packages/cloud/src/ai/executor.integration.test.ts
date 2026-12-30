@@ -5,7 +5,7 @@ import { ok } from "@k2b/stdlib";
 import { z } from "zod";
 import { databaseSuite, suiteFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { userResourceContext } from "./projects.test-fixture";
+import { FORMER_PROJECT_WORDS, insertFormerProject, userResourceContext } from "./projects.test-fixture";
 import { defineAiTool } from "./tools";
 import type { AiRuntimeTool } from "./types";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -49,7 +49,6 @@ import { migrateCloudAi } from "./migrate";
 import { aiModelAccess } from "./model-access";
 import { visionPdfFixture } from "./pdf-render.fixture";
 import * as placeRound from "./place-round";
-import { aiProjects } from "./projects";
 import { type AiTurnBlock, type AiWireEvent, buildBlocksFromMessages } from "./protocol";
 import { createAiProvider } from "./provider";
 import { withProviderErrors } from "./provider-errors";
@@ -2785,49 +2784,6 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("view_image reads a mounted Project image with the selected Vision model", async () => {
-    const userId = await insertUser();
-    const conversation = await aiConversations.createConversation({ ownerUserId: userId });
-    try {
-      const profile: AiModelProfile = { ...mockProfile(), capabilities: ["tools", "vision"] };
-      let requestBody: unknown;
-      onCompletionRequest = (body) => {
-        requestBody = body;
-      };
-      nextJsonCompletion = '{"description":"A Project diagram."}';
-      const tool = createCloudAiViewImageTool();
-      if (tool.location !== "server") throw new Error("view_image must be a server tool");
-      const result = await tool.run({ path: "/project/diagram.png", prompt: "Describe the diagram." }, {
-        actor: { kind: "user", user: actorUser(userId) },
-        conversationId: conversation.id,
-        selectedModel: { model: { id: profile.id }, profile, provider: createAiProvider(profile, "test") },
-        projectFiles: {
-          list: async () => [],
-          read: async (path: string) =>
-            path === "diagram.png"
-              ? {
-                  path,
-                  mediaType: "image/png",
-                  size: 3,
-                  updatedAt: "2026-08-15T12:00:00.000Z",
-                  bytes: new Uint8Array([4, 5, 6]),
-                }
-              : null,
-        },
-        signal: new AbortController().signal,
-      } as never);
-
-      expect(result).toEqual({ path: "/project/diagram.png", mediaType: "image/png", description: "A Project diagram." });
-      expect(JSON.stringify(requestBody)).toContain("Describe the diagram.");
-      expect(JSON.stringify(requestBody)).toContain("data:image/png;base64,BAUG");
-    } finally {
-      onCompletionRequest = null;
-      nextJsonCompletion = null;
-      await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-    }
-  });
-
   test.skipIf(process.platform !== "linux")(
     "view_image renders only selected PDF pages before calling the authorized vision model",
     async () => {
@@ -2876,7 +2832,7 @@ suite("AI executor integration", () => {
   );
 
   for (const kind of ["standalone", "agent"] as const) {
-    test(`${kind} executor retains read credential for Project mounts and selected Skills, then rejects revoked access`, async () => {
+    test(`${kind} executor retains read credential for selected Skills and their files, then rejects revoked access`, async () => {
       const userId = await insertUser();
       const owner = userResourceContext({ type: "user", userId });
       const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind)
@@ -2885,30 +2841,22 @@ suite("AI executor integration", () => {
       const serviceAccount = await serviceAccounts.get({ id: account.id });
       if (!serviceAccount) throw new Error("Missing service account");
       const actor: RequestActor = { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read"] };
-      const project = await aiProjects.create({ subject: owner, name: "Machine project", instructions: "Machine project rules" });
       const skill = await aiSkills.create({
         subject: owner,
         name: `machine-${crypto.randomUUID()}`,
         description: "Machine workflow",
         instructions: "Machine Skill rules",
+        references: [{ path: "references/rules.md", content: "Machine file rules" }],
       });
-      const conversation = await aiConversations.createConversation({ ownerUserId: userId, projectId: project.id });
+      const conversation = await aiConversations.createConversation({ ownerUserId: userId });
       try {
         const principal = { type: "service_account" as const, serviceAccountId: account.id };
-        const grant = await aiProjects.grantAccess(project.id, owner, { principal, permission: "admin" });
-        await aiSkills.grantAccess(skill.id, owner, { principal, permission: "admin" });
-        await aiProjects.writeFile(project.id, owner, {
-          path: "rules.md",
-          bytes: new TextEncoder().encode("Machine file rules"),
-          mediaType: "text/markdown",
-        });
-        const snapshot = await aiProjects.snapshot(project.id, owner);
-        if (!snapshot || !grant) throw new Error("Missing Project fixture");
+        const grant = await aiSkills.grantAccess(skill.id, owner, { principal, permission: "admin" });
+        if (!grant) throw new Error("Missing Skill grant");
         const config: AiChatTurnRunConfig = {
           kind: "chat",
           actor,
           input: "Read the machine rules.",
-          project: snapshot,
           selectedSkillIds: [skill.shortId],
           toolSource: { kind: "default", appTools: false },
         };
@@ -2917,7 +2865,7 @@ suite("AI executor integration", () => {
           requests.push(body);
         };
         completionQueue = [
-          toolCallCompletion("read-machine-project", "read_file", { path: "/project/rules.md" }),
+          toolCallCompletion("read-machine-skill", "read_file", { path: `/skills/${skill.name}/references/rules.md` }),
           textCompletion("Read the rules"),
         ];
         const run = async () => {
@@ -2950,14 +2898,13 @@ suite("AI executor integration", () => {
         expect(requests).toHaveLength(2);
         expect(JSON.stringify(requests[0])).toContain("Machine Skill rules");
         expect(JSON.stringify(requests[1])).toContain("Machine file rules");
-        await aiProjects.revokeAccess(project.id, grant.id, owner);
-        expect((await run())?.status).toBe("failed");
+        await aiSkills.revokeAccess(skill.id, grant.id, owner);
+        await expect(run()).rejects.toThrow("The selected Skill requires a model and tool scope that allow Skills.");
         expect(requests).toHaveLength(2);
       } finally {
         completionQueue = [];
         onCompletionRequest = null;
         await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
-        await aiProjects.admin.delete(project.id);
         await aiSkills.admin.delete(skill.id);
         await sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
         await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
@@ -2965,27 +2912,24 @@ suite("AI executor integration", () => {
     });
   }
 
-  test("keeps mounted Project files available when dynamic discovery reprepares the tools", async () => {
+  test("keeps mounted Skill files available when dynamic discovery reprepares the tools", async () => {
     const userId = await insertUser();
     const subject = { type: "user" as const, userId };
-    const project = await aiProjects.create({ subject: userResourceContext(subject), name: "Project files" });
+    const skill = await aiSkills.create({
+      subject: userResourceContext(subject),
+      name: `mounted-${crypto.randomUUID()}`,
+      description: "Mounted files.",
+      instructions: "Read the guide.",
+      references: [{ path: "references/guide.md", content: "# Guide" }],
+    });
     const conversation = await aiConversations.createConversation({
       ownerUserId: userId,
-      projectId: project.id,
       preloadTools: ["list_files"],
     });
     try {
-      await aiProjects.writeFile(project.id, userResourceContext(subject), {
-        path: "guide.md",
-        mediaType: "text/markdown",
-        bytes: new TextEncoder().encode("# Guide"),
-      });
-      const projectSnapshot = await aiProjects.snapshot(project.id, userResourceContext(subject));
-      if (!projectSnapshot) throw new Error("Expected Project snapshot");
-
       const requests: unknown[] = [];
       completionRequestCount = 0;
-      completionQueue = [toolCallCompletion("list-project-files", "list_files", { path: "/project" }), textCompletion("Found the file")];
+      completionQueue = [toolCallCompletion("list-skill-files", "list_files", { path: "/skills" }), textCompletion("Found the file")];
       onCompletionRequest = (body) => {
         requests.push(body);
       };
@@ -2994,24 +2938,24 @@ suite("AI executor integration", () => {
         modelId: MODEL_ID,
         runConfig: {
           kind: "chat",
-          input: "List the Project files.",
+          input: "List the Skill files.",
           actor: { kind: "user", user: actorUser(userId) },
-          project: projectSnapshot,
+          selectedSkillIds: [skill.shortId],
           toolSource: { kind: "default", appTools: true },
         },
-        userMessage: userMessage("List the Project files."),
+        userMessage: userMessage("List the Skill files."),
       });
       const claim = await aiConversations.claimTurn({
         conversationId: conversation.id,
         turnId: turn.id,
-        leaseOwner: "project-files-capabilities-exec",
+        leaseOwner: "skill-files-capabilities-exec",
         leaseMs: 30_000,
         from: "queue",
         maxAttempts: 5,
         runBudgetMs: 60_000,
       });
 
-      await createExecutor("project-files-capabilities-exec", undefined, fakeValidateBoundedToolTurn).run({
+      await createExecutor("skill-files-capabilities-exec", undefined, fakeValidateBoundedToolTurn).run({
         conversationId: conversation.id,
         turnId: turn.id,
         claim: claim!,
@@ -3029,7 +2973,9 @@ suite("AI executor integration", () => {
       if (!toolMessage || typeof toolMessage !== "object" || !("content" in toolMessage) || typeof toolMessage.content !== "string") {
         throw new Error("Expected list_files result");
       }
-      expect(JSON.parse(toolMessage.content)).toMatchObject({ files: [{ path: "/project/guide.md", origin: "project" }] });
+      expect(JSON.parse(toolMessage.content)).toMatchObject({
+        files: expect.arrayContaining([expect.objectContaining({ path: `/skills/${skill.name}/references/guide.md`, origin: "skill" })]),
+      });
       expect("tools" in secondRequest ? secondRequest.tools : undefined).toBeUndefined();
       expect(JSON.stringify(secondRequest)).toContain("no more tools are available");
       expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("completed");
@@ -3037,7 +2983,7 @@ suite("AI executor integration", () => {
       completionQueue = [];
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
-      await sql`DELETE FROM ai.projects WHERE id = ${project.id}::uuid`;
+      await aiSkills.admin.delete(skill.id);
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -3343,19 +3289,15 @@ suite("AI executor integration", () => {
     }
   });
 
-  test("uses the Project snapshot from the durable turn config", async () => {
+  test("a turn stored with a Project goes on without it", async () => {
     const userId = await insertUser();
-    const project = await aiProjects.create({
-      subject: userResourceContext({ type: "user", userId }),
-      name: "Meeting summary",
-      instructions: "Current instructions that must not replace the snapshot.",
-    });
-    await sql`UPDATE ai.projects SET revision = 5 WHERE id = ${project.id}::uuid`;
+    const project = await insertFormerProject({ [userId]: "admin" });
     const conversation = await aiConversations.createConversation({ ownerUserId: userId });
+    await sql`UPDATE ai.conversations SET project_id = ${project.id}::uuid WHERE id = ${conversation.id}::uuid`;
 
     try {
       completionRequestCount = 0;
-      nextCompletion = textCompletion("Project applied");
+      nextCompletion = textCompletion("Went on");
       const requests: unknown[] = [];
       onCompletionRequest = (body) => {
         requests.push(body);
@@ -3367,19 +3309,22 @@ suite("AI executor integration", () => {
           kind: "chat",
           input: "Summarize this meeting.",
           actor: { kind: "user", user: actorUser(userId) },
-          project: {
-            id: project.shortId,
-            name: "Meeting summary",
-            instructions: "List decisions before action items.",
-            revision: 4,
-            context: "Project: Meeting summary",
-            references: [],
-            defaultModel: null,
-          },
           toolSource: { kind: "none" },
         },
         userMessage: userMessage("Summarize this meeting."),
       });
+      // A release with Projects stored the whole Project beside the turn.
+      const stored = {
+        id: project.shortId,
+        name: "Messe Hannover",
+        instructions: "Antworte in Reimen.",
+        revision: 4,
+        context: "Hausregeln: Lieferung nur vormittags. Packliste. vertrag.txt",
+        references: [],
+        defaultModel: { id: "project-model" },
+      };
+      await sql`UPDATE ai.turns SET run_config = run_config || jsonb_build_object('project', ${JSON.stringify(stored)}::text::jsonb)
+        WHERE id = ${turn.id}::uuid`;
       const claim = await aiConversations.claimTurn({
         conversationId: conversation.id,
         turnId: turn.id,
@@ -3397,11 +3342,10 @@ suite("AI executor integration", () => {
         signal: new AbortController().signal,
       });
 
-      const request = JSON.stringify(requests[0]);
-      expect(request).toContain("# Project instructions: Meeting summary");
-      expect(request).toContain("List decisions before action items.");
-      expect(request).toContain("cannot override platform, organization, turn, or user instructions");
-      expect(request).not.toContain("Current instructions that must not replace the snapshot.");
+      expect((await aiConversations.getTurn({ conversationId: conversation.id, turnId: turn.id }))?.status).toBe("completed");
+      expect(requests).toHaveLength(1);
+      expect(JSON.stringify(requests[0])).toContain("Summarize this meeting.");
+      expect(JSON.stringify(requests[0])).not.toMatch(FORMER_PROJECT_WORDS);
     } finally {
       onCompletionRequest = null;
       await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;

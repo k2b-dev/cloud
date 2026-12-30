@@ -24,8 +24,8 @@ export const personalCodeRun = (context: CapabilityExecutionContext) => {
 /** A chat's own turn never writes into the same chat; it answers there directly. */
 export const sendsToItself = (origin: AiChatOrigin, chatShortId: string) => origin.kind === "chat" && origin.id === chatShortId;
 export const ownedActiveChat = async (account: string, chatId: string, db: SQL, options: { lock?: boolean } = {}) => {
-  const [chat] = await db<{ id: string; short_id: string; title: string; project_id: string | null }[]>`
-    SELECT id,short_id,title,project_id FROM ai.conversations
+  const [chat] = await db<{ id: string; short_id: string; title: string }[]>`
+    SELECT id,short_id,title FROM ai.conversations
     WHERE short_id=${chatId} AND created_by_user_id=${account}::uuid AND archived_at IS NULL
     ${options.lock ? db`FOR UPDATE` : db``}`;
   return chat ?? null;

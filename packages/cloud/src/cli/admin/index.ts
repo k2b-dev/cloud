@@ -49,8 +49,6 @@ const build = (locale?: string) =>
       capabilities: "Inspect registered capabilities and their executions.",
       "capabilities executions": "List and inspect capability executions.",
       "ai enrichment": "Run AI enrichment for configured resources.",
-      "ai projects": "Inspect AI projects and manage their access.",
-      "ai projects access": "Manage AI project access grants.",
       chat: "Inspect Chat operational status.",
       contacts: "Inspect address books and manage their access.",
       "contacts access": "Manage address book access grants.",

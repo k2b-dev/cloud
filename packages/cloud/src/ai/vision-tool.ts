@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { aiMissingChatFileError } from "./file-error";
-import { aiProjectFilePathFromMount } from "./file-mount";
 import { aiFileStore, normalizeAiFilePath } from "./files-store";
 import { PdfPages, renderPdfPages } from "./pdf-render";
 import { resolveAiVisionModel } from "./settings";
@@ -13,7 +12,7 @@ import { isAiImageMediaType } from "./types";
 const VIEW_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 
 export const CloudAiViewImageInputSchema = z.object({
-  path: z.string().trim().min(1).describe("Absolute stored image or PDF path. Shared Project files are available below /project."),
+  path: z.string().trim().min(1).describe("Absolute stored image or PDF path."),
   pages: PdfPages.max(3).optional().describe("PDF only: 1–3 distinct one-based page numbers; default [1]."),
   prompt: z.string().trim().min(1).max(2_000).optional().describe("Optional guidance for what to inspect or extract."),
 });
@@ -33,7 +32,7 @@ export const createCloudAiViewImageTool = (options: { resolveModel?: () => Promi
   defineAiTool({
     name: "view_image",
     description:
-      "Inspect a stored chat/Project image or selected PDF pages. PDF pages are one-based, default [1], at most 3 per call. Maximum file size 10 MiB. For normal PDF text extraction use read_file; use this tool for scans, layouts or visual checks.",
+      "Inspect a stored chat image or selected PDF pages. PDF pages are one-based, default [1], at most 3 per call. Maximum file size 10 MiB. For normal PDF text extraction use read_file; use this tool for scans, layouts or visual checks.",
     inputSchema: CloudAiViewImageInputSchema,
     outputSchema: CloudAiViewImageOutputSchema,
     approval: "never",
@@ -44,16 +43,11 @@ export const createCloudAiViewImageTool = (options: { resolveModel?: () => Promi
     const path = normalizeAiFilePath(input.path.startsWith("/") ? input.path : `/${input.path}`);
     if (!path) throw new Error("Use an absolute image path.");
 
-    const projectPath = aiProjectFilePathFromMount(path);
-    const projectFile =
-      projectPath !== null && projectPath.length > 0 && ctx.projectFiles ? await ctx.projectFiles.read(projectPath) : null;
-    if (projectPath !== null && !projectFile) throw new Error(`No such Project image: ${path}`);
     const turnId = ctx.turnId;
-    const snapshotRequired = projectPath === null && (ctx.attachedFilePaths?.has(path) ?? false);
-    const snapshot = projectPath === null && turnId ? await aiFileStore.readTurnFile({ turnId, path }) : null;
+    const snapshotRequired = ctx.attachedFilePaths?.has(path) ?? false;
+    const snapshot = turnId ? await aiFileStore.readTurnFile({ turnId, path }) : null;
     if (snapshotRequired && !snapshot) throw new Error(`Attached image snapshot is unavailable: ${path}`);
-    const stored =
-      projectFile ?? snapshot ?? (projectPath === null ? await aiFileStore.read({ conversationId: ctx.conversationId, path }) : null);
+    const stored = snapshot ?? (await aiFileStore.read({ conversationId: ctx.conversationId, path }));
     if (!stored) throw aiMissingChatFileError(path, ctx.localToolsEnabled);
     const pdf = stored.mediaType === "application/pdf";
     if (!pdf && !isAiImageMediaType(stored.mediaType)) throw new Error(`${path} is not a supported image or PDF (${stored.mediaType}).`);

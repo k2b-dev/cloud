@@ -1,6 +1,5 @@
 import { sql } from "../runtime/clients";
 import { enqueueAiChatSend } from "./chat-send";
-import { aiProjects } from "./projects";
 import { prepareAiChatTurn, wakeAiMessageQueue } from "./runtime";
 import { AI_WAKEUP_MISSED_DAYS } from "./wakeup-contracts";
 import { type AiWakeupRow, publicAiWakeup, recordAiWakeupEvent } from "./wakeup-store";
@@ -35,8 +34,6 @@ export async function catchUpAiWakeup(
     send: { id: key, accountId: row.created_by, keyHash: key, requestHash: key },
     toolSource: { kind: "default", appTools: true },
     toolApprovalContext: { actorUserId: row.created_by },
-    expectedProjectId: chat.project_id,
-    ...(chat.project_id ? { project: (await aiProjects.snapshot(chat.project_id, subject)) ?? undefined } : {}),
   });
   const result = await sql.begin(async (db) => {
     await requireOwnedAiWakeupChat(chatId, subject, db, true);

@@ -158,7 +158,6 @@ test("a card names the chat its Code writes to, says when it is missing, and lea
     state: "available",
     id: "Brief1",
     title: "Morgenbriefing",
-    project: null,
     href: "/app/assistant?conversation=Brief1",
   };
   expect(await chat({ ...base, used: true, chat: available })).toEqual({ state: "bound", title: "Morgenbriefing" });

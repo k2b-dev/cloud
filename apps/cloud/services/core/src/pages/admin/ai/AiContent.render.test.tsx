@@ -7,7 +7,7 @@ import { renderToString } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
 
-// Skills and Projects as the server renders them: the first picture holds the rows, the source app and its state, the
+// Skills as the server renders them: the first picture holds the rows, the source app and its state, the
 // problems in their colour, and no loading placeholder.
 const root = mkdtempSync(resolve(tmpdir(), "core-ai-content-render-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -15,8 +15,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { LocaleProvider } = await import("@k2b/ui");
 const { adminNavFixture } = await import("../admin-v2.fixture");
 const { default: SkillsScreen } = await import("./SkillsScreen");
-const { default: ProjectsScreen } = await import("./ProjectsScreen");
-const { skillsFixture, projectsFixture } = await import("./fixture-content");
+const { skillsFixture } = await import("./fixture-content");
 
 const dom = createDomTestHarness();
 dom.cleanup();
@@ -82,22 +81,13 @@ describe("Skills on the server", () => {
     expect(text).toContain("No Skills match “zzz”.");
     expect(body.querySelector('a[href="/admin/ai?sec=skills"]')).not.toBeNull();
   });
-});
-
-describe("Projects on the server", () => {
-  test("the list shows each Project with its own symbol; Projects without admin are the problem", () => {
-    const { body, text } = render("en", () => createComponent(ProjectsScreen, { nav, data: projectsFixture(input("en")) }));
-    for (const words of ["10 shared Projects", "Website-Relaunch", "2 Projects without an admin", "No admins"])
-      expect(text).toContain(words);
-    expect(loaders(body)).toBe(0);
-  });
 
   test("a long list keeps a way to the start and links to the result in its batch", () => {
     const { body, text } = render("en", () =>
-      createComponent(ProjectsScreen, { nav, data: projectsFixture(input("en", "sec=projects&search=Archiv&page=2")) }),
+      createComponent(SkillsScreen, { nav, data: skillsFixture(input("en", "sec=skills&search=Archiv&page=2")) }),
     );
     expect(text).toContain("Archiv 101");
-    expect(body.querySelector('a[href="/admin/ai?sec=projects&search=Archiv&page=2&project=pj0101"]')).not.toBeNull();
-    expect(body.querySelector('a[href="/admin/ai?sec=projects&search=Archiv"]')).not.toBeNull();
+    expect(body.querySelector('a[href="/admin/ai?sec=skills&search=Archiv&page=2&skill=sk0101"]')).not.toBeNull();
+    expect(body.querySelector('a[href="/admin/ai?sec=skills&search=Archiv"]')).not.toBeNull();
   });
 });

@@ -96,7 +96,6 @@ const conversation = (locale: Locale, id: ChatId, minutesAgo: number, waiting: b
   runStatus: waiting ? "needs_attention" : "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user123",
   createdAt: at(600),

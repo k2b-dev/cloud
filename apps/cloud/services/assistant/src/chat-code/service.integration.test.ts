@@ -46,7 +46,6 @@ function checkConversation(conversationId: string, userId: string) {
     runStatus: "idle" as const,
     runError: null,
     unreadCompletion: false,
-    projectId: null,
     draft: { content: [], revision: 1, updatedAt: null },
     createdByUserId: userId,
     createdAt: "2026-10-22T00:00:00.000Z",
@@ -128,7 +127,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
             runStatus: "running",
             runError: null,
             unreadCompletion: false,
-            projectId: null,
             draft: { content: [], revision: 1, updatedAt: null },
             createdByUserId: owner.user.id,
             createdAt: new Date().toISOString(),
@@ -929,8 +927,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
       createdAt: "2026-10-22T00:00:00.000Z",
       updatedAt: "2026-10-22T00:00:00.000Z",
       lastUsedAt: "2026-10-22T00:00:00.000Z",
-      // A former Project that the person can no longer read decides nothing: the chat is theirs.
-      projectId: "00000000-0000-4000-8000-000000000091",
       allowedTools: ["access.read", "access.write"],
     };
     // This suite has a minimal conversation table; capability-call storage is real.
@@ -1127,7 +1123,6 @@ databaseSuite()("Assistant chat runner persistence", () => {
             runStatus: "needs_attention",
             runError: null,
             unreadCompletion: false,
-            projectId: null,
             draft: { content: [], revision: 1, updatedAt: null },
             createdByUserId: owner.user.id,
             createdAt: "2026-11-18T00:00:00.000Z",

@@ -96,15 +96,6 @@ export const createAdminAiSkillsRoutes = (authenticate: MiddlewareHandler<AuthCo
     .post("/apps/:appId/skills/:name/adopt", v("json", ConfirmedSchema), (c) =>
       installAppSkill(c, () => aiAppSkills.adopt(c.req.param("appId")!, c.req.param("name")!)),
     )
-    .get("/:skillId/projects", async (c) => {
-      const skill = await aiSkills.admin.getByShortId(c.req.param("skillId")!);
-      if (!skill) return notFound(c, "Skill");
-      const projects = await aiSkills.admin.linkedProjects(skill.id, {
-        actor: c.get("actor"),
-        accessSubject: c.get("accessSubject"),
-      });
-      return respond(c, ok({ projects: projects.map((project) => ({ id: project.shortId, name: project.name })) }));
-    })
     .get("/:skillId/access", async (c) => {
       const skill = await aiSkills.admin.getByShortId(c.req.param("skillId")!);
       return skill ? respond(c, ok({ access: await aiSkills.admin.listAccess(skill.id, getLocale(c)) })) : notFound(c, "Skill");

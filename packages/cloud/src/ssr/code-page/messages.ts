@@ -524,7 +524,7 @@ export const codePageMessages = i18n.define({
       chatMissingDetailRestore: "The automation writes nothing until you choose a chat or restore this one.",
       chatMissingOther: "Only the person this automation belongs to can choose a chat.",
       chatDialogTitle: "Chat for this automation",
-      chatDialogHint: "Gustav answers in the chosen chat, with its project, model and files. Messages already waiting keep their chat.",
+      chatDialogHint: "Gustav answers in the chosen chat, with its model and files. Messages already waiting keep their chat.",
       chatDialogSearch: "Search your chats",
       chatDialogNone: "You have no active chat yet.",
       chatDialogNoMatch: ({ query }: { query: string }) => `No active chat matches “${query}”.`,
@@ -1114,8 +1114,7 @@ export const codePageMessages = i18n.define({
       chatMissingDetailRestore: "Die Automation schreibt erst wieder, wenn ein Chat ausgewählt oder dieser Chat wiederhergestellt ist.",
       chatMissingOther: "Nur die Person, der die Automation gehört, kann einen Chat wählen.",
       chatDialogTitle: "Chat für diese Automation",
-      chatDialogHint:
-        "Gustav antwortet im gewählten Chat, mit dessen Projekt, Modell und Dateien. Schon wartende Nachrichten behalten ihren Chat.",
+      chatDialogHint: "Gustav antwortet im gewählten Chat, mit dessen Modell und Dateien. Schon wartende Nachrichten behalten ihren Chat.",
       chatDialogSearch: "Eigene Chats durchsuchen",
       chatDialogNone: "Noch kein aktiver Chat vorhanden.",
       chatDialogNoMatch: ({ query }) => `Kein aktiver Chat passt zu „${query}“.`,

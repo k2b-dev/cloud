@@ -24,7 +24,6 @@ const conversation: AiConversation = {
   runStatus: "running",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: identity.user.id,
   createdAt: "",
@@ -68,7 +67,7 @@ test("view route resolves the chat owner and returns only the stored reference",
   }
 });
 
-test("view route rejects missing, archived and restricted chats, and accepts a chat of a former Project", async () => {
+test("view route rejects missing, archived and restricted chats", async () => {
   const chat = spyOn(ai.aiConversations, "getConversation");
   const save = spyOn(ai, "createAiConversationView").mockResolvedValue(ref);
   try {
@@ -77,7 +76,7 @@ test("view route rejects missing, archived and restricted chats, and accepts a c
       expect((await request()).status).toBe(403);
     }
     expect(save).not.toHaveBeenCalled();
-    chat.mockResolvedValue({ ...conversation, projectId: "project" });
+    chat.mockResolvedValue(conversation);
     expect((await request()).status).toBe(200);
   } finally {
     chat.mockRestore();

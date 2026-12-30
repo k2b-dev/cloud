@@ -5,7 +5,7 @@ import { type AiAttachmentRef, parseAiAttachmentMarkers } from "../attachments";
 import { AI_AUDIO_EXTENSIONS } from "../audio-format";
 import { CODE_RUNTIME_TOOL_NAMES } from "../browser-code-contracts";
 import { normalizeAiUploadMediaType } from "../file-media-type";
-import { aiProjectFilePathFromMount, aiSkillFilePathFromMount } from "../file-mount";
+import { aiSkillFilePathFromMount } from "../file-mount";
 import { AI_IMAGE_INPUT_MAX_BYTES, AI_TURN_ATTACHMENT_MAX_ITEMS } from "../limits";
 import { type AiMessageQuote, aiNeutralizeQuoteMarkers, aiQuoteModelTexts } from "../quote-markers";
 import { AI_RESOURCE_MARKER_PREFIX, type AiResourceMarker, parseAiResourceMarker } from "../resource-markers";
@@ -27,7 +27,6 @@ export type AiForkMessageInput = {
 };
 
 export type AiComposerAttachment =
-  | { kind: "project-file"; id: string; name: string; path: string; icon: string }
   | {
       kind: "image";
       id: string;
@@ -413,18 +412,18 @@ export const codeCheckOutcome = (name: string, result: unknown): AiCodeCheckOutc
   return { passed: result.result.ok, errors: diagnostics.length };
 };
 
-/** The chat image a view_image call looked at. Project and skill files are not chat files and have no preview here. */
+/** The chat image a view_image call looked at. Skill files are no chat files and have no preview here. */
 export const viewedChatImage = (name: string, result: unknown): { path: string; description: string } | null => {
   if (name !== "view_image" || !isRecord(result)) return null;
   const { path, mediaType, description } = result;
   if (typeof path !== "string" || typeof mediaType !== "string" || !isAiImageMediaType(mediaType)) return null;
-  if (aiProjectFilePathFromMount(path) !== null || aiSkillFilePathFromMount(path) !== null) return null;
+  if (aiSkillFilePathFromMount(path) !== null) return null;
   return { path, description: typeof description === "string" ? description.trim() : "" };
 };
 
 /**
  * Chat Code runs and lasting Code authoring show the feat/code sign where a row can draw one.
- * Shared chat/Project file tools keep their semantic icons despite the common `code_` prefix.
+ * Chat file tools keep their semantic icons despite the common `code_` prefix.
  */
 const FEAT_CODE_TOOLS: ReadonlySet<string> = new Set([
   ...CODE_RUNTIME_TOOL_NAMES,

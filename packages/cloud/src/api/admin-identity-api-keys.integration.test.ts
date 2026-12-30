@@ -4,7 +4,7 @@ import { z } from "zod";
 import { signedInLimit } from "../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { migrateCloudAi } from "../ai/migrate";
-import { aiProjects } from "../ai/projects";
+import { aiSkills } from "../ai/skills";
 import { appAccess } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
 import type { AuthContext, RequestAuthority } from "../server/middleware/auth";
@@ -53,7 +53,7 @@ suite("machine API keys from the administrator route", () => {
         effective_admin: true,
       });
       const owner = { actor: { kind: "user" as const, user: actor }, accessSubject: { type: "user" as const, userId: actor.id } };
-      const projectIds: string[] = [];
+      const skillIds: string[] = [];
       const app = { ...granted, id: `${granted.id}-${suffix}` };
       let appGrantId: string | undefined;
       const authenticate: MiddlewareHandler<AuthContext> = async (c, next) => {
@@ -92,20 +92,27 @@ suite("machine API keys from the administrator route", () => {
         await sql`INSERT INTO auth.app_access(app_id,access_id) VALUES (${app.id},${appGrantId}::uuid)`;
         expect(await canUseApp(authority, app)).toBe(true);
 
-        const project = await aiProjects.create({ subject: owner, name: `Granted ${suffix}` });
-        projectIds.push(project.id);
-        const privateProject = await aiProjects.create({ subject: owner, name: `Private ${suffix}` });
-        projectIds.push(privateProject.id);
+        const content = { description: "Made up.", instructions: "Count the boxes." };
+        const skill = await aiSkills.create({ subject: owner, name: `granted-${suffix}`, ...content });
+        skillIds.push(skill.id);
+        const privateSkill = await aiSkills.create({ subject: owner, name: `private-${suffix}`, ...content });
+        skillIds.push(privateSkill.id);
+        /** What the key may do with a Skill; a denied change never touches it. */
+        const change = async (key: RequestAuthority, description: string) => {
+          const current = await aiSkills.get(skill.id, owner);
+          const { name, instructions, revision: expectedRevision } = current!;
+          return aiSkills.update(skill.id, key, { name, instructions, description, expectedRevision }, key);
+        };
         expect(
-          await aiProjects.grantAccess(project.id, owner, {
+          await aiSkills.grantAccess(skill.id, owner, {
             principal: { type: "service_account", serviceAccountId: account.data.id },
             permission: "write",
           }),
         ).not.toBeNull();
-        expect((await aiProjects.get(project.id, authority))?.permission).toBe("write");
-        expect(await aiProjects.get(project.id, authority, "admin")).toBeNull();
-        expect(await aiProjects.get(privateProject.id, authority)).toBeNull();
-        expect(await aiProjects.update(project.id, authority, { description: "Allowed" })).not.toBeNull();
+        expect((await aiSkills.get(skill.id, authority, "read", authority))?.permission).toBe("write");
+        expect(await aiSkills.get(skill.id, authority, "admin", authority)).toBeNull();
+        expect(await aiSkills.get(privateSkill.id, authority, "read", authority)).toBeNull();
+        expect(await change(authority, "Allowed.")).not.toBeNull();
 
         // a key from before keeps the limit it was given
         const former = async (limit: { scopes: string[] } | { access: "models" }) => {
@@ -120,8 +127,8 @@ suite("machine API keys from the administrator route", () => {
         };
         const narrow = await former({ scopes: ["read"] });
         const reader = await authorityOf(narrow.token);
-        expect((await aiProjects.get(project.id, reader))?.permission).toBe("read");
-        expect(await aiProjects.update(project.id, reader, { description: "Denied" })).toBeNull();
+        expect((await aiSkills.get(skill.id, reader, "read", reader))?.permission).toBe("read");
+        expect(await change(reader, "Denied.")).toBeNull();
 
         // the choices of before are refused, not ignored
         for (const choice of [{ access: "full" }, { access: "models" }, { scopes: [] }, { scopes: ["read"] }, { kind }]) {
@@ -139,7 +146,7 @@ suite("machine API keys from the administrator route", () => {
         const models = await former({ access: "models" });
         expect(await usableAppIds(await authorityOf(models.token), [signedIn, app])).toEqual(new Set());
       } finally {
-        for (const id of projectIds) await aiProjects.admin.delete(id);
+        for (const id of skillIds) await aiSkills.admin.delete(id);
         await sql`DELETE FROM auth.app_access_state WHERE app_id=${app.id}`;
         if (appGrantId) await sql`DELETE FROM auth.access WHERE id=${appGrantId}::uuid`;
         await sql`DELETE FROM auth.service_accounts WHERE id=${account.data.id}::uuid`;

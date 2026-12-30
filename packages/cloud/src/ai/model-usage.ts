@@ -8,11 +8,8 @@ import { aiQuotas } from "./quotas";
 
 export const aiModelUsage = async (variantIds: string[], modelIds: string[], db = sql): Promise<AiModelUsage> => {
   const ids = toPgTextArray(variantIds);
-  const [assignments, projects, workflows, counts, stats, config, people] = await Promise.all([
+  const [assignments, workflows, counts, stats, config, people] = await Promise.all([
     aiModelCatalog.assignments(db),
-    db<
-      { id: string; name: string }[]
-    >`SELECT short_id AS id,name FROM ai.projects WHERE default_model->>'id'=ANY(${ids}::text[]) ORDER BY name,id`,
     db<
       { id: string; name: string }[]
     >`SELECT w.id,w.name FROM workflows.workflow w JOIN workflows.version v ON v.id=w.active_version_id WHERE EXISTS (SELECT 1 FROM jsonb_path_query(v.plan,'$.**.model.id') ref WHERE ref #>> '{}' = ANY(${ids}::text[])) ORDER BY w.name,w.id`,
@@ -31,7 +28,6 @@ export const aiModelUsage = async (variantIds: string[], modelIds: string[], db 
     assignments: assignments
       .filter((assignment) => assignment.variantId && variantIds.includes(assignment.variantId))
       .map((assignment) => assignment.slot),
-    projects,
     workflows,
     chats: counts[0]?.chats ?? 0,
     budgetRules: config.rules.filter((rule) => modelIds.includes(rule.scope)).map((rule) => ({ id: rule.scope, label: rule.scope })),

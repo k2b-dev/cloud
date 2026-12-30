@@ -36,7 +36,6 @@ const liveSecretCall = (startedBy: RequestActor | undefined) => {
       runStatus: "needs_attention",
       runError: null,
       unreadCompletion: false,
-      projectId: null,
       draft: { content: [], revision: 1, updatedAt: null },
       createdByUserId: owner.user.id,
       createdAt: "2026-11-20T00:00:00.000Z",

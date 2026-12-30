@@ -47,7 +47,6 @@ suiteFor(
       conversationId: input.conversationId,
       modelId: "chat",
       userMessage: input.userMessage,
-      expectedProjectId: input.expectedProjectId,
       truncateFromSeq: undefined,
       expectedDraftRevision: undefined,
       resources: undefined,
@@ -356,7 +355,6 @@ suiteFor(
         toolSource: { kind: "default" },
         turnTrigger: { kind: "wakeup", id: first.id },
       },
-      expectedProjectId: null,
     });
     await sql`UPDATE ai.turns SET status='running' WHERE id=${turn.id}::uuid`;
     const source = { ...subject, turnId: turn.id };

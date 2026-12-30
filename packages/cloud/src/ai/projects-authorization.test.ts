@@ -5,8 +5,6 @@ import type { ServiceAccount } from "../services/service-accounts";
 import {
   type AiResourceContext,
   AiResourceCredentialError,
-  aiPermissions,
-  aiResourceEntry,
   aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
@@ -24,8 +22,8 @@ const machine = (kind: ServiceAccount["kind"], scopes: string[]): AiResourceCont
       status: "active",
       delegatedUserId: null,
       appId: kind === "resource_bound" ? "assistant" : null,
-      resourceType: kind === "resource_bound" ? "project" : null,
-      resourceId: kind === "resource_bound" ? "project" : null,
+      resourceType: kind === "resource_bound" ? "skill" : null,
+      resourceId: kind === "resource_bound" ? "skill" : null,
       createdBy: null,
       createdAt: new Date(0).toISOString(),
     },
@@ -109,17 +107,4 @@ test("delegated-user credentials can lower the user grant", () => {
     if (context.actor.kind === "user") expect(() => requireAiResourceCreation(context)).not.toThrow();
     else expect(() => requireAiResourceCreation(context)).toThrow(AiResourceCredentialError);
   }
-});
-
-test("an entry freezes its identity and copied subjects do not inherit decisions", () => {
-  const original = machine("standalone", ["read"]);
-  const entry = aiResourceEntry(original);
-  if (original.actor.kind !== "service_account" || entry.actor.kind !== "service_account") throw new Error("Missing machine");
-  original.actor.scopes.push("admin");
-  expect(aiResourcePermissionCap(entry)).toBe("read");
-  expect(Object.isFrozen(entry.actor.scopes)).toBe(true);
-  expect(Object.isFrozen(entry.accessSubject)).toBe(true);
-  expect(aiPermissions(entry)).toBe(aiPermissions(entry));
-  const changed = { ...entry, ...machine("agent", ["write"]) };
-  expect(aiPermissions(changed)).not.toBe(aiPermissions(entry));
 });

@@ -31,7 +31,6 @@ import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
 import { aiMemories } from "./memories";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
 import type { AiStreamEvent } from "./protocol";
 import { buildBlocksFromMessages } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -40,7 +39,7 @@ import { aiResourceMarker } from "./resource-markers";
 import { __aiRoutesTest, aiRoutes } from "./routes";
 import * as aiRuntime from "./runtime";
 import { createAiShortId } from "./short-id";
-import { AiConversationCreationError, aiConversations, recordAiToolCheck, recordAiToolReview, settleAiToolCheck } from "./store";
+import { aiConversations, recordAiToolCheck, recordAiToolReview, settleAiToolCheck } from "./store";
 import { publishAiWireEvent } from "./stream";
 import { aiToolAudit } from "./tool-audit";
 
@@ -191,26 +190,6 @@ suite("global AI conversation boundaries", () => {
     } finally {
       await sql`DELETE FROM ai.conversations WHERE created_by_user_id IN (${userId}::uuid, ${otherId}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${otherId}::uuid)`;
-    }
-  });
-
-  test("a Project removed during HTTP creation is reported as a missing Project", async () => {
-    const userId = await insertUser();
-    const token = await createTestSession(userId);
-    const create = spyOn(aiConversations, "createConversation").mockRejectedValueOnce(
-      new AiConversationCreationError("project_unavailable"),
-    );
-    try {
-      const response = await aiRoutes.request("/conversations", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "Project chat" }),
-      });
-      expect(response.status).toBe(404);
-      expect(await response.json()).toMatchObject({ message: expect.stringContaining("Project") });
-    } finally {
-      create.mockRestore();
-      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
   });
 
@@ -431,7 +410,6 @@ suite("global AI conversation boundaries", () => {
         runConfig: { kind: "chat", input: "Send once", toolSource: { kind: "none" } },
         userMessage: input.userMessage,
         expectedDraftRevision: input.expectedDraftRevision,
-        expectedProjectId: input.expectedProjectId,
       });
       expect(accepted.message.meta?.submittedDraftRevision).toBe(chat.draft.revision);
       throw new Error("Response lost after durable acceptance");
@@ -488,7 +466,6 @@ suite("global AI conversation boundaries", () => {
         runConfig: { kind: "chat", input: "Queue once", toolSource: { kind: "none" } },
         userMessage: input.userMessage,
         expectedDraftRevision: input.expectedDraftRevision,
-        expectedProjectId: input.expectedProjectId,
         truncateFromSeq: input.truncateFromSeq,
         resources: input.resources,
         retrySourceTurnId: input.retrySourceTurnId,
@@ -561,7 +538,6 @@ suite("global AI conversation boundaries", () => {
           },
           userMessage: userMessage("Queued"),
           ...(automation ? {} : { expectedDraftRevision: current.draft.revision }),
-          expectedProjectId: null,
         },
         [{ type: "text", text: "Queued" }],
       );
@@ -1318,39 +1294,6 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
-  test("assigns a Project only once even when two requests race", async () => {
-    const userId = await insertUser();
-    const subject = { type: "user" as const, userId };
-    const first = await aiProjects.create({ subject: userResourceContext(subject), name: "First" });
-    const second = await aiProjects.create({ subject: userResourceContext(subject), name: "Second" });
-    const chat = await aiConversations.createConversation({ ownerUserId: userId });
-    try {
-      const results = await Promise.all(
-        [first, second].map((project) =>
-          aiConversations.setConversationProject({
-            conversationId: chat.id,
-            ownerUserId: userId,
-            projectId: project.id,
-            onlyUnassigned: true,
-          }),
-        ),
-      );
-      expect(results.filter((result) => result.ok)).toHaveLength(1);
-      expect(results.filter((result) => !result.ok)).toEqual([{ ok: false, reason: "already_assigned" }]);
-      expect(
-        await aiConversations.setConversationProject({
-          conversationId: chat.id,
-          ownerUserId: userId,
-          projectId: null,
-          onlyUnassigned: true,
-        }),
-      ).toEqual({ ok: false, reason: "already_assigned" });
-    } finally {
-      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
-      await sql`DELETE FROM ai.projects WHERE id IN (${first.id}::uuid,${second.id}::uuid)`;
-      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
-    }
-  });
   test("an upload storage failure produces a safe correlated diagnostic", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
@@ -1463,38 +1406,6 @@ suite("global AI conversation boundaries", () => {
       );
     } finally {
       await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-    }
-  });
-
-  test("changes or removes one Project between turns but not during an active turn", async () => {
-    const userId = await insertUser();
-    const subject = { type: "user" as const, userId };
-    const first = await aiProjects.create({ subject: userResourceContext(subject), name: "First Project" });
-    const second = await aiProjects.create({ subject: userResourceContext(subject), name: "Second Project" });
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, projectId: first.id });
-    try {
-      await sql`
-        INSERT INTO ai.messages (short_id, conversation_id, seq, kind, role, message, search_text)
-        VALUES (${createAiShortId()}, ${chat.id}::uuid, 1, 'message', 'user', '{"role":"user","content":["Hello"]}'::jsonb, 'Hello')
-      `;
-      expect(
-        await aiConversations.setConversationProject({ conversationId: chat.id, ownerUserId: userId, projectId: second.id }),
-      ).toMatchObject({ ok: true, conversation: { projectId: second.id } });
-      expect(await aiConversations.setConversationProject({ conversationId: chat.id, ownerUserId: userId, projectId: null })).toMatchObject(
-        { ok: true, conversation: { projectId: null } },
-      );
-
-      await sql`
-        INSERT INTO ai.turns (short_id, conversation_id, status)
-        VALUES (${createAiShortId()}, ${chat.id}::uuid, 'running')
-      `;
-      expect(await aiConversations.setConversationProject({ conversationId: chat.id, ownerUserId: userId, projectId: first.id })).toEqual({
-        ok: false,
-        reason: "active_turn",
-      });
-    } finally {
-      await sql`DELETE FROM ai.projects WHERE id IN (${first.id}::uuid, ${second.id}::uuid)`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });

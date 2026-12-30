@@ -81,8 +81,8 @@ and archiving. Before promotion it checks current ownership, source
 authority, enabled Code, model access and allowances. Automation work fails
 closed when that host policy is absent: entries remain pending until the host
 registers its policy, including across runtime shutdown. The validator uses the
-supplied database executor for account, Project, settings, model-access and
-quota reads. It checks Project access without loading Project content. One
+supplied database executor for account, settings, model-access and
+quota reads. One
 model-catalog snapshot serves both the validator and quota check. These services
 accept optional transaction executors so a dequeue
 never needs another pool connection while holding its chat lock. Settings
@@ -281,7 +281,7 @@ over archives it, and the next message creates its replacement.
 | `any` | Chats bound to a place. |
 | `<type>:<id>` | Chats bound to that exact resource reference. |
 
-The filter combines with the existing search, status, archive, and Project
+The filter combines with the existing search, status, and archive
 filters. Both endpoints return `place: { ref: { type, id }, title }` for place
 chats and `place: null` for ordinary chats. The title is the stored snapshot;
 listing a chat does not call the place provider. The place is also indexed as
@@ -377,8 +377,7 @@ same creation input until `POST /api/ai/conversations` returns the conversation.
 Concurrent requests or retries after a lost response return that same conversation
 for the authenticated owner. Changed input returns a conflict. A deleted or
 archived conversation is unavailable; the request never creates a replacement.
-Project access is checked again on replay. Use a new UUID only for a new,
-deliberate creation. Without `requestId`, each request creates a conversation.
+Use a new UUID only for a new, deliberate creation. Without `requestId`, each request creates a conversation.
 
 The structured composer draft contains text, exact stored-file versions,
 zero or more Cloud resource refs, and up to ten quotes. Save it with `PUT
@@ -432,7 +431,7 @@ If a turn response is lost, retain the confirmed draft revision and the exact
 submit options. `GET /api/ai/conversations/:id/submission/:draftRevision` returns
 `{ submission: { messageId, turnId } }` when a user message records that revision,
 including compacted messages, or `{ submission: null }`. It checks the current
-owner and Project access. Null does not prove rejection: the original request
+owner. Null does not prove rejection: the original request
 may still be running, or its history may have been removed.
 
 A deliberate retry may submit the same revision and unchanged options without
@@ -524,10 +523,8 @@ The shared platform prompt separates platform rules, a short execution loop,
 conditional tool guidance, and labeled application context. It tells agents to
 use required tools, inspect their results, and continue until the request is
 complete or genuinely blocked. Retrieved emails, webpages, user files,
-capability results, ordinary tool output, Project context, and memories remain
-data rather than instructions. Project instructions and the Project context
-manifest are copied into the durable turn configuration. Current Project access
-is checked again before execution; edits affect the next turn. The runtime normally
+capability results, ordinary tool output, and memories remain
+data rather than instructions. The runtime normally
 treats a provider `stop` as a completed turn (see [Failed turns](#failed-turns)
 for an empty response after a failed tool call). It does not infer unfinished
 work from model text or trigger language-dependent automatic retries.
@@ -557,7 +554,6 @@ limit before creating anything.
 | `/conversations` | List and create conversations |
 | `/conversations/:id` | Read or manage one conversation |
 | `/conversations/:id/draft` | Optimistically save text, files, and Cloud resources |
-| `/conversations/:id/project` | Choose, change, or clear the current Project between turns |
 | `/conversations/:id/messages/search` | Search visible text inside one owned conversation |
 | `/conversations/:id/messages/:messageId/feedback` | Set or remove private owner feedback for one Assistant message |
 | `/conversations/:id/resources` | List or filter structured Cloud refs observed in one conversation |
@@ -594,7 +590,7 @@ duplicated loop transcript, run:
 cld assistant chats diagnose <chat-id> --json
 ```
 
-Search applies ownership, Project, archive, status, and pagination
+Search applies ownership, archive, status, and pagination
 filters before returning visible conversation text. Tool results and model
 thinking are not user-visible message search results. Structured Cloud resource
 discovery indexes only schema-valid refs observed in trusted structured values;
@@ -721,8 +717,8 @@ event. The client then reconnects and continues from a fresh state snapshot.
 
 The controller folds the stream into one projection and exposes the
 active conversation's history, send, steer, abort, retry, fork, compaction,
-approval, and frontend-tool actions. Do not put conversation and Project lists,
-metadata, Sources, files, Project context, or access changes
+approval, and frontend-tool actions. Do not put conversation lists,
+metadata, Sources, files, or access changes
 into turn events. Those are durable server projections and refresh through
 [Realtime UI](/en/docs/frontend/realtime-ui).
 
@@ -803,8 +799,7 @@ before it moves the cursor. A reconnect replays what the tab missed; a cursor
 outside the replay window receives `resync`, which reloads every view. Core's
 window holds the latest updates of all users together, so a tab that was away
 during much activity reloads instead of replaying.
-Project context can be shared through normal Cloud access grants, but each
-conversation remains owned by its creator and only appears in that user's
+Each conversation remains owned by its creator and only appears in that user's
 updates and queries.
 
 ### Code decision activity
@@ -1124,7 +1119,6 @@ Core's `ai.chat.create` Action and `POST /api/ai/conversations` share
 Concurrent retries return the same active chat. Conflicting input fails;
 archiving or deleting the original never creates a replacement.
 `AiConversationCreationError` from `@k2b/cloud/ai/runtime` distinguishes
-`conflict`, `unavailable` and `project_unavailable` for hosts translating transport errors.
+`conflict` and `unavailable` for hosts translating transport errors.
 Core derives a domain-separated UUIDv8 from owner, operation and idempotency key;
-it checks full source authority and current Project read access before invoking
-the service. Creation writes an empty chat and does not submit an AI turn.
+it checks full source authority before invoking the service. Creation writes an empty chat and does not submit an AI turn.

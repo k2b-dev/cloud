@@ -34,7 +34,6 @@ const NONE = "__none";
 
 const emptyUsage = (): AiModelUsage => ({
   assignments: [],
-  projects: [],
   workflows: [],
   chats: 0,
   budgetRules: [],
@@ -47,7 +46,6 @@ const mergeUsage = (all: AiModelUsage[]): AiModelUsage =>
     (sum, usage) => ({
       ...sum,
       assignments: [...new Set([...sum.assignments, ...usage.assignments])],
-      projects: [...sum.projects, ...usage.projects.filter((entry) => !sum.projects.some((known) => known.id === entry.id))],
       workflows: [...sum.workflows, ...usage.workflows.filter((entry) => !sum.workflows.some((known) => known.id === entry.id))],
       chats: sum.chats + usage.chats,
       budgetRules: [...sum.budgetRules, ...usage.budgetRules.filter((entry) => !sum.budgetRules.some((known) => known.id === entry.id))],
@@ -92,7 +90,7 @@ const loadCatalog = async (target: AiDeleteTarget, t: AiAreaMessages, abortSigna
     variants: details.flatMap((detail) => detail.variants),
     assignments: overview.assignments,
     usage,
-    referenceModels: modelUsages.filter(({ usage }) => usage.projects.length + usage.workflows.length > 0).map((entry) => entry.modelId),
+    referenceModels: modelUsages.filter(({ usage }) => usage.workflows.length > 0).map((entry) => entry.modelId),
   };
 };
 
@@ -175,7 +173,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
     return next ? t().leaveEmptyUses({ p: aiSlotLabel(t(), next) }) : t().leaveEmpty;
   };
 
-  const hasReferences = (data: Catalog) => data.usage.projects.length + data.usage.workflows.length > 0;
+  const hasReferences = (data: Catalog) => data.usage.workflows.length > 0;
   const ready = (data: Catalog, target: AiDeleteTarget) =>
     assignedSlots(data, target).every((slot) => replacements()[slot]) && (!retarget() || !hasReferences(data) || Boolean(retargetTo()));
 
@@ -262,12 +260,7 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
       <Show when={catalog.loading() || catalog.refreshing()}>
         <Section title={t().delEffects}>
           <Loading
-            rows={
-              2 +
-              (catalog.data()?.usage.projects.length ? 1 : 0) +
-              (catalog.data()?.usage.workflows.length ? 1 : 0) +
-              (catalog.data()?.usage.budgetRules.length ? 1 : 0)
-            }
+            rows={2 + (catalog.data()?.usage.workflows.length ? 1 : 0) + (catalog.data()?.usage.budgetRules.length ? 1 : 0)}
             lines={1}
           />
         </Section>
@@ -303,16 +296,6 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
             </Show>
             <Section title={t().delEffects}>
               {fact("messages", t().delChats({ p: current().data.usage.chats }))}
-              <Show when={current().data.usage.projects.length > 0}>
-                {fact(
-                  "folders",
-                  t().delProjects({
-                    p: current()
-                      .data.usage.projects.map((entry) => entry.name)
-                      .join(", "),
-                  }),
-                )}
-              </Show>
               <Show when={current().data.usage.workflows.length > 0}>
                 {fact(
                   "route",

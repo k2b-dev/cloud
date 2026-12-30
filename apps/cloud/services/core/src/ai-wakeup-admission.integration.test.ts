@@ -69,7 +69,6 @@ suiteFor(
     const submission: QueuedChatSubmission = {
       conversationId: chat.id,
       modelId: profile.id,
-      expectedProjectId: null,
       userMessage: { role: "user", content: [{ type: "text", text: alarm.note }] },
       runConfig: {
         kind: "chat",

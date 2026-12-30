@@ -16,7 +16,7 @@ import { AiWakeupError, aiWakeups } from "./wakeups";
 const chatParams = z.object({ conversationId: z.string().min(1) });
 const wakeupParams = chatParams.extend({ wakeupId: z.uuid() });
 
-/** Mounted under the authenticated /api/ai/conversations API; services check owner and Project again. */
+/** Mounted under the authenticated /api/ai/conversations API; services check the owner again. */
 export const aiWakeupRoutes = new Hono<AuthContext>()
   .use("/:conversationId/wakeups/*", bodyLimit({ maxSize: CAPABILITY_MAX_RESULT_BYTES }))
   .onError((error, c) => {

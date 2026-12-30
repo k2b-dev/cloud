@@ -10,7 +10,6 @@ import * as appAccess from "../services/app-access";
 import * as appAccessMetrics from "../services/app-access-metrics";
 import { buildProjectedUser } from "../services/session/user";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
 import { AiResourceCredentialError } from "./projects-authorization";
 import { AiSkillAppForbiddenError, aiSkills } from "./skills";
 import { __buildAiSkillsRoutesForTest } from "./skills-routes";
@@ -100,7 +99,6 @@ databaseSuite()("Skill broker routes (integration)", () => {
     const audience = spyOn(appAccess, "usableAppIds");
     const metrics = spyOn(appAccessMetrics, "recordAppAccessDenied").mockImplementation(() => {});
     const created: string[] = [];
-    let projectId: string | null = null;
     const deniedCreateName = `broker-create-${suffix}`;
     try {
       const installed = [];
@@ -168,7 +166,7 @@ databaseSuite()("Skill broker routes (integration)", () => {
       expect(unchanged?.instructions).toBe("Original instructions.");
       expect(await sql`SELECT id FROM ai.skills WHERE name=${deniedCreateName}`).toHaveLength(0);
 
-      // A broker-only credential must not expose user Skills or Projects, even
+      // A broker-only credential must not expose user Skills, even
       // with admin grants. An app-prefixed write/admin scope still only reads.
       const privateSkill = await aiSkills.create({
         subject: ownerAuthority,
@@ -177,12 +175,8 @@ databaseSuite()("Skill broker routes (integration)", () => {
         instructions: "Private instructions.",
       });
       created.push(privateSkill.id);
-      const project = await aiProjects.create({ subject: ownerAuthority, name: `Broker project ${suffix}` });
-      projectId = project.id;
       const principal = { type: "service_account" as const, serviceAccountId: account!.id };
       await aiSkills.admin.grantAccess(privateSkill.id, { principal, permission: "admin" });
-      await aiProjects.admin.grantAccess(project.id, { principal, permission: "admin" });
-      expect(await aiSkills.linkProject(privateSkill.id, project.id, true, ownerAuthority)).toBe(true);
       if (resolved.actor.kind !== "service_account") throw new Error("Missing machine fixture");
       const machine = resolved.actor;
       for (const [kind, scopes] of [
@@ -219,8 +213,6 @@ databaseSuite()("Skill broker routes (integration)", () => {
         for (const target of [other!, ungranted!, privateSkill]) {
           expect((await routes.request(`/api/ai/skills/${target.shortId}`)).status).toBe(404);
         }
-        expect(await aiProjects.get(project.id, resolved)).toBeNull();
-        expect(await aiProjects.list(resolved)).toEqual([]);
         await expect(aiSkills.get(own!.id, resolved, "write", resolved)).rejects.toThrow(AiSkillAppForbiddenError);
         await expect(aiSkills.get(own!.id, resolved, "admin", resolved)).rejects.toThrow(AiSkillAppForbiddenError);
         await expect(
@@ -269,7 +261,6 @@ databaseSuite()("Skill broker routes (integration)", () => {
           expect(await aiSkills.get(shared.id, resolved, "read", resolved)).toMatchObject({ id: shared.id, permission: "read" });
         for (const closed of [ungranted!, privateSkill]) expect(await aiSkills.get(closed.id, resolved, "read", resolved)).toBeNull();
         await expect(aiSkills.get(other!.id, resolved, "write", resolved)).rejects.toThrow(AiSkillAppForbiddenError);
-        expect(await aiProjects.list(resolved)).toEqual([]);
       }
       const [afterBroker] = await sql`SELECT revision, instructions FROM ai.skills WHERE id=${own!.id}::uuid`;
       expect(afterBroker?.revision).toBe(own!.revision);
@@ -287,7 +278,6 @@ databaseSuite()("Skill broker routes (integration)", () => {
       registered.mockRestore();
       registeredCore.mockRestore();
       for (const id of created) await aiSkills.admin.delete(id);
-      if (projectId) await aiProjects.admin.delete(projectId);
       await sql`DELETE FROM ai.app_skills WHERE app_id IN (${ownApp.id}, ${otherApp.id})`;
       await sql`DELETE FROM auth.service_accounts WHERE id=${account!.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id=${owner!.id}::uuid`;

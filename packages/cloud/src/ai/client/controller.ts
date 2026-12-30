@@ -748,7 +748,6 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       /** A place chat: created with its first message as `draft`, never with a title or launch settings. */
       place?: CloudResourceRef;
       title?: string;
-      projectId?: string;
       draft?: { content: AiDraftContentPart[] };
       preloadTools?: Array<{ name: string } | { appId: string; kind: "query" | "action"; id: string }>;
     } = {},

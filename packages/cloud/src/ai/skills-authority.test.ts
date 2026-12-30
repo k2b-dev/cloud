@@ -4,7 +4,6 @@ import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import * as registry from "../_internal/registry";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
-import * as access from "../server/services/access";
 import * as users from "../services/accounts/users";
 import * as appAccess from "../services/app-access";
 import { buildProjectedUser } from "../services/session/user";
@@ -85,7 +84,6 @@ test("every Skill mutation keeps the resolved authority and stops before effects
     if (query.startsWith("SELECT * FROM ai.skills") || query.startsWith("SELECT id FROM ai.skills")) return Promise.resolve([row]);
     if (query.startsWith("SELECT id, (account_expires")) return Promise.resolve([{ id: user.id, active: true }]);
     if (query.startsWith("SELECT service_account_id, user_id FROM auth.access")) return Promise.resolve([]);
-    if (query.startsWith("SELECT id FROM ai.projects")) return Promise.resolve([{ id: "33333333-3333-4333-8333-333333333333" }]);
     if (query.startsWith("SELECT requested.id, access.permission")) {
       denied = true;
       return Promise.resolve([]);
@@ -113,8 +111,6 @@ test("every Skill mutation keeps the resolved authority and stops before effects
     denied = false;
     return run(tx);
   });
-  // The project grants admin in both contexts. The Skill decision must still deny the link.
-  const grants = spyOn(access, "getEffectivePermissions").mockResolvedValue(["admin"]);
   const subject = { actor: authority.actor, accessSubject: authority.accessSubject };
   const grantId = "gRa234";
   const content = { expectedRevision: 1, name: row.name, description: row.description, instructions: row.instructions };
@@ -133,10 +129,8 @@ test("every Skill mutation keeps the resolved authority and stops before effects
     await aiSkills.grantAccess(row.id, subject, { principal: { type: "authenticated" }, permission: "read" }, undefined, authority),
     await aiSkills.updateAccess(row.id, grantId, subject, "read", undefined, authority),
     await aiSkills.revokeAccess(row.id, grantId, subject, undefined, authority),
-    await aiSkills.linkProject(row.id, "33333333-3333-4333-8333-333333333333", true, subject, authority),
   ];
-  expect(grants).toHaveBeenCalledTimes(2);
-  expect(results).toEqual([null, false, null, null, null, null, null, false, false, false]);
+  expect(results).toEqual([null, false, null, null, null, null, null, false, false]);
   expect(resolve).toHaveBeenCalledTimes(results.length);
   for (const [received, registered] of resolve.mock.calls) {
     expect(received).toBe(authority);

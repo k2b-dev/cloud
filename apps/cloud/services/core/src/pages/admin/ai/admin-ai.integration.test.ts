@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
-import { aiProjects, aiSkills } from "@k2b/cloud/ai";
+import { aiSkills } from "@k2b/cloud/ai";
 import { aiModelCatalog, aiQuotas, readAiAdminCatalog } from "@k2b/cloud/ai/admin";
 import type { User } from "@k2b/cloud/contracts";
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
@@ -19,16 +19,12 @@ import type { AiPageInput } from "./page-input";
 const root = mkdtempSync(join(tmpdir(), "core-admin-ai-pins-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const [
-  { loadAiBudgets, loadAiClasses, loadAiProviders },
-  { loadAiProjects, loadAiSkills },
-  { loadAiPeople, loadAiUsage },
-  { loadAiSettings },
-] = await Promise.all([import("./catalog-data"), import("./content-data"), import("./insight-data"), import("./settings-data")]);
+const [{ loadAiBudgets, loadAiClasses, loadAiProviders }, { loadAiSkills }, { loadAiPeople, loadAiUsage }, { loadAiSettings }] =
+  await Promise.all([import("./catalog-data"), import("./content-data"), import("./insight-data"), import("./settings-data")]);
 
 /**
  * Administration › KI: each section's server loader reads a fixed number of statements, however many providers,
- * models, rules, skills, projects and calls there are. The pins stay at the loaders, so they hold when the pages move.
+ * models, rules, skills and calls there are. The pins stay at the loaders, so they hold when the pages move.
  */
 
 const admin = "c3000000-0000-4000-8000-000000000001";
@@ -72,7 +68,7 @@ const overview = async (variantsShown = true): Promise<AiCatalog> => {
   return { ...read, index: { models: read.models, variants, assignments: read.overview.assignments } };
 };
 
-/** Providers and models of one more kind, and the calls, skills and projects that come with more use. */
+/** Providers and models of one more kind, and the calls and skills that come with more use. */
 const grow = async (round: number) => {
   for (const provider of ["nord", "sued"]) {
     const id = `pins-${provider}-${round}`;
@@ -100,8 +96,6 @@ const grow = async (round: number) => {
       description: `Hilft bei ${name.replace("-", " ")} (${round}).`,
       instructions: `Arbeite Schritt für Schritt: ${name.replace("-", " ")}.`,
     });
-  for (const name of ["Einkauf", "Vertrieb"])
-    await aiProjects.create({ subject, name: `${name} ${round}`, description: `Projekt ${name}` });
 };
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -146,7 +140,6 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
     ["jobs", () => loadAiSettings(input({ sec: "jobs" }), "jobs")],
     ["tools", () => loadAiSettings(input({ sec: "tools" }), "tools")],
     ["skills", () => loadAiSkills(input({ sec: "skills" }))],
-    ["projects", () => loadAiProjects(input({ sec: "projects" }))],
     // Nutzung reads only the open view's parts; every other view is its own address.
     ["usage", () => loadAiUsage(input({ sec: "usage" }))],
     ["usage people", () => loadAiUsage(input({ sec: "usage", view: "comparisons" }))],
@@ -227,7 +220,7 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
       providers: 0,
       // Price fields read the installation unit once. Model details no longer load all budget rules and assignees.
       "provider open": 1,
-      "model open": 14,
+      "model open": 13,
       budgets: 17,
       "budget brake": 18,
       people: 17,
@@ -236,7 +229,6 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
       jobs: 3,
       tools: 1,
       skills: 4,
-      projects: 3,
       usage: 12,
       "usage people": 4,
       "usage models": 4,

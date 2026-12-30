@@ -650,8 +650,8 @@ a result and confirms with **Add**. Its search code loads when the picker
 opens, so a page that only offers it stays small; if that code cannot load,
 Cloud shows the reload notice and the picker resolves `undefined`. Store the
 structured `ref`; treat its title, preview, and links as presentation data.
-Set `requireReader` when the consumer must resolve the selected resource later,
-as AI Project references do. Set `resourceType` to list only resources whose
+Set `requireReader` when the consumer must resolve the selected resource later.
+Set `resourceType` to list only resources whose
 `ref.type` matches that type, for example `"spaces.space"`. This filters picker
 results in the browser; the consumer still authorizes the chosen resource.
 

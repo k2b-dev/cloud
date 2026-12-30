@@ -83,8 +83,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "capability_changed") return "The action now needs an explicit target. Please ask again.";
         if (code === "wait_expired") return "The approval or answer did not arrive in time.";
         if (code === "interrupted") return "The work was interrupted several times and could not be resumed.";
-        if (code === "not_allowed")
-          return "This chat may no longer use its model, project, or apps. Choose another model or ask your administrator.";
+        if (code === "not_allowed") return "This chat may no longer use its model or apps. Choose another model or ask your administrator.";
         return "Something went wrong.";
       },
       turnErrorKept: "The results so far are kept.",
@@ -561,7 +560,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "wait_expired") return "Die Freigabe oder Antwort kam nicht rechtzeitig.";
         if (code === "interrupted") return "Die Arbeit wurde mehrmals unterbrochen und konnte nicht fortgesetzt werden.";
         if (code === "not_allowed")
-          return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
+          return "Dieser Chat darf sein Modell oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",

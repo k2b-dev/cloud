@@ -85,7 +85,7 @@ for (const name of ["code_file_copy"] as const)
             events.push(body.review ? "preview" : "write");
             return Response.json({
               ok: true,
-              data: { data: body.review ? { message: "Copy input.csv into Project: no file → copy.csv" } : { changed: true } },
+              data: { data: body.review ? { message: "Copy input.csv into chat: no file → copy.csv" } : { changed: true } },
             });
           },
           { preconnect: fetch.preconnect },
@@ -95,7 +95,7 @@ for (const name of ["code_file_copy"] as const)
       if (tool.location !== "server") throw new Error("Expected server tool");
       const input = {
         source: { scope: "chat" as const, id: "chat-test", path: "/input.csv", version: "1" },
-        destination: { scope: "project" as const, id: "project-test", path: "/copy.csv" },
+        destination: { scope: "chat" as const, id: "chat-test", path: "/copy.csv" },
         expectedVersion: null,
       };
       const operation = tool.run(input, {
@@ -129,7 +129,10 @@ for (const name of ["code_file_copy"] as const)
       for (const [params] of calls) expect(params.authority).toMatchObject({ session_kind: "app", scopes: [] });
     });
 
-test("source discovery retains chat and Project files and rejects retired app scopes", () => {
+test("source discovery retains chat files and rejects retired app and Project scopes", () => {
   expect(Object.keys(CODE_SOURCE_TOOLS)).toEqual(["code_files", "code_file_stat", "code_file_copy"]);
-  expect(CODE_SOURCE_TOOLS.code_file_stat.input.safeParse({ file: { scope: "app", id: "AbC234", path: "x" } }).success).toBe(false);
+  const accepts = (scope: string) => CODE_SOURCE_TOOLS.code_file_stat.input.safeParse({ file: { scope, id: "AbC234", path: "x" } }).success;
+  expect(accepts("chat")).toBe(true);
+  expect(accepts("app")).toBe(false);
+  expect(accepts("project")).toBe(false);
 });

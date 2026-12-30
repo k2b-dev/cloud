@@ -80,6 +80,9 @@ export default function AssistantQueueConnected(props: {
         reload: host().reload,
       });
       markFailed(entry.id, outcome === "not-sent");
+      // Sending again cannot help here, and a touch screen shows no tooltip: the chat's status line says what does.
+      if (outcome === "not-sent" && props.entries.find((queued) => queued.id === entry.id)?.error === "project_file_gone")
+        host().fail(texts().projectFileGone);
     } finally {
       host().setSendingId(null);
     }
@@ -124,6 +127,8 @@ export default function AssistantQueueConnected(props: {
         host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
       await host().reload();
       explain(result, texts().restoredUnknown);
+      // The field shows the path like any other words: the person reads that the file is gone before they send them.
+      if (result.state === "removed" && entry.error === "project_file_gone") host().fail(texts().projectFileGone);
     });
   };
 

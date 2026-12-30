@@ -63,7 +63,6 @@ const missingResources = [
   "/app/accounts/groups/not-a-uuid",
   "/app/accounts/notifications/not-a-uuid",
   "/app/accounts/users/00000000-0000-0000-0000-000000000000",
-  "/app/assistant?project=not-a-real-id",
   "/app/assistant?conversation=not-a-real-id",
   "/app/contacts/not-a-real-id",
   "/app/grids/not-a-real-id",

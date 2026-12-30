@@ -69,7 +69,6 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
     people: (await import("./PeopleScreen")).default,
     settings: (await import("./SettingsScreen")).default,
     skills: (await import("./SkillsScreen")).default,
-    projects: (await import("./ProjectsScreen")).default,
     usage: (await import("./UsageScreen")).default,
     state: (await import("./AiStateScreen")).default,
   };
@@ -171,7 +170,6 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
       if (section === "general" || section === "jobs" || section === "tools")
         return of("settings", screens.settings, { nav: bar, data: settings.settingsFixture(input) });
       if (section === "skills") return of("skills", screens.skills, { nav: bar, data: content.skillsFixture(input) });
-      if (section === "projects") return of("projects", screens.projects, { nav: bar, data: content.projectsFixture(input) });
       return of("usage", screens.usage, { nav: bar, data: insight.usageFixture(input) });
     };
     const chosen = pick();

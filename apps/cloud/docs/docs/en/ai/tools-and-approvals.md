@@ -420,9 +420,9 @@ submitted result is durable, but it only returns reviewed text or revision
 feedback; writing a Mail draft, changing a Note, or sending a message remains a
 separate authorized Capability Action with its own approval.
 
-`view_image` is a safe read over one authorized conversation or read-only
-Project file. Its input is an absolute file path and optional bounded guidance;
-Project files are mounted below `/project`. Cloud validates the image type and
+`view_image` is a safe read over one authorized conversation
+file. Its input is an absolute file path and optional bounded guidance.
+Cloud validates the image type and
 size, invokes the selected model when it supports Vision or the
 administrator-selected Vision tool model otherwise, and returns a bounded
 description. Image contents remain untrusted data. Without either usable Vision

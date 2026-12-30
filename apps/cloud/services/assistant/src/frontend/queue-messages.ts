@@ -15,6 +15,7 @@ export const queueMessages = i18n.define({
       retrying: "Retrying soon",
       dispatchRetrying: "Could not start. Retrying shortly.",
       dispatchFailed: "Could not start. Please retry or remove.",
+      projectFileGone: "Not sent: it refers to a file of a Project, and Projects no longer exist. Edit the message and send it again.",
       showAllShort: "Show all",
       showAll: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "Show the queued message", other: `Show all ${count} queued messages` }),
@@ -41,6 +42,8 @@ export const queueMessages = i18n.define({
       retrying: "Neuer Versuch folgt",
       dispatchRetrying: "Start fehlgeschlagen. Neuer Versuch folgt.",
       dispatchFailed: "Start fehlgeschlagen. Bitte erneut versuchen oder entfernen.",
+      projectFileGone:
+        "Nicht gesendet: Sie nennt eine Datei aus einem Projekt, und Projekte gibt es nicht mehr. Bearbeite die Nachricht und sende sie erneut.",
       showAllShort: "Alle zeigen",
       showAll: ({ count }) =>
         i18n.plural(count, "de", { one: "Vorgemerkte Nachricht zeigen", other: `Alle ${count} vorgemerkten Nachrichten zeigen` }),

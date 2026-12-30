@@ -178,7 +178,6 @@ const chat = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-10-08T09:00:00.000Z",
@@ -244,40 +243,15 @@ test.each(["/app/assistant", "/app/assistant/panel"])(
   },
 );
 
-test("a chat of a former Project opens as any chat, and the project view of a Code stays", async () => {
-  // Nobody can read the Project any more; the page asks for none.
-  const former = { ...chat, projectId: "22222222-2222-4222-8222-222222222222" } satisfies ai.AiConversation;
-  const projects = [spyOn(ai.aiProjects, "get"), spyOn(ai.aiProjects, "getByShortId"), spyOn(ai.aiProjects, "list")];
+test("the project view of a Code stays", async () => {
+  // A Code is a project too, of its own kind: its files, routes and runs have nothing to do with the Projects of chats.
   spies.push(
-    ...projects,
     spyOn(sidebar, "loadAssistantSidebarSnapshot").mockResolvedValue({
       counts: { unread: 0, needsAttention: 0, places: { total: 0, unread: 0, needsAttention: 0 }, hasArchived: false },
       doneCount: 0,
       questions: { items: [], count: 0 },
-      conversations: [sidebar.sidebarChat(former)],
+      conversations: [],
     }),
-    spyOn(ai.aiConversations, "getConversationByShortId").mockResolvedValue(former),
-    spyOn(ai.aiConversations, "markConversationViewed").mockResolvedValue(true),
-    spyOn(ai.aiConversations, "listConversationTimeline").mockResolvedValue([]),
-    spyOn(chatContext, "loadAssistantChatContextSnapshot").mockResolvedValue(null),
-    spyOn(chatWorkspace, "loadAssistantChatWorkspace").mockResolvedValue({ state: { tabs: [], layout: null, front: null }, revision: 0 }),
-    spyOn(ai, "loadAiStreamState").mockResolvedValue({
-      type: "state",
-      conversation: former,
-      messages: [],
-      hasMoreMessages: false,
-      activeTurn: null,
-    }),
-  );
-  const response = await request(`https://cloud.example.test/app/assistant?conversation=${former.shortId}`);
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain("Offer Q4");
-  expect(html.replace(/<!--[\s\S]*?-->|<(script|style)[\s\S]*?<\/\1>/g, "")).not.toMatch(/>[^<]*\bProjects?\b/);
-  for (const read of projects) expect(read).not.toHaveBeenCalled();
-
-  // A Code is a project too, of its own kind: its files, routes and runs have nothing to do with the Projects of chats.
-  spies.push(
     spyOn(cloudSsr, "loadCodePage").mockResolvedValue({
       ...codePageFixture("overview", "en"),
       owner: { kind: "person", ref: null, title: "Weekly sales report", typeTitle: null },
@@ -523,7 +497,6 @@ test("a Skill's editor at ?prefs=skills&skill=… shows its instructions in the 
         references: [],
       },
       access: [],
-      projects: [],
     }),
   );
   const html = await (await request("https://cloud.example.test/app/assistant?prefs=skills&skill=SkL123")).text();

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { sql } from "../runtime/clients";
-import { recursiveGroupIdsSubquery } from "../services/accounts/group-sql";
 import { toPgTextArray } from "../services/postgres";
 import { type AiDeleteModelInput, type AiModel, type AiModelSlot, type AiProvider, aiReplacementProblem } from "../shared/ai-models";
 import type { WorkflowBoundPlan, WorkflowIrStep, WorkflowJsonValue } from "../workflows/contracts";
@@ -132,9 +131,6 @@ export const deleteAiCatalogEntry = async (
     if (input.retarget && !input.retargetTo) throw new AiConfigError("invalid_configuration", "Retargeting requires a replacement.");
     for (const assignment of assignments)
       await db`UPDATE ai.model_assignments SET variant_id=${input.replacements[assignment.slot] ?? null},revision=revision+1,updated_by=${actorId}::uuid,updated_at=clock_timestamp() WHERE slot=${assignment.slot}`;
-    const projects = await db<
-      { id: string; short_id: string; name: string; default_model: { id: string } }[]
-    >`SELECT id,short_id,name,default_model FROM ai.projects WHERE default_model->>'id'=ANY(${pgIds}::text[]) FOR UPDATE`;
     const workflows = await db<
       {
         id: string;
@@ -147,23 +143,11 @@ export const deleteAiCatalogEntry = async (
       }[]
     >`SELECT w.id,w.name,w.created_by_kind,w.created_by_id,v.source,v.plan,v.effect_budget FROM workflows.workflow w JOIN workflows.version v ON v.id=w.active_version_id WHERE EXISTS(SELECT 1 FROM jsonb_path_query(v.plan,'$.**.model.id') ref WHERE ref #>> '{}' = ANY(${pgIds}::text[])) FOR UPDATE OF w`;
     if (input.retarget && input.retargetTo) {
-      const references = [
-        ...projects.map((project) => project.default_model.id),
-        ...workflows.flatMap((workflow) => referencedAiModels(workflow.plan)),
-      ];
+      const references = workflows.flatMap((workflow) => referencedAiModels(workflow.plan));
       for (const model of affectedModels.filter((model) =>
         affected.some((variant) => variant.modelId === model.id && references.includes(variant.id)),
       ))
         target(input.retargetTo, model);
-    }
-    for (const project of projects) {
-      const owners = await db<
-        { id: string }[]
-      >`SELECT DISTINCT u.id FROM ai.project_access p JOIN auth.access a ON a.id=p.access_id JOIN auth.users u ON a.user_id=u.id OR a.authenticated_only OR a.group_id IN (${recursiveGroupIdsSubquery(db`u.id`)}) WHERE p.project_id=${project.id}::uuid AND a.permission='admin'`;
-      for (const owner of owners)
-        await db`INSERT INTO ai.model_change_notices(user_id,name,retargeted) VALUES(${owner.id}::uuid,${project.name},${input.retarget})`;
-      if (input.retarget)
-        await db`UPDATE ai.projects SET default_model=${JSON.stringify({ id: input.retargetTo })}::text::jsonb,revision=revision+1,updated_at=clock_timestamp() WHERE id=${project.id}::uuid`;
     }
     for (const workflow of workflows) {
       if (workflow.created_by_kind === "user" && workflow.created_by_id)

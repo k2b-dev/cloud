@@ -167,7 +167,7 @@ databaseSuite()("personal Code chat binding", () => {
       revision: 1,
       canChange: true,
       used: false,
-      chat: { state: "available", id: "Init433", title: "Chat Init433", project: null, href: "/app/assistant?conversation=Init433" },
+      chat: { state: "available", id: "Init433", title: "Chat Init433", href: "/app/assistant?conversation=Init433" },
     });
     expect(JSON.stringify(initialized)).not.toContain(conversationId);
     expect((await sql`SELECT id FROM code.versions WHERE code_id=${codeId}`).length).toBe(0);
@@ -228,7 +228,7 @@ databaseSuite()("personal Code chat binding", () => {
     expect(audit?.metadata).toEqual({ before: first, after: second, revision: 2 });
   });
 
-  test("project metadata follows current project access even for the chat owner", async () => {
+  test("a chat that came from a Project shows its owner nothing of it, with or without access to that Project", async () => {
     const conversationId = await chat("Project433");
     const item = await code("Project briefing", conversationId);
     const [project] = await sql<{ id: string }[]>`INSERT INTO ai.projects(short_id,name)
@@ -237,18 +237,13 @@ databaseSuite()("personal Code chat binding", () => {
       VALUES(${owner}::uuid,'read') RETURNING id`;
     if (!project || !grant) throw new Error("Missing project fixture");
     await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${conversationId}::uuid`;
-    expect(await getCodeChatBinding({ codeId: item.id }, createCodeResourceContext(context()))).toMatchObject({
-      chat: { state: "available", project: null },
-    });
+    const binding = async () => JSON.stringify(await getCodeChatBinding({ codeId: item.id }, createCodeResourceContext(context())));
+    const without = await binding();
+    expect(without).toContain('"state":"available"');
+    expect(without).not.toContain("Fictional project");
     await sql`INSERT INTO ai.project_access(project_id,access_id,short_id)
       VALUES(${project.id}::uuid,${grant.id}::uuid,'Grant433')`;
-    expect(await getCodeChatBinding({ codeId: item.id }, createCodeResourceContext(context()))).toMatchObject({
-      chat: { state: "available", project: { id: "Project433", title: "Fictional project" } },
-    });
-    await sql`DELETE FROM auth.access WHERE id=${grant.id}::uuid`;
-    expect(await getCodeChatBinding({ codeId: item.id }, createCodeResourceContext(context()))).toMatchObject({
-      chat: { state: "available", project: null },
-    });
+    expect(await binding()).toBe(without);
   });
 
   test("version words preserve the viewer's chat presentation and never change version permissions", async () => {
@@ -455,9 +450,7 @@ databaseSuite()("personal Code chat binding", () => {
       attention: attention.items.find((item) => item.codeId === codeId)?.reasons,
       listed: listed.items.some((item) => item.code.id === codeId && item.reasons.includes("chat_missing")),
       waiting: waiting.items.some((item) => item.id === `code-attention:${codeId}`),
-      chatReads: statements.filter((statement) =>
-        statement.startsWith("SELECT short_id,title,project_id,archived_at FROM ai.conversations"),
-      ),
+      chatReads: statements.filter((statement) => statement.startsWith("SELECT short_id,title,archived_at FROM ai.conversations")),
     }).toEqual({ missing: false, notice: false, attention: [], listed: false, waiting: false, chatReads: [] });
   });
 

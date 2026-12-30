@@ -27,7 +27,7 @@ conversation and inference history remain.
    [Models and providers](/en/docs/ai/models-and-providers).
 3. Assign at least balanced under model classes. Configure the vision and
    audio slots where those tools are needed.
-4. Recreate model-specific budget rules and project default model requests.
+4. Recreate model-specific budget rules.
 5. Change workflows with fixed models to a class or a new variant ID. Tell
    OpenAI-compatible API clients about the new IDs and the `cloud/fast`,
    `cloud/balanced`, `cloud/thorough` and `cloud/maximum` class identifiers.

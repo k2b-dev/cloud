@@ -42,7 +42,6 @@ const chat = (id: string, title: string, runStatus: AiConversation["runStatus"])
   runStatus,
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user01",
   createdAt: now,

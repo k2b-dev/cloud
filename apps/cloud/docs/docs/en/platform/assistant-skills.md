@@ -93,7 +93,7 @@ declare module "*.md" {
 `SKILL.md` uses the same format that people import in **Assistant settings >
 Skills**: YAML frontmatter with `name` and `description`, then the Markdown
 instructions. See
-[Reuse shared Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills)
+[Reuse shared Skills](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills)
 for the format and how Assistant discovers and loads Skills.
 
 ```md
@@ -220,9 +220,9 @@ Skills of every app they may enter, not only of the app that owns the object. Wi
 an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
 requires app access and a Skill grant: one with the account of the key, or the
 audience of an app that is open to every signed-in caller. Broker access allows
-reads only and does not extend to Projects or user-owned Skills. Skill HTTP
+reads only and does not extend to user-owned Skills. Skill HTTP
 management requires a user-backed actor and Core app access; see
-[Skill access](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+[Skill access](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 
 When the app is stopped or removed, Cloud keeps its Skills but no longer offers
 them. They do not appear in Assistant, cannot be loaded, and their reference

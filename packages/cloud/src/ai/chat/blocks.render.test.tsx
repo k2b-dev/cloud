@@ -2472,10 +2472,14 @@ describe("Code check steps", () => {
       "ai-step-image",
     );
 
-    // Folded steps load nothing; Project files, PDFs, and failed calls have no chat image to show.
+    // A folder of the chat may have any name: /project is one like the others since Projects are gone.
+    const inProject = viewed("/project/plan.png");
+    expect(renderExpanded([inProject], { open: [inProject.id] })).toMatch(/<img[^>]*src="[^"]*%2Fproject%2Fplan\.png"/);
+
+    // Folded steps load nothing; PDFs and failed calls have no chat image to show.
     expect(renderExpanded([viewed("/checks/abc/desktop.png")])).not.toContain("<img");
-    for (const block of [viewed("/project/plan.png"), viewed("/checks/report.pdf", "application/pdf")])
-      expect(renderExpanded([block], { open: [block.id] })).not.toContain("ai-step-image");
+    const pdf = viewed("/checks/report.pdf", "application/pdf");
+    expect(renderExpanded([pdf], { open: [pdf.id] })).not.toContain("ai-step-image");
     const failed = viewed("/checks/abc/desktop.png", "image/png", "failed");
     expect(renderExpanded([failed], { open: [failed.id] })).not.toContain("ai-step-image");
   });

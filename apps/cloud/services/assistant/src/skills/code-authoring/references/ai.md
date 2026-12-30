@@ -182,9 +182,8 @@ decision limits in Fibel `/en/docs/ai/structured-and-background-ai`.
 
 ## Start a new Gustav chat
 
-Use `core.ai.chat.create({ title, project?, idempotencyKey })` for an explicitly
-requested empty personal chat. `title` has 1–120 characters; `project` is an
-optional `{ type: "core.ai.project", id }` ref with current read access.
+Use `core.ai.chat.create({ title, idempotencyKey })` for an explicitly
+requested empty personal chat. `title` has 1–120 characters.
 The result is `{ chat: { type: "core.ai.chat", id }, open }`. Send through
 `core.ai.chat(created.chat.id).send` separately with a separate message key.
 Creation is `silent_you` and starts no model. Keep one stable creation key to

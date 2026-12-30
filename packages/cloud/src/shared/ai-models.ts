@@ -239,7 +239,6 @@ export const AiDeleteModelSchema = z
 export type AiDeleteModelInput = z.infer<typeof AiDeleteModelSchema>;
 export type AiModelUsage = {
   assignments: AiModelSlot[];
-  projects: { id: string; name: string }[];
   workflows: { id: string; name: string }[];
   chats: number;
   budgetRules: { id: string; label: string }[];
@@ -278,7 +277,7 @@ export const aiReplacementProblem = (
   original: Pick<AiModel, "kind" | "capabilities">,
   replacement: Pick<AiModel, "kind" | "capabilities" | "enabled">,
 ): "private_boundary" | "restricted_boundary" | "incompatible_model" | null => {
-  // Replacements land in classes, tools, projects and workflows, which people use.
+  // Replacements land in classes, tools and workflows, which people use.
   if (target.dataBoundary === "restricted") return "restricted_boundary";
   if (dataBoundaryRank[target.dataBoundary] < dataBoundaryRank[source.dataBoundary]) return "private_boundary";
   if (

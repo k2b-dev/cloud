@@ -171,7 +171,7 @@ test("each bound call reads the current short ID and binding revision", async ()
     [{ id: "c_fixture" }],
     [boundRow],
     [{ available: true }],
-    [{ short_id: "Current433", title: "Private", project_id: null, archived_at: null }],
+    [{ short_id: "Current433", title: "Private", archived_at: null }],
   ]);
   expect(await resolveCodeChatDestination(runContext(), fixture.db)).toEqual({
     ok: true,

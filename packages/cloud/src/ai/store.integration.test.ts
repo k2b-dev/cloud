@@ -28,7 +28,6 @@ import { CODE_AUTHORING_TURN_BUDGET, createCodeAuthoringTurnBudget } from "./cod
 import { aiFileStore, readAiConversationFile } from "./files-store";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS } from "./limits";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
 import { buildBlocksFromMessages } from "./protocol";
 import { aiQuoteModelText } from "./quote-markers";
 import { resolveAiQuotes } from "./quote-sources";
@@ -1376,30 +1375,6 @@ suite("AI conversation store integration", () => {
       expect(hashed).toHaveLength(64);
     } finally {
       await cleanupFixture({ userId, conversationIds });
-    }
-  });
-
-  test("filters owned chats by Project or no Project", async () => {
-    const userId = await insertUser();
-    const conversationIds: string[] = [];
-    const subject = { type: "user" as const, userId };
-    let projectId: string | null = null;
-    try {
-      const project = await aiProjects.create({ subject: userResourceContext(subject), name: `Project ${crypto.randomUUID()}` });
-      projectId = project.id;
-      const projectChat = await aiConversations.createConversation({ ownerUserId: userId, projectId: project.id });
-      const generalChat = await aiConversations.createConversation({ ownerUserId: userId });
-      conversationIds.push(projectChat.id, generalChat.id);
-
-      expect((await aiConversations.listConversations({ ownerUserId: userId, projectId: project.id })).map((chat) => chat.id)).toEqual([
-        projectChat.id,
-      ]);
-      expect((await aiConversations.listConversations({ ownerUserId: userId, unassigned: true })).map((chat) => chat.id)).toEqual([
-        generalChat.id,
-      ]);
-    } finally {
-      await cleanupFixture({ userId, conversationIds });
-      if (projectId) await aiProjects.delete(projectId, userResourceContext(subject));
     }
   });
 

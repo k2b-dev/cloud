@@ -1,7 +1,7 @@
 import type { AiModelRequest, AiPeopleModels } from "@k2b/cloud/ai";
 import { AiModelField } from "@k2b/cloud/ai/v2";
 
-// A Project's default model on a v2 page (see ai/chat-interface.md, "Set a model outside the composer").
+// The default model of an application on a v2 page (see ai/chat-interface.md, "Set a model outside the composer").
 export function DefaultModel(props: {
   models: AiPeopleModels | null;
   failed: boolean;

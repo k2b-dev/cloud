@@ -18,13 +18,11 @@ import { Hono } from "hono";
 import { prettyJSON } from "hono/pretty-json";
 import { createAiApprovalPreferenceRoutes } from "../ai/approval-routes";
 import { createCodeCapabilityRoutes } from "../ai/code-capability-routes";
-import { aiProjectsRoutes } from "../ai/projects-routes";
 import { aiRoutes } from "../ai/routes";
 import { aiSkillsRoutes } from "../ai/skills-routes";
 import { accountsAppService } from "../services";
 import { type AccountsEntitiesRouteDependencies, createAccountsEntitiesRoutes } from "./accounts-entities";
 import adminAiRoutes from "./admin-ai";
-import adminAiProjectsRoutes from "./admin-ai-projects";
 import adminAiQuotaRoutes from "./admin-ai-quotas";
 import adminAiSkillsRoutes from "./admin-ai-skills";
 import adminAiUsageRoutes from "./admin-ai-usage";
@@ -111,7 +109,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/core/ai", adminAiRoutes)
     .route("/admin/core/ai-usage", adminAiUsageRoutes)
     .route("/admin/core/ai-quotas", adminAiQuotaRoutes)
-    .route("/admin/core/ai-projects", adminAiProjectsRoutes)
     .route("/admin/core/ai-skills", adminAiSkillsRoutes)
     .route("/admin/core/announcements", adminAnnouncementRoutes)
     .route("/admin/core/outgoing-mail", adminOutgoingMailRoutes)
@@ -130,7 +127,6 @@ const buildCoreApi = (options: CoreApiOptions) => {
     .route("/admin/sync", createSyncOpsProxyRoutes())
     .route("/admin/lifecycle", adminLifecycleRoutes)
     .route("/ai/approval-preferences", approvalPreferenceRoutes)
-    .route("/ai/projects", aiProjectsRoutes)
     .route("/ai/skills", aiSkillsRoutes)
     .route("/_internal/ai/code", createCodeCapabilityRoutes({ runner: options.codeChatRunner }))
     .route("/ai", aiRoutes)

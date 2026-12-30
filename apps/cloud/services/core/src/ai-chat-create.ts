@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
-import { AI_SHORT_ID_PATTERN, aiConversations, aiProjects } from "@k2b/cloud/ai";
+import { aiConversations } from "@k2b/cloud/ai";
 import { AiConversationCreationError } from "@k2b/cloud/ai/runtime";
 import { type CapabilityExecutionContext, CapabilityIdempotencyKeySchema, capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
 import { accounts } from "@k2b/cloud/services";
@@ -26,13 +26,6 @@ const invalidTitle = (locale: string) =>
 
 export const aiChatCreateInput = z.strictObject({
   title: z.string().trim().min(1).max(120).describe("New personal chat title, 1 to 120 characters."),
-  project: z
-    .strictObject({
-      type: z.literal("core.ai.project").describe("Project resource type."),
-      id: z.string().regex(AI_SHORT_ID_PATTERN).describe("Readable Project's public short ID."),
-    })
-    .optional()
-    .describe("Optional readable Project."),
 });
 export const aiChatCreateData = z.strictObject({
   chat: z.strictObject({ type: z.literal("core.ai.chat"), id: z.string() }),
@@ -49,13 +42,10 @@ const creationRequestId = (userId: string, key: string) => {
   const hex = digest.subarray(0, 16).toString("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 };
-const readableProject = (input: z.output<typeof aiChatCreateInput>, context: CapabilityExecutionContext) =>
-  input.project ? aiProjects.getByShortId(input.project.id, context, "read") : Promise.resolve(null);
 
 export const aiChatCreateAction = {
   title: "Create a new chat",
-  description:
-    "Create an empty personal chat, optionally in a readable Project. The same key and input recover it; ai.chat.send starts a turn separately.",
+  description: "Create an empty personal chat. The same key and input recover it; ai.chat.send starts a turn separately.",
   input: aiChatCreateInput,
   data: aiChatCreateData,
   destructive: false,
@@ -67,8 +57,6 @@ export const aiChatCreateAction = {
     if (!authority.ok) return authority;
     if (!visibleTitle(input.title)) return invalidTitle(context.locale);
     const title = cleanTitle(input.title);
-    const project = await readableProject(input, context);
-    if (input.project && !project) return fail(err.notFound("Project"));
     const de = context.locale.split("-")[0] === "de";
     return ok({
       locale: de ? "de" : "en",
@@ -95,7 +83,7 @@ export const aiChatCreateAction = {
         blocks: [
           {
             kind: "Draft" as const,
-            context: project ? [{ label: de ? "Projekt" : "Project", value: project.name }] : [],
+            context: [],
             fields: [{ name: "title", label: de ? "Titel" : "Title", type: "text" as const, value: title }],
           },
         ],
@@ -108,35 +96,26 @@ export const aiChatCreateAction = {
     if (!context.user) return fail(err.forbidden("Creating chats requires their owner"));
     const key = CapabilityIdempotencyKeySchema.safeParse(context.idempotencyKey);
     const parsed = aiChatCreateInput.safeParse(input);
-    if (!parsed.success) return fail(err.badInput("Supply a title of 1 to 120 characters and a valid Project ref"));
+    if (!parsed.success) return fail(err.badInput("Supply a title of 1 to 120 characters"));
     if (!visibleTitle(parsed.data.title)) return invalidTitle(context.locale);
     if (!key.success) return fail(err.badInput("Supply a valid idempotency key"));
     const owner = await accounts.users.get({ id: context.user.id });
     if (!owner || isAccountExpired(owner.accountExpires)) return fail(err.forbidden("The chat owner is inactive"));
-    const project = await readableProject(parsed.data, context);
-    if (parsed.data.project && !project) return fail(err.notFound("Project"));
     try {
       const chat = await aiConversations.createConversation({
         requestId: creationRequestId(owner.id, key.data),
         ownerUserId: owner.id,
         title: cleanTitle(parsed.data.title),
-        projectId: project?.id,
       });
-      // Replays can return a chat moved to another Project since creation, just as on the HTTP route.
-      if (chat.projectId && chat.projectId !== project?.id && !(await aiProjects.get(chat.projectId, context, "read")))
-        return fail(err.notFound("Project"));
       const ref = { type: "core.ai.chat", id: chat.shortId };
       const open = `/app/assistant?conversation=${encodeURIComponent(chat.shortId)}`;
       return ok({ data: { chat: ref, open }, refs: [ref], links: [{ rel: "open" as const, href: open }] });
     } catch (error) {
       if (!(error instanceof AiConversationCreationError)) throw error;
-      if (error.reason === "project_unavailable") return fail(err.notFound("Project"));
       return error.reason === "conflict"
         ? fail(
             capabilityIdempotencyConflict(
-              context.locale.split("-")[0] === "de"
-                ? "Dieser Schlüssel wurde bereits mit einem anderen Titel oder Projekt verwendet."
-                : error.message,
+              context.locale.split("-")[0] === "de" ? "Dieser Schlüssel wurde bereits mit einem anderen Titel verwendet." : error.message,
             ),
           )
         : fail({

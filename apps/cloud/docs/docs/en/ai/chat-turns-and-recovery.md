@@ -49,7 +49,7 @@ returns a conflict; repeating identical input returns the same dictation even
 if the configured default model changed. One pending dictation per chat is
 allowed. Results use public short IDs; operation IDs are client correlation.
 
-The worker uses the pinned profile ID and rechecks model and Project access.
+The worker uses the pinned profile ID and rechecks model access.
 Two concurrent jobs share the Core runtime lifecycle. Postgres leases fence
 stale workers; a sweep every 15 seconds recovers missing queue delivery and
 expired claims. Transient provider failures have at most three automatic
@@ -140,7 +140,7 @@ are ordinary file attachments with a download and the same 50 MiB file limit.
 Uploads store their bytes unchanged; the server does not unpack archives.
 
 Conversation multipart uploads accept an optional `directory` form field
-(default `/`). The normal path validation and reserved Project namespace apply.
+(default `/`). The normal path validation applies.
 Collisions receive a suffix; use the returned `file.path` rather than deriving
 a path from the original filename.
 
@@ -252,7 +252,7 @@ stable and never translated; clients word it in their reader's language:
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
 | `interrupted` | Workers lost the turn repeatedly and it used up its recovery attempts | yes |
-| `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
+| `not_allowed` | The chat may no longer use its model, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `failed` | Any other cause | yes |
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`

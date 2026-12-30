@@ -16,15 +16,14 @@ budget. Long-running briefings remain Code automations.
 
 Only the chat owner with unrestricted personal access can manage alarms.
 App sessions, delegated credentials, conversations with `allowedTools`, and
-Code review turns cannot create them. Shared Project access is checked again
-before changes and before execution.
+Code review turns cannot create them.
 
 ## Create and change alarms
 
 The platform mounts these authenticated endpoints under
 `/api/ai/conversations/:conversationId/wakeups`. The conversation ID is its
 public short ID; alarm IDs are UUIDs. Mutations require a browser session.
-GET accepts authenticated credentials and applies the same owner and Project checks.
+GET accepts authenticated credentials and applies the same owner check.
 
 | Method and suffix | Request | Result |
 | --- | --- | --- |

@@ -482,7 +482,6 @@ export type KnownCodeErrorCode =
   | "ai_model_unavailable"
   | "ai_no_model"
   | "chat_busy"
-  | "chat_changed"
   | "code_access_forbidden"
   | "code_access_removed"
   | "code_activation_draining"

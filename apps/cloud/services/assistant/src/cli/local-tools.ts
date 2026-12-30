@@ -20,7 +20,6 @@ import { tmpdir } from "node:os";
 import { basename, dirname, extname, join, relative, sep } from "node:path";
 import {
   AI_LOCAL_LIST_MAX_LIMIT,
-  AI_PROJECT_FILE_MOUNT,
   AI_SKILL_FILE_MOUNT,
   CloudAiLoadLocalSkillInputSchema,
   CloudAiLocalDownloadInputSchema,
@@ -201,7 +200,7 @@ export const runLocalTool = async (
     signal.throwIfAborted();
     const parent = inside(workspace, target) ? relative(workspace, dirname(target)).split(sep).join("/") : "";
     const firstSegment = `/${parent.split("/")[0]}`;
-    const derivedDirectory = [AI_PROJECT_FILE_MOUNT, AI_SKILL_FILE_MOUNT].includes(firstSegment) ? `/local/${parent}` : `/${parent}`;
+    const derivedDirectory = firstSegment === AI_SKILL_FILE_MOUNT ? `/local/${parent}` : `/${parent}`;
     const content = await reviewedUpload(file, basename(path), Bun.file(path).type || guessAiMediaType(path), signal);
     signal.throwIfAborted();
     const result = await uploadAttachmentFile(options.ctx, options.conversationId, content, directory ?? derivedDirectory, signal);

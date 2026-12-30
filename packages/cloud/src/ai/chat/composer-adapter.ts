@@ -110,7 +110,7 @@ const isAiComposerAttachment = (value: unknown): value is AiComposerAttachment =
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<AiComposerAttachment>;
   return (
-    ["image", "file", "stored-file", "resource", "project-file"].includes(candidate.kind ?? "") &&
+    ["image", "file", "stored-file", "resource"].includes(candidate.kind ?? "") &&
     typeof candidate.id === "string" &&
     typeof candidate.name === "string"
   );
@@ -121,7 +121,7 @@ export const aiComposerAttachmentRecords = (attachments: readonly ChatAttachment
 
 export const aiComposerSendInput = (input: ChatSubmitInput): AiComposerSendInput => {
   const attachments = aiComposerAttachmentRecords(input.attachments);
-  if (input.mentions?.length || attachments.some((attachment) => attachment.kind === "project-file")) {
+  if (input.mentions?.length) {
     const draftContent: AiDraftContentPart[] = [];
     let offset = 0;
     for (const mention of [...(input.mentions ?? [])].sort((a, b) => a.start - b.start)) {
@@ -209,7 +209,6 @@ const composerAttachmentPart = (
 ): AiDraftContentPart => {
   if (attachment.kind === "resource")
     return { type: "resource", ref: attachment.ref, title: attachment.name, icon: attachment.icon, href: attachment.href, inline };
-  if (attachment.kind === "project-file") return { type: "project-file", path: attachment.path, inline };
   return {
     type: "file",
     path: attachment.path,
@@ -250,18 +249,16 @@ export function aiComposerDraft(content: readonly AiDraftContentPart[]): {
             icon: part.icon ?? "ti ti-link",
             href: part.href,
           }
-        : part.type === "project-file"
-          ? { kind: "project-file", id: part.path, path: part.path, name: part.path, icon: "ti ti-file" }
-          : {
-              kind: "stored-file",
-              id: `file:${part.path}:${part.version}`,
-              path: part.path,
-              name: part.path.split("/").at(-1) || part.path,
-              version: part.version,
-              mediaType: part.mediaType,
-              size: part.size,
-              icon: "ti ti-file",
-            };
+        : {
+            kind: "stored-file",
+            id: `file:${part.path}:${part.version}`,
+            path: part.path,
+            name: part.path.split("/").at(-1) || part.path,
+            version: part.version,
+            mediaType: part.mediaType,
+            size: part.size,
+            icon: "ti ti-file",
+          };
     if (part.inline) {
       mentions.push({ start: text.length, end: text.length + attachment.name.length, attachment: aiChatAttachments([attachment])[0]! });
       text += attachment.name;

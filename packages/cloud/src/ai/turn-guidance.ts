@@ -275,7 +275,7 @@ export const detectAiOfferTrigger = (input: {
   message: string;
   /** Earlier exchanges of this chat, oldest first. */
   earlier: readonly AiChatExchange[];
-  /** Organization, Project, and personalization text the model sees this turn; a request there for no suggestions wins. */
+  /** Organization and personalization text the model sees this turn; a request there for no suggestions wins. */
   instructions?: readonly (string | undefined)[];
   /** A new personal Skill can be offered: skill-creator is loadable and no Skill was selected for this turn. */
   skillOffers: boolean;

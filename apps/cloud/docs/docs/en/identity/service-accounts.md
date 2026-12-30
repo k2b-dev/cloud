@@ -516,7 +516,7 @@ and credential APIs remain limited to their existing kinds.
 A target's manager grants a Code account `read` or `write` through the same
 resource service used for people. `createAccess` and `updateAccess` reject
 `admin` for Code accounts; the database enforces the same rule. Applications
-need no Code access adapter to accept this principal. Creating a Project or
+need no Code access adapter to accept this principal. Creating a
 Skill requires an initial manager grant, so Code accounts cannot create them. A setting that names a
 target grants no access to it.
 

@@ -237,7 +237,7 @@ archive the replacement first.
 Panel hosts create a chat through `POST /api/ai/conversations` with `place: {
 type, id }`, a nonempty `draft.content`, and the normal `requestId` for retries.
 This path takes the title from the current provider. It does not accept the
-ordinary creation overrides for title, Project, tools, Skills, or launching app.
+ordinary creation overrides for title, tools, Skills, or launching app.
 
 If the person already has an active chat at this place, open it using the
 loader's `conversationId`. A create request with a different draft returns

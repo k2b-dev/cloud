@@ -4,10 +4,13 @@ import { restoreIntoDraft } from "./queue-restore";
 type Draft = Parameters<typeof restoreIntoDraft>[1];
 
 const file = (name: string): Draft["attachments"][number] => ({
-  kind: "project-file",
+  kind: "stored-file",
   id: name,
-  path: name,
+  path: `/${name}`,
   name,
+  size: 1,
+  mediaType: "application/pdf",
+  version: 1,
   icon: "ti ti-file",
 });
 const draft = (text: string, name: string): Draft => ({

@@ -9,7 +9,7 @@ import {
   renderHtmlToPdfWithConfig,
 } from "../services/pdf";
 import { aiMissingChatFileError } from "./file-error";
-import { aiProjectFilePathFromMount, aiSkillFilePathFromMount } from "./file-mount";
+import { aiSkillFilePathFromMount } from "./file-mount";
 import { type AiFileContent, type AiFileStat, aiFileStore, normalizeAiFilePath } from "./files-store";
 import { withAiPdfConversionSlot } from "./pdf-conversions";
 import { defineAiTool } from "./tools";
@@ -67,7 +67,7 @@ const HTML_EXTENSION = /\.html?$/i;
 const conversationPath = (value: string, role: "source" | "input"): string => {
   const path = normalizeAiFilePath(value.startsWith("/") ? value : `/${value}`);
   if (!path) throw new Error(`Use an absolute conversation file path instead of ${value}.`);
-  if (aiProjectFilePathFromMount(path) !== null || aiSkillFilePathFromMount(path) !== null) {
+  if (aiSkillFilePathFromMount(path) !== null) {
     throw new Error(
       role === "source"
         ? "html_to_pdf converts only conversation files; copy the HTML into a conversation file with write_file first."

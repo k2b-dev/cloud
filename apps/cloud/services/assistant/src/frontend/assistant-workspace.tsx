@@ -1607,13 +1607,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                   .flatMap((part) =>
                     part.type === "quote"
                       ? []
-                      : [
-                          part.type === "text"
-                            ? part.text
-                            : part.type === "file" || part.type === "project-file"
-                              ? part.path
-                              : (part.title ?? part.ref.id),
-                        ],
+                      : [part.type === "text" ? part.text : part.type === "file" ? part.path : (part.title ?? part.ref.id)],
                   )
                   .join(" · "),
         }))

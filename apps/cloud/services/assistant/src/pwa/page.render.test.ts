@@ -65,7 +65,6 @@ const chat = (shortId: string, title: string): ai.AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: true,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: person.id,
   createdAt: "2026-11-04T08:00:00.000Z",

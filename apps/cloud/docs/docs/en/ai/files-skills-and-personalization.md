@@ -1,36 +1,34 @@
 ---
-title: Files, Projects, Skills, and personalization
-navTitle: Files, Projects, Skills, and personalization
+title: Files, Skills, and personalization
+navTitle: Files, Skills, and personalization
 section: AI
 order: 1050
-description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
-tags: [ai, files, projects, skills, memory]
-updated: 2026-12-29
+description: Give AI controlled access to chat files, shared Skills, and durable personal preferences.
+tags: [ai, files, skills, memory]
+updated: 2026-12-30
 ---
 
-# Files, Projects, Skills, and personalization
+# Files, Skills, and personalization
 
 These features have separate ownership and lifetimes.
 
 | Feature | Scope | Use |
 | --- | --- | --- |
 | Conversation files | One private chat | Inputs and generated artifacts |
-| Projects | Shared through Cloud permissions | Instructions, knowledge, files, references, and defaults |
 | Skills | Shared through Cloud permissions | Reusable agent instructions with optional Markdown references |
 | Personalization | One user | Small durable facts, preferences, and workflow defaults |
 
-Projects and Skills require an authenticated identity on every access path,
+Skills require an authenticated identity on every access path,
 including their HTTP APIs. Share them with users, groups, service accounts, or
 all authenticated identities. Public grants are not supported. Existing public
 grants are converted to authenticated grants at startup, preserving their
-permission levels. Sharing Project context does not share its users' private chats.
+permission levels.
 
 ## Use readable resource IDs
 
-AI resources use six-character, case-sensitive readable IDs. Chat,
-Project, and memory IDs are globally unique. Turn and message IDs are scoped to
-their chat; Project access, knowledge, file, and reference IDs are scoped to
-their Project. Cloud generates these IDs.
+AI resources use six-character, case-sensitive readable IDs. Chat, Skill, and
+memory IDs are globally unique. Turn and message IDs are scoped to their chat.
+Cloud generates these IDs.
 
 URLs, Assistant capabilities, streamed chat events, and `cld assistant`
 commands use the readable IDs. Database UUIDs are not a fallback input format.
@@ -40,8 +38,7 @@ commands use the readable IDs. Database UUIDs are not a fallback input format.
 Chat routes expose a Postgres-backed file system below each conversation. Paths
 are absolute in one namespace, such as `/photo.jpg` or `/reports/summary.md`,
 and reject `..` segments. Names are stored in Unicode NFC, so a decomposed
-macOS spelling and its precomposed form address the same file (this also
-applies to Project files). Each file records whether it came from the user or
+macOS spelling and its precomposed form address the same file. Each file records whether it came from the user or
 the assistant; tools cannot overwrite a user upload. Default limits are 50 MB
 per file and 250 MB per conversation. Forking a conversation copies its files.
 The conversation owner can delete one file with
@@ -112,8 +109,8 @@ may read it.
 
 `GET /conversations/:id/sources` accepts `kind` (comma-separated `result`,
 `web`, `activity`, `resource`, `file`) and `observed=true`, which leaves out
-resources indexed as Project context without a tool call, and returns `total`
-next to the page. Each source carries `sourceMessageSeq`, the chat position of
+resources that no tool call read, such as the references of a former Project,
+and returns `total` next to the page. Each source carries `sourceMessageSeq`, the chat position of
 the message that holds its call, for a `?message=` link. Each web search query
 is its own `activity` entry with the key `web_search:<normalized query>`.
 
@@ -138,8 +135,7 @@ versions are copied atomically with the turn, so retries use the same bytes even
 when the conversation file changes or is deleted later. A turn accepts at most eight files,
 10 MB per image, and 40 MB of image input in total. Use `list_files` for the
 complete inventory and `read_file` or `view_image` before relying on a file's
-contents. In a Project chat, the same tools expose authorized shared Project
-files read-only below `/project`.
+contents.
 
 When the selected chat model supports Vision, Cloud resolves newly attached
 images transiently for that provider request; the stored message remains
@@ -147,7 +143,7 @@ reference-only. Tool-capable models also receive `view_image` so they can
 inspect a stored image again on a later turn. The selected model performs that
 inspection when it supports Vision; otherwise an administrator must configure
 a separate Vision tool model. The tool accepts an image path and optional
-inspection guidance. It reads only an authorized conversation or Project file,
+inspection guidance. It reads only an authorized conversation file,
 stays inside the application's allowed data boundary, and returns a bounded
 textual analysis. A model with neither Vision nor Tools cannot accept image
 attachments.
@@ -169,8 +165,7 @@ assistant-owned; CSS, header, footer, and assets can be uploads. All inputs shar
 the configured Gotenberg input budget, and the document renders in standards
 mode through the [offline HTML mode](/en/docs/platform/pdf-and-templates). One
 application process renders at most two chat PDFs at a time and rejects further
-conversions until one finishes. Project files remain read-only and cannot be
-converted directly. `read_file` returns text directly and automatically converts
+conversions until one finishes. `read_file` returns text directly and automatically converts
 PDF, Office, OpenDocument, RTF, EPUB, and CSV files to bounded Markdown. Its
 `mediaType` remains the original file type while `representation` is `text` or
 `markdown`. Offsets count bytes in that UTF-8 representation; continue with
@@ -185,105 +180,24 @@ Keep authorization at the conversation route; a file path is not an access
 token. See [Document extraction](/en/docs/platform/document-extraction) for the
 shared conversion contract and limits.
 
-## Use Projects for shared working context
-
-The Assistant and `cld` no longer show, open, or change Projects. This section
-describes what Core still offers through `/api/ai/projects` and `aiProjects`.
-
-A Project owns a name, description, icon, instructions, optional default model,
-shared text knowledge and files, Cloud resource references, and `read`, `write`,
-or `admin` grants. Creating a Project atomically creates an explicit `admin`
-grant for the creating user or service account. Cloud resolves direct and nested
-group membership from the authoritative account database.
-Projects have no account owner and survive principal deletion. Project access
-changes cannot remove the final admin grant; if an operator deletes the sole
-admin principal outside the Project service, operator recovery is required to
-add a new grant directly. A platform administrator can find Projects without a
-remaining admin and restore their access under **Admin > AI > Projects**. This
-recovery surface can also permanently delete obsolete Projects, but it does
-not expose Project contents or private chats.
-
-For a server-side Project overview, create one `aiProjects.context(authority, signal)`
-after authentication. Pass it to the Project lookup, knowledge, files, references
-and `aiSkills.projectSkills`. Pass the original request authority in the Skill
-options so installed apps can check their own audience. Credential scopes can
-limit a grant, including a delegated user's grant. Project administrators alone
-can change trusted instructions, the default model, sharing and Skill links.
-Linking also requires administration of the Skill.
-
-Each transaction checks current access on its own connection. Discard the
-context after a grant change or when resuming work. See
-[permission contexts](/en/docs/identity/permission-context).
-
-Project chats remain private to their creator. Sharing a Project does not share
-chat history. A chat has at most one current Project. Its owner may choose,
-change, or clear that Project between turns. A change affects only future turns
-and is rejected while a turn is queued, running, or waiting for attention.
-
-When a turn is submitted, Cloud rechecks access and stores an immutable snapshot
-with the Project id, name, revision, instructions, context manifest, and model
-default. Past messages do not change when the current Project changes. Retries
-reuse that turn's snapshot; new turns use the current Project and revision.
-Workers recheck current access before execution. `search_project`,
-`read_project_knowledge`, and every read below the virtual `/project` file mount
-recheck it before returning data. `search_project` returns metadata only;
-knowledge is read with `read_project_knowledge`, documents with `read_file`, and
-images with `view_image`.
-The mount is never writable and does not copy shared bytes into a private chat.
-
-Only Project instructions are instruction-bearing. Knowledge, files, references,
-and tool results are untrusted data. References contain metadata only; the agent
-must use the target app's current authorized capabilities to read the source.
-
-Knowledge and files are copies stored in the Project: they do not follow their
-source, and every member with `read` access can read them. A reference is a
-live pointer. Each member's Assistant reads the current resource with that
-member's own access, so a member who cannot open the resource gets a failed
-read and nothing else. Adding a reference only checks that its qualified type,
-such as `notebooks.note` or `grids.base`, has a canonical reader; it does not
-grant access to the resource.
-
-Users with `write` access manage basic metadata, knowledge, files, and Cloud
-resource references. Because Project instructions and the default model change
-trusted agent behavior, only `admin` users may edit them or manage Project
-access.
-
-In **Administration > AI > Skills** and **Projects**, scroll to load the
-next 100 matches. A link to an entry keeps the search and opens the batch
-containing that entry. Scroll up for earlier matches or choose **First page**
-to return to the start.
-
-To grant access to a Code account, open **Permissions** and
-choose **Add service account**. Paste the Code account's exact handle
-(`code-` followed by ten characters); the dialog looks it up as you paste.
-Select the result and save the changes. Press Enter to retry a failed lookup. A name, UUID, partial handle, or unknown handle finds
-no Code account. The lookup requires Manage on this Skill or Project; Cloud
-administrators can use their existing access-recovery authority. Excessive
-lookups return a rate-limit error; the dialog keeps the handle for retry.
-Code accounts can receive View or Edit, never Manage.
-
-Resource-bound accounts behind object or app API keys have no handle in
-this contract. They cannot be added through this field. Their existing grants
-remain editable; the API and CLI can still grant their UUID.
-
 ## Reuse shared Skills
 
-A Skill gives Assistant a reusable workflow without attaching it to one person
-or Project. Open **Assistant settings > Skills** to create one, import a
+A Skill gives Assistant a reusable workflow without attaching it to one
+person. Open **Assistant settings > Skills** to create one, import a
 `SKILL.md` or Skill ZIP, edit its Markdown instructions, add Markdown files
 below `references/`, export it, or manage its Cloud access. `read` access can
 view and use a Skill, `write` can edit it, and `admin` can also share or delete
 it. The final admin grant cannot be removed.
 
-Project and Skill services require an `AiResourceContext` from `@k2b/cloud/ai`:
+The Skill service requires an `AiResourceContext` from `@k2b/cloud/ai`:
 pass `{ actor, accessSubject }` from the authenticated request or capability
-context to every service call, including creation. Skill calls also retain their
+context to every service call, including creation. The calls also retain their
 resolved `RequestAuthority` argument (or `authority` list option) for app-entry
 checks; missing authority denies Skills whose app declares an access rule. Accounts of the organization
 use their own grants; their credential's `read`, `write`, or `admin` scope caps
-the granted permission. Creating a Project or Skill needs `write` or `admin`.
+the granted permission. Creating a Skill needs `write` or `admin`.
 Scopes alone grant no resource access. Resource-bound credentials cannot access
-Projects or user-owned Skills. They can read an app Skill of their own app or of
+user-owned Skills. They can read an app Skill of their own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.
 The Skill grant can name the account of the key, or be the audience of an app that
 is open to every signed-in caller. A key with an app-prefixed scope reaches only
@@ -299,9 +213,8 @@ later read shows the same list: the Skills the request's actor may use, checked
 with the same grants and app-entry authority, at most 200, each with its public
 `id` (the Skill's short id) and its source app's name in the request's locale.
 For one Skill, `loadPublicAiSkill(c, id)` answers what `GET /api/ai/skills/:id`
-answers, and for a person who manages the Skill also what `/access` and
-`/projects` answer: its grants and the Projects that pass it on. It returns
-`null` when the person may not read the Skill. Call both only on a route that
+answers, and for a person who manages the Skill also what `/access` answers:
+its grants. It returns `null` when the person may not read the Skill. Call both only on a route that
 requires a signed-in person, as the Skill routes do.
 
 User, group, authenticated-audience, and admin grants of the organization's service accounts
@@ -507,8 +420,8 @@ talk.
 
 The server adds no instruction when the previous reply ended with a question
 or an offer, after the user said no to one, when the message asks for only a
-short answer, when the user's messages, memories, or the organization or
-Project instructions ask for no suggestions, or when the offer needs
+short answer, when the user's messages, memories, or the organization
+instructions ask for no suggestions, or when the offer needs
 `skill-creator` or the memory tool and the turn does not have it. A Skill the
 user selected for the turn suppresses Skill offers. The checks read at most
 one page of the current chat, about the last few turns, and only when the
@@ -635,7 +548,7 @@ health, relationship, or behavior details about other people, even on an
 explicit request. A named person may appear only inside a working rule the user
 stated, such as "Send invoices to Anna". When the user asks to remember
 something about another person, Assistant says what it did not save and offers
-Contacts or the Project instead. Special categories (health, religion or
+Contacts instead. Special categories (health, religion or
 beliefs, political opinions, sexual orientation or sex life, racial or ethnic
 origin, trade union membership, and genetic or biometric data) are stored only
 on an explicit request to remember exactly that information. The tool must not
@@ -651,7 +564,7 @@ release stored stays off, because those releases also stored "off" for people
 who never chose; see
 [Deprecations](/en/docs/reference/deprecations-and-migrations#assistant-learns-from-private-chats-by-default).
 
-Learning considers turns from the user's own chats, Project chats included,
+Learning considers turns from the user's own chats, also from chats of a former Project,
 that finish while it is on, each once. A turn that finishes while learning is
 off is never learned from, also not after learning is turned on again, and
 workflow receipts are recorded only while it is on. Turning learning off stops
@@ -667,7 +580,7 @@ the model after you archive or delete the chat or turn learning off; Cloud
 discards that result and saves nothing from it.
 
 Automatic learning requires an assigned decision model. It first reviews
-the person's own words and whether the chat belongs to a Project. This also
+the person's own words and whether the chat came from a former Project. This also
 applies to recurring workflow examples. A negative decision marks the
 candidate as reviewed without creating a learning run. A positive decision
 starts a review with Balanced if the person still allows learning and the
@@ -687,11 +600,11 @@ about the user, never facts, opinions, or health, relationship, or behavior
 details about other people; a named person may appear only inside a working
 rule the user stated. They skip the special categories listed above unless the
 user explicitly asks to remember exactly that information. The learning input
-states whether the turn comes from a Project chat. In a Project chat, the
-Project keeps its facts, decisions, and people, and learning keeps only what
+states whether the chat came from a former Project. From such a chat, learning
+leaves out the facts, decisions, and people of the Project and keeps only what
 the user states about themselves beyond it. The workflow-pattern instructions
 name the recurring category without details about other people or special
-categories, and return a workflow from Project-chat examples only when it
+categories, and return a workflow from examples of such chats only when it
 clearly applies beyond that Project. These limits are instructions to
 the background model, not a content filter; review learned entries in
 **Assistant settings > Personalization**.
@@ -765,9 +678,9 @@ the web visibility guidance; other platform rules stay binding. Web and
 background turns get no local section.
 
 AGENTS.md files in `localContext.instructions` become **Workspace instructions**
-after Project instructions, in the supplied order. Each retains its path;
+after the Skill catalog, in the supplied order. Each retains its path;
 closer files come later and win conflicts. They remain below platform,
-organization, Project and the current user message. They grant no approval
+organization and the current user message. They grant no approval
 and cannot authorize sending data outside the folder or Cloud.
 
 Local Skills join the Cloud catalog with a `[local]` marker. A local Skill
@@ -802,15 +715,14 @@ Cloud composes the system prompt in this order:
 3. Optional turn-specific instructions such as retry style or one offer
    hint;
 4. The bounded readable Skill catalog;
-5. Project instructions, followed by Workspace instructions for local turns;
-6. The Project context manifest as untrusted data;
-7. The bounded conversation file manifest as untrusted data;
-8. The Recent work summary as untrusted data, only when the user asks what
+5. Workspace instructions for local turns;
+6. The bounded conversation file manifest as untrusted data;
+7. The Recent work summary as untrusted data, only when the user asks what
    the Assistant can do;
-9. What the person wrote about themselves ("About you"), when they wrote
+8. What the person wrote about themselves ("About you"), when they wrote
    anything;
-10. Relevant personal facts, preferences, and workflow defaults;
-11. The Cloud resource-link output rule.
+9. Relevant personal facts, preferences, and workflow defaults;
+10. The Cloud resource-link output rule.
 
 See [AI resources and access](/en/docs/ai/resources-and-access) for authorized
 domain context and [Tools and approvals](/en/docs/ai/tools-and-approvals) for
@@ -839,7 +751,7 @@ there either. The preview in **Assistant settings > System prompt** and
   approval, after a failure, after a reply that already ended with one, once
   the user declined, or when the user asked for no suggestions or only a short
   answer. A request to shorten a draft does not count as that. It never
-  searches data only to justify an offer. Organization, Project, and user
+  searches data only to justify an offer. Organization and user
   instructions about suggestions take precedence. Asked what it can do, the
   model leads with what the user already works with and leaves out apps
   without data for them, such as mail without a mailbox. When the server
@@ -873,7 +785,7 @@ transcription is unavailable, the model receives the reason: no audio model,
 no access, a disabled model, or missing credentials. It can tell the user that
 an administrator must fix this in AI settings.
 
-`transcribe_audio` reads a conversation file or an authorized `/project` file
+`transcribe_audio` reads a conversation file
 and uses the configured audio profile. Attached conversation audio comes from
 the exact turn snapshot; a missing required snapshot fails the call. The
 operation runs inside the existing durable chat turn, without a second job.
@@ -891,7 +803,7 @@ that an audio endpoint accepts the same input size.
 ## Explicit file transfers
 
 Assistant file references use the public `AiFileLocation` and `AiFileReference`
-schemas from `@k2b/cloud/ai`: `{scope:"chat"|"project"|"app",id,path}` plus an
+schemas from `@k2b/cloud/ai`: `{scope:"chat",id,path}` plus an
 opaque string `version`. A reference names one snapshot; it grants no access.
 Each owning service authorizes reads and writes, and the destination enforces
 its normal byte budgets and an explicit expected version (null means absent).
@@ -901,19 +813,18 @@ Platform-owned conversation adapters are `readAiConversationFile` and
 chats; an optional numeric file version constrains an existing manifest read.
 Writes require an opaque transfer version and verify the owner and expected
 content under the conversation lock before replacing a file. The returned
-metadata is captured in that transaction. Project writes accept an optional
-`expectedVersion` and serialize permission and version checks with other Project
-file mutations. Existing UI callers retain their existing write behavior.
+metadata is captured in that transaction. Existing UI callers retain their
+existing write behavior.
 
 Studio App stores and source imports are retired. The Assistant's file
 tools `code_files`, `code_file_stat`, and `code_file_copy` take files of a chat
 only (`scope: "chat"`), with current access and version checks. They refuse
-`scope: "project"` with `INVALID_INPUT`.
+every other scope with `INVALID_INPUT`.
 
 ### Visual inspection of PDF pages
 
-`view_image` accepts stored images and PDFs through the same authorized chat or
-Project file adapter. PDF `pages` are one-based and distinct, default `[1]`,
+`view_image` accepts stored images and PDFs through the same authorized chat
+file adapter. PDF `pages` are one-based and distinct, default `[1]`,
 with at most three pages per call. Image calls reject `pages` and retain their
 existing result. PDF results add `sourceVersion` (a hash of inspected bytes),
 `totalPages` and `pages: [{page, description}]`; descriptions cover selected

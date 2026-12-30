@@ -163,7 +163,9 @@ export default function AssistantQueue(props: AssistantQueueProps) {
         ? { short: t().retrying, long: t().dispatchRetrying }
         : entry.error === "dispatch_failed"
           ? { short: t().notSent, long: t().dispatchFailed }
-          : { short: t().notSent };
+          : entry.error === "project_file_gone"
+            ? { short: t().notSent, long: t().projectFileGone }
+            : { short: t().notSent };
   const StateWord = (stateProps: { entry: AssistantQueueEntry }) => (
     <Show when={stateOf(stateProps.entry) !== "pending"}>
       <span

@@ -42,7 +42,15 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
     return source.kind === "chat" ? t().fromChat({ name: source.name }) : source.name;
   };
   const failure = (entry: AssistantQueueEntry) =>
-    stateOf(entry) !== "failed" ? null : entry.retrying ? t().dispatchRetrying : entry.error ? t().dispatchFailed : t().notSent;
+    stateOf(entry) !== "failed"
+      ? null
+      : entry.retrying
+        ? t().dispatchRetrying
+        : entry.error === "project_file_gone"
+          ? t().projectFileGone
+          : entry.error
+            ? t().dispatchFailed
+            : t().notSent;
   // the retry symbol says why it is there: "Nicht gesendet. Erneut senden"
   const retryLabel = (words: string) => `${/[.!?]$/.test(words) ? words : `${words}.`} ${t().retrySendNow}`;
   // A row's plain symbol in its fixed place: named by its deed and then by its message, so the rows' buttons are told

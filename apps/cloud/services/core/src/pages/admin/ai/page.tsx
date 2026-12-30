@@ -8,11 +8,10 @@ import { parseAiAreaQuery } from "./area";
 import BudgetsScreen from "./BudgetsScreen.island";
 import ClassesScreen from "./ClassesScreen.island";
 import { type AiCatalog, loadAiBudgets, loadAiClasses, loadAiProviders } from "./catalog-data";
-import { loadAiProjects, loadAiSkills } from "./content-data";
+import { loadAiSkills } from "./content-data";
 import { loadAiPeople, loadAiUsage } from "./insight-data";
 import { aiNav, aiSectionLabel } from "./nav";
 import PeopleScreen from "./PeopleScreen.island";
-import ProjectsScreen from "./ProjectsScreen.island";
 import ProvidersScreen from "./ProvidersScreen.island";
 import type { AiPageInput } from "./page-input";
 import SettingsScreen from "./SettingsScreen.island";
@@ -106,14 +105,6 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <AdminLayout c={c} ui="v2" title={title}>
         <SkillsScreen nav={nav} data={data} />
-      </AdminLayout>
-    );
-  }
-  if (section === "projects") {
-    const data = await loadAiProjects(input);
-    return () => (
-      <AdminLayout c={c} ui="v2" title={title}>
-        <ProjectsScreen nav={nav} data={data} />
       </AdminLayout>
     );
   }

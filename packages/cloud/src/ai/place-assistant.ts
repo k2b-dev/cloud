@@ -8,7 +8,6 @@ import { appAccessAuthority } from "../services/app-access";
 import { panelContextConsent } from "../services/panel-context-consent";
 import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { runPlaceProvider } from "./place-provider";
-import { aiProjects } from "./projects";
 import { aiSkills } from "./skills";
 import { aiConversations } from "./store";
 import type { AiConversation } from "./types";
@@ -41,7 +40,6 @@ const dependencies = {
   provider: runPlaceProvider,
   conversation: aiConversations.findPlaceConversation,
   skills: aiSkills.list,
-  projectIds: aiProjects.resolveShortIds,
 };
 
 export const createPlaceAssistantLoader =
@@ -88,7 +86,6 @@ export const createPlaceAssistantLoader =
         ),
       )
     ).flat();
-    const projectIds = conversation?.projectId ? await deps.projectIds([conversation.projectId], subject) : null;
     return {
       state: "available",
       ref: scope,
@@ -120,13 +117,7 @@ export const createPlaceAssistantLoader =
       ),
       starters: place.starters ?? [],
       conversationId: conversation?.shortId ?? null,
-      conversation: conversation
-        ? {
-            ...conversation,
-            id: conversation.shortId,
-            projectId: conversation.projectId ? (projectIds?.get(conversation.projectId) ?? null) : null,
-          }
-        : null,
+      conversation: conversation ? { ...conversation, id: conversation.shortId } : null,
     };
   };
 

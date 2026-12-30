@@ -101,7 +101,6 @@ side effects as the UI run:
 | --- | --- |
 | Navigation | `admin rail show\|set` |
 | Geo | `admin geo status\|usage`, `geo key set\|remove`, `geo budget set` |
-| AI projects and grants | `admin ai projects` |
 | Log retention | `admin logs retention show\|set` |
 | Weather | `admin weather config set\|reset` |
 | Files | `filesv2 admin configuration get\|set\|reset` |

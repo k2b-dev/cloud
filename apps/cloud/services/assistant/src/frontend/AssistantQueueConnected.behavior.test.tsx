@@ -114,6 +114,38 @@ test("a lost answer asks for the receipt; an entry Cloud did not send offers Sen
   expect(button("q1", "Erneut senden")).not.toBeNull();
 });
 
+test("sending a message with a file of a former Project again says in the chat why it cannot go and what helps", async () => {
+  const send = spyOn(assistantApi, "sendQueuedMessageNow").mockResolvedValue({
+    id: "q1",
+    state: "failed",
+    turnId: null,
+    error: "project_file_gone",
+  } as never);
+  cleanup.push(() => send.mockRestore());
+  const { button, calls, setEntries } = mount();
+  setEntries([{ ...own, state: "failed", error: "project_file_gone" }]);
+  button("q1", "Erneut senden").click();
+  await flush();
+  expect(calls).toEqual([
+    "reload",
+    "fail:Nicht gesendet: Sie nennt eine Datei aus einem Projekt, und Projekte gibt es nicht mehr. Bearbeite die Nachricht und sende sie erneut.",
+  ]);
+});
+
+test("Edit puts a message with a file of a former Project into the field and says that the file is gone", async () => {
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
+  cleanup.push(() => cancel.mockRestore());
+  const { button, calls, setEntries } = mount();
+  setEntries([{ ...own, state: "failed", error: "project_file_gone" }]);
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(calls).toEqual([
+    `field:chat01:${own.text}`,
+    "reload",
+    "fail:Nicht gesendet: Sie nennt eine Datei aus einem Projekt, und Projekte gibt es nicht mehr. Bearbeite die Nachricht und sende sie erneut.",
+  ]);
+});
+
 test("Remove takes an entry out for everyone's entries and reads the queue again; a failure is reported", async () => {
   const cancel = spyOn(assistantApi, "cancelQueuedMessage")
     .mockResolvedValueOnce(undefined)

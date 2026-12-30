@@ -26,7 +26,6 @@ const conversation: ai.AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], updatedAt: null, revision: 0 },
   createdByUserId: identity.user.id,
   createdAt: at,

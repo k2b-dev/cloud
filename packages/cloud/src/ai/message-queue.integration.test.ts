@@ -67,7 +67,6 @@ integration(
         },
         userMessage: { role: "user", content: [{ type: "text", text }] },
         expectedDraftRevision: draft.draft.revision,
-        expectedProjectId: null,
       };
       const id = crypto.randomUUID();
       await enqueueChatMessage(id, input, draft.draft.content);
@@ -145,12 +144,14 @@ integration(
       expect(await updateQueuedMessage(chat.id, third, "cancel")).toBe(true);
       expect(await listQueuedMessages(chat.id)).toEqual([]);
       await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${jobs[1]!.turnId}::uuid`;
-      const fourth = await enqueue("Retry after a dispatch failure");
-      await sql`UPDATE ai.queued_messages SET submission=jsonb_set(submission,'{expectedProjectId}',to_jsonb(${crypto.randomUUID()}::text)) WHERE id=${fourth}::uuid`;
+      const fourth = await enqueue("Retry after a failed start");
+      const content = async (value: unknown) =>
+        sql`UPDATE ai.queued_messages SET content=${JSON.stringify(value)}::text::jsonb WHERE id=${fourth}::uuid`;
+      await content([{ type: "project-file", path: "/project/gone.txt" }]);
       await drainQueuedMessages(push, chat.id);
       expect((await listQueuedMessages(chat.id))[0]?.failed).toBe(true);
       expect(jobs).toHaveLength(2);
-      await sql`UPDATE ai.queued_messages SET submission=jsonb_set(submission,'{expectedProjectId}','null'::jsonb) WHERE id=${fourth}::uuid`;
+      await content([{ type: "text", text: "Retry after a failed start" }]);
       expect(await updateQueuedMessage(chat.id, fourth, "retry")).toBe(true);
       await drainQueuedMessages(push, chat.id);
       expect(jobs).toHaveLength(3);
@@ -203,7 +204,6 @@ integration(
         },
         userMessage,
         expectedDraftRevision: chat.draft.revision,
-        expectedProjectId: null,
       };
       await enqueueChatMessage(id, input, content);
       await expect(editQueuedMessage(chat.id, id, "Etwas mehr Text", { signedInSession: true, author })).rejects.toThrow(
@@ -258,7 +258,6 @@ integration("cancellation retains the send account and trigger without assigning
       {
         conversationId: chat.id,
         modelId: "fixture",
-        expectedProjectId: null,
         userMessage: { role: "user", content: [{ type: "text", text: "Automation message" }] },
         runConfig: {
           kind: "chat",

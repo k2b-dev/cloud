@@ -142,7 +142,6 @@ const sourceChat: Awaited<ReturnType<typeof aiConversations.createConversation>>
   runStatus: "running",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-11-15T09:00:00Z",
@@ -229,7 +228,6 @@ test.each(["en", "de"])("review shows the exact target, complete text and data i
     id: source.conversationId,
     short_id: "Target",
     title: "Morning",
-    project_id: null,
   });
   const text = "A complete message. ".repeat(450);
   const review = await aiChatSendAction.review({ text, context: "123" }, { ...context, locale });

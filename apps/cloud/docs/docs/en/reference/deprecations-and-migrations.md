@@ -913,8 +913,7 @@ resource by granting a new manager first. Pulse, Venue, and Contacts now also
 check under the same lock that the person who makes the change still manages
 the resource.
 
-Spaces, notebooks, Assistant projects and skills, and Studio
-artifacts keep their own older checks for now. They also refuse to
+Spaces, notebooks, Assistant skills, and Studio artifacts keep their own older checks for now. They also refuse to
 remove the last admin, but they count every `admin` entry, including API keys
 bound to the resource, and answer with their own status and message, not
 `LAST_MANAGER`.
@@ -1300,20 +1299,20 @@ See [Outgoing mail sender profiles](/en/docs/reference/migrations-applications#o
 
 See [AI model classes](/en/docs/reference/migrations-ai#ai-model-classes).
 
-## Project and Skill service authorization context
+## Skill service authorization context
 
-Project and Skill services and their AI tool factories now require
+The Skill service and its AI tool factories now require
 `AiResourceContext` from `@k2b/cloud/ai`. Replace bare `AccessSubject` arguments
 with `{ actor, accessSubject }` from the authenticated request or capability
 context. Pass that same context as `subject` when creating a resource. Keep the
 original machine actor, including its scopes; do not construct a user actor to
 represent a machine credential. Keep the resolved `RequestAuthority` argument
-or list option on Skill calls so app-entry checks retain the credential's scope
+or list option so app-entry checks retain the credential's scope
 and effective roles. Anonymous read paths may pass `null`.
 
 Credentials of the organization use their own grants within their credential
-scopes. Resource-bound credentials are unsupported for Projects and Skills.
-See [Projects and Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+scopes. Resource-bound credentials are unsupported for user-owned Skills.
+See [Reuse shared Skills](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 
 ## Code account name lookup
 

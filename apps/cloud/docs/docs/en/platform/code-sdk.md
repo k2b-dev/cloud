@@ -510,12 +510,11 @@ activation. The automation list shows its `at`, `timeZone`, and a null
 
 ## Start a new Gustav chat
 
-Use `core.ai.chat.create({ title, project?, idempotencyKey })` to create an empty
+Use `core.ai.chat.create({ title, idempotencyKey })` to create an empty
 personal chat. The title contains 1–120 characters and remains unchanged by
 the first message and automatic enrichment. Titles made only of controls or
 invisible format characters are rejected; direction controls are removed and
-emoji joiners are preserved. An optional `project` is a
-`{ type: "core.ai.project", id }` ref to a Project the owner can currently read.
+emoji joiners are preserved.
 The result is `{ chat: { type: "core.ai.chat", id }, open }`.
 
 ```ts
@@ -577,7 +576,7 @@ export default app;
 The `chat` export is available only for personal Code, when the live catalog
 offers `core.ai.chat.send`; resource Code and one-off `code_run` do not export it.
 The binding is read at each call, so choosing another chat needs no source
-change, new version or administrator approval. The chat's Project, model and
+change, new version or administrator approval. The chat's model and
 files determine the resulting turn. Admission checks the binding revision again
 under the Code row lock. A changed revision returns `chat_busy` (409) before
 queuing; retry with the same idempotency key to use the current binding.

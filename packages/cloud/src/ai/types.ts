@@ -143,7 +143,6 @@ export type AiDraftContentPart =
   | { type: "text"; text: string }
   | { type: "resource"; ref: CloudResourceRef; title?: string; icon?: string; href?: string; inline?: boolean }
   | { type: "file"; path: string; mediaType: string; size: number; version: number; inline?: boolean }
-  | { type: "project-file"; path: string; inline?: boolean }
   /** A passage quoted from a message of this conversation; the server checks it and sets `from` when the turn is sent. */
   | { type: "quote"; messageId: string; from?: import("./quote-markers").AiQuoteSource; text: string };
 
@@ -196,8 +195,6 @@ export type AiConversation = {
   /** Public ID of the latest turn, which `runStatus` and `runError` describe; null before the first turn. */
   runTurnId?: string | null;
   unreadCompletion: boolean;
-  /** Optional shared project context; the conversation itself remains private to its owner. */
-  projectId: string | null;
   /** Mutable pending user message. It is not part of model context until a turn consumes it. */
   draft: AiConversationDraft;
   createdByUserId: string | null;
@@ -292,10 +289,6 @@ export type AiConversationPage = {
   perPage: number;
   hasNext: boolean;
 };
-
-export type AiConversationProjectUpdateResult =
-  | { ok: true; conversation: AiConversation }
-  | { ok: false; reason: "not_found" | "active_turn" | "already_assigned" };
 
 export type AiCodeOrigin = { codeId: string; title: string; runId: string; requestId: string; label: string };
 
@@ -607,33 +600,6 @@ export type AiTurnToolSource = { kind: "none" } | { kind: "default"; appTools?: 
 
 export type AiClientToolId = "local_bash" | AiLocalToolName | "code_run" | "code_inspect" | "code_stop" | "code_export" | "code_secret";
 
-/** Immutable project instructions and context manifest captured for one turn. */
-export type AiProjectPromptSnapshot = {
-  /** Public readable Project ID. Resolve it once before using internal Project services. */
-  id: string;
-  name: string;
-  revision: number;
-  instructions: string;
-  context: string;
-  references: CloudResourceRef[];
-  defaultModel: import("../shared/ai-models").AiModelRequest | null;
-};
-
-export type AiProjectFileToolStat = {
-  path: string;
-  mediaType: string;
-  size: number;
-  updatedAt: string;
-};
-
-export type AiProjectFileToolContent = AiProjectFileToolStat & { bytes: Uint8Array };
-
-/** Current-authority, read-only Project file access mounted into AI file tools. */
-export type AiProjectFileToolSource = {
-  list: () => Promise<AiProjectFileToolStat[]>;
-  read: (path: string) => Promise<AiProjectFileToolContent | null>;
-};
-
 export type AiSkillFileToolStat = {
   path: string;
   mediaType: string;
@@ -681,7 +647,7 @@ export type AiConversationResourceOccurrence = AiConversationResourceRef & {
  * - `result`: something the assistant delivered with `present` (a file, `path` set, or a resource, `ref` set), or
  *   a chat visualization (neither set; `sourceCallId` names it).
  * - `web`: a page read with `web_extract`; `activity`: a web search, one entry per query.
- * - `resource`: a Cloud resource a tool call read, or one indexed as Project context without a call.
+ * - `resource`: a Cloud resource a tool call read, or one indexed without a call.
  * - `file`: a conversation file.
  */
 export type AiConversationSourceKind = "result" | "web" | "file" | "resource" | "activity";
@@ -814,7 +780,6 @@ export type AiChatTurnRunConfig = {
   modelReplacement?: { kind: "model_replaced"; previousLabel: string; nextLabel: string };
   /** Optional instructions that apply only to this turn. */
   systemPrompt?: string;
-  project?: AiProjectPromptSnapshot;
   files?: AiConversationFileSnapshot;
   /** Whether this turn's materialized tools can inspect referenced images. */
   canInspectAttachedImages?: boolean;
@@ -885,7 +850,6 @@ export type AiConversationService = {
       /** The title without `title`, such as the default in the request locale; a replay may differ in it. */
       defaultTitle?: string;
       description?: string;
-      projectId?: string;
       draft?: AiDraftContentPart[];
       preloadTools?: string[];
       allowedTools?: string[];
@@ -918,8 +882,6 @@ export type AiConversationService = {
       archived?: boolean;
       done?: boolean;
       status?: AiConversationStatusFilter;
-      projectId?: string;
-      unassigned?: boolean;
       limit?: number;
     },
   ): Promise<AiConversation[]>;
@@ -934,8 +896,6 @@ export type AiConversationService = {
       archived?: boolean;
       done?: boolean;
       status?: AiConversationStatusFilter;
-      projectId?: string;
-      unassigned?: boolean;
       page: number;
       perPage: number;
     },
@@ -992,7 +952,7 @@ export type AiConversationService = {
     limit?: number;
     /** Only these kinds; all kinds when omitted. */
     kinds?: readonly AiConversationSourceKind[];
-    /** Only resources a tool call read; leaves out resources indexed as Project context without a call. */
+    /** Only resources a tool call read; leaves out resources indexed without a call. */
     observed?: boolean;
   }): Promise<{ sources: AiConversationSource[]; nextCursor?: string; total: number }>;
   updateConversationMetadata(
@@ -1003,13 +963,6 @@ export type AiConversationService = {
       pinned?: boolean;
     },
   ): Promise<AiConversation | null>;
-  setConversationProject(
-    input: Partial<AiConversationOwnerInput> & {
-      conversationId: string;
-      projectId: string | null;
-      onlyUnassigned?: boolean;
-    },
-  ): Promise<AiConversationProjectUpdateResult>;
   setConversationPinned(
     input: Partial<AiConversationOwnerInput> & { conversationId: string; pinned: boolean },
   ): Promise<AiConversation | null>;
@@ -1137,8 +1090,6 @@ export type AiConversationService = {
       userMessage: Message;
       /** Atomically consume this saved draft revision when present. */
       expectedDraftRevision?: number;
-      /** Conversation Project observed while resolving this turn's immutable snapshot. */
-      expectedProjectId?: string | null;
       /** Delete active messages with seq >= truncateFromSeq first (retry-in-place). */
       truncateFromSeq?: number;
       /** Resources introduced by this user message, indexed in the same transaction. */
@@ -1367,7 +1318,6 @@ export type AiToolRuntime<TInput extends z.ZodType = z.ZodType, TOutput extends 
           attachedFilePaths?: ReadonlySet<string>;
           localToolsEnabled?: boolean;
           allowedDataBoundaries?: AiDataBoundary[];
-          projectFiles?: AiProjectFileToolSource;
           skillFiles?: AiSkillFileToolSource;
           selectedModel?: AiResolvedModel;
           locale?: string;

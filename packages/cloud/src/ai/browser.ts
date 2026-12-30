@@ -71,7 +71,7 @@ export {
   parseCloudAiChartInput,
 } from "./default-tool-contracts";
 export { guessAiMediaType } from "./file-media-type";
-export { AI_PROJECT_FILE_MOUNT, AI_SKILL_FILE_MOUNT } from "./file-mount";
+export { AI_SKILL_FILE_MOUNT } from "./file-mount";
 export {
   AI_FILES_MAX_FILE_BYTES_DEFAULT,
   AI_IMAGE_INPUT_MAX_BYTES,
@@ -143,7 +143,6 @@ export { isAiImageMediaType } from "./types";
 
 export type LaunchAssistantInput = {
   title?: string;
-  projectId?: string;
   /** Stable application id when another Cloud application explicitly launches this chat. */
   launchedByAppId?: string;
   draft?: { content: Array<Extract<AiDraftContentPart, { type: "text" | "resource" }>> };

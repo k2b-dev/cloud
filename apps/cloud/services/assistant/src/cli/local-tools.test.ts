@@ -388,13 +388,16 @@ if (process.env.ASSISTANT_LOCAL_CLI_CHILD !== "1") {
     });
   });
 
-  test.each(["project", "skills"])("derived upload folders avoid the reserved %s mount", async (folder) => {
+  test.each([
+    ["skills", "/local/skills"],
+    ["project", "/project"],
+  ])("derived upload folders avoid the reserved mount of Skills only: %s", async (folder, directory) => {
     await mkdir(join(workspace, folder, "nested"), { recursive: true });
     await writeFile(join(workspace, folder, "Scan.pdf"), "%PDF");
     await writeFile(join(workspace, folder, "nested/notes.txt"), "notes");
     expect(await run("local_read", { path: `${folder}/Scan.pdf` })).toMatchObject({ status: "completed", kind: "uploaded" });
     await run("local_upload", { paths: [`${folder}/nested/notes.txt`] });
-    expect(uploads.map((file) => file.directory)).toEqual([`/local/${folder}`, `/local/${folder}/nested`]);
+    expect(uploads.map((file) => file.directory)).toEqual([directory, `${directory}/nested`]);
     await run("local_upload", { paths: [`${folder}/Scan.pdf`], directory: "/receipts" });
     expect(uploads.at(-1)?.directory).toBe("/receipts");
   });

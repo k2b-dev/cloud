@@ -189,7 +189,8 @@ clear and release it after acceptance or when the person clears the text.
 
 ## Set a model outside the composer
 
-A model setting outside the chat, such as a Project's default model, uses
+A model setting outside the chat, such as the default model of your
+application, uses
 `AiModelField`. A page built with `@k2b/ui/v2` imports it from
 `@k2b/cloud/ai/v2`. A v1 page imports the same name from `@k2b/cloud/ai/ui`.
 Both take the same props.

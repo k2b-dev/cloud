@@ -114,23 +114,20 @@ same Code.
   canChange: boolean;
   used: boolean;
   chat: null
-    | { state: "available"; id: string; title: string;
-        project: { id: string; title: string } | null; href: string }
+    | { state: "available"; id: string; title: string; href: string }
     | { state: "unavailable"; reason: "archived" | "deleted";
         id?: string; title?: string }
     | { state: "hidden" };
 }
 ```
 
-`null` means no binding. The owner receives an available chat's short ID, title,
-Project and open link. An archived chat returns `unavailable` with
+`null` means no binding. The owner receives an available chat's short ID, title
+and open link. An archived chat returns `unavailable` with
 `reason: "archived"`, its short `id` and `title`, so the owner can offer
 “Restore chat” through `POST /api/ai/conversations/:id/restore`.
 A deleted chat returns `unavailable` with `reason: "deleted"` and no identity
 or title. If the optional AI schema is absent, it also counts as deleted. Other
-readers receive `hidden` for a bound chat, without its title, ID or Project.
-Project metadata appears only while the caller can read that Project;
-otherwise `project` is `null` even for the chat owner.
+readers receive `hidden` for a bound chat, without its title or ID.
 Only the personal owner has `canChange: true`; shared editors and Cloud
 administrators receive no ownership through their grants.
 `used` is `true` when the running version, or the newest version before one
@@ -147,7 +144,7 @@ foreign or archived destination returns `NOT_FOUND`. Unreadable Code remains
 shape as the Query, with the revision increased by one.
 
 The change creates no version and needs no administrator decision. The target
-chat's Project, model and files determine the resulting turn. Already queued
+chat's model and files determine the resulting turn. Already queued
 messages keep their destination. Core records `core.code.chat_binding.changed`
 with the previous and next internal chat IDs and the new revision.
 
@@ -391,7 +388,7 @@ the concrete URL, request IDs, query parameters or other run input.
 People meet Code in Gustav, the product name of the Assistant application.
 Only the name, the icon `ti-moustache` and the plum app color changed: the
 application ID stays `assistant`, its addresses stay under `/app/assistant`,
-and chats, settings, files, Projects, memories, Skills and saved "always
+and chats, settings, files, memories, Skills and saved "always
 allow" answers are untouched.
 
 - **Code** (`/app/assistant?code=1`) lists the person's own

@@ -49,7 +49,7 @@ queue. Receipts are durable evidence and status references, retained for the acc
 (including after queue removal or chat deletion); the 24-hour window limits key reuse, not receipt retention.
 Automation entries have 32 separate places per chat and one per source
 Code or chat; they never spend a person's 20 composer places. A full queue
-returns `chat_busy`; a Project change during preparation returns `chat_changed`.
+returns `chat_busy`.
 At start, Core rechecks ownership, source authority, the Code run and enabled
 Code, model access and allowances under the chat lock. A failed automation entry
 is final with its reason (for example `code_inactive`, `code_run_gone` or a

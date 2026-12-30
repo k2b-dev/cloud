@@ -74,8 +74,6 @@ import { loadPlaceAssistantRound } from "./place-round";
 import { rejectUnavailablePlaceCalls, resolveAiPlaceTools } from "./place-tools";
 import { type AiUserPrefs, aiActorUser, aiUserPrefs } from "./prefs";
 import { CloudAiPresentedResourceSchema } from "./present-resources";
-import { createCloudAiReadProjectKnowledgeTool, createCloudAiSearchProjectTool } from "./project-tool";
-import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import {
   AI_TURN_LEASE_MS,
@@ -1053,7 +1051,6 @@ export class AiTurnExecutor {
 
     let material: MaterializedChatConfig;
     let validated: ValidatedTurn;
-    let resolvedProjectId: string | null = null;
     let chatId = config.chatId ?? "";
     let allowedTools: string[] | null = null;
     let sourceToolNames: string[] = [];
@@ -1074,14 +1071,6 @@ export class AiTurnExecutor {
       sourceToolNames = material.tools.map((tool) => tool.def.name);
       if (allowed) material.tools = material.tools.filter((tool) => allowed.has(tool.def.name));
       chatId ||= conversation?.shortId ?? "";
-      if (config.project) {
-        const subject = resourceContextForActor(material.actor);
-        const project = subject ? await aiProjects.getByShortId(config.project.id, subject, "read") : null;
-        if (!project) {
-          throw new AiTurnFailure("not_allowed", "Project access is no longer available.");
-        }
-        resolvedProjectId = project.id;
-      }
       validated = await (this.config.validateTurn ?? validateAiTurnRequest)({
         input: config.input,
         hasImageAttachments: config.files?.attached.some((file) => isAiImageMediaType(file.mediaType)),
@@ -1170,8 +1159,6 @@ export class AiTurnExecutor {
     const memory = memoryActive && user ? await aiMemories.selectHot(user.id, query) : null;
     const timeZone = String((await coreSettings.get<string>("app.timezone")) || "").trim() || "UTC";
     const promptLocale = normalizeLocale(config.locale ?? (await coreSettings.get<string>("app.locale")));
-    const project = config.project;
-    const projectSubject = project ? resourceContextForActor(material.actor) : null;
     // Skills are an Assistant/default-tool capability. Custom and structured
     // executions must not gain an implicit database dependency or extra tools.
     const skillSubject =
@@ -1195,24 +1182,6 @@ export class AiTurnExecutor {
       resolved.provider.contextWindow ?? 0,
       query,
     );
-    const projectFiles =
-      project && resolvedProjectId && projectSubject
-        ? {
-            list: async () =>
-              (await aiProjects.listFiles(resolvedProjectId, projectSubject)).map((file) => ({
-                path: file.path,
-                mediaType: file.mediaType,
-                size: file.size,
-                updatedAt: file.updatedAt,
-              })),
-            read: async (path: string) => {
-              const file = await aiProjects.readFileByPath(resolvedProjectId, path, projectSubject);
-              return file
-                ? { path: file.path, mediaType: file.mediaType, size: file.size, updatedAt: file.updatedAt, bytes: file.bytes }
-                : null;
-            },
-          }
-        : undefined;
     const skillFiles = skillSubject
       ? {
           list: () => aiSkills.listTurnFiles(turnId, skillSubject, toolAuthority),
@@ -1224,12 +1193,6 @@ export class AiTurnExecutor {
       ...(memoryActive ? [createCloudAiMemoryTool(query)] : []),
       ...(skillSubject && availableSkills.length ? [createCloudAiLoadSkillTool(skillSubject, toolAuthority)] : []),
       ...(skillCatalog.omitted > 0 ? [createCloudAiSearchSkillsTool(skillSubject, localSkills, toolAuthority)] : []),
-      ...(config.project && resolvedProjectId && projectSubject
-        ? [
-            createCloudAiSearchProjectTool(resolvedProjectId, projectSubject),
-            createCloudAiReadProjectKnowledgeTool(resolvedProjectId, projectSubject),
-          ]
-        : []),
       ...createAiWakeupTools(config, chatId, turnId, allowedTools),
     ];
     const toolsSupported = resolved.profile.capabilities.includes("tools");
@@ -1262,15 +1225,6 @@ export class AiTurnExecutor {
       ]),
     ].filter((name) => !offeredToolNames.has(name));
     const memoryToolEnabled = activeTools.some((tool) => tool.def.name === "memory");
-    const projectToolEnabled = activeTools.some((tool) => tool.def.name === "search_project");
-
-    if (config.project?.references.length) {
-      await indexConversationResources({
-        conversationId,
-        turnId,
-        resources: config.project.references.map((ref) => ({ ref })),
-      });
-    }
 
     const approvalTargets = new Map<string, AiApprovalTarget>();
     const linkedApprovals = new Map<string, string>();
@@ -1293,7 +1247,6 @@ export class AiTurnExecutor {
       localToolsEnabled: activeTools.some((tool) => tool.def.name === "local_upload"),
       attachedFilePaths: new Set(config.files?.attached.map((file) => file.path) ?? []),
       allowedDataBoundaries: material.modelPolicy?.allowedDataBoundaries,
-      projectFiles,
       skillFiles,
       selectedModel: resolved,
       locale: promptLocale,
@@ -1719,7 +1672,7 @@ export class AiTurnExecutor {
             ownerUserId: user.id,
             input: config.input,
             quotes: config.quotes,
-            instructions: [settings.globalInstructions, config.project?.instructions, memory?.text],
+            instructions: [settings.globalInstructions, memory?.text],
             skillOffers: skillCatalogOffered && skillCreatorAvailable && loadedSkills.length === 0,
             memoryOffers: memoryToolEnabled,
             hasAttachments: Boolean(config.files?.attached.length),
@@ -1765,9 +1718,7 @@ export class AiTurnExecutor {
         .filter(Boolean)
         .join("\n\n"),
       chatId,
-      project: config.project,
       files: config.files,
-      projectToolEnabled,
       skills: skillCatalogOffered ? skillCatalog.skills : undefined,
       omittedSkillCount: activeTools.some((tool) => tool.def.name === "search_skills") ? skillCatalog.omitted : 0,
       user,

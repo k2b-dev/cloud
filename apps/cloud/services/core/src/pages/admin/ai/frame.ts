@@ -10,7 +10,6 @@ export const AI_SECTION_ICON: Record<AiAreaSection, string> = {
   jobs: "clock-bolt",
   tools: "tool",
   skills: "wand",
-  projects: "folders",
   usage: "chart-histogram",
 };
 
@@ -25,7 +24,6 @@ export const aiSectionLabel = (locale: string, section: AiAreaSection): string =
     jobs: t.jobs,
     tools: t.tools,
     skills: t.skills,
-    projects: t.projects,
     usage: t.usage,
   }[section];
 };

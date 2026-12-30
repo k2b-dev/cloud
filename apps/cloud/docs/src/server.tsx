@@ -94,6 +94,9 @@ app.get("/en/api/:file", (c) => {
   if (!match) return c.notFound();
   return c.redirect(`/en/apps/${match[1]}/api${match[2] ?? ""}${new URL(c.req.url).search}`, 308);
 });
+// Projects are gone, and the page about chat files, Skills and personalization lost the word in its address.
+app.get("/en/docs/ai/files-projects-and-personalization", (c) => c.redirect("/en/docs/ai/files-skills-and-personalization", 308));
+app.get("/en/docs/ai/files-projects-and-personalization.md", (c) => c.redirect("/en/docs/ai/files-skills-and-personalization.md", 308));
 app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path"), c.req.raw));
 // The charts once had an index, a gallery and an example page; all of it lives under one topic now.
 app.get("/en/ui/chart", (c) => c.redirect("/en/ui/charts", 302));

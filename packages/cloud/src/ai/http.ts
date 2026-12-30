@@ -48,11 +48,6 @@ export const AiDraftContentPartSchema = z.discriminatedUnion("type", [
       inline: z.boolean().optional(),
     })
     .strict(),
-  z.strictObject({
-    type: z.literal("project-file"),
-    path: z.string().min(1).max(500).startsWith("/project/"),
-    inline: z.boolean().optional(),
-  }),
   AiQuoteDraftSchema.extend({ type: z.literal("quote") }).strict(),
 ]);
 
@@ -95,7 +90,6 @@ export const AiCreateConversationInputSchema = z
     place: CloudResourceRefSchema.optional(),
     requestId: z.uuid().optional(),
     title: z.string().trim().min(1).max(120).optional(),
-    projectId: z.string().regex(AI_SHORT_ID_PATTERN).optional(),
     draft: AiInitialConversationDraftInputSchema.optional(),
     preloadTools: z.array(AiToolPreloadSchema).max(8).optional(),
     allowedTools: z.array(z.string().min(1).max(200)).max(64).optional(),
@@ -110,7 +104,7 @@ export const AiCreateConversationInputSchema = z
     if (!input.draft?.content.some((part) => part.type === "resource" || part.text.trim())) {
       ctx.addIssue({ code: "custom", path: ["draft"], message: "A place chat starts with its first message." });
     }
-    for (const key of ["title", "projectId", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
+    for (const key of ["title", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
       if (input[key] !== undefined)
         ctx.addIssue({
           code: "custom",

@@ -190,7 +190,7 @@ suite("AI chat results integration", () => {
       });
       const read = (await aiConversations.listConversationSources({ conversationId: chat.conversation.id, kinds: ["resource"] }))
         .sources[0]!;
-      // Project context is indexed on every turn without a call: a project-only reference, and the mail read above.
+      // The old release indexed Project context on every turn without a call: a reference only of the Project, and the mail read above.
       const later = await chat.turn([]);
       await aiConversations.indexConversationResources({
         conversationId: chat.conversation.id,

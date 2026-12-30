@@ -439,7 +439,7 @@ support the [scheduled chat message contract](/en/docs/ai/chat-alarms).
 queue-and-receipt helper for platform send admission and the existing scheduler.
 `markAiWakeupMissed` is a host admission helper on `@k2b/cloud/ai/runtime`.
 `AiConversationCreationError` from the same entrypoint identifies conflicting or
-unavailable chat-creation receipts and unavailable Projects; see
+unavailable chat-creation receipts; see
 [Empty-chat creation](/en/docs/ai/chat-runtime-and-streaming#idempotent-empty-chat-creation).
 
 ## Mixed barrels
@@ -590,9 +590,9 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/user-storage` | Supported, browser | `signOutGeneration`: the browser's sign-out generation, for data of no account that must not outlive a sign-out; the account namespace and epoch keys | [Offline documents](/en/docs/data/shared-text-documents#keep-unconfirmed-input-on-the-device) |
 | `@k2b/cloud/ai/browser` | Supported, client | Use `CloudAiPresentedResourceSchema` / `CloudAiPresentedResource` for authorized resource cards; use `createLiveDictationSource` and its `DictationSource` / `DictationSession` / `DictationEvent` / `DictationDevice` / `DictationErrorCode` types for [live dictation](/en/docs/ai/live-dictation); launch Assistant drafts; use `AiQueuedMessage`, `AiMessageOrigin`, their schemas, `AiSendQueuedMessageResult`, and `AiQueueLiveEvent` for queued messages; use SSE parsing, attachment helpers, and client-tool input and output schemas in browser or CLI clients | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
 | `@k2b/cloud/ai/solid` | Supported, browser | AI chat controller over the conversation SSE stream | [Chat interface](/en/docs/ai/chat-interface) |
-| `@k2b/cloud/ai/tools` | Advanced, server-only | Mount Cloud's standard agent-tool factories, including document-aware `read_file` and conversation-file `markdown_to_pdf` and `html_to_pdf` | [Files and Projects](/en/docs/ai/files-projects-and-personalization) |
+| `@k2b/cloud/ai/tools` | Advanced, server-only | Mount Cloud's standard agent-tool factories, including document-aware `read_file` and conversation-file `markdown_to_pdf` and `html_to_pdf` | [Files and Skills](/en/docs/ai/files-skills-and-personalization) |
 | `@k2b/cloud/ai/ui` | Supported, SolidJS | Shared AI chat components, including completion activities on the first frame | [Chat interface](/en/docs/ai/chat-interface) |
-| `@k2b/cloud/ai/v2` | Provisional, SolidJS | `AiModelField`, a model setting such as a Project's default, for pages built with `@k2b/ui/v2`: v2 `Field` and `Select`, the chosen class's subtitle or unavailable reason as its hint; `aiMessageDialogs`, the v2 dialogs of a message's actions for `AiChatActions.messageDialogs` | [Set a model outside the composer](/en/docs/ai/chat-interface#set-a-model-outside-the-composer) |
+| `@k2b/cloud/ai/v2` | Provisional, SolidJS | `AiModelField`, a model setting such as the default model of an application, for pages built with `@k2b/ui/v2`: v2 `Field` and `Select`, the chosen class's subtitle or unavailable reason as its hint; `aiMessageDialogs`, the v2 dialogs of a message's actions for `AiChatActions.messageDialogs` | [Set a model outside the composer](/en/docs/ai/chat-interface#set-a-model-outside-the-composer) |
 | `@k2b/cloud/ai/testing` | Supported, tests | `aiQuestionFixtures` demo questions (German and English, fixed times; the data may change in any release) and `aiOpenQuestionFixture`, a question as `listAiOpenQuestions` presents it from a tool block | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#list-the-persons-open-questions) |
 | `@k2b/cloud/ai/live` | Supported, server-only | `aiLive`: the cursor of AI live updates for server-rendered state; Core mounts its socket | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
 | `@k2b/cloud/ai/live-events` | Supported, browser and server | `AiInvalidationSchema` and `AI_INVALIDATION_DOMAINS`, the data of AI live updates | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
