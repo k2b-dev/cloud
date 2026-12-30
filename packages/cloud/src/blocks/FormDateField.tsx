@@ -122,6 +122,7 @@ export function FormDateField(props: {
         <Show
           when={props.field.kind === "datetime"}
           fallback={
+            // refused-dates: allow FormBlock draws this field in its typed.Fields and asks typed.check() before it sends
             <DateInput
               ref={(handle) => {
                 control = handle;
@@ -135,6 +136,7 @@ export function FormDateField(props: {
             />
           }
         >
+          {/* refused-dates: allow FormBlock draws this field in its typed.Fields and asks typed.check() before it sends */}
           <DateTimeInput
             ref={(handle) => {
               control = handle;
