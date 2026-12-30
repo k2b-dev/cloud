@@ -1,7 +1,7 @@
 import { announce } from "../announce";
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
-import type { SaveChange } from "./changes";
+import type { PutElsewhere, SaveChange } from "./changes";
 import { editMessages } from "./edit-messages";
 import { changedTimes, type Entry, readEntry } from "./entries";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
@@ -18,6 +18,14 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
   ...((sized || event.end !== undefined) && { end: times.end }),
 });
 
+/** A change that was sent: the entry before it, the one before it that had no answer yet, and for an Undo what it takes back. */
+type Asked = { readonly entry: Entry; readonly before: Asked | undefined; readonly undoes?: Asked; refused: boolean };
+/** Where the entry stood before a change, for all that is known: a place that was refused was never one. */
+const stoodAt = ({ entry, before }: Asked): Entry => {
+  if (before?.refused) return stoodAt(before);
+  return before?.undoes ? stoodAt(before.undoes) : entry;
+};
+
 /**
  * Sends a change to the application: it shows at once, a message offers to take it back, and a refused one glides to
  * where it was. Changes of one entry reach the application one after the other, those of others do not wait for them.
@@ -26,6 +34,8 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
   const toast = useToast();
   /** The last request for each entry, so that Undo and a quick second change do not overtake it. */
   const waiting = new Map<string, Promise<unknown>>();
+  /** The last change of each entry that has no answer yet. */
+  const asking = new Map<string, Asked>();
   let message: string | undefined;
   /**
    * How long an entry was meant to be on the clock where a change put it, the last change first. The application knows only
@@ -59,11 +69,30 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     });
   };
   /** Shows `next` until the application answers; true once it stands. */
-  const send = async (next: TimeCalendarEvent, ask: () => TimeCalendarAnswer, listed?: TimeCalendarEvent): Promise<boolean> => {
+  const send = async (
+    mine: Asked,
+    next: TimeCalendarEvent,
+    ask: (put: PutElsewhere) => TimeCalendarAnswer,
+    listed?: TimeCalendarEvent,
+  ): Promise<boolean> => {
     let left: DOMRect | undefined;
-    const asked = async () => {
+    asking.set(next.id, mine);
+    /** The next one in turn already knows how this one went. */
+    const noted = async (put: PutElsewhere) => {
       try {
-        const answer = await inTurn(next.id, ask);
+        const answer = await ask(put);
+        mine.refused = answer === false;
+        return answer;
+      } catch (error) {
+        mine.refused = true;
+        throw error;
+      } finally {
+        if (asking.get(next.id) === mine) asking.delete(next.id);
+      }
+    };
+    const asked = async (put: PutElsewhere) => {
+      try {
+        const answer = await inTurn(next.id, () => noted(put));
         if (answer === false) left = find(next.id)?.getBoundingClientRect();
         return answer;
       } catch (error) {
@@ -100,11 +129,11 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       const ask = { move: props.onMove, size: props.onResize, copy: props.onCopy }[kind];
       if (!ask) return;
       const zone = calendar.zone();
-      const timesAt = (at: Times): TimeCalendarTimes => {
+      const timesAt = (at: Times, entry: Entry): TimeCalendarTimes => {
         const times = changedTimes(entry, at, zone);
         return entry.task ? { ...times, end: times.start } : times;
       };
-      const times = timesAt(to);
+      const times = timesAt(to, entry);
       const shown = eventAt(event, times, kind === "size");
       const next = kind === "copy" ? { ...shown, id: calendar.makeId(`${event.id} copy`), href: undefined } : shown;
       const text = said(kind, next);
@@ -112,21 +141,30 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       lengths.unshift({ id: next.id, from, to: end, length: kind === "size" ? end - from : lengthOf(entry) });
       dismiss();
       calendar.setMoved(next.id);
-      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event);
+      const mine: Asked = { entry, before: asking.get(next.id), refused: false };
+      const sent = send(mine, next, () => ask(event, times), kind === "copy" ? undefined : event);
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {
         if (await sent) toast(text);
         return;
       }
+      // A request like every other: it has its turn, and a later one counts more.
       const undo = () => {
+        const old = stoodAt(mine);
+        const placeOf = ({ event: { start, end, allDay } }: Entry) => ({ start, end, allDay });
         const current = calendar.index().get(event.id);
-        void send(current ? { ...current.event, start: event.start, end: event.end, allDay: event.allDay } : event, async () =>
-          (await sent) ? ask(shown, timesAt(entry)) : false,
-        );
+        const back: Asked = { entry: readEntry(shown, zone) ?? entry, before: asking.get(event.id), undoes: mine, refused: false };
+        void send(back, { ...(current ?? old).event, ...placeOf(old) }, async (put) => {
+          if (mine.refused) return false;
+          // The change before may have been refused only now. Then the entry goes to where it really stood.
+          const now = stoodAt(mine);
+          if (now !== old) put(placeOf(now));
+          return ask(shown, timesAt(now, now));
+        });
       };
-      const mine = toast(text, { undo });
-      message = mine;
-      if ((await sent) || message !== mine) return;
+      const offer = toast(text, { undo });
+      message = offer;
+      if ((await sent) || message !== offer) return;
       dismiss();
     },
     /** Puts a new entry where it will be, and answers with what went wrong. */

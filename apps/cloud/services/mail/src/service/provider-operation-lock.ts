@@ -729,6 +729,16 @@ export const providerBusyRetryAfterMs = (error: unknown): number => {
   return Number.isFinite(value) && value > 0 ? value : LEASE_RETRY_MAX_MS;
 };
 
+/**
+ * Whether the provider breaker of `resource` is open or still remembers a window, so the next job
+ * that gets the lease probes the provider. Valkey errors answer yes.
+ */
+export const providerBreakerRemembers = async (resource: string): Promise<boolean> =>
+  redis
+    .send("HEXISTS", [leaseLineKeys(resource)[2], "until"])
+    .then((reply) => Number(reply) === 1)
+    .catch(() => true);
+
 const lifecycleBarrierMutex = lazySync((sync) =>
   sync.mutex({
     id: "mail:remote-resource-sync",

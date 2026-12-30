@@ -180,7 +180,7 @@ test(
 );
 
 test(
-  "the wrapped rows of a virtual phone table lose both lines on hover, press and selection",
+  "the wrapped rows of a virtual phone table keep both lines on hover, press and selection",
   () =>
     withPage(
       390,
@@ -193,35 +193,21 @@ test(
             const current = input.closest(".k2-row");
             const previous = current?.closest(".k2-virtual-item")?.previousElementSibling?.querySelector(".k2-row");
             if (!current || !previous) throw new Error("Missing neighbouring virtual rows");
-            // in a long list the row covers the line above it in the colour the list stands on
-            const cover = getComputedStyle(current, "::before");
-            const ground = document.createElement("i");
-            ground.style.background = "var(--k2-row-ground)";
-            current.append(ground);
-            const covered =
-              cover.content === '""' &&
-              Number.parseFloat(cover.height) >= 1 &&
-              cover.top === `-${cover.height}` &&
-              cover.backgroundColor === getComputedStyle(ground).backgroundColor;
-            ground.remove();
             const edge = (el: Element) => getComputedStyle(el).borderBottomColor;
-            return [covered ? "rgba(0, 0, 0, 0)" : edge(previous), edge(current)];
+            // nothing covers the line above, as in a list
+            return { cover: getComputedStyle(current, "::before").content, edges: [edge(previous), edge(current)] };
           });
         };
-        const clear = ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"];
         const initial = await borders();
-        expect(initial).not.toEqual(clear);
+        expect(initial.cover).toBe("none");
+        expect(initial.edges).not.toContain("rgba(0, 0, 0, 0)");
         await hoverInPlace(row);
-        expect(await borders()).toEqual(clear);
-        await page.mouse.move(0, 0);
         expect(await borders()).toEqual(initial);
+        await page.mouse.move(0, 0);
         const press = { pointerType: "touch", pointerId: 7, isPrimary: true };
         await box.dispatchEvent("pointerdown", press);
-        expect(await borders()).toEqual(clear);
-        await box.dispatchEvent("pointercancel", press);
         expect(await borders()).toEqual(initial);
-        await box.press("Space");
-        expect(await borders()).toEqual(clear);
+        await box.dispatchEvent("pointercancel", press);
         await box.press("Space");
         expect(await borders()).toEqual(initial);
       },

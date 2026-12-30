@@ -756,11 +756,11 @@ test("a Picker in a narrow window shows the option Enter takes to a mouse and th
     await page.keyboard.press("Enter");
     await settled(page);
     expect(await chosen()).toEqual(before.includes(name!) ? before.filter((each) => each !== name) : [...before, name!]);
-    // the pointer marks the row it stands on, as in a wide window
+    // the pointer shows the row it stands on, as in a wide window, and marks nothing for Enter
     await rows.nth(4).hover();
     await settled(page);
-    expect(await rows.nth(4).getAttribute("data-highlighted")).not.toBeNull();
-    expect(await fill(page)).not.toBe(none);
+    expect(await rows.nth(4).getAttribute("data-highlighted")).toBeNull();
+    expect(await rows.nth(4).evaluate((row) => getComputedStyle(row).backgroundColor)).not.toBe(none);
   });
   for (const width of [390, 800])
     await withPage({ scene: "picker", width, touch: true }, async (page) => {

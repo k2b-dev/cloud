@@ -331,6 +331,10 @@ other turn while the Inbox receives mail without pause. The listener's own
 minute check, polling on a server without IDLE, and announced flag changes or
 removals alone rank like any folder check.
 
+Each minute, Mail first looks into the folders of most mailboxes without the lease.
+There, only a folder that may have changed gets a folder sync, see
+[Quiet checks and write rates](mail-background-database-work.md#quiet-checks-and-write-rates).
+
 A folder sync that finds the mailbox's provider lease held does not ask again
 every few seconds. It parks with its place and rank in the line, and the release
 that makes it next wakes it. A woken folder keeps the free lease for its job for

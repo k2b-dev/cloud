@@ -7,7 +7,9 @@ import { launchBrowser } from "../../test/browser";
 
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
 const types = ["note", "info", "success", "warning", "danger"] as const;
-const html = renderSafeMarkdown(types.map((type) => `:::${type} ${type} title\nBody text.\n:::`).join("\n\n"));
+const html = renderSafeMarkdown(
+  [...types.map((type) => `:::${type} ${type} title\nBody text.\n:::`), "> [!important] important title\n> Body text."].join("\n\n"),
+);
 let browser: Browser;
 let page: Page;
 
@@ -65,7 +67,7 @@ describe("Markdown callout contrast", () => {
       await page.setContent(
         `<!doctype html><html><head><style>${css}</style></head><body class="k2b-ui" data-theme="${theme}" style="background:var(--k2b-surface)">${html}</body></html>`,
       );
-      for (const type of types) {
+      for (const type of [...types, "important"]) {
         const tone = type === "note" ? "neutral" : type;
         const callout = page.locator(`.k2b-callout[data-tone="${tone}"]`);
         expect(await callout.locator('svg.k2b-callout__icon[aria-hidden="true"]').count()).toBe(1);

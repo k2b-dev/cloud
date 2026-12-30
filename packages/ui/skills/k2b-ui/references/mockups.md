@@ -57,7 +57,9 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   Follow [row typography and wrapping](look.md#4-rows-keep-one-height).
   Mark rows `data-v2="Row"`. `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
-  across the row.
+  across the row. In a `table` / `data-v2="Table"` it accepts the three that
+  `Table` draws: the first cell in the row font at 500, a quiet second line in
+  `--k2-t-meta`, every other cell in the row font at 400.
 - **Row and head marks.** These dotted roles are mockup marks, not component
   exports. Mark ordinary wrapping titles `data-v2="Row.Title"`. Follow
   the component's truncation rules for fixed slots and preserve full names

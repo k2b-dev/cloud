@@ -912,7 +912,15 @@ to hold the space. Keep the old items during a refresh.
 Pass `select.mode: "row"` to make the row choose its checkbox. A stable `rowKey`
 and a named `rowAction` keep the round detail target separate. In this mode
 `open` is inactive, even in the phone list. Use `virtual` for long results.
-Both forms reserve 68 px per entry.
+Both forms reserve 68 px per entry, and the column head is 50 px high.
+
+Every table looks the same, with groups, with boxes, as a long list and with
+personal columns. The column head and the group heads are 36 px high, and the
+head of the current group stays under the column head. One line parts the rows
+and the columns. The whole row goes one step stronger under the pointer: white
+turns grey, a chosen row and the open row keep their tint. The first column has
+weight 500, because it names the row. An app sets none of this. Inside a `Group`
+a table has a small head and no lines.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
@@ -1193,7 +1201,7 @@ takes a `mark` as well.
 "Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
-keeps the pointer's tint), no Tab stop; a right-click or a long press on the
+keeps the ground it has under the pointer), no Tab stop; a right-click or a long press on the
 row and Shift+F10 on its focus open the same menu. The row's focus is its
 link, or the row itself where it opens nothing. An entry's `key` ("F2",
 "Delete") runs it there, once at a time, and a failure shows a toast; name
@@ -1211,7 +1219,7 @@ identity-dependent features. `sticky` works independently.
 Options include `select: { selected, onChange, all, row, unavailable? }` (a box
 column; pair it with a `SelectionBar`), `current` (the open row's key,
 tinted), `sticky` (first column stays while scrolling sideways), `group(row)
-=> { key, head: () => JSX, meta?, count?, action? }` (36 px group rows on the surface;
+=> { key, head: () => JSX, meta?, count?, action? }` (group heads of 36 px on the surface, as wide as the columns that show;
 `action` is one quiet text action after the head and figures, also on the phone; `groupsFold={false}` for groups that are
 only headings, such as days: no arrow, the name on the text edge, always open), `sort: { column,
 direction }` (the column sorted now: an arrow and darker words in its head,
@@ -1306,7 +1314,8 @@ one.
 ### Text
 
 In a row, keep one shared baseline per line and at most two type styles
-(font, size, weight); an accent is colour OR weight, never both. Codes such as `B-05-1` use the row
+(font, size, weight). Only a table row may have three, which `Table` sets: the name
+in 500, a quiet second line in `meta`, every other cell at 400. An accent is colour OR weight, never both. Codes such as `B-05-1` use the row
 font with proportional figures, also in a table (only its end column is tabular). Units keep the row's size and are only quiet.
 `mono` belongs in a `Facts` value for sign-by-sign reading or copying. Names and codes are never
 cut mid-word: give their column room, wrap or drop a lesser column.
@@ -1807,6 +1816,23 @@ For mutation outcomes follow [Changes](data.md#changes).
   that array. Each press toggles one entry and keeps the list open. Use
   `options` for a local list or the same `load`, `known`, `resolve` and
   `limit` as a searching Select. Opening calls `load` with an empty query.
+- How a press chooses in `Select` with a search, `Picker`, `Combobox` and
+  `TagsInput`; a page adds nothing to it. The mouse shows which row it is
+  on. Typing and the arrow keys mark a row with a ring, and Enter takes
+  only that one. A press takes the row it began on: the list keeps its
+  rows while the button or a finger is down. For half a second a press in
+  the same place belongs to the row just taken, or to the chip just
+  removed, so a double click counts once; a press on another row counts at
+  once, however near it is. Only a row that came to its place less than
+  200 ms ago takes no press, because nobody can have seen it there. After
+  a press no row has the ring, so Enter changes nothing, and the arrow
+  keys go on from the pressed row. Where the list starts over (after a
+  search, and in `TagsInput` after every choice), the arrow keys start at
+  its top. Only a long `Select` without `search` marks the row that a
+  search found, and goes on from it. After a choice the old rows stay
+  until the next answer is there. So `onChange` can bring a value of an
+  earlier answer: a `load` that keeps more than the value, such as a whole
+  person, adds to what it kept and never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -2021,7 +2047,15 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question. `multiple` chooses several (boxes); `inline` shows
+  its question. An option takes `meta` (a quiet line under its words, a
+  string, or `{ icon?, strong, text? }` where people should notice what is
+  different) and `end` (`{ text, meta? }`: an amount people compare, at the
+  option's end, below the words in every option as soon as one has no
+  room; not with a `picture`). These hold text only, and
+  a row of `inline` chips shows none of them. An option with an `end`
+  or a stronger `meta` has the type `ChoiceDetailedOption`, which
+  `inline` refuses. Cards stand one per row
+  where two have no room for their amounts. `multiple` chooses several (boxes); `inline` shows
   a few short options as one row of 36 px chips to press, one or with
   `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form

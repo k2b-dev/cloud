@@ -245,6 +245,18 @@ offers **+ Tag**. Choose a suggestion or enter a new name and press **Enter**.
 Press **Esc** to cancel. Tags also work in callouts and table cells. An open
 cell shows its Markdown. Code examples keep their literal text.
 
+To write a callout yourself, start a quote with a word in brackets:
+
+```md
+> [!recipe] Pancakes
+> Mix flour, milk, and eggs.
+```
+
+Any word works, and the text behind it is the title. `note`, `info`,
+`success`, `warning`, `danger`, `tip`, `important`, and `caution` have their
+own icon and color; every other word is gray with a bookmark. A callout that
+starts with `:::note` looks the same as before.
+
 Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
 
