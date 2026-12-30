@@ -427,6 +427,107 @@ suiteFor(
     ]);
   });
 
+  test("only its owner is offered an own account when a conversation is assigned", async () => {
+    const { mailbox, colleague: manager, own, anna } = await shared();
+    const program = await addCaller("owner", mailbox, { person: anna });
+    const [editor, reader] = [await addCaller("person", mailbox), await addCaller("person", mailbox)];
+    const administrator = await addCaller("person", mailbox, { admin: true });
+    for (const [caller, permission] of [
+      [editor, "write"],
+      [reader, "read"],
+      [administrator, "write"],
+    ] as const)
+      unwrap(await add(anna, mailbox, caller, permission));
+    const groupName = `Group ${crypto.randomUUID()}`;
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
+      VALUES (${crypto.randomUUID()}, ${groupName}, 'local') RETURNING id`;
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${editor.id}::uuid, ${group!.id}::uuid)`;
+    unwrap(
+      await grantMailboxAccess({
+        context: anna.context,
+        mailboxId: mailbox.id,
+        principal: { type: "group", groupId: group!.id },
+        permission: "write",
+      }),
+    );
+
+    const offered = async (context: Person["context"]) => {
+      const params = { context, mailboxId: mailbox.id };
+      const drag = await collaboration.listDropAssignees(params);
+      return {
+        list: unwrap(await collaboration.listAssignableUsers(params)),
+        name: unwrap(await collaboration.listAssignableUsers({ ...params, search: own.account!.name })),
+        group: unwrap(await collaboration.listAssignableUsers({ ...params, search: groupName })),
+        drag: drag.ok ? drag.data : { people: [], more: drag.error.code },
+      };
+    };
+    const has = (users: readonly { id: string }[]) => users.some(({ id }) => id === own.id);
+    const others = [editor, reader, administrator].map((caller) => caller.signIn()).concat(manager.context);
+    const before = await Promise.all(others.map(offered));
+    expect(before[0]!.group.map(({ id }) => id)).toEqual([editor.id]);
+
+    for (const [permission, scope] of [
+      ["read", "assigned"],
+      ["write", undefined],
+    ] as const) {
+      const granted = unwrap(await add(anna, mailbox, own, permission, scope));
+      for (const context of [anna.context, program.signIn()]) {
+        const answer = await offered(context);
+        expect([has(answer.list), has(answer.name), has(answer.group), has(answer.drag.people)]).toEqual([true, true, false, true]);
+      }
+      // Nothing tells the others about it, also not the number of hits.
+      expect(await Promise.all(others.map(offered))).toEqual(before);
+      if (scope) unwrap(await revokeMailboxAccess({ context: anna.context, mailboxId: mailbox.id, accessId: granted.id }));
+    }
+    const self = await offered(own.signIn());
+    expect([has(self.list), has(self.name), has(self.group), has(self.drag.people)]).toEqual([true, true, false, true]);
+    // "Assign to me" of the account itself.
+    expect(
+      unwrap(await collaboration.listAssignableUsers({ context: own.signIn(), mailboxId: mailbox.id, self: true })).map(({ id }) => id),
+    ).toEqual([own.id]);
+
+    // Whoever sees the conversation reads the name, and a changed list keeps the account.
+    const [conversation] = mailbox.conversations;
+    await assign(conversation!.id, own);
+    const params = { context: editor.signIn(), mailboxId: mailbox.id, conversationId: conversation!.id };
+    const assigned = async () => {
+      const state = unwrap(await collaboration.getConversationCollaboration(params));
+      return { revision: state.revision, names: state.assignees.map(({ displayName }) => displayName).sort() };
+    };
+    const accountName = own.account!.name;
+    const change = async (assigneeUserIds: string[]) =>
+      unwrap(
+        await collaboration.applyConversationCollaboration({
+          ...params,
+          input: { expectedRevision: (await assigned()).revision, assigneeUserIds },
+        }),
+      );
+    expect((await assigned()).names).toEqual([accountName]);
+    await change([own.id, editor.id]);
+    expect((await assigned()).names).toEqual(["Anna Example", accountName].sort());
+    // Undo of a removal.
+    await change([editor.id]);
+    expect((await assigned()).names).toEqual(["Anna Example"]);
+    await change([editor.id, own.id]);
+    for (const [mode, names] of [
+      ["remove", [accountName]],
+      ["add", ["Anna Example", accountName].sort()],
+    ] as const) {
+      unwrap(
+        await collaboration.applyConversationAssignments({
+          context: params.context,
+          mailboxId: mailbox.id,
+          conversationIds: [conversation!.shortId],
+          assigneeUserIds: [editor.id],
+          mode,
+        }),
+      );
+      expect((await assigned()).names).toEqual([...names]);
+    }
+    await sql`DELETE FROM auth.access WHERE group_id = ${group!.id}::uuid`;
+    await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
+  });
+
   test("a conversation can be assigned to an own account while its access counts", async () => {
     const { mailbox, colleague, own, basis } = await shared();
     const eligible = async () =>

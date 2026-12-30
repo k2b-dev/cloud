@@ -111,8 +111,12 @@ export const accountSorts = (prefix: string) => {
   };
 
   /** A new caller of this sort. The account of an object belongs to `mailbox`, that of another object to one of a different app. */
-  const addCaller = async (sort: Sort, mailbox: { shortId: string }, options: { admin?: boolean } = {}): Promise<Caller> => {
-    const person = await addPerson(options);
+  const addCaller = async (
+    sort: Sort,
+    mailbox: { shortId: string },
+    options: { admin?: boolean; person?: Person } = {},
+  ): Promise<Caller> => {
+    const person = options.person ?? (await addPerson(options));
     if (sort === "person")
       return { principal: { type: "user", userId: person.id }, id: person.id, person, account: null, signIn: () => person.context };
     const account = await addAccount(sort, person.id, mailbox);

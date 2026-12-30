@@ -27,7 +27,7 @@ import { activityFeedCondition } from "./activity-feed";
 import { projectActivityItems } from "./activity-public";
 import { actorRefFromRequest, type MailRequestContext, personalPrincipal } from "./auth";
 import { requireCodeWorkStateEligibility } from "./code-work-state";
-import { assignableAccount, listCurrentMailboxUsers, listEligibleAssignees } from "./collaborators";
+import { assignableAccount, listCurrentMailboxUsers, listEligibleAssignees, listOfferedAssignees } from "./collaborators";
 import { deriveReopenedConversationWorkStatus, isAutomaticSubmission } from "./conversation-work-state";
 import { resolveMailExecution } from "./execution";
 import { nameHistoryAccounts, nameHistoryAssignees } from "./history-names";
@@ -471,10 +471,12 @@ export const listAssignableUsers = async (params: {
 }): Promise<Result<MailAssignableUser[]>> => {
   const allowed = await requireMailboxCollaborationPermission(params.context, params.mailboxId, "read");
   if (!allowed.ok) return allowed;
-  const users = await listEligibleAssignees({
+  const viewer = personalPrincipal(params.context);
+  const users = await listOfferedAssignees({
     mailboxId: params.mailboxId,
+    viewer,
     search: params.search,
-    userIds: params.self ? [personalPrincipal(params.context).id] : undefined,
+    userIds: params.self ? [viewer.id] : undefined,
     limit: Math.min(Math.max(params.limit ?? 50, 1), 200),
   });
   return ok(
@@ -535,15 +537,16 @@ export const listDropAssignees = async (params: { context: MailRequestContext; m
   const allowed = await requireMailboxCollaborationPermission(params.context, params.mailboxId, "write");
   if (!allowed.ok) return allowed;
   const actor = activityActorIdentity(params.context);
+  const viewer = personalPrincipal(params.context);
   const [eligible, frequent] = await Promise.all([
-    listEligibleAssignees({ mailboxId: params.mailboxId, limit: MAIL_DROP_ASSIGNEE_LIMIT + 1 }),
+    listOfferedAssignees({ mailboxId: params.mailboxId, viewer, limit: MAIL_DROP_ASSIGNEE_LIMIT + 1 }),
     dropAssigneeOrderQuery(sql, { mailboxId: params.mailboxId, actor }),
   ]);
   // Beyond the limit, the A–Z page can miss someone assigned often: they are looked up by ID and still come first.
   const shown = new Set(eligible.map((user) => user.id));
   const missing = eligible.length > MAIL_DROP_ASSIGNEE_LIMIT ? frequent.map((row) => row.user_id).filter((id) => !shown.has(id)) : [];
   const candidates = missing.length
-    ? [...eligible, ...(await listEligibleAssignees({ mailboxId: params.mailboxId, userIds: missing, limit: missing.length }))]
+    ? [...eligible, ...(await listOfferedAssignees({ mailboxId: params.mailboxId, viewer, userIds: missing, limit: missing.length }))]
     : eligible;
   const rank = new Map(frequent.map((row, index) => [row.user_id, index]));
   const people = candidates

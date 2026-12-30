@@ -225,7 +225,8 @@ continues to apply.
 
 You can also share a mailbox that you manage with your own service account that
 has rights of its own, with **View** or **Edit**, for the whole mailbox or for
-assigned conversations only. The account sees exactly what you share. Its access
+assigned conversations only. The account sees exactly what you share. Only its
+owner is offered the account when a conversation is assigned. Its access
 stops while you do not manage the whole mailbox: with **Edit** or with assigned
 conversations only, it reads nothing. If you manage the mailbox again through the
 same entry, the access comes back. If you manage it in another way, for example

@@ -641,7 +641,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Only its owner is offered an account of a person with rights of its own. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 

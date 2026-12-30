@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { currentEligibleAssigneeIds, listEligibleAssignees } from "./collaborators";
+import { currentEligibleAssigneeIds, listEligibleAssignees, listOfferedAssignees } from "./collaborators";
 
 const suite = databaseSuite();
 
@@ -48,7 +48,7 @@ suite("Mail local-group machine assignees", () => {
             permission: "write",
             source: { type: "group", groupId: parent.id, groupName: parent.name },
           });
-          const searched = await listEligibleAssignees({ ...params, search: assigned.name });
+          const searched = await listOfferedAssignees({ ...params, viewer: { kind: "user", id: user.id }, search: assigned.name });
           expect(searched).toHaveLength(2);
           for (const row of searched) expect(row.scope).toBe("mailbox");
           expect(await listEligibleAssignees({ ...params, userIds: [] })).toEqual([]);

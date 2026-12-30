@@ -5,6 +5,7 @@ import {
   listUsersWithAccess,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
+import type { PersonalPrincipal } from "./auth";
 
 type SqlClient = typeof sql;
 
@@ -120,13 +121,23 @@ export type EligibleAssignee = AccessUser & {
   scope: "mailbox" | "assigned";
 };
 
-export const listEligibleAssignees = async (params: {
+type OfferedAssigneesParams = {
   mailboxId: string;
+  /** Who is asking, see `personalPrincipal()`. */
+  viewer: PersonalPrincipal;
   db?: SqlClient;
   userIds?: string[];
   search?: string;
   limit?: number;
-}): Promise<EligibleAssignee[]> => {
+};
+
+/** Only its person is offered an own account, also in a program with all their rights, and the account itself. */
+const offeredAccount = (viewer: PersonalPrincipal) =>
+  sql`(account.owned_by_user_id IS NULL OR ${viewer.kind === "user" ? sql`account.owned_by_user_id` : sql`account.id`} = ${viewer.id}::uuid)`;
+
+const loadEligibleAssignees = async (
+  params: Omit<OfferedAssigneesParams, "viewer"> & { viewer: PersonalPrincipal | null },
+): Promise<EligibleAssignee[]> => {
   if (params.userIds?.length === 0) return [];
   const db = params.db ?? sql;
   const grants = await db<{ access_id: string; scope: "mailbox" | "assigned" }[]>`
@@ -176,6 +187,7 @@ export const listEligibleAssignees = async (params: {
       LEFT JOIN auth.groups g ON g.id = a.group_id
       WHERE account.status = 'active'
         AND ${assignableAccount()}
+        AND ${params.viewer ? offeredAccount(params.viewer) : sql`TRUE`}
         AND (grants.scope = 'mailbox' AND a.permission IN ('write', 'admin')
           OR grants.scope = 'assigned' AND a.permission IN ('read', 'write'))
         AND (${params.userIds === undefined} OR account.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${params.userIds ?? []}::jsonb)))
@@ -214,6 +226,17 @@ export const listEligibleAssignees = async (params: {
     .sort((a, b) => a.displayName.localeCompare(b.displayName) || a.id.localeCompare(b.id))
     .slice(0, limit);
 };
+
+/** Whom a list or a search offers to `viewer`. */
+export const listOfferedAssignees = (params: OfferedAssigneesParams): Promise<EligibleAssignee[]> => loadEligibleAssignees(params);
+
+/** Who of these can be assigned, whoever asks. To offer somebody, use `listOfferedAssignees`. */
+export const listEligibleAssignees = (params: {
+  mailboxId: string;
+  userIds: string[];
+  db?: SqlClient;
+  limit?: number;
+}): Promise<EligibleAssignee[]> => loadEligibleAssignees({ ...params, viewer: null });
 
 export const currentEligibleAssigneeIds = async (params: { mailboxId: string; userIds: string[]; db?: SqlClient }): Promise<Set<string>> =>
   new Set((await listEligibleAssignees({ ...params, limit: params.userIds.length })).map((user) => user.id));
