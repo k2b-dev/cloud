@@ -43,7 +43,7 @@ import type {
   FlagChange,
   FolderStatusSnapshot,
   MailConnector,
-  MessagePartsRequest,
+  MessageEndsRequest,
   RemoteAppendResult,
   RemoteCopyResult,
   RemoteMessageSet,
@@ -1483,62 +1483,51 @@ const fetchSmallSources = async (
     signal,
   );
 
-/** Fetches named parts of one message of the selected folder; see `MailConnector.fetchMessageParts`. */
-export const fetchSelectedMessageParts = async (
+const MAX_MESSAGE_HEADER_BYTES = 256 * 1024;
+
+/** Fetches the two ends of one message of the selected folder; see `MailConnector.fetchMessageEnds`. */
+export const fetchSelectedMessageEnds = async (
   client: SelectedMailboxClient & Pick<ImapFlow, "fetchOne">,
-  request: MessagePartsRequest,
-): Promise<Map<string, Buffer> | null> => {
+  request: MessageEndsRequest,
+): Promise<{ beginning: Buffer; end: Buffer } | null> => {
   assertSelectedMailbox(client, request.uidValidity);
-  // One byte more than allowed tells a part that is larger.
-  const ranges = request.parts.map(({ key, start = 0, maxBytes, beginning }) => ({
-    key,
-    start,
-    maxLength: beginning ? maxBytes : maxBytes + 1,
-  }));
-  const source = ranges.find(({ key }) => key === "");
   const message = await client.fetchOne(
     request.uid,
     {
       uid: true,
-      bodyParts: ranges.filter(({ key }) => key !== ""),
-      ...(source ? { source: { start: source.start, maxLength: source.maxLength } } : {}),
+      size: true,
+      bodyParts: [
+        // One byte more than allowed tells a header that is larger.
+        { key: "HEADER", start: 0, maxLength: MAX_MESSAGE_HEADER_BYTES + 1 },
+        { key: "TEXT", start: 0, maxLength: request.beginningBytes },
+      ],
+      source: { start: request.endStart, maxLength: request.endBytes },
     },
     { uid: true },
   );
   if (!message) return null;
-  const parts = new Map<string, Buffer>();
-  for (const { key, maxBytes, sizeBytes } of request.parts) {
-    const bytes = key === "HEADER" ? message.headers : key === "" ? message.source : message.bodyParts?.get(key.toLowerCase());
-    if (!bytes || bytes.length > maxBytes) return null;
-    // Its place in the message is only known when the announced size of the message is right.
-    if (key === "" && bytes.length !== sizeBytes) return null;
-    if (sizeBytes !== undefined && bytes.length < sizeBytes) {
-      // Some servers announce more than they have. Only an empty answer at the next byte proves the end.
-      const probe = await client.fetchOne(
-        request.uid,
-        { uid: true, bodyParts: [{ key, start: bytes.length, maxLength: 1 }] },
-        { uid: true },
-      );
-      if (!probe || probe.bodyParts?.get(key.toLowerCase())?.length !== 0) return null;
-    }
-    parts.set(key, bytes);
-  }
+  const { headers, source: end } = message;
+  const text = message.bodyParts?.get("text");
+  if (!headers || headers.length > MAX_MESSAGE_HEADER_BYTES || !text || !end) return null;
+  const endsWith = request.endStart + end.length;
+  // A short answer can be the end or a cut one.
+  if (end.length < request.endBytes && endsWith !== message.size && !(await endsAt(client, request.uid, endsWith))) return null;
   assertSelectedMailbox(client, request.uidValidity);
-  return parts;
+  return { beginning: Buffer.concat([headers, text]), end };
 };
 
-const fetchMessageParts = async (
+const fetchMessageEnds = async (
   config: ProviderConnectionInput,
   folderPath: string,
-  request: MessagePartsRequest,
+  request: MessageEndsRequest,
   signal?: AbortSignal,
-): Promise<Map<string, Buffer> | null> =>
+): Promise<{ beginning: Buffer; end: Buffer } | null> =>
   withImapClient(
     config,
     async (client) => {
       const lock = await client.getMailboxLock(folderPath, { readOnly: true });
       try {
-        return await fetchSelectedMessageParts(client, request);
+        return await fetchSelectedMessageEnds(client, request);
       } finally {
         lock.release();
       }
@@ -2007,7 +1996,7 @@ export const imapSmtpConnector: MailConnector = {
   countDraftMessages,
   downloadSourceBatch,
   fetchSmallSources,
-  fetchMessageParts,
+  fetchMessageEnds,
   fetchSourcePiece,
   send,
   sendSource,

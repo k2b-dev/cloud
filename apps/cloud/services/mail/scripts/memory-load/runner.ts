@@ -284,7 +284,7 @@ export async function run(options: Options): Promise<void> {
       }
     };
     // No text comes first here: every message counts with its whole source.
-    imapSmtpConnector.fetchMessageParts = async () => null;
+    imapSmtpConnector.fetchMessageEnds = async () => null;
     // A server does not write the beginning again for every piece, so the source stays open between two pieces.
     const openSources = new Map<string, { stream: Readable; offset: number }>();
     imapSmtpConnector.fetchSourcePiece = async (config, path, request, abort) => {

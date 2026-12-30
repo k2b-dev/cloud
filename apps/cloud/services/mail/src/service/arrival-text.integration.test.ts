@@ -6,7 +6,7 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
-import { answerSections, type BuiltMimeMessage, base64Lines, buildMimeMessage, type MimePart } from "../../test/fixtures/mime-message";
+import { base64Lines, buildMimeMessage, type MimePart, serveSource } from "../../test/fixtures/mime-message";
 import { mailCapabilities } from "../capabilities";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
@@ -56,7 +56,8 @@ const verification = (account: string): ConnectorVerification => ({
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
 });
 
-type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer; section?: BuiltMimeMessage["section"] };
+/** `padding`: so many bytes of its file are only announced. */
+type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer; padding?: number };
 type Folder = { id: string; path: string; mails: Mail[] };
 type Fixture = {
   account: string;
@@ -81,7 +82,7 @@ suiteFor(
   /** The pieces that the jobs asked for, and what the server does before it answers one. */
   let pieces: { uid: number; start: number; maxBytes: number }[] = [];
   /** What the server does before it answers a request for the text of one large message. */
-  let beforeParts: ((request: { uid: number }) => Promise<void>) | null = null;
+  let beforeEnds: ((request: { uid: number }, signal?: AbortSignal) => Promise<void>) | null = null;
   let beforePiece: ((piece: { uid: number; start: number }) => Promise<void>) | null = null;
   /** How the server answers the one command for small sources; the default delivers all of them. */
   let answer: ((deliver: SourceStep, sources: Map<number, Buffer>, signal?: AbortSignal) => Promise<void>) | null = null;
@@ -208,16 +209,18 @@ suiteFor(
   /** A message above 1 MB: a text and a file of `fileBytes`, generated. */
   const largeMail = (
     label: string,
-    options: { text?: string; fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {},
+    options: { text?: string; files?: string[]; fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {},
   ): Mail => {
     const messageId = `<${label}-${suffix}@example.test>`;
-    const file: MimePart = {
-      type: "application/pdf",
-      disposition: "attachment",
-      filename: `${label}.pdf`,
-      encoding: "base64",
-      content: base64Lines(Buffer.alloc(options.fileBytes ?? 900_000, label)),
-    };
+    const files = (options.files ?? [`${label}.pdf`]).map(
+      (filename): MimePart => ({
+        type: "application/pdf",
+        disposition: "attachment",
+        filename,
+        encoding: "base64",
+        content: base64Lines(Buffer.alloc(options.fileBytes ?? 900_000, label)),
+      }),
+    );
     const text: MimePart = {
       type: "text/plain",
       parameters: { charset: "utf-8" },
@@ -226,14 +229,17 @@ suiteFor(
     };
     const built = buildMimeMessage(
       [`Message-ID: ${messageId}`, "From: sender@example.test", "To: owner@example.test", `Subject: Subject ${label}`],
-      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [text, file] },
+      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [text, ...files] },
     );
+    const padding = (options.size ?? built.source.length) - built.source.length;
+    const [, listed] = built.structure.childNodes as Record<string, unknown>[];
+    listed!.size = Number(listed!.size) + padding;
     return {
       source: built.source,
-      section: built.section,
+      padding,
       envelope: {
         ...mail(label).envelope,
-        sizeBytes: options.size ?? built.source.length,
+        sizeBytes: built.source.length + padding,
         mimeStructure: options.structure ?? built.structure,
       },
     };
@@ -246,6 +252,7 @@ suiteFor(
       FROM mail.attachments attachment JOIN mail.message_parts part ON part.id = attachment.part_id
       JOIN mail.message_part_blobs blob ON blob.id = attachment.blob_id
       WHERE attachment.message_id = ${messageId}::uuid
+      ORDER BY part.part_path
     `),
   ];
 
@@ -393,10 +400,10 @@ suiteFor(
         if (answer) return answer(deliver, sources, signal);
         for (const [uid, source] of sources) deliver(uid, source);
       }),
-      spyOn(imapSmtpConnector, "fetchMessageParts").mockImplementation(async (config, path, request) => {
-        await beforeParts?.(request);
-        const section = folderOf(config.username, path).mails[request.uid - 1]?.section;
-        return section ? answerSections({ section }, request.parts) : null;
+      spyOn(imapSmtpConnector, "fetchMessageEnds").mockImplementation(async (config, path, request, signal) => {
+        await beforeEnds?.(request, signal);
+        const found = folderOf(config.username, path).mails[request.uid - 1];
+        return found ? serveSource(found.source, found.padding).ends(request) : null;
       }),
       spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, path, requests, consume) => {
         for (const request of requests) {
@@ -416,7 +423,7 @@ suiteFor(
   afterEach(() => {
     answer = null;
     requested = [];
-    beforeParts = null;
+    beforeEnds = null;
     beforePiece = null;
     pieces = [];
   });
@@ -707,7 +714,7 @@ suiteFor(
 
     // One that appeared without its text gets it from the job, and nothing more.
     const older = await createFixture("too-large-later");
-    const parts = spyOn(imapSmtpConnector, "fetchMessageParts").mockResolvedValueOnce(null);
+    const parts = spyOn(imapSmtpConnector, "fetchMessageEnds").mockResolvedValueOnce(null);
     await arrive(older.folders.INBOX, largeMail("too-large-later", { size }));
     expect(parts).toHaveBeenCalled();
     expect(await stored(older)).toMatchObject([{ hydration_status: "envelope", plain_text: null }]);
@@ -720,7 +727,7 @@ suiteFor(
   test("the texts of several large messages come before the first attachment", async () => {
     const fixture = await createFixture("several");
     const mails = [largeMail("several-1"), largeMail("several-2"), largeMail("several-3")];
-    const parts = spyOn(imapSmtpConnector, "fetchMessageParts")
+    const parts = spyOn(imapSmtpConnector, "fetchMessageEnds")
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null);
@@ -746,7 +753,7 @@ suiteFor(
       const label = `parts-${Object.keys(providerErrors).indexOf(failure)}`;
       const fixture = await createFixture(label);
       let asked = 0;
-      beforeParts = async () => {
+      beforeEnds = async () => {
         asked += 1;
         throw error();
       };
@@ -763,10 +770,60 @@ suiteFor(
     });
   }
 
+  test("a server that never answers for the text loses its turn after 15 seconds", async () => {
+    const fixture = await createFixture("silent");
+    spyOn(imapSmtpConnector, "fetchMessageEnds").mockResolvedValueOnce(null);
+    await arrive(fixture.folders.INBOX, largeMail("silent"));
+    let gaveUp = false;
+    beforeEnds = async (_request, signal) => {
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+      gaveUp = true;
+      signal!.throwIfAborted();
+    };
+    // Those 15 seconds pass at once here. Another limit would keep this test waiting.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const clock = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms === 15_000 ? 10 : ms));
+    try {
+      expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(gaveUp).toBe(true);
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", hydration_attempt: 1 }]);
+  });
+
+  test("an attachment ID never moves to another file", async () => {
+    const fixture = await createFixture("moved-id");
+    // What the whole message has in place of the file that was listed first.
+    const changes = {
+      name: sql`filename = 'other.pdf'`,
+      type: sql`content_type = 'image/png'`,
+      size: sql`size_bytes = size_bytes / 2`,
+      "content ID": sql`content_id = '<other@example.test>'`,
+    };
+    for (const [index, [name, change]] of Object.entries(changes).entries()) {
+      await arrive(fixture.folders.INBOX, largeMail(`moved-${index}`, { files: ["a.pdf", "b.pdf"] }));
+      const message = (await stored(fixture)).find((row) => row.message_id?.includes(`moved-${index}`))!;
+      expect(message.hydration_status).toBe("body");
+      const before = await attachmentsOf(message.id);
+      expect(before).toHaveLength(2);
+      await sql`UPDATE mail.attachments SET ${change} WHERE id = ${before[0]!.id}::uuid`;
+      await runJob(fixture);
+      const after = await attachmentsOf(message.id);
+      expect(after.map((attachment) => attachment.filename)).toEqual(["a.pdf", "b.pdf"]);
+      // One that differs makes the place of every other one uncertain.
+      const ids = new Set(before.flatMap((attachment) => [attachment.id, attachment.short_id]));
+      for (const attachment of after) expect([name, ids.has(attachment.id), ids.has(attachment.short_id)]).toEqual([name, false, false]);
+      const parent = { context, mailboxId: fixture.mailboxId, messageId: message.id };
+      for (const { id } of before)
+        expect(await openAttachment({ ...parent, attachmentId: id })).toMatchObject({ ok: false, error: { status: 404 } });
+    }
+  });
+
   test("a connection that breaks once for the text parts leaves the text ahead of the attachment", async () => {
     const fixture = await createFixture("parts-once");
     let failures = 1;
-    beforeParts = async () => {
+    beforeEnds = async () => {
       if (failures === 0) return;
       failures -= 1;
       throw providerErrors["closes the connection"]();
@@ -785,7 +842,7 @@ suiteFor(
     const size = MAX_IMAP_LITERAL_BYTES + 1;
     const broken = await createFixture("limit-broken");
     const once = await createFixture("limit-once");
-    beforeParts = async () => {
+    beforeEnds = async () => {
       throw providerErrors["closes the connection"]();
     };
     for (const fixture of [broken, once]) {
@@ -805,7 +862,7 @@ suiteFor(
     // A job that this step ended twice fetches no text and still counts.
     await runJob(once, 3);
     expect((await stored(once)).map((message) => message.hydration_attempt).toSorted()).toEqual([1, 2]);
-    beforeParts = null;
+    beforeEnds = null;
     await runJob(once);
     expect((await stored(once)).map((message) => message.plain_text?.trim()).toSorted()).toEqual(
       [`Text of ${once.account}-small`, `Text of ${once.account.split("@")[0]}`].toSorted(),
@@ -816,12 +873,12 @@ suiteFor(
   test("a text that ends the job or its turn does not hold back the message", async () => {
     // Its process stopped twice: the third delivery goes straight to the whole message.
     const stopped = await createFixture("parts-stopped");
-    beforeParts = async () => {
+    beforeEnds = async () => {
       throw Object.assign(new Error("Mail sync lease was lost"), { code: "SYNC_LEASE_LOST" });
     };
     const { INBOX } = stopped.folders;
     INBOX.mails.push(largeMail("parts-stopped"));
-    const asked = spyOn(imapSmtpConnector, "fetchMessageParts");
+    const asked = spyOn(imapSmtpConnector, "fetchMessageEnds");
     asked.mockClear();
     const ctx = { input: { folderId: INBOX.id }, heartbeat: async () => undefined, resubmit: () => undefined };
     expect(await runSyncFolderJob({ ...ctx, attempt: 3 })).toMatchObject({ imported: 1, withoutText: 1 });

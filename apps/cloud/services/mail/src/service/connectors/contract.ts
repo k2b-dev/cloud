@@ -80,14 +80,14 @@ export type SourceDownload = SourceDownloadRequest & {
   stream: Readable;
 };
 
-export type MessagePartsRequest = {
+export type MessageEndsRequest = {
   uidValidity: string;
   uid: number;
-  /**
-   * Body sections as in IMAP. An empty key is the message as sent, which must have exactly
-   * `sizeBytes` from `start` on. `beginning`: the section may go on after `maxBytes`.
-   */
-  parts: readonly { key: string; start?: number; maxBytes: number; sizeBytes?: number; beginning?: true }[];
+  /** How much to fetch after the header of the message. */
+  beginningBytes: number;
+  /** The first byte to fetch at the end of the message, and the most to fetch there. */
+  endStart: number;
+  endBytes: number;
 };
 
 export type SourcePieceRequest = { uidValidity: string; uid: number; start: number; maxBytes: number };
@@ -295,15 +295,16 @@ export interface MailConnector {
     signal?: AbortSignal,
   ): Promise<void>;
   /**
-   * Fetches named parts of one message with one command. Null when the message is gone, or a part is
-   * missing, larger than allowed, or cut short.
+   * Fetches the beginning of one message, with its whole header, and its end, both as sent and with
+   * one command. An end shorter than asked for is the end of the message. Null when the message is
+   * gone, its header is too large, or an answer is missing or cut short.
    */
-  fetchMessageParts(
+  fetchMessageEnds(
     config: ProviderConnectionInput,
     folderPath: string,
-    request: MessagePartsRequest,
+    request: MessageEndsRequest,
     signal?: AbortSignal,
-  ): Promise<Map<string, Buffer> | null>;
+  ): Promise<{ beginning: Buffer; end: Buffer } | null>;
   /**
    * Fetches one piece of a message's source. `size` is the size the server announces for the whole
    * source. A piece shorter than asked for is the last one. Null when the message is gone or has no

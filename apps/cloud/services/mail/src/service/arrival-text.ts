@@ -23,7 +23,7 @@ import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-
 import { providerErrorCode } from "./provider-errors";
 import { providerLeaseWaitedForByCommand } from "./provider-operation-lock";
 import { publishOwedReceivedEvent } from "./received-event";
-import { assembleFirstText, type FirstTextPlan, LARGE_MESSAGE_BYTES, planFirstText } from "./text-first";
+import { endBytes, type FirstTextPlan, LARGE_MESSAGE_BYTES, planFirstText, readWithoutLargeFiles } from "./text-first";
 
 const log = logger("mail:arrival");
 
@@ -33,7 +33,7 @@ export const ARRIVAL_TEXT_MESSAGES = 20;
 export const ARRIVAL_TEXT_WAIT_MS = 3_000;
 const ARRIVAL_SOURCES_BYTES = 8 * 1024 * 1024;
 const PARALLEL_READS = 4;
-/** A server that takes longer to send the parts with the text loses its turn to send them ahead. */
+/** A server that takes longer to send everything around the attachments loses its turn to send them ahead. */
 const FIRST_TEXT_FETCH_MS = 15_000;
 const COMMAND_CHECK_MS = 100;
 
@@ -49,8 +49,8 @@ type Arrival = {
 
 /**
  * Fetches and reads the text of a large message without its attachments. Null when the server no
- * longer has it, or when its parts do not match what the server announced: the whole message then
- * brings the text.
+ * longer has it, or when it is not divided as the server announced: the whole message then brings the
+ * text.
  */
 export const loadFirstText = async (params: {
   runtime: ProviderConnectionInput;
@@ -63,18 +63,32 @@ export const loadFirstText = async (params: {
 }): Promise<MessageTextContent | null> => {
   const { plan, mimeStructure, signal } = params;
   const tooSlow = AbortSignal.timeout(FIRST_TEXT_FETCH_MS);
-  const parts = await imapSmtpConnector
-    .fetchMessageParts(
+  const fetchSignal = AbortSignal.any([signal, tooSlow]);
+  const message = { uidValidity: params.uidValidity, uid: params.uid };
+  const fetchSource = async (): Promise<Buffer | null> => {
+    const ends = await imapSmtpConnector.fetchMessageEnds(
       params.runtime,
       params.folderPath,
-      { uidValidity: params.uidValidity, uid: params.uid, parts: plan.requests },
-      AbortSignal.any([signal, tooSlow]),
-    )
-    .catch((error: unknown) => {
-      if (signal.aborted || !tooSlow.aborted) throw error;
-      throw Object.assign(new Error("The mail server did not send the text of a message in time"), { code: "ETIMEOUT", cause: error });
-    });
-  const source = parts && assembleFirstText(plan, parts);
+      { ...message, beginningBytes: plan.stretches[0]?.maxBytes ?? 0, endStart: plan.endStart, endBytes: endBytes(plan) },
+      fetchSignal,
+    );
+    return (
+      ends &&
+      readWithoutLargeFiles(plan, ends, async (start, maxBytes) => {
+        const piece = await imapSmtpConnector.fetchSourcePiece(
+          params.runtime,
+          params.folderPath,
+          { ...message, start, maxBytes },
+          fetchSignal,
+        );
+        return piece?.bytes ?? null;
+      })
+    );
+  };
+  const source = await fetchSource().catch((error: unknown) => {
+    if (signal.aborted || !tooSlow.aborted) throw error;
+    throw Object.assign(new Error("The mail server did not send the text of a message in time"), { code: "ETIMEOUT", cause: error });
+  });
   if (!source) return null;
   return withProcessingMemory(
     {
@@ -113,7 +127,7 @@ const arrivalsToFetch = async (mailboxId: string, folderId: string, messages: Co
     if (message.messageId && known.has(`${message.sizeBytes}:${message.messageId.toLowerCase()}`)) return [];
     const plan = message.sizeBytes > LARGE_MESSAGE_BYTES ? planFirstText(message.mimeStructure, message.sizeBytes) : null;
     if (message.sizeBytes > LARGE_MESSAGE_BYTES && !plan) return [];
-    const fetchedBytes = plan ? plan.textBytes : message.sizeBytes;
+    const fetchedBytes = plan ? plan.maxBytes : message.sizeBytes;
     if (bytes + fetchedBytes > ARRIVAL_SOURCES_BYTES) return [];
     bytes += fetchedBytes;
     return [{ uid: String(message.remoteRef.uid), message, plan }];

@@ -115,8 +115,9 @@ required for this batch-selection change.
 
 When a folder sync finds at most 20 new messages in an IMAP folder, it fetches
 their text over the connection it already has. All messages up to 1 MB take one
-command. A larger message takes one command for its text parts alone; its
-attachments [follow](#attachments-of-large-messages-follow). Mail reads the
+command. A larger message takes one command for everything around its large
+attachment, which [follows](#attachments-of-large-messages-follow). Each further
+attachment above 64 KB costs one more command. Mail reads the
 texts first and then stores messages and texts in one database transaction. The
 row, the unread count, the place in the list, the work status and the event for
 agents and automations change together. Such a message needs no hydration job
@@ -129,9 +130,10 @@ described above, when:
 - a person's action, such as sending or moving, waits for the mailbox. The sync
   then stores what it has at once;
 - it does not fit into the 8 MB that one sync fetches for all new messages;
-- it is larger than 1 MB and the server did not describe its parts, or the parts
-  do not clearly say which of them are the text. The same is true when the
-  server may have [cut a part at the wrong line](#when-a-server-cuts-a-part-at-the-wrong-line).
+- it is larger than 1 MB and the server did not describe its parts, the parts
+  do not clearly say which of them are the text, or it has more than 20
+  attachments above 64 KB. The same is true when the server may have
+  [cut a part at the wrong line](#when-a-server-cuts-a-part-at-the-wrong-line).
   Mail then loads the whole message with the job and shows nothing before;
 - the server returned the text incomplete, no longer has the message, or the
   text could not be read or stored. The other messages keep their text;
@@ -198,7 +200,10 @@ All downloads of a Mail process share 32 MB of memory for their pieces. This roo
 is separate from the 256 MB in which Mail reads and stores messages.
 
 When the whole message is read, Mail replaces the text only if it differs from
-the one that is already shown. The attachments keep their IDs.
+the one that is already shown. The attachments keep their IDs if each of them is
+certainly the file that was listed first: the same place in the message, name,
+type, content ID, and size. If one of them differs, all attachments of the message
+get new IDs, and an old ID answers "not found". An ID never moves to another file.
 
 A message that Mail sends itself also has the `hydrationStatus` `body` until its
 copy from the server is loaded. Its `attachmentsState` is `complete` all the
@@ -210,17 +215,30 @@ The hydration job of a JMAP account loads every message as a whole.
 
 Boundary lines separate the parts of a message. Some servers also take a line of
 the text for a boundary when it only starts like one. The text they return then
-ends too early, and the rest can look like a part of its own.
+ends too early, and the rest can look like a part of its own, or like nothing at
+all. Some servers also count an empty part between two boundary lines in a row.
 
-Mail does not rely on this division. Together with the parts, it fetches the
-message as it was sent, up to its first large attachment, and the end of the
-message if a text follows the last attachment. In both, every line that starts like a
-boundary must be exactly one of the boundaries, in the order that the structure
-says. For a text between two large attachments, the announced sizes must fill the
-space between those lines to the byte. If one of these checks fails, Mail loads
-the whole message and shows nothing before. This also happens when a text and
-its HTML version stand together between two large attachments, and when a server
-announces inexact sizes for a text there.
+Mail uses the list of parts only to find the large attachments. It fetches the
+message as it was sent, from its first to its last byte, without the content of
+the attachments above 64 KB. The same parser that reads whole messages reads this
+copy. Mail loads the whole message and shows nothing before when, outside the
+large attachments:
+
+- a line starts like a boundary and is none;
+- a boundary line is missing, is one too many, or is in another place than the
+  list says, also behind the last attachment;
+- two boundary lines follow each other with nothing between them;
+- an attachment does not end where its announced size says, give or take 4 KB;
+- the parser finds other attachments than the list names.
+
+A harmless message with such a line also loads as a whole.
+
+Mail cannot check the content of a large attachment before it is downloaded. If
+a server overlooks a real boundary line in there, the first text can lack a part
+that stands behind this line, and the list of attachments can lack a file. This
+lasts until the whole message is loaded. Then Mail replaces the text and the list,
+and the attachments get new IDs. For a message above 128 MB, whose attachments are
+never loaded, it stays.
 
 ## Text missing from a complete message
 

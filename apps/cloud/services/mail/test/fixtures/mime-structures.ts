@@ -264,13 +264,13 @@ export const linesLikeBoundaries: { name: string; root: MimePart; doubt: boolean
   {
     name: "a line like a boundary between two large attachments",
     root: between("mix", [text("Body"), largeFile("a.pdf"), text("First\r\n--mixture\r\nLast"), largeFile("b.pdf")]),
-    doubt: "if divided there",
+    doubt: true,
   },
-  // The rest of these texts looks like a header without content.
+  // To a server that cuts there, the rest of these texts looks like a header without content.
   ...["--mixt\r\nLast", "--mixtu\r\nLast\r\n", "--mixtu\r\n", "--mixture\r\nLast: line\r\n", "--mixABCD\r\nLast"].map((rest) => ({
     name: `the text ${JSON.stringify(rest)} between two large attachments`,
     root: between("mix", [text("Body"), largeFile("a.pdf"), text(`First\r\n${rest}`), largeFile("b.pdf")]),
-    doubt: "if divided there" as const,
+    doubt: true,
   })),
   {
     name: "a line like the last boundary of a nested part between two large attachments",
@@ -318,5 +318,38 @@ export const linesLikeBoundaries: { name: string; root: MimePart; doubt: boolean
     name: "texts and large pictures in turns",
     root: between("mix", [text("One"), largeFile("1.png"), text("Two"), largeFile("2.png"), text("Three"), largeFile("3.png"), text("")]),
     doubt: false,
+  },
+];
+
+/** Messages whose boundary lines do not divide them as intended, as a server that counts every line sees them. Nothing is shown early. */
+export const misplacedBoundaries: { name: string; root: MimePart }[] = [
+  {
+    name: "a boundary line twice before the attachments",
+    root: between("mix", [text("Hello\r\n--mix"), largeFile("a.pdf"), file("b.pdf")]),
+  },
+  {
+    name: "a boundary line twice behind the text and a blank line",
+    root: between("mix", [text("Hello\r\n--mix\r\n"), largeFile("a.pdf")]),
+  },
+  {
+    name: "a boundary line twice between two large attachments",
+    root: between("mix", [text("Hello"), largeFile("a.pdf"), text("Between\r\n--mix"), largeFile("b.pdf")]),
+  },
+  { name: "a boundary line twice at the end", root: between("mix", [text("Hello"), largeFile("a.pdf"), text("Last\r\n--mix")]) },
+  {
+    name: "a line like the last boundary behind the only attachment that the server knows",
+    root: between("mix", [text("Hello"), largeFile("a.pdf"), text("--mix--x\r\nSecond text"), file("b.pdf")]),
+  },
+  {
+    name: "such a line behind a nested part",
+    root: between("mix", [between("rel", [text("Hello"), largeFile("a.pdf")], "related"), text("--mix--x\r\nSecond text"), file("b.pdf")]),
+  },
+  {
+    name: "the last boundary itself before more parts",
+    root: between("mix", [text("Hello"), largeFile("a.pdf"), text("Middle\r\n--mix--\r\nAfter the end"), file("b.pdf")]),
+  },
+  {
+    name: "a long text behind the last boundary",
+    root: { ...between("mix", [text("Hello"), largeFile("a.pdf")]), epilogue: "Not a part\r\n".repeat(2_000) },
   },
 ];

@@ -1,82 +1,55 @@
 /**
  * The text of a large message before its attachments.
  *
- * A mail server names the parts of a message. Mail fetches the headers of every part and the content
- * of the parts that hold text, and builds a copy of the message whose attachments are empty. The
- * parser that reads whole messages reads this copy too, so the first text, the names of the
- * attachments and their part paths are what the whole message gives later.
+ * A mail server names the parts of a message and their sizes. With them, Mail fetches the message as
+ * it was sent, but leaves out the content of its large files. The parser that reads whole messages
+ * reads this copy too, so the first text, the names of the attachments and their part paths are what
+ * the whole message gives later.
  *
- * The copy repeats the division of the server, and a server can divide a message wrongly: some take
- * a line of the text that only starts like a boundary for the end of the part. So Mail also reads
- * the message as it was sent, up to its first large attachment and after its last one, and compares
- * the boundary lines there. Texts between these two must add up to the bytes between those lines.
+ * The list of the server only says where to read. A server can divide a message differently than the
+ * parser: some take a line of the text that only starts like a boundary for one, and some count a
+ * part where the parser sees none. So Mail reads everything except what lies within a large file
+ * according to the list. Every boundary line there must be the one that the list says, up to the end
+ * of the message, and the parser must find the same attachments.
  */
 
 /** A message up to this size is fetched whole; a larger one shows its text first. */
 export const LARGE_MESSAGE_BYTES = 1024 * 1024;
 /** The most text, in bytes as sent, that is fetched ahead of the attachments. */
 export const FIRST_TEXT_BYTES = 1024 * 1024;
-/** Attachments up to this size in total, such as an invitation, are read along with the text before them. */
-const SMALL_FILES_BYTES = 64 * 1024;
-const PART_HEADER_BYTES = 64 * 1024;
-const ROOT_HEADER_BYTES = 256 * 1024;
-/** Room for the header, the boundary lines and the blank lines around one part, and around the message. */
+/** A file up to this size is read along with the text around it, which is quicker than to skip it. */
+const SMALL_FILE_BYTES = 64 * 1024;
+/** The most that all these files may add. */
+const SMALL_FILES_BYTES = 1024 * 1024;
+/** Each large file but the last costs one more command, so a message with more of them is loaded whole. */
+const MAX_LARGE_FILES = 20;
+/** Room for the header, the boundary line and the blank lines around one part, and around the message. */
 const PART_FRAME_BYTES = 1024;
 const MESSAGE_FRAME_BYTES = 4 * 1024;
+/** Some servers announce inexact sizes, so Mail starts to read this far before the end of a large file. */
+const SIZE_ERROR_BYTES = 4 * 1024;
 const MAX_NODES = 200;
 const MAX_DEPTH = 20;
 
-export type MessagePartRequest = {
-  /** `HEADER`, `TEXT`, `<part>.MIME` or `<part>`, as in an IMAP body section, or empty for the message as sent. */
-  key: string;
-  /** The first byte to fetch. */
-  start?: number;
+/** A piece of the message that is read as it was sent, up to a file that is left out or to the end. */
+type Stretch = {
+  /** Its boundary lines, in order. */
+  lines: string[];
   maxBytes: number;
-  /** The section may go on after `maxBytes`. */
-  beginning?: true;
-  /** The announced size, when the part must be complete. */
-  sizeBytes?: number;
+  /** The announced size of the file whose content follows and is left out; null at the end of the message. */
+  leftOutBytes: number | null;
 };
 
 export type FirstTextPlan = {
-  requests: MessagePartRequest[];
-  textBytes: number;
+  /** At least two: the first one ends at the first file that is left out, the last one with the message. */
+  stretches: Stretch[];
+  /** The first byte of the last stretch. It lies well within the file before it. */
+  endStart: number;
+  boundaries: string[];
+  /** The most that is fetched. */
+  maxBytes: number;
   /** The part path of each attachment, in the order of the message, with its size as sent and its encoding. */
   attachments: { partPath: string | null; sizeBytes: number; encoding: string }[];
-  root: PlanNode;
-  /** What stands in the message, in its order. */
-  steps: PlanStep[];
-  boundaries: string[];
-  /** The steps of the first large and of the last attachment. */
-  files: { first: number; last: number };
-};
-
-type PlanNode = { path: string | null; children: PlanNode[]; text: boolean; boundary: string | null; sizeBytes: number; encoding: string };
-type PlanStep = { line: string } | { part: PlanNode };
-
-/** The boundary lines of a message and the parts between them. */
-const stepsOf = (node: PlanNode): PlanStep[] =>
-  node.boundary === null
-    ? []
-    : [
-        ...node.children.flatMap((child): PlanStep[] => [{ line: `--${node.boundary}` }, { part: child }, ...stepsOf(child)]),
-        { line: `--${node.boundary}--` },
-      ];
-const isText = (step: PlanStep): boolean => "part" in step && step.part.text;
-const isFile = (step: PlanStep): boolean => "part" in step && !step.part.text && step.part.boundary === null;
-/** Base64 has no line that starts like a boundary. */
-const isPlainFile = (step: PlanStep): boolean => isFile(step) && "part" in step && step.part.encoding !== "base64";
-const windowBytes = (steps: PlanStep[]): number =>
-  steps.reduce((bytes, step) => bytes + ("part" in step ? PART_FRAME_BYTES + step.part.sizeBytes : 0), MESSAGE_FRAME_BYTES);
-
-/** The first attachment that is too large to be read along with the text before it, or else the last one. */
-const firstLargeFile = (steps: PlanStep[]): number => {
-  let bytes = 0;
-  const index = steps.findIndex((step) => {
-    if (isFile(step) && "part" in step) bytes += step.part.sizeBytes;
-    return bytes > SMALL_FILES_BYTES;
-  });
-  return index < 0 ? steps.findLastIndex(isFile) : index;
 };
 
 const isNode = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -92,6 +65,25 @@ const IDENTITY_ENCODINGS = new Set(["", "7bit", "8bit", "binary"]);
 /** The parser reads a leaf as text exactly when it is one of these types and not marked as an attachment. */
 const isTextLeaf = (type: string, disposition: string): boolean => TEXT_TYPES.has(type) && (disposition === "" || disposition === "inline");
 
+/** The small files, which are read along. The last file is left out if no other one is. */
+const filesToRead = (structure: Record<string, unknown>): Set<Record<string, unknown>> => {
+  const files: Record<string, unknown>[] = [];
+  const pending = [structure];
+  for (let node = pending.pop(); node && files.length <= MAX_NODES; node = pending.pop()) {
+    const children = lower(node.type).startsWith("multipart/") ? childrenOf(node) : [];
+    if (children.length > 0) pending.push(...children.toReversed());
+    else if (!isTextLeaf(lower(node.type), lower(node.disposition))) files.push(node);
+  }
+  let bytes = 0;
+  const small = files.filter((file) => {
+    const size = sizeOf(file) ?? 0;
+    if (size > SMALL_FILE_BYTES || bytes + size > SMALL_FILES_BYTES) return false;
+    bytes += size;
+    return true;
+  });
+  return new Set(small.length === files.length ? small.slice(0, -1) : small);
+};
+
 /**
  * What to fetch so that the text of this message can be shown before its attachments, or null when
  * its parts do not say so safely. Such a message is loaded as a whole. A message without a stored
@@ -99,80 +91,63 @@ const isTextLeaf = (type: string, disposition: string): boolean => TEXT_TYPES.ha
  */
 export const planFirstText = (structure: unknown, messageBytes: number): FirstTextPlan | null => {
   if (!isNode(structure) || !lower(structure.type)) return null;
-  const requests: MessagePartRequest[] = [{ key: "HEADER", maxBytes: ROOT_HEADER_BYTES }];
+  const smallFiles = filesToRead(structure);
   const attachments: FirstTextPlan["attachments"] = [];
+  const boundaries = new Set<string>();
+  let stretch: Stretch = { lines: [], maxBytes: MESSAGE_FRAME_BYTES, leftOutBytes: null };
+  const stretches = [stretch];
   let textBytes = 0;
   let nodes = 0;
-  const boundaries = new Set<string>();
-  const visit = (node: Record<string, unknown>, depth: number): PlanNode | null => {
+  const visit = (node: Record<string, unknown>, depth: number): boolean => {
     nodes += 1;
-    if (nodes > MAX_NODES || depth > MAX_DEPTH) return null;
+    if (nodes > MAX_NODES || depth > MAX_DEPTH) return false;
     const root = depth === 0;
     const path = root ? null : typeof node.part === "string" && /^\d+(?:\.\d+)*$/.test(node.part) ? node.part : null;
-    if (!root && path === null) return null;
-    if (path) requests.push({ key: `${path}.MIME`, maxBytes: PART_HEADER_BYTES });
+    if (!root && path === null) return false;
     const type = lower(node.type);
     const disposition = lower(node.disposition);
     const encoding = lower(node.encoding);
+    stretch.maxBytes += PART_FRAME_BYTES;
     if (type.startsWith("multipart/")) {
       const children = childrenOf(node);
       const boundary = isNode(node.parameters) && typeof node.parameters.boundary === "string" ? node.parameters.boundary : "";
       // A boundary with other characters has more than one reading.
-      if (children.length === 0 || !/^[\x21-\x7e](?:[\x20-\x7e]{0,68}[\x21-\x7e])?$/.test(boundary)) return null;
+      if (children.length === 0 || !/^[\x21-\x7e](?:[\x20-\x7e]{0,68}[\x21-\x7e])?$/.test(boundary)) return false;
       // Two parts with the same boundary line have more than one reading, too.
-      if (boundaries.has(boundary) || boundaries.has(`${boundary}--`) || boundaries.has(boundary.replace(/--$/, ""))) return null;
+      if (boundaries.has(boundary) || boundaries.has(`${boundary}--`) || boundaries.has(boundary.replace(/--$/, ""))) return false;
       boundaries.add(boundary);
-      const planned: PlanNode[] = [];
       for (const child of children) {
-        const next = visit(child, depth + 1);
-        if (!next) return null;
-        planned.push(next);
+        stretch.lines.push(`--${boundary}`);
+        if (!visit(child, depth + 1)) return false;
       }
-      return { path, children: planned, text: false, boundary, sizeBytes: 0, encoding };
+      stretch.lines.push(`--${boundary}--`);
+      return true;
     }
     // The parser opens a forwarded message that is shown in place. Its own attachments would have
     // part paths that this plan does not know.
-    if (type === "message/rfc822" && disposition === "inline" && IDENTITY_ENCODINGS.has(encoding)) return null;
+    if (type === "message/rfc822" && disposition === "inline" && IDENTITY_ENCODINGS.has(encoding)) return false;
     if (isTextLeaf(type, disposition)) {
       const size = sizeOf(node);
       // A message that consists of one large text has nothing to show earlier.
-      if (root || size === null || !path) return null;
+      if (root || size === null) return false;
       textBytes += size;
-      if (textBytes > FIRST_TEXT_BYTES) return null;
-      requests.push({ key: path, maxBytes: size, sizeBytes: size });
-      return { path, children: [], text: true, boundary: null, sizeBytes: size, encoding };
+      stretch.maxBytes += size;
+      return textBytes <= FIRST_TEXT_BYTES;
     }
     const sizeBytes = sizeOf(node) ?? 0;
     attachments.push({ partPath: path, sizeBytes, encoding });
-    return { path, children: [], text: false, boundary: null, sizeBytes, encoding };
-  };
-  const root = visit(structure, 0);
-  if (!root || attachments.length === 0) return null;
-  const steps = stepsOf(root);
-  const files = { first: firstLargeFile(steps), last: steps.findLastIndex(isFile) };
-  // A message that is one attachment has no boundary that could be read wrongly.
-  if (steps.length > 0) {
-    requests.push({ key: "TEXT", maxBytes: windowBytes(steps.slice(0, files.first)), beginning: true });
-    const after = steps.slice(files.last + 1);
-    if (after.some(isText) || needsSizes(steps, files)) {
-      const bytes = Math.min(messageBytes, windowBytes(after));
-      requests.push({ key: "", start: messageBytes - bytes, maxBytes: bytes, sizeBytes: bytes });
+    if (smallFiles.has(node)) {
+      stretch.maxBytes += sizeBytes;
+      return true;
     }
-  }
-  return { requests, textBytes, attachments, root, steps, boundaries: [...boundaries], files };
-};
-
-/** Whether something from the first large to the last attachment could be cut wrongly: a text, or a file that is not base64. */
-const needsSizes = (steps: PlanStep[], files: FirstTextPlan["files"]): boolean =>
-  steps.slice(files.first, files.last + 1).some((step) => isText(step) || isPlainFile(step));
-
-const CRLF = Buffer.from("\r\n");
-
-const headerBlock = (bytes: Buffer): Buffer => {
-  const text = bytes.toString("latin1");
-  if (text.trim() === "") return CRLF;
-  if (/\r?\n\r?\n$/.test(text)) return bytes;
-  return Buffer.concat([bytes, /\n$/.test(text) ? CRLF : Buffer.from("\r\n\r\n")]);
+    stretch.leftOutBytes = sizeBytes;
+    stretch = { lines: [], maxBytes: SIZE_ERROR_BYTES + MESSAGE_FRAME_BYTES, leftOutBytes: null };
+    stretches.push(stretch);
+    return true;
+  };
+  if (!visit(structure, 0) || attachments.length === 0 || stretches.length > MAX_LARGE_FILES + 1) return null;
+  const maxBytes = stretches.reduce((bytes, next) => bytes + next.maxBytes, 0);
+  return { stretches, endStart: Math.max(0, messageBytes - stretch.maxBytes), boundaries: [...boundaries], maxBytes, attachments };
 };
 
 type BoundaryLine = { line: string; start: number; end: number };
@@ -181,14 +156,18 @@ type BoundaryLine = { line: string; start: number; end: number };
  * The boundary lines in these bytes of the message, or null when a line only starts like one. Such a
  * line belongs to the content, and servers disagree about it.
  */
-const boundaryLines = (bytes: Buffer, boundaries: readonly string[], at: { start: boolean; end: boolean }): BoundaryLine[] | null => {
+const boundaryLines = (
+  bytes: Buffer,
+  boundaries: readonly string[],
+  { startsLine, endsMessage }: { startsLine: boolean; endsMessage: boolean },
+): BoundaryLine[] | null => {
   const lines: BoundaryLine[] = [];
-  let start = at.start ? 0 : bytes.indexOf(0x0a) + 1;
-  if (!at.start && start === 0) return lines;
+  let start = startsLine ? 0 : bytes.indexOf(0x0a) + 1;
+  if (!startsLine && start === 0) return lines;
   while (start < bytes.length) {
     const newline = bytes.indexOf(0x0a, start);
-    // The last line of a window goes on behind it.
-    if (newline < 0 && !at.end) break;
+    // The last line goes on behind these bytes.
+    if (newline < 0 && !endsMessage) break;
     const end = newline < 0 ? bytes.length : newline + 1;
     if (bytes[start] === 0x2d && bytes[start + 1] === 0x2d) {
       const line = bytes.toString("latin1", start, end).replace(/\r?\n$/, "");
@@ -200,84 +179,81 @@ const boundaryLines = (bytes: Buffer, boundaries: readonly string[], at: { start
   return lines;
 };
 
-/**
- * Whether the server divided the message at its real boundary lines. The lines before the first
- * large attachment and after the last one are compared as they stand in the message. What lies
- * between these two is not fetched, so the announced sizes must fill the space between those lines
- * exactly: a part that was cut at a wrong line always leaves bytes over. So does a nested part that
- * ends there with a blank line, and such a message is loaded as a whole, too.
- */
-const isDividedAtItsBoundaries = (plan: FirstTextPlan, parts: ReadonlyMap<string, Buffer>): boolean => {
-  const { steps, boundaries, files } = plan;
-  if (steps.length === 0) return true;
-  const expected = steps.flatMap((step) => ("line" in step ? [step.line] : []));
-  const linesIn = (from: number, to: number): number => steps.slice(from, to).filter((step) => "line" in step).length;
-
-  const beginning = parts.get("TEXT");
-  const before = beginning && boundaryLines(beginning, boundaries, { start: true, end: false });
-  const opening = linesIn(0, files.first);
-  if (!before || before.length < opening || before.some(({ line }, index) => line !== expected[index])) return false;
-
-  const ending = plan.requests.find((request) => request.key === "");
-  if (!ending) return true;
-  const end = parts.get("");
-  const endStart = ending.start ?? 0;
-  const after = end && boundaryLines(end, boundaries, { start: endStart === 0, end: true });
-  const closing = linesIn(files.last + 1, steps.length);
-  if (!after || after.length < closing || after.length > expected.length) return false;
-  if (after.some(({ line }, index) => line !== expected[expected.length - after.length + index])) return false;
-  if (!needsSizes(steps, files)) return true;
-
-  let between = 0;
-  for (const step of steps.slice(files.first, files.last + 1)) {
-    if ("line" in step) between += step.line.length + CRLF.length;
-    else {
-      const header = parts.get(`${step.part.path}.MIME`);
-      const leaf = step.part.boundary === null;
-      // Without a blank line or without content, the line break before the next boundary belongs to
-      // the header. Counting it twice could hide a line that is too long by as much.
-      if (!header || !/(?:^|\n)\r?\n$/.test(header.toString("latin1")) || (leaf && step.part.sizeBytes === 0)) return false;
-      between += header.length + (leaf ? step.part.sizeBytes + CRLF.length : 0);
-    }
-  }
-  const header = parts.get("HEADER");
-  const from = before[opening - 1];
-  const to = after[after.length - closing];
-  return header !== undefined && from !== undefined && to !== undefined && header.length + from.end + between === endStart + to.start;
+/** Where the header that starts here ends, after its blank line, or null when these bytes do not show it. */
+const headerEnd = (bytes: Buffer, start: number): number | null => {
+  if (bytes.toString("latin1", start, start + 2) === "\r\n") return start + 2;
+  const blank = bytes.indexOf("\r\n\r\n", start);
+  return blank < 0 ? null : blank + 4;
 };
 
+/** The most to ask for at the end of the message. A full answer is not the end. */
+export const endBytes = (plan: FirstTextPlan): number => (plan.stretches.at(-1)?.maxBytes ?? 0) + SIZE_ERROR_BYTES;
+
 /**
- * The message with its real headers and text and with empty attachments, or null when a part is
- * missing or the server may have cut one in the wrong place.
+ * Puts the message together as it was sent, without the content of its large files. `beginning` and
+ * `end` come from one command (`MailConnector.fetchMessageEnds`), and `read` fetches what lies
+ * between two large files, from `start` on.
+ *
+ * Returns null when the boundary lines are not the ones that the server announced: it divided the
+ * message at another line, or a file does not end where it should. Every line counts, also those
+ * after the last file, because a server that ends the message too early announces nothing behind it.
  */
-export const assembleFirstText = (plan: FirstTextPlan, parts: ReadonlyMap<string, Buffer>): Buffer | null => {
-  const chunks: Buffer[] = [];
-  const write = (node: PlanNode): boolean => {
-    const header = parts.get(node.path ? `${node.path}.MIME` : "HEADER");
-    if (!header) return false;
-    chunks.push(headerBlock(header));
-    if (node.boundary !== null) {
-      if (!header.includes(node.boundary)) return false;
-      for (const child of node.children) {
-        chunks.push(Buffer.from(`--${node.boundary}\r\n`));
-        if (!write(child)) return false;
-        chunks.push(CRLF);
-      }
-      chunks.push(Buffer.from(`--${node.boundary}--\r\n`));
-      return true;
+export const readWithoutLargeFiles = async (
+  plan: FirstTextPlan,
+  { beginning, end }: { beginning: Buffer; end: Buffer },
+  read: (start: number, maxBytes: number) => Promise<Buffer | null>,
+): Promise<Buffer | null> => {
+  const kept: Buffer[] = [];
+  // Where the content of the file that was left out last starts, and where it ends by its announced size.
+  let content = { start: 0, end: 0 };
+  for (const [index, { lines, maxBytes, leftOutBytes }] of plan.stretches.entries()) {
+    const last = leftOutBytes === null;
+    // Files end a little earlier than some servers say.
+    let start = index === 0 ? 0 : last ? plan.endStart : Math.max(content.start, content.end - SIZE_ERROR_BYTES);
+    // Something that the server did not announce lies between.
+    if (start > content.end) return null;
+    let bytes = index === 0 ? beginning : last ? end : await read(start, maxBytes);
+    if (!bytes || (last && bytes.length >= endBytes(plan))) return null;
+    if (start < content.start) {
+      bytes = bytes.subarray(content.start - start);
+      start = content.start;
     }
-    if (!node.text) return true;
-    const content = node.path ? parts.get(node.path) : undefined;
-    if (!content) return false;
-    chunks.push(content);
-    return true;
-  };
-  return isDividedAtItsBoundaries(plan, parts) && write(plan.root) ? Buffer.concat(chunks) : null;
+    const found = boundaryLines(bytes, plan.boundaries, { startsLine: start === content.start, endsMessage: last });
+    if (!found || lines.some((line, position) => found[position]?.line !== line)) return null;
+    // The file before must end where the server said.
+    if (index > 0 && found[0] && Math.abs(start + found[0].start - content.end) > SIZE_ERROR_BYTES) return null;
+    // Nothing, or one line break, between two boundary lines: servers and parsers do not agree whether that is a part.
+    if (found.some(({ line, end }, position) => !line.endsWith("--") && (found[position + 1]?.start ?? bytes.length) <= end + 2))
+      return null;
+    // The line break before a boundary belongs to the boundary.
+    const from = index === 0 ? 0 : Math.max(0, (found[0]?.start ?? bytes.length) - 2);
+    if (last) {
+      if (found.length > lines.length) return null;
+      kept.push(bytes.subarray(from));
+      break;
+    }
+    const contentAt = headerEnd(bytes, found[lines.length - 1]?.end ?? 0);
+    const next = found[lines.length];
+    // A boundary line in the next file, as far as these bytes show it, ends that file earlier than the server said.
+    if (contentAt === null || (next && next.start < contentAt + Math.max(0, leftOutBytes - SIZE_ERROR_BYTES))) return null;
+    kept.push(bytes.subarray(from, contentAt));
+    content = { start: start + contentAt, end: start + contentAt + leftOutBytes };
+  }
+  return Buffer.concat(kept);
 };
 
 /** Base64 lines hold 57 bytes in 78 characters. The whole message brings the exact size. */
 export const firstAttachmentSize = ({ sizeBytes, encoding }: { sizeBytes: number; encoding: string }): number =>
   encoding === "base64" ? Math.floor((sizeBytes * 57) / 78) : sizeBytes;
+
+/** Whether a file of `bytes` can be the one whose size was announced as `firstBytes` (`firstAttachmentSize`). */
+export const isAnnouncedSize = ({ encoding, firstBytes, bytes }: { encoding: string; firstBytes: number; bytes: number }): boolean => {
+  if (IDENTITY_ENCODINGS.has(encoding)) return bytes === firstBytes;
+  // Lines of another length, or none at all, hold a little more or less.
+  if (encoding === "base64") return Math.abs(bytes - firstBytes) <= 8 + firstBytes / 20;
+  // Quoted-printable needs one to three characters for a byte.
+  return bytes <= firstBytes;
+};
 
 /**
  * Whether the parser found the attachments that the server announced. If not, server and parser

@@ -1,6 +1,6 @@
 /**
  * Builds a message from its parts, together with what an IMAP server says about it: the body structure in ImapFlow's
- * form and the answer to a request for one body section. All content is generated.
+ * form. All content is generated.
  */
 export type MimePart = {
   type: string;
@@ -21,18 +21,31 @@ export type MimePart = {
 export type BuiltMimeMessage = {
   source: Buffer;
   structure: Record<string, unknown>;
-  /** The answer to a body section such as `HEADER`, `TEXT`, `1.2.MIME` or `1.2`; an empty one is the message as sent. */
-  section: (key: string) => Buffer | undefined;
 };
 
-/** What a server answers to one command for several body sections. */
-export const answerSections = (
-  message: Pick<BuiltMimeMessage, "section">,
-  requests: readonly { key: string; start?: number; maxBytes: number }[],
-): Map<string, Buffer> =>
-  new Map(
-    requests.map(({ key, start = 0, maxBytes }) => [key, message.section(key)?.subarray(start, start + maxBytes) ?? Buffer.alloc(0)]),
-  );
+/**
+ * What a server answers about a source. `padding`: the last file, whose end is within the last 2,000
+ * bytes, is longer by so many bytes, without room for them.
+ */
+export const serveSource = (source: Buffer, padding = 0) => {
+  const cut = padding > 0 ? source.length - 2_000 : source.length;
+  const read = (start: number, maxBytes: number): Buffer => {
+    const end = Math.min(start + maxBytes, source.length + padding);
+    const inPadding = Math.max(0, Math.min(end, cut + padding) - Math.max(start, cut));
+    return Buffer.concat([
+      source.subarray(start, Math.min(end, cut)),
+      Buffer.alloc(inPadding, "A"),
+      source.subarray(Math.max(cut, start - padding), Math.max(cut, end - padding)),
+    ]);
+  };
+  return {
+    read,
+    ends: (request: { beginningBytes: number; endStart: number; endBytes: number }) => ({
+      beginning: read(0, source.indexOf("\r\n\r\n") + 4 + request.beginningBytes),
+      end: read(request.endStart, request.endBytes),
+    }),
+  };
+};
 
 /** Base64 in lines of 76 characters, as mail programs write it. */
 export const base64Lines = (content: string | Buffer): string =>
@@ -54,7 +67,6 @@ const headerLines = (part: MimePart): string[] => {
 };
 
 export const buildMimeMessage = (headers: string[], root: MimePart): BuiltMimeMessage => {
-  const sections = new Map<string, Buffer>();
   const build = (part: MimePart, path: number[]): { content: Buffer; structure: Record<string, unknown> } => {
     const structure: Record<string, unknown> = {
       ...(path.length > 0 ? { part: path.join(".") } : {}),
@@ -74,8 +86,6 @@ export const buildMimeMessage = (headers: string[], root: MimePart): BuiltMimeMe
       const childPath = [...path, index + 1];
       const built = build(child, childPath);
       const header = Buffer.from(`${headerLines(child).join("\r\n")}${headerLines(child).length > 0 ? "\r\n" : ""}\r\n`);
-      sections.set(`${childPath.join(".")}.MIME`, header);
-      sections.set(childPath.join("."), built.content);
       chunks.push(Buffer.from(`--${boundary}\r\n`), header, built.content, Buffer.from("\r\n"));
       return built.structure;
     });
@@ -84,17 +94,17 @@ export const buildMimeMessage = (headers: string[], root: MimePart): BuiltMimeMe
   };
   const { content, structure } = build(root, []);
   const header = Buffer.from(`${[...headers, "MIME-Version: 1.0", ...headerLines(root)].join("\r\n")}\r\n\r\n`);
-  const source = Buffer.concat([header, content]);
-  sections.set("HEADER", header).set("TEXT", content).set("", source);
-  return { source, structure, section: (key) => sections.get(key) };
+  return { source: Buffer.concat([header, content]), structure };
 };
 
 /**
- * What a server says about a message when it takes every line that starts like a boundary for one, as
- * Dovecot does. The longest boundary that fits wins, and two dashes behind it close the part.
+ * What a server says about any source. `prefix`: it takes every line that starts like a boundary for
+ * one, as Dovecot does. The longest boundary that fits wins, and two dashes behind it close the part.
+ * `exact`: it takes only whole boundary lines. Both count a part between two boundary lines in a row.
  */
-export const divideByPrefix = (source: Buffer): BuiltMimeMessage => {
-  const sections = new Map<string, Buffer>([["", source]]);
+export const divideSource = (source: Buffer, reads: "prefix" | "exact"): BuiltMimeMessage => {
+  const isBoundary = (line: string, name: string): boolean =>
+    reads === "prefix" ? line.startsWith(`--${name}`) : [`--${name}`, `--${name}--`].includes(line.replace(/\r?\n$/, ""));
   const lineEnd = (at: number): number => {
     const newline = source.indexOf("\n", at);
     return newline < 0 ? source.length : newline + 1;
@@ -103,7 +113,7 @@ export const divideByPrefix = (source: Buffer): BuiltMimeMessage => {
   const nextBoundary = (at: number, open: string[]): { boundary: string; closes: boolean; content: number; after: number } | null => {
     for (let start = at; start < source.length; start = lineEnd(start)) {
       const line = source.toString("latin1", start, lineEnd(start));
-      const boundary = open.filter((name) => line.startsWith(`--${name}`)).sort((left, right) => right.length - left.length)[0];
+      const boundary = open.filter((name) => isBoundary(line, name)).sort((left, right) => right.length - left.length)[0];
       if (boundary !== undefined)
         return {
           boundary,
@@ -136,11 +146,9 @@ export const divideByPrefix = (source: Buffer): BuiltMimeMessage => {
       ...(disposition ? { disposition: disposition.split(";")[0] } : {}),
       ...(filename ? { dispositionParameters: { filename } } : {}),
     };
-    sections.set(path.length > 0 ? `${path.join(".")}.MIME` : "HEADER", source.subarray(at, body));
     let next = nextBoundary(body, boundary ? [...open, boundary] : open);
     if (!boundary) {
       const content = source.subarray(body, next?.content ?? source.length);
-      sections.set(path.length > 0 ? path.join(".") : "TEXT", content);
       return { structure: { ...structure, encoding: field("Content-Transfer-Encoding") || "7bit", size: content.length }, next };
     }
     const childNodes: Record<string, unknown>[] = [];
@@ -150,11 +158,10 @@ export const divideByPrefix = (source: Buffer): BuiltMimeMessage => {
       next = child.next;
     }
     if (next?.boundary === boundary) next = nextBoundary(next.after, open);
-    sections.set(path.length > 0 ? path.join(".") : "TEXT", source.subarray(body, next?.content ?? source.length));
     return { structure: { ...structure, childNodes }, next };
   };
   /** A boundary line ends a header, too. */
   const nextInHeader = (at: number, open: string[]): boolean =>
-    open.some((name) => source.toString("latin1", at, lineEnd(at)).startsWith(`--${name}`));
-  return { source, structure: read(0, [], []).structure, section: (key) => sections.get(key) };
+    open.some((name) => isBoundary(source.toString("latin1", at, lineEnd(at)), name));
+  return { source, structure: read(0, [], []).structure };
 };

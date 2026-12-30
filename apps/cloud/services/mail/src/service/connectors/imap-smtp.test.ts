@@ -17,7 +17,7 @@ import {
   disposeImapClient,
   downloadSelectedSources,
   fetchRemoteMessageState,
-  fetchSelectedMessageParts,
+  fetchSelectedMessageEnds,
   fetchSelectedSmallSources,
   fetchSelectedSourcePiece,
   folderStatusSnapshot,
@@ -1344,87 +1344,47 @@ describe("Parts and pieces of one large message", () => {
       search: async () => (content.listed ? [7] : []),
       fetchOne: async (_uid: unknown, query: Query) => {
         queries.push(query);
-        if (query.source) {
-          if (!content.source) return false;
-          const { start, maxLength } = query.source;
-          const bytes = content.source.subarray(start, start + Math.min(maxLength, maxLength > 1 ? (content.cut ?? maxLength) : maxLength));
-          return message({ size: content.size ?? content.source.length, source: bytes });
-        }
         const found = (query.bodyParts ?? []).flatMap(({ key, start, maxLength }) => {
           const bytes = content.parts?.[key];
           return bytes ? [[key.toLowerCase(), bytes.subarray(start, start + maxLength)] as const] : [];
         });
-        return message({ headers: found.find(([key]) => key === "header")?.[1], bodyParts: new Map(found) });
+        const parts = { headers: found.find(([key]) => key === "header")?.[1], bodyParts: new Map(found) };
+        if (!query.source || !content.source) return found.length > 0 && message(parts);
+        const { start, maxLength } = query.source;
+        const bytes = content.source.subarray(start, start + Math.min(maxLength, maxLength > 1 ? (content.cut ?? maxLength) : maxLength));
+        return message({ ...parts, size: content.size ?? content.source.length, source: bytes });
       },
     };
     return client;
   };
-  const parts = (sizeBytes: number, maxBytes = 100) => ({
-    uidValidity: "10",
-    uid: 7,
-    parts: [
-      { key: "HEADER", maxBytes: 100 },
-      { key: "1.MIME", maxBytes: 100 },
-      { key: "1", maxBytes, sizeBytes },
-    ],
-  });
-  const text = {
-    HEADER: Buffer.from("Subject: x\r\n\r\n"),
-    "1.MIME": Buffer.from("Content-Type: text/plain\r\n\r\n"),
-    "1": Buffer.from("Hello"),
-  };
+  /** Ten bytes of text behind a header of 14 bytes. */
+  const whole = Buffer.from("Subject: x\r\n\r\n0123456789");
+  const twoEnds = { parts: { HEADER: whole.subarray(0, 14), TEXT: whole.subarray(14) }, source: whole };
+  const ends = { uidValidity: "10", uid: 7, beginningBytes: 4, endStart: 18, endBytes: 100 };
 
-  test("names every part in one command", async () => {
-    const client = clientFor({ parts: text });
-    const fetched = await fetchSelectedMessageParts(client, parts(5));
-    expect(fetched).toEqual(new Map(Object.entries(text)));
+  test("both ends of a message come with one command", async () => {
+    const client = clientFor(twoEnds);
+    const fetched = await fetchSelectedMessageEnds(client, ends);
+    expect([fetched?.beginning.toString(), fetched?.end.toString()]).toEqual(["Subject: x\r\n\r\n0123", "456789"]);
     expect(client.queries).toHaveLength(1);
   });
 
-  test("a part that is missing, larger than allowed or cut off gives no text", async () => {
-    expect(await fetchSelectedMessageParts(clientFor({ parts: { HEADER: text.HEADER, "1": text["1"] } }), parts(5))).toBeNull();
-    expect(await fetchSelectedMessageParts(clientFor({ parts: text }), parts(5, 4))).toBeNull();
-    // The server names 9 bytes and returns 5, but has another byte behind them.
-    const cut = clientFor({ parts: text });
-    const { fetchOne } = cut;
-    cut.fetchOne = async (uid, query) => {
-      const answer = await fetchOne(uid, query);
-      if (query.bodyParts?.length === 1 && answer) answer.bodyParts = new Map([["1", Buffer.from("!")]]);
-      return answer;
-    };
-    expect(await fetchSelectedMessageParts(cut, parts(9))).toBeNull();
+  test("a short end counts only when the message ends there", async () => {
+    // The server announces more than it has, and confirms the end.
+    const overstated = clientFor({ ...twoEnds, size: 50 });
+    expect((await fetchSelectedMessageEnds(overstated, ends))?.end.toString()).toBe("456789");
+    expect(overstated.queries).toHaveLength(2);
+    expect(await fetchSelectedMessageEnds(clientFor({ ...twoEnds, cut: 3 }), ends)).toBeNull();
+    // As many bytes as asked for are not the end, and the caller sees that.
+    expect((await fetchSelectedMessageEnds(clientFor(twoEnds), { ...ends, endBytes: 3 }))?.end.toString()).toBe("456");
   });
 
-  test("a part that ends before its announced size is complete once the server confirms its end", async () => {
-    const client = clientFor({ parts: text });
-    expect((await fetchSelectedMessageParts(client, parts(9)))?.get("1")?.toString()).toBe("Hello");
-    expect(client.queries).toHaveLength(2);
-  });
-
-  test("the message as sent comes with its parts, and only when its size is right", async () => {
-    const windows = {
-      uidValidity: "10",
-      uid: 7,
-      parts: [
-        { key: "HEADER", maxBytes: 100 },
-        { key: "TEXT", maxBytes: 4, beginning: true as const },
-        { key: "", start: 6, maxBytes: 4, sizeBytes: 4 },
-      ],
-    };
-    const answers = (source: string) => {
-      const client = clientFor({ parts: { ...text, TEXT: Buffer.from("0123456789") } });
-      const { fetchOne } = client;
-      client.fetchOne = async (uid, query) => {
-        const answer = await fetchOne(uid, { bodyParts: query.bodyParts });
-        expect(query.source).toEqual({ start: 6, maxLength: 5 });
-        return answer && { ...answer, source: Buffer.from(source) };
-      };
-      return client;
-    };
-    const fetched = await fetchSelectedMessageParts(answers("6789"), windows);
-    expect([fetched?.get("TEXT")?.toString(), fetched?.get("")?.toString()]).toEqual(["0123", "6789"]);
-    expect(await fetchSelectedMessageParts(answers("678"), windows)).toBeNull();
-    expect(await fetchSelectedMessageParts(answers("6789+"), windows)).toBeNull();
+  test("a missing answer or an oversized header gives no text", async () => {
+    const { HEADER, TEXT } = twoEnds.parts;
+    expect(await fetchSelectedMessageEnds(clientFor({ ...twoEnds, parts: { TEXT } }), ends)).toBeNull();
+    expect(await fetchSelectedMessageEnds(clientFor({ ...twoEnds, parts: { HEADER } }), ends)).toBeNull();
+    expect(await fetchSelectedMessageEnds(clientFor({ parts: twoEnds.parts }), ends)).toBeNull();
+    expect(await fetchSelectedMessageEnds(clientFor({ ...twoEnds, parts: { HEADER: Buffer.alloc(300_000, "x"), TEXT } }), ends)).toBeNull();
   });
 
   const piece = (start: number, maxBytes: number) => ({ uidValidity: "10", uid: 7, start, maxBytes });

@@ -35,7 +35,7 @@ import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-
 import { oweReceivedEventTogether, publishOwedReceivedEvent } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
-import { attachmentsMatchPlan, type FirstTextPlan, firstAttachmentSize, LARGE_MESSAGE_BYTES } from "./text-first";
+import { attachmentsMatchPlan, type FirstTextPlan, firstAttachmentSize, isAnnouncedSize, LARGE_MESSAGE_BYTES } from "./text-first";
 
 type HydratedPart = {
   partPath: string;
@@ -931,7 +931,7 @@ export type MessageTextContent = (
   receipt: ReturnType<typeof parseMessageReceiptSource>;
 };
 
-type AttachmentContent = Pick<HydratedPart, "blob" | "sizeBytes">;
+type AttachmentContent = Pick<HydratedPart, "blob" | "sizeBytes" | "transferEncoding">;
 
 /**
  * Reads the text and the attachments of a message with the one parser that decides what a person
@@ -986,7 +986,6 @@ const readMessageParts = async (params: {
             partPath: optionalStorableText(attachment.partId) || `attachment-${attachmentIndex}`,
             contentType: optionalStorableText(attachment.contentType) || "application/octet-stream",
             charset: null,
-            transferEncoding: null,
             disposition: optionalStorableText(attachment.contentDisposition) || "attachment",
             contentId: optionalStorableText(attachment.contentId),
             filename: optionalStorableText(attachment.filename),
@@ -1037,7 +1036,7 @@ const readStoredSource = async (params: {
     mimeStructure: params.mimeStructure,
     readAttachment: async (attachment) => {
       const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
-      return { blob, sizeBytes: blob.byteLength };
+      return { blob, sizeBytes: blob.byteLength, transferEncoding: null };
     },
     signal: params.signal,
   });
@@ -1066,7 +1065,7 @@ export const readMessageText = async (params: {
   });
 
 /**
- * Reads the text of a large message from its copy with empty attachments (`assembleFirstText`), or
+ * Reads the text of a large message from its copy with empty attachments (`readWithoutLargeFiles`), or
  * returns null when the parser does not find the attachments that the server announced. A delivery
  * receipt is read from the whole message only.
  */
@@ -1083,7 +1082,7 @@ export const readFirstText = async (params: {
     readAttachment: async (attachment, index) => {
       attachment.content.resume();
       const announced = params.plan.attachments[index];
-      return { blob: null, sizeBytes: announced ? firstAttachmentSize(announced) : 0 };
+      return { blob: null, sizeBytes: announced ? firstAttachmentSize(announced) : 0, transferEncoding: announced?.encoding || null };
     },
     signal: params.signal,
   });
@@ -1095,6 +1094,42 @@ export const readFirstText = async (params: {
 /** The same HTML twice differs only in the IDs its remote images got. */
 const withoutRemoteImageIds = (html: string | null): string | null =>
   html?.replaceAll(/ data-mail-remote-image="[0-9a-f-]{36}"/g, " data-mail-remote-image") ?? null;
+
+type ListedAttachment = {
+  id: string;
+  short_id: string;
+  part_path: string;
+  filename: string | null;
+  content_type: string;
+  disposition: string | null;
+  content_id: string | null;
+  transfer_encoding: string | null;
+  size_bytes: number;
+};
+
+/**
+ * The files that were listed with the first text, by part path, or none when a single one of them is
+ * not certainly the file that the whole message has in its place. Then every file gets a new ID, and
+ * an ID that somebody noted meanwhile finds nothing instead of another file.
+ */
+const sameAttachments = (listed: ListedAttachment[], parts: HydratedPart[]): Map<string, { id: string; shortId: string }> => {
+  const byPath = new Map(listed.map((attachment) => [attachment.part_path, attachment]));
+  const files = parts.filter((part) => part.attachment);
+  const same =
+    files.length === listed.length &&
+    files.every((file) => {
+      const first = byPath.get(file.partPath);
+      return (
+        first !== undefined &&
+        first.filename === file.filename &&
+        first.content_type === file.contentType &&
+        first.disposition === file.disposition &&
+        first.content_id === file.contentId &&
+        isAnnouncedSize({ encoding: first.transfer_encoding ?? "", firstBytes: Number(first.size_bytes), bytes: file.sizeBytes })
+      );
+    });
+  return new Map(same ? listed.map(({ part_path, id, short_id }) => [part_path, { id, shortId: short_id }]) : []);
+};
 
 /**
  * Prepares a message whose text a person may already read for its whole content. Its attachments keep
@@ -1111,8 +1146,9 @@ const replaceFirstText = async (
     ), '[]'::jsonb) AS image_urls
     FROM mail.message_contents message WHERE id = ${messageId}::uuid
   `;
-  const known = await tx<{ id: string; short_id: string; part_path: string }[]>`
-    SELECT attachment.id, attachment.short_id, part.part_path
+  const listed = await tx<ListedAttachment[]>`
+    SELECT attachment.id, attachment.short_id, part.part_path, attachment.filename, attachment.content_type,
+      attachment.disposition, attachment.content_id, part.transfer_encoding, attachment.size_bytes
     FROM mail.attachments attachment
     JOIN mail.message_parts part ON part.id = attachment.part_id
     WHERE attachment.message_id = ${messageId}::uuid
@@ -1124,7 +1160,7 @@ const replaceFirstText = async (
     stored?.image_urls.length === text.remoteImages.length &&
     text.remoteImages.every((image, index) => stored.image_urls[index] === image.sourceUrl);
   return {
-    attachments: new Map(known.map((attachment) => [attachment.part_path, { id: attachment.id, shortId: attachment.short_id }])),
+    attachments: sameAttachments(listed, text.parts),
     keepsHtml: html !== null && sameImages && withoutRemoteImageIds(html) === withoutRemoteImageIds(text.sanitizedHtml) ? html : null,
   };
 };
