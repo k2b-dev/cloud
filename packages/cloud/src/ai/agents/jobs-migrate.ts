@@ -115,10 +115,11 @@ const TRIGGERS: Record<string, string> = {
 /**
  * What can point to a job, with the constraint that lets it point only to a job of its own chat.
  *
- * `job_id` has no index yet, so deleting a job reads both tables. The first part that creates jobs has to bring the indexes.
- * They cannot be built in the background today: a build holds its table until every older transaction has ended, and
- * `migrateCloudAi` changes both tables at each start without asking the catalog. The next Core, also one of an older
- * release, would wait behind the build, and everybody who writes in a chat behind that Core.
+ * `job_id` has no index yet. Deleting a job finds its turns by their chat, but reads all of `ai.queued_messages`. Whoever
+ * looks for messages or turns by their job, or deletes chats with jobs, adds the index then, and first makes the DDL of both
+ * tables ask the catalog: `migrateCloudAi` changes them at each start without that. The next Core, also one of an older
+ * release, would wait behind a build in the background, which holds its table until every older transaction has ended, and
+ * everybody who writes in a chat would wait behind that Core.
  */
 const LINKS = { "ai.queued_messages": "ai_queued_messages_job_fkey", "ai.turns": "ai_turns_job_fkey" };
 
