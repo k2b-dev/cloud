@@ -20,7 +20,9 @@ const begins =
   "Do not stop or restart Core meanwhile: the next start would begin again.";
 const step = (index: number) => `step ${index + 1} of ${CHANGEOVER_STEPS.length}, ${CHANGEOVER_STEPS[index]!.name}`;
 const stepLines = CHANGEOVER_STEPS.flatMap((_, index) => [`${step(index)}: begins`, `${step(index)}: done after # s`]);
-const converts = [begins, ...stepLines, "The conversion is done and saved after # s."];
+const saved = "The conversion is done and saved after # s.";
+const notSaved = "The conversion could not be saved. The next start of Core converts again if nothing was saved.";
+const converts = [begins, ...stepLines, saved];
 
 databaseSuite()("the log of the conversion", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -78,6 +80,12 @@ databaseSuite()("the log of the conversion", () => {
     expect({ ...counted }).toEqual({ entries: "4", about_an_account: "3", database_size: expect.stringMatching(/^\d+ [kMG]B$/) });
   });
 
+  test("the update notes quote the lines that mean the end and a failure as Core writes them", async () => {
+    const page = await Bun.file(notes).text();
+    expect(page.replace(/after \d+\.\d s\./, "after # s.")).toContain(`${PREFIX}${saved}\n`);
+    expect(page).toContain(`\`${notSaved.slice(0, notSaved.indexOf(".") + 1)}\``);
+  });
+
   test("a failing step is named, and nothing of the step says whose data it was", async () => {
     for (const index of CHANGEOVER_STEPS.keys()) {
       const failing = at(index, async (tx) => {
@@ -124,11 +132,7 @@ databaseSuite()("the log of the conversion", () => {
       await tx`CREATE TEMP TABLE twice(id INT UNIQUE DEFERRABLE INITIALLY DEFERRED) ON COMMIT DROP`.simple();
       await tx`INSERT INTO twice VALUES (1), (1)`;
     });
-    expect(await linesOf(() => migrate(sql, refused))).toEqual([
-      begins,
-      ...stepLines,
-      "The conversion could not be saved. The next start of Core converts again if nothing was saved.",
-    ]);
+    expect(await linesOf(() => migrate(sql, refused))).toEqual([begins, ...stepLines, notSaved]);
     expect(await isConverted()).toBe(false);
   });
 

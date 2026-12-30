@@ -194,8 +194,8 @@ measurement, the database had 3.5 GB. Its volume, which also holds the write-ahe
 to at most 5.7 GB.
 
 If something starts a container again after a fixed time, such as a liveness check, switch it
-off for this start or give it much more time than you expect. A conversion that is stopped
-begins from the start each time and may never end.
+off for this start or give it much more time than you expect. Otherwise the conversion may never
+end.
 
 ### Update
 
@@ -204,18 +204,12 @@ begins from the start each time and may never end.
    versions of Core and of all applications. Never take a single application back to an
    older version of Cloud, because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-3. Start the new Core alone and follow its log:
+3. Start the new Core alone, follow its log, and go through
+   [Wait for the conversion](#wait-for-the-conversion):
 
    ```bash
    docker compose -f compose.prod.yml up -d app-core
    docker compose -f compose.prod.yml logs -f app-core
-   ```
-
-   Core names each step of the conversion when it begins and when it is done. Do not restart
-   Core meanwhile. Wait until this command shows `healthy`:
-
-   ```bash
-   docker compose -f compose.prod.yml ps app-core
    ```
 
 4. If your applications have separate database roles,
@@ -231,15 +225,53 @@ begins from the start each time and may never end.
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
 
-After about three minutes Compose calls Core `unhealthy`, also while it still works. If you
-started everything at once, Compose then says that a dependency failed to start. Do not
-restart Core. Read its log. As long as it names no failed step, wait: Core becomes `healthy`
-by itself when it is ready. Then start the other applications as in step 5.
+### Wait for the conversion
 
-Core converts everything in one transaction and records that it did. If something fails, the
-log names the step, the accounts and keys are as before, and Core does not start. Compose
-starts it again at once, and the conversion begins again. So stop `app-core` while you look for
-the cause. Once the conversion is done, a later start changes nothing. Of two Cores that start
+**Do not restart Core and do not remove its container**, also when Compose calls it `unhealthy`.
+Either one stops the conversion, and the next start begins it from the start.
+
+1. Leave the log open and wait for this line. The time is different for you:
+
+   ```text
+   [setup] service-account-changeover: The conversion is done and saved after 26.5 s.
+   ```
+
+   Core names each step before, but only this line is the end. Core saves everything at once
+   after the last step.
+2. Close the log with `Ctrl+C`. Core goes on running and needs a moment until it is ready. Wait
+   until this command shows `healthy`:
+
+   ```bash
+   docker compose -f compose.prod.yml ps app-core
+   ```
+
+3. Go on with the next step of [Update](#update).
+
+**If Compose says `unhealthy` or that a dependency failed to start,** go on waiting in the same
+way. Compose says this after about three minutes, also while Core still works. If you started
+everything at once, run `docker compose -f compose.prod.yml up -d` once more when Core is
+`healthy`. It starts the other applications.
+
+**If the log says that a step failed,** wait for the next lines. After a deadlock in the database
+Core tries again by itself, and the log begins again with the first step. The conversion has
+really failed only when the log shows both of these:
+
+- A line names the failed step, or says `The conversion could not be saved.`
+- After it comes `app-core-1 exited with code 1 (restarting)`. You see this line only while
+  `logs -f app-core` is running. `ps` does not show it, because Compose starts Core again at once.
+
+Then stop Core, so that it does not begin again and again:
+
+```bash
+docker compose -f compose.prod.yml stop app-core
+```
+
+Look for the cause in the log. After a failed step, the accounts and keys are as before. When
+the cause is gone, start again with step 3 of [Update](#update).
+
+### After the conversion
+
+Core records that it converted, so a later start changes nothing. Of two Cores that start
 together only one converts. Every key that ended, every new account and every disabled account
 has an entry in the audit log with the reason "Changeover to one account for each API key".
 
