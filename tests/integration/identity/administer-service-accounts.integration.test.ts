@@ -299,6 +299,7 @@ suiteFor(
     const another = await asked(lea, "/service-accounts", { method: "POST", body: { access: "own", name: "Another", key: {} } }, meRoutes);
     expect(another.status).toBe(201);
     const { account: other, key: otherKey } = CreatePersonServiceAccountResponseSchema.parse(await another.json());
+    if (!otherKey) throw new Error("The new account has no key");
     expect(await statuses([nightly.token, otherKey.token])).toEqual([401, 204]);
     await sql`DELETE FROM auth.service_accounts WHERE id = ${other.id}::uuid`;
     await saysToLea("account_disabled", "disabled");

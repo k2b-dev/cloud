@@ -10,7 +10,10 @@ import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import me from "../../../packages/cloud/src/api/me";
 import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contracts/app-access";
-import { CreatePersonServiceAccountResponseSchema } from "../../../packages/cloud/src/contracts/shared";
+import {
+  ChangedPersonServiceAccountKeySchema,
+  CreatePersonServiceAccountResponseSchema,
+} from "../../../packages/cloud/src/contracts/shared";
 import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
 import { defineLive, stopLiveEngines } from "../../../packages/cloud/src/events/live";
 import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";
@@ -281,10 +284,9 @@ suiteFor(
       });
     const answer = await send(annas, "POST", "", { access: "own", name: "Backup", key: {} });
     expect(answer.status).toBe(201);
-    const {
-      account,
-      key: { id: keyId, token },
-    } = CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+    const { account, key: first } = CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+    if (!first) throw new Error("The new account has no key");
+    const { id: keyId, token } = first;
     const headers = { authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() };
 
     const signedIn = await get(headers, "/me");
@@ -333,6 +335,54 @@ suiteFor(
     const next = { authorization: `Bearer ${again.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
     expect(await get(next, `/things/${key}`)).toEqual({ status: 200, text: JSON.stringify({ level: "write" }) });
   });
+
+  const ends = ["replacing the key", "removing the key", "deleting the account", "disabling by an administrator"] as const;
+  test.each((["own", "owner"] as const).flatMap((access) => ends.map((way) => ({ access, way }))))(
+    "$way ends the next request and the open connection of an account with access $access",
+    async ({ access, way }) => {
+      const anna = await addPerson();
+      const session = await createTestSession(anna);
+      const send = (method: string, path: string, body?: unknown) =>
+        app.request(`/api/me/service-accounts${path}`, {
+          method,
+          headers: { authorization: `Bearer ${session}`, "content-type": "application/json", "x-forwarded-for": uniqueCallerAddress() },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      const { account, key: first } = CreatePersonServiceAccountResponseSchema.parse(
+        await (await send("POST", "", { access, name: "Backup", key: {} })).json(),
+      );
+      if (!first) throw new Error("The new account has no key");
+      const headersFor = (token: string) => ({ authorization: `Bearer ${token}`, "x-forwarded-for": uniqueCallerAddress() });
+      const headers = headersFor(first.token);
+      const key = `thing-${++count}`;
+      await share(key, { userId: anna });
+      if (access === "own") await addTo(key, account.id);
+      expect((await get(headers, `/things/${key}`)).status).toBe(200);
+      const { socket, state } = await open(headers, key);
+      try {
+        await until(() => isReady(state), "the subscription is ready");
+        const keyPath = `/${account.id}/keys/${first.id}`;
+        const answer =
+          way === "replacing the key"
+            ? await send("POST", `${keyPath}/replace`, {})
+            : way === "removing the key"
+              ? await send("DELETE", keyPath)
+              : way === "deleting the account"
+                ? await send("DELETE", `/${account.id}`)
+                : null;
+        if (answer) expect(answer.ok).toBe(true);
+        else expect((await serviceAccounts.setStatus({ id: account.id, status: "disabled" })).ok).toBe(true);
+        expect((await get(headers, `/things/${key}`)).status).toBe(401);
+        await until(() => state.closed !== null, way);
+        expect(state.closed?.code).toBe(1008);
+        if (way !== "replacing the key" || !answer) return;
+        const next = ChangedPersonServiceAccountKeySchema.parse(await answer.json());
+        expect((await get(headersFor(next.key.token), `/things/${key}`)).status).toBe(200);
+      } finally {
+        socket.close();
+      }
+    },
+  );
 
   type At = { person: string; group: string; child: string; row: string };
   type Change = { by: "person" | "group" | "nested"; end: (at: At) => Promise<unknown>; back?: (at: At) => Promise<unknown> };

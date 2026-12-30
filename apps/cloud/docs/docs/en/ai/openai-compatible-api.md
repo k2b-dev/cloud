@@ -5,7 +5,7 @@ section: AI
 order: 1025
 description: Connect external text clients to your allowed Assistant models with a models-only API key.
 tags: [ai, models, api, authentication, streaming]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # OpenAI-compatible API
@@ -23,11 +23,8 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
 Under **My account → API keys**, create a key with the access
-**AI models only**, or run:
-
-```bash
-cld account api-keys create "Transcript cleanup" --access models
-```
+**AI models only**. Cloud asks you to confirm your sign-in first, so `cld` cannot create
+the key.
 
 Store the token when it is shown; Cloud returns it only once.
 **Assistant settings → API access** shows the base URL and your model IDs.
@@ -209,8 +206,9 @@ the rejection. Its secret is stored with a separate hash, so applications on
 an older `@k2b/cloud` version, which do not know the scope, reject the key
 instead of granting full access.
 
-Revoke the key like any personal key in your profile or with
-`cld account api-keys revoke <id-or-prefix-or-name> --yes`.
+Revoke the key like any personal key in your profile. In a terminal,
+`cld account service-accounts list` shows the account of the key, and
+`cld account service-accounts remove-key <account-id> --yes` ends the key.
 For machines, revoke the key in Accounts or disable its service account.
 Credential revocation, expiry, account disable, and model grant removal affect
 the next request. Cloud rechecks the credential and model grant immediately
