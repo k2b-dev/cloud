@@ -3,20 +3,28 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const COMPLETE_FONT_SOURCE = "url(/public/tabler-icons.woff2)format(woff2)";
+
 /**
  * Serves the @k2b/ui icon preset from Core: every WOFF2 file it references, one per font face, under a content
- * version. Tabler 3.48 has one face; from 3.50 the font is split into unicode-range faces.
+ * version. Each file holds the icons of one unicode-range face, so a page loads only the files whose icons it shows.
+ *
+ * A page that stays open across an update asks for a file of its own version only when it first shows an icon from it,
+ * and the new version no longer has that address. The complete font at the unversioned address is its second source.
  */
 export async function buildTablerIconAssets(publicDir: string): Promise<void> {
   const sourceCssUrl = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const sourceCssPath = fileURLToPath(sourceCssUrl);
   const css = await publishTablerFonts(publicDir, await readFile(sourceCssPath, "utf8"));
-  await writeFile(resolve(publicDir, "tabler-icons.css"), `${css}\n`);
+  const withFallback = css.replace(
+    /url\(\/public\/fonts\/tabler-icons-[0-9a-f]{64}\.woff2\)\s*format\("?woff2"?\)/g,
+    `$&,${COMPLETE_FONT_SOURCE}`,
+  );
+  await writeFile(resolve(publicDir, "tabler-icons.css"), `${withFallback}\n`);
 
-  // Keep the old address, with the complete font, for CSS cached before the content versions; new CSS only
-  // references those.
+  // Styles cached before the content versions name this address alone.
   const webfont = dirname(Bun.resolveSync("@tabler/icons-webfont/package.json", dirname(sourceCssPath)));
-  await cp(resolve(webfont, "dist/fonts/tabler-icons.woff2"), resolve(publicDir, "tabler-icons.woff2"));
+  await cp(resolve(webfont, "dist/fonts/tabler-icons-outline.woff2"), resolve(publicDir, "tabler-icons.woff2"));
 }
 
 /** The icon sheet and the HTML kit reference the same immutable fonts in Core. */

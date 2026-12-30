@@ -80,6 +80,11 @@ test("every page loads only files that the folder has, and only the code of its 
     for (const address of addresses) expect(await Bun.file(join(site, address)).exists(), address).toBe(true);
     expect([...text.matchAll(/<solid-island/g)].length, file).toBe(/^(?:de|en)\//.test(file) ? 1 : 0);
   }
+  const styles = await page(files().find((file) => /^assets\/styles-.*\.css$/.test(file))!);
+  const icons = [...styles.matchAll(/url\(\.\/(tabler-icons-[^)]+\.woff2)\)/g)].map((match) => match[1]!);
+  // Each part of the icon font is a file that loads with the first icon it draws, not text in the stylesheet.
+  expect(icons.length).toBeGreaterThan(40);
+  for (const file of icons) expect(await Bun.file(join(site, "assets", file)).exists(), file).toBe(true);
   const island = async (file: string) => /data-id="([^"]+)"/.exec(await page(file))?.[1];
   expect(await island("de/qr/index.html")).toBe(await island("en/qr/index.html"));
   expect(await island("de/qr/index.html")).not.toBe(await island("de/color/index.html"));

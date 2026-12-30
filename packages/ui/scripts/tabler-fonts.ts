@@ -3,16 +3,23 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
-const WEBFONT = "@tabler/icons-webfont/dist/tabler-icons.min.css";
+const WEBFONT = "@tabler/icons-webfont/dist/tabler-icons-outline.min.css";
+
+/**
+ * Tabler's outline icons under the family name `tabler-icons`, which applications name in their own styles. Newer
+ * versions of Tabler put the filled icons into that family too, and give the outline icons a stylesheet and a family
+ * of their own.
+ */
+export const outlineFamily = (css: string): string => css.replaceAll('"tabler-icons-outline"', '"tabler-icons"');
 
 /**
  * Keeps the WOFF2 source of every `tabler-icons` font face and drops the others. Tabler 3.48 lists WOFF2, WOFF, and
  * TrueType in one face; from 3.50 the font is split into unicode-range faces with one WOFF2 source each. Faces of
  * other families pass through unchanged. Fails when the stylesheet has no Tabler face, or a face has no WOFF2 file.
  *
- * An element takes its line metrics from the first face whose range covers the space. No split face does, so an
- * icon would sit on the fallback font's baseline, about a tenth of an em off its box; the first face therefore also
- * covers the space, and icons keep the position they have with the single font.
+ * An element takes its line metrics from the first face whose range covers the space. Without one, an icon would sit
+ * on the fallback font's baseline, about a tenth of an em off its box. Tabler 3.50 has no such face, so the first face
+ * also covers the space here; newer versions bring it.
  */
 export function woff2Sources(css: string): { css: string; fonts: string[] } {
   const fonts: string[] = [];
@@ -26,7 +33,7 @@ export function woff2Sources(css: string): { css: string; fonts: string[] } {
     }
     const reducedFace = face.replace(src[0], `src:url(${woff2})format("woff2")`);
     fonts.push(woff2);
-    return fonts.length === 1 ? reducedFace.replace(/unicode-range:\s*/, "unicode-range:U+20,") : reducedFace;
+    return fonts.length === 1 ? reducedFace.replace(/unicode-range:\s*(?!U\+20,)/, "unicode-range:U+20,") : reducedFace;
   });
   if (fonts.length === 0) throw new Error("@k2b/ui found no Tabler font face to reduce to WOFF2");
   return { css: reduced, fonts };
@@ -42,7 +49,7 @@ export async function buildTablerPreset(outdir: string, webfont = Bun.resolveSyn
   const source = await readFile(resolve(import.meta.dir, "../src/icons/tabler.css"), "utf8");
   const importRule = `@import "${WEBFONT}";`;
   if (!source.startsWith(importRule)) throw new Error(`@k2b/ui icon preset must start with ${importRule}`);
-  const reduced = woff2Sources(await readFile(webfont, "utf8"));
+  const reduced = woff2Sources(outlineFamily(await readFile(webfont, "utf8")));
   let css = reduced.css;
   for (const font of new Set(reduced.fonts)) {
     const path = font.replace(/[?#].*$/, "");

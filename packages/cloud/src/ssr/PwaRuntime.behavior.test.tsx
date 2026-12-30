@@ -43,6 +43,8 @@ const modules = isServer ? undefined : await load();
 type Harness = {
   dom: DomTestHarness;
   registrations: unknown[][];
+  /** What the page asked its active worker for. */
+  asked: unknown[];
   reloads: number;
   replaced: string[];
   intervals: (() => void)[];
@@ -66,10 +68,13 @@ const mount = (
   Object.defineProperty(dom.document, "visibilityState", { configurable: true, value: "visible" });
   if (options.url) dom.window.history.replaceState(null, "", options.url);
   if (options.renewedThisSession) dom.window.sessionStorage.setItem("cloud.pwa.renewed", "1");
-  const harness: Harness = { dom, registrations: [], reloads: 0, replaced: [], intervals: [], dispose: () => {} };
+  const harness: Harness = { dom, registrations: [], asked: [], reloads: 0, replaced: [], intervals: [], dispose: () => {} };
   Object.defineProperty(dom.window.navigator, "serviceWorker", {
     configurable: true,
-    value: { register: async (...args: unknown[]) => void harness.registrations.push(args) },
+    value: {
+      register: async (...args: unknown[]) => void harness.registrations.push(args),
+      ready: Promise.resolve({ active: { postMessage: (message: unknown) => void harness.asked.push(message) } }),
+    },
   });
   Object.defineProperty(dom.window.navigator, "onLine", { configurable: true, value: options.online ?? true });
   Object.assign(dom.window.location, {
@@ -114,6 +119,26 @@ const setVisibility = (dom: DomTestHarness, state: "visible" | "hidden") => {
 
 if (isServer) test.skip("requires browser conditions", () => {});
 else {
+  test("asks the worker to keep the whole icon font once the page has loaded, and not before", async () => {
+    let state = "interactive";
+    const page = mount({
+      renewedThisSession: true,
+      before: (dom) => Object.defineProperty(dom.document, "readyState", { configurable: true, get: () => state }),
+    });
+    try {
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(page.asked).toEqual([]);
+      state = "complete";
+      page.dom.window.dispatchEvent(new page.dom.window.Event("load"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(page.asked).toEqual(["keep-icon-font"]);
+    } finally {
+      page.dispose();
+    }
+  });
+
   test("remembers the place when a page arrives and when the app leaves the foreground, without fragments or welcome states", () => {
     const page = mount({
       renewedThisSession: true,

@@ -20,9 +20,9 @@ test("shipped icon CSS names every font file by its content and the verified cat
     );
 
     // Each font face keeps its own file, now under its content version; no relative font address is left.
-    const urls = [...css.matchAll(/url\(([^)"']+\.woff2)\)/g)].map((match) => match[1]!);
+    const urls = [...css.matchAll(/src:url\(([^)"']+\.woff2)\)/g)].map((match) => match[1]!);
     expect(urls.length).toBe(sourceFonts.length);
-    expect(urls.length).toBeGreaterThan(0);
+    expect(urls.length).toBeGreaterThan(40);
     expect(css).not.toMatch(/url\(\.\/[^)]*\.woff2/);
     const assets = await readPwaStaticAssets(root, "core", "/_ssr", "release-test");
     for (const [index, url] of urls.entries()) {
@@ -33,10 +33,13 @@ test("shipped icon CSS names every font file by its content and the verified cat
       expect(assets.find((asset) => asset.url === url)).toEqual({ url, sha256, bytes: font.byteLength, type: "font/woff2" });
     }
 
-    // The old address keeps the complete font for CSS cached before content versions, outside the verified catalog.
+    // The old address keeps the complete font, outside the verified catalog: for CSS cached before content versions,
+    // and as the second source of every face, for a page that stays open while an update removes its files.
     const webfont = dirname(Bun.resolveSync("@tabler/icons-webfont/package.json", dirname(sourceCssPath)));
-    expect(await readFile(join(publicDir, "tabler-icons.woff2"))).toEqual(await readFile(join(webfont, "dist/fonts/tabler-icons.woff2")));
-    expect(css).not.toContain("url(/public/tabler-icons.woff2)");
+    expect(await readFile(join(publicDir, "tabler-icons.woff2"))).toEqual(
+      await readFile(join(webfont, "dist/fonts/tabler-icons-outline.woff2")),
+    );
+    expect(css.match(/\.woff2\)format\(woff2\),url\(\/public\/tabler-icons\.woff2\)format\(woff2\)/g)?.length).toBe(urls.length);
     expect(assets.some((asset) => asset.url === "/public/tabler-icons.woff2")).toBe(false);
   } finally {
     await rm(root, { recursive: true, force: true });

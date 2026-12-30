@@ -61,6 +61,16 @@ export default function PwaRuntime(props: PwaRuntimeProps) {
     // Registration fails in private windows and insecure contexts; the app then simply works online only.
     void navigator.serviceWorker?.register(PWA_SERVICE_WORKER_PATH, { scope: PWA_SCOPE, updateViaCache: "none" }).catch(() => undefined);
 
+    // The page loads only the parts of the icon font that it shows. The worker keeps the others, so an icon that a person
+    // first meets without a network still appears. It starts after everything the page itself needs.
+    const keepIconFont = () =>
+      void navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage("keep-icon-font")).catch(() => undefined);
+    if (document.readyState === "complete") keepIconFont();
+    else {
+      window.addEventListener("load", keepIconFont, { once: true });
+      cleanups.push(() => window.removeEventListener("load", keepIconFont));
+    }
+
     let offlineToast: ToastHandle | undefined;
     const offline = () => {
       offlineToast ??= toast(t().offline, { duration: 0, iconClass: "ti ti-wifi-off" });

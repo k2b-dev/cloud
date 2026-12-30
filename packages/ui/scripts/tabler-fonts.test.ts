@@ -2,14 +2,17 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildTablerPreset, woff2Sources } from "./tabler-fonts";
+import { buildTablerPreset, outlineFamily, woff2Sources } from "./tabler-fonts";
 
 // Excerpts of `dist/tabler-icons.min.css` as Tabler ships it: 3.48 lists three formats in one face, 3.50 splits the
-// font into unicode-range faces with one WOFF2 file each.
+// font into unicode-range faces with one WOFF2 file each, and 3.61 gives the outline icons a sheet and a family of their
+// own, whose first face covers the space.
 const v348 =
   '@font-face{font-family:"tabler-icons";font-style:normal;font-weight:400;src:url("./fonts/tabler-icons.woff2?v3.48.0") format("woff2"),url("./fonts/tabler-icons.woff?") format("woff"),url("./fonts/tabler-icons.ttf?v3.48.0") format("truetype")}.ti{font-family:"tabler-icons" !important}.ti-folder:before{content:"\\eaad"}';
 const v350 =
   '@font-face{font-family:"tabler-icons";font-style:normal;font-weight:400;src:url("./fonts/tabler-icons.core.woff2?h3a24de11") format("woff2");unicode-range:U+EA03,U+EAAD}@font-face{font-family:"tabler-icons";font-style:normal;font-weight:400;src:url("./fonts/tabler-icons.numbers.woff2?h117cfd3d") format("woff2");unicode-range:U+EDF0-EDF9}.ti{font-family:"tabler-icons" !important}.ti-folder:before{content:"\\eaad"}';
+const v361 =
+  '@font-face{font-family:"tabler-icons-outline";font-style:normal;font-weight:400;src:url("./fonts/tabler-icons-outline.core.woff2?hdb3d3b85") format("woff2");unicode-range:U+20,U+EA03,U+EAAD}@font-face{font-family:"tabler-icons-outline";font-style:normal;font-weight:400;src:url("./fonts/tabler-icons-outline.numbers.woff2?h206dd32b") format("woff2");unicode-range:U+EDF0-EDF9}.ti{font-family:"tabler-icons-outline" !important}.ti-folder:before{content:"\\eaad"}';
 
 test("keeps only the WOFF2 source of each Tabler face, in the 3.48 and the 3.50 format", () => {
   const old = woff2Sources(v348);
@@ -23,6 +26,14 @@ test("keeps only the WOFF2 source of each Tabler face, in the 3.48 and the 3.50 
   expect(split.css).toContain('src:url(./fonts/tabler-icons.core.woff2?h3a24de11)format("woff2");unicode-range:U+20,U+EA03,U+EAAD}');
   expect(split.css).toContain('src:url(./fonts/tabler-icons.numbers.woff2?h117cfd3d)format("woff2");unicode-range:U+EDF0-EDF9}');
   expect(split.css).toContain(".ti-folder:before");
+});
+
+test("the outline sheet keeps the family name that applications use, and its own face for the space", () => {
+  const { css, fonts } = woff2Sources(outlineFamily(v361));
+  expect(fonts).toEqual(["./fonts/tabler-icons-outline.core.woff2?hdb3d3b85", "./fonts/tabler-icons-outline.numbers.woff2?h206dd32b"]);
+  expect(css).not.toContain('"tabler-icons-outline"');
+  expect(css).toContain('.ti{font-family:"tabler-icons" !important}');
+  expect(css.match(/U\+20,/g)).toEqual(["U+20,"]);
 });
 
 test("leaves other families alone and fails without a WOFF2 file", () => {
@@ -43,6 +54,7 @@ test("writes one content-named font file per face and never inlines a font", asy
     for (const [version, css, files] of [
       ["3.48", v348, ["tabler-icons.woff2", "tabler-icons.woff", "tabler-icons.ttf"]],
       ["3.50", v350, ["tabler-icons.core.woff2", "tabler-icons.numbers.woff2"]],
+      ["3.61", v361, ["tabler-icons-outline.core.woff2", "tabler-icons-outline.numbers.woff2"]],
     ] as const) {
       const webfont = join(root, version, "dist");
       const outdir = join(root, version, "out");
@@ -56,7 +68,7 @@ test("writes one content-named font file per face and never inlines a font", asy
       const written = (await readdir(outdir)).sort();
       const fonts = written.filter((file) => file.endsWith(".woff2"));
       expect(fonts.map((file) => file.replace(/-[0-9a-f]{16}\.woff2$/, ""))).toEqual(
-        version === "3.48" ? ["tabler-icons"] : ["tabler-icons-core", "tabler-icons-numbers"],
+        files.filter((file) => file.endsWith(".woff2")).map((file) => file.slice(0, -".woff2".length).replaceAll(".", "-")),
       );
       expect(written).toEqual([...fonts, "tabler.css"]);
       const preset = await readFile(join(outdir, "tabler.css"), "utf8");

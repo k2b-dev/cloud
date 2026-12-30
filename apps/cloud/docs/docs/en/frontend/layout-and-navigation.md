@@ -5,7 +5,7 @@ section: Frontend
 order: 820
 description: Place application pages in the shared Cloud layout and navigation.
 tags: [layout, navigation, breadcrumbs, page trail, back link]
-updated: 2026-12-15
+updated: 2026-12-30
 ---
 
 # Layout and navigation
@@ -372,7 +372,7 @@ IBM Plex Sans Condensed and scripts outside Latin. On a first visit they can
 stay in the fallback font until the next full load. The `@k2b/ui` preset itself keeps `font-display: swap` for
 applications outside Cloud that do not preload its faces.
 
-The Tabler icon font loads when a page uses icons, after its stylesheet is read. The template does not preload the full icon font. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.
+The Tabler icon font is divided into about fifty files. After its stylesheet is read, a page loads only the files whose icons it shows. An icon that first appears later, for example in a menu, can bring one more file. The template does not preload any of them. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.
 
 An application preloads the font files of the `@k2b/ui` release that its
 `@k2b/cloud` version depends on, and Core serves the files of its own release.

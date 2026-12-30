@@ -238,7 +238,7 @@
     "pdfjs-dist": "6.5.438",
     "sharp": "0.35.5",
     "@simplewebauthn/server": "14.1.0",
-    "@tabler/icons": "3.50.0",
+    "@tabler/icons": "3.61.0",
     "@tailwindcss/typography": "0.5.20",
     "@k2b/nessi": "5.0.0",
     "@k2b/ssr": "0.26.3",

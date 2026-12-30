@@ -9,6 +9,7 @@ const testFile = /\.(?:test|spec)\.tsx?$|(?:[.-](?:fixture|harness|suite|server|
 
 /** Files whose subject is the font itself. */
 const about: Record<string, string> = {
+  "packages/cloud/scripts/tabler-drawings.test.ts": "compares the font with the single drawings",
   "packages/ui/scripts/tabler-fonts.test.ts": "tests the build of the icon sheet",
   "packages/ui/src/icons/tabler-filled-aliases.test.ts": "compares code points with Tabler's sheet",
   "apps/cloud/services/core/scripts/tabler-assets.test.ts": "tests what Core serves",
