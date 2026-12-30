@@ -19,7 +19,12 @@
       "@k2b/cloud/contracts": ["../packages/cloud/src/contracts/index.ts"],
       "@k2b/cloud/contracts/*": ["../packages/cloud/src/contracts/*"],
       "@k2b/cloud/api": ["../packages/cloud/src/api/index.ts"],
-      "@k2b/cloud/clients/core": ["../packages/cloud/src/clients/core.ts"]
+      "@k2b/cloud/clients/core": ["../packages/cloud/src/clients/core.ts"],
+      "@k2b/cloud/start": ["../packages/cloud/src/start.ts"],
+      "@k2b/cloud/blocks": ["../packages/cloud/src/blocks/index.ts"],
+      "@k2b/cloud/capabilities": ["../packages/cloud/src/capabilities/client.ts"],
+      "@k2b/cloud/code": ["../packages/cloud/src/code/index.ts"],
+      "@k2b/cloud/events": ["../packages/cloud/src/events/index.ts"]
     }
   },
   "include": ["./**/*.ts", "./**/*.tsx", "../packages/cloud/src/types/**/*.d.ts"],
