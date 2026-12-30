@@ -115,6 +115,7 @@ import { startNotificationDefinitionRegistration } from "../services/notificatio
 import { startPreviewsRuntime } from "../services/previews/runtime";
 import { readRailSnapshot } from "../services/rail-snapshot";
 import { screenPreferences } from "../services/screen-preferences";
+import { startEndingServiceAccounts } from "../services/service-account-end";
 import { isAppPagePath } from "../services/session";
 import { get, loadCache as loadSettingsCache, set } from "../services/settings";
 import { createSettingsAPI, type SettingsAPI } from "../services/settings/api";
@@ -1427,6 +1428,8 @@ export const defineApp = <
       await capabilityHeartbeat?.start();
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });
+      // Nothing depends on it, so it can neither hold up this start nor fail it.
+      cleanup.push(startEndingServiceAccounts());
 
       // Graceful shutdown
       shutdown = () =>

@@ -7,7 +7,7 @@ If your application created API keys for its objects with `createResourceApiToke
 
 An old key that could write only through a public share can only read after the takeover, and needs a permission of its own at the object. Every old key can read what is public, also one whose scopes opened nothing.
 
-If an object is gone or in the trash, its accounts go on waiting and their keys stay refused. The application starts all the same, and its log says how many such accounts there are. Once somebody restores the object, the next start of the application takes them over.
+If an object is gone or in the trash, its accounts and their keys are deleted, as when somebody deletes an object today. This happens soon after the application has started and holds up neither this start nor another application. The log says how many accounts will end and how many have ended. Only the backup from before the update brings them back, and an object that somebody restores later needs new keys. The update notes have a query that finds these accounts before the update. If your applications have separate database roles, this needs one more grant from the update notes.
 
 If an administrator enables or disables an account at the moment when its application takes it over, the answer is now `409`. Each key then has an account of its own, so check them and try again.
 

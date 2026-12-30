@@ -3,8 +3,9 @@
  * of its own, for the meters belonging to the object is the whole right. Both give their objects another type and another
  * id in public than the one with which they created accounts before.
  *
- * As a program it is one start of the library, which stops where the test wants it:
- *   bun service-account-takeover.test-fixture.ts <objects|write> <n>   before the nth call of this function of the application
+ * As a program it takes over the accounts of the library, and stops before the nth call of this function of the application:
+ *   bun service-account-takeover.test-fixture.ts <objects|write> <n>
+ *   bun service-account-takeover.test-fixture.ts <objects|write> <n> start   as a whole start of the application
  */
 import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
@@ -116,8 +117,46 @@ export const createTables = async () => {
   await sql`CREATE TABLE meters_sensors (id text PRIMARY KEY, old_id text NOT NULL UNIQUE)`;
 };
 
+/** The library in a process of its own, with these arguments, until it says all of `said`. */
+export const libraryProcess = async (env: Record<string, string | undefined>, args: string[], said: string[]) => {
+  const child = Bun.spawn({
+    cmd: [process.execPath, "--no-env-file", import.meta.path, ...args],
+    env: { ...process.env, BUN_OPTIONS: "", ...env },
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const stop = async () => {
+    child.kill("SIGKILL");
+    await child.exited;
+  };
+  const kill = async () => {
+    await stop();
+    // PostgreSQL ends the transaction when it notices.
+    for (let open = 1; open; await Bun.sleep(20)) {
+      const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
+      open = row!.n;
+    }
+  };
+  let output = "";
+  const reader = child.stdout.getReader();
+  const decoder = new TextDecoder();
+  for (let part = await reader.read(); !part.done; part = await reader.read()) {
+    output += decoder.decode(part.value, { stream: true });
+    if (!said.every((text) => output.includes(text))) continue;
+    // Nobody reads what it says from here on, but its pipe must not fill up.
+    void (async () => {
+      while (!(await reader.read()).done);
+    })().catch(() => {});
+    return { kill, stop, output };
+  }
+  await kill();
+  throw new Error(`The library did not say ${said.join(" and ")}: ${output}`);
+};
+
 if (import.meta.main) {
-  const [what, nth] = process.argv.slice(2);
+  const [what, nth, start] = process.argv.slice(2);
   const { initializePlatform } = await import("../../../packages/cloud/src/start");
   await initializePlatform({ appId: LIBRARY, source: "env" });
   let calls = 0;
@@ -127,6 +166,20 @@ if (import.meta.main) {
     await new Promise<void>(() => {});
   };
   // Nothing may depend on PostgreSQL ending it.
-  await takeOverServiceAccounts(library, "shelf", withoutIdleLimit(shelvesBefore));
-  process.exit(0);
+  const takeOver = () => takeOverServiceAccounts(library, "shelf", withoutIdleLimit(shelvesBefore));
+  if (!start) {
+    await takeOver();
+    process.exit(0);
+  }
+  const { defineApp } = await import("../../../packages/cloud/src/_internal/define-app");
+  const app = defineApp({
+    id: LIBRARY,
+    name: "Library",
+    icon: "ti ti-books",
+    description: "Lends books",
+    baseUrl: "http://library.test:3000",
+    routes: [`/api/${LIBRARY}`],
+  });
+  await app.start({ fetch: () => new Response("library"), lifecycle: { setup: takeOver } });
+  console.log("ready");
 }

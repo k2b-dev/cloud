@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Resource API keys
@@ -442,8 +442,8 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type are deleted |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts are then deleted. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
@@ -451,9 +451,16 @@ The function throws before it changes anything if `type` names another one of th
 because it cannot tell whose the accounts are.
 
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. The function does not touch its accounts. They go on waiting, their keys
-stay refused, and your application starts. Once somebody restores the object, the next start
-of your application takes them over. A missing answer stops the takeover.
+does in the example. `null` is final. Cloud deletes the accounts of this object with their
+keys, as [`resourceEnded()`](#end-the-accounts-with-the-object) does today, and an object that
+somebody restores later needs new keys. A missing answer stops the takeover.
+
+The deletion runs after `app.start()` has made your application ready, a few accounts at a
+time. Cloud calls `objects` once more in the transaction that deletes, so it can run at any
+time while your application works. An object that is back by then keeps its accounts, and the
+next start takes them over. If `objects` throws or says nothing to the database for five
+seconds, nothing is deleted. Your application goes on, its log says why, and Cloud tries again
+after ten minutes.
 
 If your application gives the ID of a deleted object to a new one, answer `null` for the
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
@@ -494,8 +501,9 @@ Cloud cannot turn it into "Try again" for you.
   a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone or in the trash** stays as it is. The last line in
-  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
+- **An account of an object that is gone or in the trash** is deleted with its keys after the
+  start. The log says how many there are before the first one ends, and at the end how many
+  have ended. Say so in your release notes, because only a backup brings them back.
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public

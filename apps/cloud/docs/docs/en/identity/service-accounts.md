@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Service accounts
@@ -436,8 +436,11 @@ Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
-An account whose object is gone or in the trash goes on waiting. If somebody restores the
-object, the application takes the account over at its next start.
+An account whose object is gone or in the trash is deleted with its keys when the application
+takes over its accounts. If somebody restores the object later, create new keys there.
+Administrators can
+[find these accounts](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+before the update.
 
 Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).

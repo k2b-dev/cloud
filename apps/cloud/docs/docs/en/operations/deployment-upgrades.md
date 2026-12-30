@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Coordinate deployment upgrades
@@ -82,6 +82,55 @@ the people who manage these objects whether a program writes there with a key of
 it does, the account of this key needs **Edit** at the object that it changes, because it can
 write only with a permission of its own. Give it to the account of a new key right after the
 update, or to the account of the old key once its application has taken it over.
+
+### Find the keys of objects that are gone or in the trash
+
+An application that [takes over its accounts](#when-an-application-takes-over-its-accounts)
+deletes every account whose object is gone or in the trash, with its keys. An object in the
+trash counts as gone. If somebody restores it later, it needs new keys. An OAuth client that
+signs in as such an account stays, but no longer has an account. Only the backup from before
+the update brings the accounts and keys back.
+
+Some of these keys work today, because until now not every application deleted the keys
+together with the object. Such a key opens nothing at its own object, but it can still read
+what is public and use whatever else was shared with its account.
+
+This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
+application that never ran in your installation, remove the line that begins with `UNION ALL`
+and has its name:
+
+```sql
+SELECT account.app_id AS application, account.resource_type AS type, account.resource_id AS object, account.id AS account_id,
+  account.name, count(key.id)::int AS valid_keys, max(key.last_used_at) AS last_used
+FROM auth.service_accounts account
+LEFT JOIN auth.service_account_credentials key ON key.service_account_id = account.id
+  AND key.status = 'active' AND (key.expires_at IS NULL OR key.expires_at > now())
+LEFT JOIN (
+  SELECT NULL::text AS app, NULL::text AS id WHERE false
+  UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
+  UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
+  UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
+) object ON object.app = account.app_id AND object.id = account.resource_id
+WHERE account.kind = 'resource_bound' AND object.id IS NULL
+  AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
+    ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
+GROUP BY account.id
+ORDER BY account.app_id, account.resource_type, account.resource_id, account.id;
+```
+
+The query knows only the applications that Cloud ships. For an application from elsewhere,
+ask its author. The names can contain the titles of deleted objects, so only administrators
+may see the result.
+
+If a program still needs such a key, restore the object from the trash before you update. If
+the object is deleted, create a key at the object that the program really uses. To find the
+OAuth clients, compare `account_id` with `serviceAccountId` in `cld oauth clients list --json`,
+and link such a client to
+[another account](#link-oauth-clients-of-objects-to-another-account).
 
 ### Find the scheduled mails that may not go out
 
@@ -207,6 +256,7 @@ GRANT SELECT ON auth.service_account_changeover TO application_role;
 GRANT USAGE ON SCHEMA oauth TO application_role;
 GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
 GRANT SELECT, INSERT ON auth.app_access TO application_role;
+GRANT DELETE ON auth.service_account_groups TO application_role;
 ```
 
 Leave out the two lines with `oauth` if the application OAuth has never run in your installation.
@@ -248,6 +298,12 @@ Each table is needed for something else:
 - **`auth.app_access`** exists already and holds the lists of who may enter an application.
   An application that takes over its accounts lets them go on entering it. Without the grant,
   it does not start.
+- **`auth.service_account_groups`** exists already and holds the groups of the service
+  accounts. An application needs the grant to delete the accounts from before
+  [whose object is gone](#when-an-application-takes-over-its-accounts). For this it also needs
+  `SELECT`, `UPDATE` and `DELETE` on `auth.service_accounts` and `auth.access`. Without one of
+  these grants, the application starts and works, and those accounts stay. Its log names the
+  table, and it tries again every ten minutes.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -326,19 +382,28 @@ Two more things are different from before:
 - Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
   that must not do this.
 
-An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
-The application starts all the same. If you need such a key, restore the object and start the
-application again. If a program uses the key of a deleted object for another object, create a
-new key there.
+An account whose object is gone or in the trash is deleted with its keys, as when somebody
+deletes an object today. [Find these accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+before the update, because only the backup brings them back. If somebody takes the object out
+of the trash later, create new keys there.
+
+The application deletes them soon after it is ready, so this holds up neither its start nor
+another application. The log says first how many accounts of a type will end. Its last line
+says how many have ended (`accounts`) and how many are left (`left`). Right before the
+deletion, the application looks once more: an account whose object is back by then stays, and
+the next start takes it over. If something blocks the deletion or a grant is missing, the
+application works all the same, its log says why, and it tries again every ten minutes. A
+restart does no harm. The audit log has an entry for each account and each valid key that
+ended, with the reason. Histories go on showing the account with the name of its key, or as
+"API key" if it had none or several.
 
 The application is not ready until it has taken over all its accounts. In our measurements
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
 it is. Its last line says how long it took, how many permissions it removed
-(`removedGrants`), and how many accounts still wait because their object is missing
-(`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
-long as such accounts are there.
+(`removedGrants`), and how many accounts have no object any more (`objectMissing`). Those
+end after the start.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
@@ -399,7 +464,7 @@ cld admin service-accounts keys list --search "<name of the key>" --json
 
 Run the command that counts again. It now says when the changeover ran, how many
 accounts wait for each application, and which accounts it disabled. An application that
-you removed long ago can stand there too, and so can accounts whose object is gone. To enable a disabled account:
+you removed long ago can stand there too. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes

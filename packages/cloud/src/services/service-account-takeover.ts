@@ -22,14 +22,14 @@ import { isLockConflict, LOCK_WAIT_MS, objectLockKeySql, requireReadCommitted } 
 export type ServiceAccountsBefore = {
   /**
    * The `resourceType` with which the application created the accounts, also if it is still the name of the type. Never the
-   * name of another type: the lookup does not know the objects of that one, so their accounts would go on waiting.
+   * name of another type: the lookup does not know the objects of that one, so their accounts would be deleted.
    */
   type: string;
   /**
-   * The public id of each object today, or `null` for one that is gone or in the trash: its accounts then go on waiting.
-   * Answer every id that it receives, because a missing answer stops the takeover. An id can be any text. Read with `tx`
-   * only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this
-   * transaction in a deadlock.
+   * The public id of each object today, or `null` for one that is gone or in the trash. `null` is final: Cloud deletes the
+   * accounts of this object with their keys soon after the start, and asks once more right before. Answer every id that it
+   * receives, because a missing answer stops the takeover. An id can be any text. Read with `tx` only, and lock the rows
+   * with `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
@@ -39,13 +39,15 @@ export type ServiceAccountsBefore = {
   scopes?: Readonly<Record<string, ObjectServiceAccountLevel>>;
 };
 
-type Source = {
+export type Source = {
   appId: string;
   type: string;
   declaration: ObjectServiceAccountsDeclaration;
   before: ServiceAccountsBefore;
 };
-type AccountRow = { id: string; name: string; status: "active" | "waiting" | "disabled"; object_before: string };
+export type AccountRow = { id: string; name: string; status: "active" | "waiting" | "disabled"; object_before: string };
+/** An account from before whose object the application no longer has, exactly as the takeover read it. */
+export type MissingAccount = Pick<AccountRow, "id" | "object_before">;
 type KeyRow = {
   id: string;
   service_account_id: string;
@@ -55,7 +57,7 @@ type KeyRow = {
   live: boolean;
 };
 /** One account with what belongs to it. `keys` starts with the one used last. */
-type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; hasGrant: boolean };
+export type Taken = AccountRow & { keys: KeyRow[]; hasClient: boolean; hasGrant: boolean };
 /** Access that ended with the takeover. */
 type Removed = { grants: number; highest: PermissionLevel };
 
@@ -88,13 +90,13 @@ const orThrow = async (result: Promise<Result<unknown>>): Promise<void> => {
 
 /** Another container of the same application is in the middle of a package. */
 class TakenOverElsewhereError extends Error {}
-const isBlocked = (error: unknown) =>
+export const isBlocked = (error: unknown) =>
   error instanceof AccessMutationBusyError || error instanceof TakenOverElsewhereError || isLockConflict(error);
 
 /** SQLSTATE `idle_in_transaction_session_timeout` */
 const wasIdle = (error: unknown) => databaseErrorFacts(error)?.code === "25P03";
 /** Says what failed. The error of the database can quote a whole row, also with the hash of a key, so that is left out. */
-const failed = (what: string, error: unknown) =>
+export const failed = (what: string, error: unknown) =>
   new Error(
     `${what}: ${errorText(error)}${wasIdle(error) ? `. The application ran no statement for ${IDLE_LIMIT_MS / 1000} seconds. Its functions may only wait for the database` : ""}`,
     { cause: withoutDatabaseValues(error) },
@@ -103,7 +105,7 @@ const failed = (what: string, error: unknown) =>
  * What fails if one attempt fails now. If its connection ends, the transaction fails at once, and no function in it can say
  * where it was. So `runPackage()` says it for every error.
  */
-type Attempt = { failing?: string };
+export type Attempt = { failing?: string };
 const naming = async <T>(attempt: Attempt, what: string, run: () => Promise<T>): Promise<T> => {
   attempt.failing = what;
   const result = await run();
@@ -113,6 +115,10 @@ const naming = async <T>(attempt: Attempt, what: string, run: () => Promise<T>):
 const failedPackage = ({ appId, before }: Source) => `The service accounts of ${appId}.${before.type} could not be taken over`;
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
+
+/** What the takeovers of this process leave for the time after the start. */
+export type AccountsToEnd = { source: Source; accounts: MissingAccount[] };
+export const accountsToEnd: AccountsToEnd[] = [];
 
 /** What the scopes of a key gave in an application. */
 const levelOfScopes = (scopes: KeyRow["scopes"], appId: string): PermissionLevel =>
@@ -138,7 +144,7 @@ const endOfKey = (source: Source, key: KeyRow): string | null =>
       ? "Its scopes did not open the object"
       : null;
 
-const entryOf = (
+export const entryOf = (
   { appId }: Source,
   action: string,
   target: { type: string; id: string; label: string },
@@ -150,7 +156,7 @@ const entryOf = (
   reason: REASON,
   metadata: { provenance: "system", service: appId, changeover: true, ...metadata },
 });
-const keyEnded = (source: Source, account: Taken, key: KeyRow, why: string) =>
+export const keyEnded = (source: Source, account: Taken, key: KeyRow, why: string) =>
   entryOf(
     source,
     "service_account_credential.revoke",
@@ -162,7 +168,10 @@ const keyEnded = (source: Source, account: Taken, key: KeyRow, why: string) =>
   );
 
 /** The accounts from before at this type that nobody has taken over yet, as `a`. Only those at the objects behind `after`. */
-const waitingAccounts = ({ appId, type, before }: Source, after: string | null) => sql`a.kind = 'resource_bound' AND a.app_id = ${appId}
+export const waitingAccounts = (
+  { appId, type, before }: Source,
+  after: string | null,
+) => sql`a.kind = 'resource_bound' AND a.app_id = ${appId}
   AND a.resource_type = ${before.type} AND a.owned_by_type <> 'cloud.app' AND a.managed_by_app IS NULL AND a.taken_over_at IS NULL
   AND (${after}::text IS NULL OR a.resource_id > ${after}::text)
   -- Under the same name also accounts stand here that people created since then. Only a key from before has scopes.
@@ -178,7 +187,11 @@ const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | 
       SELECT a.resource_id FROM auth.service_accounts a WHERE ${waitingAccounts(source, after)}
       GROUP BY a.resource_id ORDER BY a.resource_id LIMIT ${OBJECTS_PER_PACKAGE})
     ORDER BY a.id FOR UPDATE OF a`;
-  if (!accounts.length) return [];
+  return accounts.length ? withBelongings(tx, accounts) : [];
+};
+
+/** Reads what belongs to these locked accounts, and locks their keys. */
+export const withBelongings = async (tx: TransactionSQL, accounts: readonly AccountRow[]): Promise<Taken[]> => {
   const ids = toPgUuidArray(accounts.map((account) => account.id));
   const keys = await tx<KeyRow[]>`
     SELECT c.id, c.service_account_id, c.name, c.scopes, c.created_by,
@@ -204,14 +217,19 @@ const nextAccounts = async (tx: TransactionSQL, source: Source, after: string | 
 };
 
 /** The public id of each object, or `null` for one that is gone. Locks every object that is there. */
-const objectsToday = async (tx: TransactionSQL, source: Source, attempt: Attempt, ids: string[]): Promise<Map<string, string | null>> => {
+export const objectsToday = async (
+  tx: TransactionSQL,
+  source: Source,
+  attempt: Attempt,
+  ids: string[],
+): Promise<Map<string, string | null>> => {
   const typeBefore = `${source.appId}.${source.before.type}`;
   const answers = await naming(attempt, `The objects of ${typeBefore} could not be looked up`, () => source.before.objects(tx, ids));
   const objects = new Map(answers.map(({ before, id }) => [before, id]));
   const type = `${source.appId}.${source.type}`;
   for (const id of ids) {
     const found = objects.get(id);
-    // Without a word about it, its accounts would go on waiting and nobody would know why.
+    // Nobody may delete its accounts without a word about it.
     if (found === undefined) throw new Error(`The application did not say what became of ${typeBefore}/${id}`);
     if (found !== null && !CloudResourceRefSchema.safeParse({ type, id: found }).success)
       throw new Error(`${type}/${found} is no reference to an object`);
@@ -235,7 +253,7 @@ const objectsToday = async (tx: TransactionSQL, source: Source, attempt: Attempt
  * The name of the key that keeps the account, or of its only key. A name from the application can contain the title of the
  * object, so nothing of it stays. An account that a program keeps is not the one of a key.
  */
-const nameOf = (account: Taken, keeper?: KeyRow) =>
+export const nameOf = (account: Taken, keeper?: KeyRow) =>
   (keeper ?? (account.keys.length === 1 && !account.hasClient ? account.keys[0] : undefined))?.name.trim() || NEUTRAL_NAME;
 
 /** An entry in the application's own list of who may enter it. Any other level lets nobody in. */
@@ -384,12 +402,12 @@ const enterOwnApp = async (
     AND a.permission = 'admin' AND ${entersApp(appId)}`;
 };
 
-/** One package: how many accounts it took over, how many go on waiting because their object is missing, and its last object. */
-type Done = { accounts: number; removedGrants: number; objectMissing: number; last: string };
+/** One package: how many accounts it took over, those whose object is missing, and its last object. */
+type Done = { accounts: number; removedGrants: number; objectMissing: MissingAccount[]; last: string };
 
 /**
  * Takes over the accounts of the next objects, everything in one transaction. An account whose object is missing stays as it
- * is.
+ * is, because its deletion needs a lock that every open change of access holds. That happens after the start.
  *
  * It does not take the directory lock of `lockAccessMutationAuthority()`, because it decides nothing from groups or
  * settings.
@@ -416,13 +434,13 @@ const takeOverPackage = async (tx: TransactionSQL, source: Source, attempt: Atte
   const ids = [...new Set(accounts.map((account) => account.object_before))];
   if (!ids.length) return null;
   const objects = await objectsToday(tx, source, attempt, ids);
-  const done: Done = { accounts: 0, removedGrants: 0, objectMissing: 0, last: "" };
+  const done: Done = { accounts: 0, removedGrants: 0, objectMissing: [], last: "" };
   const before: string[] = [];
   const added: { id: string; from: string }[] = [];
   for (const account of accounts) {
     const today = objects.get(account.object_before);
     if (!today) {
-      done.objectMissing++;
+      done.objectMissing.push({ id: account.id, object_before: account.object_before });
       continue;
     }
     const taken = await naming(attempt, failedAt(source, account), () => takeOverAccount(tx, source, today, account));
@@ -466,9 +484,12 @@ const runPackage = async (db: SQL, source: Source, after: string | null): Promis
  * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
  * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and
  * it can still enter its own application. Every other grant is removed. Like every account of an object it also reads what
- * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what the application
- * created the old way since, and accounts whose object was missing. Those go on waiting until their object is there again.
- * It takes over a limited number of objects in each transaction. If one fails, it throws, and the next start goes on there.
+ * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what
+ * the application created the old way since. It takes over a limited number of objects in each transaction. If one fails, it
+ * throws, and the next start goes on there.
+ *
+ * Accounts whose object is gone or in the trash end with their keys, as when an object is deleted. That happens after the
+ * start, so it never holds up the application, see `startEndingServiceAccounts()`.
  */
 export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
   capabilities: Definitions,
@@ -508,17 +529,17 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
     );
   let accounts = 0;
   let removedGrants = 0;
-  let stillWaitingBecauseObjectIsMissing = 0;
+  const missing: MissingAccount[] = [];
   let reported = started;
   for (let done = await runPackage(sql, source, null); done; done = await runPackage(sql, source, done.last)) {
     accounts += done.accounts;
     removedGrants += done.removedGrants;
-    stillWaitingBecauseObjectIsMissing += done.objectMissing;
+    missing.push(...done.objectMissing);
     if (performance.now() - reported < PROGRESS_EVERY_MS) continue;
     reported = performance.now();
     log.info("Still taking over service accounts from before", {
       ...about,
-      done: accounts + stillWaitingBecauseObjectIsMissing,
+      done: accounts + missing.length,
       accounts: waiting,
     });
   }
@@ -528,7 +549,8 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       ...about,
       accounts,
       removedGrants,
-      stillWaitingBecauseObjectIsMissing,
+      objectMissing: missing.length,
       seconds: Math.round((performance.now() - started) / 1000),
     });
+  if (missing.length) accountsToEnd.push({ source, accounts: missing });
 };

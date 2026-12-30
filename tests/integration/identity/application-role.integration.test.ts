@@ -12,7 +12,8 @@ import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cl
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
-import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
+import { accountsToEnd, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -232,6 +233,42 @@ databaseSuite()("an application with a database role of its own", () => {
       { name: "Import", permission: "read", program: false },
     ]);
     expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
+  });
+
+  test("without a grant the accounts of missing objects stay and the log names the table, and with it they end", async () => {
+    const [named] = grants.filter((grant) => grant.includes("auth.service_account_groups"));
+    const again = (table: string) => `GRANT SELECT, UPDATE, DELETE ON ${table} TO ${role}`;
+    expect(accountsToEnd.map((task) => task.accounts.map(({ id }) => id))).toEqual([[libraryAccounts.gone]]);
+    for (const [table, grant] of [
+      ["auth.service_accounts", again("auth.service_accounts")],
+      ["auth.access", again("auth.access")],
+      ["auth.service_account_groups", named!],
+    ] as const) {
+      await sql.unsafe(`REVOKE ALL ON ${table} FROM ${role}`).simple();
+      const warned: unknown[][] = [];
+      const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void warned.push(line));
+      try {
+        // It does not throw: whoever runs it goes on.
+        await asApplication(() => endMissingAccounts(() => false));
+      } finally {
+        warn.mockRestore();
+      }
+      expect(warned.map((line) => line.slice(1))).toEqual([
+        [
+          expect.stringContaining(`could be ended: permission denied for table ${table.replace("auth.", "")} (42501)`),
+          { type: "library.shelf", left: 1 },
+        ],
+      ]);
+      expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
+      await sql.unsafe(grant).simple();
+    }
+    await asApplication(() => endMissingAccounts(() => false));
+    // The other rights that the role had on them, for the tests below.
+    await sql.unsafe(`GRANT ALL ON auth.service_accounts, auth.access, auth.service_account_groups TO ${role}`).simple();
+    expect(accountsToEnd).toEqual([]);
+    expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
+    const [actor] = await resolveHistoryActors([{ account: { kind: "service_account", id: libraryAccounts.gone } }], { locale: "en" });
+    expect(historyActorLabel(actor!, "en")).toBe("Import");
   });
 
   test("it adds an account of a person with rights of its own to an object, reads its level and removes it again", async () => {

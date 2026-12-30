@@ -33,7 +33,12 @@ import { ensureManagedServiceAccount } from "../../../packages/cloud/src/service
 import { toPgTextArray } from "../../../packages/cloud/src/services/postgres";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
-import { type ServiceAccountsBefore, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
+import {
+  accountsToEnd,
+  type ServiceAccountsBefore,
+  takeOverServiceAccounts,
+} from "../../../packages/cloud/src/services/service-account-takeover";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
@@ -44,6 +49,7 @@ import {
   hooks,
   LIBRARY,
   library,
+  libraryProcess,
   METERS,
   meters,
   sensorsBefore,
@@ -64,7 +70,6 @@ const TITLE = "Salaries";
 const PAST = "2001-02-03T04:05:00Z";
 const day = (n: number) => `2026-05-${String(n).padStart(2, "0")}T08:00:00Z`;
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-const fixture = new URL("./service-account-takeover.test-fixture.ts", import.meta.url).pathname;
 
 /** Only what stands in the database, for an account whose keys a test measures itself. */
 type StoredKey = Pick<KeyBefore, "scopes" | "used" | "expires" | "revoked">;
@@ -462,7 +467,7 @@ suiteFor(
       waiting = row!.waiting;
     }
   };
-  /** Accounts of earlier tests whose object is missing go on waiting. A test that counts starts without them. */
+  /** Accounts of earlier tests whose object is missing stay until the end after a start. A test that counts starts without them. */
   const forgetWaiting = () =>
     sql`DELETE FROM auth.service_accounts WHERE taken_over_at IS NULL AND resource_type IN ('bookcase', 'meters_probe')`.execute();
   const failure = async (run: () => Promise<unknown>): Promise<Error> => {
@@ -1034,16 +1039,10 @@ suiteFor(
     expect(own.map((line) => line.slice(1))).toEqual([
       [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 3 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
-      [
-        "Took over service accounts from before",
-        { type: "library.shelf", accounts: 1, removedGrants: 3, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
-      ],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 1, removedGrants: 3, objectMissing: 2, seconds: 40 }],
       [expect.stringMatching(/can take minutes/), { type: "library.shelf", accounts: 2 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 2 }],
-      [
-        "Took over service accounts from before",
-        { type: "library.shelf", accounts: 0, removedGrants: 0, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
-      ],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 0, removedGrants: 0, objectMissing: 2, seconds: 40 }],
     ]);
     const [entry] = await sql<{ metadata: Record<string, unknown> }[]>`SELECT metadata FROM audit.events
       WHERE target_id = ${accountId} AND action = 'service_account.update' AND metadata->>'service' = ${LIBRARY}`;
@@ -1403,7 +1402,7 @@ suiteFor(
   });
 
   describe("an object that is gone", () => {
-    test("leaves its accounts waiting, and the application starts. Once the object is back, the next start takes them over", async () => {
+    test("keeps its accounts during the start, which nothing holds up. If it is back before they end, the next start takes them over", async () => {
       const id = await addShelf();
       const { id: accountId, keys } = await addShelfAccount(id, {
         grant: "admin",
@@ -1555,6 +1554,7 @@ suiteFor(
       for (const order of ["in the order of the numbers", "in the opposite order"])
         test(`the type keeps its name, and ${name}, ${order}`, async () => {
           const own = ++round;
+          accountsToEnd.length = 0;
           const at = (number: string) => `round${own}-${number}`;
           const numbers = Object.keys(objects);
           const inOrder = order === "in the order of the numbers" ? numbers : numbers.toReversed();
@@ -1590,7 +1590,7 @@ suiteFor(
             type: "shelf",
             objects: async (_tx, ids) =>
               ids.map((id) => {
-                // An account of another round, which goes on waiting.
+                // An account of another round.
                 if (!id.startsWith(at(""))) return { before: id, id: null };
                 const today = objects[id.slice(at("").length)];
                 const answer = { before: id, id: today ? at(today) : null };
@@ -1603,7 +1603,7 @@ suiteFor(
               const opened = await levelAtShelf(made[number]!.keys.Import!.token, at(objects[number] ?? number));
               expect([number, opened]).toEqual([number, after[number]!]);
             }
-            // Whatever still waits stood at an object that is gone, and nothing was deleted.
+            // Whatever still waits stood at an object that is gone. The start deletes nothing.
             const left = new Set(await accountsOf());
             expect(accountsBefore.filter((id) => !left.has(id))).toEqual([]);
             for (const number of numbers) {
@@ -1620,6 +1620,25 @@ suiteFor(
           const first = await snapshot();
           await startLibrary(before);
           expect(await snapshot()).toEqual(first);
+
+          // After the start the accounts end whose own object is gone, whoever has the number today. No other one does.
+          const gone = numbers.filter((number) => {
+            const today = answers.get(at(number));
+            return today === null || ended.some((other) => at(other) === today);
+          });
+          const kept = [
+            ...Object.keys(made)
+              .filter((number) => !gone.includes(number))
+              .map((number) => made[number]!.id),
+            ...beside,
+          ];
+          const keptBefore = await Promise.all(kept.map(accountRow));
+          await endMissingAccounts(() => false);
+          expect(accountsToEnd).toEqual([]);
+          for (const number of gone) expect([number, await accountRow(made[number]!.id)]).toEqual([number, undefined]);
+          expect(keptBefore).not.toContain(undefined);
+          expect(await Promise.all(kept.map(accountRow))).toEqual(keptBefore);
+          expect(await sql`SELECT type, id FROM auth.ended_resources ORDER BY type, id`).toEqual(endedBefore);
           if (!living) return;
 
           // A new account at an object of today still works. The end of this object then ends its own accounts only.
@@ -1797,38 +1816,10 @@ suiteFor(
   });
 
   /** One start of the library in a process of its own, which hangs in the middle until it is killed. */
-  const hangingAt = async (...stop: [what: string, nth: string]) => {
-    const child = Bun.spawn({
-      cmd: [process.execPath, "--no-env-file", fixture, ...stop],
-      env: {
-        ...process.env,
-        BUN_OPTIONS: "",
-        DATABASE_URL: database!.url,
-        NATS_SERVERS: requireInfraUrl("nats"),
-        REDIS_URL: requireInfraUrl("valkey"),
-      },
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    const kill = async () => {
-      child.kill("SIGKILL");
-      await child.exited;
-      // PostgreSQL ends the transaction when it notices.
-      for (let open = 1; open; await Bun.sleep(20)) {
-        const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
-        open = row!.n;
-      }
-    };
-    let output = "";
-    for await (const chunk of child.stdout) {
-      output += new TextDecoder().decode(chunk);
-      if (output.includes("stopped here")) return { kill };
-    }
-    await kill();
-    throw new Error(`The library did not stop where it should: ${output}`);
-  };
+  const hangingAt = (...stop: [what: string, nth: string]) =>
+    libraryProcess({ DATABASE_URL: database!.url, NATS_SERVERS: requireInfraUrl("nats"), REDIS_URL: requireInfraUrl("valkey") }, stop, [
+      "stopped here",
+    ]);
 
   describe("an application that hangs in the middle of a package", () => {
     test("holds up no other application, and a second container of it stops with an error that says so", async () => {
