@@ -539,11 +539,12 @@ const reshape = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
     table.removeAttribute("style");
     delete table.dataset.sized;
   }
-  const rowOf = (rows: Element, r?: string) => rows.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
-  for (const row of [...body.rows]) if (!rowOf(fresh, row.dataset.r)) row.remove();
-  [...fresh.rows].forEach((row, at) => {
+  const rowsOf = (part: Element) => part.querySelectorAll<HTMLTableRowElement>(":scope > tr");
+  const rowOf = (part: Element, r?: string) => part.querySelector<HTMLTableRowElement>(`:scope > tr[data-r="${r}"]`);
+  for (const row of rowsOf(body)) if (!rowOf(fresh, row.dataset.r)) row.remove();
+  rowsOf(fresh).forEach((row, at) => {
     const old = rowOf(body, row.dataset.r);
-    if (!old) return body.insertBefore(row, body.rows[at] ?? null);
+    if (!old) return body.insertBefore(row, body.children[at] ?? null);
     while (old.cells.length > row.cells.length) old.lastElementChild!.remove();
     [...row.cells].forEach((cell, c) => {
       const same = old.cells[c];
@@ -1943,7 +1944,12 @@ const enterTable = (view: EditorView, down: boolean) => {
       : t.to < line.from && view.state.doc.lineAt(t.to).number === line.number - 1,
   );
   const wrap = findWrap(view, index);
-  if (!wrap || view.state.readOnly) return false;
+  if (!wrap) return false;
+  if (view.state.readOnly) {
+    // A reader goes into the first or the last row, whose cells take the focus themselves.
+    [...wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[data-c="0"]')].at(down ? 0 : -1)?.focus();
+    return true;
+  }
   choose(view, wrap, { r: down ? 0 : Infinity, c: 0 });
   return true;
 };

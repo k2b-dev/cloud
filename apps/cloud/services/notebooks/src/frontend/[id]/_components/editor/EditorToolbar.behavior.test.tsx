@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { chooseCell, chosenCell } from "../../../../../../../../../packages/ui/test/table-field";
+import { chooseCell, chosenCell, tableField } from "../../../../../../../../../packages/ui/test/table-field";
 
 const loading = createDomTestHarness();
 const { createEditor } = await import("@k2b/editor");
@@ -152,7 +152,7 @@ describe("editor toolbar phone viewport and menus", () => {
       const menu = app.dom.document.getElementById(trigger.getAttribute("aria-controls")!);
       const item = menu?.querySelector<HTMLElement>('[role^="menuitem"]');
       if (!item) throw new Error("Missing toolbar menu item");
-      expect(app.dom.document.activeElement).toBe(cell);
+      expect(app.dom.document.activeElement === tableField(app.view.contentDOM)).toBe(true);
       expect(app.toolbar.style.marginBottom).toBe("336px");
 
       const outside = app.dom.document.createElement("button");

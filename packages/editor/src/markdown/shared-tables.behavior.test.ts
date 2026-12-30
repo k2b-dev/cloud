@@ -72,6 +72,7 @@ describe("Notebook shared table presentation", async () => {
     try {
       expect(cell(h.dom.root, 1, 1).textContent).toBe("3");
       const field = tableField(h.dom.root);
+      HTMLElement.prototype.showPopover ??= () => undefined;
       chooseCell(cell(h.dom.root, 1, 1));
       pressInTable(h.dom.root, "F2");
       expect(field.textContent).toBe("=Hours*1.5");

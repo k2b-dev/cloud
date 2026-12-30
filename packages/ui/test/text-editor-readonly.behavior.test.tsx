@@ -139,7 +139,7 @@ else
       try {
         h.cell().focus();
         expect(h.cell().textContent).toBe("3");
-        expect(h.cell().contentEditable).toBe("false");
+        expect(h.wrap().querySelector<HTMLElement>(".k2b-ste-field")!.contentEditable).toBe("false");
         expect(h.cell().getAttribute("aria-readonly")).toBe("true");
         expect(h.wrap().querySelector("table")!.getAttribute("aria-readonly")).toBe("true");
         expect(getComputedStyle(h.dom.root.querySelector(".k2b-ste-copy-menu")!).visibility).toBe("hidden");
