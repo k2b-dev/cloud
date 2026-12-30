@@ -100,8 +100,39 @@ suite("Gustav's page on the server", () => {
       await next();
     });
     app.get("/app/assistant", ...handler);
-    return app.request(href);
+    app.get("/app/assistant/panel", ...handler);
+    return app.request(href, { headers: { cookie: "session_token=example" } });
   };
+
+  test("whoever has no agent asks Core for one at both addresses, and the page opens whatever Core says", async () => {
+    const asked: string[] = [];
+    let answer = async () => new Response(null, { status: 503 });
+    const core = spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
+      asked.push(`${input.method} ${new URL(input.url).pathname} ${input.headers.get("cookie")}`);
+      return answer();
+    }) as unknown as typeof fetch);
+    try {
+      const open = async (path: string) => {
+        const response = await request(`https://cloud.example.test${path}`);
+        await response.text();
+        return response.status;
+      };
+      const wanted = "POST /api/ai/agents/default session_token=example";
+      expect(await open("/app/assistant")).toBe(200);
+      expect(await open("/app/assistant/panel")).toBe(200);
+      expect(asked).toEqual([wanted, wanted]);
+      answer = async () => {
+        await ai.ensureDefaultAgent({ userId: user.id });
+        return Response.json({});
+      };
+      expect(await open("/app/assistant/panel")).toBe(200);
+      expect(asked).toHaveLength(3);
+      for (const path of ["/app/assistant", "/app/assistant/panel"]) expect(await open(path)).toBe(200);
+      expect(asked).toHaveLength(3);
+    } finally {
+      core.mockRestore();
+    }
+  }, 60_000);
 
   test("a Read page marks only its owner receipt without changing authority, content or decisions", async () => {
     await sql`UPDATE ai.conversations SET last_viewed_at='2026-01-01T00:00:00Z' WHERE short_id=${open}`;
@@ -146,9 +177,10 @@ suite("Gustav's page on the server", () => {
 /**
  * Measured on the test VM (02.12.) with the request scope every app mounts (`aiConfigRequestScope`): 32 statements, and
  * none is read per chat. Without the scope it was 56, because `@k2b/cloud/ai` read its configuration again per function
- * (#4484). A new statement on this path, or a lost scope, shows here first.
+ * (#4484). A new statement on this path, or a lost scope, shows here first. One more asks whether the person has a default
+ * agent (#7312).
  */
-const STATEMENTS = 32;
+const STATEMENTS = 33;
 /**
  * The island's props for that view as the page writes them, measured with it (28.11.): 20,479 B in their comment
  * (`<!--ssr-props:…-->`, #4510). Before: 45,181 B as an escaped attribute, and 247,042 B while the sidebar carried a

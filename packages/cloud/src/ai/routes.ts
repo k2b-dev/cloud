@@ -35,6 +35,7 @@ import { coreSettings } from "../services/settings/api";
 import { resolveAppIdentityPresentation } from "../shared/app-presentation";
 import { readThemeFromCookieHeader } from "../shared/theme";
 import { type AiStoredActionReview, isLegacyActionReview, isUnknownActionOutcome, storedActionReview } from "./action-review";
+import { agentRoutes } from "./agents/agent-routes";
 import { AI_WEBSITE_APPROVAL_TOOL } from "./approvals";
 import { assistantAiSettingsState, peopleAiModels, resolveAssistantAudioModel, selectAssistantAiModel } from "./assistant-models";
 import { AI_AUDIO_MAX_BYTES } from "./audio-format";
@@ -443,6 +444,7 @@ export const aiRoutes = (() => {
       .use("*", noTransform())
       .use(rateLimit())
       .use("*", auth.requireRole("authenticated"))
+      .route("/agents", agentRoutes)
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiWakeupRoutes)

@@ -10,7 +10,7 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { loadPlaceAssistant } from "@k2b/cloud/ai/server";
+import { giveAgentOnOpen, loadPlaceAssistant } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
 import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
@@ -171,6 +171,8 @@ export default ssr<AuthContext>(async (c) => {
       // A Skill's editor: the Skill and its grants. Null: unreadable now, the editor reads it and says so.
       prefsSkill && prefsSkill !== "new" ? loadPublicAiSkill(c, prefsSkill).catch(() => null) : null,
     ]),
+    // Somebody who opens the Assistant for the first time gets their agent. The view shows nothing of it.
+    giveAgentOnOpen(user.id, codeCaller),
   ]);
   const initialPrefs = prefsRead
     ? {

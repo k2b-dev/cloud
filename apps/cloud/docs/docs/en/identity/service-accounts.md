@@ -292,7 +292,20 @@ no application can manage one, and none can have `access: "own"`. The rules for 
 accounts hold here too: the account gets no API key, and no share can give it `admin`.
 It ends with its person.
 
-Cloud has no function yet that creates such an account.
+Core creates the account of a personal agent together with the agent. The account has the
+name of the agent, so a history shows, for example, "Anna Berger via Gustav".
+
+- **Nobody can share with it.** `createAccess()` answers `400` for every level and asks to
+  share with the person instead. The account also cannot join or manage a group. It
+  already reaches everything that its person reaches.
+- **It outlives its agent.** When the agent is deleted, the account is disabled at once and
+  stays until the person is removed. What the agent wrote or created for its person stays
+  theirs. Ask with [`ownActors()`](#what-a-person-and-their-keys-share), which also finds
+  the account of a deleted agent.
+- **It appears in no list.** The keys of a person, the accounts of the organization, the
+  search for people and groups, and the section "Service accounts" of an object leave it out.
+  An administrator reads it by its ID, for example with `cld admin service-accounts show <id>`.
+  The answer says that Core keeps it for an agent, and names the person.
 
 ## Keys have no scopes of their own
 
@@ -794,13 +807,15 @@ the previous secret at once but leaves already issued access tokens valid until 
 | Of the organization | On its record in Accounts, or with `cld admin service-accounts disable` and its name or ID |
 | Of an object, also one that an application [keeps for itself](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application) | On its record in Accounts, or with the same command and its ID |
 | Of a person | On the record of the person, under **API keys**, for each key, or with the same command and the ID of the account |
+| Of a personal agent | With the same command and the ID of the account |
 | Of an application itself | Under **Administration → Apps**, or with `PATCH /api/admin/identity/workloads/<app>`. The account route answers `409` with `SERVICE_ACCOUNT_OF_APP` |
 | Of Code | Where the Code is stopped, under **Administration → Code**. The account route answers `409` with `SERVICE_ACCOUNT_OF_CODE` |
 
 An account that [waits for its application](#accounts-that-wait-for-their-application) cannot
 be made active; the answer is `409` with `SERVICE_ACCOUNT_WAITING`. One that was disabled while
 it waited waits again. A disabled account whose object no longer exists stays disabled; the answer
-is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`.
+is `409` with `SERVICE_ACCOUNT_OBJECT_ENDED`. The account of a personal agent that was deleted stays
+disabled too; the answer is `409` with `SERVICE_ACCOUNT_AGENT_ENDED`.
 
 Creation, status changes, API-key creation, and OAuth client operations are
 recorded as audit events with the administrator as actor and the service

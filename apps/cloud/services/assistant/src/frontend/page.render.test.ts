@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ai from "@k2b/cloud/ai";
 import * as live from "@k2b/cloud/ai/live";
+import * as aiServer from "@k2b/cloud/ai/server";
 import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { AuthContext } from "@k2b/cloud/server";
@@ -112,6 +113,7 @@ beforeEach(() => {
     }),
   );
   spies.push(spyOn(live.aiLive, "cursor").mockResolvedValue("s6t.cloud-live-core.0"));
+  spies.push(spyOn(aiServer, "giveAgentOnOpen").mockResolvedValue());
   spies.push(
     spyOn(ai, "assistantAiSettingsState").mockResolvedValue({
       ok: true,

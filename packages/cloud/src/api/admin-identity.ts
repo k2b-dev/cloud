@@ -305,7 +305,7 @@ export const createAdminIdentityRoutes = (
         tags: ["Service accounts"],
         summary: "Enable or disable a service account; disabled accounts reject every credential immediately",
         description:
-          "Every account of a person, an object or the organization. An account that waits for its app cannot be made active (409); one that was disabled before waits again. The own account of an app and an account of Code are refused (409): stop the app or the Code instead. An account whose object no longer exists cannot be enabled (409).",
+          "Every account of a person, an object or the organization. An account that waits for its app cannot be made active (409); one that was disabled before waits again. The own account of an app and an account of Code are refused (409): stop the app or the Code instead. An account whose object no longer exists cannot be enabled (409), and neither can the account of a personal agent that was deleted (409).",
         responses: { 200: jsonResponse(AdminServiceAccountSchema, "The account with its new status") },
       }),
       v("param", ServiceAccountParamsSchema),

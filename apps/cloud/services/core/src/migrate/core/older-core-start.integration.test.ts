@@ -343,7 +343,12 @@ databaseSuite()("an older Core that starts after the migration", () => {
     const agents = prepareAgents();
     const refused = { errno: "23514" };
     const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
-    const personal = await agents.addPersonal(anna, { isDefault: true });
+    const personal = await agents.addPersonal(anna);
+    const deleted = await agents.addPersonal(anna);
+    await sql`DELETE FROM ai.agents WHERE id = ${deleted.id}::uuid`;
+    const group = idOf(
+      await sql`INSERT INTO auth.groups (cn, name, provider) VALUES ('older-agents', 'older-agents', 'local') RETURNING id`,
+    );
     const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: ben }, level: "read" }] });
     const grant = idOf(await sql`SELECT access_id AS id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`);
     const spare = idOf(await sql`INSERT INTO auth.access (user_id, permission) VALUES (${ben}::uuid, 'read') RETURNING id`);
@@ -353,6 +358,14 @@ databaseSuite()("an older Core that starts after the migration", () => {
       sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${personal.id}::uuid, ${spare}::uuid, 'spare')`,
       sql`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${team.accountId}::uuid`,
       sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${team.accountId}::uuid, 'admin')`,
+      // The default agent stays, a deleted one does not come back, and the account of a personal agent is added to nothing.
+      sql`UPDATE ai.agents SET is_default = false WHERE id = ${personal.id}::uuid`,
+      sql`DELETE FROM ai.agents WHERE id = ${personal.id}::uuid`,
+      sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${deleted.accountId}::uuid`,
+      sql`DELETE FROM auth.service_accounts WHERE id = ${deleted.accountId}::uuid`,
+      sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${personal.accountId}::uuid, 'read')`,
+      sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${personal.accountId}::uuid, ${group}::uuid)`,
+      sql`INSERT INTO auth.group_manager_service_accounts (service_account_id, group_id) VALUES (${personal.accountId}::uuid, ${group}::uuid)`,
     ])
       await expect(statement.execute()).rejects.toMatchObject(refused);
     await expect(sql`DELETE FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`.execute()).rejects.toMatchObject({
@@ -362,7 +375,8 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect(await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid RETURNING id`).toHaveLength(1);
     const left = await sql<{ id: string }[]>`SELECT id FROM ai.agents`;
     expect(left.map((agent) => agent.id)).toEqual([team.id]);
-    expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_user_id = ${anna}::uuid`).toHaveLength(0);
+    await sql`DELETE FROM auth.groups WHERE id = ${group}::uuid`;
     await agents.cleanUp();
   });
 

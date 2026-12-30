@@ -96,7 +96,7 @@ suiteFor(
     person = await agents.addPerson();
     sessionToken = await createTestSession(person);
     const grants = [{ principal: { type: "user", userId: person }, level: "read" }] as const;
-    personal = await addChat({ agentId: (await agents.addPersonal(person, { isDefault: true })).id });
+    personal = await addChat({ agentId: (await agents.addPersonal(person)).id });
     privateChat = await addChat({ agentId: (await agents.addPrivateChats({ grants: [...grants] })).id, privateTo: person });
     team = await addChat({ agentId: (await agents.addTeam({ grants: [...grants] })).id });
   }, 60_000);

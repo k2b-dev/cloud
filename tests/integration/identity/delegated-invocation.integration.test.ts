@@ -473,28 +473,30 @@ suiteFor(
 
   describe("an account beside the session of its person", () => {
     test.each([
-      ["browser", browserOf],
-      ["mobile app", phoneOf],
+      ["agent, browser", accountOf, browserOf],
+      ["agent, mobile app", accountOf, phoneOf],
+      ["personal key, browser", keyAccountOf, browserOf],
     ] as const)(
       "reads and writes in a real application as its person may, and nothing that only the account or somebody else may (%s)",
-      async (_name, signIn) => {
-        const caller = { authority: delegateSessionToAccount(await signIn(anna), await accountOf(anna)) };
+      async (_name, account, signIn) => {
+        const caller = { authority: delegateSessionToAccount(await signIn(anna), await account(anna)) };
         const accountId = invocationAuthorityFromRequest(caller.authority).sub;
         const hers = await createSpace("Of Anna", { user: anna });
-        const ofAccount = await createSpace("Of the account", { account: accountId });
         const his = await createSpace("Of Bert", { user: bert });
+        // Nobody can share with the account of an agent, so only the account of a key can have an entry of its own.
+        const others = account === accountOf ? [his] : [his, await createSpace("Of the account", { account: accountId })];
         expect((await read(caller, hers.shortId)).status).toBe(200);
         const created = await create(caller, hers.shortId, "Written by the account");
         expect(created.status, await created.clone().text()).toBe(200);
         expect(await titles(hers)).toEqual(["Written by the account"]);
-        for (const space of [ofAccount, his]) {
+        for (const space of others) {
           expect([403, 404]).toContain((await read(caller, space.shortId)).status);
           expect((await create(caller, space.shortId, "Not allowed")).ok).toBe(false);
           expect(await titles(space)).toEqual([]);
         }
         // The same answers for the person alone, and through a second application.
         const alone = { authority: await signIn(anna) };
-        for (const space of [hers, ofAccount, his]) {
+        for (const space of [hers, ...others]) {
           const { status } = await read(alone, space.shortId);
           expect((await read(caller, space.shortId)).status).toBe(status);
           expect(await through(caller, "spaces", "space.read", { id: space.shortId })).toBe(status);
