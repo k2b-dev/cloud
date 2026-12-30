@@ -43,10 +43,12 @@ for (const theme of ["light", "dark"])
         const quiet = await line(title);
         const tableQuiet = await line(first);
         const textQuiet = await line(sender);
-        for (const cue of [quiet, tableQuiet, textQuiet]) {
+        for (const cue of [quiet, textQuiet]) {
           expect(cue.line).toBe("underline");
           expect(cue.color).not.toBe(cue.ink);
         }
+        // a table's name stands without a line until the pointer is where a press opens the row
+        expect(tableQuiet.line).toBe("none");
         expect((await line(page.getByText("Preview", { exact: true }))).line).toBe("underline");
         expect((await line(page.getByText("Filed", { exact: true }))).line).toContain("line-through");
         for (const words of ["Yesterday", "PDF", "No attachment", "Sender", "Draft"]) {
@@ -68,10 +70,13 @@ for (const theme of ["light", "dark"])
         expect((await line(sender)).color).toBe(textQuiet.ink);
         await hoverInPlace(width === 390 ? invoice : page.getByRole("cell", { name: "Draft" }).first());
         await settled(page);
-        expect((await line(first)).color).toBe(tableQuiet.ink);
+        expect(await line(first)).toEqual({ line: "underline", ink: tableQuiet.ink, color: tableQuiet.ink });
         if (width === 1440) {
           const revise = page.getByRole("button", { name: "Revise" });
           const disabled = page.locator('.k2-btn[aria-disabled="true"]');
+          // under the pointer the row's grey is the button's own at rest, so the button stands one step further there
+          await hoverInPlace(page.getByRole("cell", { name: "Draft" }).first());
+          await settled(page);
           const off = await fill(disabled);
           await hoverInPlace(disabled);
           await settled(page);
@@ -88,13 +93,13 @@ for (const theme of ["light", "dark"])
           const tintBefore = await fill(cell);
           await hoverInPlace(cell);
           await settled(page);
-          expect(await fill(cell)).toBe(tintBefore);
+          // a marked row answers the pointer too, one step stronger than at rest
+          expect(await fill(cell)).not.toBe(tintBefore);
           const opener = cell.getByRole("button");
-          const active = await line(opener);
-          expect(active.color).toBe(active.ink);
+          expect((await line(opener)).line).toBe("underline");
           await hoverInPlace(page.getByRole("checkbox", { name, exact: true }));
           await settled(page);
-          expect((await line(opener)).color).not.toBe(active.ink);
+          expect((await line(opener)).line).toBe("none");
         }
         await page.mouse.move(0, 790);
         await page.keyboard.press("Tab");
@@ -109,9 +114,11 @@ for (const theme of ["light", "dark"])
         await settled(page);
         expect((await line(sender)).color).toBe(textQuiet.ink);
         expect(await sender.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
+        // in a table the focus is the ring alone
         await invoice.focus();
         await settled(page);
-        expect((await line(first)).color).toBe(tableQuiet.ink);
+        expect((await line(first)).line).toBe("none");
+        if (width === 1440) expect(await first.evaluate((node) => getComputedStyle(node).outlineStyle)).toBe("solid");
         await edit.click();
         expect(await page.evaluate(() => location.hash)).toBe("#edit");
         expect(errors).toEqual([]);

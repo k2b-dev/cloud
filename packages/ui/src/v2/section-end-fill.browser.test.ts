@@ -103,7 +103,8 @@ for (const width of [1440, 390])
                 .filter((element) => element.getClientRects().length > 0)
                 .at(-1)!
                 .getBoundingClientRect();
-              const x = section.left + section.width / 2;
+              // beside the middle, where a table of two columns has its line
+              const x = section.left + section.width / 2 - 8;
               return {
                 section: [section.top, section.height],
                 last: [last.top, last.height],

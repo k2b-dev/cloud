@@ -180,18 +180,29 @@ for (const theme of ["light", "dark"])
             }
             expect(await chip.ariaSnapshot()).toContain(direction === "in" ? 'img "incoming"' : 'img "outgoing"');
           }
-          const styles = await page.locator("tbody tr").evaluate((row) => {
-            const pairs = new Set<string>();
+          // the row's three looks: the name a step bolder (the table sets it, #7367), the quiet line under it and the
+          // amounts in the weight of the row; a badge and a mark look the same, and nothing else has words here
+          const looks = await page.locator("tbody tr").evaluate((row) => {
+            const found: Record<string, string[]> = {};
             const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
             while (walker.nextNode()) {
               const parent = walker.currentNode.parentElement;
               if (!walker.currentNode.textContent?.trim() || !parent || parent.closest(".ti")) continue;
+              const kind = parent.closest(".k2-chip[data-kind=amount]")
+                ? "amount"
+                : parent.closest(".k2-cell-line[data-second]")
+                  ? "quiet line"
+                  : parent.closest(".k2-cell-line[data-name]")
+                    ? "name"
+                    : "other";
               const style = getComputedStyle(parent);
-              pairs.add(`${style.fontSize}/${style.fontWeight}`);
+              const look = `${style.fontSize}/${style.fontWeight}`;
+              found[kind] ??= [];
+              if (!found[kind].includes(look)) found[kind].push(look);
             }
-            return [...pairs];
+            return found;
           });
-          expect(styles.length).toBeLessThanOrEqual(2);
+          expect(looks).toEqual({ name: ["13px/500"], "quiet line": ["12px/400"], amount: ["13px/400"] });
         } finally {
           await page.close();
         }
