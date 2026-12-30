@@ -324,7 +324,7 @@ const withPage = async (
 
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const question = (tab: Page) => tab.getByRole("alertdialog");
-const row = (tab: Page, name: string) => tab.locator("#root .k2-row").filter({ hasText: name });
+const row = (tab: Page, name: string) => tab.locator("#root .k2-virtual-item > .k2-row").filter({ hasText: name });
 const openAccount = async (tab: Page, name: string) => {
   await row(tab, name).getByRole("button", { name }).click();
   const opened = dialog(tab, "Service account");
