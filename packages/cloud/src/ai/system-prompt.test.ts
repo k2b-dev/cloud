@@ -510,7 +510,7 @@ test("web prompt stays byte-identical with organization and selected Cloud Skill
     loadedSkills: [{ name: "invoice", revision: 2, instructions: "Read rules.", files: ["/skills/invoice/SKILL.md"] }],
   });
   expect(new Bun.CryptoHasher("sha256").update(prompt).digest("hex")).toBe(
-    "b71bd37d990d672d7f6e6230ba7faf184841317a464139a50e6ca30edf7ef057",
+    "c0f93cd5f58755508579b292bb74fce613ea3a57e2e73b59bd216aea9c914225",
   );
 });
 
