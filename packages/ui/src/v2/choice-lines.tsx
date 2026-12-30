@@ -36,21 +36,29 @@ export const lineIds = (option: Details, id: string) =>
     option.unavailable !== undefined && `${id}-reason`,
   ].filter((each): each is string => !!each);
 
-const leading = (line: ChoiceLine) => (typeof line === "object" ? line : undefined);
-const wordsOf = (line: ChoiceLine) => (typeof line === "string" ? line : [line.strong, line.text].filter(Boolean).join(" "));
+/** The parts of a line in their order. The space belongs to the text: Chromium keeps a space of its own from a screen reader. */
+const partsOf = (line: ChoiceLine): { icon?: string; strong?: string; text?: string } =>
+  typeof line === "string" ? { text: line } : { ...line, text: line.text && ` ${line.text}` };
 
-/** A line that only holds its room: its words come from the styles, so no search, copy or screen reader finds them. */
-const Unseen = (props: { line: ChoiceLine }) => (
-  <Show when={leading(props.line)} fallback={<span data-text={wordsOf(props.line)} />}>
-    {(line) => (
-      <>
-        <Show when={line().icon}>{(icon) => <Icon name={icon()} />}</Show>
-        <span>
-          <span class="k2-choice-strong" data-text={line().strong} /> <span data-text={line().text} />
-        </span>
-      </>
-    )}
-  </Show>
+/** `unseen`: the words come from the styles, so no search, copy or screen reader finds them. */
+const Words = (props: { text: string; strong?: boolean; unseen?: boolean }) => (
+  <span class={props.strong ? "k2-choice-strong" : undefined} data-text={props.unseen ? props.text : undefined}>
+    {props.unseen ? undefined : props.text}
+  </span>
+);
+
+/**
+ * A quiet line, or an `unseen` one that only holds its room. Both have the same parts with the same words, so they are
+ * equally wide to the last fraction of a pixel and break at the same places.
+ */
+const Line = (props: { line: ChoiceLine; unseen?: boolean }) => (
+  <>
+    <Show when={partsOf(props.line).icon}>{(icon) => <Icon name={icon()} />}</Show>
+    <span>
+      <Show when={partsOf(props.line).strong}>{(text) => <Words text={text()} strong unseen={props.unseen} />}</Show>
+      <Show when={partsOf(props.line).text}>{(text) => <Words text={text()} unseen={props.unseen} />}</Show>
+    </span>
+  </>
 );
 
 /**
@@ -77,23 +85,12 @@ export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element
       {(meta) => (
         <span class="k2-choice-meta">
           <span class="k2-choice-line" id={props.id}>
-            <Show when={leading(meta())} fallback={wordsOf(meta())}>
-              {(line) => (
-                <>
-                  <Show when={line().icon}>{(icon) => <Icon name={icon()} />}</Show>
-                  <span>
-                    <span class="k2-choice-strong">{line().strong}</span>
-                    {/* the space belongs to the text: Chromium leaves a space of its own out of what it hands to a screen reader */}
-                    {line().text && ` ${line().text}`}
-                  </span>
-                </>
-              )}
-            </Show>
+            <Line line={meta()} />
           </span>
           <Show when={props.option.reserve}>
             {(reserve) => (
               <span class="k2-choice-line" data-other="" aria-hidden="true">
-                <Unseen line={reserve()} />
+                <Line line={reserve()} unseen />
               </span>
             )}
           </Show>
@@ -124,7 +121,7 @@ const NeededLines = (props: { options: readonly (Details & { label: string })[];
               <Show when={line}>
                 {(line) => (
                   <span class="k2-choice-line k2-choice-need-meta">
-                    <Unseen line={line()} />
+                    <Line line={line()} unseen />
                   </span>
                 )}
               </Show>

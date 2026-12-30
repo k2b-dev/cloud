@@ -9666,6 +9666,8 @@
 }
 .k2-ui .k2-choice-need > .k2-choice-need-meta {
   font: var(--k2-t-meta);
+  /* not 0, as a line that is shown has: its longest word counts, also past the 200 px */
+  min-width: auto;
 }
 .k2-ui .k2-choice-need > .k2-choice-need-end {
   grid-column: 2;

@@ -15,6 +15,8 @@ export type Scene = {
   locked?: string[];
   /** The page holds no value: the choice keeps its own. */
   own?: boolean;
+  /** The page hears of a change and keeps its value. */
+  declines?: boolean;
   required?: boolean;
   dialog?: "usual" | "wide";
   error?: string;
@@ -117,6 +119,7 @@ export const Fixture = (props: { scene: Scene }) => {
     };
   const change = (next: string | string[]) => {
     calls.push(next);
+    if (scene.declines) return;
     setValue(typeof next === "string" ? [next] : next);
   };
   const choice = () => (

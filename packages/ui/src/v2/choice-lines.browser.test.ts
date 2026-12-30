@@ -9,6 +9,7 @@ import { paintedContrast } from "../../test/painted-contrast";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-choice-lines.client";
 import type { Scene } from "../../test/v2-choice-lines.fixture";
+import type { ChoiceLine as Line } from "./choice-lines";
 
 // Options of a Choice with an end, a quiet line people should notice, and one that is locked with its reason: as points,
 // as boxes and as cards. Made on the server and hydrated, so every test starts from the picture a person sees first.
@@ -192,6 +193,86 @@ for (const kind of kinds) {
       expect(await boxesOf(page)).toEqual(places);
     }));
 
+  // the marks alone can look right while the browser holds another answer, so every step reads both
+  for (const own of [false, true])
+    test(`${kind}: the form sends what shows as chosen after every step of a long walk, the ${own ? "choice" : "page"} holds the value`, () =>
+      withScene({ kind, lang: "en", value: ["a"], locked: [], own }, async (page) => {
+        const wrong = await page.evaluate(
+          ({ several, own }) => {
+            let seed = 7026;
+            const random = (below: number) => {
+              seed = (seed * 48271) % 2147483647;
+              return seed % below;
+            };
+            const values = ["a", "b", "c", "d"];
+            const some = (count: number) => values.filter(() => random(4) < count);
+            const inputs = () => [...document.querySelectorAll<HTMLInputElement>("label input")];
+            const steps = {
+              press: () => {
+                const open = inputs().filter((one) => !one.disabled);
+                const input = open[random(open.length || 1)];
+                input?.click();
+                return input?.value;
+              },
+              lock: () => {
+                const locked = random(2)
+                  ? inputs()
+                      .filter((one) => one.checked)
+                      .map((one) => one.value)
+                  : some(2);
+                window.__choice.lock(locked);
+                return locked;
+              },
+              unlock: () => {
+                window.__choice.lock([]);
+              },
+              value: () => {
+                if (own) return;
+                const next = several ? some(2) : [values[random(4)]!];
+                window.__choice.setValue(next);
+                return next;
+              },
+              // some leave, come back or change places
+              options: () => {
+                const next = some(3);
+                if (random(2)) next.reverse();
+                window.__choice.setOptions((all) =>
+                  next.map((value) => all.find((one) => one.value === value) ?? { value, label: value, end: { text: "12 €" } }),
+                );
+                return next;
+              },
+            };
+            const names = ["press", "press", "press", "lock", "lock", "unlock", "value", "options"] as const;
+            const path: string[] = [];
+            for (let step = 0; step < 300; step++) {
+              const name = names[random(names.length)]!;
+              path.push(`${name} ${steps[name]() ?? ""}`);
+              const all = inputs();
+              const shown = all.filter((one) => one.closest("label")!.querySelector(".k2-mark [data-checked]"));
+              const list = (some: HTMLInputElement[]) => some.map((one) => one.value).join();
+              const found = `holds ${list(all.filter((one) => one.checked))} sends ${new FormData(document.querySelector("form")!).getAll("invoice")}`;
+              if (found !== `holds ${list(shown)} sends ${list(shown.filter((one) => !one.disabled))}`)
+                return `step ${step}, ${path.slice(-6).join("; ")}: shows ${list(shown)} ${found}`;
+            }
+            return "";
+          },
+          { several: kind === "boxes", own },
+        );
+        expect(wrong).toBe("");
+      }));
+
+  test(`${kind}: a change the page declines leaves the form as the choice shows it`, () =>
+    withScene({ kind, lang: "en", value: ["b"], locked: ["b"], declines: true }, async (page) => {
+      const several = kind === "boxes";
+      await card(page, "a").click();
+      expect(await state(page)).toEqual({ sent: [], calls: [several ? ["a", "b"] : "a"], shown: ["b"] });
+      await page.evaluate(() => window.__choice.lock([]));
+      expect(await state(page)).toMatchObject({ sent: ["b"], shown: ["b"] });
+      await option(page, "c").focus();
+      await page.keyboard.press("Space");
+      expect(await state(page)).toMatchObject({ sent: ["b"], shown: ["b"] });
+    }));
+
   test(`${kind}: the focus stays with its option when the order changes, and with the group when all are locked`, () =>
     withScene({ kind, lang: "en", value: ["b"], locked: [] }, async (page) => {
       await option(page, "b").focus();
@@ -340,29 +421,96 @@ for (const kind of kinds) {
       { width: 1440 },
     ));
 
+  test(`${kind}: a line keeps its height when it changes places with \`reserve\`, also where it only just fits`, () =>
+    withScene(
+      { kind, lang: "de" },
+      async (page) => {
+        const found = await page.evaluate(() => {
+          const root = document.getElementById("root")!;
+          const short = { strong: "Abholung" };
+          const lines: Line[] = [
+            { icon: "map-pin", strong: "Andere Adresse in einer anderen Stadt", text: "Am Hafen 3" },
+            { strong: "Andere Adresse:", text: "Tulpenweg 7, 54321 Beispielstadt" },
+            { icon: "map-pin", strong: "Different address", text: "AV Wharf 3" },
+            "Lindenweg 14, 12345 Musterstadt, im Hof links",
+          ];
+          const show = (meta: Line, reserve: Line) =>
+            window.__choice.setOptions((all) =>
+              all.map(({ value }) => ({ value, label: `Rechnung ${value}`, end: { text: "10.064,90 € → 10.084,90 €" }, meta, reserve })),
+            );
+          const heights = (widths: number[]) =>
+            widths.map((width) => {
+              root.style.width = `${width}px`;
+              return document.querySelector('[data-k2-part="Choice"]')!.getBoundingClientRect().height;
+            });
+          return lines.map((line) => {
+            show(line, short);
+            root.style.width = "900px";
+            const words = document.querySelector(".k2-choice-line")!.lastChild!;
+            const range = document.createRange();
+            range.selectNodeContents(words);
+            const [text, room] = [range.getBoundingClientRect(), document.querySelector(".k2-choice-meta")!.getBoundingClientRect()];
+            // the width at which the line fits exactly, and a few steps of 1/64 px, the finest a browser lays out
+            const exact = 900 - (room.right - text.right);
+            const widths = Array.from({ length: 9 }, (_, index) => exact + (index - 4) / 64);
+            const one = heights(widths);
+            show(short, line);
+            return { one, other: heights(widths) };
+          });
+        });
+        for (const { one, other } of found) {
+          expect(other).toEqual(one);
+          // the line fitted at some of the widths and not at others
+          expect(new Set(one).size).toBe(2);
+        }
+      },
+      // one card in each row
+      { width: 1000 },
+    ));
+
   for (const [lang, amount] of [
     ["en", "€10,064.90 → €10,084.90"],
     ["de", "10.064,90 € → 10.084,90 €"],
     ["de", "12 €"],
   ] as const)
-    test(`${kind}: the words and the reason keep whole words with ${amount}, at every width`, () =>
+    test(`${kind}: the words, the quiet line and the reason keep whole words with ${amount}, at every width`, () =>
       withScene(
         { kind, lang, options: "amounts", locked: ["b", "c", "d"] },
         async (page) => {
           const found = await page.evaluate((amount) => {
             const root = document.getElementById("root")!;
+            // one word that is wider than the room a quiet line asks for, plain, stronger, and beside a sign
+            const word = "Bundesausbildungsförderungsgesetz";
+            const metas = [
+              word,
+              { icon: "map-pin", strong: `${word}:`, text: "Lindenweg 14" },
+              "Lindenweg 14",
+              { strong: "Neu", text: word },
+            ];
             window.__choice.setOptions((all) =>
-              all.map((one) => ({
+              all.map((one, index) => ({
                 ...one,
                 picture: undefined,
                 end: { text: amount },
+                meta: metas[index],
                 // one long word alone is a reason too
                 unavailable: one.value === "c" ? "Zahlungsverkehrsabkommen" : one.unavailable,
               })),
             );
             const range = document.createRange();
             const lines = () => new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+            const wide = () => [...range.getClientRects()].reduce((sum, rect) => sum + rect.width, 0);
             const wrong: string[] = [];
+            const torn = (part: Element, room: number, width: number) => {
+              const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+              for (let text = texts.nextNode(); text; text = texts.nextNode())
+                for (const word of text.textContent!.matchAll(/\S+/g)) {
+                  range.setStart(text, word.index);
+                  range.setEnd(text, word.index + word[0].length);
+                  // only a word that is wider than the whole option may break
+                  if (lines() > 1 && wide() <= room) wrong.push(`${width} ${word[0]}`);
+                }
+            };
             for (let width = 260; width <= 760; width += 4) {
               root.style.width = `${width}px`;
               for (const reason of document.querySelectorAll(".k2-choice-reason")) {
@@ -370,13 +518,12 @@ for (const kind of kinds) {
                 const top = reason.getBoundingClientRect().top;
                 if (above.some((part) => part.getBoundingClientRect().bottom > top + 0.1)) wrong.push(`${width} reason not below`);
               }
+              for (const line of document.querySelectorAll(".k2-choice-meta > .k2-choice-line:not([data-other])")) {
+                const sign = line.querySelector(".k2-icon") ? 18 : 0;
+                torn(line, line.closest(".k2-choice-copy, .k2-tile-button-copy")!.clientWidth - sign, width);
+              }
               for (const part of document.querySelectorAll(".k2-choice-reason, .k2-choice-text, .k2-tile-button-title")) {
-                const text = part.firstChild!;
-                for (const word of text.textContent!.matchAll(/\S+/g)) {
-                  range.setStart(text, word.index);
-                  range.setEnd(text, word.index + word[0].length);
-                  if (lines() > 1) wrong.push(`${width} ${word[0]}`);
-                }
+                torn(part, Number.POSITIVE_INFINITY, width);
                 range.selectNodeContents(part);
                 if (lines() > 6) wrong.push(`${width} ${lines()} lines`);
               }
