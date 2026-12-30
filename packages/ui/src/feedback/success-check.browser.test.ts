@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../test/browser";
+import { iconFontFile, iconSheet } from "../../test/icon-font";
 
 // `celebrate` draws the success check once when it appears: the ring closes, the check follows, the mark springs up,
 // all within a second. It sits where the glyph sat, at the glyph's size and colour, and reduced motion, from the
 // operating system or from `data-k2b-motion="reduced"`, shows the finished check at once.
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
-const fontCss = resolve(ui, "node_modules/@tabler/icons-webfont/dist/tabler-icons.min.css");
 const ORIGIN = "http://success-check.test";
 const TEST_TIMEOUT = 30_000;
 const STILL = "matrix(1, 0, 0, 1, 0, 0)";
@@ -51,15 +51,16 @@ const open = async (place: Place, celebrate: boolean, motion: "full" | "host" | 
   if (motion === "os") await page.emulateMedia({ reducedMotion: "reduce" });
   await page.route(`${ORIGIN}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: iconSheet() });
     if (path === "/") {
       const host = motion === "host" ? ' data-k2b-motion="reduced"' : "";
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"${host}><head><link rel="stylesheet" href="/font/tabler-icons.min.css"><style>${css}</style></head>
+        body: `<!doctype html><html lang="en"${host}><head><link rel="stylesheet" href="/tabler-icons.css"><style>${css}</style></head>
           <body class="k2b-ui" style="margin:0"></body></html>`,
       });
     }
-    return route.fulfill({ path: resolve(dirname(fontCss), path.replace(/^\/font\//, "")) });
+    return route.fulfill({ path: iconFontFile(path) });
   });
   await page.goto(`${ORIGIN}/`);
   await page.evaluate(() => document.fonts.load('1em "tabler-icons"'));

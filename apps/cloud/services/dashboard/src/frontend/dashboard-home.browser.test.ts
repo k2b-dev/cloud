@@ -5,6 +5,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../packages/ui/test/dialog-small-window";
+import { iconFontFile, iconSheet } from "../../../../../../packages/ui/test/icon-font";
 import type { DashboardAppSummary, DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -220,12 +221,7 @@ beforeAll(async () => {
   );
   // The fonts Core serves: text wraps and icons take their height as on a real page.
   const uiDist = resolve(ui, "dist");
-  const icons = await Bun.file(resolve(uiDist, "tabler.css")).text();
-  const iconFont = /tabler-icons-[\w-]+\.woff2/.exec(icons)![0];
-  const fonts = [
-    (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/"),
-    icons.replace(/\.\/tabler-icons-[\w-]+\.woff2/, `/${iconFont}`),
-  ];
+  const fonts = [(await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "/fonts/"), iconSheet()];
   const css = ["@layer properties, theme, base, components, utilities;", ...fonts, ...outputs, v2].join("\n");
   server = Bun.serve({
     port: 0,
@@ -237,7 +233,8 @@ beforeAll(async () => {
         scripts.push(url.pathname);
         return new Response(script, { headers: { "content-type": "text/javascript" } });
       }
-      if (url.pathname.startsWith("/fonts/") || url.pathname === `/${iconFont}`)
+      if (url.pathname.startsWith("/icon-font/")) return new Response(Bun.file(iconFontFile(url.pathname)));
+      if (url.pathname.startsWith("/fonts/"))
         return new Response(Bun.file(resolve(uiDist, url.pathname.slice(1))), { headers: { "content-type": "font/woff2" } });
       if (url.pathname === "/") {
         const lang = url.searchParams.get("lang") ?? "en";

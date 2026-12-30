@@ -45,7 +45,7 @@ const withPage = async (
   const errors = pageErrors(page);
   await page.route("http://filter-search.test/**", (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.startsWith("/fonts/") || /^\/tabler-icons-[a-f0-9]+\.woff2$/.test(path))
+    if (path.startsWith("/fonts/") || path.startsWith("/tabler-icons"))
       return route.fulfill({ body: readFileSync(resolve(dist, `.${path}`)) });
     return route.fulfill({
       contentType: "text/html",

@@ -35,10 +35,12 @@ describe("@k2b/ui standalone SSR fixture", () => {
     expect(css).toContain(".k2-settings-rail");
     expect(css).toContain(".ti-settings");
 
-    const fontName = css.match(/tabler-icons-[^)"']+\.(?:woff2|woff|ttf)/)?.[0];
-    expect(fontName).toBeTruthy();
-    const font = await app.request(`/${fontName}`);
-    expect(font.status).toBe(200);
-    expect(font.headers.get("content-type")).toContain("font/");
+    const fonts = [...css.matchAll(/url\(\.\/(tabler-icons-[^)]+\.woff2)\)/g)].map((match) => match[1]!);
+    expect(fonts.length).toBeGreaterThan(0);
+    for (const name of fonts) {
+      const font = await app.request(`/${name}`);
+      expect(font.status, name).toBe(200);
+      expect(font.headers.get("content-type"), name).toContain("font/");
+    }
   });
 });

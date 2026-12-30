@@ -5,6 +5,7 @@ import type { Browser } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { inlineIconSheet } from "../../test/icon-font";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 
 // A chip with a state and a symbol shows one mark before its word: the symbol, in the state's colour, never the
@@ -18,11 +19,7 @@ let icons: string;
 let browser: Browser;
 beforeAll(async () => {
   // the real icon font, without a server or network: where the ink stands is the font's and the engine's
-  icons = readFileSync(resolve(import.meta.dir, "../../dist/tabler.css"), "utf8");
-  for (const match of icons.matchAll(/url\(([^)]+\.woff2[^)]*)\)/g)) {
-    const font = readFileSync(resolve(import.meta.dir, "../../dist", match[1]!.split("?")[0]!));
-    icons = icons.replace(match[0], `url(data:font/woff2;base64,${font.toString("base64")})`);
-  }
+  icons = inlineIconSheet();
   browser = await launchBrowser();
 }, launchHookMs);
 afterAll(async () => {
