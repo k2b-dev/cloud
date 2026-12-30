@@ -516,11 +516,11 @@ describe("calendar of all Spaces and apps", () => {
         const failing = new Set<string>();
         const { page, errors, close } = await open(view, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "en", failing });
         try {
-          await settled(page);
+          await readAround(page);
           for (const { appId } of SOURCES) failing.add(appId);
           const both = [page.locator(NOTICE), page.locator(".k2-tcal-head", { hasText: "Not loaded" })];
-          // Far enough that nothing of it was read ahead.
-          for (let turns = 0; turns < 8 && !(await both[1]!.isVisible()); turns++) {
+          // A phone reads eleven weeks ahead, so it takes that many until the first week that nobody read.
+          while (!(await both[1]!.isVisible())) {
             await page.locator(".k2-tcal-head").getByRole("button", { name: "Next week" }).click();
             await settled(page);
           }
