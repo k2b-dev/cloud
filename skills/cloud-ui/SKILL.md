@@ -59,6 +59,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 - Keep port CSS inside the approved drawing boundary. Follow `mockups.md` section 3 for `data-port` and nested ports.
 - Use `chooseFiles()` from `@k2b/cloud/browser/files`. Offer `SaveFilesButton` or `saveFiles()` for each download.
 - Show open approvals only through `Approvals` from `@k2b/cloud/approvals/ui`.
+- On the page of an object whose type declares `serviceAccounts`, show `<ServiceAccounts type id />` from `@k2b/cloud/access/v2` to people with `admin`.
 
 ### Page
 
