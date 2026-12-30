@@ -16,6 +16,7 @@ import { aiModelAccess } from "../../../packages/cloud/src/ai/model-access";
 import { aiSkills } from "../../../packages/cloud/src/ai/skills";
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
+import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
@@ -207,6 +208,21 @@ const sensorAccounts = {
   },
 } satisfies Record<string, AccountBefore>;
 
+/**
+ * Metrics tokens and source keys of Pulse as Cloud 0.102.0 stores them, each with how many permissions its account has.
+ * The key opens its object without any of them.
+ */
+const keysWithoutPermission = [
+  { application: "gateway-ops", type: "metrics", scopes: ["metrics:read"] },
+  { application: "pulse", type: "pulse_source", scopes: ["pulse:ingest", "write"] },
+].flatMap((source) => [
+  { ...source, object: "0-none", grants: 0, enters: false },
+  { ...source, object: "1-one", grants: 1, enters: false },
+  { ...source, object: "2-two", grants: 2, enters: false },
+  { ...source, object: "3-only-entry", grants: 0, enters: true },
+  { ...source, object: "4-entry-and-one", grants: 1, enters: true },
+]);
+
 type Made = { id: string; keys: Record<string, { id: string; token: string }> };
 
 suiteFor(
@@ -219,7 +235,7 @@ suiteFor(
   let listed: Record<string, unknown>[];
   let person: string;
   let administrator: string;
-  const made = { shelves: {} as Record<string, Made>, sensors: {} as Record<string, Made> };
+  const made = { shelves: {} as Record<string, Made>, sensors: {} as Record<string, Made>, withoutPermission: [] as Made[] };
   const shelf = { main: "", second: "", elsewhere: "", old: {} as Record<string, string> };
   const sensor = { main: "", other: "", old: {} as Record<string, string> };
 
@@ -490,6 +506,13 @@ suiteFor(
     for (const [name, account] of Object.entries<AccountBefore>(sensorAccounts))
       made.sensors[name] = await addAccount([METERS, "meters_probe", sensor.old[sensor.main]!], account);
     await enter(LIBRARY, made.shelves.sameObject!.id, "read");
+    for (const { application, type, object, scopes, grants, enters: own } of keysWithoutPermission) {
+      const account = await addAccount([application, type, object], { keys: { Import: { scopes } } });
+      made.withoutPermission.push(account);
+      for (let n = 0; n < grants; n++)
+        await sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'read')`;
+      if (own) await enter(application, account.id, "read");
+    }
     const query = (await Bun.file(notes).text()).match(/```sql\n(SELECT account\.name[^`]*)```/)?.[1];
     if (!query) throw new Error("The update notes have no query for accounts with other access");
     listed = await sql.unsafe<Record<string, unknown>[]>(query);
@@ -711,23 +734,60 @@ suiteFor(
     expect(clients!.n).toBe(2);
   });
 
-  test("the query in the update notes lists the accounts that have access at more than their own object", async () => {
-    const expected = Object.entries<AccountBefore>(shelfAccounts)
-      .filter(([, account]) => account.grantElsewhere)
-      .map(([, { at }]) => ({
-        name: `${TITLE} API keys`,
+  test("the query in the update notes lists exactly the accounts that lose access", async () => {
+    const shelves = Object.entries<AccountBefore>(shelfAccounts);
+    const withMore = shelves.filter(([, account]) => account.grantElsewhere);
+    expect(withMore).toHaveLength(4);
+    // An account whose single permission is the one at its own object keeps it.
+    expect(shelves.filter(([, account]) => account.grant && !account.grantElsewhere)).toHaveLength(3);
+    const name = `${TITLE} API keys`;
+    const expected = [
+      ...withMore.map(([, { at }]) => ({
+        name,
         application: LIBRARY,
         type: "bookcase",
         object: shelf.old[at === "main" ? shelf.main : shelf.second]!,
         grants: 2,
-      }));
-    expect(expected).toHaveLength(4);
+      })),
+      ...keysWithoutPermission
+        .filter(({ grants }) => grants > 0)
+        .map(({ application, type, object, grants }) => ({ name, application, type, object, grants })),
+    ].sort((a, b) => a.application.localeCompare(b.application));
     expect(listed.map((row) => ({ ...row }))).toEqual(expected);
-    // The takeover removed something from exactly these.
-    const removed = await sql<{ id: string }[]>`SELECT target_id AS id FROM audit.events
-      WHERE action = 'service_account.update' AND metadata->>'service' = ${LIBRARY} AND (metadata->>'removedGrants')::int = 1`;
-    const withMore = Object.entries<AccountBefore>(shelfAccounts).filter(([, account]) => account.grantElsewhere);
-    expect(removed.map((row) => row.id).sort()).toEqual(withMore.map(([name]) => made.shelves[name]!.id).sort());
+
+    const point = {
+      protocolVersion: CAPABILITY_PROTOCOL_VERSION,
+      types: {
+        point: {
+          title: "Point",
+          description: "Where values arrive or leave",
+          serviceAccounts: { levels: ["write"], authorize: async (_tx, { id }) => ok({ id, level: "admin" }) },
+        },
+      },
+    } satisfies CapabilityDefinitions;
+    for (const { application, type, scopes } of new Map(keysWithoutPermission.map((key) => [key.application, key])).values())
+      await as(application, () =>
+        takeOverServiceAccounts(point, "point", {
+          type,
+          objects: async (_tx, ids) => ids.map((id) => ({ before: id, id })),
+          scopes: Object.fromEntries(scopes.map((scope) => [scope, "write"])),
+        }),
+      );
+    // The takeover removed as many as the query says, and nothing from any other account.
+    const removed = await sql<{ id: string; grants: number }[]>`
+      SELECT target_id AS id, (metadata->>'removedGrants')::int AS grants FROM audit.events
+      WHERE action = 'service_account.update' AND metadata->>'removedGrants' IS NOT NULL`;
+    const expectedRemoved = [
+      // The one at its own object is not removed.
+      ...withMore.map(([key]) => ({ id: made.shelves[key]!.id, grants: 1 })),
+      ...keysWithoutPermission
+        .map(({ grants }, index) => ({ id: made.withoutPermission[index]!.id, grants }))
+        .filter(({ grants }) => grants),
+    ];
+    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
+    expect(removed.map((row) => ({ ...row })).sort(byId)).toEqual(expectedRemoved.sort(byId));
+    for (const [index, { application, enters: own }] of keysWithoutPermission.entries())
+      expect(await entryIn(application, made.withoutPermission[index]!.id)).toEqual(own ? ["read"] : []);
   });
 
   test("no name holds the title of the object any more, and no entry holds a secret", async () => {
