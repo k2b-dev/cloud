@@ -11,6 +11,7 @@ import { migrate as changeOver } from "../../../apps/cloud/services/core/src/mig
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
 import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
+import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
@@ -19,7 +20,7 @@ import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_places", "ai.agent_rules", "ai.agents"];
+const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules", "ai.agents"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
@@ -224,6 +225,8 @@ databaseSuite()("an application with a database role of its own", () => {
         "DELETE FROM ai.agent_access",
         "INSERT INTO ai.agent_places (agent_id, type, id, title, level) SELECT gen_random_uuid(), 'mail.mailbox', '1', 'Example', 'read'",
         "DELETE FROM ai.agent_changeover",
+        "UPDATE ai.agent_jobs SET state = 'running'",
+        "DELETE FROM ai.agent_jobs",
       ];
       for (const statement of [...writes, ...AGENT_TABLES.map((name) => `SELECT 1 FROM ${name}`)])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
@@ -236,6 +239,26 @@ databaseSuite()("an application with a database role of its own", () => {
       ).toBe("23514");
     } finally {
       await agents.cleanUp();
+    }
+  });
+
+  test("it writes messages and turns and deletes a chat with a job, and needs no right on the jobs for that", async () => {
+    const jobs = prepareJobs();
+    try {
+      const job = await jobs.add({ state: "running" });
+      const other = await jobs.add();
+      await asApplication(async () => {
+        await jobs.addMessage(job);
+        const turn = await jobs.addTurn(job);
+        await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE id = ${turn}::uuid`;
+        // The database looks for the job with its own rights, also when it refuses the job of another chat.
+        const foreign = async () => jobs.addTurn({ ...job, id: other.id });
+        expect(await refused(foreign)).toBe("23503");
+        await sql`DELETE FROM ai.conversations WHERE id = ${job.conversationId}::uuid`;
+      });
+      expect(await sql<{ id: string }[]>`SELECT id FROM ai.agent_jobs`).toEqual([{ id: other.id }]);
+    } finally {
+      await jobs.cleanUp();
     }
   });
 

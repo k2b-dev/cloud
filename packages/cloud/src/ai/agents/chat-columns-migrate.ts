@@ -1,6 +1,5 @@
 import type { SQL } from "bun";
-import { buildConcurrentIndexesInBackground, type ConcurrentIndex } from "../../services/concurrent-index";
-import { logger } from "../../services/logging";
+import type { ConcurrentIndex } from "../../services/concurrent-index";
 import { addColumns } from "../../services/migration-ddl";
 
 /**
@@ -26,11 +25,11 @@ export const AGENT_CHAT_INDEXES: readonly ConcurrentIndex[] = [
  *
  * Both columns are empty in every chat of today, so Postgres adds them without reading the table. It is one of the largest
  * tables of an installation: the indexes are built next to live writes, and startup does not wait for them.
+ * `migrateCloudAgents` starts the builds.
  */
 export const migrateChatColumns = async (db: SQL): Promise<void> => {
   await addColumns(db, "ai.conversations", {
     agent_id: "UUID REFERENCES ai.agents(id) ON DELETE CASCADE",
     private_to: "UUID REFERENCES auth.users(id) ON DELETE CASCADE",
   });
-  void buildConcurrentIndexesInBackground(AGENT_CHAT_INDEXES, { db, log: logger("ai:agents"), purpose: "chats of agents" });
 };
