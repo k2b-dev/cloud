@@ -5,6 +5,7 @@ import { compileCapabilities } from "../../_internal/capabilities";
 import {
   CapabilityActionManifestSchema,
   type CapabilityActionReviewData,
+  CapabilityActionReviewDataSchema,
   type CapabilityDefinitions,
   type CapabilityManifest,
 } from "../../contracts/capabilities";
@@ -173,14 +174,13 @@ test("nobody adds a level, a reason or a form of a policy without a decision", (
   expect(CapabilityActionManifestSchema.shape.approval.unwrap().options).toEqual(["rememberable", "none"]);
 });
 
-describe("what this version of Cloud does not know is never auto", () => {
+describe("what this version of Cloud cannot read is never auto", () => {
   /** A value from a newer version, past the types. */
   const newer = <T>(value: unknown): T => value as T;
   const auto: Setting = { level: "auto", revision: 1 };
   const action = { kind: "action" as const, revision: 1, onlyPeople: false, policy: { silent: "you" as const }, reviewed: true };
 
   test.each([
-    ["a level in the database", { operation: action, setting: { level: newer<"auto">("mostly"), revision: 1 }, review: newReview() }],
     ["a reach", { operation: { ...action, policy: { silent: newer<"you">("everybody") } }, setting: auto, review: newReview() }],
     [
       "a field of a policy",
@@ -195,16 +195,36 @@ describe("what this version of Cloud does not know is never auto", () => {
       { operation: { ...action, policy: newer<CapabilityActionPolicy>("silent") }, setting: auto, review: newReview() },
     ],
     ["a reason in a policy", { operation: { ...action, policy: { ask: newer<"sends">("shares") } }, setting: auto, review: newReview() }],
+    ["no text as a policy", { operation: { ...action, policy: newer<null>("") }, setting: auto, review: newReview() }],
+    ["zero as a policy", { operation: { ...action, policy: newer<null>(0) }, setting: auto, review: newReview() }],
+    ["a missing policy", { operation: { ...action, policy: newer<null>(undefined) }, setting: auto, review: newReview() }],
     ["a reason in a review", { operation: action, setting: auto, review: newReview({ ask: "shares" }) }],
+    ["a field of a review", { operation: action, setting: auto, review: newReview({ agents: false }) }],
+    ["a reason in the old form of a review", { operation: action, setting: auto, review: newer({ ...oldReview, ask: "changes_access" }) }],
+    ["a review without a text", { operation: action, setting: auto, review: { message: "" } }],
+    ["a review without its sentence", { operation: action, setting: auto, review: newer({ ...newReview(), sentence: undefined }) }],
+    ["a form of a review", { operation: action, setting: auto, review: newer({ verdict: "fine" }) }],
+    ["a missing review", { operation: action, setting: auto, review: newer(undefined) }],
+    ["a form of a review of an action that has none", { operation: { ...action, reviewed: false }, setting: auto, review: newer("fine") }],
     ["a kind", { operation: { ...action, kind: newer<"action">("event") }, setting: auto, review: newReview() }],
   ] satisfies [string, Parameters<typeof decideForAgent>[0]][])("%s", (_, input) => {
-    expect(decideForAgent(input)).toEqual({ level: "ask", reason: "unknown" });
+    for (const setting of [input.setting, null]) expect(decideForAgent({ ...input, setting })).toEqual({ level: "ask", reason: "unknown" });
+    const never = { level: "never", revision: 1 } as const;
+    expect(decideForAgent({ ...input, setting: never })).toEqual({ level: "never", reason: "setting" });
   });
+});
 
-  test("a form of a review", () => {
-    const review = newer<CapabilityActionReviewData>({ verdict: "fine" });
-    expect(decideForAgent({ operation: action, setting: auto, review })).toEqual({ level: "ask", reason: "not_reviewed" });
-  });
+test("a level that this version of Cloud does not know is never auto", () => {
+  const operation = { kind: "action" as const, revision: 1, onlyPeople: false, policy: { silent: "you" as const }, reviewed: true };
+  const setting = { level: "mostly" as unknown as "auto", revision: 1 };
+  expect(decideForAgent({ operation, setting, review: newReview() })).toEqual({ level: "ask", reason: "unknown" });
+});
+
+test("a review with everything that the contract allows is an answer, also after the route has read it", () => {
+  const view = { version: 1, blocks: [{ kind: "Detail", title: "Details", items: [{ label: "Bed", value: "South bed" }] }] };
+  const review = CapabilityActionReviewDataSchema.parse(newReview({ view, reach: "shared", scope: "bed:south", effects: 2 }));
+  const operation = { kind: "action" as const, revision: 1, onlyPeople: false, policy: { silent: "shared" as const }, reviewed: true };
+  expect(decideForAgent({ operation, setting: null, review })).toEqual({ level: "auto", reason: "silent" });
 });
 
 test("an app without the action or query has no declaration", () => {

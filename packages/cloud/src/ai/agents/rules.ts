@@ -1,9 +1,9 @@
 import { type CapabilityManifest, capabilityActionPolicy } from "../../contracts/capabilities";
 import {
-  CAPABILITY_ASK_REASONS,
   type CapabilityActionPolicy,
   CapabilityActionPolicySchema,
   type CapabilityActionReviewData,
+  CapabilityActionReviewDataSchema,
   type CapabilityAskReason,
 } from "../../contracts/capability-calls";
 import type { AgentRule } from "./contracts";
@@ -47,7 +47,7 @@ export const agentOperation = (manifest: CapabilityManifest, localId: string): A
  *   setting of `auto`.
  * - `no_policy`: the app says nothing about the action.
  * - `not_reviewed`: the app has not checked this call. It would be `auto` if its review had no objection.
- * - `unknown`: a level, a policy or a reason that this version of Cloud does not know.
+ * - `unknown`: a level, a policy or a review that this version of Cloud cannot read.
  */
 export type AgentDecision =
   | { level: "never"; reason: "only_people" | "setting" }
@@ -55,7 +55,12 @@ export type AgentDecision =
   | {
       level: "ask";
       reason: CapabilityAskReason | "setting" | "no_policy" | "not_reviewed" | "unknown";
-      /** Somebody has set `auto`, but the app has changed the meaning since then. */
+      /**
+       * Somebody has set `auto`, but the app has changed the meaning since then, and only therefore the agent asks for the
+       * reason of the app. It is not there with `changes_access`, `not_reviewed` or `unknown`, which ask whatever the
+       * setting says, and not when the agent does it alone because the app suggests it. So whoever shows if a setting still
+       * counts compares its revision with the one of the operation.
+       */
       outdated?: true;
     };
 
@@ -68,7 +73,7 @@ export type AgentDecision =
  * 3. Otherwise the app suggests: a query and an action with a silent policy run alone, unless the review asks for this
  *    call. Every other action asks.
  * 4. What changes access is never `auto`, whoever says so. Neither is a call without the review that its action has, nor
- *    anything that this version of Cloud does not know.
+ *    anything that this version of Cloud cannot read.
  *
  * `review` is the whole answer of the app for this call. `null` means that there is none: nobody asked, the app failed, or
  * the action has no `review()`. A review without an objection is an answer, not `null`.
@@ -86,9 +91,11 @@ export const decideForAgent = ({
   if (action?.onlyPeople) return { level: "never", reason: "only_people" };
   if (setting?.level === "never") return { level: "never", reason: "setting" };
 
-  // The old form of a review has only a message. It is an answer, but it cannot name a reason.
-  const reviewAsks = review && "sentence" in review ? review.ask : undefined;
-  const policy = action?.policy ? CapabilityActionPolicySchema.safeParse(action.policy) : null;
+  // Both are read again here, because nothing after this function holds back a form that nobody knows. The old form of a
+  // review has only a message. It is an answer, but it cannot name a reason.
+  const answer = review === null ? null : CapabilityActionReviewDataSchema.safeParse(review);
+  const reviewAsks = answer?.success && "sentence" in answer.data ? answer.data.ask : undefined;
+  const policy = action && action.policy !== null ? CapabilityActionPolicySchema.safeParse(action.policy) : null;
   const policyAsks = policy?.success && "ask" in policy.data ? policy.data.ask : undefined;
   if (reviewAsks === "changes_access" || policyAsks === "changes_access") return { level: "ask", reason: "changes_access" };
   if (setting?.level === "ask") return { level: "ask", reason: "setting" };
@@ -97,14 +104,13 @@ export const decideForAgent = ({
     (action !== null || operation.kind === "query") &&
     (setting === null || setting.level === "auto") &&
     policy?.success !== false &&
-    (reviewAsks === undefined || CAPABILITY_ASK_REASONS.includes(reviewAsks));
+    answer?.success !== false;
   if (!known) return { level: "ask", reason: "unknown" };
 
   const allowed = setting !== null && setting.revision === operation.revision;
   const appAsks = action ? (reviewAsks ?? policyAsks ?? (policy ? undefined : "no_policy")) : undefined;
   if (appAsks && !allowed) return { level: "ask", reason: appAsks, ...(setting ? { outdated: true } : {}) };
 
-  const answered = review !== null && ("sentence" in review || "message" in review);
-  if (action?.reviewed && !answered) return { level: "ask", reason: "not_reviewed" };
+  if (action?.reviewed && !answer) return { level: "ask", reason: "not_reviewed" };
   return { level: "auto", reason: allowed ? "setting" : action ? "silent" : "query" };
 };
