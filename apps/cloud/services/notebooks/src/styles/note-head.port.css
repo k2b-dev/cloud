@@ -1,6 +1,6 @@
 /* What stands under a note's title, from the approved mockup: one line with who
-   changed the note last and its panel, the contents below it, and the short lines at the right edge once the contents
-   are out of view. The markup comes from `head/note-head.ts` (one string for the server's
+   changed the note last, its links, files and tasks, the contents below it, their panels, and the short lines at the
+   right edge once the contents are out of view. The markup comes from `head/note-head.ts` (one string for the server's
    preview, the editor and Book), `head/HeadPanels.tsx`, `head/HeadStrokes.tsx` and `head/ContentsButton.tsx`. Values map
    to @k2b/ui v2 tokens where one exists.
 
@@ -245,7 +245,7 @@
 .nb-panel {
   padding: 0 8px;
 }
-.nb-panel :where(h3, p) {
+.nb-panel :where(h3, h4, p) {
   margin: 0;
 }
 .nb-panel h3 {
@@ -261,6 +261,12 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+.nb-panel h4 {
+  padding: 2px 8px 4px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
 .nb-panel section + section,
 .nb-panel .nb-panel-all + section,
 .nb-panel .nb-panel-foot {
@@ -268,9 +274,19 @@
   padding-top: 10px;
   border-top: 1px solid var(--k2-line);
 }
-.nb-panel a {
+.nb-panel :is(a, .nb-file) {
   color: inherit;
   text-decoration: none;
+}
+.nb-panel small {
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-lines {
+  display: grid;
+  flex: 1;
+  min-width: 0;
 }
 .nb-panel .nb-event {
   display: flex;
@@ -291,7 +307,9 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-.nb-panel a.nb-event:hover,
+.nb-panel a:is(.nb-event, .nb-link):hover,
+.nb-panel-files > li:hover,
+.nb-panel-tasks > li:hover,
 .nb-panel-contents > li > button:hover {
   background: var(--k2-n50);
 }
@@ -326,6 +344,87 @@
   padding: 6px 8px;
   font: var(--k2-t-meta);
   color: var(--k2-bad);
+}
+.nb-panel .nb-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 5px;
+}
+.nb-panel .nb-mark {
+  flex: none;
+  width: 20px;
+  font-size: 16px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-link .nb-nm {
+  font-weight: 500;
+}
+.nb-panel-files > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 5px;
+}
+.nb-panel .nb-file {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 8px;
+  border-radius: 5px;
+}
+.nb-panel .nb-thumb {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--k2-n100);
+  font-size: 18px;
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nb-panel-tasks > li > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+.nb-panel-tasks > li {
+  border-radius: 5px;
+}
+.nb-panel-tasks input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--k2-blue);
+}
+.nb-panel-tasks label:has(input:disabled),
+.nb-panel-tasks input:disabled {
+  cursor: default;
+}
+.nb-panel-tasks label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nb-panel-tasks [data-done] label > span {
+  color: var(--k2-subtle);
+  text-decoration: line-through;
 }
 .nb-panel-contents > li > button {
   display: flex;

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { renderNotebookBook } from "./book-renderer";
+import { drawnInEditor, partsOf } from "./drawn-parts";
 import { linkExcerpt } from "./link-excerpt";
-import { countWords, extractHeadingLines, extractOutline, extractTocFromMarkdown, hasOwnContents, headingAtLine } from "./note-insights";
+import { countWords, extractHeadingLines, extractTocFromMarkdown, hasOwnContents, headingAtLine, outlineSections } from "./note-insights";
+
+const outlineOf = (md: string | null) => outlineSections(md, extractHeadingLines(md), partsOf(drawnInEditor(md)).tasks);
 
 describe("note insights", () => {
   test("code info strings cannot close fences or hide following headings", () => {
@@ -39,7 +42,7 @@ test("each outline entry counts the tasks directly under its heading and fingerp
 Text
 ## Rückfragen
 * [ ] Einkauf fragen`;
-  const outline = extractOutline(today);
+  const outline = outlineOf(today);
   expect(outline.map(({ id, level, text, tasks }) => ({ id, level, text, tasks }))).toEqual([
     { id: "wareneingang", level: 1, text: "Wareneingang", tasks: { done: 1, total: 1 } },
     // a sub-heading's tasks belong to the sub-heading, not to the one above it
@@ -48,9 +51,9 @@ Text
     { id: "rckfragen", level: 2, text: "Rückfragen", tasks: { done: 0, total: 1 } },
   ]);
   // a changed section changes its digest only; blank lines around a section's text change nothing
-  const yesterday = extractOutline(today.replace("Text", "Alter Text").replace("## Rückfragen", "\n## Rückfragen\n"));
+  const yesterday = outlineOf(today.replace("Text", "Alter Text").replace("## Rückfragen", "\n## Rückfragen\n"));
   expect(outline.map((item) => item.digest === yesterday.find((old) => old.id === item.id)?.digest)).toEqual([true, true, false, true]);
-  expect(extractOutline(null)).toEqual([]);
+  expect(outlineOf(null)).toEqual([]);
 });
 
 /** Headings as people write them, with what the drawn one says. */

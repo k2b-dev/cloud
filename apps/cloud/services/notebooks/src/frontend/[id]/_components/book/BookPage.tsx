@@ -18,7 +18,7 @@ export type BookPageProps = BookNavigatorProps & {
   historyIncomplete: boolean;
   cursor: string | null;
   openComments?: number;
-  /** What stands under the note's title, with its panel. */
+  /** What stands under the note's title, with its panels. */
   head: NoteHeadData | null;
   /** The server's time and the reader's time zone, for the line under the title. */
   now: string;

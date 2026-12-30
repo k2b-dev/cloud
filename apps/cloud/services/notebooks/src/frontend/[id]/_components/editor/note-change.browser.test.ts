@@ -60,7 +60,13 @@ afterEach(() => {
 });
 
 /** Each part of a picture is its words or its kind, and where it stands. */
-type Part = { what: string; left: number; top: number };
+type Part = {
+  what: string;
+  left: number;
+  top: number;
+  /** How many pixels of it show, up or down. */
+  seen: number;
+};
 type Frame = { title: string; parts: Part[] };
 /** Writes down each picture of the note that differs from the one before: its words, signs, images and diagrams with their places. */
 const recordFrames = (page: Page) =>
@@ -94,7 +100,12 @@ const recordFrames = (page: Page) =>
           }
           const box = range.getBoundingClientRect();
           if (box.height && box.bottom > port.top && box.top < port.bottom)
-            parts.push({ what: words.slice(0, 40), left: box.left, top: box.top });
+            parts.push({
+              what: words.slice(0, 40),
+              left: box.left,
+              top: box.top,
+              seen: Math.min(box.bottom - port.top, port.bottom - box.top),
+            });
         }
       }
       const before = frames.at(-1)?.parts;
@@ -159,9 +170,11 @@ const wrong = (first: Frame | undefined, last: Frame | undefined) => {
   const near = (part: Part, other: Part) =>
     part.what === other.what && Math.abs(part.left - other.left) <= 1 && Math.abs(part.top - other.top) <= 1;
   const text = ({ what, left, top }: Part) => `${what} at ${Math.round(left)}, ${Math.round(top)}`;
+  // A pixel more or less of the way can also bring the edge of one more word into view.
+  const missing = (parts: Part[], from: Part[]) => parts.filter((part) => part.seen > 1 && !from.some((other) => near(part, other)));
   return [
-    ...first.parts.filter((part) => !last.parts.some((other) => near(part, other))).map((part) => `first: ${text(part)}`),
-    ...last.parts.filter((part) => !first.parts.some((other) => near(part, other))).map((part) => `last: ${text(part)}`),
+    ...missing(first.parts, last.parts).map((part) => `first: ${text(part)}`),
+    ...missing(last.parts, first.parts).map((part) => `last: ${text(part)}`),
   ];
 };
 
