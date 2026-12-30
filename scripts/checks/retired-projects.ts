@@ -5,7 +5,7 @@ import { listFiles, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 /**
- * The files that may still name what is left of the Projects of the Assistant, each with its reason. The tables stay
+ * The files that may name what is left of the Projects of the Assistant, each with its reason. The tables stay
  * until their content is converted (#7308), so nothing that runs may read or write them meanwhile.
  */
 const ALLOWED: Readonly<Record<string, string>> = {
@@ -20,23 +20,17 @@ const testFile = /\.(?:test|spec|acceptance)\.[^/]+$|\.[a-z-]*fixtures?\.[^/]+$|
 
 /** `ai.projects`, also quoted, over two lines, or with a part of the name filled in. */
 const projectTable = /(?<![\w.])"?ai"?\s*\.\s*"?project(?:s\b|_)|(?<!\w)project_(?:access|files|knowledge|skills|resource_refs)(?!\w)/i;
+/**
+ * The link of a chat. A text often does not say whose column it names, and a row of `SELECT *` or the object of an insert
+ * names it in code. So the name counts everywhere; a file whose own column has it is listed above with that reason.
+ */
 const projectColumn = /(?<!\w)project_id(?!\w)/i;
-/** The schema of a table. After `distinct from` and in `extract(… from` stands a column, and after `on` a table only before `(`. */
-const namedTable =
-  /(?:(?<!\bdistinct\s+|\bextract\s*\([^)]*)\bfrom|\b(?:join|into|update|table))\s+(?:only\s+)?"?(\w+)"?\s*\.\s*"?\w+|\bon\s+"?(\w+)"?\s*\.\s*"?\w+"?\s*\(/gi;
 const removedDomain = /'project-(?:list|detail|context)'/;
 
-/** The link of a chat is a column of `ai`. In a text that names only tables of other schemas it is their own column. */
-const namesChatLink = (text: string): boolean => {
-  if (!projectColumn.test(text)) return false;
-  const schemas = [...text.matchAll(namedTable)].map((match) => (match[1] ?? match[2])?.toLowerCase());
-  return schemas.length === 0 || schemas.includes("ai");
-};
-
-/** What of the Projects a text names, as SQL. */
+/** What of the Projects a text or a name in code names. */
 const namedIn = (text: string): string | null => {
   if (projectTable.test(text)) return "a table of the Projects";
-  if (namesChatLink(text)) return "the Project of a chat";
+  if (projectColumn.test(text)) return "the Project of a chat";
   return removedDomain.test(text) ? "a live update about Projects" : null;
 };
 
@@ -50,7 +44,7 @@ const mayName =
   /project(?:s\b|_|-(?:list|detail|context)\b|-tool|Skills|ToolEnabled|Chat)|AiProject|linkProject|ConversationProject|expectedProjectId/i;
 
 const messageFor = (what: string) =>
-  `Names ${what}. The Projects of the Assistant are gone: nothing that runs reads or writes them. If this file has to, add it with its reason to ALLOWED in scripts/checks/retired-projects.ts.`;
+  `Names ${what}. The Projects of the Assistant are gone: nothing that runs reads or writes them. If this file has to, or if the name is one of its own, add it with its reason to ALLOWED in scripts/checks/retired-projects.ts.`;
 
 /** The text of a string, a template or a concatenation; an expression inside it stands as `?`. Null for other nodes. */
 const textOf = (node: ts.Node): string | null => {
@@ -84,7 +78,10 @@ export const retiredProjectNames = (file: string, source: string): Finding[] => 
     });
   };
   const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && removedName.test(node.text)) report(node, `${node.text}, which was removed with the Projects`);
+    if (ts.isIdentifier(node)) {
+      const what = namedIn(node.text) ?? (removedName.test(node.text) ? `${node.text}, which was removed with the Projects` : null);
+      if (what) report(node, what);
+    }
     const text = textOf(node);
     if (text !== null) {
       const what = namedIn(text) ?? (removedModule.test(text) ? "a module that was removed with the Projects" : null);
