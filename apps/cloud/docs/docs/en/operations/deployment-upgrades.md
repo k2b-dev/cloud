@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Coordinate deployment upgrades
@@ -16,10 +16,12 @@ Continue from [Deployment requirements](/en/docs/operations/deployment-requireme
 
 At its first start, the new Core converts the service accounts and API keys that are
 there. [What happens to each of them](/en/docs/identity/service-accounts#accounts-and-keys-from-before-the-changeover)
-is described for the people who use them. For you, three things matter:
+is described for the people who use them. For you, four things matter:
 
 - **All applications stop for the update.** An application of the release before
   cannot sign in a converted key.
+- **The first start of Core can take several minutes**, and nobody may interrupt it.
+  [Estimate the time and the disk space](#plan-time-and-disk-space) before you begin.
 - **Two sorts of keys end:** keys that only open AI models, and keys of people and
   of the organization with limited scopes.
 - **Keys of a Space, a notebook or another object are refused** until a version of
@@ -133,7 +135,9 @@ application. The takeover removes every other permission of the account:
 This holds for every account that is taken over, also for one that an OAuth client uses or
 that is disabled. The takeover does not ask first, so look up these accounts now. This query
 only reads and runs on Cloud 0.102.0. It lists every account of an object that has more than
-one permission. It does not count the permission to enter its own application:
+one permission. An account of metrics tokens or of a source in Pulse is listed from the first
+one on, because it needs none at its object. The permission to enter its own application does
+not count:
 
 ```sql
 SELECT account.name, account.app_id AS application, account.resource_type AS type, account.resource_id AS object,
@@ -143,13 +147,17 @@ JOIN auth.access granted ON granted.service_account_id = account.id AND granted.
 LEFT JOIN auth.app_access entry ON entry.access_id = granted.id AND entry.app_id = account.app_id
 WHERE account.kind = 'resource_bound' AND account.resource_type <> 'cloud.app' AND entry.access_id IS NULL
 GROUP BY account.id
-HAVING count(*) > 1
+HAVING count(*) > CASE WHEN (account.app_id, account.resource_type)
+  IN (('gateway-ops', 'metrics'), ('pulse', 'pulse_source')) THEN 0 ELSE 1 END
 ORDER BY account.app_id, account.resource_type, account.resource_id;
 ```
 
-An account with a single permission is not in the list, because this is normally the one at
-its own object. Metrics tokens and source keys of Pulse need none there, so such an account
-loses a single permission as well.
+Any other account with a single permission is not in the list, because this is normally the one
+at its own object. In two cases the single permission is for something else. The account then
+loses it, and the query does not show it:
+
+- Somebody removed the permission at its own object.
+- The application does not come with Cloud and needs no permission at its object.
 
 Ask the people who use these keys whether a program needs the other access. If it does, you
 have two ways:
@@ -161,6 +169,34 @@ have two ways:
 Most Skills that an application brings are open to everybody who is signed in. The keys of
 its objects go on reading them, because that needs no permission of the account.
 
+### Plan time and disk space
+
+The first start of the new Core can take several minutes, because it also changes the names of
+accounts in old entries of the audit log. How long it takes depends mostly on how many entries
+name a service account, and on how fast the disk of the database writes. This query counts all
+entries and those about an account, and shows the size of the database. It only reads and runs
+on Cloud 0.102.0:
+
+```sql
+SELECT count(*) AS entries,
+  count(*) FILTER (WHERE target_type = 'service_account' OR actor_provider = 'service_account'
+    OR metadata ? 'serviceAccountId') AS about_an_account,
+  pg_size_pretty(pg_database_size(current_database())) AS database_size
+FROM audit.events;
+```
+
+For comparison, one measurement: with 5 million entries and 100,000 accounts, the conversion
+took about 8 minutes on a disk that writes 40 MiB per second. The data was made up, so this
+is no promise. An audit log that uses TimescaleDB was not measured.
+
+Before the update, keep at least as much disk space free as the database is large. In the same
+measurement, the database had 3.5 GB. Its volume, which also holds the write-ahead log, grew
+to at most 5.7 GB.
+
+If something starts a container again after a fixed time, such as a liveness check, switch it
+off for this start or give it much more time than you expect. Otherwise the conversion may never
+end.
+
 ### Update
 
 1. Stop all applications of Cloud, also Core.
@@ -168,20 +204,76 @@ its objects go on reading them, because that needs no permission of the account.
    versions of Core and of all applications. Never take a single application back to an
    older version of Cloud, because it does not know that
    [access can be at rest](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-3. Start the new Core and wait until it is ready.
+3. Start the new Core alone, follow its log, and go through
+   [Wait for the conversion](#wait-for-the-conversion):
+
+   ```bash
+   docker compose -f compose.prod.yml up -d app-core
+   docker compose -f compose.prod.yml logs -f app-core
+   ```
+
 4. If your applications have separate database roles,
    [grant them access](#grant-access-to-separate-database-roles).
-5. Start the other applications of the same release.
+5. Start the other applications of the same release:
+
+   ```bash
+   docker compose -f compose.prod.yml up -d
+   ```
+
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
 
-Core converts everything in one transaction and records that it did. If something
-fails, the database is as before and Core does not start; the next start tries again.
-A later start changes nothing, and of two Cores that start together only one converts.
-Every key that ended, every new account and every disabled account has an entry in the
-audit log with the reason "Changeover to one account for each API key".
+### Wait for the conversion
+
+**Do not restart Core and do not remove its container**, also when Compose calls it `unhealthy`.
+Either one stops the conversion, and the next start begins it from the start.
+
+1. Leave the log open and wait for this line. The time is different for you:
+
+   ```text
+   [setup] service-account-changeover: The conversion is done and saved after 26.5 s.
+   ```
+
+   Core names each step before, but only this line is the end. Core saves everything at once
+   after the last step.
+2. Close the log with `Ctrl+C`. Core goes on running and needs a moment until it is ready. Wait
+   until this command shows `healthy`:
+
+   ```bash
+   docker compose -f compose.prod.yml ps app-core
+   ```
+
+3. Go on with the next step of [Update](#update).
+
+**If Compose says `unhealthy` or that a dependency failed to start,** go on waiting in the same
+way. Compose says this after about three minutes, also while Core still works. If you started
+everything at once, run `docker compose -f compose.prod.yml up -d` once more when Core is
+`healthy`. It starts the other applications.
+
+**If the log says that a step failed,** wait for the next lines. After a deadlock in the database
+Core tries again by itself, and the log begins again with the first step. The conversion has
+really failed only when the log shows both of these:
+
+- A line names the failed step, or says `The conversion could not be saved.`
+- After it comes `app-core-1 exited with code 1 (restarting)`. You see this line only while
+  `logs -f app-core` is running. `ps` does not show it, because Compose starts Core again at once.
+
+Then stop Core, so that it does not begin again and again:
+
+```bash
+docker compose -f compose.prod.yml stop app-core
+```
+
+Look for the cause in the log. After a failed step, the accounts and keys are as before. When
+the cause is gone, start again with step 3 of [Update](#update).
+
+### After the conversion
+
+Core records that it converted, so a later start changes nothing. Of two Cores that start
+together only one converts. Every key that ended, every new account and every disabled account
+has an entry in the audit log with the reason "Changeover to one account for each API key".
 
 Work that was stored before the update keeps the limit of the key that ordered it. A
 permanent removal in Grids or a link to a file can be refused afterwards. It then shows as
