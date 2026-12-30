@@ -5,13 +5,14 @@ import { sql } from "../runtime/clients";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { session } from "../services/session/index";
 import { createTestSession } from "../services/session/session.test-fixture";
+import { reduceProjection } from "./client/projection";
 import { parseAiSse } from "./client/transport";
 import { migrateCloudAi } from "./migrate";
 import type { AiStreamEvent, AiTurnBlock, AiWireEvent } from "./protocol";
 import { capabilityResultView } from "./result-view";
 import { aiRoutes } from "./routes";
 import { aiConversations } from "./store";
-import { publishAiWireEvent } from "./stream";
+import { loadAiStreamState, publishAiWireEvent } from "./stream";
 
 /** What an app of this release answers: a form with a date, and one that every release draws. */
 const result = {
@@ -61,14 +62,14 @@ suiteFor(
     const token = await createTestSession(user!.id);
     const chat = await aiConversations.createConversation({ ownerUserId: user!.id });
     const abort = new AbortController();
-    const get = (path: string) =>
-      aiRoutes.request(`/conversations/${chat.shortId}${path}`, {
-        headers: { Authorization: `Bearer ${token}`, ...(level ? { "x-cloud-view-level": level } : {}) },
-        signal: abort.signal,
-      });
+    const headers = { Authorization: `Bearer ${token}`, ...(level ? { "x-cloud-view-level": level } : {}) };
+    const get = (path: string, chatId = chat.shortId) =>
+      aiRoutes.request(`/conversations/${chatId}${path}`, { headers, signal: abort.signal });
     /** The blocks a page draws: the form it does not know as text, the other one always as a form. */
     const seen = (view: { blocks: { kind: string; text?: string }[] } | undefined) =>
       view?.blocks.map((block) => (block.kind === "Text" ? block.text : block.kind));
+    const views = (messages: readonly { meta: { resultView?: { blocks: { kind: string }[] } } | null }[]) =>
+      messages.flatMap((message) => (message.meta?.resultView ? [seen(message.meta.resultView)] : []));
     const expected = [older ? text : "Form", "Form"];
     try {
       const { turn } = await aiConversations.submitChatTurn({
@@ -85,10 +86,25 @@ suiteFor(
       for (const path of ["", "/messages", "/messages/search?q=bike"]) {
         const response = await get(path);
         expect(response.status).toBe(200);
-        const { messages } = (await response.json()) as { messages: { meta: { resultView?: { blocks: { kind: string }[] } } | null }[] };
-        const views = messages.flatMap((message) => (message.meta?.resultView ? [seen(message.meta.resultView)] : []));
+        const { messages } = (await response.json()) as { messages: Parameters<typeof views>[0] };
         // the search finds only what people and Gustav wrote
-        if (!path.includes("search") || views.length) expect(views).toEqual([expected]);
+        if (!path.includes("search") || views(messages).length) expect(views(messages)).toEqual([expected]);
+      }
+
+      // a copy of the chat: what the copying answers, the copy when it is opened, and the chat it came from
+      const last = (await aiConversations.listMessages({ conversationId: chat.id })).at(-1)!;
+      const copied = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${last.shortId}/fork`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(copied.status).toBe(200);
+      const copy = (await copied.json()) as { conversation: { id: string }; messages: Parameters<typeof views>[0] };
+      expect(copy.conversation.id).not.toBe(chat.shortId);
+      expect(views(copy.messages)).toEqual([expected]);
+      for (const id of [copy.conversation.id, chat.shortId]) {
+        const { messages } = (await (await get("", id)).json()) as { messages: Parameters<typeof views>[0] };
+        expect(views(messages)).toEqual([expected]);
       }
 
       const live: AiTurnBlock = {
@@ -116,7 +132,13 @@ suiteFor(
       const events: AsyncIterator<AiStreamEvent> = parseAiSse(response, abort.signal)[Symbol.asyncIterator]();
       const state = (await events.next()).value as Extract<AiStreamEvent, { type: "state" }>;
       expect(state.type).toBe("state");
-      expect(state.messages.flatMap((message) => (message.meta?.resultView ? [seen(message.meta.resultView)] : []))).toEqual([expected]);
+      expect(views(state.messages)).toEqual([expected]);
+      // the chat's own server draws the first page from the database, without a level; the stream's state replaces it
+      const first = await loadAiStreamState(chat, user!.id, { userId: user!.id, locale: "en" });
+      expect(views(first.messages)).toEqual([["Form", "Form"]]);
+      expect(views(reduceProjection({ conversation: chat, messages: first.messages, activeTurn: null }, state).messages)).toEqual([
+        expected,
+      ]);
       const drawn = (of: AiTurnBlock | undefined) => (of?.kind === "tool" ? seen(of.view) : undefined);
       expect(drawn(state.activeTurn?.blocks[0])).toEqual(expected);
 
@@ -139,7 +161,7 @@ suiteFor(
     } finally {
       abort.abort();
       await session.revoke(token);
-      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
+      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${user!.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${user!.id}::uuid`;
     }
   });
