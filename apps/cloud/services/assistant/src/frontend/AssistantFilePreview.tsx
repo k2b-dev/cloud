@@ -5,7 +5,7 @@ import { createContext, createMemo, type JSX, onCleanup, Show, useContext } from
 
 export type AssistantGallery = { items: LightboxItem[]; index: number };
 
-/** The chat, its sidebar and the project share the same selection and close behaviour. */
+/** The chat and its sidebar share the same selection and close behaviour. */
 export function AssistantFileGallery(props: {
   selection: AssistantGallery | null;
   onChange: (selection: AssistantGallery | null) => void;

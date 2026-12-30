@@ -33,7 +33,6 @@ const mount = (queued?: number) => {
             basePath: "/app/assistant",
             locale: () => "de",
             live: createAssistantLiveHub(),
-            projects: () => [],
             conversations: () => [],
             activeConversationId: () => null,
             archiveBlocker: () => null,

@@ -36,7 +36,7 @@ const [snapshot, setSnapshot] = createSignal(config.snapshot);
 // \`next\`: what the following reload returns; without it a reload returns the same content anew.
 const sidebar = { setSnapshot, jumps: [], revealed: null, next: null, actions: [], opened: [] };
 window.sidebar = sidebar;
-const state = { snapshot, projectContext: () => null, error: () => undefined, refresh: async () => undefined };
+const state = { snapshot, error: () => undefined, refresh: async () => undefined };
 render(
   () => (
     <SidebarHarness

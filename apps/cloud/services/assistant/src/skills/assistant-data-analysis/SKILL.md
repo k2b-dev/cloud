@@ -119,7 +119,7 @@ target once; multiple selected regions sum distinct targets. Test reset,
 one/multiple/all selections, empty results, failed loads, and complete versus
 partial periods. Check that filters describe the data actually displayed.
 Use `code-authoring` to check and test lasting Code before review and activation.
-Keep snapshots in authorized chat or Project files; preserve their exact paths
+Keep snapshots in authorized chat files; preserve their exact paths
 and versions, and never reconstruct a truncated dataset from tool output.
 
 Follow Code Mode's HTTP approval and uncertain-outcome contract. Never replay

@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
-import type { AiConversation, AiPeopleModels, AiProject } from "@k2b/cloud/ai";
+import type { AiConversation, AiPeopleModels } from "@k2b/cloud/ai";
 import type { CloudComposerCommand } from "@k2b/cloud/browser/composer-insert";
 import { batch } from "solid-js";
 import { delegateEvents, render } from "solid-js/web";
@@ -51,19 +51,6 @@ const conversation: AiConversation = {
   createdAt: now,
   updatedAt: now,
 };
-const project: AiProject = {
-  id: "Proj01",
-  shortId: "Proj01",
-  name: "Summer fair",
-  description: "",
-  icon: "ti ti-tent",
-  instructions: "",
-  defaultModel: null,
-  permission: "write",
-  revision: 1,
-  createdAt: now,
-  updatedAt: now,
-};
 const models: AiPeopleModels["options"] = [
   { id: "standard", label: "Standard", description: "", icon: { kind: "mark", text: "AI", color: "0" }, classes: ["balanced"] },
 ];
@@ -94,7 +81,6 @@ const mount = async (
     saveResponse?: () => Response;
     loseFirstCreate?: boolean;
     replayedDraft?: AiConversation["draft"];
-    project?: boolean;
     newChat?: boolean;
     content?: AiConversation["draft"]["content"];
     saveGate?: Promise<void>;
@@ -106,11 +92,7 @@ const mount = async (
   const initial = { ...conversation, draft: { ...conversation.draft, content: options.content ?? [] } };
   const dom = createDomTestHarness();
   cleanups.push(dom.cleanup);
-  const path = options.project
-    ? "/app/assistant?project=Proj01"
-    : options.newChat
-      ? "/app/assistant"
-      : "/app/assistant?conversation=chat01";
+  const path = options.newChat ? "/app/assistant" : "/app/assistant?conversation=chat01";
   dom.window.history.replaceState(null, "", path);
   const opened = new WeakSet<HTMLElement>();
   const matches = HTMLElement.prototype.matches;
@@ -180,7 +162,6 @@ const mount = async (
           ...conversation,
           id: "new001",
           shortId: "new001",
-          projectId: options.project ? project.id : null,
           draft: options.replayedDraft ?? { content: [], revision: 0, updatedAt: null },
         });
       }
@@ -214,7 +195,7 @@ const mount = async (
   cleanups.push(() => {
     globalThis.fetch = originalFetch;
   });
-  const active = !options.project && !options.newChat;
+  const active = !options.newChat;
   // The panel and the page are two islands.
   const Workspace = options.embedded ? PanelIsland : PageIsland;
   const dispose = render(
@@ -246,20 +227,6 @@ const mount = async (
           initialArtifactPath={null}
           initialDetail={active ? { conversation: initial, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] } : null}
           initialContext={null}
-          projects={options.project ? [project] : []}
-          initialProject={options.project ? project : null}
-          initialProjectChats={options.project ? { items: [], page: 1, perPage: 20, total: 0, hasNext: false } : null}
-          initialProjectContext={
-            options.project
-              ? {
-                  projectId: project.id,
-                  knowledge: [],
-                  files: [],
-                  references: [],
-                  skills: { items: [], page: 1, hasNext: false },
-                }
-              : null
-          }
           approvals={{ page: { items: [], nextCursor: null, count: options.pendingApprovals ?? 0, elsewhere: 0 }, open: false }}
         />
       </LocaleProvider>
@@ -359,22 +326,6 @@ test("a Command whose code cannot load keeps the slash and saves the live draft 
   expect(openCommand.mock.calls[0]?.[3]?.aborted).toBe(true);
 });
 
-test("a project composer creates a chat without navigating, saves there, and returns to it", async () => {
-  const h = await mount({ project: true });
-  h.choose();
-  await waitFor(() => openCommand.mock.calls.length === 1);
-  expect(events).toEqual(["create", "save", "open"]);
-  expect(h.creates).toEqual([{ projectId: "Proj01", requestId: expect.any(String) }]);
-  expect(h.saves).toEqual([{ expectedRevision: 0, content: [{ type: "text", text: "Plan" }] }]);
-  expect(openCommand).toHaveBeenCalledWith(
-    "spaces.task.compose",
-    {},
-    { returnTo: "/app/assistant?conversation=new001" },
-    expect.any(AbortSignal),
-  );
-  expect(h.window.location.search).toBe("?project=Proj01");
-});
-
 test("a plain new chat creates its target before saving and keeps the saved draft on screen", async () => {
   const h = await mount({ newChat: true });
   h.choose();
@@ -414,24 +365,6 @@ test("cancelling an app Command while a plain chat is being created preserves la
   expect(openCommand).not.toHaveBeenCalled();
 });
 
-test("cancelling an app Command while a project chat is being created gives editing back at once", async () => {
-  let release!: () => void;
-  const createGate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const h = await mount({ project: true, createGate });
-  h.choose();
-  await waitFor(() => h.creates.length === 1);
-  expect(h.input.readOnly).toBe(true);
-  h.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  // Editing returns before the chat exists, not when its creation ends.
-  await waitFor(() => !h.input.readOnly);
-  expect(h.input.disabled).toBe(false);
-  release();
-  await waitFor(() => h.saves.length === 1);
-  expect(openCommand).not.toHaveBeenCalled();
-});
-
 test("an unreachable app from a plain new chat names the failure in the status line of the chat it created", async () => {
   openCommand.mockRejectedValueOnce(new Error("Offline"));
   const h = await mount({ newChat: true });
@@ -440,18 +373,6 @@ test("an unreachable app from a plain new chat names the failure in the status l
   // line says what happened.
   await waitFor(() => Boolean(h.status()?.includes("Spaces ist gerade nicht erreichbar.")));
   expect(h.root.querySelector("textarea")?.value).toBe("Plan ");
-});
-
-test("retrying from a project reuses its pending chat", async () => {
-  openCommand.mockRejectedValueOnce(new Error("Offline"));
-  const h = await mount({ project: true });
-  h.choose();
-  await waitFor(() => Boolean(h.row()?.textContent?.includes("Spaces ist gerade nicht erreichbar.")));
-  h.choose();
-  await waitFor(() => openCommand.mock.calls.length === 2);
-  expect(h.creates).toHaveLength(1);
-  // Saved without the token, saved again with it after the failure, then saved without it for the retry.
-  expect(events).toEqual(["create", "save", "save", "save", "open"]);
 });
 
 test("saving an app-opening draft preserves inline references and attachments through the revisioned path", async () => {
@@ -617,36 +538,31 @@ test("the panel live guard holds a dirty composer and an in-flight save until co
   }
 });
 
-for (const project of [false, true]) {
-  test(`a create replay preserves local and remote drafts without saving over the remote revision (project: ${project})`, async () => {
-    const h = await mount({
-      embedded: true,
-      newChat: !project,
-      project,
-      loseFirstCreate: true,
-      replayedDraft: { content: [{ type: "text", text: "Remote draft B" }], revision: 1, updatedAt: now },
-    });
-    h.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    const leave = { allowed: true };
-    h.window.dispatchEvent(new h.window.CustomEvent("cloud.panel.before-leave", { detail: leave }));
-    expect(leave.allowed).toBe(false);
-    [...h.root.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent?.trim() === "Entwürfe speichern")!
-      .click();
-    await waitFor(() => h.creates.length === 1 && Boolean(h.root.textContent?.includes("Erstellen der Unterhaltung ist unklar")));
-    const retry = [...h.root.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent?.trim() === "Erstellen erneut versuchen",
-    );
-    expect(retry).toBeDefined();
-    retry!.click();
-    await waitFor(() => h.root.textContent?.includes("Der gespeicherte Entwurf wurde geändert.") ?? false);
-    expect(h.input.value).toBe("Plan /");
-    expect(h.root.textContent).toContain("Remote draft B");
-    expect(h.creates).toHaveLength(2);
-    expect(h.creates[1]).toEqual(h.creates[0]);
-    expect(h.saves).toHaveLength(0);
+test("a create replay preserves local and remote drafts without saving over the remote revision", async () => {
+  const h = await mount({
+    embedded: true,
+    newChat: true,
+    loseFirstCreate: true,
+    replayedDraft: { content: [{ type: "text", text: "Remote draft B" }], revision: 1, updatedAt: now },
   });
-}
+  h.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  const leave = { allowed: true };
+  h.window.dispatchEvent(new h.window.CustomEvent("cloud.panel.before-leave", { detail: leave }));
+  expect(leave.allowed).toBe(false);
+  [...h.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Entwürfe speichern")!.click();
+  await waitFor(() => h.creates.length === 1 && Boolean(h.root.textContent?.includes("Erstellen der Unterhaltung ist unklar")));
+  const retry = [...h.root.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Erstellen erneut versuchen",
+  );
+  expect(retry).toBeDefined();
+  retry!.click();
+  await waitFor(() => h.root.textContent?.includes("Der gespeicherte Entwurf wurde geändert.") ?? false);
+  expect(h.input.value).toBe("Plan /");
+  expect(h.root.textContent).toContain("Remote draft B");
+  expect(h.creates).toHaveLength(2);
+  expect(h.creates[1]).toEqual(h.creates[0]);
+  expect(h.saves).toHaveLength(0);
+});
 
 const savePanelDrafts = async (h: Awaited<ReturnType<typeof mount>>) => {
   h.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

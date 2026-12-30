@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AiConversation, AiConversationService, AiConversationSource, AiProject, AiStoredMessage } from "@k2b/cloud/ai";
+import type { AiConversation, AiConversationService, AiConversationSource, AiStoredMessage } from "@k2b/cloud/ai";
 import { bindView, validateBlocks } from "@k2b/cloud/blocks";
 import { assertResourceOpenLink, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { capabilityResultSchema, resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabilities";
@@ -66,9 +66,8 @@ const source = (patch: Partial<AiConversationSource>): AiConversationSource => (
   sourceMessageSeq: null,
   ...patch,
 });
-const project = { id: "internal-project", shortId: "Proj01", name: "Buchhaltung" } as AiProject;
 
-const fixture = (options: { messages?: AiStoredMessage[]; projectVisible?: boolean; sources?: AiConversationSource[] } = {}) => {
+const fixture = (options: { messages?: AiStoredMessage[]; sources?: AiConversationSource[] } = {}) => {
   const calls: { method: string; input: unknown }[] = [];
   const store: Pick<AiConversationService, "getConversationByShortId" | "listMessagesPage" | "listConversationSources"> = {
     getConversationByShortId: async (input) => {
@@ -104,19 +103,13 @@ const fixture = (options: { messages?: AiStoredMessage[]; projectVisible?: boole
       };
     },
   };
-  const projects = {
-    get: async (projectId: string, subject: unknown) => {
-      calls.push({ method: "project", input: { projectId, subject } });
-      return options.projectVisible === false ? null : project;
-    },
-  };
-  return { calls, store, projects };
+  return { calls, store };
 };
 const owner = { ...testIdentity("owner"), locale: "de" };
 
-test("the chat reader shows the person's own chat with its project, Gustav's latest answer, and what it delivered", async () => {
-  const { calls, store, projects } = fixture();
-  const result = await readAssistantChat({ id: chat.shortId }, owner, store, projects, "Europe/Berlin");
+test("the chat reader shows the person's own chat, Gustav's latest answer, and what it delivered", async () => {
+  const { calls, store } = fixture();
+  const result = await readAssistantChat({ id: chat.shortId }, owner, store, "Europe/Berlin");
   if (!result.ok) throw new Error("Expected the owner's chat");
   expect(capabilityResultSchema(ChatReadDataSchema).safeParse(result.data).success).toBeTrue();
   assertResourceOpenLink(result.data);
@@ -127,11 +120,8 @@ test("the chat reader shows the person's own chat with its project, Gustav's lat
     {
       kind: "Detail",
       title: "Chat",
-      items: [
-        { label: "Projekt", value: "Buchhaltung" },
-        // 15:40 UTC is 16:40 in the installation's zone.
-        { label: "Zuletzt", value: "27.11.2026, 16:40" },
-      ],
+      // The chat was started in a Project; Projects are gone, so nothing names it. 15:40 UTC is 16:40 in the zone.
+      items: [{ label: "Zuletzt", value: "27.11.2026, 16:40" }],
     },
     {
       kind: "Section",
@@ -155,44 +145,40 @@ test("the chat reader shows the person's own chat with its project, Gustav's lat
   // Tool output never reaches the preview; a result naming another app's object waits for a name read for the viewer.
   expect(JSON.stringify(result.data)).not.toContain("tool output");
   expect(JSON.stringify(result.data)).not.toContain("Fremde App");
-  // Every read is bounded and asks the project with the person's own identity.
+  // Every read is bounded.
   expect(calls).toContainEqual({ method: "messages", input: { conversationId: chat.id, limit: CHAT_PREVIEW_LIMITS.messages } });
   expect(calls).toContainEqual({
     method: "sources",
     input: { conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.resultWindow },
   });
-  expect(calls).toContainEqual({ method: "project", input: { projectId: chat.projectId, subject: owner } });
 });
 
 test("another person's chat, an unknown chat, and a service account read as not found or forbidden, without content", async () => {
-  const { calls, store, projects } = fixture();
+  const { calls, store } = fixture();
   for (const [id, context] of [
     [chat.shortId, { ...testIdentity("someone-else"), locale: "en" }],
     ["Gone01", owner],
   ] as const) {
-    const result = await readAssistantChat({ id }, context, store, projects, "UTC");
+    const result = await readAssistantChat({ id }, context, store, "UTC");
     expect(result.ok).toBeFalse();
     if (result.ok) continue;
     expect(result.error.code).toBe("NOT_FOUND");
   }
   const agent = { ...owner, accessSubject: { type: "service_account" as const, serviceAccountId: "agent" } };
-  const refused = await readAssistantChat({ id: chat.shortId }, agent, store, projects, "UTC");
+  const refused = await readAssistantChat({ id: chat.shortId }, agent, store, "UTC");
   expect(refused.ok).toBeFalse();
-  // Only the owner lookup ran; no messages, sources or project of a chat the caller may not read.
+  // Only the owner lookup ran; no messages or sources of a chat the caller may not read.
   expect(calls.map((call) => call.method)).toEqual(["chat", "chat"]);
 });
 
-test("a project the person can no longer read is left out; a chat without an answer shows no answer section", async () => {
-  const { store, projects } = fixture({
-    projectVisible: false,
+test("a chat without an answer shows no answer section", async () => {
+  const { store } = fixture({
     messages: [stored(1, { role: "user", content: [{ type: "text", text: "Hallo" }] })],
   });
-  const result = await readAssistantChat({ id: chat.shortId }, owner, store, projects, "UTC");
+  const result = await readAssistantChat({ id: chat.shortId }, owner, store, "UTC");
   if (!result.ok) throw new Error("Expected the owner's chat");
-  expect(result.data.data.project).toBeNull();
   const kinds = bindView(result.data.view, result.data.data).blocks.map((block) => block.kind);
   expect(kinds).toEqual(["Detail", "Table"]);
-  expect(JSON.stringify(result.data)).not.toContain("Buchhaltung");
 });
 
 test("results that name another app's object never push the chat's own results out of the table", async () => {
@@ -200,8 +186,8 @@ test("results that name another app's object never push the chat's own results o
     source({ key: `app${index}`, title: `Fremd ${index}`, ref: { type: "code.app", id: `App00${index}` } }),
   );
   const own = Array.from({ length: 7 }, (_, index) => source({ key: `/f${index}.pdf`, title: `f${index}.pdf`, path: `/f${index}.pdf` }));
-  const { store, projects } = fixture({ sources: [...foreign, ...own] });
-  const result = await readAssistantChat({ id: chat.shortId }, owner, store, projects, "UTC");
+  const { store } = fixture({ sources: [...foreign, ...own] });
+  const result = await readAssistantChat({ id: chat.shortId }, owner, store, "UTC");
   if (!result.ok) throw new Error("Expected the owner's chat");
   // Filtered first, then the newest five of the chat's own results.
   expect(result.data.data.results.map((entry) => entry.title)).toEqual(["f0.pdf", "f1.pdf", "f2.pdf", "f3.pdf", "f4.pdf"]);
@@ -209,10 +195,10 @@ test("results that name another app's object never push the chat's own results o
 });
 
 test("a long answer stays a bounded preview", async () => {
-  const { store, projects } = fixture({
+  const { store } = fixture({
     messages: [stored(1, { role: "assistant", content: [{ type: "text", text: "x".repeat(10_000) }] })],
   });
-  const result = await readAssistantChat({ id: chat.shortId }, owner, store, projects, "UTC");
+  const result = await readAssistantChat({ id: chat.shortId }, owner, store, "UTC");
   if (!result.ok) throw new Error("Expected the owner's chat");
   expect(result.data.data.latestAnswer).toHaveLength(CHAT_PREVIEW_LIMITS.answerChars);
 });

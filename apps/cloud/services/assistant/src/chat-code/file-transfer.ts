@@ -4,7 +4,6 @@ import {
   AiFileVersionConflict,
   aiConversations,
   aiFileContentVersion,
-  aiProjects,
   listAiConversationFiles,
   normalizeAiFilePath,
   readAiConversationFile,
@@ -14,20 +13,13 @@ import { z } from "zod";
 import { ArtifactError, type ArtifactIdentity, user } from "./identity";
 
 type Container = Pick<AiFileLocation, "scope" | "id">;
-async function resolve(location: Container, identity: ArtifactIdentity, write = false) {
+async function resolve(location: Container, identity: ArtifactIdentity) {
+  if (location.scope !== "chat") throw new ArtifactError("INVALID_INPUT");
   if ("path" in location && typeof location.path === "string") {
     const path = location.path;
-    const canonical = location.scope === "project" ? path.trim().replace(/\\/g, "/").replace(/^\/+/, "") : normalizeAiFilePath(path);
+    const canonical = normalizeAiFilePath(path);
     if (!canonical || canonical !== path || path.split("/").some((part) => part === "." || part === ".."))
       throw new ArtifactError("INVALID_INPUT");
-  }
-  if (location.scope === "project") {
-    const permission = write ? "write" : "read";
-    const project = z.uuid().safeParse(location.id).success
-      ? await aiProjects.get(location.id, identity, permission)
-      : await aiProjects.getByShortId(location.id, identity, permission);
-    if (!project) throw new ArtifactError("ACCESS_DENIED");
-    return { scope: location.scope, id: project.id, title: project.name };
   }
   const input = { ownerUserId: user(identity).id };
   const chat = z.uuid().safeParse(location.id).success
@@ -38,12 +30,8 @@ async function resolve(location: Container, identity: ArtifactIdentity, write = 
 }
 export const chatFiles = {
   async list(container: Container, identity: ArtifactIdentity, after = "", limit = 100) {
-    const entry = container.scope === "project" ? aiProjects.context(identity) : identity;
-    const resolved = await resolve(container, entry);
-    let items: { path: string; size: number; mediaType: string }[];
-    if (resolved.scope === "project") {
-      items = await aiProjects.listFiles(resolved.id, entry, { after, limit });
-    } else items = await listAiConversationFiles(resolved.id, undefined, { after, limit });
+    const resolved = await resolve(container, identity);
+    const items = await listAiConversationFiles(resolved.id, undefined, { after, limit });
     return {
       container: resolved,
       items: items.map((item) => ({
@@ -56,21 +44,15 @@ export const chatFiles = {
     };
   },
   async read(location: AiFileLocation, identity: ArtifactIdentity) {
-    const entry = location.scope === "project" ? aiProjects.context(identity) : identity;
-    const resolved = await resolve(location, entry);
-    let file: { bytes: Uint8Array; mediaType: string; version: string } | null = null;
-    if (resolved.scope === "project") {
-      const result = await aiProjects.readFileByPath(resolved.id, location.path, entry);
-      if (result) file = { bytes: result.bytes, mediaType: result.mediaType, version: aiFileContentVersion(result) };
-    } else {
-      const result = await readAiConversationFile({ conversationId: resolved.id, ownerUserId: user(identity).id, path: location.path });
-      if (result)
-        file = {
+    const resolved = await resolve(location, identity);
+    const result = await readAiConversationFile({ conversationId: resolved.id, ownerUserId: user(identity).id, path: location.path });
+    const file = result
+      ? {
           bytes: result.bytes,
           mediaType: result.mediaType,
           version: aiFileContentVersion({ ...result, id: `${resolved.id}:${location.path}:${result.version}` }),
-        };
-    }
+        }
+      : null;
     return file
       ? {
           ...file,
@@ -85,7 +67,7 @@ export const chatFiles = {
     return file;
   },
   async destination(location: AiFileLocation, expectedVersion: string | null, identity: ArtifactIdentity) {
-    const resolved = await resolve(location, identity, true);
+    const resolved = await resolve(location, identity);
     const current = await chatFiles.read({ ...location, id: resolved.id }, identity);
     if ((current?.version ?? null) !== expectedVersion) throw new ArtifactError("CONFLICT");
     return resolved;
@@ -101,24 +83,14 @@ export const chatFiles = {
     const file = await chatFiles.readReference(source, identity);
     signal.throwIfAborted();
     try {
-      if (target.scope === "project") {
-        const result = await aiProjects.writeFile(target.id, identity, {
-          path: destination.path,
-          mediaType: file.mediaType,
-          bytes: file.bytes,
-          expectedVersion,
-        });
-        if (!result) throw new ArtifactError("ACCESS_DENIED");
-      } else {
-        await writeAiConversationFile({
-          conversationId: target.id,
-          ownerUserId: user(identity).id,
-          path: destination.path,
-          mediaType: file.mediaType,
-          bytes: file.bytes,
-          expectedVersion,
-        });
-      }
+      await writeAiConversationFile({
+        conversationId: target.id,
+        ownerUserId: user(identity).id,
+        path: destination.path,
+        mediaType: file.mediaType,
+        bytes: file.bytes,
+        expectedVersion,
+      });
     } catch (error) {
       if (error instanceof AiFileVersionConflict) throw new ArtifactError("CONFLICT");
       throw error;

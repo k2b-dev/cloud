@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { useLocale } from "@k2b/ui";
@@ -8,9 +7,9 @@ import { assistantApi } from "../../api/client";
 import { assistantCommandMessages } from "../../commands";
 import type { AssistantSidebarChat } from "../../sidebar";
 import type { AssistantArchiveBlocker } from "../archive-blocker";
-import { assistantConversationHref, assistantProjectHref } from "../assistant-navigation";
+import { assistantConversationHref } from "../assistant-navigation";
 import { conversationPlace } from "../assistant-place";
-import { assistantProjectSearchOptions, assistantProjectsSearchOptions, assistantSearchOptions } from "../assistant-search";
+import { assistantSearchOptions } from "../assistant-search";
 import { type ConversationAgeGroup, groupConversationsByAge, isConversationBusy } from "../conversation-view";
 import { assistantMessages } from "../messages";
 import { placeMessages } from "../place-messages";
@@ -56,8 +55,6 @@ export type AssistantNavOptions = {
   renderedAt: string;
   activeConversationId: Accessor<string | null>;
   activeView: Accessor<"chat" | "approvals" | "code" | "prefs">;
-  activeProjectId: Accessor<string | null>;
-  projects: Accessor<AiProject[]>;
   waitingCount: Accessor<number>;
   hasPersonalCode: Accessor<boolean>;
   /** The chats at places; null when they could not be listed, so the folder says so instead of vanishing. */
@@ -70,11 +67,8 @@ export type AssistantNavOptions = {
   anyChats: Accessor<boolean>;
   /** Opens a chat in place; false when a newer navigation took over. It throws when the chat could not open. */
   openConversation: (conversationId: string) => Promise<boolean>;
-  /** Opens a Project in place, with the same answers. */
-  openProject: (projectId: string) => Promise<boolean>;
   openApprovals: () => void;
   openCode: () => void;
-  createProject: () => void | Promise<void>;
   editConversation: (conversation: AssistantSidebarChat) => void | Promise<void>;
   showDetails: (conversation: AssistantSidebarChat) => void | Promise<void>;
   /** "In diesem Chat" in the open chat's menu: its context as a tab (the page has no head to hold it). */
@@ -89,7 +83,7 @@ export type AssistantNavOptions = {
 
 /**
  * The Assistant's sidebar on v2, as data for `Nav` and the phone menu (`V2WorkspaceNavigation`): what waits for the
- * person and their apps first, then the Projects, the chats by the day they were last used (pinned ones first), the
+ * person and their apps first, then the chats by the day they were last used (pinned ones first), the
  * chats at places and the done chats folded away, and "Personalize" at the foot. Each chat opens in place through its
  * link; its "…" holds editing, pinning, done and archiving. The same deeds as v1's sidebar, in v2's places.
  */
@@ -109,21 +103,16 @@ export function createAssistantNav(options: AssistantNavOptions) {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  const activeProject = () => options.projects().find((project) => project.id === options.activeProjectId());
-  const searchOptions = () => {
-    const project = activeProject();
-    return project ? assistantProjectSearchOptions(project) : assistantSearchOptions(locale());
-  };
+  const searchOptions = () => assistantSearchOptions(locale());
   const search = (query = "") => openGlobalSearch({ ...searchOptions(), query });
-  // The search of every chat (or of the open Project) on mod+shift+k, as v1's sidebar registered it.
+  // The search of every chat on mod+shift+k, as v1's sidebar registered it.
   createEffect(() => {
     const commands = assistantCommandMessages.resolve([locale()]).t;
-    const project = activeProject();
     onCleanup(
       registerContextAwareCommand({
         id: "assistant.search",
-        title: project ? commands.searchProject : t().searchChats,
-        description: project ? commands.searchProjectDescription({ name: project.name }) : commands.searchChatsDescription,
+        title: t().searchChats,
+        description: commands.searchChatsDescription,
         icon: "ti ti-search",
         shortcut: options.activeConversationId() ? undefined : "mod+shift+k",
         action: { search: searchOptions() },
@@ -131,7 +120,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
     );
   });
 
-  const currentChatId = () => (options.activeView() === "chat" && !options.activeProjectId() ? options.activeConversationId() : null);
+  const currentChatId = () => (options.activeView() === "chat" ? options.activeConversationId() : null);
   const chatHref = (conversation: AssistantSidebarChat) => assistantConversationHref(options.basePath, conversation.id);
   const openChat =
     (conversation: AssistantSidebarChat): OnNavigate =>
@@ -203,8 +192,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
     const place = conversationPlace(conversation);
     if (place) return iconName(place.app?.icon, "map-pin");
     if (conversation.pinnedAt) return "pin";
-    const project = conversation.projectId ? options.projects().find((entry) => entry.id === conversation.projectId) : undefined;
-    return project ? iconName(project.icon, "folder") : "message";
+    return "message";
   };
   const chatEntry = (conversation: AssistantSidebarChat): NavItem => ({
     label: conversation.title,
@@ -261,32 +249,6 @@ export function createAssistantNav(options: AssistantNavOptions) {
         : []),
       ...(entries().allChats ? [{ label: t().allChats, icon: "messages", onClick: () => options.openAllChats() }] : []),
     ];
-    const projects: NavGroup = {
-      label: t().projects,
-      action: {
-        label: v2().projectGroupActions,
-        items: [
-          { label: t().newProject, icon: "plus", onClick: () => options.createProject() },
-          { label: t().searchProjects, icon: "search", onClick: () => openGlobalSearch(assistantProjectsSearchOptions(locale())) },
-        ],
-      },
-      // Without a Project the group still says how to start one, instead of standing empty.
-      items:
-        options.projects().length === 0
-          ? [{ label: t().newProject, icon: "plus", onClick: () => void options.createProject() }]
-          : options.projects().map((project) => ({
-              label: project.name,
-              icon: iconName(project.icon, "folder"),
-              // A Project is a thing of its own: its mark in the app's tone (rule 1); chats keep a calm symbol.
-              color: "var(--k2-app)",
-              href: assistantProjectHref(base, project.id),
-              onNavigate: (nav) => {
-                if (options.activeProjectId() === project.id && view === "chat") return;
-                return openInPlace(() => options.openProject(project.id))(nav);
-              },
-              current: view === "chat" && options.activeProjectId() === project.id,
-            })),
-    };
     const chats = groupConversationsByAge(openChats(), now(), options.timeZone).map(
       (entry): NavGroup => ({ label: groupLabel(entry.group), items: entry.conversations.map(chatEntry) }),
     );
@@ -319,7 +281,7 @@ export function createAssistantNav(options: AssistantNavOptions) {
     const more: NavGroup[] = entries().moreChats
       ? [{ items: [{ label: v2().moreChats, icon: "dots", onClick: () => options.openAllChats() }] }]
       : [];
-    return [{ items: top }, projects, ...chats, ...more, ...(folded.length > 0 ? [{ items: folded }] : [])];
+    return [{ items: top }, ...chats, ...more, ...(folded.length > 0 ? [{ items: folded }] : [])];
   });
   const foot = createMemo((): NavItem[] => [
     { label: t().personalize, icon: "user-cog", current: options.activeView() === "prefs", onClick: () => void options.openPreferences() },

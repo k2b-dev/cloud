@@ -108,6 +108,8 @@ test("preserves snapshots when a provider, reader, permission, or link is unavai
     reference("NoRead", "provider.navigation"),
     reference("Denied"),
     reference("NoLink"),
+    // The app is there, but no longer declares this type, as the Assistant and `assistant.project`.
+    reference("NoType", "provider.project"),
   ];
 
   const result = await resolveReferenceViews(references, caller, null, {

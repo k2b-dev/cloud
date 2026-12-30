@@ -73,7 +73,7 @@ export type ChatPanelModel = {
 export const PANEL_LIVE_RESULTS = 3;
 /** File tiles the panel draws before "Show all" (the snapshot carries up to 500). */
 export const PANEL_FILE_TILES = 60;
-/** Sources visible beside the project before opening the Sources tab. */
+/** Sources visible under "Context used" before opening the Sources tab. */
 const SOURCE_ROWS = 2;
 /** Alarms "Next" names, as in the mockup. */
 const NEXT_ROWS = 2;
@@ -112,9 +112,8 @@ export type ChatPanelInput = {
   /** The words of a result's view kind and a file's origin, shared with the rest of the chat. */
   fromYou: string;
   fromGustav: string;
-  /** The chat's Project, or the line for its context (Skills, memories, secrets) when it has none. */
-  project: { name: string; icon: string; meta: string } | null;
-  context: { meta: string } | null;
+  /** What the line for the chat's context (Skills, memories, secrets) says. */
+  contextMeta: string;
 };
 
 const isAudio = (file: Pick<AiFileStat, "mediaType" | "path">) => file.mediaType.startsWith("audio/") || /\.wav$/i.test(file.path);
@@ -261,17 +260,7 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
   const attention = alarms.filter((row) => row.end?.kind === "catch-up");
   const next = alarms.filter((row) => row.end?.kind === "text").slice(0, NEXT_ROWS);
   const liveHas = recent.length > 0 || snapshot.fileCount > 0 || alarms.length > 0 || snapshot.sourceCount > 0;
-  const contextRows: ChatPanelRow[] = [];
-  if (input.project)
-    contextRows.push({
-      key: "context",
-      detail: "context",
-      icon: sign(input.project.icon, "ti ti-folder"),
-      title: input.project.name,
-      meta: input.project.meta,
-      open: { kind: "none" },
-    });
-  contextRows.push(...sources.slice(0, SOURCE_ROWS).map((source) => sourceRow(source, input)));
+  const contextRows = sources.slice(0, SOURCE_ROWS).map((source) => sourceRow(source, input));
   const memory = snapshot.memories[0];
   const skill = snapshot.skills[0];
   if (memory)
@@ -292,13 +281,13 @@ export const buildChatPanel = (snapshot: AssistantChatContextSnapshot, input: Ch
       meta: t.skill,
       open: { kind: "none" },
     });
-  if (!input.project && input.context && !memory && !skill)
+  if (!memory && !skill)
     contextRows.push({
       key: "context",
       detail: "context",
       icon: "ti ti-adjustments",
       title: t.context,
-      meta: input.context.meta,
+      meta: input.contextMeta,
       open: { kind: "none" },
     });
   const live: ChatPanelGroup[] = [];

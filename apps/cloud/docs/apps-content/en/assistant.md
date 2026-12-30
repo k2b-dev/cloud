@@ -5,19 +5,18 @@ section: Work
 order: 100
 description: Ask Gustav to draft a reply, compare documents, or turn a table into a report.
 tags: [assistant, gustav, ai, chats]
-updated: 2026-12-13
+updated: 2026-12-29
 ---
 
 # Assistant
 
-Open **Gustav** in Cloud. Sharing a Project lets others read its files and
-instructions. Your chats in that Project stay private.
+Open **Gustav** in Cloud. Your chats are private: nobody else can open them.
 
 | I want to | Start here |
 | --- | --- |
 | Turn notes into a draft without sending anything | [Write your first reply](/en/apps/assistant/guide#use-assistant) |
 | Check a result against the original and keep a copy | [Work with files and sources](/en/apps/assistant/guide#work-with-files-and-sources) |
-| Give the team the same instructions and examples | [Share Project context](/en/apps/assistant/guide#project-access-and-linked-skills) |
+| Give the team the same instructions and examples | [Share a Skill](/en/apps/assistant/guide#skills) |
 | Get a reminder or a regular briefing | [Choose an alarm or a schedule](/en/apps/assistant/automation#schedule-a-morning-briefing) |
 | Continue a chat from a terminal or editor | [Use the CLI](/en/apps/assistant/automation#use-assistant-from-the-terminal) or [connect an editor](/en/apps/assistant/automation#use-assistant-in-an-editor) |
 
@@ -26,9 +25,8 @@ instructions. Your chats in that Project stay private.
 | Part | What you can reuse |
 | --- | --- |
 | Chat | Your messages, Gustav's answers, files, and results in one conversation |
-| Project | Instructions, knowledge, files, Cloud references, and a default model for members' chats |
 | Skill | A workflow Gustav can load when the task calls for it |
-| Personalization | Facts and preferences for your own chats across Projects |
+| Personalization | Facts and preferences for your own chats |
 | Remembered approval | Your consent to repeat a specific action within the scope you accepted |
 
 ## How Assistant fits Cloud

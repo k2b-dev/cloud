@@ -28,7 +28,6 @@ export function SidebarHarness(props: {
   const turns = Array.from({ length: 12 }, (_, index) => index + 1);
   const state = {
     snapshot: () => (props.pending ? null : props.snapshot()),
-    projectContext: () => null,
     error: () => (props.pending === "error" ? new Error("offline") : undefined),
     refresh: async () => props.refresh?.(),
   };

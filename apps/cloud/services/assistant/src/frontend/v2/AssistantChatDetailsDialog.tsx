@@ -1,4 +1,4 @@
-import type { AiConversation, AiProject } from "@k2b/cloud/ai";
+import type { AiConversation } from "@k2b/cloud/ai";
 import { Button, Dialog, Facts, Failed, List, Loading, Row, Section, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
@@ -10,14 +10,13 @@ import { useAssistantText } from "../ui-copy";
 const FILES_SHOWN = 5;
 
 /**
- * The details of one chat, as v1's sidebar preview showed them: what Gustav does now, the last tool, the Project, the
- * model, the files the person brought and received. They load when the dialog opens; the pin and "Chat settings"
+ * The details of one chat, as v1's sidebar preview showed them: what Gustav does now, the last tool, the model,
+ * the files the person brought and received. They load when the dialog opens; the pin and "Chat settings"
  * stand at its foot.
  */
 export default function AssistantChatDetailsDialog(props: {
   basePath: string;
   conversation: AssistantSidebarChat;
-  project?: AiProject;
   onClose: () => void;
   onEdit: () => void;
   onUpdated: (conversation: AiConversation) => void;
@@ -42,7 +41,6 @@ export default function AssistantChatDetailsDialog(props: {
   const facts = () => [
     ...(props.conversation.activity?.step ? [{ label: text("Current task"), value: props.conversation.activity.step }] : []),
     ...(props.conversation.activity?.tool ? [{ label: text("Last tool"), value: props.conversation.activity.tool }] : []),
-    ...(props.project ? [{ label: text("Project"), value: props.project.name }] : []),
     ...(props.conversation.isDone ? [{ label: text("Status"), value: text("Done") }] : []),
     ...(details.state === "ready" ? [{ label: text("Model"), value: details()?.model ?? text("Not used yet") }] : []),
   ];

@@ -5,7 +5,7 @@ section: Platform services
 order: 683
 description: Generate files, attach them to app resources, and return checked Code pages.
 tags: [code, capabilities, sdk, handles]
-updated: 2026-12-15
+updated: 2026-12-29
 ---
 
 # Code files and pages
@@ -263,8 +263,7 @@ person's chat as a read stream. Its generated SDK method returns the same
 FileRef that a receiving Action's `file` input accepts. Use an ID and path
 returned by the chat's file list; neither is a grant.
 
-The read checks chat ownership, archive state, allowed tools and current Project
-access when issuing the stream and again on transfer. It pins the file revision
+The read checks chat ownership, archive state and allowed tools when issuing the stream and again on transfer. It pins the file revision
 and checks its size before loading bytes, up to 50 MiB. A different account,
 changed or deleted file, expired stream or second use fails. The stream lives
 ten minutes at most. The receiving Code host enforces its existing aggregate

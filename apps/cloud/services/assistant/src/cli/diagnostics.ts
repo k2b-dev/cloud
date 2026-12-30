@@ -38,7 +38,6 @@ export type AssistantChatDiagnostic = {
     id: string;
     title: string;
     status: AiConversation["runStatus"];
-    projectId: string | null;
     createdAt: string;
     updatedAt: string;
   };
@@ -46,7 +45,7 @@ export type AssistantChatDiagnostic = {
 };
 
 type DiagnosticInput = {
-  conversation: Pick<AiConversation, "id" | "title" | "runStatus" | "projectId" | "createdAt" | "updatedAt">;
+  conversation: Pick<AiConversation, "id" | "title" | "runStatus" | "createdAt" | "updatedAt">;
   messages: readonly AiStoredMessage[];
 };
 
@@ -159,7 +158,6 @@ export const buildAssistantChatDiagnostic = (input: DiagnosticInput): AssistantC
       id: input.conversation.id,
       title: input.conversation.title,
       status: input.conversation.runStatus,
-      projectId: input.conversation.projectId,
       createdAt: input.conversation.createdAt,
       updatedAt: input.conversation.updatedAt,
     },

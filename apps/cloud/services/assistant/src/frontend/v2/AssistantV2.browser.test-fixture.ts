@@ -23,7 +23,6 @@ import {
   FIXTURE_QUESTIONS,
   FIXTURE_WORST_MESSAGES,
   fixtureConversations,
-  fixtureProjects,
 } from "./assistant-v2.fixture";
 
 // The Assistant's page on v2, inside Cloud's shell: the sidebar, the head, a chat with its answers and the composer.
@@ -90,7 +89,7 @@ const MODELS = [
     classes: ["balanced"],
   },
 ];
-/** The person's settings and the models a Project can default to, as the server reads them (and its API answers). */
+/** The person's settings, as the server reads them (and its API answers). */
 const PREFS = {
   userId: "user-mira",
   memoryEnabled: true,
@@ -99,13 +98,6 @@ const PREFS = {
   selection: { class: "balanced" as const },
   about: { name: "Mira", role: "Ich leite die Werkstatt Solberg, Küchen und Treppen nach Maß, 6 Leute.", answerStyle: "short" as const },
   updatedAt: FIXTURE_NOW,
-};
-const PEOPLE_MODELS = {
-  status: "ok" as const,
-  selection: null,
-  effectiveDefault: { class: "balanced" as const },
-  classes: [{ class: "balanced" as const, variantId: "standard" }],
-  options: MODELS,
 };
 /**
  * The chat of the side panel mockup's "Normal" state: the draft's turn (`turn4`) reads the invoice and stores the
@@ -413,83 +405,6 @@ const storedTabs = (chatId: string, tabs: true | "file") => ({
     },
   },
 });
-/** A Project the person opened: its chats and what Gustav knows there, as the server reads them. */
-const projectOf = (projectId: string, conversations: AiConversationLike[], state: AssistantV2FixtureState = "usual") => {
-  const project = fixtureProjects(state === "empty" ? "usual" : state).find((entry) => entry.id === projectId);
-  if (!project) return null;
-  const items = conversations.filter((conversation) => conversation.projectId === projectId);
-  const stamp = "2026-11-20T08:00:00.000Z";
-  return {
-    project,
-    // The worst Project has the 500 chats a busy year brings; the empty one has none yet.
-    chats:
-      state === "worst"
-        ? { items: conversations.slice(0, 20).map((chat) => ({ ...chat, projectId })), total: 500, page: 1, perPage: 20, hasNext: true }
-        : state === "empty"
-          ? { items: [], total: 0, page: 1, perPage: 20, hasNext: false }
-          : { items, total: items.length, page: 1, perPage: 20, hasNext: false },
-    context: {
-      projectId,
-      skills: { items: [], page: 1, hasNext: false },
-      knowledge: [
-        {
-          id: "kn1",
-          shortId: "kn1",
-          projectId,
-          title: "Mahnstufen und Fristen",
-          content: "# Mahnstufen",
-          createdAt: stamp,
-          updatedAt: stamp,
-        },
-        { id: "kn2", shortId: "kn2", projectId, title: "Kontenrahmen SKR03", content: "# SKR03", createdAt: stamp, updatedAt: stamp },
-      ],
-      files: [
-        { id: "fi1", shortId: "fi1", projectId, path: "Belege/Oktober.pdf", mediaType: "application/pdf", size: 48_000, updatedAt: stamp },
-        {
-          id: "fi2",
-          shortId: "fi2",
-          projectId,
-          path: "Monatsabschluss.xlsx",
-          mediaType: "application/vnd.ms-excel",
-          size: 12_000,
-          updatedAt: stamp,
-        },
-      ],
-      references: [],
-      ...(state === "worst"
-        ? {
-            knowledge: [
-              {
-                id: "kn9",
-                shortId: "kn9",
-                projectId,
-                title: "Auflagen der unteren Denkmalschutzbehörde für Fenster, Dachgauben und Fassadenfarbe (Bescheid vom 3. März)",
-                content: "# Auflagen",
-                createdAt: stamp,
-                updatedAt: stamp,
-              },
-              { id: "kn8", shortId: "kn8", projectId, title: "🏛️ Förderung KfW 261", content: "# KfW", createdAt: stamp, updatedAt: stamp },
-              { id: "kn7", shortId: "kn7", projectId, title: "見積もり条件", content: "# 条件", createdAt: stamp, updatedAt: stamp },
-              { id: "kn6", shortId: "kn6", projectId, title: "Ö", content: "# Ö", createdAt: stamp, updatedAt: stamp },
-            ],
-            files: [
-              {
-                id: "fi9",
-                shortId: "fi9",
-                projectId,
-                path: "Pläne/Bestand/Grundriss_Erdgeschoss_Hauptstrasse_12_Stand_2026-11-03_final_v7_freigegeben.pdf",
-                mediaType: "application/pdf",
-                size: 48_000_000,
-                updatedAt: stamp,
-              },
-            ],
-          }
-        : {}),
-    },
-  };
-};
-type AiConversationLike = ReturnType<typeof fixtureConversations>[number];
-
 /**
  * One personal Code at /app/assistant/code/<id>, as the server's `loadCodePage` reads it: the shared Code page fixtures
  * of `@k2b/cloud`, each with the personal owner and this address. `?tab=` picks the view, `?state=` a fixture.
@@ -573,8 +488,8 @@ const propsOf = (scene: Scene, url: URL) => {
   const state = scene.state ?? "usual";
   const conversations = fixtureConversations(state);
   const openId =
-    // As the server does: a view or a Project in the address has no chat beside it.
-    scene.open === false || url.searchParams.has("approvals") || url.searchParams.has("project") || url.searchParams.has("code")
+    // As the server does: a view in the address has no chat beside it.
+    scene.open === false || url.searchParams.has("approvals") || url.searchParams.has("code")
       ? null
       : (url.searchParams.get("conversation") ?? (state === "usual" ? FIXTURE_OPEN_ID : state === "worst" ? "Wst001" : null));
   const open = openId ? conversations.find((conversation) => conversation.id === openId) : undefined;
@@ -639,20 +554,6 @@ const propsOf = (scene: Scene, url: URL) => {
     initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
     ...(scene.panel ? { initialChatPanel: scene.panel } : {}),
     initialTabs: open && scene.tabs ? storedTabs(open.id, scene.tabs) : null,
-    // As the server does: the opened Project stands in the list even where the sidebar has none yet.
-    projects: ((opened) => [
-      ...fixtureProjects(state),
-      ...(opened && !fixtureProjects(state).some((entry) => entry.id === opened.id) ? [opened] : []),
-    ])(url.searchParams.get("project") ? projectOf(url.searchParams.get("project")!, conversations, state)?.project : undefined),
-    ...(() => {
-      const opened = url.searchParams.get("project");
-      const project = opened ? projectOf(opened, conversations, state) : null;
-      return {
-        initialProject: project?.project ?? null,
-        initialProjectChats: project?.chats ?? null,
-        initialProjectContext: project?.context ?? null,
-      };
-    })(),
     // The settings pages, as the server reads them from the address.
     initialPrefsTab: url.searchParams.get("prefs")
       ? (url.searchParams.get("prefs") as "personalization")
@@ -660,13 +561,11 @@ const propsOf = (scene: Scene, url: URL) => {
         ? "skills"
         : null,
     initialPrefsSkill: url.searchParams.get("skill"),
-    initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
       !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
         ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
         : null,
-    initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
     approvals:
       url.searchParams.get("approvals") === "1"
         ? {
@@ -876,7 +775,6 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
         json: { skill: { ...FIXTURE_SKILLS[0], instructions: "Prüfe jedes Angebot.", extraFrontmatter: {}, references: [] } },
       });
     if (/^\/api\/ai\/skills\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
-    if (/^\/api\/ai\/skills\/[^/]+\/projects$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { projects: [] } });
     if (url.pathname.endsWith("/skills") && method === "GET") return route.fulfill({ json: { skills: [] } });
     // The embedded access editor asks how many people a signed-in grant would include.
     if (
@@ -886,31 +784,11 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       url.searchParams.get("per_page") === "1"
     )
       return route.fulfill({ json: { items: [], pagination: { total: 0 } } });
-    // A Project's settings: the models to choose from, who has access, and the save.
-    if (url.pathname === "/api/ai/models" && method === "GET") return route.fulfill({ json: PEOPLE_MODELS });
-    if (/^\/api\/ai\/projects\/[^/]+\/access$/.test(url.pathname) && method === "GET") return route.fulfill({ json: { access: [] } });
-    if (/^\/api\/ai\/projects\/[^/]+$/.test(url.pathname) && method === "PATCH") {
-      const project = fixtureProjects("usual").find((entry) => url.pathname.endsWith(`/${entry.id}`));
-      return route.fulfill({ json: { ...project, ...(route.request().postDataJSON() as object) } });
-    }
     // Cloud's OpenAI-compatible access is on, so the settings show their tab "API-Zugang" (mockup screen 4).
     if (url.pathname === "/api/ai/status" && method === "GET")
       return route.fulfill({ json: { openaiApi: { enabled: true }, options: [] } });
     // All chats: one page of the person's history, searched and filtered as the server does it.
     if (url.pathname.endsWith("/conversations/page") && method === "GET") {
-      // The worst Project's 500 chats, 20 to a page after the server's first one: each page its own chats.
-      const projectId = url.searchParams.get("projectId");
-      if (projectId && scene.state === "worst") {
-        const page = Number(url.searchParams.get("page") ?? "1");
-        const items = Array.from({ length: 20 }, (_, index) => ({
-          ...conversations[index % conversations.length]!,
-          id: `Pc${page}x${index}`,
-          shortId: `Pc${page}x${index}`,
-          title: `Projektchat ${(page - 1) * 20 + index + 1}`,
-          projectId,
-        }));
-        return route.fulfill({ json: { items, total: 500, page, perPage: 20, hasNext: page < 25 } });
-      }
       const q = url.searchParams.get("q")?.toLocaleLowerCase();
       const archivedView = url.searchParams.get("archived") === "true";
       const history =
@@ -1025,10 +903,6 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     if (chatContext) return route.fulfill({ json: contextOf(chatContext[1]!, scene.results, scene.alarms) });
     // A missed alarm caught up from the side panel.
     if (method === "POST" && /\/wakeups\/[\w-]+\/catch-up$/.test(url.pathname)) return route.fulfill({ json: { ok: true } });
-    if (/^\/api\/assistant\/workspace\/projects\/\w+\/context$/.test(url.pathname))
-      return route.fulfill({
-        json: { projectId: url.pathname.split("/")[5], knowledge: [], files: [], references: [], skills: { items: [] } },
-      });
     if (url.pathname === "/api/assistant/workspace/sidebar") {
       const state = scene.state ?? "usual";
       return route.fulfill({
@@ -1045,7 +919,6 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
             : state === "empty"
               ? { total: 0, items: [] }
               : { total: FIXTURE_PLACE_CHATS.length, items: FIXTURE_PLACE_CHATS },
-          projects: fixtureProjects(state),
           doneCount: conversations.filter((conversation) => conversation.isDone).length,
           moreConversations: state === "huge",
           questions: scene.waiting ? FIXTURE_QUESTIONS : { items: [], count: 0 },

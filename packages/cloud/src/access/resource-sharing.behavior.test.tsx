@@ -61,7 +61,6 @@ const entries = [
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],
   ["AI project", "core/src/pages/admin/ai/content-access.tsx", "core.ai.project", { project: { shortId: "Targ01" } }],
   ["Assistant skill", "assistant/src/frontend/v2/assistant-skill-editor.port.tsx", "core.ai.skill", {}],
-  ["Assistant project", "assistant/src/frontend/AssistantProjectSettingsDialog.tsx", "core.ai.project", { project: { id: "Targ01" } }],
 ] as const;
 /** Both the dialog and the embedded editor use the platform share flow. */
 const shareEntry = (file: string) => {

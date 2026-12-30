@@ -7,8 +7,6 @@ export type AssistantLiveInvalidation = {
   codeIds?: ReadonlySet<string> | null;
   /** `null`: every conversation. */
   conversationIds: ReadonlySet<string> | null;
-  /** `null`: every Project. */
-  projectIds: ReadonlySet<string> | null;
 };
 
 type Invalidator = {
@@ -20,10 +18,9 @@ const ofEvent = (event: AiInvalidation): AssistantLiveInvalidation => ({
   domains: new Set(event.domains),
   codeIds: event.codeId ? new Set([event.codeId]) : null,
   conversationIds: event.conversationId ? new Set([event.conversationId]) : null,
-  projectIds: event.projectId ? new Set([event.projectId]) : null,
 });
 
-const everything: AssistantLiveInvalidation = { domains: new Set(AI_INVALIDATION_DOMAINS), conversationIds: null, projectIds: null };
+const everything: AssistantLiveInvalidation = { domains: new Set(AI_INVALIDATION_DOMAINS), conversationIds: null };
 
 /**
  * The Assistant views that reload when AI data changes. The live subscription
@@ -38,13 +35,12 @@ export const createAssistantLiveHub = () => {
     for (const invalidator of invalidators) {
       const matches = invalidations.filter((invalidation) => invalidator.matches(invalidation));
       if (matches.length) {
-        const union = (key: "conversationIds" | "projectIds" | "codeIds") =>
+        const union = (key: "conversationIds" | "codeIds") =>
           matches.some((match) => !match[key]) ? null : new Set(matches.flatMap((match) => [...(match[key] ?? [])]));
         reloads.push(
           invalidator.invalidate({
             domains: new Set(matches.flatMap((match) => [...match.domains])),
             conversationIds: union("conversationIds"),
-            projectIds: union("projectIds"),
             codeIds: union("codeIds"),
           }),
         );
@@ -111,15 +107,11 @@ export const useAssistantLive = (): AssistantLiveHub => {
   return live;
 };
 
-export const matchesAssistantInvalidation = (
-  domains: readonly AiInvalidationDomain[],
-  input: { conversationId?: string; projectId?: string } = {},
-) => {
+export const matchesAssistantInvalidation = (domains: readonly AiInvalidationDomain[], input: { conversationId?: string } = {}) => {
   const domainSet = new Set(domains);
   return (invalidation: AssistantLiveInvalidation): boolean => {
     if (![...invalidation.domains].some((domain) => domainSet.has(domain))) return false;
     if (input.conversationId && invalidation.conversationIds && !invalidation.conversationIds.has(input.conversationId)) return false;
-    if (input.projectId && invalidation.projectIds && !invalidation.projectIds.has(input.projectId)) return false;
     return true;
   };
 };

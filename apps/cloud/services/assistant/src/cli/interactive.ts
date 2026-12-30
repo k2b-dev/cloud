@@ -7,7 +7,6 @@ import type {
   AiFileStat,
   AiPendingTurnAction,
   AiPeopleModels,
-  AiProject,
   AiSkillSummary,
   AiStoredMessage,
   CloudAiSurveyInput,
@@ -35,7 +34,7 @@ import { createLocalContextReader, type LocalContext, type LocalSkill, localSkil
 import { type LocalFileReview, reviewLocalFile } from "./local-file";
 import { classifyLocalPath, completeLocalPath, extractMessageAttachments, lastMentionToken, resolveLocalPath } from "./local-paths";
 import { createLocalSessionFolder, runLocalTool } from "./local-tools";
-import { jsonRequest, readApi, readProjectsApi } from "./shared";
+import { jsonRequest, readApi } from "./shared";
 import {
   type AssistantClientTools,
   type AssistantTurnOutput,
@@ -58,7 +57,6 @@ type InteractiveOptions = {
   conversationId?: string;
   title?: string;
   model?: string;
-  projectId?: string;
   attachments?: string[];
   initialPrompt?: string;
   allowBash?: boolean;
@@ -73,7 +71,6 @@ export const INTERACTIVE_COMMANDS: ReadonlyArray<{ name: string; usage: string; 
   { name: "/help", usage: "/help", summary: "Show these commands" },
   { name: "/new", usage: "/new", summary: "Start a new chat on the next message" },
   { name: "/resume", usage: "/resume [chat-id]", summary: "Open a recent chat" },
-  { name: "/project", usage: "/project [id|none]", summary: "Choose a Project for this chat" },
   { name: "/model", usage: "/model [id|default]", summary: "Choose interactively or set the session model" },
   { name: "/retry", usage: "/retry [retry|details|concise]", summary: "Answer the last user message again" },
   { name: "/attach", usage: "/attach <path>", summary: "Attach a local file to the next message" },
@@ -456,7 +453,6 @@ export const runInteractiveAssistant = async (
   let conversationId = options.conversationId;
   let activeConversation: AiConversation | undefined;
   let model = options.model;
-  let projectId = options.projectId;
   let savedMode: LocalToolsMode = (await ctx.getDefault("assistant.localTools")) === "off" ? "off" : "ask";
   let localTools: LocalToolsMode = options.noBash ? "off" : options.allowBash ? "ask" : savedMode;
   let modeSource = options.noBash || options.allowBash ? "this session" : savedMode === "off" ? "profile default" : "default";
@@ -677,7 +673,6 @@ They go to the model with every message and can steer what it does with your Clo
     const detail = await readConversationDetail(ctx, id);
     activeConversation = detail.conversation;
     conversationId = detail.conversation.id;
-    projectId = detail.conversation.projectId ?? undefined;
     preparedAttachments.clear();
     printInfo(ctx, `Chat: ${detail.conversation.title} (${conversationId})`);
     return detail.activeTurn ? runTurn({ turnId: detail.activeTurn.turnId }) : 0;
@@ -696,7 +691,7 @@ They go to the model with every message and can steer what it does with your Clo
       if (attachments.length > count) printInfo(ctx, `Attached: ${basename(path)}`);
     }
     await validateLocalAttachments(attachments);
-    if (!activeConversation) activeConversation = await resolveConversation(ctx, { conversationId, title: options.title, projectId });
+    if (!activeConversation) activeConversation = await resolveConversation(ctx, { conversationId, title: options.title });
     const conversation = activeConversation;
     if (!conversationId) {
       conversationId = conversation.id;
@@ -782,41 +777,6 @@ They go to the model with every message and can steer what it does with your Clo
         if (!selected) break;
         const code = await openChat(selected);
         return code === 130 ? 0 : code;
-      }
-      case "/project": {
-        const { projects } = await readProjectsApi<{ projects: AiProject[] }>(ctx, "/");
-        const current = activeConversation ? activeConversation.projectId : projectId;
-        const selected = value
-          ? value === "none"
-            ? null
-            : value
-          : await selectNumberedChoice<string | null>({
-              output: ctx,
-              reader: choiceReader,
-              title: "Select a Project:",
-              prompt: "Project [Enter to cancel]: ",
-              zeroChoice: { value: null, label: "No Project", current: !current },
-              choices: projects.map((project) => ({
-                value: project.shortId,
-                label: project.name,
-                description: project.description.replaceAll(/\s+/g, " ").trim(),
-                current: current === project.shortId,
-              })),
-            });
-        if (selected === undefined) break;
-        const project = projects.find((project) => project.shortId === selected);
-        if (conversationId) {
-          activeConversation = await readApi<AiConversation>(
-            ctx,
-            conversationPath(conversationId, "/project"),
-            jsonRequest("PUT", { projectId: selected }),
-          );
-        } else if (selected !== null && !project) {
-          throw new Error(`Project not found: ${selected}`);
-        }
-        projectId = selected ?? undefined;
-        printInfo(ctx, `Project: ${selected === null ? "none" : (project?.name ?? selected)}`);
-        break;
       }
       case "/model": {
         if (value) {
@@ -964,9 +924,6 @@ They go to the model with every message and can steer what it does with your Clo
       }
       case "/status": {
         await refreshSkills();
-        const selectedProject = activeConversation ? activeConversation.projectId : projectId;
-        const projects = selectedProject ? (await readProjectsApi<{ projects: AiProject[] }>(ctx, "/")).projects : [];
-        const project = projects.find((project) => project.shortId === selectedProject);
         const rows: Array<[string, string]> = [
           ["Profile", `${ctx.options.profile} · ${ctx.options.server}`],
           [
@@ -976,7 +933,6 @@ They go to the model with every message and can steer what it does with your Clo
               : "none yet · the next message starts one",
           ],
           ["Model", await readInitialModelLabel(ctx, model)],
-          ["Project", selectedProject ? `${project?.name ?? selectedProject} (${selectedProject})` : "none"],
           ["Local tools", `${localTools} (${modeSource}) · ${workspace}`],
           [
             "AGENTS.md",
@@ -1184,7 +1140,6 @@ export const assistantRootCommand = command("", {
     chat: flag.string({ description: "Continue an existing chat ID" }),
     title: flag.string({ description: "Title for a new chat" }),
     model: flag.string({ description: "Model profile ID" }),
-    project: flag.string({ description: "Create a new chat in this Project ID" }),
     attach: flag.stringList({ description: "Attach a local file; repeat for multiple files" }),
     approve: flag.stringList({ description: "Approve this exact tool name in print mode; repeat as needed" }),
     allowBash: flag.boolean({ description: "Offer local tools in this session, asking before every command" }),
@@ -1212,7 +1167,6 @@ export const assistantRootCommand = command("", {
         conversationId: flags.chat,
         title: flags.title,
         model: flags.model,
-        projectId: flags.project,
         attachments: flags.attach,
         initialPrompt: positional || undefined,
         allowBash: flags.allowBash,
@@ -1231,7 +1185,7 @@ export const assistantRootCommand = command("", {
     const reviews = new Map<string, LocalFileReview>();
     for (const path of flags.attach) reviews.set(path, await reviewLocalFile(path));
     await validateLocalAttachments(flags.attach);
-    const conversation = await resolveConversation(ctx, { conversationId: flags.chat, title: flags.title, projectId: flags.project });
+    const conversation = await resolveConversation(ctx, { conversationId: flags.chat, title: flags.title });
     const content = [];
     for (const path of flags.attach)
       content.push(await uploadAttachment(ctx, conversation.id, path, undefined, undefined, reviews.get(path)));

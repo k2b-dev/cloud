@@ -1,4 +1,4 @@
-import type { AiProject, AiRecentResource, AiSkillSummary } from "@k2b/cloud/ai";
+import type { AiRecentResource, AiSkillSummary } from "@k2b/cloud/ai";
 import { AI_TURN_ATTACHMENT_MAX_ITEMS, type AiComposerAttachment, aiChatAttachments, aiComposerAttachmentRecords } from "@k2b/cloud/ai/ui";
 import { type CloudSearchTag, cloudInsertMenu } from "@k2b/cloud/browser/composer-insert";
 import type { CloudResourcePickerItem } from "@k2b/cloud/browser/resource-picker";
@@ -35,11 +35,6 @@ export const assistantCommandScopes = (copy: AssistantCopy, locale: string): Cha
     id: "file",
     title: copy.commandFiles,
     words: locale.startsWith("de") ? ["datei", "dateien", "file", "files"] : ["file", "files", "datei", "dateien"],
-  },
-  {
-    id: "project",
-    title: copy.commandProjects,
-    words: locale.startsWith("de") ? ["projekt", "projekte", "project", "projects"] : ["project", "projects", "projekt", "projekte"],
   },
   {
     id: "model",
@@ -145,8 +140,6 @@ export function assistantInsertCommands(input: {
 
 export function assistantBuiltInCommands(input: {
   copy: AssistantCopy;
-  projectComposer: boolean;
-  projectName?: string | null;
   running: boolean;
   recording: boolean;
   hasMessages: boolean;
@@ -181,54 +174,29 @@ export function assistantBuiltInCommands(input: {
           },
     },
     {
-      id: "project",
-      name: "project",
-      label: t.assignProjectLabel,
-      description: t.assignProjectHint,
-      icon: "ti ti-folders",
-      keywords: ["project", "projekt", "zuordnen", "assign"],
-      scope: "project",
-      section: "chat",
-      hiddenUntilSearch: input.projectName != null,
-      reason:
-        input.projectName != null ? t.commandAlreadyProject({ name: input.projectName }) : input.running ? t.commandNeedsIdle : undefined,
-    },
-    {
       id: "compact",
       section: "chat",
-      hiddenUntilSearch: !input.running && (input.projectComposer || !input.hasMessages),
+      hiddenUntilSearch: !input.running && !input.hasMessages,
       name: "compact",
       icon: "ti ti-fold",
       label: t.compactLabel,
       keywords: ["compact", "kompaktieren", "kontext", "zusammenfassen", "platz"],
       description: t.compactDescription,
       busyLabel: t.compactBusy,
-      reason: input.running
-        ? t.commandNeedsIdle
-        : input.projectComposer
-          ? t.commandNeedsChat
-          : !input.hasMessages
-            ? t.commandNeedsMessages
-            : undefined,
+      reason: input.running ? t.commandNeedsIdle : !input.hasMessages ? t.commandNeedsMessages : undefined,
       action: input.compact,
     },
     {
       id: "fork",
       section: "chat",
-      hiddenUntilSearch: !input.running && (input.projectComposer || !input.hasAssistantMessage),
+      hiddenUntilSearch: !input.running && !input.hasAssistantMessage,
       name: "fork",
       icon: "ti ti-git-fork",
       label: t.forkLabel,
       keywords: ["fork", "abzweigen", "kopie", "verzweigen", "branch"],
       description: t.forkDescription,
       busyLabel: t.forkBusy,
-      reason: input.running
-        ? t.commandNeedsIdle
-        : input.projectComposer
-          ? t.commandNeedsChat
-          : !input.hasAssistantMessage
-            ? t.commandNeedsAnswer
-            : undefined,
+      reason: input.running ? t.commandNeedsIdle : !input.hasAssistantMessage ? t.commandNeedsAnswer : undefined,
       action: input.fork,
     },
     {
@@ -239,8 +207,8 @@ export function assistantBuiltInCommands(input: {
       description: t.commandSearchChatHint,
       icon: "ti ti-search",
       keywords: ["search", "suchen", "finden", "find", "durchsuchen"],
-      hiddenUntilSearch: input.projectComposer || !input.hasMessages,
-      reason: input.projectComposer ? t.commandNeedsChat : !input.hasMessages ? t.commandChatEmpty : undefined,
+      hiddenUntilSearch: !input.hasMessages,
+      reason: !input.hasMessages ? t.commandChatEmpty : undefined,
       action: input.searchChat,
     },
     {
@@ -485,9 +453,6 @@ export async function assistantComposerCommands(input: {
   signal: AbortSignal;
   locale: string;
   conversationId?: string;
-  projectId?: string | null;
-  projects: readonly AiProject[];
-  assignProject: (projectId: string) => Promise<void>;
   running: boolean;
   /** Checked recent references, once loaded; they rank first while searching and fill tag scopes. */
   recent?: readonly AiRecentResource[];
@@ -545,15 +510,12 @@ export async function assistantComposerCommands(input: {
   const recent = (input.recent ?? []).filter((item) => !excluded.has(recentKey(item.ref)));
   const recentSkills = new Set(recent.filter((item) => item.ref.type === SKILL_TYPE).map((item) => item.ref.id));
   const recentLimit = { partCount: input.partCount ?? (() => 0), locale: input.locale };
-  const [sessionData, searchedSkills, chatFiles, project] = await Promise.all([
+  const [sessionData, searchedSkills, chatFiles] = await Promise.all([
     wants("skill") ? input.sessionLoader.load(input.session) : null,
     wants("skill") && !overview && !fullSkillScope ? assistantApi.listSkills(input.signal, query.slice(0, 200)) : [],
     (category === "file" || (!category && query.length > 0)) && input.conversationId
       ? assistantApi.listChatFiles(input.conversationId, input.signal)
       : [],
-    (category === "file" || (!category && query.length > 0)) && input.projectId
-      ? assistantApi.loadProjectContext(input.projectId, input.signal)
-      : null,
   ]);
   const allSkills = fullSkillScope ? await input.sessionLoader.loadSkills(input.session) : sessionData?.skills;
   const results: ChatCommand[] = [];
@@ -638,33 +600,6 @@ export async function assistantComposerCommands(input: {
       }),
     );
   }
-  for (const file of project?.files ?? []) {
-    if (!includes(file.path)) continue;
-    const path = `/project/${file.path.replace(/^\/+/, "")}`;
-    results.push(
-      reference("files", path, copy.projectFileDescription, { kind: "project-file", id: path, path, name: path, icon: "ti ti-file" }),
-    );
-  }
-  const assignedProject = input.projectId ? input.projects.find((project) => project.id === input.projectId) : undefined;
-  if (category === "project")
-    for (const project of input.projects) {
-      if (!includes(`${project.name} ${project.description}`)) continue;
-      results.push({
-        id: `project:${project.id}`,
-        name: project.name,
-        label: project.name,
-        icon: project.icon || "ti ti-folders",
-        reason: input.projectId
-          ? copy.commandChatAlreadyProject({
-              name: assignedProject?.name,
-            })
-          : input.running
-            ? copy.commandNeedsIdle
-            : undefined,
-        description: copy.assignProjectDescription,
-        action: () => input.assignProject(project.id),
-      });
-    }
 
   return fullSkillScope ? results : results.slice(0, 30);
 }

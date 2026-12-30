@@ -80,10 +80,6 @@ test("New chat and the chat row leave the approvals view opened over an empty ch
         initialArtifactPath={null}
         initialDetail={{ conversation: blank, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] }}
         initialContext={null}
-        projects={[]}
-        initialProject={null}
-        initialProjectChats={null}
-        initialProjectContext={null}
         approvals={{ page: { items: [], nextCursor: null, count: 1, elsewhere: 0 }, open: false }}
       />
     ),

@@ -269,10 +269,6 @@ const propsOf = (state: State, url: URL) => {
           },
         }
       : null,
-    projects: [],
-    initialProject: null,
-    initialProjectChats: null,
-    initialProjectContext: null,
     approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
   };
 };
@@ -409,7 +405,7 @@ const open = async (
     }
     if (url.pathname === "/api/assistant/workspace/sidebar") {
       sidebarLoads.push(url.pathname);
-      return route.fulfill({ json: { conversations: conversationsOf(state), projects: [], doneCount: 0, questions: questionsOf(state) } });
+      return route.fulfill({ json: { conversations: conversationsOf(state), doneCount: 0, questions: questionsOf(state) } });
     }
     const chat = /^\/api\/ai\/conversations\/(Wart42|Tops42|Urlb42)$/.exec(url.pathname);
     if (chat) {

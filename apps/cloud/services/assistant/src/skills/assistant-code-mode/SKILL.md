@@ -18,7 +18,7 @@ chat. Do not request Studio tools or pass `id`, `version` or `resourceId` to
 ## Start from the contract
 
 Read [Runtime and files](references/runtime.md) for limits and
-[cloud contract](references/cloud.md) for helpers. Use application capabilities and chat/Project files; app databases and app storage are unavailable.
+[cloud contract](references/cloud.md) for helpers. Use application capabilities and chat files; app databases and app storage are unavailable.
 
 One-off scripts may import the generated `@sdk` and default-export a function.
 SDK Queries return `{data, page?}`: read fields from `data` and follow the
@@ -110,7 +110,7 @@ Studio database grants are unavailable.
 | External HTTPS and secrets | [HTTP](references/http.md) |
 | Cross-app investigation | [Investigation](references/investigation.md) |
 | Run errors, cancellation and retained results | [Debugging](references/debugging.md) |
-| Chat and Project file references and reviewed transfers | [Files](references/files.md) |
+| Chat file references and reviewed transfers | [Files](references/files.md) |
 | Worked scripts | [Examples](references/examples.md) |
 
 For analytical reports also load `assistant-data-analysis` for metrics and

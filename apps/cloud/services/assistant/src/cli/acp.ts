@@ -20,7 +20,6 @@ import type {
   AiLocalContext,
   AiPendingTurnAction,
   AiPeopleModels,
-  AiProject,
   AiSkillSummary,
   AiStreamState,
 } from "@k2b/cloud/ai";
@@ -72,7 +71,7 @@ import { createLocalContextReader, discoverLocalContext, type LocalContext, type
 import { openReviewedFile, reviewedUpload, reviewLocalFile } from "./local-file";
 import { classifyLocalPath, resolveLocalPath } from "./local-paths";
 import { createLocalSessionFolder, type LocalQuestionKind, runLocalTool } from "./local-tools";
-import { AI_API, jsonRequest, readApi, readProjectsApi } from "./shared";
+import { AI_API, jsonRequest, readApi } from "./shared";
 import {
   type AssistantClientTools,
   type AssistantTurnStreamResult,
@@ -94,7 +93,6 @@ const builtins: AvailableCommand[] = [
   { name: "web", description: "Open this chat in Cloud" },
   { name: "usage", description: "Show usage shares and reset dates" },
   { name: "approvals", description: "List and revoke remembered Cloud approvals", input: { hint: "number to revoke" } },
-  { name: "project", description: "Choose a Project for this chat", input: { hint: "number from the list" } },
   { name: "skills", description: "List local and Cloud Skills" },
 ];
 const BASH_NEEDS_FORMS = "Local Bash needs an editor with form support. Run commands in the editor's terminal or with cld chat.";
@@ -124,7 +122,6 @@ type Session = {
   cwd: string;
   chat?: string;
   model?: string;
-  project?: string;
   models: AiPeopleModels["options"][number][];
   localTools: "off" | "ask";
   context?: LocalContext;
@@ -541,25 +538,6 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       await revokeApprovalPreference(ctx, approval.id);
       return reply(`Revoked: ${approval.title} (${approval.conversationId ? "this chat" : "everywhere"}).`);
     }
-    if (name === "project") {
-      const { projects } = await readProjectsApi<{ projects: AiProject[] }>(ctx, "/");
-      if (!value)
-        return reply(
-          [
-            `0. No Project${!s.project ? " (current)" : ""}`,
-            ...projects.map(
-              (p, i) =>
-                `${i + 1}. ${p.name} — ${p.description.replaceAll(/\s+/g, " ").trim()}${p.shortId === s.project ? " (current)" : ""}`,
-            ),
-            "Choose with /project <number>.",
-          ].join("\n"),
-        );
-      const project = /^\d+$/.test(value) ? projects[Number(value) - 1] : undefined;
-      if (value !== "0" && !project) throw RequestError.invalidParams(undefined, "Choose a Project number from /project.");
-      s.project = project?.shortId;
-      if (s.chat) await readApi(ctx, conversationPath(s.chat, "/project"), jsonRequest("PUT", { projectId: s.project ?? null }));
-      return reply(`Project: ${project?.name ?? "none"}${!s.chat ? " Your first message starts the chat there." : ""}`);
-    }
     if (name === "skills") {
       await commands(s, true, signal);
       const local = s.context?.skills ?? [];
@@ -874,7 +852,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       let current: ConversationDetail | undefined;
       if (!s.chat) {
         abort.signal.throwIfAborted();
-        const conversation = await resolveConversation(ctx, { projectId: s.project });
+        const conversation = await resolveConversation(ctx, {});
         s.chat = conversation.id;
         created = true;
         await store.set(s.id, s.chat, s.cwd).catch((error: unknown) => diagnostic(`Could not remember this session: ${errorText(error)}`));
@@ -1070,7 +1048,6 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       const existing = sessions.get(id);
       if (existing?.active) throw RequestError.invalidRequest(undefined, "This session already has a running prompt.");
       s.chat = detail.conversation.id;
-      s.project = detail.conversation.projectId ?? undefined;
       sessions.set(id, s);
       if (existing) {
         existing.disconnected = true;

@@ -160,7 +160,6 @@ const harness = async (
             ? [{ id: "Sk2345", shortId: "Sk2345", name: "remote", description: "Cloud selected workflow", enabled: true, manualOnly: true }]
             : [],
         });
-      if (path.endsWith("/projects")) return Response.json({ projects: [{ shortId: "project", name: "Project", description: "Work" }] });
       if (path.includes("/approval-preferences/")) return Response.json({});
       if (path.includes("/approval-preferences?"))
         return Response.json({ approvals: [{ id: "remembered", title: "Read notes", conversationId: "chat", app: { name: "Notes" } }] });
@@ -190,9 +189,6 @@ const harness = async (
       if (path.includes("/conversations?")) return Response.json(created ? [conversation] : []);
       if (path.endsWith("/conversations") && method === "POST") {
         created = true;
-        const projectId =
-          body && typeof body === "object" && "projectId" in body && typeof body.projectId === "string" ? body.projectId : null;
-        conversation = { ...conversation, projectId };
         return Response.json(conversation);
       }
       if (path.endsWith("/draft")) {
@@ -236,7 +232,6 @@ const harness = async (
         uploads.push(file);
         return Response.json({ file: { path: `/${file.name}`, mediaType: file.type, size: file.size, version: 1 } });
       }
-      if (path.endsWith("/project")) return Response.json(conversation);
       if (path.endsWith("/conversations/chat")) {
         const result = { conversation, activeTurn: active ? { turnId: "turn", status: "running" } : null };
         active = false;
@@ -675,17 +670,11 @@ describe("Assistant ACP", () => {
       h.updates.some((u) => u.update.sessionUpdate === "plan" && u.update.entries.length === 1 && u.update.entries[0]?.content === "Work"),
     ).toBe(true);
   });
-  test("Project before first message, approvals revocation, web and unknown slash text", async () => {
+  test("approvals revocation, web and unknown slash text", async () => {
     const h = await harness();
     await h.send("/web");
     expect(h.text()).toContain("No chat yet. Your first message starts one.");
-    await h.send("/project");
-    expect(h.text()).toContain("1. Project — Work");
-    await h.send("/project 1");
-    expect(h.text()).toContain("Your first message starts the chat there.");
-    expect(h.requests.filter((r) => r.path.endsWith("/conversations") && r.method === "POST")).toHaveLength(0);
     await h.send("/path is unknown");
-    expect(h.requests.find((r) => r.path.endsWith("/conversations") && r.method === "POST")?.body).toEqual({ projectId: "project" });
     expect(h.requests.find((r) => r.path.endsWith("/draft"))?.body).toMatchObject({
       content: [{ type: "text", text: "/path is unknown" }],
     });
