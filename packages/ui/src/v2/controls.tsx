@@ -30,6 +30,7 @@ import { useFilePick } from "./behavior/files";
 import { useListbox } from "./behavior/lists";
 import { usePopover } from "./behavior/overlays";
 import { colorCode, useColor, useRange } from "./behavior/pickers";
+import { isModifier } from "./behavior/presses";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { ActionButton, Button } from "./button";
@@ -1320,8 +1321,15 @@ export const TagsInput = (incoming: TagsInputProps) => {
     }
     commit(next);
   };
-  const items = (): ChoiceItem[] =>
-    [...new Set(props.suggestions)].filter((value) => !selected().has(matchKey(value))).map((value) => ({ value, label: value }));
+  // A suggestion taken from the open list keeps its row, with a tick, so the rows below it stay where they are and a
+  // person can press the next one at once. It goes with the next key: the arrows start at the first one not taken.
+  const [text, setText] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  const [keys, setKeys] = createSignal(0);
+  const outside = createMemo(on([text, open, keys], () => untrack(selected)));
+  const items = createMemo((): ChoiceItem[] =>
+    [...new Set(props.suggestions)].filter((value) => !outside().has(matchKey(value))).map((value) => ({ value, label: value })),
+  );
   // the core's input owns its id, so the field's label names it through aria-labelledby; a press on the label focuses it
   let input: HTMLInputElement | undefined;
   field?.named(() => input?.focus());
@@ -1385,12 +1393,14 @@ export const TagsInput = (incoming: TagsInputProps) => {
     value: values(),
     // typing: a separator turns the addresses before it into chips; anything else is typed on, and the sentence of a
     // refused text goes while it is fixed
+    onOpenChange: setOpen,
     ...(email() || props.onDone
       ? {
           query: query(),
           // Core skips onValueChange for an exact repeat, so let it clear that query itself.
           keepQuery: email() ? !values().includes(query().trim()) : !selected().has(matchKey(query())),
           onQueryChange: (next: string, { reason }: { reason: string }) => {
+            setText(next);
             if (!email()) {
               // The list closes before Tab or a pointer press can reach the check. Keep the text for that press.
               if (reason === "input-change" || reason === "item-press" || reason === "escape-key" || reason === "reset") {
@@ -1404,8 +1414,10 @@ export const TagsInput = (incoming: TagsInputProps) => {
             if (rejected()) setRefused(undefined);
           },
         }
-      : {}),
-    onValueChange: (next: string[]) => {
+      : { onQueryChange: setText }),
+    onValueChange: (next: string[], details?: { reason: string }) => {
+      // nothing stays marked after a choice: a second Enter changes nothing
+      if (details?.reason === "item-press") combo.highlight(null);
       if (!email()) return changeTags(next);
       // Enter commits the typed text: as addresses, the rest stays in the field
       const added = next.filter((value) => !values().includes(value));
@@ -1459,6 +1471,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
             composing = false;
           }}
           onKeyDown={(event: KeyboardEvent) => {
+            if (!isModifier(event)) setKeys((count) => count + 1);
             if (!props.onDone || event.key !== "Enter" || isComposingKey(event) || composing) return;
             if (query().trim() || input?.getAttribute("aria-activedescendant")) return;
             event.preventDefault();
@@ -1506,7 +1519,12 @@ export const TagsInput = (incoming: TagsInputProps) => {
           collisionPadding={8}
           option={(item: ChoiceItem) => (
             <combo.Item class="k2-mi" value={item.value} label={item.label}>
-              {item.label}
+              <span class="k2-mi-label">{item.label}</span>
+              <span class="k2-mi-tick" aria-hidden="true">
+                <Show when={selected().has(matchKey(item.value))}>
+                  <Icon name="check" />
+                </Show>
+              </span>
             </combo.Item>
           )}
         />

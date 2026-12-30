@@ -3,6 +3,7 @@ import { createEffect, createMemo, createRenderEffect, createSignal, mergeProps,
 import { Dynamic } from "solid-js/web";
 import { announce } from "./announce";
 import type { Props, SlotComponent } from "./behavior/adapter";
+import { afterPress } from "./behavior/presses";
 import { useControlMessages } from "./control-messages";
 import type { FieldIds, SelectOption, SelectSearchProps } from "./controls";
 import { useLookupNames } from "./lookup-search";
@@ -133,23 +134,15 @@ export const SelectSearch = (props: {
     if (run) setTimeout(run);
   };
   // The field stays until the press's `click` is over: a dialog takes a pressed element that left the page for a press
-  // beside itself. A mouse's `click` comes with `pointerup`, a finger's later, so the timer after it outlasts both. A
-  // press that sends none ends with that timer (a finger that rested or moved a little), or at once with `pointercancel`
-  // (a scroll, a drag), a menu or another window.
+  // beside itself.
   const hold = (event: PointerEvent) => {
     pressed?.abort();
-    const press = new AbortController();
-    pressed = press;
-    const end = () => {
+    const press = afterPress(event, () => {
       if (pressed !== press) return;
-      press.abort();
       pressed = undefined;
       resume();
-    };
-    const lifted = (last: Event) => setTimeout(end, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
-    // the window's own `blur` alone: not captured
-    for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "blur"])
-      window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
+    });
+    pressed = press;
   };
   onCleanup(() => {
     gone = true;
