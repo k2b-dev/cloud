@@ -412,7 +412,8 @@ const nextBlockStart = (document: DocumentState, position: number, rules: RegExp
 const paragraphRule = (lexer: Lexer): RegExp =>
   Lexer.rules.block[lexer.options.pedantic ? "pedantic" : lexer.options.gfm ? "gfm" : "normal"].paragraph;
 
-const createExtension = (messages: MarkdownInfoBlockMessages): MarkedExtension => {
+/** Without `messages` the extension only finds the blocks and leaves their bodies unread. */
+const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension => {
   const extension: TokenizerAndRendererExtension = {
     name: "markdownInfoBlock",
     level: "block",
@@ -456,10 +457,11 @@ const createExtension = (messages: MarkdownInfoBlockMessages): MarkedExtension =
         type: "markdownInfoBlock",
         raw: source.slice(0, block.length),
         block: { ...block, from },
-        tokens: this.lexer.blockTokens(block.body, []),
+        tokens: messages ? this.lexer.blockTokens(block.body, []) : [],
       };
     },
     renderer(token) {
+      if (!messages) return "";
       const { type, word, title } = token.block as MarkdownInfoBlock;
       return renderBlock({ type, word, title, bodyHtml: this.parser.parse(token.tokens ?? []) }, messages);
     },
@@ -505,7 +507,7 @@ export const markdownInfoBlocks = (options: { locale?: string } = {}): MarkedExt
 export const findMarkdownInfoBlocks = (source: string): (MarkdownInfoBlock & { from: number })[] => {
   const normalized = source.replace(/\r\n?/g, "\n");
   if (!/^ {0,3}(?::::|>[ \t]*\[!)/m.test(normalized)) return [];
-  const lexer = new Lexer(new Marked(markdownInfoBlocks()).defaults);
+  const lexer = new Lexer(new Marked(createExtension()).defaults);
   // The blocks alone: nothing drains the inline work.
   lexer.blockTokens(normalized, lexer.tokens);
   const found = lexer.tokens.flatMap((token) =>

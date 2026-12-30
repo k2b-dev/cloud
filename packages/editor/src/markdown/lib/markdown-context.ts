@@ -1,4 +1,4 @@
-import { findMarkdownInfoBlocks, scanMarkdownInfoBlock } from "@k2b/ui";
+import { findMarkdownInfoBlocks, type MarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
 import { Lexer, Tokenizer } from "marked";
 import { isIndentedCodeLine, openingCodeFence } from "./markdown-fences";
 
@@ -45,14 +45,14 @@ export const notebookDirectiveLength = (source: string): number | null => direct
 const NOTICE_QUOTE = /^ {0,3}>[ \t]*\[!/m;
 
 /** The last note and its notices: an editor asks several times about the same text after each key. */
-let lastQuotes: { source: string; quotes: ReadonlyMap<number, number> } | undefined;
+let lastQuotes: { source: string; quotes: ReadonlyMap<number, MarkdownInfoBlock> } | undefined;
 
-/** Where the notices in the form of a quote (`> [!word]`) start, each with its length. Only the shared reader knows them. */
-const noticeQuotes = (source: string): ReadonlyMap<number, number> => {
+/** The notices in the form of a quote (`> [!word]`) by the offset where each starts. Only the shared reader knows them. */
+export const noticeQuotes = (source: string): ReadonlyMap<number, MarkdownInfoBlock> => {
   if (!NOTICE_QUOTE.test(source)) return new Map();
   if (lastQuotes?.source !== source) {
     const quotes = findMarkdownInfoBlocks(source).filter(({ word }) => word !== undefined);
-    lastQuotes = { source, quotes: new Map(quotes.map(({ from, length }) => [from, length])) };
+    lastQuotes = { source, quotes: new Map(quotes.map((quote) => [quote.from, quote])) };
   }
   return lastQuotes.quotes;
 };
@@ -74,7 +74,8 @@ export const literalMarkdownLines = (source: string): ReadonlySet<number> => {
     const end = lineEnd(normalized, offset);
     const line = normalized.slice(offset, end);
     while (quoteStarts[nextQuote]! < offset) nextQuote++;
-    const directive = quotes.get(offset) ?? (NOTEBOOK_DIRECTIVE_START.test(line) ? directiveLength(normalized.slice(offset)) : null);
+    const directive =
+      quotes.get(offset)?.length ?? (NOTEBOOK_DIRECTIVE_START.test(line) ? directiveLength(normalized.slice(offset)) : null);
     const token =
       directive === null && /^(?:[ \t]|[-+*\d><`~])/.test(line) ? container(normalized.slice(offset), line, tokenizer) : undefined;
     // This scan takes a line such as `<b>` within a paragraph for a block; a notice after it still starts where it starts.
@@ -108,7 +109,7 @@ export const withoutNoticeQuotes = (source: string): string => {
   let text = "";
   let at = 0;
   let line = 0;
-  for (const [from, length] of quotes) {
+  for (const [from, { length }] of quotes) {
     const before = source.slice(at, from);
     line += before.split("\n").length - 1;
     const quote = source.slice(from, from + length);

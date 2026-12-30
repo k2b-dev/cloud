@@ -11,7 +11,7 @@ import {
 } from "./_lib/cursor-zone-field";
 import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { HtmlWidget } from "./_lib/html-widget";
-import { literalMarkdownLines, withoutQuoteSigns } from "./lib/markdown-context";
+import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START, noticeQuotes, withoutQuoteSigns } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 
 /** Optional inline presentation for an application with its own references. */
@@ -115,9 +115,6 @@ class InfoBlockWidget extends HtmlWidget {
   }
 }
 
-/** A line that may open a notice. `literalMarkdownLines` counts every line of an ordinary quote as literal. */
-const NOTICE_START = /^ {0,3}(?::::|>)/;
-
 /**
  * The notices of a note, in both forms, from the same reader as the book view: a `:::` notice ends at its own `:::`,
  * a quote ends where Markdown ends it, and code or list content stays source.
@@ -125,10 +122,15 @@ const NOTICE_START = /^ {0,3}(?::::|>)/;
 const noticesIn = (text: string) => {
   if (!/:::|\[!/.test(text)) return [];
   const literal = literalMarkdownLines(text);
+  const quotes = noticeQuotes(text);
   const found: { from: number; to: number; data: InfoBlockData }[] = [];
   let from = 0;
   for (const [index, line] of text.split("\n").entries()) {
-    const notice = NOTICE_START.test(line) && !literal.has(index) ? scanMarkdownInfoBlock(text.slice(from)) : null;
+    const notice = literal.has(index)
+      ? undefined
+      : NOTEBOOK_DIRECTIVE_START.test(line)
+        ? scanMarkdownInfoBlock(text.slice(from))
+        : quotes.get(from);
     if (notice?.closed) {
       const block = text.slice(from, from + notice.length).replace(/\n$/, "");
       const below = block.slice(line.length + 1);
