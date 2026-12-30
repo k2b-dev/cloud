@@ -88,7 +88,7 @@ import {
   storeMessageText,
 } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
-import { isMessageTextStored } from "./message-text-state";
+import { awaitsFirstText, isMessageTextStored } from "./message-text-state";
 import { hasReplySubjectPrefix, normalizeMailSubject, REPLY_SUBJECT_PREFIX_PATTERN } from "./message-threading";
 import { reopenUnprovenSendWithSentCopy } from "./outbound-message-projection";
 import { loadProviderConnectionRuntimeSnapshot } from "./provider-connections";
@@ -3786,7 +3786,7 @@ const storeFirstTexts = async (params: {
             await assertMailboxTransportFence(params.transportFence, tx);
             const [waiting] = await tx<{ id: string }[]>`
             SELECT id FROM mail.message_contents message
-            WHERE id = ${candidate.id}::uuid AND hydration_status IN ('envelope', 'headers', 'failed') AND NOT ${isMessageTextStored(sql`message`)}
+            WHERE id = ${candidate.id}::uuid AND hydration_status IN ('envelope', 'headers', 'failed') AND ${awaitsFirstText(sql`message`)}
             FOR UPDATE
           `;
             return waiting ? storeMessageText(tx, { messageId: candidate.id, mailboxId: params.mailboxId, text, tooLarge }) : null;

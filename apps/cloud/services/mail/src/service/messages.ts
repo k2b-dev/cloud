@@ -45,6 +45,7 @@ import type { OpenRange } from "./message-blobs";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
 import {
+  areAttachmentsStored,
   attachmentsNotLoaded,
   isMessageTextStored,
   type MessageAttachmentsState,
@@ -912,6 +913,7 @@ type DbMessageSummary = {
   hydration_attempt: number;
   hydration_error_code: string | null;
   text_stored: boolean;
+  attachments_stored: boolean;
   remote_available: boolean;
   remote_message_ref_id: string | null;
   folder_id: string | null;
@@ -931,6 +933,7 @@ const mapMessageSummary = (row: DbMessageSummary): MessageSummary => ({
   keywords: row.keywords ?? [],
   hydrationStatus: readableHydrationStatus({ hydrationStatus: row.hydration_status, textStored: row.text_stored }),
   attachmentsState: messageAttachmentsState({
+    attachmentsStored: row.attachments_stored,
     hydrationStatus: row.hydration_status,
     hydrationAttempt: row.hydration_attempt,
     hydrationErrorCode: row.hydration_error_code,
@@ -955,6 +958,7 @@ const messageSummarySelect = () => sql`
   mc.hydration_attempt,
   mc.hydration_error_code,
   ${isMessageTextStored(sql`mc`)} AS text_stored,
+  ${areAttachmentsStored(sql`mc`)} AS attachments_stored,
   placement.remote_message_ref_id,
   placement.folder_id,
   EXISTS (
@@ -1547,6 +1551,7 @@ export const openAttachment = async ({
   }
   if (!attachment.loaded) {
     const state = messageAttachmentsState({
+      attachmentsStored: attachment.hydration_status === "complete",
       hydrationStatus: attachment.hydration_status,
       hydrationAttempt: attachment.hydration_attempt,
       hydrationErrorCode: attachment.hydration_error_code,

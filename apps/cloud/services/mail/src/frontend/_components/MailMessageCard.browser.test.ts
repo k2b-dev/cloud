@@ -200,6 +200,10 @@ describe("Mail reader with a text whose attachments are not there", () => {
         await page.evaluate(() => window.setAttachments("failed"));
         await state("failed").getByText("The attachments could not be loaded.").waitFor();
         expect(await file.isDisabled()).toBe(true);
+        // A tile says that its file is missing, and does not cut that off.
+        const facts = card.locator(".mail-attachment-tile__meta");
+        expect(await facts.allTextContents()).toEqual(["19.5 MB · not loaded", "9 MB · not loaded"]);
+        expect(await facts.evaluateAll((all) => all.every((fact) => fact.scrollWidth <= fact.clientWidth))).toBe(true);
         const requests = bodyRequests.length;
         await state("failed").getByRole("button", { name: "Try again", exact: true }).click();
         while (bodyRequests.length === requests) await Bun.sleep(10);

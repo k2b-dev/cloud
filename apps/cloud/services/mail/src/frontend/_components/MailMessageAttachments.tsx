@@ -168,12 +168,13 @@ export default function MailMessageAttachments(props: {
   const baseUrl = (attachment: Attachment) =>
     `/api/mail/mailboxes/${props.mailboxId}/messages/${props.messageId}/attachments/${attachment.id}`;
   const fileName = (attachment: Attachment) => attachment.filename ?? messages().attachment;
-  const meta = (attachment: Attachment) =>
-    [
-      fileKindLabel({ name: fileName(attachment), mediaType: attachment.contentType }, locale()),
-      formatFileViewSize(attachment.sizeBytes, locale()),
-      ...(props.state === "complete" ? [] : [props.state === "loading" ? messages().attachmentLoading : messages().attachmentMissing]),
-    ].join(" · ");
+  // The tile has room for two facts: the state of a file that is not there matters more than its type.
+  const meta = (attachment: Attachment) => {
+    const size = formatFileViewSize(attachment.sizeBytes, locale());
+    if (props.state !== "complete")
+      return `${size} · ${props.state === "loading" ? messages().attachmentLoading : messages().attachmentMissing}`;
+    return `${fileKindLabel({ name: fileName(attachment), mediaType: attachment.contentType }, locale())} · ${size}`;
+  };
   // Without a conversation Lightbox, the message's attachments open in their own, so the arrow keys step through them.
   const [shown, setShown] = createSignal<number | null>(null);
   const lightboxItems = createMemo(() =>

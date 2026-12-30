@@ -87,7 +87,8 @@ export const requestMessageBody = async (params: {
     return ok({ state: "loaded", waitedMs: 0 });
   }
   // A person who asks again for a message with its text asks for the attachments that failed.
-  if (message.text_stored && !(params.retry && message.hydration_status === "failed")) return ok({ state: "loaded", waitedMs: 0 });
+  if ((message.hydration_status === "body" || message.text_stored) && !(params.retry && message.hydration_status === "failed"))
+    return ok({ state: "loaded", waitedMs: 0 });
   if (message.hydration_error_code === "MESSAGE_TOO_LARGE") return ok({ state: "unavailable", waitedMs: 0 });
 
   let restarted = false;

@@ -1,7 +1,7 @@
 import type { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
-import { isMessageTextStored } from "./message-text-state";
+import { awaitsFirstText, isMessageTextStored } from "./message-text-state";
 import { LARGE_MESSAGE_BYTES } from "./text-first";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
@@ -165,7 +165,7 @@ export const imapHydrationCandidatesQuery = (
           AND ${isMessageTextStored(db`known`)}
       ))
       FROM mail.message_contents large
-      WHERE large.id = mc.id AND large.size_bytes > ${LARGE_MESSAGE_BYTES} AND NOT ${isMessageTextStored(db`large`)}
+      WHERE large.id = mc.id AND large.size_bytes > ${LARGE_MESSAGE_BYTES} AND ${awaitsFirstText(db`large`)}
     ) AS first_text
     FROM candidates mc
     JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id

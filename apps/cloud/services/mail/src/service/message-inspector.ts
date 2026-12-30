@@ -9,7 +9,7 @@ import { isUnbuildableSource, MESSAGE_SOURCE_UNBUILDABLE } from "./compact-sourc
 import { mailingListMetadata } from "./list-subscriptions";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { type MessageSource, messageSourceId, openMessageSourceBytes } from "./message-source";
-import { attachmentsNotLoaded, messageAttachmentsState } from "./message-text-state";
+import { areAttachmentsStored, attachmentsNotLoaded, messageAttachmentsState } from "./message-text-state";
 import type { AttachmentDownload } from "./messages";
 import { decodeRemoteMessageAddress } from "./remote-message-ref";
 import { attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -46,6 +46,7 @@ type InspectorMessageRow = {
   size_bytes: string | number;
   hydration_status: string;
   hydration_attempt: number;
+  attachments_stored: boolean;
   hydration_error_code: string | null;
   content_hash: string;
   source_hash: string | null;
@@ -198,6 +199,7 @@ const loadMessage = async (mailboxId: string, messageId: string): Promise<Inspec
       message.size_bytes,
       message.hydration_status,
       message.hydration_attempt,
+      ${areAttachmentsStored(sql`message`)} AS attachments_stored,
       message.hydration_error_code,
       message.content_hash,
       message.source_hash,
@@ -445,6 +447,7 @@ export const inspectMessage = async ({
 /** The original of a message that is still loading follows with its attachments. */
 const missingSource = (message: InspectorMessageRow) => {
   const state = messageAttachmentsState({
+    attachmentsStored: message.attachments_stored,
     hydrationStatus: message.hydration_status,
     hydrationAttempt: message.hydration_attempt,
     hydrationErrorCode: message.hydration_error_code,

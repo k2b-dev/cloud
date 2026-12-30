@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { KeptConversationExport } from "../kept-conversation-export";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext, userBackedActor } from "./auth";
 import { type ConversationKeep, canReadKeptConversations, recordConversationKeepAudit } from "./conversation-keeps";
-import { messageAttachmentsState } from "./message-text-state";
+import { areAttachmentsStored, messageAttachmentsState } from "./message-text-state";
 import { countingTimeZone, type DayCount, fillDays, windowStart } from "./per-day";
 
 export type KeptConversationSummary = {
@@ -181,8 +181,14 @@ async function* exportMessages(row: SummaryRow, detail = false): AsyncGenerator<
     if (!links.length) return;
     for (const link of links) {
       const [message] = await sql<
-        { document: ExportMessage; hydration_status: string; hydration_attempt: number; hydration_error_code: string | null }[]
-      >`SELECT message.hydration_status, message.hydration_attempt, message.hydration_error_code, jsonb_build_object(
+        {
+          document: ExportMessage;
+          attachments_stored: boolean;
+          hydration_status: string;
+          hydration_attempt: number;
+          hydration_error_code: string | null;
+        }[]
+      >`SELECT ${areAttachmentsStored(sql`message`)} AS attachments_stored, message.hydration_status, message.hydration_attempt, message.hydration_error_code, jsonb_build_object(
         'id', message.short_id, 'messageId', message.message_id,
         'delivery', (SELECT jsonb_build_object('state', outbox.state) FROM mail.outbox_submissions outbox WHERE outbox.message_id = message.id),
         'date', to_char(COALESCE(message.sent_at, message.internal_date) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -205,6 +211,7 @@ async function* exportMessages(row: SummaryRow, detail = false): AsyncGenerator<
         AND message.mailbox_id = ${row.mailbox_id}::uuid`;
       if (!message) throw new Error("Kept message disappeared while exporting");
       const attachmentsState = messageAttachmentsState({
+        attachmentsStored: message.attachments_stored,
         hydrationStatus: message.hydration_status,
         hydrationAttempt: message.hydration_attempt,
         hydrationErrorCode: message.hydration_error_code,

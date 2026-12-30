@@ -105,6 +105,7 @@ describe("mapMessageDetail attachment checksums", () => {
         hydration_status: "complete",
         hydration_attempt: 0,
         text_stored: true,
+        attachments_stored: true,
         remote_available: true,
         remote_message_ref_id: null,
         folder_id: null,
