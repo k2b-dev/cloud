@@ -452,7 +452,7 @@ for (const seed of [1, 2, 3, 4, 5, 6])
             .click({ force: true });
           go(r, c);
         }
-        await page.getByRole("menu").first().waitFor();
+        await appears(page.getByRole("menu").first());
         await page.keyboard.press("Escape");
         await page.getByRole("menu").first().waitFor({ state: "detached" });
         await page.waitForFunction(() => document.activeElement?.matches(".k2b-ste-field"));

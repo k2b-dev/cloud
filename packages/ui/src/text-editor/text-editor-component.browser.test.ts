@@ -468,6 +468,40 @@ for (const [name, options] of Object.entries(profiles))
         await context.close();
       }
     });
+    test.skipIf(name === "phone")("the key and the press right after Escape work before the browser announces the close", async () => {
+      const { context, page, errors, cell, openMenu, focused } = await polish();
+      try {
+        const escape = async (then: "key" | "press") =>
+          page.evaluate((then) => {
+            const menu = document.querySelector<HTMLElement>(".k2b-ste-table-menu:popover-open")!;
+            menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+            // In the same task, so the toggle event is still on its way.
+            if (then === "key") {
+              const field = document.querySelector<HTMLElement>(".k2b-ste-field")!;
+              field.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }));
+              return;
+            }
+            const cell = document.querySelector<HTMLElement>('.k2b-ste-cell[data-r="1"][data-c="0"]')!;
+            const { x, y } = cell.getBoundingClientRect();
+            const at = { bubbles: true, cancelable: true, clientX: x + 4, clientY: y + 4, detail: 1 };
+            for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+              cell.dispatchEvent(new (type.startsWith("pointer") ? PointerEvent : MouseEvent)(type, at));
+          }, then);
+        await cell(2, 1).click();
+        await page.keyboard.press("Shift+F10");
+        await openMenu.locator('[role="menuitem"]:focus').waitFor();
+        await escape("key");
+        await openMenu.locator('[role="menuitem"]:focus').waitFor();
+        expect(await openMenu.count()).toBe(1);
+        await escape("press");
+        await page.waitForFunction(() => document.activeElement?.matches('[data-active-r="1"][data-active-c="0"] > .k2b-ste-field'));
+        expect(await openMenu.count()).toBe(0);
+        expect(await focused()).toBe("1,0");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
     test.skipIf(name === "phone")("a grip menu closed before the browser announces it leaves every grip usable", async () => {
       const { context, page, errors, cell, openMenu } = await polish();
       try {

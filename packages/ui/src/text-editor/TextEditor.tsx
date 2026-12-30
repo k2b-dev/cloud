@@ -670,6 +670,8 @@ export function TextEditor(props: TextEditorProps) {
   // A press beside an open table menu only closes it: no cell takes focus, no
   // text is selected and no column is marked. The menu's light dismiss closes it.
   let tableMenuOpen = false;
+  // The browser says a task later that a menu closed. The next key or press can come before that.
+  const menuShown = () => menuOpen && (phoneMenu() || document.querySelector(".k2b-ste-table-menu:popover-open") !== null);
   const tableMenuChange = (open: boolean) => {
     menuOpen = open;
     tableMenuOpen = open && !phoneMenu();
@@ -678,7 +680,7 @@ export function TextEditor(props: TextEditorProps) {
   let swallow: AbortController | undefined;
   const pressBesideMenu = (event: PointerEvent) => {
     swallow?.abort();
-    if (!tableMenuOpen || (event.target instanceof Element && event.target.closest(".k2b-ste-table-menu"))) return;
+    if (!tableMenuOpen || !menuShown() || (event.target instanceof Element && event.target.closest(".k2b-ste-table-menu"))) return;
     event.stopPropagation();
     const current = new AbortController();
     swallow = current;
@@ -987,7 +989,7 @@ export function TextEditor(props: TextEditorProps) {
     // A grip opens its row's or column's menu below itself; right-click opens
     // at the pointer and a key below the cell. Focus returns to the cell.
     const keyboardMenu = (event: Event) => {
-      if (menuBlocked() || menuOpen || !(event instanceof CustomEvent) || !(event.detail.cell instanceof HTMLElement)) return;
+      if (menuBlocked() || menuShown() || !(event instanceof CustomEvent) || !(event.detail.cell instanceof HTMLElement)) return;
       const target: HTMLElement = event.detail.cell;
       const opener = event.detail.anchor instanceof HTMLElement ? event.detail.anchor : undefined;
       const kind: MenuScope = event.detail.scope === "row" || event.detail.scope === "column" ? event.detail.scope : "cell";
