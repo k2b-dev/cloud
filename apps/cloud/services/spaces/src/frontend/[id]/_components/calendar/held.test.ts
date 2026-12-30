@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { dates } from "@k2b/stdlib";
 import type { CalendarItem, SpaceItem } from "@/contracts";
+import { splitRecurringEvent } from "@/service/recurrence";
 import { createHeld, movedAlong, movedWith, repetitionOf, sameRepetition } from "./held";
 
 const HOUR = 3_600_000;
@@ -217,13 +218,16 @@ describe("the ids of the events of a series in the calendar", () => {
         test(`${rrule}: the one event that is loaded goes to ${to} with the following ones and keeps its id (${order})`, () => {
           const from = nine("2026-10-14");
           const page = calendar(seriesOf("Series", [from], rrule, [], nine(start)));
+          const { startsAt, endsAt, recurrence } = seriesItem("Series", nine(start), rrule);
+          const event = { id: "Series", title: "", start: startsAt!, end: endsAt!, recurrence: { rrule, dtstart: recurrence!.dtstart! } };
+          const later = splitRecurringEvent({ event, recurrenceId: from, nextStart: to, dateConfig: BERLIN })!.nextRrule;
           const before = page.ids();
           const after = page.move(
             {
               series: seriesItem("Series", nine(start), rrule),
               from,
-              saved: seriesItem("Later", to, rrule),
-              next: seriesOf("Later", [to], rrule),
+              saved: seriesItem("Later", to, later),
+              next: seriesOf("Later", [to], later),
             },
             order,
           );
@@ -297,6 +301,82 @@ describe("the ids of the events of a series in the calendar", () => {
       const known = held.repeats(entry, "Series")!;
       if (stay.length === 0) expect([sameRepetition(known, repetitionOf(now), BERLIN), held.isMoved(entry)]).toEqual([false, true]);
     }
+  });
+
+  test("the answer is lost, and someone else moved the series to the very same place, but from another event: no event gets the id of another one", () => {
+    const [monday, wednesday] = days(12, 14);
+    const first = nine("2026-08-05");
+    const weekly = (...list: string[]) => list.map(nine);
+    type Case = { shown: CalendarItem[]; series: SpaceItem; from: string; to: string; next: CalendarItem[]; stay: number };
+    const cut = (rrule: string, earlier: string[], end: string, later: string[], rest: string): Case => ({
+      shown: seriesOf("Series", days(12, 13, 14, 15, 16), rrule),
+      series: seriesItem("Series", monday!, rrule),
+      from: wednesday!,
+      to: later[0]!,
+      next: [...seriesOf("Series", earlier, end), ...seriesOf("Other", later, rest)],
+      stay: earlier.length,
+    });
+    const cases: Record<string, Case> = {
+      "a day later, without an end": cut("FREQ=DAILY", days(12, 13, 14), "FREQ=DAILY;COUNT=3", days(16, 17, 18), "FREQ=DAILY"),
+      "a day later, with a number": cut("FREQ=DAILY;COUNT=5", days(12, 13, 14), "FREQ=DAILY;COUNT=3", days(16, 17), "FREQ=DAILY;COUNT=2"),
+      "a day later, with a time as the end": cut(
+        "FREQ=DAILY",
+        days(12, 13, 14),
+        "FREQ=DAILY;UNTIL=20261015T065959Z",
+        days(16, 17),
+        "FREQ=DAILY",
+      ),
+      "a day earlier, without an end": cut("FREQ=DAILY", days(12), "FREQ=DAILY;COUNT=1", days(16, 17, 18, 19), "FREQ=DAILY"),
+      "a week earlier, and what stays is not loaded": {
+        shown: seriesOf("Series", weekly("2026-10-07", "2026-10-14", "2026-10-21"), "FREQ=WEEKLY", [], first),
+        series: seriesItem("Series", first, "FREQ=WEEKLY"),
+        from: wednesday!,
+        to: nine("2026-10-16"),
+        next: seriesOf("Other", weekly("2026-10-16", "2026-10-23", "2026-10-30"), "FREQ=WEEKLY"),
+        stay: 0,
+      },
+      "whole, while its first event is deleted": {
+        shown: seriesOf("Series", days(13, 14, 15), "FREQ=DAILY", [monday!], monday),
+        series: seriesItem("Series", monday!, "FREQ=DAILY", [monday!]),
+        from: nine("2026-10-13"),
+        to: wednesday!,
+        next: seriesOf("Series", days(15, 16, 17), "FREQ=DAILY", [wednesday!], wednesday),
+        stay: 0,
+      },
+      "from its first event that is left, instead of whole": {
+        shown: seriesOf("Series", days(13, 14, 15), "FREQ=DAILY", [monday!], monday),
+        series: seriesItem("Series", monday!, "FREQ=DAILY", [monday!]),
+        from: monday!,
+        to: wednesday!,
+        next: seriesOf("Series", days(14, 15, 16), "FREQ=DAILY", [nine("2026-10-13")], wednesday),
+        stay: 0,
+      },
+    };
+    const wrong = Object.entries(cases).flatMap(([name, { shown, series, from, to, next, stay }]) => {
+      const page = calendar(shown);
+      const before = page.ids();
+      const inHand = shown.find((entry) => entry.recurrenceId === from) ?? shown[0]!;
+      const id = page.held.idOf(inHand);
+      page.held.take();
+      const { recurrence } = series;
+      const after = page.move({ series, from, saved: seriesItem("Lost", to, recurrence!.rrule), next }, "answer lost");
+      const taken = after.slice(stay).filter((other) => before.includes(other));
+      const holds = page.held.find(id)?.item === inHand || next.slice(0, stay).some((entry) => entry.recurrenceId === from);
+      return after.slice(0, stay).join() === before.slice(0, stay).join() && taken.length === 0 && holds ? [] : [{ name, taken, holds }];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  test("the server ends the earlier part by a time, as for a person in another zone than the installation: every event keeps its id", () => {
+    const page = calendar(seriesOf("Series", days(26, 27, 28, 29), "FREQ=DAILY"));
+    const before = page.ids();
+    const sent = {
+      series: seriesItem("Series", nine("2026-10-26"), "FREQ=DAILY"),
+      from: nine("2026-10-28"),
+      saved: seriesItem("Later", nine("2026-10-29"), "FREQ=DAILY"),
+      next: [...seriesOf("Series", days(26, 27), "FREQ=DAILY;UNTIL=20261028T075959Z"), ...seriesOf("Later", days(29, 30), "FREQ=DAILY")],
+    };
+    expect(page.move(sent, "answer lost")).toEqual(before);
   });
 
   test("someone else deletes events or gives the series another title or end: every event keeps its id", () => {

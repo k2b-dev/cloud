@@ -439,6 +439,43 @@ suite("what a person is in the middle of, before the real server", () => {
     }
   });
 
+  test("a move never reaches the server, and someone else moves the series to that very place from another day: the next key moves the event it was", async () => {
+    const space = await spaces.createSpace();
+    const path = `/${space.shortId}/items/${await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=DAILY"))}`;
+    const kim = await space.person();
+    const { tab, context, errors, control } = await (await space.person()).open();
+    try {
+      await shows(tab, thisWeek(await space.events()));
+      await tab.route(
+        (url) => url.pathname.endsWith("/recurrence/split"),
+        async (route) => {
+          const body = JSON.stringify({ recurrenceId: at(4, 9), startsAt: at(3, 9), endsAt: at(3, 10), allDay: false });
+          expect((await kim.ask(`${path}/recurrence/split`, { method: "POST", body })).ok).toBe(true);
+          await route.fulfill({ status: 502, json: { message: "The connection was lost" } });
+        },
+        { times: 1 },
+      );
+      const wednesday = { title: "Standup", day: 2, hour: 9 };
+      await focusEvent(tab, wednesday);
+      await tab.keyboard.press("Alt+ArrowRight");
+      await answer(tab, MOVE, FOLLOWING);
+      await tab.locator(TOAST).getByText("The connection was lost").first().waitFor();
+      await saved(tab, control);
+      const before = await space.events();
+      await shows(tab, thisWeek(before));
+      await tab.keyboard.press("Alt+ArrowDown");
+      await answer(tab, MOVE, ONE);
+      await saved(tab, control);
+      const after = await space.events();
+      expect(before.filter((event) => !after.includes(event))).toEqual(stored([wednesday]));
+      expect(after.filter((event) => !before.includes(event))).toEqual(stored([{ ...wednesday, hour: 9.25 }]));
+      await shows(tab, thisWeek(after));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
   /** Waits until the focus is on this event at the place where the calendar shows it. A glide ends in its own time. */
   const focused = async (tab: Page, event: Shown) => {
     const wanted = words([event])[0]!;
