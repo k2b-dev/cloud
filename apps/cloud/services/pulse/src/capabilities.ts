@@ -639,7 +639,7 @@ export const pulseCapabilities = defineCapabilities({
       target: "base",
       title: "Clear Pulse base data",
       description:
-        "Start clearing all measurements while preserving sources and configuration. Requires base admin, unchanged updatedAt and approval every time.",
+        "Start clearing all measurements while preserving sources and configuration. Requires base admin, unchanged updatedAt and, in a chat, approval every time.",
       input: BaseDestroyInputSchema,
       data: BaseOperationDataSchema,
       destructive: true,
@@ -657,7 +657,8 @@ export const pulseCapabilities = defineCapabilities({
     "base.delete": {
       target: "base",
       title: "Delete Pulse base",
-      description: "Start deleting a base, all sources and measurements. Requires base admin, unchanged updatedAt and approval every time.",
+      description:
+        "Start deleting a base, all sources and measurements. Requires base admin, unchanged updatedAt and, in a chat, approval every time.",
       input: BaseDestroyInputSchema,
       data: BaseOperationDataSchema,
       destructive: true,
@@ -757,7 +758,7 @@ export const pulseCapabilities = defineCapabilities({
     "alert.delete": {
       target: "base",
       title: "Delete Pulse alert rule",
-      description: "Delete one alert rule at its current revision. Always asks for approval; telemetry remains.",
+      description: "Delete one alert rule at its current revision. Always asks for approval in a chat; telemetry remains.",
       input: AlertDeleteInputSchema,
       data: AlertDeleteDataSchema,
       destructive: true,
@@ -780,7 +781,7 @@ export const pulseCapabilities = defineCapabilities({
       target: "base",
       title: "Create Pulse source",
       description:
-        "Create a metrics endpoint or HTTP ingest source after approval. Does not create or expose tokens. Endpoint requests obey the current network policy.",
+        "Create a metrics endpoint or HTTP ingest source. Always asks for approval in a chat. Does not create or expose tokens. Endpoint requests obey the current network policy.",
       input: SourceCreateInputSchema,
       data: SourceDataSchema,
       destructive: false,
@@ -800,7 +801,8 @@ export const pulseCapabilities = defineCapabilities({
     "source.update": {
       target: "base",
       title: "Update Pulse source",
-      description: "Update one source at its current revision after approval. Can set a push expectation; cannot read or set tokens.",
+      description:
+        "Update one source at its current revision. Always asks for approval in a chat. Can set a push expectation; cannot read or set tokens.",
       input: SourceUpdateInputSchema,
       data: SourceDataSchema,
       destructive: false,

@@ -5,7 +5,7 @@ section: Reference
 order: 546
 description: Store private attachments in S3 and keep references intact through finalisation, backup and import.
 tags: [grids, sqlite, files]
-updated: 2026-12-20
+updated: 2026-12-30
 ---
 
 # Grids v2 base files
@@ -119,8 +119,8 @@ a file to a record or change its revision.
 
 Lasting Code can prepare a draft invoice: calculate VAT, generate PDF and XML
 FileRefs, upload both files and attach their references with `record.update`.
-A person then reviews and finalises the draft. `record.finalize` requires
-confirmation (`cannot_undo`); a Code version that declares it is refused with
+A person then reviews and finalises the draft. In a chat, `record.finalize`
+requires confirmation (`cannot_undo`); a Code version that declares it is refused with
 `code_unattended_forbidden`. See [Code policy](/en/docs/platform/code-policy).
 
 Write is checked during preparation, review and every stream verb, including

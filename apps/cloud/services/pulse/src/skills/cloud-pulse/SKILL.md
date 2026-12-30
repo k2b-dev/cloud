@@ -100,13 +100,13 @@ complete SQL and parameters in the console without executing them.
 Read `cld pulse reference alerts.md` before managing rules. `alert.list` and
 `alert.read` need read access. `alert.save` needs write access, an idempotency
 key, and the current revision for an update; approval can be remembered.
-`alert.delete` is destructive and always asks. Rules return `key` and finite
+`alert.delete` is destructive and always asks in a chat. Rules return `key` and finite
 numeric `value` columns, at most 100 distinct keys, with `above` or `below`
 thresholds. A base starts with 20 rules and intervals of at least 300 seconds.
 Empty results, duplicate keys, non-numbers, and errors never mean everything
 is OK. Read conflicts again before proposing a replacement.
 
-`source.create` and `source.update` always ask for approval. They expose no
+In a chat, `source.create` and `source.update` always ask for approval. They expose no
 token or approval fields. An HTTP ingest source can expect a positive interval
 in seconds, a daily `HH:MM` in the base timezone, or no expectation. Compare
 newest data time, not contact time, and never claim full-day completeness.
@@ -224,8 +224,8 @@ rows with `sql.run` and report the uncertain outcome. Do not generate a new
 key: part of the batch may already be stored. The direct HTTP ingest path
 has its own same-key recovery contract; it is not a bypass for an uncertain
 capability approval.
-`pulse.base.clear_data` and `pulse.base.delete` require base admin, always ask,
-and cannot run in a routine. Pass the `pulse.base` target (`base` in flat tools) and the exact `expectedUpdatedAt`
+`pulse.base.clear_data` and `pulse.base.delete` require base admin, always ask in
+a chat, and cannot run in a routine. Pass the `pulse.base` target (`base` in flat tools) and the exact `expectedUpdatedAt`
 from a fresh `pulse.base.read`. A 409 requires a fresh read and proposal.
 They return `{started:true}`; read base status until the operation completes.
 There are no token or membership capabilities. Source creation/update always

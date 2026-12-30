@@ -189,7 +189,7 @@ Read the current item or comment through its permission-aware capability.
 
 No-op writes emit no update. Changing assignees through `task.update`, including
 add/remove deltas, uses the same event path as API and CLI writes. The existing
-`involves_people` review still requires confirmation for these calls.
+`involves_people` review still requires confirmation for these calls in a chat.
 
 Due events fire once per task and due value, with a global limit of **524 per
 minute**. They fire when the due time is reached after the first successful due

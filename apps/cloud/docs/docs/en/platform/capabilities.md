@@ -682,7 +682,7 @@ Actions declare the mutation's objective behavior:
 | `destructive` | `true` when the effect is irreversible or externally visible; `false` for reversible in-Cloud state changes |
 | `openWorld` | `true` when the Action may interact with an open world of external entities; `false` when its interaction domain is closed |
 | `idempotency` | Retry contract: `none` or `required` |
-| `approval` | Optional Cloud client policy: omitted asks each time; `"rememberable"` offers scoped approval; `"none"` allows autonomous closed-world, non-destructive execution |
+| `approval` | Optional Cloud client policy: omitted asks each time in a chat; `"rememberable"` offers scoped approval; `"none"` allows autonomous closed-world, non-destructive execution |
 | `review` | Optional read-only description of the concrete effect for human review |
 
 Query and Action kinds project to the MCP `readOnlyHint`; `destructive` and
@@ -723,7 +723,7 @@ treatment, but that behavior belongs to the client. See the official
 and [AI tools and approvals](/en/docs/ai/tools-and-approvals).
 
 `approval` is deliberately optional. Without it, AI Core
-asks for every Action call. `approval: "rememberable"` lets a supporting client
+asks for every Action call in a chat. `approval: "rememberable"` lets a supporting client
 offer an explicit **Approve for this chat** or **Always approve** choice after
 showing the Action review. That review must return an opaque, app-owned
 `approvalScope`. A remembered choice matches the current actor, qualified
@@ -1053,7 +1053,7 @@ inspect or edit the resource in its owning app.
 
 `approvalScope` is omitted for one-time approvals. When the Action declares
 `approval: "rememberable"`, it is what a person can remember; a review without
-it asks for that call every time. It is an opaque identifier interpreted by
+it asks for that call every time in a chat. It is an opaque identifier interpreted by
 the owning app, not a permission grant or a replacement for current access
 checks in `review` and `run`.
 
@@ -1124,7 +1124,7 @@ Choose the widest reach of a silent Action:
 | `{ silent: "draft" }` | A private draft that takes effect through a later Action that asks |
 | `{ silent: "shared" }` | Other people can see the result, including content later chats or routines read |
 | `{ silent: "you", routines: false }` | A silent Action that routines must never receive as a grant |
-| `{ ask: reason }` | Ask for every call, with a Cloud-owned reason line |
+| `{ ask: reason }` | Ask for every call in a chat, with a Cloud-owned reason line |
 
 The reason codes are `sends`, `deletes`, `cannot_undo`, `involves_people`,
 `changes_access`, `keeps_working`, `sensitive`, and `app_asks`. The app chooses
@@ -1398,7 +1398,7 @@ Version approval never overrides `ask` or `unattended: false`. See
    Return typed slots and, where useful, a `view`; delete the migrated
    `presentation.sentences` entries.
 4. Replace `approvalScope` with `scope`. On silent Actions, use per-call `ask`
-   where confirmation is always needed and `reach` where the call is narrower.
+   where a chat always needs confirmation and `reach` where the call is narrower.
 5. Add a receipt or use the review's `done` form. Set `effects` for batch work
    and add a check Query for sending or deleting when the outcome can be read.
 6. Test each locale with the helpers above. The manifest evolution check

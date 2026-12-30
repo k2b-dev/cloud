@@ -560,7 +560,7 @@ contract lives in [App capabilities](/en/docs/platform/capabilities).
 
 ### Approve Capability Actions
 
-AI Core treats capability operation kinds as the approval boundary:
+In a chat, AI Core treats capability operation kinds as the approval boundary:
 
 | Capability kind | AI Core behavior |
 | --- | --- |
@@ -583,8 +583,8 @@ review for the concrete arguments. A remembered choice matches the current
 actor, qualified Action, and exact scope, and a chat choice also the chat. AI
 Core never infers a broader scope from an attachment, resource ID, or
 presentation metadata. A review that returns no `approvalScope` for particular
-arguments makes that call ask every time, for example a copy into another
-storage base.
+arguments makes that call ask every time in the chat, for example a copy into
+another storage base.
 
 The browser no longer offers **Always approve**. Choices made earlier still
 apply until the next major release. A remembered choice never bypasses current
@@ -616,7 +616,8 @@ For each Action and Query of an app, an agent does it alone (`auto`), asks first
    silent policy run alone, unless the review asks for this call. Every other
    Action asks.
 4. A call that changes who has access is never `auto`. The same holds when the
-   Action has a review and the app gave none for this call.
+   Action has a review and the app gave none for this call, or one that Cloud
+   cannot read.
 
 A person can therefore allow an agent to send mail or to delete something
 without a question. The answer always comes with its reason. It gives no access:

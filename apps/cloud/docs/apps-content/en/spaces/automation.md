@@ -5,7 +5,7 @@ section: Work
 order: 132
 description: Schedule tasks with feat/code, use the Spaces CLI and capabilities, and react to resource events.
 tags: [spaces, automation, code, cli, capabilities]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Automate Spaces
@@ -113,14 +113,14 @@ Open the Space's **List** and look for **Plan the week** in the first open
 status. Unassigned tasks stay out of **For me**. Reuse `first-try` only to
 retry this start. The next Monday run still creates its own task.
 
-Creating a task with `assigneeIds` or a template requires confirmation.
-Changing assignees later also requires confirmation. [These actions cannot run unattended](/en/docs/reference/spaces-task-mutations).
+In a chat, creating a task with `assigneeIds` or a template requires confirmation.
+Changing assignees later also requires confirmation there. [Code cannot do this unattended](/en/docs/reference/spaces-task-mutations).
 
 In a signed-in chat, Assistant creates ordinary events and tasks without
 asking. You can request several events in one message; Spaces checks your
 write access for each one. For task edits and tag changes, you can let
 Assistant remember your approval for the same chat and Space. Deleting an
-item always needs its own decision.
+item in a chat always needs its own decision.
 
 ## Automate Spaces from the terminal
 
