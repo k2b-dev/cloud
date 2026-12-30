@@ -90,7 +90,7 @@ export type AiSkillAccess = {
   avatarHash?: string | null;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
-  /** The person who owns this account does not manage the Skill now, so the entry gives nothing until they do again. */
+  /** The person who owns this account does not manage the Skill through the entry's basis now, so it gives nothing until they do. */
   atRest?: true;
   createdAt: string;
 };
@@ -346,7 +346,7 @@ const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | nul
       JOIN ai.project_access project_access ON project_access.project_id=link.project_id
       JOIN auth.access access ON access.id=project_access.access_id
       WHERE link.skill_id=${skillId} AND access.permission <> 'none' AND ${accessMatch(subject, roles)}
-        -- An account to which Projects are closed reads through them only what an app brings along.
+        -- An account to which Projects are closed reads through them at most what an app brings along.
         AND (${aiProjectPermissionCap(subject) !== "none"} OR ${ofApp})
   ) grants WHERE NOT EXISTS (
     SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}

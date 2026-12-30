@@ -288,15 +288,20 @@ the granted permission. Creating a Project or Skill needs `write` or `admin`.
 Scopes alone grant no resource access.
 
 A Skill can also be shared with the account of an object and with an account of a
-person that has rights of its own. Such an account gets the shared level, at most
-`write`, and its credential scopes cap that level. It never manages a Skill,
-creates no Skill and no Project, and reaches no Project. A Project that contains
-a Skill gives it nothing, unless the Skill belongs to an app.
+person that has rights of its own. Both get the shared level, at most `write`, and
+their credential scopes cap that level. The account of an object only reads an app
+Skill, whatever level is shared. Neither of the two accounts manages a Skill,
+creates a Skill or a Project, or opens a Project.
+
+An account of a person that has rights of its own gets no Skill through a Project.
+The account of an object gets only the app Skills in a Project that is shared with it,
+and only if it may enter their apps.
+
 The account with which an app itself signs in uses only the Skills that apps bring along.
 A Skill cannot be shared with it. Cloud refuses the grant with
 `ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS`, and the search for recipients of a Skill does not
 offer such an account in the browser or with `cld`. The Code of an app is a different
-account and uses a shared Skill like every other account.
+account, and a Skill can be shared with it.
 
 The account of an object can read an app Skill of its own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.
@@ -329,12 +334,13 @@ A person who manages a Skill can share it with their own account that has rights
 of its own. The grant rests on the entry through which this person manages the
 Skill. This has these effects:
 
-- When the person no longer manages the Skill, the grant gives nothing. The list of
-  grants then returns `atRest: true` for it.
+- When the person no longer manages the Skill through this entry, the grant gives
+  nothing. The list of grants then returns `atRest: true` for it.
 - When the person manages the Skill through the same entry again, the grant works again.
 - When the person manages the Skill in another way, for example through a group,
   add the account again. The existing grant then rests on the new entry.
-- When that entry is deleted, the grant of the account is deleted with it.
+- When the entry of the person or of the group is deleted, the grant of the account is
+  deleted with it. Add the account again when the person manages the Skill again.
 
 Being an administrator of Cloud, or managing a Project that contains the Skill,
 is not enough. Cloud then refuses the grant with `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
