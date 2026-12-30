@@ -1170,7 +1170,6 @@ describe("Gustav", () => {
       type: "ai.invalidated",
       changeId: "77777777-7777-4777-8777-777777777777",
       conversationId: null,
-      projectId: null,
       domains: ["code-versions"],
       at: at(0),
     };

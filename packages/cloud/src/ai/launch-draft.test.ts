@@ -3,7 +3,7 @@ import { person } from "../_internal/define-app.test-fixture";
 import type { RequestAuthority } from "../server";
 import { AiCreateConversationInputSchema } from "./http";
 import { AI_TURN_ATTACHMENT_MAX_ITEMS } from "./limits";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { __aiRoutesTest } from "./routes";
 import { aiSkills } from "./skills";
 

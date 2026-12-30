@@ -183,7 +183,6 @@ suiteFor(
                 type: "ai.invalidated",
                 changeId: "33333333-3333-4333-8333-333333333333",
                 conversationId: null,
-                projectId: null,
                 domains: ["code-versions"],
                 at: new Date(fixed).toISOString(),
               },
@@ -198,7 +197,6 @@ suiteFor(
             type: "ai.invalidated",
             changeId: "33333333-3333-4333-8333-333333333333",
             conversationId: null,
-            projectId: null,
             domains: ["code-versions"],
             at: new Date(fixed).toISOString(),
           });

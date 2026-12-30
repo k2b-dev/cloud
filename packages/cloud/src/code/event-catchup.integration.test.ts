@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { CodeContext } from "../../../../apps/cloud/services/core/src/code/access";
 import {
   readCodeEventCatchup,
+  resumeCodeEventCatchup,
   startCodeEventCatchup,
   startCodeEventCatchupRuntime,
 } from "../../../../apps/cloud/services/core/src/code/event-catchup";
@@ -53,7 +54,7 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
   let editor: CodeContext;
   let versionId: string,
     number = 0;
-  const runs = () => sql`SELECT * FROM code.runs WHERE code_id=${codeId}`;
+  const runs = () => sql<{ input: unknown }[]>`SELECT * FROM code.runs WHERE code_id=${codeId} ORDER BY created_at,id`;
   const waitUntil = async (condition: () => Promise<boolean>) => {
     const deadline = performance.now() + 15_000;
     while (!(await condition())) {
@@ -170,6 +171,14 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       VALUES(${box!.id}::uuid,'{}','{}',${"a".repeat(64)}) RETURNING id`;
     const [folder] = await sql<{ id: string }[]>`INSERT INTO mail.folders(short_id,remote_resource_id,stable_key,name,role)
       VALUES('Fld456',${remote!.id}::uuid,'inbox','Inbox','inbox') RETURNING id`;
+    const conversations: string[] = [];
+    for (const shortId of ["Cnv456", "Cnv457", "Cnv458"]) {
+      const [conversation] = await sql<{ id: string }[]>`INSERT INTO mail.conversations(short_id,mailbox_id,subject,latest_message_at)
+        VALUES(${shortId},${box!.id}::uuid,'Historical','2026-11-01T12:00:00Z') RETURNING id`;
+      conversations.push(conversation!.id);
+    }
+    const moveToLast = (shortId: string) => sql`UPDATE mail.conversation_messages SET conversation_id=${conversations[2]!}::uuid
+      WHERE message_id=(SELECT id FROM mail.message_contents WHERE short_id=${shortId})`;
     for (const [index, shortId] of ["Msg456", "Msg457"].entries()) {
       const [message] = await sql<
         { id: string }[]
@@ -181,6 +190,8 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
         VALUES(${folder!.id}::uuid,${message!.id}::uuid,1,${index + 1},'2026-11-01T12:00:00Z') RETURNING id`;
       await sql`INSERT INTO mail.message_placements(remote_message_ref_id,folder_id,message_id)
         VALUES(${receipt!.id}::uuid,${folder!.id}::uuid,${message!.id}::uuid)`;
+      await sql`INSERT INTO mail.conversation_messages(conversation_id,message_id,position)
+        VALUES(${conversations[index]!}::uuid,${message!.id}::uuid,0)`;
     }
     const compiled = compileCapabilities("mail", mailCapabilities);
     const entry = {
@@ -239,6 +250,7 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
         return AppEventEnvelopeSchema.parse(result.data.data);
       };
       const first = await resolve("Msg456");
+      expect(first.group).toEqual({ type: "mail.conversation", id: "Cnv456" });
       expect(first.id).toBe(z.object({ receiptId: z.uuid() }).parse(first.data).receiptId);
       await startCodeEventCatchup(codeId, { operationId: id(70), versionId, events: [first] }, createCodeResourceContext(editor));
       stop = await startCodeEventCatchupRuntime();
@@ -249,8 +261,15 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
         status: "completed",
         dispatched: 1,
       });
-      expect(await runs()).toHaveLength(1);
-      await startCodeEventCatchup(codeId, { operationId: id(71), versionId, events: [first] }, createCodeResourceContext(editor));
+      expect((await runs()).map((run) => run.input)).toEqual([first]);
+      // A person moves the mail. Repeating the request goes on, and a new selection finds the mail already handled.
+      await moveToLast("Msg456");
+      expect(
+        await startCodeEventCatchup(codeId, { operationId: id(70), versionId, events: [first] }, createCodeResourceContext(editor)),
+      ).toMatchObject({ status: "completed", dispatched: 1 });
+      const moved = await resolve("Msg456");
+      expect(moved).toEqual({ ...first, group: { type: "mail.conversation", id: "Cnv458" } });
+      await startCodeEventCatchup(codeId, { operationId: id(71), versionId, events: [moved] }, createCodeResourceContext(editor));
       await waitUntil(
         async () => (await readCodeEventCatchup(codeId, id(71), createCodeResourceContext(editor))).operation.status === "completed",
       );
@@ -274,6 +293,24 @@ suiteFor("database", "nats")("historical Mail Code admission", () => {
       });
       expect((await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation.failureCount).toBeGreaterThan(0);
       expect(await runs()).toHaveLength(1);
+      // The mail moves while its catch-up is stopped. The saved snapshot resumes, twice with the same answer.
+      await waitUntil(
+        async () => (await readCodeEventCatchup(codeId, id(72), createCodeResourceContext(editor))).operation.status === "failed",
+      );
+      const [again] = await sql<
+        { id: string }[]
+      >`INSERT INTO auth.access(service_account_id,permission) VALUES(${principal}::uuid,'read') RETURNING id`;
+      await sql`INSERT INTO mail.mailbox_access(mailbox_id,access_id) VALUES(${box!.id}::uuid,${again!.id}::uuid)`;
+      await moveToLast("Msg457");
+      await resumeCodeEventCatchup(codeId, id(72), id(73), createCodeResourceContext(editor));
+      await waitUntil(
+        async () => (await readCodeEventCatchup(codeId, id(73), createCodeResourceContext(editor))).operation.status === "completed",
+      );
+      expect(await resumeCodeEventCatchup(codeId, id(72), id(73), createCodeResourceContext(editor))).toMatchObject({
+        status: "completed",
+        dispatched: 1,
+      });
+      expect((await runs()).map((run) => run.input)).toEqual([first, { ...second, group: { type: "mail.conversation", id: "Cnv458" } }]);
       expect(await sql`SELECT * FROM events.app_events`).toHaveLength(0);
       expect(await sql`SELECT * FROM events.app_deliveries`).toHaveLength(0);
     } finally {

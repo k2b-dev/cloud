@@ -4,7 +4,6 @@ import { sql } from "../runtime/clients";
 import { aiFileStore } from "./files-store";
 import { AiInvalidationSchema } from "./live-events";
 import { migrateCloudAi } from "./migrate";
-import { insertFormerProject, insertFormerProjectGrant } from "./projects.test-fixture";
 import { aiConversations } from "./store";
 
 const suite = databaseSuite();
@@ -32,16 +31,6 @@ const insertUser = async (label: string): Promise<string> => {
   return row!.id;
 };
 
-const insertServiceAccount = async (label: string): Promise<string> => {
-  const suffix = crypto.randomUUID();
-  const [row] = await sql<{ id: string }[]>`
-    INSERT INTO auth.service_accounts (name, kind)
-    VALUES (${`AI Live ${label} ${suffix}`}, 'standalone')
-    RETURNING id
-  `;
-  return row!.id;
-};
-
 /** The AI live updates pending for one user, as the Assistant receives their data. */
 const updatesFor = async (userId: string) => {
   const rows = await sql<{ ordering_key: string; payload: { v: number; k: string; d: unknown } }[]>`
@@ -53,18 +42,6 @@ const updatesFor = async (userId: string) => {
     expect(row.payload).toMatchObject({ v: 1, k: row.ordering_key });
     return AiInvalidationSchema.parse(row.payload.d);
   });
-};
-
-const renameProject = (id: string, name: string) => sql`UPDATE ai.projects SET name=${name} WHERE id=${id}::uuid`;
-const revoke = (accessId: string) => sql`DELETE FROM auth.access WHERE id=${accessId}::uuid`;
-
-/** Users with a pending update about the Project. */
-const recipientsOf = async (projectShortId: string): Promise<string[]> => {
-  const rows = await sql<{ ordering_key: string }[]>`
-    SELECT DISTINCT ordering_key FROM events.outbox
-    WHERE kind = 'live' AND app_id = 'core' AND payload->'d'->>'projectId' = ${projectShortId}
-  `;
-  return rows.map((row) => row.ordering_key.slice(2)).sort();
 };
 
 const clearUpdates = () => sql`DELETE FROM events.outbox WHERE kind = 'live' AND app_id = 'core'`;
@@ -114,7 +91,7 @@ suite("AI live updates in the platform outbox", () => {
     await clearUpdates();
     const conversation = await aiConversations.createConversation({ ownerUserId: ownerId });
     const [created] = await updatesFor(ownerId);
-    expect(created).toMatchObject({ type: "ai.invalidated", conversationId: conversation.shortId, projectId: null });
+    expect(created).toMatchObject({ type: "ai.invalidated", conversationId: conversation.shortId });
     expect(created?.domains).toEqual(["conversation-detail", "conversation-list"]);
     expect(await updatesFor(otherId)).toEqual([]);
 
@@ -136,91 +113,6 @@ suite("AI live updates in the platform outbox", () => {
     ).rejects.toThrow("rollback");
     expect(await updatesFor(ownerId)).toHaveLength(before);
     expect((await aiConversations.getConversation({ conversationId: conversation.id }))?.title).toBe("New chat");
-  });
-
-  test("a Project change reaches its readers before and after a grant changes, and a Project chat only its owner", async () => {
-    const ownerId = await insertUser("project-owner");
-    const memberId = await insertUser("project-member");
-    const strangerId = await insertUser("project-stranger");
-    const project = await insertFormerProject({ [ownerId]: "admin" });
-    await clearUpdates();
-
-    const grant = await insertFormerProjectGrant(project.id, { userId: memberId }, "read");
-    expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
-
-    await clearUpdates();
-    await sql`UPDATE auth.access SET permission='write' WHERE id=${grant}::uuid`;
-    expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
-
-    // The member who loses access still learns that the Project left their list.
-    await clearUpdates();
-    await revoke(grant);
-    expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
-    expect((await updatesFor(memberId)).flatMap((update) => update.domains)).toContain("project-list");
-
-    await clearUpdates();
-    await renameProject(project.id, "Renamed Project");
-    expect(await recipientsOf(project.shortId)).toEqual([ownerId]);
-
-    await clearUpdates();
-    const chat = await aiConversations.createConversation({ ownerUserId: ownerId });
-    await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${chat.id}::uuid`;
-    expect((await updatesFor(ownerId)).map((update) => update.conversationId)).toContain(chat.shortId);
-    expect(await updatesFor(memberId)).toEqual([]);
-    expect(await updatesFor(strangerId)).toEqual([]);
-  });
-
-  test("nested groups and authenticated-only grants reach every member; a Project without users reaches nobody", async () => {
-    const ownerId = await insertUser("group-owner");
-    const memberId = await insertUser("nested-member");
-    const anyoneId = await insertUser("any-user");
-    const serviceAccountId = await insertServiceAccount("only");
-    const suffix = crypto.randomUUID();
-    const [parent, child] = await sql<{ id: string }[]>`
-      INSERT INTO auth.groups (cn, provider, name, description)
-      VALUES (${`ai-live-parent-${suffix}`}, 'local', 'Live parent', 'Live parent'),
-             (${`ai-live-child-${suffix}`}, 'local', 'Live child', 'Live child')
-      RETURNING id
-    `;
-    const project = await insertFormerProject({ [ownerId]: "admin" });
-    await insertFormerProjectGrant(project.id, { groupId: parent!.id }, "read");
-    await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent!.id}::uuid, ${child!.id}::uuid)`;
-
-    // Joining and leaving a nested group changes the member's Project list at once.
-    await clearUpdates();
-    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${memberId}::uuid, ${child!.id}::uuid)`;
-    expect(await recipientsOf(project.shortId)).toContain(memberId);
-    await clearUpdates();
-    await renameProject(project.id, "Group Project, renamed");
-    expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
-    await clearUpdates();
-    await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${memberId}::uuid AND group_id = ${child!.id}::uuid`;
-    expect(await recipientsOf(project.shortId)).toContain(memberId);
-
-    // A grant to every signed-in person reaches every user of the installation.
-    await clearUpdates();
-    const everyone = await insertFormerProjectGrant(project.id, {}, "read");
-    const [users] = await sql<{ ids: string[] }[]>`SELECT array_agg(id::text ORDER BY id::text) AS ids FROM auth.users`;
-    expect(await recipientsOf(project.shortId)).toEqual(users!.ids.sort());
-    expect(await recipientsOf(project.shortId)).toContain(anyoneId);
-    await revoke(everyone);
-
-    await clearUpdates();
-    const serviceProject = await insertFormerProject();
-    await insertFormerProjectGrant(serviceProject.id, { serviceAccountId }, "admin");
-    expect(await recipientsOf(serviceProject.shortId)).toEqual([]);
-  });
-
-  test("deleting a user who reads a Project neither fails nor stops updates for the other readers", async () => {
-    const ownerId = await insertUser("delete-owner");
-    const leavingId = await insertUser("delete-member");
-    const project = await insertFormerProject({ [ownerId]: "admin", [leavingId]: "read" });
-    const chat = await aiConversations.createConversation({ ownerUserId: leavingId });
-    await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${chat.id}::uuid`;
-
-    await clearUpdates();
-    await sql`DELETE FROM auth.users WHERE id = ${leavingId}::uuid`;
-    expect(await recipientsOf(project.shortId)).toContain(ownerId);
   });
 
   test("an older Core that starts again writes to the previous table until the next current Core migrates", async () => {

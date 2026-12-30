@@ -5,7 +5,7 @@ import { compileCapabilities, invokeCompiledCapability } from "../_internal/capa
 import { analyzeCode } from "../code/checker-analysis";
 import { generateCodeSdk } from "../code/generator";
 import type { CapabilityExecutionContext } from "../contracts/capabilities";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 
 const identity = userResourceContext({ type: "user", userId: "11111111-1111-4111-8111-111111111111" });
 if (identity.actor.kind !== "user") throw new Error("Expected user fixture");

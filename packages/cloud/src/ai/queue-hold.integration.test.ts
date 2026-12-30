@@ -11,9 +11,9 @@ import {
   migrateAiMessageQueue,
   requestQueuedMessageSendNow,
 } from "./message-queue";
-import { userResourceContext } from "./projects.test-fixture";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiStoredMessageOrigin } from "./queue-contracts";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { abortAiTurn } from "./runtime";
 import { aiConversations } from "./store";
 import type { AiConversationService } from "./types";

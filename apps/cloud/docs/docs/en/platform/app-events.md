@@ -5,7 +5,7 @@ section: Platform services
 order: 556
 description: Declare versioned application facts and consume service events with retryable handlers.
 tags: [events, capabilities, subscriptions, automation]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # App events
@@ -66,7 +66,7 @@ reference described below.
 | `filesv2.entry.replaced` | `filesv2.entry` | `filesv2.entry` | An upload reserved to overwrite an existing file is committed in a folder. |
 | `contacts.contact.created` | `contacts.contact` | `contacts.book` | A contact is created, including each committed import entry. Data is `{}`. |
 | `contacts.contact.updated` | `contacts.contact` | `contacts.book` | Stored contact fields change. Data contains only the bounded `changed` group list described below. |
-| `mail.message.received` | `mail.message` | `mail.mailbox` | An incoming message reaches its first eligible provider placement. |
+| `mail.message.received` | `mail.message` | `mail.mailbox` | An incoming message reaches its first eligible provider placement. Its [group](#say-what-belongs-together) is the `mail.conversation` that the message belongs to. |
 
 The place Types have permission-aware readers: `spaces.space.read` and
 `notebooks.notebook.read`, `contacts.book.read`, plus `mail.mailbox.read` for Mail.
@@ -75,7 +75,8 @@ Subject readers are `spaces.item.read`, `spaces.comment.read`,
 `contacts.contact.read`, and
 `mail.message.read`. Read content through those
 readers; events contain no titles, text, names, email addresses, content counts,
-parent IDs, or previous-place references. Repeating completion or reopening an
+or previous-place references. Of the larger thing around the subject, only Mail
+gives the ID, as the group. Repeating completion or reopening an
 item does not publish `spaces.item.completed`. A completion or reopening does
 publish `spaces.item.updated` with `status`; repeated or otherwise unchanged
 updates emit nothing. Status includes moving between columns and changing
@@ -224,8 +225,26 @@ is the stable identity of the first eligible provider placement. Keep it as
 an opaque business key; the envelope's event ID remains the delivery deduplication
 key. Use the public `subject.id` with `mail.message.read` or
 `mail.message.content.read` to read authorized content. The event contains no
-headers, addresses, subject text, body, attachment metadata, or conversation data.
+headers, addresses, subject text, body, or attachment metadata.
 The body may still be loading when the event arrives; readers report its state.
+
+The `group` of the event is the conversation of the message:
+`{ type: "mail.conversation", id }`. All messages of one conversation name the
+same one, also when they arrive at the same moment or in different folders. This
+lets a subscriber handle a conversation as one matter. Each mailbox has its own
+conversations: when two mailboxes receive the same mail, each event names the
+conversation in its own mailbox. Whoever may read the message may open the
+conversation with `mail.conversation.read`. The ID itself grants nothing.
+
+The event says where the message belonged **when it arrived**. Mail does not
+change the event or send another one when a person later joins two conversations,
+splits one, or moves a message. To learn where a message is now, read it with
+`mail.message.read` and use its `conversationId`. When two conversations are
+joined, one of them is gone. Its ID then opens nothing and answers like an
+unknown ID, so read the message in that case too.
+
+An event that Mail wrote before it named conversations has no group, and arrives
+as it is. `appEventGroup` answers with the message for such an event.
 
 Mail publishes the event in the same transaction as its receipt decision and
 existing workflow emissions, even when no workflow is enabled. An incremental

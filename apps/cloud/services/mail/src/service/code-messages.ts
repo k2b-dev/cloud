@@ -14,13 +14,17 @@ type Row = {
   id: string;
   short_id: string;
   mailbox: string;
+  conversation: string | null;
   subject: string;
   internal_date: string;
   receipt_id: string;
   first_seen_at: string;
   mailbox_id: string;
 };
-/** Historical references only: choosing mail never sends an event or runs Code. */
+/**
+ * Historical references only: choosing mail never sends an event or runs Code. The group is the
+ * conversation of today, which can differ from the one that the event named when the mail arrived.
+ */
 export const mailCodeEvent = (row: Row) => ({
   id: row.receipt_id,
   type: "mail.message.received",
@@ -29,6 +33,7 @@ export const mailCodeEvent = (row: Row) => ({
   time: new Date(row.first_seen_at).toISOString(),
   subject: { type: "mail.message", id: row.short_id },
   place: { type: "mail.mailbox", id: row.mailbox },
+  ...(row.conversation ? { group: { type: "mail.conversation", id: row.conversation } } : {}),
   data: { receiptId: row.receipt_id },
 });
 
@@ -48,9 +53,11 @@ export async function selectMailCodeMessages(
   if (input.folderId && !folder) return fail(err.notFound("Folder"));
   const cutoffAt = input.cutoffAt ?? new Date().toISOString();
   const rows = await sql<Row[]>`
-    SELECT message.id,message.short_id,message.mailbox_id,box.short_id AS mailbox,message.subject,message.internal_date,
-      receipt.receipt_id,receipt.first_seen_at
+    SELECT message.id,message.short_id,message.mailbox_id,box.short_id AS mailbox,conversation.short_id AS conversation,
+      message.subject,message.internal_date,receipt.receipt_id,receipt.first_seen_at
     FROM mail.message_contents message JOIN mail.mailboxes box ON box.id=message.mailbox_id
+    LEFT JOIN mail.conversation_messages link ON link.message_id=message.id
+    LEFT JOIN mail.conversations conversation ON conversation.id=link.conversation_id
     JOIN LATERAL (
       SELECT ref.id AS receipt_id,ref.first_seen_at
       FROM mail.remote_message_refs ref JOIN mail.folders folder ON folder.id=ref.folder_id
@@ -90,8 +97,10 @@ export async function resolveMailCodeEvent(messageId: string, context: Capabilit
   const allowed = await requireMailboxAccess(requestContext(context), mailbox, "read");
   if (!allowed.ok || allowed.data.scope !== "mailbox") return fail(err.forbidden("Access denied"));
   const [row] = await sql<Row[]>`SELECT message.id,message.short_id,message.mailbox_id,box.short_id AS mailbox,
-    message.subject,message.internal_date,receipt.id AS receipt_id,receipt.first_seen_at
+    conversation.short_id AS conversation,message.subject,message.internal_date,receipt.id AS receipt_id,receipt.first_seen_at
     FROM mail.message_contents message JOIN mail.mailboxes box ON box.id=message.mailbox_id
+    LEFT JOIN mail.conversation_messages link ON link.message_id=message.id
+    LEFT JOIN mail.conversations conversation ON conversation.id=link.conversation_id
     JOIN LATERAL(SELECT ref.id,ref.first_seen_at FROM mail.remote_message_refs ref
       JOIN mail.folders folder ON folder.id=ref.folder_id
       WHERE ref.message_id=message.id AND folder.role NOT IN ('trash','junk','sent','drafts','all')

@@ -152,6 +152,26 @@ suite("JMAP addresses in the shared message projection", () => {
     expect(await counts(source), "P3: no orphan content or duplicate refs").toEqual({ contents: 1, refs: 2, placements: 2, receipts: 0 });
   });
 
+  test("P3b: a mail and its answer that arrive in two transactions at once name one conversation", async () => {
+    const source = await connect("moment");
+    for (let round = 0; round < 10; round += 1) {
+      const question = envelope(`moment_${round}`, { messageId: `<jmap-moment-${round}@example.test>` });
+      const reply = envelope(`moment_answer_${round}`, { subject: `Re: ${question.subject}`, inReplyTo: question.messageId });
+      const ids = await Promise.all(
+        (round % 2 ? [question, reply] : [reply, question]).map((message) => ingest(source, message, "inbox", true)),
+      );
+      const events = await sql<{ message: string; conversation: string; stored: string }[]>`
+        SELECT content.id AS message, event.payload->'group'->>'id' AS conversation, conversation.short_id AS stored
+        FROM events.outbox event JOIN mail.message_contents content ON content.short_id = event.payload->'subject'->>'id'
+        JOIN mail.conversation_messages link ON link.message_id = content.id
+        JOIN mail.conversations conversation ON conversation.id = link.conversation_id
+        WHERE event.app_id = 'mail' AND event.kind = 'event' AND content.id = ANY(${`{${ids.join(",")}}`}::uuid[])
+      `;
+      expect(events, "P3b: one event each").toHaveLength(2);
+      expect(new Set(events.flatMap((event) => [event.conversation, event.stored])).size, "P3b: one conversation").toBe(1);
+    }
+  });
+
   test("P4: the same Email ID in different resources has independent content", async () => {
     const first = await connect("resource-a");
     const second = await connect("resource-b");

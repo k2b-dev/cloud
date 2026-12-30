@@ -11,10 +11,10 @@ import { AiFormConflict, AiFormInvalid, conversationForms, createFormCapabilityC
 import { formAt, formHistory, formResult, formTarget, storedFormMessage } from "./forms.test-fixture";
 import { AiClientToolResultSchema, AiFormInputSchema, AiTurnInputSchema } from "./http";
 import { personalAiModelPolicy } from "./personal-agent";
-import { userResourceContext } from "./projects.test-fixture";
 import { buildBlocksFromMessages } from "./protocol";
 import { messagesNeedChoiceContext, projectPublicAiStoredMessages } from "./public-projection";
 import type { AiChatRequestContext } from "./request-context";
+import { userResourceContext } from "./resource-context.test-fixture";
 
 describe("issued chat forms", () => {
   test.each(["query", "action"] as const)("derives a %s only from the stored app's continuation, preserving fixed input", (kind) => {

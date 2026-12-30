@@ -771,12 +771,14 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     expect(mailboxType?.reader).toBe("mailbox.read");
     await version("mail.message.received", mailbox);
     await activate();
+    const [stored] = await sql`SELECT * FROM code.versions WHERE id=${versionId}::uuid`;
+    expect(JSON.stringify(stored.manifest)).not.toContain("group");
     expect(binding.place).toEqual(mailbox);
     expect(await findCode(codeId)).toMatchObject({ owner: { kind: "resource", ref: mailbox }, serviceAccountId: principal });
     const envelope = appEventFixture(
       mailCapabilities,
       "message.received",
-      { subject: "Msg123", place: mailbox.id, data: { receiptId: id(51) } },
+      { subject: "Msg123", place: mailbox.id, group: "Cnv123", data: { receiptId: id(51) } },
       { appId: "mail", id: id(50), time },
     );
     await broker.accept(envelope, ++sequence);
@@ -791,6 +793,19 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     await broker.work();
     expect(await runs()).toEqual([
       expect.objectContaining({ input: envelope, entrypoint: "event:mail.message.received@1", version_id: versionId }),
+    ]);
+    // An event that Mail wrote before it named conversations arrives as it is, in the same stored version.
+    const { group, ...earlier } = { ...envelope, id: id(52), subject: { type: "mail.message", id: "Msg122" } };
+    expect(group).toEqual({ type: "mail.conversation", id: "Cnv123" });
+    await broker.accept(earlier, ++sequence);
+    await broker.work();
+    expect((await runs()).map((run) => [run.input, run.version_id])).toEqual([
+      [envelope, versionId],
+      [earlier, versionId],
+    ]);
+    expect(Array.from(await sql`SELECT * FROM code.versions WHERE code_id=${codeId}`)).toEqual([stored]);
+    expect(Array.from(await sql`SELECT state,active_version_id FROM code.codes WHERE id=${codeId}`)).toEqual([
+      { state: "active", active_version_id: versionId },
     ]);
     expect((await claimCodeRuns(3, limits))[0]?.input).toEqual(z.json().parse(envelope));
   });

@@ -12,8 +12,8 @@ import {
   migrateAiMessageQueue,
   updateQueuedMessage,
 } from "./message-queue";
-import { userResourceContext } from "./projects.test-fixture";
 import { aiQuoteModelText } from "./quote-markers";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
 import type { AiConversationService, AiDraftContentPart } from "./types";
 

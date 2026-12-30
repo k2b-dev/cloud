@@ -5,7 +5,7 @@ section: Platform services
 order: 971
 description: Handle incoming messages, preview one real message without effects, and catch up a pinned Code version over existing mail.
 tags: [mail, code, events, automations]
-updated: 2026-12-05
+updated: 2026-12-30
 ---
 
 # Automate incoming mail with Code
@@ -45,11 +45,21 @@ the current hydration state immediately. Retryable hydration failures keep
 waiting. A terminal failure returns `mail_message_hydration_failed`; retry
 hydration in Mail before deliberately running the handler again.
 
-The v1 event contains a message reference, its mailbox place, and a stable
-`data.receiptId`. Content comes from capabilities. It waits for the first
-suitable copy outside All Mail. Later labels and moves do not emit it again.
+The v1 event contains a message reference, its mailbox place, its conversation
+as `event.group`, and a stable `data.receiptId`. Content comes from
+capabilities. It waits for the first suitable copy outside All Mail. Later
+labels and moves do not emit it again.
 Trash, Junk, outbound messages, self-senders, and provider import eligibility
 follow Mail’s existing receipt rules. Catch-up is an explicit, separate action.
+
+`event.group` is `{ type: "mail.conversation", id }`. Use it to handle all
+messages of one conversation together. It says where the message belonged when it
+arrived. If a person joins, splits or moves later, the event stays as it is. The
+current conversation is `conversationId` in the reply of `mail.message.read`. Use
+that one before you change a conversation, because the ID of a conversation that
+was joined to another opens nothing. The group is optional in the types: an event
+from before Mail named conversations has none. Saved Code versions keep running
+without a change or a new approval.
 
 Only one `app.on` registration for this event is allowed in a Code. To compose
 several rules, call their functions in the desired order and `await` each one
@@ -160,7 +170,12 @@ whole-mailbox read access and supplies the canonical envelope.
 Catch-up is available only for event declarations with a `catchup` resolver,
 which promise one immutable occurrence per subject. The historical envelope’s
 `id` is its source receipt UUID; a live envelope has a platform event UUID. Use
-`data.receiptId` when matching these two views of a Mail receipt.
+`data.receiptId` when matching these two views of a Mail receipt. The historical
+envelope names the conversation in which the message is **today**, so its `group`
+can differ from the one of the live event. Core recognizes a message without
+looking at the group, so a message that moved in between is not handled twice.
+Repeat a start with the same operation ID only with the events that you sent
+first. A new selection needs a new operation ID.
 
 Core rechecks editor authority; dispatch rechecks the active pinned
 version, approval, current resource availability and ordinary Code admission

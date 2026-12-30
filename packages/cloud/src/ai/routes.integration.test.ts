@@ -5,7 +5,7 @@ import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, initializeTestPlatform, suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { redis, sql } from "../runtime/clients";
 import type { RequestActor } from "../server";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import * as aiSettings from "./settings";
 import { composeAiSystemPrompt } from "./system-prompt";
 import "../../../../scripts/fixtures/authorization-preload";

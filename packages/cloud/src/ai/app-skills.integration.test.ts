@@ -11,7 +11,8 @@ import { buildProjectedUser } from "../services/session/user";
 import { aiAppSkills, reconcileAppSkills as applyAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, skill } from "./app-skills";
 import { migrateCloudAi } from "./migrate";
-import { insertFormerProject, userResourceContext } from "./projects.test-fixture";
+import { insertFormerProject } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import { AiSkillAppForbiddenError, AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
 import { aiConversations } from "./store";
 
