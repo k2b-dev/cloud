@@ -1033,7 +1033,7 @@ for (const width of [390, 1440])
   test(`${width}px: an entry at rest says so, and adding the account again makes it count`, async () => {
     const { page, transport, errors } = await open(width, "at-rest");
     try {
-      const paused = page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false });
+      const paused = page.getByText("Ruht: Dieser Eintrag gibt gerade keinen Zugriff.", { exact: false });
       await paused.waitFor();
       expect(await row(page, "Nachtlauf").count()).toBe(1);
       expect(await page.locator("body").evaluate((element) => element.scrollWidth <= innerWidth)).toBe(true);
@@ -1062,7 +1062,7 @@ test("a lost answer does not show a paused account as added while its entry is s
     await pickProgram(page);
     await page.getByText("Nicht gespeichert.", { exact: false }).first().waitFor();
     expect(await row(page, "Nachtlauf").getByText("Gespeichert", { exact: true }).count()).toBe(0);
-    expect(await page.getByText("Ruht. Die Person, der dieses Dienstkonto gehört", { exact: false }).count()).toBe(1);
+    expect(await page.getByText("Ruht: Dieser Eintrag gibt gerade keinen Zugriff.", { exact: false }).count()).toBe(1);
     expect(posts(transport)).toHaveLength(1);
   } finally {
     await page.close();

@@ -1,3 +1,4 @@
+import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
 import type { AccessEntry, EntityListItem, PermissionLevel, Principal } from "../contracts";
 import type { CloudResourceRef } from "../contracts/capabilities";
@@ -124,6 +125,8 @@ const principalKey = (principal: Principal): string => {
       return "public";
   }
 };
+
+const restMessages = (locale?: string) => accessMessages.resolve(locale ? [locale] : []).t;
 
 const entryDisplayName = (entry: AccessEntry, locale?: string): string => principalLabel(entry, locale);
 
@@ -309,8 +312,7 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
-  if (entries.some((entry) => entry.atRest))
-    ctx.print("Paused: the service account belongs to a person who no longer manages access here. It counts again when they do.");
+  if (entries.some((entry) => entry.atRest)) ctx.print(restMessages(ctx.options.locale).atRest);
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -472,10 +474,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
         if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
-          if (paused)
-            ctx.print(
-              "This entry is still paused and gives no access. If the person who owns the service account manages access here, `access grant` for the same service account makes it count again.",
-            );
+          if (paused) ctx.print(restMessages(ctx.options.locale).stillAtRest);
         }
         return;
       }

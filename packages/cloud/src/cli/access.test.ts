@@ -221,7 +221,7 @@ describe("access CLI helper", () => {
       ...(atRest ? { atRest: true } : {}),
       ...(scope ? { scope } : {}),
     });
-    const set = async (entry: AccessEntry, flags: CloudCliFlags, output: CloudCliOutputMode = "text") => {
+    const set = async (entry: AccessEntry, flags: CloudCliFlags, output: CloudCliOutputMode = "text", locale = "en") => {
       const state = { entries: [entry], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
       const { ctx, lines } = createContext(
         ["access", "set", "resource-a"],
@@ -229,6 +229,7 @@ describe("access CLI helper", () => {
         () => Response.json({}),
         output,
       );
+      ctx.options.locale = locale;
       await createModule(state, { scopes: ["mailbox", "assigned"] }).run(ctx);
       return { state, lines };
     };
@@ -252,6 +253,8 @@ describe("access CLI helper", () => {
         `Updated ${accessId} to write on resource-a.`,
         expect.stringMatching(/still paused and gives no access.*`access grant`/),
       ]);
+      const german = await set(account(true), { "access-id": accessId }, "text", "de");
+      expect(german.lines.at(-1)).toMatch(/^Dieser Eintrag ruht weiter und gibt keinen Zugriff\..*`access grant`/);
       const json = await set(account(true), { "access-id": accessId }, "json");
       expect(JSON.parse(json.lines.join(""))).toMatchObject({ action: "updated", accessId, atRest: true });
     });
