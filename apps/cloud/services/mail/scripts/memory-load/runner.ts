@@ -281,6 +281,28 @@ export async function run(options: Options): Promise<void> {
         }
       }
     };
+    // No text comes first here: every message counts with its whole source.
+    imapSmtpConnector.fetchMessageParts = async () => null;
+    imapSmtpConnector.fetchSourcePiece = async (config, path, request, abort) => {
+      check();
+      const f = lookup(config.username, path).find((f) => f.uid === request.uid);
+      if (!f) throw new Error(`Unknown simulated source ${path}/${request.uid}`);
+      const end = request.start + request.maxBytes;
+      const chunks: Buffer[] = [];
+      let offset = 0;
+      const stream = sourceStream(f, AbortSignal.any([signal, ...(abort ? [abort] : [])]));
+      try {
+        for await (const chunk of stream) {
+          const bytes = Buffer.from(chunk);
+          if (offset + bytes.length > request.start) chunks.push(bytes.subarray(Math.max(0, request.start - offset), end - offset));
+          offset += bytes.length;
+          if (offset >= end) break;
+        }
+      } finally {
+        stream.destroy();
+      }
+      return { bytes: Buffer.concat(chunks), size: f.size };
+    };
     const uid = `memory-${crypto.randomUUID()}`;
     const [userRow] = await sql<
       { id: string }[]
