@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /**
@@ -156,6 +156,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     const [installed] = await tx`SELECT 1 FROM pg_attribute
       WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'account_access' AND NOT attisdropped`;
     if (!installed) await addFacts(tx);
+    if ((await addColumns(tx, "auth.service_accounts", { taken_over_at: "TIMESTAMPTZ" })).length)
+      await tx`COMMENT ON COLUMN auth.service_accounts.taken_over_at IS
+        'When the app of the object took the account over. From then on it has the public type and id of the object.'`.simple();
     await installFactsCheck(tx);
 
     const row = factsOf("NEW.");

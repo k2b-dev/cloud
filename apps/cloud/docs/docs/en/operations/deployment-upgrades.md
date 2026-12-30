@@ -26,7 +26,7 @@ is described for the people who use them. For you, three things matter:
   their application takes their accounts over. Metrics tokens and the source keys
   of Pulse are such keys too. You do not have to wait: a new key works right after the
   update. An OAuth client that signs in as the account of an object is refused as well,
-  until you link it to another account.
+  until the application takes this account over or you link the client to another one.
 
 ### Find the keys that end
 
@@ -49,7 +49,9 @@ Until now, an API key of an object could change what is shared publicly with **E
 **Manage**. After the update, such a key only reads what is public. This holds for every
 key of an object that works, such as a new one. The keys of objects that your programs use
 now are refused at first, also where they only read, as described at the top of this page. A
-permission of their own does not change that.
+permission of their own does not change that. They work again when their application has
+[taken over its accounts](#when-an-application-takes-over-its-accounts), and then they only
+read what is public, too.
 
 This query lists the public shares above **View**. It only reads. For each application that
 never ran in your installation, remove the line that begins with `UNION ALL` and has its name:
@@ -77,8 +79,87 @@ rows without a name are left over. They need no action.
 
 If the list is empty or holds only such leftovers, there is nothing to do here. Otherwise ask
 the people who manage these objects whether a program writes there with a key of an object. If
-it does, give the account of the new key **Edit** at the object that it changes, because it
-can write only with a permission of its own.
+it does, the account of this key needs **Edit** at the object that it changes, because it can
+write only with a permission of its own. Give it to the account of a new key right after the
+update, or to the account of the old key once its application has taken it over.
+
+### Find the scheduled mails that may not go out
+
+After the update, Mail refuses scheduled mails that somebody planned with an API key:
+
+- with a key of the organization, also if the key itself goes on;
+- with a personal key, if this person has several and it is not the one used last, or if
+  the key ends;
+- with a key of a mailbox.
+
+Such a mail goes back to the drafts, and nobody gets a message about it. So look up all
+mails that were planned with an API key before you stop Cloud. Run this in `psql` against
+the database. It only reads:
+
+```sql
+SELECT mailbox.name AS mailbox, submission.requested_at AS send_at, draft.subject,
+  COALESCE(person.display_name, account.name) AS planned_by, key.name AS key
+FROM mail.outbox_submissions submission
+JOIN mail.commands command ON command.id = submission.command_id
+JOIN auth.service_account_credentials key ON key.id = command.credential_id
+JOIN auth.service_accounts account ON account.id = key.service_account_id
+JOIN mail.mailboxes mailbox ON mailbox.id = submission.mailbox_id
+JOIN mail.drafts draft ON draft.id = submission.draft_id
+LEFT JOIN auth.users person ON person.id = account.delegated_user_id
+WHERE submission.state IN ('scheduled', 'undo_window')
+ORDER BY submission.requested_at;
+```
+
+Write down the result. After you have stopped all applications, run the query once more:
+somebody may have planned another mail meanwhile. Mails planned in the browser are not in
+the list, because the update does not affect them.
+
+Some of the mails in the list go out all the same. A mail of a person does if the person
+planned it with a full-access key and used that key last. So check after the update which
+mails are back in the drafts, and plan those again: open the draft in the mailbox, or send
+it with a key that works. The result contains subjects of mails and names of people, so
+only administrators may see it.
+
+### Find the accounts of objects that have other access
+
+An application takes over the accounts of its objects at a start after the update. After the
+takeover, an account has access only at its own object, and it can still enter its own
+application. The takeover removes every other permission of the account:
+
+- at other objects, in the same application and in others;
+- at AI models and Skills;
+- in the lists of who may enter other applications.
+
+This holds for every account that is taken over, also for one that an OAuth client uses or
+that is disabled. The takeover does not ask first, so look up these accounts now. This query
+only reads and runs on Cloud 0.102.0. It lists every account of an object that has more than
+one permission. It does not count the permission to enter its own application:
+
+```sql
+SELECT account.name, account.app_id AS application, account.resource_type AS type, account.resource_id AS object,
+  count(*)::int AS grants
+FROM auth.service_accounts account
+JOIN auth.access granted ON granted.service_account_id = account.id AND granted.permission > 'none'
+LEFT JOIN auth.app_access entry ON entry.access_id = granted.id AND entry.app_id = account.app_id
+WHERE account.kind = 'resource_bound' AND account.resource_type <> 'cloud.app' AND entry.access_id IS NULL
+GROUP BY account.id
+HAVING count(*) > 1
+ORDER BY account.app_id, account.resource_type, account.resource_id;
+```
+
+An account with a single permission is not in the list, because this is normally the one at
+its own object. Metrics tokens and source keys of Pulse need none there, so such an account
+loses a single permission as well.
+
+Ask the people who use these keys whether a program needs the other access. If it does, you
+have two ways:
+
+- Give the program one key for each object. This works right after the update.
+- After the takeover, [give the account the permission again](#give-an-account-other-access-again).
+  It then stays.
+
+Most Skills that an application brings are open to everybody who is signed in. The keys of
+its objects go on reading them, because that needs no permission of the account.
 
 ### Update
 
@@ -93,6 +174,8 @@ can write only with a permission of its own.
 5. Start the other applications of the same release.
 6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
+8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
+   and plan those again that are back in the drafts.
 
 Core converts everything in one transaction and records that it did. If something
 fails, the database is as before and Core does not start; the next start tries again.
@@ -101,9 +184,9 @@ Every key that ended, every new account and every disabled account has an entry 
 audit log with the reason "Changeover to one account for each API key".
 
 Work that was stored before the update keeps the limit of the key that ordered it. A
-mail that waits to be sent with such a key, a permanent removal in Grids or a link to a
-file can be refused afterwards. It then shows as failed, and you start it again with a
-key that works. Work in the background that runs as the account of an object is refused
+permanent removal in Grids or a link to a file can be refused afterwards. It then shows as
+failed, and you start it again with a key that works. A scheduled mail
+[goes back to the drafts](#find-the-scheduled-mails-that-may-not-go-out). Work in the background that runs as the account of an object is refused
 as long as this account waits.
 
 ### Grant access to separate database roles
@@ -120,7 +203,13 @@ GRANT SELECT ON auth.changeover_disabled_accounts TO application_role;
 GRANT SELECT, INSERT, DELETE ON auth.ended_resources TO application_role;
 GRANT USAGE ON SCHEMA code TO application_role;
 GRANT SELECT (id, code_id, created_at, started_at) ON code.runs TO application_role;
+GRANT SELECT ON auth.service_account_changeover TO application_role;
+GRANT USAGE ON SCHEMA oauth TO application_role;
+GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
+GRANT SELECT, INSERT ON auth.app_access TO application_role;
 ```
+
+Leave out the two lines with `oauth` if the application OAuth has never run in your installation.
 
 Each table is needed for something else:
 
@@ -146,12 +235,19 @@ Each table is needed for something else:
   object. Deleting an object also changes `auth.service_accounts` and `auth.access` and
   adds an entry to `events.outbox`. If you grant rights table by table, grant `SELECT`,
   `UPDATE` and `DELETE` on the first two.
-
 - **`code.runs`** exists already. The list of the service accounts of an object names the
   last run of its Code. Without the grant, an application that
   [offers service accounts for its objects](/en/docs/identity/resource-api-keys#offer-service-accounts-for-your-objects)
   cannot list, create or change them. Grant only these four columns. The others hold what
   every Code of the installation received and answered.
+- **`auth.service_account_changeover`** is new and records that Core has converted the
+  accounts, and **`oauth.clients`** says which accounts an OAuth client uses. An
+  application reads both when it
+  [takes over the accounts of its objects](#when-an-application-takes-over-its-accounts).
+  Without the grants, such an application does not start.
+- **`auth.app_access`** exists already and holds the lists of who may enter an application.
+  An application that takes over its accounts lets them go on entering it. Without the grant,
+  it does not start.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -172,14 +268,18 @@ source keys. Create new ones:
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.
 
-An old key works again when its application takes over its account. If you do not want
+An old key works again when its application
+[takes over its account](#when-an-application-takes-over-its-accounts). If you do not want
 that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
 
 ### Link OAuth clients of objects to another account
 
 A program can sign in as the account of an object with an OAuth client instead of a
-key. After the update this account waits, so Cloud refuses the program. Nobody can end
-the wait by hand. Link the client to the account of a new key at the same object:
+key. After the update this account waits, so Cloud refuses the program. It works again when
+the application of the object
+[takes over its accounts](#when-an-application-takes-over-its-accounts). Nobody can end the
+wait by hand. If the program cannot wait, link its client to the account of a new key at the
+same object:
 
 1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
    and the second command says whether this account is waiting for its app:
@@ -205,11 +305,101 @@ the wait by hand. Link the client to the account of a new key at the same object
 An account of the organization works too if the object can be shared with it, as a Space
 or a notebook can. A source of Pulse accepts only accounts of its own.
 
+### When an application takes over its accounts
+
+A version of an application that can do this takes over all its accounts when it starts.
+You do nothing. Its release notes say so. Afterwards every old key has an account of its
+own. The access of this account at the object is the same as before, or less. The audit log
+says which keys ended.
+
+After the takeover, an account has access only at its own object, and it can still enter its
+own application. Every other permission is removed. The audit log says for each account how
+many there were (`removedGrants`) and the highest level among them (`highestRemovedLevel`). If
+a program needs such access again,
+[give it to the account](#give-an-account-other-access-again) after the takeover. It then
+stays, also at every further start.
+
+Two more things are different from before:
+
+- An old key only reads what is public. A key that could write only through a public share
+  needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
+- Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
+  that must not do this.
+
+An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
+The application starts all the same. If you need such a key, restore the object and start the
+application again. If a program uses the key of a deleted object for another object, create a
+new key there.
+
+The application is not ready until it has taken over all its accounts. In our measurements
+with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
+keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
+slower. The log says at the start how many accounts there are, then twice a minute how far
+it is. Its last line says how long it took, how many permissions it removed
+(`removedGrants`), and how many accounts still wait because their object is missing
+(`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
+long as such accounts are there.
+
+With several thousand keys, the health check can call the application unhealthy meanwhile.
+Read its log. As long as the number grows, wait. You can also stop the application and
+start it again at any time: that does no harm, and it goes on where it stopped.
+
+You can start all applications at the same time. None of them waits until another one is done,
+and if one hangs, the others finish all the same. If an application says nothing to the
+database for five seconds in the middle of its work, the database takes back the last step,
+the log says so, and the application does not start. If it was only slow for a moment, start it
+again: it goes on where it stopped. Several containers of the same application
+take turns. People can already work in the applications that are ready.
+
+If the takeover fails, the application does not start, and its log names the account and the
+object. If the cause is not a single account, the log names the application, the type and the
+reason instead, for example that the connection to the database ended or that something else
+blocked the accounts for five minutes. The accounts that it had already taken over work, all
+others still wait, and other applications are not affected. Fix the cause and start the
+application again. It goes on where it stopped.
+
+An account that you disabled stays disabled, also every account that its other keys get. If
+you disable an account while its application takes it over, you can get the answer that it was
+just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
+each has an account of its own now, and disable these accounts.
+
+An account that had no valid key left is disabled too. You can still
+[show, disable and enable](#check-the-result) all of them. An account without a key
+opens nothing after you enable it. Its keys do not come back, so create a new account with
+a key at the object instead.
+
+The only way back is the backup, as for the whole changeover.
+
+### Give an account other access again
+
+Do this after the application has taken over its accounts, because a takeover removes it:
+
+- **Another object:** share the object with the account, if its application can do that.
+  Otherwise create a key at that object.
+- **An AI model:** open its provider and the model in **Admin > AI**. Add the account under
+  **Access in Assistant**.
+- **A Skill:** the dialog of a Skill offers only accounts of the organization. A platform
+  administrator sends `POST /api/admin/core/ai-skills/<skill-id>/access` instead:
+
+  ```json
+  { "principal": { "type": "service_account", "serviceAccountId": "<account-id>" }, "permission": "read" }
+  ```
+
+- **Entering another application:** add the account to the list in the settings of that
+  application.
+
+Every key has an account of its own then. It is `serviceAccountId` in the answer of this
+command:
+
+```bash
+cld admin service-accounts keys list --search "<name of the key>" --json
+```
+
 ### Check the result
 
 Run the command that counts again. It now says when the changeover ran, how many
 accounts wait for each application, and which accounts it disabled. An application that
-you removed long ago can stand there too. To enable a disabled account:
+you removed long ago can stand there too, and so can accounts whose object is gone. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes
