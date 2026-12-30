@@ -1,6 +1,6 @@
 /**
- * The presses on lists whose rows change while a person chooses (`Select` with a search, `Picker`, `Lookup`,
- * `TagsInput`, `Combobox`) and on the crosses of chips. A press means the row that the person sees under it:
+ * The presses on lists whose rows change while a person chooses (`Select` with a search, `Picker`, `TagsInput`,
+ * `Combobox`) and on the crosses of chips. A press means the row that the person sees under it:
  * - One double click or double tap has the effect of one press. So for a moment a press in the place of the row just
  *   taken still means that row, whatever stands there by then, and does nothing.
  * - A press on any other row counts at once, unless that row came there so short a time ago that nobody can have seen it.

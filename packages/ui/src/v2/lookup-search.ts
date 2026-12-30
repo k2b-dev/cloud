@@ -29,8 +29,8 @@ export const useLookupSearch = (options: {
   minChars: () => number;
   /** Every list a search brings, before it shows. */
   onItems?: (items: readonly LookupItem[]) => void;
-  /** A press is on a row (`watchRows`): what the list shows waits until it is over. */
-  held: () => boolean;
+  /** A press is on a row (`watchRows`): what the list shows waits until it is over. Without it nothing waits. */
+  held?: () => boolean;
 }) => {
   const [query, setQuery] = createSignal("");
   const [phase, setPhase] = createSignal<LookupPhase>("idle");
@@ -105,8 +105,10 @@ export const useLookupSearch = (options: {
     setItems([]);
     setPhase("idle");
   };
+  const { held } = options;
+  if (!held) return { query, phase, slow, items, counts, loadedFor, answered, run, search, stop, reset };
   const now = () => ({ phase: phase(), slow: slow(), items: items(), counts: counts(), loadedFor: loadedFor(), answered: answered() });
-  const seen = createMemo((before: ReturnType<typeof now>) => (options.held() ? before : now()), untrack(now));
+  const seen = createMemo((before: ReturnType<typeof now>) => (held() ? before : now()), untrack(now));
   return {
     query,
     /** What the list shows. */
@@ -133,10 +135,8 @@ export const useLookupNames = (options: {
   resolve: () => LookupResolve | undefined;
 }) => {
   const [found, setFound] = createSignal<readonly LookupItem[]>([]);
-  // A name once known stays: `known` may hold the chosen ones only, and one taken out still stands in the open list.
   const names = createMemo<ReadonlyMap<string, LookupItem>>(
-    (before) => new Map([...before.values(), ...(options.known() ?? []), ...found()].map((item) => [item.value, item])),
-    new Map(),
+    () => new Map([...(options.known() ?? []), ...found()].map((item) => [item.value, item])),
   );
   const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
   const [answered, setAnswered] = createSignal<ReadonlySet<string>>(new Set());

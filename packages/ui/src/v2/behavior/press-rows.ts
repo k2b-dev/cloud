@@ -27,9 +27,8 @@ const missed = (x: number, y: number, target: Element | null, row: HTMLElement |
   if (!row || before?.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
   if (left.chosen) return true;
   if (!before) return false;
-  // After typing, a row that is gone did not fit the text, so nobody meant it, nor one that moved to the chosen ones above
-  // the results. One that moved up among them, because the text left out others, may be meant. A row that moved down
-  // belongs to a text that the person took back.
+  // After typing, a row that is gone did not fit the text, so nobody meant it. One that moved up, because the text left out
+  // others, may be meant. A row that moved down belongs to a text that the person took back.
   let above = row.previousElementSibling;
   while (above && above.textContent !== before.text) above = above.previousElementSibling;
   return !!above;
