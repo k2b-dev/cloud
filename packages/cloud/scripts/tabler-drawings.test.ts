@@ -15,12 +15,29 @@ test("the icon font and the single drawings are the same version of Tabler", asy
   expect((await manifest("@tabler/icons-webfont", uiRoot)).version).toBe((await manifest("@tabler/icons", import.meta.dir)).version);
 });
 
+const iconSheet = () => readFile(fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css")), "utf8");
+
 test("the icon font has every outline icon that Tabler draws", async () => {
-  const sheet = await readFile(fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css")), "utf8");
+  const sheet = await iconSheet();
   const shipped = new Set([...sheet.matchAll(/\.ti-([a-z0-9-]+):before/g)].map((match) => match[1]!));
   const drawn = (await readdir(outline)).map((file) => file.slice(0, -".svg".length));
   expect(drawn.length).toBeGreaterThan(5000);
   expect(drawn.filter((name) => !shipped.has(name))).toEqual([]);
+});
+
+test("a browser finds a part of the font for every icon", async () => {
+  const sheet = await iconSheet();
+  const covered = new Set<number>();
+  for (const [, ranges] of sheet.matchAll(/unicode-range:([^;}]+)/g))
+    for (const range of ranges!.split(",")) {
+      const [from, to = from] = range.trim().slice(2).split("-");
+      for (let point = Number.parseInt(from!, 16); point <= Number.parseInt(to!, 16); point++) covered.add(point);
+    }
+  const icons = [...sheet.matchAll(/\.ti-([a-z0-9-]+):before\{content:"([^"]+)"/g)];
+  expect(icons.length).toBeGreaterThan(5000);
+  // The sheet writes a glyph as the character itself or as its escape.
+  const point = (content: string) => (content.startsWith("\\") ? Number.parseInt(content.slice(1), 16) : content.codePointAt(0)!);
+  expect(icons.filter(([, , content]) => !covered.has(point(content!))).map(([, name]) => name)).toEqual([]);
 });
 
 test.each([

@@ -31,8 +31,8 @@ export const findPartialIconFonts = (source: string): number[] =>
 
 /**
  * Tabler divides its font into about fifty files. A fixture that served only the first one answered 404 for the others,
- * so its page asked for fonts in vain and showed icons no person sees; three dashboard tests timed out in WebKit, and
- * the icons stayed on an old version for it (#7391). `packages/ui/test/icon-font.ts` serves the font as people get it.
+ * and WebKit then tried every other file, one after the other, with a new layout after each. Three dashboard tests timed
+ * out, and the icons stayed on an old version for it (#7391). `packages/ui/test/icon-font.ts` serves the font as people get it.
  */
 export const rule: Rule = {
   name: "test-icon-font",
