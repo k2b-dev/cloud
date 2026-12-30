@@ -81,7 +81,8 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     appear() {
       if (!held || document.activeElement !== document.body) return;
       // A window that closed meanwhile could not give the focus to something that did not show.
-      (nextOf(held) ?? clicks.nearest(held.id, held.day))?.focus({ preventScroll: true });
+      const back = held.window && held.window.dataset.kind !== "new" ? calendar.windowBack() : undefined;
+      (nextOf(held) ?? back ?? clicks.nearest(held.id, held.day))?.focus({ preventScroll: true });
     },
     dispose() {
       drop();
