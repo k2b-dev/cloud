@@ -234,8 +234,8 @@ export const runImapSession = async <T>(
 };
 
 type ImapOperationOptions = {
-  /** The operation only asks for the status of this folder. Without it, the operation may read any folder. */
-  statusOf?: string;
+  /** The operation only asks for the status of these folders. Without it, the operation may read any folder. */
+  statusOf?: readonly string[];
 };
 type SharedImapSession = <T>(
   fn: (client: ImapFlowWithNamespaces) => Promise<T>,
@@ -332,10 +332,10 @@ const refreshOpenFolder = async (session: ImapSession, signal: AbortSignal | und
  * first use and disposed when `fn` settles. With `reuseKey`, a connection the last session with that key
  * kept serves this one, and a usable connection outlives a successful `fn` for the next one. The folder
  * that is still open on a kept connection is refreshed before the first operation that may read it, and
- * the open folder of any connection before `getFolderStatus` asks for its status. Each operation is
- * checked like one in `runImapSession`. An operation that finds the connection closed or failed, for
- * example by the idle socket timeout while the caller worked between two operations, opens a new one,
- * exactly as a step on its own connection would.
+ * the open folder of any connection before `getFolderStatus` or `getFolderStatuses` asks for its status.
+ * Each operation is checked like one in `runImapSession`. An operation that finds the connection closed
+ * or failed, for example by the idle socket timeout while the caller worked between two operations,
+ * opens a new one, exactly as a step on its own connection would.
  */
 export const withSharedImapSession = async <C extends ProviderConnectionInput, T>(
   config: C,
@@ -392,10 +392,14 @@ export const withSharedImapSession = async <C extends ProviderConnectionInput, T
     if (!settled || (await settled.connected)) return false;
     return settled.session.client.usable && !settled.session.failure();
   };
-  const refreshed = async (connection: Promise<SharedImapConnection>, signal?: AbortSignal, statusOf?: string): Promise<boolean> => {
+  const refreshed = async (
+    connection: Promise<SharedImapConnection>,
+    signal?: AbortSignal,
+    statusOf?: readonly string[],
+  ): Promise<boolean> => {
     const { session } = await connection;
     const folder = session.client.mailbox && session.client.mailbox.path;
-    const reads = folder && (statusOf === undefined ? outdated : normalizePath(session.client, statusOf) === folder);
+    const reads = folder && (statusOf === undefined ? outdated : statusOf.some((path) => normalizePath(session.client, path) === folder));
     // The status of another folder leaves the open one as it is.
     if (!reads) return true;
     outdated = false;
@@ -1308,7 +1312,7 @@ const getFolderStatus = async (config: ProviderConnectionInput, folderPath: stri
         }),
       ),
     signal,
-    { statusOf: folderPath },
+    { statusOf: [folderPath] },
   );
 
 type FolderStatusClient = Pick<ImapFlow, "capabilities" | "close" | "list">;
@@ -1340,6 +1344,7 @@ const getFolderStatuses: MailConnector["getFolderStatuses"] = async (config, fol
       return answers;
     },
     signal,
+    { statusOf: folderPaths },
   );
 
 const fetchFlagChanges = async (

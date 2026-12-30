@@ -228,8 +228,9 @@ export interface MailConnector {
   /**
    * The STATUS of many folders with one command and without selecting any of them, for a look into
    * quiet folders. A folder whose status the server refuses or leaves out comes as `null`. Without
-   * LIST-STATUS, the server is asked nothing and the answer is empty. The connection is closed when
-   * this settles.
+   * LIST-STATUS, the server is asked nothing and the answer is empty. A server may answer for a folder
+   * that is open on the connection with its old state, so that folder is refreshed first. The
+   * connection is closed when this settles.
    */
   getFolderStatuses(
     config: ProviderConnectionInput,

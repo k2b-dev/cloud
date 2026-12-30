@@ -786,6 +786,81 @@ describe("Shared IMAP sessions", () => {
       }
     });
 
+    // A look asks for the status of all folders at once. It must never take the old answer for the open one.
+    describe("and a look asks for many folders", () => {
+      const asked = ["INBOX", "Archive"];
+      const look = <T>(port: number, fn: (session: ProviderConnectionInput) => Promise<T>) =>
+        withSharedImapSession(config, sessionFor(port, 60_000), fn, { reuseKey: "account:open-folder", look: true });
+      const statuses = (session: ProviderConnectionInput, paths = asked) =>
+        imapSmtpConnector.getFolderStatuses(session, paths).then((found) => Object.fromEntries(found));
+      const archive = (messages: number, uidNext: number, highestModseq: string) => ({
+        ...status(messages, uidNext, highestModseq),
+        uidValidity: "20",
+      });
+      const count = (commands: string[], name: string) => commands.filter((command) => command === name).length;
+
+      test("shows it over a kept connection, after one refresh", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("INBOX");
+          elsewhere.deliver("Archive");
+          expect(await look(server.port, statuses)).toEqual({ INBOX: status(2, 9, "2"), Archive: archive(1, 2, "2") });
+          expect({ logins: stats.logins, refreshes: count(stats.commands, "NOOP") }).toEqual({ logins: 1, refreshes: 1 });
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("shows it after the same session read a folder", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          const found = await look(server.port, async (session) => {
+            await readMessage(session);
+            elsewhere.markRead("INBOX");
+            return statuses(session);
+          });
+          expect(found).toEqual({ INBOX: status(1, 8, "2"), Archive: archive(0, 1, "1") });
+          expect(stats.logins).toBe(1);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("refreshes nothing when it does not ask for the open folder", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("Archive");
+          expect(await look(server.port, (session) => statuses(session, ["Archive"]))).toEqual({ Archive: archive(1, 2, "2") });
+          expect(count(stats.commands, "NOOP")).toBe(0);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+
+      test("shows it over a new connection when the refresh fails", async () => {
+        const { server, stats, elsewhere } = mailServer({ listStatus: true, onNoop: (socket) => socket.end() });
+        const { check, readMessage } = checksOver(server.port);
+        try {
+          await check(readMessage);
+          elsewhere.deliver("INBOX");
+          expect(await look(server.port, statuses)).toEqual({ INBOX: status(2, 9, "2"), Archive: archive(0, 1, "1") });
+          expect(stats.logins).toBe(2);
+        } finally {
+          await closeReusableImapSessions();
+          server.stop(true);
+        }
+      });
+    });
+
     test("shows a second status in the same session what changed since", async () => {
       const { server, stats, elsewhere } = mailServer();
       try {
