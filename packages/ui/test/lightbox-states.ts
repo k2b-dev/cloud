@@ -1,15 +1,5 @@
 import type { Page } from "playwright";
-import { browserName } from "./browser";
 import { pdfFixture } from "./pdf-fixture";
-
-/**
- * A style for the page of a test: WebKit draws the blur of the floating bars there without a graphics card, which takes
- * 70 ms a frame instead of 16. The bars keep their place, their size, their ground and a layer of their own.
- */
-export const quickBars =
-  browserName === "webkit"
-    ? "<style>.k2-lightbox[data-floating] :is(.k2-lightbox-leave, .k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-arrow, .k2-lightbox-panel) { -webkit-backdrop-filter: none !important; will-change: transform }</style>"
-    : "";
 
 /** The mark of a state in its text: "V07". */
 export const stateMark = (state: number) => `V${String(state).padStart(2, "0")}`;
@@ -112,9 +102,7 @@ export const stateShows = (page: Page, selector: string, state: number) =>
 /** Enlarges the pages and scrolls into the middle of page `number`, a little to the right; resolves once all in view is sharp. */
 export const readInside = async (page: Page, selector: string, number: number) => {
   const viewer = page.locator(selector);
-  // on a phone the scale has no button of its own
-  const larger = viewer.getByRole("button", { name: /^(Zoom in|Vergrößern)$/ });
-  for (let press = 0; press < 4; press++) await ((await larger.count()) ? larger.click() : page.keyboard.press("+"));
+  for (let press = 0; press < 4; press++) await viewer.getByRole("button", { name: /^(Zoom in|Vergrößern)$/ }).click();
   await viewer.locator(".k2-lightbox-pdf").evaluate((area, number) => {
     const sheet = area.querySelector(`[data-pdf-page="${number - 1}"]`)!.getBoundingClientRect();
     area.scrollTop += sheet.top - area.getBoundingClientRect().top + sheet.height * 0.4;

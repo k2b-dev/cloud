@@ -5,7 +5,7 @@ section: Operations
 order: 1196
 description: Distinguish body queue wait, provider contention, and delayed message discovery.
 tags: [mail, operations, synchronization]
-updated: 2026-12-05
+updated: 2026-12-29
 ---
 
 # Diagnose delayed Mail content
@@ -134,7 +134,8 @@ search, previews and agents with the existing maintenance command:
 cld mail repair hydration --mailbox Mail01 --wait
 ```
 
-The first start builds two small candidate indexes in the background without
+The first start of a release that adds or changes them builds two small candidate
+indexes in the background without
 blocking startup or message writes. Construction reads the existing messages
 once and may increase database I/O. Until both indexes are valid, the operations
 page and repair command can take longer. Later checks and repair pages use
@@ -161,6 +162,25 @@ copy is gone. Reader retries share the mailbox's rate limit. `cat` distinguishes
 a failed body from a message with no text; a failed text read exits with status
 1 and prints the retry command. Ordinary reads do not repeatedly parse a source
 that already failed.
+
+## The original of a message cannot be built
+
+Mail can read the original of a message from two forms: the complete original, or
+a compact form that leaves out large Base64 attachments and names them by length
+and SHA-256. Mail still stores only the complete form. When a message has both,
+the complete one counts.
+
+To give the original of a compact form, Mail puts it together from the attachments
+of the same message and compares every byte with the recorded SHA-256. When an
+attachment is missing or was changed, the message inspector says that the original
+cannot be built, and the download answers with status 409 and the code
+`MESSAGE_SOURCE_UNBUILDABLE`. The text, the headers, and the other attachments stay
+readable.
+
+Mail may notice a changed attachment only during a download. It then resets the
+connection and never sends the last block. A browser reports a failed download,
+`curl` exits with an error, and `cld mail message source` keeps no file. Trying
+again does not help until the attachment is restored, for example from a backup.
 
 ## Separate discovery from body delay
 

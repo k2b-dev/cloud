@@ -73,20 +73,23 @@ const closeAll = async (page: Page) => {
   await page.waitForFunction((entries) => ![...document.querySelectorAll(entries)].some((entry) => entry.checkVisibility()), entries);
 };
 
+/** WebKit reports the mouse at rest by itself, here after a scroll of the page behind the menu. Chromium never does. */
+const ownReport = async (page: Page) => {
+  if (browserName !== "webkit") return;
+  await page.evaluate(() => {
+    const state = window as Window & { __reported?: boolean };
+    state.__reported = false;
+    window.addEventListener("pointermove", () => (state.__reported = true), { once: true });
+    document.scrollingElement!.scrollTop += 1;
+  });
+  await page.waitForFunction(() => (window as Window & { __reported?: boolean }).__reported);
+};
 /**
- * WebKit reports the mouse at rest again: once by itself, after a scroll of the page behind the menu, and once by hand,
- * which is the only one in Chromium. Gives the entry under the mouse.
+ * The mouse at rest is reported again: once by WebKit itself, and once by hand, which is the only one in Chromium. Gives
+ * the entry under the mouse.
  */
 const reportAgain = async (page: Page, at: Point) => {
-  if (browserName === "webkit") {
-    await page.evaluate(() => {
-      const state = window as Window & { __reported?: boolean };
-      state.__reported = false;
-      window.addEventListener("pointermove", () => (state.__reported = true), { once: true });
-      document.scrollingElement!.scrollTop += 1;
-    });
-    await page.waitForFunction(() => (window as Window & { __reported?: boolean }).__reported);
-  }
+  await ownReport(page);
   await page.evaluate(({ x, y }) => {
     const under = document.elementFromPoint(x, y)!;
     const send = (type: string, relatedTarget: Element | null) =>
@@ -533,6 +536,9 @@ test("the page was zoomed: a mouse at rest leaves the choice, and its first move
       await page.mouse.move(spot.x, spot.y);
       await openOver(page, spot);
       await settled(page);
+      // WebKit still knows the coordinates from before the zoom. Its report of the menu that came under the mouse has to be
+      // over, because after the one by hand it would look like a movement.
+      await ownReport(page);
       await page.evaluate(({ x, y }) => {
         window.dispatchEvent(new Event("resize"));
         const report = { pointerType: "mouse", bubbles: true, cancelable: true, clientX: x, clientY: y };

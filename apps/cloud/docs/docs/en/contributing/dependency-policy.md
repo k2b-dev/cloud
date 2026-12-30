@@ -5,7 +5,7 @@ section: Contributing
 order: 1306
 description: Where dependencies are declared, which root overrides and patches exist, why, and when each one can go.
 tags: [contributing, dependencies, security]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Dependency policy
@@ -63,6 +63,7 @@ Each one exists for a reason and has a removal condition.
 | --- | --- | --- |
 | `zod` | One Zod instance across `@k2b/cloud`, applications, and `hono-openapi`; mixed majors break schema identity checks. | Every consumer's peer range allows the catalog version without an override. |
 | `@k2b/sync` | One Sync client per process; a second copy would register duplicate NATS consumers. | Every consumer's peer range allows the catalog version. |
+| `bun` | `bun-plugin-tailwind` declares the npm package `bun` as a peer dependency (`>=1.0.0`), so `bun.lock` holds a copy of the runtime, although images install without scripts and run the Bun of their base image. Versions before 1.4.4 fall under the brotli decoder advisory (GHSA-663w-cv8g-jj2p). Move the pin together with the Bun that Cloud runs. | `bun-plugin-tailwind` no longer declares the `bun` peer dependency, or no workspace uses the plugin. |
 | `nodemailer` | Pin the audited major shared by platform outgoing mail in `@k2b/cloud` and Mail. | All direct dependents use the catalog version. |
 | `fast-uri` | Pin the transitive of `ajv` (through `@modelcontextprotocol/sdk` and Filegate's OpenAPI parser) above the authority-injection and host-confusion advisories (GHSA-qw65-cvwx-89v3, GHSA-58mr-gqgx-xq4g). | The transitive dependents resolve to a patched release on their own. |
 | `nanoid` | Pin the 3.x line to a release above the predictable-ID advisory (GHSA-mwcw-c2x4-8c55) for dependents still on 3.x. | No dependency requires `nanoid@3`. |
