@@ -115,7 +115,8 @@ message back into their draft. In one transaction, the message leaves the queue 
 goes behind what the person has written meanwhile. The answer is
 `{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone. If the
 joined text is too long for one message, the answer is `400` and the message keeps waiting.
-A service account cannot join this queue; it gets the code `queue_person_only`.
+A program that signs in with an API key cannot join this queue; it gets the code
+`queue_person_only`.
 
 Each conversation accepts up to 20 pending or failed person messages. Queued attachment
 snapshots share a 250 MiB budget. The existing turn worker processes messages in

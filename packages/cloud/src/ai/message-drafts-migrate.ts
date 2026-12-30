@@ -1,5 +1,5 @@
 import type { SQL } from "bun";
-import { replaceTrigger } from "../services/migration-ddl";
+import { createIndexes, replaceTrigger } from "../services/migration-ddl";
 
 /** The key of the live updates that only the person's own sessions may hear. */
 export const MESSAGE_DRAFT_LIVE_KEY = "d:";
@@ -21,7 +21,7 @@ export const migrateMessageDrafts = async (db: SQL): Promise<void> => {
     updated_at TIMESTAMPTZ,
     PRIMARY KEY (conversation_id, user_id)
   )`.simple();
-  await db`CREATE INDEX IF NOT EXISTS idx_ai_message_drafts_user ON ai.message_drafts(user_id)`.simple();
+  await createIndexes(db, "ai.message_drafts", [{ name: "idx_ai_message_drafts_user", definition: "(user_id)" }]);
 
   // What became of a send, for a sender that asks again with the same key. It stays as long as the chat: the turn can be
   // long finished and the queued entry long started when the second attempt arrives.
@@ -35,9 +35,10 @@ export const migrateMessageDrafts = async (db: SQL): Promise<void> => {
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (conversation_id, sender_id, send_key)
   )`.simple();
-  await db`CREATE INDEX IF NOT EXISTS idx_ai_message_sends_turn ON ai.message_sends(turn_id) WHERE turn_id IS NOT NULL`.simple();
-  await db`CREATE INDEX IF NOT EXISTS idx_ai_message_sends_queued ON ai.message_sends(queued_message_id)
-    WHERE queued_message_id IS NOT NULL`.simple();
+  await createIndexes(db, "ai.message_sends", [
+    { name: "idx_ai_message_sends_turn", definition: "(turn_id) WHERE turn_id IS NOT NULL" },
+    { name: "idx_ai_message_sends_queued", definition: "(queued_message_id) WHERE queued_message_id IS NOT NULL" },
+  ]);
 
   // Only what is written now is news: every writer stores now(), and the conversion keeps the old times.
   // The update carries only the version. It goes to a key of its own, which `aiLiveChannels.draft` opens to nobody but the

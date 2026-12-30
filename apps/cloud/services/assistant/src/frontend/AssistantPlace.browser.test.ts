@@ -170,6 +170,8 @@ type Scenario = {
   full?: boolean;
   placesFilter?: boolean;
   creationErrors?: number[];
+  /** What another tab saved in the input of a chat, by its id. */
+  savedTexts?: Record<string, string>;
 };
 
 const models = [
@@ -372,6 +374,9 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
         drafts.push({ id: id!, expectedRevision: body.expectedRevision });
         return route.fulfill({ json: { content: body.content, revision: body.expectedRevision + 1, updatedAt: at(0) } });
       }
+      const saved = scenario.savedTexts?.[id!];
+      if (suffix === "/draft" && saved)
+        return route.fulfill({ json: { content: [{ type: "text", text: saved }], revision: 3, updatedAt: at(1) } });
       // A chat that this page has just created has no text yet.
       if (suffix === "/draft") return route.fulfill({ json: { content: [], revision: createdChats.has(id!) ? 0 : 1, updatedAt: null } });
       if (suffix === "/turns" && method === "POST") {
@@ -387,6 +392,10 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       created.push(body);
       const failure = scenario.creationErrors?.shift();
       if (failure) return route.fulfill({ status: failure, json: { message: "Creation refused" } });
+      // As the server does it: a place has one open chat for each person, also when another tab created it.
+      const answer = scenario.answers[body.place?.id];
+      const existing = answer && answer !== "fail" && "conversationId" in answer ? answer.conversationId : null;
+      if (existing) return route.fulfill({ json: detailOf(existing).conversation });
       const fresh = { ...conversation(`Pnew0${createdChats.size + 1}`, people[body.place?.id] ?? "Neu", 0, body.place?.id) };
       createdChats.set(fresh.id, fresh);
       return route.fulfill({ status: 201, json: fresh });
@@ -630,7 +639,7 @@ describe("Gustav at a place", () => {
       for (const expected of [3, 4]) {
         await h.page.getByRole("button", { name: "Erstellen erneut versuchen", exact: true }).click();
         await poll(() => h.created.length, expected);
-        await h.page.getByText("Original message for Marta", { exact: true }).waitFor();
+        await h.page.getByText("Erstellen der Unterhaltung ist unklar", { exact: true }).waitFor();
         expect(h.created[expected - 1]).toEqual(h.created[0]);
         expect(new URL(h.page.url()).searchParams.get("conversation")).toBe("Pnew01");
       }
@@ -640,11 +649,11 @@ describe("Gustav at a place", () => {
     }
   }, 60_000);
 
-  test("a concurrent first-message conflict opens the existing place chat and retains the local text", async () => {
+  test("a first message goes to the chat that another tab created at the place, and the text saved there stays", async () => {
     const h = await open(panel, {
       place: "u_marta",
       initial: true,
-      creationErrors: [409],
+      savedTexts: { Pmarta: "Text of the other tab" },
       answers: { u_marta: available("u_marta", null) },
     });
     try {
@@ -657,11 +666,15 @@ describe("Gustav at a place", () => {
       await h.page.getByText("Erledigt. Die Antwort hat jetzt 2 Sätze").waitFor();
       await settled(h.page);
       expect(new URL(h.page.url()).searchParams.get("conversation")).toBe("Pmarta");
-      expect(await composer.inputValue().catch(() => composer.textContent())).toContain("Keep my text from the other tab");
       expect(h.created).toHaveLength(1);
-      expect(h.turns).toEqual([]);
-      await poll(() => h.drafts.length, 1);
-      expect(h.drafts[0]).toEqual({ id: "Pmarta", expectedRevision: 1 });
+      await poll(() => h.turns.length, 1);
+      expect(h.turns).toEqual(["Pmarta"]);
+      expect(h.sent[0]).toMatchObject({ key: expect.any(String), content: [{ type: "text", text: "Keep my text from the other tab" }] });
+      expect(h.sent[0]).not.toHaveProperty("draftRevision");
+      // The answer to the message was lost here, so the field keeps the text. Nothing writes over the other one.
+      await h.page.getByText("Sendestatus ist unklar", { exact: true }).waitFor();
+      expect(await composer.inputValue().catch(() => composer.textContent())).toContain("Keep my text from the other tab");
+      expect(h.drafts).toEqual([]);
       expect(h.errors).toEqual([]);
     } finally {
       await h.close();

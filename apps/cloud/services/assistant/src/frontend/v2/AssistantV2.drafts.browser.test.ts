@@ -75,6 +75,8 @@ describe("The person's text in a chat on two pages", () => {
         expect(await field(second.page).inputValue()).toBe("Bitte prüfe das Angebot bis Freitag.");
         await second.page.getByText("Bitte prüfe die Rechnung.", { exact: true }).waitFor();
         await settled(second.page);
+        // The card says it all: the failed save from before is no news any more.
+        expect(await second.page.getByText("Der Entwurf konnte nicht gespeichert werden", { exact: false }).count()).toBe(0);
         await shoot(second.page, `${at.view.name}-two-texts`);
         expect(await layoutProblems(second.page)).toEqual([]);
         // Writing goes on, and nothing is stored before the person decides.

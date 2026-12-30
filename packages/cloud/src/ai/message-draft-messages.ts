@@ -13,7 +13,7 @@ const messages = i18n.define({
       pageOutdated: "Not sent: Cloud was updated since you opened this page. Your text stays. Reload the page and send it again.",
       keyReused: "Not sent: this key already stands for another message. Choose a new one for each message.",
       queuePersonOnly:
-        "Not sent: the assistant is busy in this chat or other messages wait, and a service account cannot join this queue. Try again later.",
+        "Not sent: the assistant is busy in this chat or other messages wait, and a program with an API key cannot join this queue. Try again later.",
       draftEmpty: "There is no text to send.",
     },
     de: {
@@ -28,7 +28,7 @@ const messages = i18n.define({
         "Nicht gesendet: Cloud wurde aktualisiert, seit du diese Seite geöffnet hast. Dein Text bleibt erhalten. Lade die Seite neu und sende ihn erneut.",
       keyReused: "Nicht gesendet: Dieser Schlüssel steht schon für eine andere Nachricht. Wähle für jede Nachricht einen neuen.",
       queuePersonOnly:
-        "Nicht gesendet: Der Assistent arbeitet in diesem Chat gerade oder andere Nachrichten warten, und ein Dienstkonto kann sich hier nicht anstellen. Versuche es später erneut.",
+        "Nicht gesendet: Der Assistent arbeitet in diesem Chat gerade oder andere Nachrichten warten, und ein Programm mit einem API-Schlüssel kann sich hier nicht anstellen. Versuche es später erneut.",
       draftEmpty: "Es gibt keinen Text zum Senden.",
     },
   },

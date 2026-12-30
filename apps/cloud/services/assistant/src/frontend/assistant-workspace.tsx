@@ -811,6 +811,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     // While nobody knows whether a message arrived, a newer version may be the one without its text.
     if (key && chat.draft() && !submissionUnknown(key)) untrack(() => followSavedDraft(key));
   });
+  createEffect(() => {
+    // The card with both texts takes the place of an earlier save that failed.
+    if ((sessionVersion(), sessions.get(composerSessionKey())?.conflict) && chat.error() === audioCopy().saveFailed) chat.setError(null);
+  });
   const submissionSnapshots = new Map<string, AiComposerSendInput>();
   const [acceptedSubmissions, setAcceptedSubmissions] = createSignal<string[]>([]);
   const [submissionChecking, setSubmissionChecking] = createSignal(false);

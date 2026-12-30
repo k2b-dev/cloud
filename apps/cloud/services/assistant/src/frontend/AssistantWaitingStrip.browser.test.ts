@@ -413,6 +413,8 @@ const open = async (
       if (options.heldChat && chat[1] === options.heldChat.id) await options.heldChat.answer;
       return route.fulfill({ json: detailOf(state, chat[1] as ChatId) });
     }
+    if (/^\/api\/ai\/conversations\/\w+\/draft$/.test(url.pathname))
+      return route.fulfill({ json: { content: [], revision: 0, updatedAt: null } });
     // The chat's stream stays open and quiet.
     if (url.pathname.endsWith("/stream")) return;
     if (url.pathname === "/api/approvals") return route.fulfill({ json: { items: [], nextCursor: null, count: 0, elsewhere: 0 } });

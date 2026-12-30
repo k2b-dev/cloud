@@ -168,7 +168,11 @@ const sendMessage = async (
     for (const delay of SEND_AGAIN_AFTER_MS) {
       const response = await ctx
         .fetch(`${AI_API}${conversationPath(conversationId, "/turns")}`, jsonRequest("POST", body))
-        .catch(() => null);
+        .catch((error: unknown) => {
+          // `cld` is ending: nobody waits for another attempt.
+          if (error instanceof DOMException && error.name === "AbortError") throw error;
+          return null;
+        });
       if (response && response.status < 500) return response;
       await response?.body?.cancel().catch(() => undefined);
       await Bun.sleep(delay);

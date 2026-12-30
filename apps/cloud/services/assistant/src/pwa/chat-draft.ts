@@ -129,7 +129,10 @@ export const createChatDraft = (input: {
     if (fromDevice && draft.revision === local.baseRevision) setField(key, { ...saved, text: now.text, mentions: [] });
     if (unknownBase.delete(key) && isEmpty(saved)) local.baseRevision = draft.revision;
     const same = () => (isEmpty(now) || (fromDevice && now.text.trim() === saved.text.trim()) ? "replace" : shows(now, saved) && "same");
-    if (observeComposerRevision(local, draft.revision, same) === "hydrate") hydrate(key, draft);
+    const seen = observeComposerRevision(local, draft.revision, same);
+    if (seen === "hydrate") hydrate(key, draft);
+    // The card with both texts takes the place of an earlier save that failed.
+    if (seen === "conflict" && chat.error() === input.saveFailed()) chat.setError(null);
     touch();
   };
 

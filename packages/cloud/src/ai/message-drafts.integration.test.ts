@@ -255,13 +255,14 @@ suiteFor(
   for (const way of NAMES.filter((name) => WAYS[name].kind !== null)) {
     const { inPerson } = WAYS[way];
     test(`${way}: ${inPerson ? "sends the draft" : "cannot send the draft"}, and a message of its own leaves the draft alone`, async () => {
-      const readOnly = way === "OAuth program that may only read";
+      // An account without a person has no way into these routes at all.
+      const refused = way === "OAuth program that may only read" || way === "service account with a key of its own";
       const chat = await chatOf(way);
       if (chat.createdByUserId) await writeDraft(chat.id, anna, SECRET);
       const before = await stored(chat.id);
       const path = `/conversations/${chat.shortId}/turns`;
       const sent = await ask(way, "POST", path, { key: crypto.randomUUID(), content: [{ type: "text", text: "Own words" }] });
-      expect(sent.status, sent.text).toBe(readOnly ? 403 : 201);
+      expect(sent.status, sent.text).toBe(refused ? 403 : 201);
       expect(await stored(chat.id)).toEqual(before);
       await sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE conversation_id = ${chat.id}::uuid`;
       const draft = await ask(way, "POST", path, { key: crypto.randomUUID(), draftRevision: 1 });
