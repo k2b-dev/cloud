@@ -123,14 +123,20 @@ export type TaskProgress = {
   total: number;
 };
 
+/** A task of a note: its one-based source line, its words without markup, and whether it is done. */
+export type NoteTask = { line: number; text: string; done: boolean };
+
+/** What a text shows: notes and files by their short ids, each once and in the order of the text, and every task. */
+export type NoteParts = { links: string[]; files: string[]; tasks: NoteTask[] };
+
+/** The most linked notes the line under the title looks up, from the start of the text. */
+export const LINKED_NOTES_MAX = 500;
+
 /** The text draws its own contents (`:::toc`). The parser that draws them decides: an example in a code block draws none. */
 export const hasOwnContents = (md: string | null): boolean => parseNotebookTocBlocks(md).blocks.length > 0;
 
 /** Words of the text: Markdown marks such as "#", "-" or "|" between spaces are no words. */
 export const countWords = (md: string | null): number => (md ?? "").split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
-
-const TASK_LINE_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/gm;
-const TASK_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/;
 
 /**
  * An outline entry with what stands directly under its heading, up to the next heading of any level: its tasks, and a
@@ -154,35 +160,22 @@ const digestOf = (text: string): string => {
 };
 
 /** The headings of `md` (from `extractHeadingLines`) with the tasks and the digest of the text directly under each. */
-export const outlineSections = (md: string | null, headings: readonly HeadingLine[]): OutlineItem[] => {
+export const outlineSections = (md: string | null, headings: readonly HeadingLine[], tasks: readonly NoteTask[]): OutlineItem[] => {
   const lines = (md ?? "").split("\n");
   const titled = isTitled(md);
   return headings.map(({ line, ...item }, index) => {
-    const body = lines.slice(line, (headings[index + 1]?.line ?? lines.length + 1) - 1);
-    let done = 0;
-    let total = 0;
-    for (const text of body) {
-      const marker = text.match(TASK_REGEX)?.[1];
-      if (marker === undefined) continue;
-      total++;
-      if (marker !== " ") done++;
-    }
-    const section = { ...item, tasks: { done, total }, digest: digestOf(body.join("\n").trim()) };
+    const end = headings[index + 1]?.line ?? lines.length + 1;
+    const own = tasks.filter((task) => task.line > line && task.line < end);
+    const section = {
+      ...item,
+      tasks: { done: own.filter((task) => task.done).length, total: own.length },
+      digest: digestOf(
+        lines
+          .slice(line, end - 1)
+          .join("\n")
+          .trim(),
+      ),
+    };
     return titled && line === 1 ? { ...section, title: true } : section;
   });
-};
-
-/** The outline of a note with each section's tasks and digest; the contents under the title show it. */
-export const extractOutline = (md: string | null): OutlineItem[] => outlineSections(md, extractHeadingLines(md));
-
-export const extractTaskProgress = (md: string | null): TaskProgress => {
-  if (!md) return { done: 0, total: 0 };
-  let done = 0;
-  let total = 0;
-  for (const match of md.matchAll(TASK_LINE_REGEX)) {
-    total++;
-    const marker = match[1];
-    if (marker === "x" || marker === "X") done++;
-  }
-  return { done, total };
 };

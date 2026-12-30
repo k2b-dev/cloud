@@ -3,6 +3,7 @@ import { markdown as markdownExt, markdownLanguage } from "@codemirror/lang-mark
 import { LanguageDescription } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { sizedImageSyntax } from "./image-syntax";
+import { bracketLinkSyntax, scriptLinkSyntax } from "./link-syntax";
 
 const codeLanguages = [
   LanguageDescription.of({
@@ -83,5 +84,5 @@ export const markdownExtension: () => Extension = () =>
   markdownExt({
     base: markdownLanguage,
     codeLanguages,
-    extensions: [sizedImageSyntax],
+    extensions: [sizedImageSyntax, bracketLinkSyntax, scriptLinkSyntax],
   });
