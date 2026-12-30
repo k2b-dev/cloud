@@ -2,7 +2,7 @@
 "@k2b/cloud-product": minor
 ---
 
-You can share a mailbox that you manage with your own service account that has rights of its own, through the API or with `cld mail access grant`: with View or Edit, for the whole mailbox or for assigned conversations only. When you no longer manage the whole mailbox, the access stops. It works again when you manage the mailbox in the same way as before. If you manage it in another way, for example through a group, add the account again. Being an administrator of Cloud is not enough. The list of access returns `atRest: true` for an entry that gives nothing at the moment.
+You can share a mailbox that you manage with your own service account that has rights of its own, through the API or with `cld mail access grant`: with View or Edit, for the whole mailbox or for assigned conversations only. Only its owner is offered the account when a conversation is assigned. When you no longer manage the whole mailbox, the access stops. It works again when you manage the mailbox in the same way as before. If you manage it in another way, for example through a group, add the account again. Being an administrator of Cloud is not enough. The list of access returns `atRest: true` for an entry that gives nothing at the moment.
 
 What a service account sees in Mail now follows only its access, in lists, search, messages and live changes. The account of a mailbox can also read another mailbox that somebody shares with it, and conversations can be assigned to every service account with rights of its own.
 

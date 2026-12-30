@@ -5060,7 +5060,12 @@ const actionDefinitions = {
       if (!access.ok) return access;
       const assignees =
         input.mode === "remove"
-          ? await collaboration.listAssigneeCollaborators(input.assigneeUserIds)
+          ? await collaboration.listAssignmentPeople({
+              mailboxId: conversation.data.mailboxInternalId,
+              conversationIds: [input.conversationId],
+              userIds: input.assigneeUserIds,
+              mode: input.mode,
+            })
           : input.assigneeUserIds.length === 0
             ? []
             : await collaboration.listEligibleAssignees({
@@ -5073,11 +5078,11 @@ const actionDefinitions = {
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: conversation.data.mailboxInternalId,
         conversationIds: [input.conversationId],
-        assigneeUserIds: input.assigneeUserIds,
+        assigneeUserIds: input.mode === "remove" ? assignees.map(({ id }) => id) : input.assigneeUserIds,
         mode: input.mode,
         actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
-      // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
+      // A removal of nobody who is assigned changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(
@@ -5163,7 +5168,12 @@ const actionDefinitions = {
       if (!members.ok) return members;
       const assignees =
         input.mode === "remove"
-          ? await collaboration.listAssigneeCollaborators(input.assigneeUserIds)
+          ? await collaboration.listAssignmentPeople({
+              mailboxId: scope.data.id,
+              conversationIds: input.conversationIds,
+              userIds: input.assigneeUserIds,
+              mode: input.mode,
+            })
           : input.assigneeUserIds.length === 0
             ? []
             : await collaboration.listEligibleAssignees({
@@ -5176,11 +5186,11 @@ const actionDefinitions = {
       const change = await reviewReaders.loadAssignmentReviewChange({
         mailboxId: scope.data.id,
         conversationIds: input.conversationIds,
-        assigneeUserIds: input.assigneeUserIds,
+        assigneeUserIds: input.mode === "remove" ? assignees.map(({ id }) => id) : input.assigneeUserIds,
         mode: input.mode,
         actorUserId: context.accessSubject.type === "user" ? context.accessSubject.userId : null,
       });
-      // A removal that names no known user changes nothing and has no one to show; refuse it like an unknown assignee.
+      // A removal of nobody who is assigned changes nothing and has no one to show; refuse it like an unknown assignee.
       if (input.mode === "remove" && change.requested.length === 0) return fail(localizedRejection(t.invalidAssignees));
       const options = assignmentOptions(change, context.locale);
       return ok(

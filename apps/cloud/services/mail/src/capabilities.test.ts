@@ -1985,7 +1985,7 @@ describe("mail capabilities", () => {
     spyOn(collaboration, "listEligibleAssignees").mockResolvedValue([
       { id: userId, uid: "ada", displayName: "Ada", avatarHash: null, permission: "write", scope: "mailbox", source: { type: "direct" } },
     ]);
-    spyOn(collaboration, "listAssigneeCollaborators").mockResolvedValue([{ id: userId, uid: "ada", displayName: "Ada", avatarHash: null }]);
+    spyOn(collaboration, "listAssignmentPeople").mockResolvedValue([{ id: userId, uid: "ada", displayName: "Ada", avatarHash: null }]);
     for (const mode of ["add", "remove", "replace"] as const) {
       const input = { conversationId, assigneeUserIds: [userId], mode };
       expect(mailCapabilities.actions["conversation.assign"].input.safeParse(input).success).toBeTrue();

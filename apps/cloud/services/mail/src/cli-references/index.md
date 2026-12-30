@@ -153,7 +153,7 @@ A batch continues when one conversation fails and then exits with status 1. The 
 }
 ```
 
-`assign` returns `{ "assignees": [...], "results": [{ "conversationId", "status": "ok" | "not_found" }] }`. The `assignees` array resolves the users named in the request, not the final set of each conversation. Read `conversation collaboration` to inspect that set. `tag add` returns `updatedConversationIds` and `unchangedConversationIds`; `tag rm` adds `failed`.
+`assign` returns `{ "assignees": [...], "results": [{ "conversationId", "status": "ok" | "not_found" }] }`. An assignment names only people and accounts that are assigned to one of these conversations. The `assignees` array resolves the users named in the request, not the final set of each conversation. Read `conversation collaboration` to inspect that set. `tag add` returns `updatedConversationIds` and `unchangedConversationIds`; `tag rm` adds `failed`.
 
 For bulk cleanup and the queue-versus-filing model, see [Working model](#working-model).
 Pass `nextCursor` with `--cursor` to page lists.

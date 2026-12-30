@@ -302,7 +302,7 @@ const validateAssignees = async (mailboxId: string, userIds: readonly string[], 
     : fail(err.badInput("Assignees must be active principals with mailbox write access or assigned access"));
 };
 
-export const listAssigneeCollaborators = async (userIds: readonly string[], db: SqlClient = sql): Promise<MailCollaborator[]> => {
+const listAssigneeCollaborators = async (userIds: readonly string[], db: SqlClient = sql): Promise<MailCollaborator[]> => {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return [];
   const users = await db<MailCollaborator[]>`
@@ -315,6 +315,39 @@ export const listAssigneeCollaborators = async (userIds: readonly string[], db: 
       AND ${assignableAccount()}
   `;
   return ids.flatMap((id) => users.filter((user) => user.id === id).map(collaboratorFromAccessUser));
+};
+
+/**
+ * An assignment names only people and accounts that are assigned to one of these conversations of the mailbox, before or
+ * after it. Ask before the change is written.
+ */
+export const listAssignmentPeople = async (
+  params: {
+    mailboxId: string;
+    /** Public IDs. One that the mailbox does not have counts for nobody. */
+    conversationIds: readonly string[];
+    userIds: readonly string[];
+    mode: "add" | "remove" | "replace";
+  },
+  db: SqlClient = sql,
+): Promise<MailCollaborator[]> => {
+  if (params.userIds.length === 0) return [];
+  const assigned = await db<{ id: string }[]>`
+    SELECT DISTINCT asked.value::uuid::text AS id FROM jsonb_array_elements_text(${params.userIds}::jsonb) AS asked(value)
+    WHERE EXISTS (
+      SELECT 1 FROM mail.conversations c
+      WHERE c.mailbox_id = ${params.mailboxId}::uuid
+        AND c.short_id IN (SELECT value FROM jsonb_array_elements_text(${params.conversationIds}::jsonb))
+        AND (${params.mode !== "remove"} OR EXISTS (
+          SELECT 1 FROM mail.conversation_assignees a WHERE a.conversation_id = c.id AND a.principal_id = asked.value::uuid
+        ))
+    )
+  `;
+  const ids = new Set(assigned.map((row) => row.id));
+  return listAssigneeCollaborators(
+    params.userIds.map((id) => id.toLowerCase()).filter((id) => ids.has(id)),
+    db,
+  );
 };
 
 export const loadConversationAssigneeIds = async (db: SqlClient, conversationId: string): Promise<string[]> => {
@@ -928,13 +961,13 @@ export const applyConversationAssignments = async (params: {
         { short_id: string; name: string }[]
       >`SELECT short_id, name FROM mail.mailboxes WHERE id = ${params.mailboxId}::uuid`;
       if (!mailbox) return fail(err.notFound("Mailbox"));
-      const users = await listAssigneeCollaborators(userIds, tx);
       // Stable lock order prevents concurrent bulk assignments from deadlocking.
       const rows = await tx<{ id: string; short_id: string; revision: string | number }[]>`
         SELECT id, short_id, revision FROM mail.conversations
         WHERE mailbox_id = ${params.mailboxId}::uuid AND short_id IN (SELECT value FROM jsonb_array_elements_text(${requestedIds}::jsonb))
         ORDER BY id FOR UPDATE
       `;
+      const people = await listAssignmentPeople({ ...params, userIds }, tx);
       const eligible = await requireCodeWorkStateEligibility({ ...params, conversationIds: rows.map((row) => row.id), db: tx });
       if (!eligible.ok) return eligible;
       const next = new Map<string, string[]>();
@@ -979,7 +1012,7 @@ export const applyConversationAssignments = async (params: {
         }
       }
       return ok({
-        assignees: users,
+        assignees: people,
         found: new Set(rows.map((row) => row.short_id)),
         events,
         changedIds,

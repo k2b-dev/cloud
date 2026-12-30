@@ -340,6 +340,111 @@ suite("Mail REST access for service-account credentials", () => {
     return { id: conversation!.id, shortId: conversation!.short_id, messageId: message!.short_id, refId: ref!.id };
   };
 
+  const assignTo = async (body: { conversationIds: string[]; assigneeUserIds: string[]; mode: "add" | "remove" | "replace" }) => {
+    const response = await call("owner-session", `/mailboxes/${mailboxShortId}/conversations/assign`, { method: "POST", body });
+    return { status: response.status, body: (await response.json()) as { assignees: { displayName: string }[] } };
+  };
+  /** The question before an assignment and its receipt, for the owner of the mailbox. */
+  const ownerCapability = (): CapabilityExecutionContext =>
+    withAuthority({
+      actor: { kind: "user", user: owner },
+      accessSubject: { type: "user", userId: owner.id },
+      user: owner,
+      target: { type: "mail.mailbox", id: mailboxShortId },
+      locale: "en",
+      requestId: `mail-assignment-names-${suffix}`,
+      origin: "assistant",
+      signal: new AbortController().signal,
+    });
+
+  for (const sort of ["person", "account of a person"] as const)
+    for (const [path, ask] of [
+      ["the answer to a removal", (id, found) => assignTo({ conversationIds: [found], assigneeUserIds: [id], mode: "remove" })],
+      ["the answer to an addition", (id) => assignTo({ conversationIds: ["Nobody"], assigneeUserIds: [id], mode: "add" })],
+      ["the answer to a replacement", (id) => assignTo({ conversationIds: ["Nobody"], assigneeUserIds: [id], mode: "replace" })],
+      [
+        "the question about one conversation",
+        (id, found) =>
+          mailCapabilities.actions["conversation.assign"].review(
+            { conversationId: found, assigneeUserIds: [id], mode: "remove" },
+            ownerCapability(),
+          ),
+      ],
+      [
+        "the question about several conversations",
+        (id, found) =>
+          mailCapabilities.actions["conversation.assign.batch"].review(
+            { conversationIds: [found], assigneeUserIds: [id], mode: "remove" },
+            ownerCapability(),
+          ),
+      ],
+      [
+        "the receipt",
+        (id, found) =>
+          mailCapabilities.actions["conversation.assign.batch"].run(
+            { conversationIds: [found], assigneeUserIds: [id], mode: "remove" },
+            ownerCapability(),
+          ),
+      ],
+    ] as [string, (id: string, found: string) => Promise<unknown>][])
+      test(`an assignment names only who is assigned to one of these conversations: ${sort}, ${path}`, async () => {
+        const unique = crypto.randomUUID().slice(0, 8);
+        const facts = {
+          name: `Name ${unique}`,
+          uid: `uid-${unique}`,
+          mail: `mail-${unique}@example.test`,
+          avatar: new Bun.CryptoHasher("sha256").update(unique).digest("hex"),
+        };
+        const [person] = await sql<
+          { id: string }[]
+        >`INSERT INTO auth.users (uid, provider, profile, display_name, mail, avatar_data_url, avatar_hash)
+          VALUES (${facts.uid}, 'local', 'user', ${facts.name}, ${facts.mail}, 'data:image/webp;base64,AA==', ${facts.avatar}) RETURNING id`;
+        userIds.push(person!.id);
+        let id = person!.id;
+        if (sort === "account of a person") {
+          const account = await serviceAccounts.createUserDelegated({ name: `Account ${unique}`, delegatedUserId: id });
+          if (!account.ok) throw new Error(account.error.message);
+          id = account.data.id;
+        }
+        const { shortId } = await conversationFixture(`Names ${unique}`);
+        const answerFor = async (asked: string) => JSON.stringify(await ask(asked, shortId)).replaceAll(asked, "<id>");
+        const answer = await answerFor(id);
+        for (const fact of [...Object.values(facts), `Account ${unique}`]) expect(answer).not.toContain(fact);
+        expect(answer).toBe(await answerFor(crypto.randomUUID()));
+      });
+
+  test("an assignment names those who are assigned to one of these conversations", async () => {
+    const [first, second] = [await conversationFixture("Named first"), await conversationFixture("Named second")];
+    const both = [first.shortId, second.shortId];
+    const [stranger] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`mail-stranger-${suffix}`}, 'local', 'user', 'Stranger') RETURNING id`;
+    userIds.push(stranger!.id);
+    const actions = mailCapabilities.actions;
+    const names = (answer: Awaited<ReturnType<typeof assignTo>>) => answer.body.assignees.map(({ displayName }) => displayName);
+    // Only the first one is assigned to somebody, and one of the conversations does not exist.
+    expect(names(await assignTo({ conversationIds: [first.shortId, "Nobody"], assigneeUserIds: [owner.id], mode: "add" }))).toEqual([
+      "Owner",
+    ]);
+    const removal = { assigneeUserIds: [owner.id, stranger!.id], mode: "remove" as const };
+    const people = { slots: { people: { people: [{ name: "Owner", userId: owner.id }] } } };
+    for (const review of [
+      await actions["conversation.assign"].review({ ...removal, conversationId: first.shortId }, ownerCapability()),
+      await actions["conversation.assign.batch"].review({ ...removal, conversationIds: both }, ownerCapability()),
+    ]) {
+      expect(review).toMatchObject({ ok: true, data: people });
+      expect(JSON.stringify(review)).not.toContain("Stranger");
+    }
+    expect(names(await assignTo({ ...removal, conversationIds: both }))).toEqual(["Owner"]);
+    // Nobody is assigned any more.
+    expect(names(await assignTo({ ...removal, conversationIds: both }))).toEqual([]);
+
+    expect(names(await assignTo({ conversationIds: both, assigneeUserIds: [owner.id], mode: "replace" }))).toEqual(["Owner"]);
+    const run = await actions["conversation.assign.batch"].run({ ...removal, conversationIds: both }, ownerCapability());
+    if (!run.ok) throw new Error(run.error.message);
+    expect(JSON.stringify(run.data)).toContain("Remove assignees (Owner) on 2 conversation(s).");
+    expect(JSON.stringify(run.data)).not.toContain("Stranger");
+  });
+
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: a person grants and assigns the named account; its token accesses only assigned conversations, within scopes and until revoked`, async () => {
       const name = `Mail ${kind} assignee ${suffix}`;
