@@ -3,9 +3,11 @@ import { sql } from "@k2b/cloud";
 import { audit } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { loadAudit } from "../frontend/audit/load";
 import auditRoutes from "./audit";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -79,6 +81,62 @@ suite("Accounts audit", () => {
     // The key is gone, its entry still says which one it was.
     await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
     expect((await read("en"))[2]).toEqual(byKey);
+  });
+  test("an entry that holds only the id of a service account names the account, also a deleted one", async () => {
+    const adminId = await person("Admin Example", true);
+    const ownerId = await person("Mara Lind");
+    const action = `test.audit.target.${crypto.randomUUID().slice(0, 8)}`;
+    const account = async (name: string, owner: string | null) => {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, owned_by_user_id, account_access)
+        VALUES (${name}, ${owner ? null : "standalone"}, ${owner}::uuid, 'own') RETURNING id`;
+      return row!.id;
+    };
+    const [ofPerson, ofOrganization, deleted] = [
+      await account("Helper", ownerId),
+      await account("Import", null),
+      await account("Old import", null),
+    ];
+    const code = (await insertCodeAccount(`demo.item:${crypto.randomUUID()}`, { title: "Secret plan" })).id;
+    const unknown = crypto.randomUUID();
+    const about = (id: string, label: string | null = null) =>
+      audit.record({ action, outcome: "failed", target: { type: "service_account", id, label } });
+    for (const id of [ofPerson, ofOrganization.toUpperCase(), deleted, code, unknown, "no-id"]) await about(id);
+    await about(ofOrganization, "Name from then");
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${deleted}::uuid`;
+
+    const shown = async (locale: string) => {
+      const response = await auditRoutes.request(`/?action=${action}`, {
+        headers: {
+          cookie: `session_token=${await createTestSession(adminId)}`,
+          "x-forwarded-for": uniqueCallerAddress(),
+          "accept-language": locale,
+        },
+      });
+      const { events } = (await response.json()) as { events: { target: { label: string | null } }[] };
+      const page = await loadAudit(new URL(`http://cloud.test/app/accounts/activity?action=${action}`), {
+        locale,
+        timeZone: "UTC",
+        pendingRequests: 0,
+      });
+      if (!("props" in page)) throw new Error("The page is missing");
+      return {
+        api: events.map(({ target }) => target.label).reverse(),
+        page: page.props.rows!.map(({ target }) => target.label).reverse(),
+      };
+    };
+    const { api, page } = await shown("en");
+    const generalLabel = api[3];
+    expect(api).toEqual(["Helper", "Import", "Old import", expect.any(String), null, null, "Name from then"]);
+    expect(generalLabel).not.toContain("Secret plan");
+    const unknownHere = "Unknown service account";
+    expect(page).toEqual(["Helper", "Import", "Old import", generalLabel!, unknownHere, unknownHere, "Name from then"]);
+    expect((await shown("de")).page.slice(0, 3)).toEqual(["Helper", "Import", "Old import"]);
+    // Nothing about the account went into the entries themselves.
+    const [stored] = await sql`SELECT count(*)::int AS named FROM audit.events WHERE action = ${action} AND target_label IS NOT NULL`;
+    expect(stored).toEqual({ named: 1 });
+    // The names of a person's accounts leave together with the person.
+    await sql`DELETE FROM auth.users WHERE id = ${ownerId}::uuid`;
+    expect((await shown("en")).page[0]).toBe(unknownHere);
   });
   test("only administrators page through filtered lifecycle records, without deleted metadata or reminder addresses", async () => {
     const marker = `life-${crypto.randomUUID()}`;

@@ -7,6 +7,7 @@ import type { User } from "../../../packages/cloud/src/contracts";
 import type { CapabilityRegistryEntry } from "../../../packages/cloud/src/contracts/registry";
 import type { ExampleApp } from "./definition";
 
+export { prepareBedAccess } from "./bed-access";
 export * from "./definition";
 export { type RunningExampleApp, startExampleApp } from "./start.test-fixture";
 

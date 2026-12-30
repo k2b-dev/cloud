@@ -225,8 +225,8 @@ type AccountOwnerRow = { managed: boolean; own_of_person: boolean; owned_by_type
 const accountOwnerSql = () => sql`account.managed_by_app IS NOT NULL AS managed,
   account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
 
-/** Why this account cannot get "Manage" at `object`, or null. */
-const manageRefusal = (account: AccountOwnerRow, object: CloudResourceRef | undefined) => {
+/** Why this account cannot get "Manage" at `object`, or null. Also for a grant that an application stores without `createAccess()`. */
+export const manageRefusal = (account: AccountOwnerRow, object: CloudResourceRef | undefined) => {
   if (account.managed) return fail(managedAccountCannotManage());
   if (account.own_of_person) return fail(ownAccountCannotManage());
   // The account of an app belongs to no object and keeps its rights.

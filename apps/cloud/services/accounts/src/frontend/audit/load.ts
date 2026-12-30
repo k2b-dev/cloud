@@ -4,7 +4,7 @@ import { historyActorLabel, principalLabel } from "@k2b/cloud/shared";
 import { listMessages } from "../list-messages";
 import { accountsMessages } from "../messages";
 import type { AuditScreenProps } from "./AuditScreen";
-import { auditActors } from "./actors";
+import { auditActors, nameAccountTargets } from "./actors";
 import { actionLabel } from "./audit-labels";
 import { auditMessages } from "./messages";
 import { AUDIT_PAGE_PATH, AUDIT_PER_PAGE, auditFilterOf, auditHref, auditQuery, parseAuditAddress } from "./query";
@@ -44,8 +44,9 @@ export const loadAudit = async (
   const unnamed = [
     ...new Set((eventsPage?.items ?? []).flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : []))),
   ];
-  const [actors, filteredAccount, resolved] = await Promise.all([
+  const [actors, events, filteredAccount, resolved] = await Promise.all([
     auditActors(eventsPage?.items ?? [], locale),
+    nameAccountTargets(eventsPage?.items ?? [], locale),
     // A deleted account still has entries to filter, so it is named as a history names it.
     serviceAccountId && UUID.test(serviceAccountId)
       ? resolveHistoryActors([{ account: { kind: "service_account", id: serviceAccountId } }], { locale })
@@ -72,9 +73,7 @@ export const loadAudit = async (
   const fallback = (value: string) => (UUID.test(value) ? principalLabel({ principal: { type: "user", userId: value } }, locale) : value);
   const account = filteredAccount[0]?.account;
   // a target the page shows names itself the way its row does
-  const targetRow = target
-    ? eventsPage?.items.find((event) => event.target.id === target || event.target.label === target)?.target.label
-    : undefined;
+  const targetRow = target ? events.find((event) => event.target.id === target || event.target.label === target)?.target.label : undefined;
   const names = {
     actor: actor ? [{ value: actor, label: nameOf(actor, ["user"]) ?? fallback(actor) }] : [],
     target: target ? [{ value: target, label: nameOf(target, ["user", "group"]) ?? targetRow ?? fallback(target) }] : [],
@@ -85,7 +84,7 @@ export const loadAudit = async (
   };
   const auditWords = auditMessages.resolve([locale]).t;
   const rows = eventsPage
-    ? auditRows(eventsPage.items, {
+    ? auditRows(events, {
         t,
         locale,
         timeZone,

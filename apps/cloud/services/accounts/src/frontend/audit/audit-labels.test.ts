@@ -35,6 +35,8 @@ describe("localized audit labels", () => {
       "service_account.update",
       "service_account.avatar.update",
       "service_account.avatar.clear",
+      "service_account.access.set",
+      "service_account.access.remove",
       "service_account.disable",
       "service_account.delete",
       "service_account_credential.authenticate",
@@ -51,12 +53,12 @@ describe("localized audit labels", () => {
   test("every action that the services for accounts and keys write has a name", async () => {
     const services = resolve(import.meta.dir, "../../../../../../../packages/cloud/src/services");
     const written = new Set<string>();
-    for (const file of new Bun.Glob("service-account*.ts").scanSync(services)) {
+    for (const file of new Bun.Glob("{service-account,object-service-account}*.ts").scanSync(services)) {
       if (file.includes(".test.")) continue;
       const source = await Bun.file(join(services, file)).text();
-      for (const [, action] of source.matchAll(/\baction: "([^"]+)"/g)) written.add(action!);
+      for (const [, action] of source.matchAll(/"(service_account(?:_credential)?\.[a-z_.]+)"/g)) written.add(action!);
     }
-    expect([...written]).toContain("service_account.disable");
+    expect([...written]).toEqual(expect.arrayContaining(["service_account.disable", "service_account.access.set"]));
     for (const locale of ["en", "de"]) {
       const { t } = accountsMessages.resolve([locale]);
       expect([...written].filter((action) => actionLabel(action, t) === action)).toEqual([]);

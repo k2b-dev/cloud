@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { createPagination, ErrorResponseSchema, PaginationQuerySchema, PaginationResponseSchema, parsePagination } from "@/contracts";
-import { auditActors } from "@/frontend/audit/actors";
+import { auditActors, nameAccountTargets } from "@/frontend/audit/actors";
 import { DELETED_PAGE_MAX, DELETED_REASONS, DELETED_SEARCH_MAX } from "@/frontend/deleted-accounts/query";
 import { REMINDER_STATUSES, REMINDERS_PAGE_MAX, REMINDERS_SEARCH_MAX } from "@/frontend/reminders/query";
 
@@ -53,7 +53,12 @@ const AuditEventSchema = z.object({
   target: z.object({
     type: z.string().nullable(),
     id: z.string().nullable(),
-    label: z.string().nullable(),
+    label: z
+      .string()
+      .nullable()
+      .describe(
+        "The name from the entry. For a service account of which the entry holds only the ID, the name it has now, if Cloud knows it.",
+      ),
     provider: z.string().nullable(),
   }),
   reason: z.string().nullable(),
@@ -152,7 +157,7 @@ const app = new Hono<AuthContext>()
         ...new Set(eventsPage.items.flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : []))),
       ];
       const locale = getLocale(c);
-      const actors = await auditActors(eventsPage.items, locale);
+      const [actors, events] = await Promise.all([auditActors(eventsPage.items, locale), nameAccountTargets(eventsPage.items, locale)]);
       const names = new Map(
         (await resolveDisplayNames(unnamed.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((entry) =>
           entry.principal.type === "user" && entry.displayName !== undefined ? [[entry.principal.userId, entry.displayName] as const] : [],
@@ -161,7 +166,7 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
-          events: eventsPage.items.map((event) => {
+          events: events.map((event) => {
             const displayName = event.actor.userId && !event.actor.uid ? names.get(event.actor.userId) : undefined;
             const via = actors.get(event.id);
             if (displayName === undefined && !via) return event;

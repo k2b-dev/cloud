@@ -20,7 +20,13 @@ import {
   parsePagination,
 } from "../contracts/shared";
 import { type AuthContext, auth, getLocale, jsonResponse, rateLimit, requiresAuth, respond, v } from "../server";
-import { type ObjectServiceAccountCaller, type ObjectServiceAccountType, objectServiceAccounts } from "../services/object-service-accounts";
+import {
+  type ObjectServiceAccountCaller,
+  type ObjectServiceAccountType,
+  objectServiceAccountType,
+} from "../services/object-service-account-grants";
+import { objectServiceAccounts } from "../services/object-service-accounts";
+import { createObjectServiceAccountAccessRoutes } from "./object-service-account-access";
 
 /** Below the first routed prefix of the application, beside the other routes that Cloud adds to it. */
 export const objectServiceAccountsPath = (app: Pick<AppMeta, "id" | "routes">): string => `${appRoutePrefix(app)}/_cloud/service-accounts`;
@@ -93,7 +99,7 @@ const writeErrors = {
 
 /** The type stands in this closure. A request names only the object, the account and the key. */
 const createTypeRoutes = (type: ObjectServiceAccountType) => {
-  const LevelSchema = z.enum(type.declaration.levels as [ObjectServiceAccountLevel, ...ObjectServiceAccountLevel[]]);
+  const LevelSchema = z.enum(type.levels as [ObjectServiceAccountLevel, ...ObjectServiceAccountLevel[]]);
   const CreateInput = z
     .object({
       name: NameSchema,
@@ -281,6 +287,12 @@ export const createObjectServiceAccountRoutes = (appId: string, definitions: Cap
   const types = declaredTypes(definitions);
   if (types.length === 0) return null;
   const router = new Hono<AuthContext>();
-  for (const [localType, declaration] of types) router.route(`/${localType}`, createTypeRoutes({ appId, localType, declaration }));
+  for (const [localType, declaration] of types) {
+    const type = objectServiceAccountType(appId, localType, declaration);
+    const routes = createTypeRoutes(type);
+    // Where belonging to the object is the whole right, there is no access to give to an account from elsewhere.
+    if (type.keepsGrants) routes.route("/", createObjectServiceAccountAccessRoutes(type));
+    router.route(`/${localType}`, routes);
+  }
   return router;
 };
