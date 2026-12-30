@@ -412,15 +412,12 @@ export const codeCheckOutcome = (name: string, result: unknown): AiCodeCheckOutc
   return { passed: result.result.ok, errors: diagnostics.length };
 };
 
-/**
- * The chat image a view_image call looked at. Skill files are no chat files and have no preview here; neither has the file
- * of a former Project, which a stored call can still name below /project.
- */
+/** The chat image a view_image call looked at. Skill files are no chat files and have no preview here. */
 export const viewedChatImage = (name: string, result: unknown): { path: string; description: string } | null => {
   if (name !== "view_image" || !isRecord(result)) return null;
   const { path, mediaType, description } = result;
   if (typeof path !== "string" || typeof mediaType !== "string" || !isAiImageMediaType(mediaType)) return null;
-  if (path.startsWith("/project/") || aiSkillFilePathFromMount(path) !== null) return null;
+  if (aiSkillFilePathFromMount(path) !== null) return null;
   return { path, description: typeof description === "string" ? description.trim() : "" };
 };
 

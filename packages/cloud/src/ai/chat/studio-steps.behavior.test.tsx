@@ -107,39 +107,42 @@ else {
     }
   });
 
-  test("the screenshot thumbnail opens the chat file and keeps its box when the image fails", async () => {
-    const opened: string[] = [];
-    const path = "/checks/3f9a/phone.png";
-    const viewed: AiTurnBlock = {
-      id: "tool-view",
-      kind: "tool",
-      callId: "view",
-      name: "view_image",
-      args: { path },
-      status: "completed",
-      result: { path, mediaType: "image/png", description: "The phone view of the budget app." },
-    };
-    const view = await mount(() => [viewed], { opened });
-    try {
-      const step = view.work.querySelector<HTMLDetailsElement>(".ai-turn-steps details")!;
-      expect(step.querySelector("img")).toBeNull();
-      open(step);
-      const thumbnail = step.querySelector<HTMLButtonElement>("button.ai-step-image")!;
-      expect(thumbnail.getAttribute("aria-label")).toBe("Open image phone.png");
-      const image = thumbnail.querySelector("img")!;
-      expect(image.getAttribute("src")).toBe(`/files?path=${encodeURIComponent(path)}`);
-      expect(image.getAttribute("alt")).toBe("The phone view of the budget app.");
-      expect(image.getAttribute("loading")).toBe("lazy");
+  // The second path is one of a stored call for a file of a former Project, which the chat does not have.
+  test.each(["/checks/3f9a/phone.png", "/project/fotos/phone.png"])(
+    "the thumbnail of %s opens the chat file and keeps its box when the image fails",
+    async (path) => {
+      const opened: string[] = [];
+      const viewed: AiTurnBlock = {
+        id: "tool-view",
+        kind: "tool",
+        callId: "view",
+        name: "view_image",
+        args: { path },
+        status: "completed",
+        result: { path, mediaType: "image/png", description: "The phone view of the budget app." },
+      };
+      const view = await mount(() => [viewed], { opened });
+      try {
+        const step = view.work.querySelector<HTMLDetailsElement>(".ai-turn-steps details")!;
+        expect(step.querySelector("img")).toBeNull();
+        open(step);
+        const thumbnail = step.querySelector<HTMLButtonElement>("button.ai-step-image")!;
+        expect(thumbnail.getAttribute("aria-label")).toBe("Open image phone.png");
+        const image = thumbnail.querySelector("img")!;
+        expect(image.getAttribute("src")).toBe(`/files?path=${encodeURIComponent(path)}`);
+        expect(image.getAttribute("alt")).toBe("The phone view of the budget app.");
+        expect(image.getAttribute("loading")).toBe("lazy");
 
-      thumbnail.click();
-      expect(opened).toEqual([path]);
+        thumbnail.click();
+        expect(opened).toEqual([path]);
 
-      image.dispatchEvent(new Event("error"));
-      expect(step.querySelector("button.ai-step-image")).toBe(thumbnail);
-      expect(thumbnail.querySelector("img")).toBeNull();
-      expect(thumbnail.querySelector(".ti-photo-off")).not.toBeNull();
-    } finally {
-      view.cleanup();
-    }
-  });
+        image.dispatchEvent(new Event("error"));
+        expect(step.querySelector("button.ai-step-image")).toBe(thumbnail);
+        expect(thumbnail.querySelector("img")).toBeNull();
+        expect(thumbnail.querySelector(".ti-photo-off")).not.toBeNull();
+      } finally {
+        view.cleanup();
+      }
+    },
+  );
 }
