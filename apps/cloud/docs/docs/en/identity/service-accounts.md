@@ -275,8 +275,10 @@ The person [creates it](#create-one) with `access: "own"`.
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- The audit log has the entry `service_account_credential.create` with
-  `access: "own"`. The key of a person with all their rights has `access: "full"`.
+- When a person creates an account, the audit log has the entry
+  `service_account.create` with `access: "own"` or `access: "owner"`. A key has its
+  own entry `service_account_credential.create` with `access: "own"`. The key of a
+  person with all their rights has `access: "full"`.
 
 ### Add it to an object
 

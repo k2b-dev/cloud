@@ -589,6 +589,19 @@ const createAccountAndKey = async (
         }),
       );
       await finishAccount(db, owner, account);
+      // The person finds the new account in their activity, as after creating one without a key.
+      if (owner.type === "person")
+        await audit.record(
+          {
+            action: "service_account.create",
+            actor: actorForUser(owner.user),
+            target: { type: "service_account", id: account.id, label: account.name },
+            metadata: { access: owner.access },
+            requestId,
+            outcome: "allowed",
+          },
+          db,
+        );
       return { data: created, ...createdKey(created) };
     },
   );

@@ -11,7 +11,7 @@ import {
   PersonServiceAccountSchema,
 } from "../contracts/person-service-accounts";
 import { AvatarStateSchema } from "../contracts/profile";
-import { AI_INFERENCE_SCOPE } from "../contracts/shared";
+import { AccountActivityListResponseSchema, AI_INFERENCE_SCOPE } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { createAccess } from "../server/services/access";
 import { accounts } from "../services/accounts";
@@ -180,7 +180,8 @@ suiteFor(
     await sql`UPDATE auth.session_families SET issued_at = now() - interval '11 minutes' WHERE sid = ${old.browserSignIn.sid}::uuid`;
 
     const before = await written(anna.user.id);
-    expect(before).toEqual({ accounts: 2, keys: 2, successes: 2 });
+    // Each creation claims an account and a key.
+    expect(before).toEqual({ accounts: 2, keys: 2, successes: 4 });
     const inBrowser = "Create API keys and passkeys in the browser.";
     const refusals: [string, string | null, number, string | undefined, string][] = [
       ["a personal key", personal.data.token, 403, "BROWSER_SIGN_IN_REQUIRED", inBrowser],
@@ -309,7 +310,7 @@ suiteFor(
     await created(anna.token, { name: "n".repeat(120) });
     const same = await Promise.all([1, 2].map(() => created(anna.token, { name: "Same name" })));
     expect(new Set(same.map(({ account }) => account.id)).size).toBe(2);
-    expect(await written(anna.user.id)).toEqual({ accounts: 3, keys: 3, successes: 3 });
+    expect(await written(anna.user.id)).toEqual({ accounts: 3, keys: 3, successes: 6 });
     // Oldest first and in pages, as the accounts of an object.
     expect((await list(anna.token)).map((account) => account.name)).toEqual(["n".repeat(120), "Same name", "Same name"]);
     const second = await page(anna.token, "?page=2&per_page=2");
@@ -410,12 +411,45 @@ suiteFor(
       "owner without a key",
       "No key",
     ]);
-    expect(await audited(anna.user.id, "service_account.create")).toEqual([
-      { outcome: "allowed", access: "own" },
-      { outcome: "allowed", access: "own" },
-      { outcome: "allowed", access: "owner" },
-      { outcome: "allowed", access: "owner" },
+    expect(await audited(anna.user.id, "service_account.create")).toEqual(
+      ["own", "own", "own", "owner", "owner", "owner"].map((access) => ({ outcome: "allowed", access })),
+    );
+  });
+
+  test("the activity of the person says that an account was created, with a key and without one, and claims nothing refused", async () => {
+    const anna = await person();
+    const activity = async () => {
+      const answer = await send("GET", "/activity", anna.token);
+      expect(answer.status).toBe(200);
+      const { items } = AccountActivityListResponseSchema.parse(await answer.json());
+      return items.map(({ label, outcome, context }) => [label, outcome, context]);
+    };
+    const past = { expiresAt: "2020-01-01T00:00:00.000Z" };
+    expect((await create(anna.token, { name: "Refused", key: past })).status).toBe(400);
+    const refused = await activity();
+    expect(refused.filter(([, outcome]) => outcome === "allowed")).toEqual([]);
+
+    const answer = await me.request(PATH, {
+      method: "POST",
+      headers: { authorization: `Bearer ${anna.token}`, "content-type": "application/json", "x-request-id": "one-step" },
+      body: JSON.stringify({ access: "own", name: "Backup", key: {}, picture: { dataUrl: PHOTO } }),
+    });
+    const full = CreatePersonServiceAccountResponseSchema.parse(await answer.json());
+    const without = await made(anna.token, { access: "owner", name: "Later", key: null });
+    // Newest first, and the key after the account that it belongs to.
+    expect(await activity()).toEqual([
+      ["Service account created", "allowed", "Later"],
+      ["API key created", "allowed", "Backup"],
+      ["Service account created", "allowed", "Backup"],
+      ...refused,
     ]);
+    const entries = await sql<{ target_id: string; request_id: string | null; metadata: unknown }[]>`
+      SELECT target_id, request_id, metadata FROM audit.events
+      WHERE actor_user_id = ${anna.user.id}::uuid AND action LIKE 'service_account%create' AND outcome = 'allowed' ORDER BY id`;
+    expect(entries.map(({ target_id }) => target_id)).toEqual([full.account.id, full.key!.id, without.account.id]);
+    expect(entries.map(({ request_id }) => request_id)).toEqual(["one-step", "one-step", null]);
+    // As much as after an account without a key.
+    expect([entries[0]!.metadata, entries[2]!.metadata]).toEqual([{ access: "own" }, { access: "owner" }]);
   });
 
   test("nobody creates anything without a confirmed browser sign-in, also no account without a key", async () => {
