@@ -3,8 +3,8 @@ import { entriesInSight, entryOf, listColumn } from "./list-place";
 
 /** How long something must have stood at its place, or had the focus, before a press on it counts. */
 const STOOD_MS = 300;
-/** A busy page hears of a press only later, so what stood where is kept for longer than that. */
-const KEPT_MS = 1_000;
+/** A busy page hears of a press only later, sometimes after seconds, so what stood where is kept for longer than that. */
+const KEPT_MS = 10_000;
 /** How long after a first press its place still belongs to it: a second one there is the rest of a double click. */
 const DOUBLE_CLICK_MS = 500;
 const DOUBLE_CLICK_PX = 8;
@@ -66,7 +66,8 @@ export const createCalm = (): Calm => {
     const others = [CONTROLS, OVERLAYS].flatMap((parts) =>
       [...document.querySelectorAll(parts)].map((each): Thing => ({ is: nameOf(each), box: each.getBoundingClientRect() })),
     );
-    layouts.push({ at, things: [...rows, ...others] });
+    // What the page opened with stood there from the beginning.
+    layouts.push({ at: layouts.length ? at : 0, things: [...rows, ...others] });
     // A layout stood until the next one came.
     layouts = layouts.filter((_, index) => (layouts[index + 1]?.at ?? at) > at - KEPT_MS);
   };
@@ -80,6 +81,8 @@ export const createCalm = (): Calm => {
     return entryOf(target) ?? (control && nameOf(control));
   };
   const stood = (is: Thing["is"], { clientX: x, clientY: y, timeStamp }: PointerEvent) =>
+    // After an even longer wait nobody knows what the person saw, and the press does nothing.
+    layouts[0]!.at <= timeStamp - STOOD_MS &&
     layouts.every(({ things }, index) => {
       if ((layouts[index + 1]?.at ?? Number.POSITIVE_INFINITY) <= timeStamp - STOOD_MS) return true;
       return things.findLast(({ box }) => x >= box.left && x < box.right && y >= box.top && y < box.bottom)?.is === is;

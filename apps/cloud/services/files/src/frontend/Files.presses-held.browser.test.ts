@@ -33,6 +33,30 @@ afterAll(async () => {
 /** Well before a finger that is held opens the menu of its row. */
 const MENU_MS = 450;
 
+/** How long the page is busy in these tests: longer than it takes to press, and to forget what stood there before. */
+const BUSY_MS = 1_500;
+/** Keeps the page busy from the frame that shows another entry at the point, or any other change. It tells as that begins. */
+const keepBusy = (tab: Page, after: "moved" | "elsewhere") =>
+  tab.evaluate(
+    ([when, long]) => {
+      const { place } = window.__since;
+      let begun = false;
+      const busy = () => {
+        if (begun || (when === "moved" && window.__since.place === place)) return;
+        begun = true;
+        changes.disconnect();
+        window.__tell("busy");
+        const end = performance.now() + long;
+        while (performance.now() < end);
+      };
+      // The page itself looks at such changes too and notes in the next frame what stands where. This comes right after it.
+      const changes = new MutationObserver(() => requestAnimationFrame(busy));
+      changes.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+      if (when === "elsewhere") document.body.classList.toggle("changed");
+    },
+    [after, BUSY_MS] as const,
+  );
+
 /** Which files the page asks for, so what a press did something to. Each folder waits for `slow`. */
 const asks = (files: FakeFiles) => {
   const seen: { asked: string[]; slow?: Promise<void> } = { asked: [] };
@@ -223,6 +247,67 @@ for (const [form, look, width] of FORMS)
           await Bun.sleep(200);
           expect({ key, asked: seen.asked, pages: context.pages().length }).toEqual({ key, asked: [aimed!], pages });
         }
+      } finally {
+        await context.close();
+      }
+    });
+
+    // In WebKit a tap of Playwright gets its time only when the page hears of it, so there it never comes too early.
+    test.skipIf(phone && browserName === "webkit")(
+      "on a busy page a press right after a change does nothing, and the next one counts",
+      async () => {
+        const files = chain();
+        const { tab, context, changed, point } = await openPresses(browser, files, look, width);
+        const press = () => (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
+        try {
+          const seen = asks(files);
+          if (!phone) await tab.mouse.move(...point);
+          let early = false;
+          // One folder is enough, unless the machine is so slow that the press leaves this test too late.
+          for (let level = 1; level <= 3 && !early; level++) {
+            const wait = Promise.withResolvers<void>();
+            seen.slow = wait.promise;
+            await follow(tab, folder(level));
+            await Bun.sleep(550);
+            await keepBusy(tab, "moved");
+            changed.clear();
+            seen.asked = [];
+            wait.resolve();
+            // settled: the press comes while the page is busy with what has just changed
+            await until("the change", () => changed.has("place"));
+            await press();
+            const { at, since } = await tab.evaluate(() => window.__press);
+            const stood = at - since.place;
+            console.info(`${form} ${width} busy | pressed ${Math.round(stood)} ms after the change`);
+            early = stood < STOOD_MS;
+            await Bun.sleep(700);
+            await settled(tab);
+            if (early) expect(seen.asked).toEqual([]);
+          }
+          expect(early).toBe(true);
+          const hit = await under(tab, point);
+          await press();
+          await until("the next press", () => seen.asked.length > 0);
+          expect(seen.asked).toEqual([hit!]);
+        } finally {
+          await context.close();
+        }
+      },
+    );
+
+    test("on a busy page a press counts for what stayed where it was", async () => {
+      const files = chain();
+      const { tab, context, changed, point } = await openPresses(browser, files, look, width);
+      try {
+        const seen = asks(files);
+        if (!phone) await tab.mouse.move(...point);
+        await Bun.sleep(550);
+        const hit = await under(tab, point);
+        await keepBusy(tab, "elsewhere");
+        await until("the busy page", () => changed.has("busy"));
+        await (phone ? tab.touchscreen.tap(...point) : tab.mouse.click(...point));
+        await until("the press", () => seen.asked.length > 0);
+        expect(seen.asked).toEqual([hit!]);
       } finally {
         await context.close();
       }
