@@ -24,7 +24,7 @@ export default function QuotePositions(props: { loading?: boolean }) {
             columns={[
               {
                 title: "Line item",
-                cell: (row) => (row === total ? <Text weight="medium">{row.name}</Text> : row.name),
+                cell: (row) => row.name,
                 rest: true,
                 wrap: true,
               },

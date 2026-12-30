@@ -5,7 +5,8 @@ import { Field, List, Menu, type MenuItem, Pane, Row, Select, Workspace } from "
 
 // Every kind of menu and list that can come under a mouse at rest (test of src/v2/resting-mouse.browser.test.ts): plain
 // entries, sections under headings, a submenu to the side and one below its entry, the menu of a row (right-click, long
-// press), a `Select` and one with a search. `window.__k2Rested` is every deed done and every value chosen.
+// press), a `Select` with a short list, with a long one and with a search. `window.__k2Rested` is every deed done and
+// every value chosen.
 
 declare global {
   interface Window {
@@ -24,6 +25,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("resting mouse: #root is missing");
 render(() => {
   const [plain, setPlain] = createSignal("");
+  const [short, setShort] = createSignal("");
   const [searched, setSearched] = createSignal("");
   return (
     <LocaleProvider locale="de">
@@ -73,6 +75,9 @@ render(() => {
               <Row lines={["Einbauschrank Flur"]} onOpen={() => did("Zeile offen")} />
             </Menu.Context>
           </List>
+          <Field label="Kurz">
+            <Select options={options.slice(0, 7)} value={short()} onChange={(value) => (setShort(value), did(value))} />
+          </Field>
         </Pane>
       </Workspace>
     </LocaleProvider>

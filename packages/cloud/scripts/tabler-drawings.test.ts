@@ -48,9 +48,15 @@ test.each([
   ["success", "circle-check"],
   ["warning", "alert-triangle"],
   ["danger", "alert-octagon"],
-] as const)("the %s box in Markdown shows the current drawing of %s", async (type, icon) => {
+  ["tip", "bulb"],
+  ["important", "message-exclamation"],
+  ["caution", "alert-octagon"],
+  ["any other word", "bookmark"],
+])("the box in Markdown for %s shows the current drawing of %s", async (word, icon) => {
   const paths = (svg: string) => [...svg.matchAll(/ d="([^"]+)"/g)].map((match) => match[1]!);
   const [canvas, ...drawing] = paths(await readFile(join(outline, `${icon}.svg`), "utf8"));
   // Some versions start with a transparent path for the whole canvas.
-  expect(paths(renderMarkdownInfoBlock({ type, bodyHtml: "" }))).toEqual(canvas === "M0 0h24v24H0z" ? drawing : [canvas!, ...drawing]);
+  expect(paths(renderMarkdownInfoBlock({ type: "note", word, bodyHtml: "" }))).toEqual(
+    canvas === "M0 0h24v24H0z" ? drawing : [canvas!, ...drawing],
+  );
 });

@@ -1,9 +1,8 @@
 import { render } from "solid-js/web";
 import { type Column, Pane, Section, Table, type TableGroup, Text, Workspace } from "../src/v2";
 
-// A small table in two groups and a large table (a grid) in the same groups (src/v2/table-group-rhythm.browser.test.ts):
-// the small table's group heads stand as a list's (air above, one clear line, none under them), also in the phone form
-// of a third table, and the large table keeps its tinted band, in its phone form too.
+// A small table, one with a phone form and a large table (a grid) in the same two groups
+// (src/v2/table-group-rhythm.browser.test.ts): every one of them has the same group heads.
 
 declare global {
   interface Window {
