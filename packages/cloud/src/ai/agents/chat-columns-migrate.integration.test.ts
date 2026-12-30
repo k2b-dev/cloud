@@ -2,7 +2,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
+import { drainQueuedMessages, enqueueChatMessage, listQueuedMessages } from "../message-queue";
 import { migrateCloudAi } from "../migrate";
+import { aiConversations } from "../store";
 import { prepareAgents } from "./agents.test-fixture";
 import { migrateCloudAgents } from "./agents-migrate";
 import { addChat } from "./chat-access.test-fixture";
@@ -108,5 +110,65 @@ databaseSuite()("the columns of a chat for its agent and its person", () => {
     expect(
       (await objects()).filter(({ definition }) => definition.startsWith("CREATE INDEX") && !definition.endsWith("invalid")),
     ).toHaveLength(2);
+  }, 60_000);
+
+  test("while the indexes are being built, another Core starts and people go on in their chats", async () => {
+    const ownerUserId = await agents.addPerson();
+    const send = async (conversationId: string, text: string) => {
+      await enqueueChatMessage(
+        crypto.randomUUID(),
+        {
+          conversationId,
+          modelId: "fixture",
+          runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+          userMessage: { role: "user", content: [{ type: "text", text }] },
+          expectedProjectId: null,
+        },
+        [{ type: "text", text }],
+      );
+      await drainQueuedMessages(async () => {}, conversationId);
+      expect(await listQueuedMessages(conversationId)).toHaveLength(0);
+      return sql<{ status: string }[]>`SELECT status FROM ai.turns WHERE conversation_id = ${conversationId}::uuid`;
+    };
+    const inChats = async () => {
+      const chat = await aiConversations.createConversation({ ownerUserId });
+      expect(await send(chat.id, "Example")).toHaveLength(1);
+      expect((await aiConversations.listSidebarConversations({ ownerUserId })).map(({ id }) => id)).toContain(chat.id);
+      expect((await aiConversations.listConversationsPage({ ownerUserId, page: 1, perPage: 20 })).items.map(({ id }) => id)).toContain(
+        chat.id,
+      );
+    };
+    const waiting = async () =>
+      (
+        await sql`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'
+        AND query LIKE 'CREATE INDEX CONCURRENTLY%idx_ai_conversations_agent%'`
+      ).length > 0;
+
+    await settled();
+    await sql`DROP INDEX ai.idx_ai_conversations_agent, ai.idx_ai_conversations_private_to`.simple();
+    const reader = await sql.reserve();
+    const tooLong = Promise.withResolvers<never>();
+    const timer = setTimeout(() => tooLong.reject(new Error("Something waits for the build")), 30_000);
+    try {
+      // It reads nothing of the chats and only stays open, and the build waits for it.
+      await reader`BEGIN ISOLATION LEVEL REPEATABLE READ`.simple();
+      await reader`SELECT 1`.simple();
+      await migrateCloudAgents();
+      while (!(await waiting())) await Bun.sleep(10);
+      // Another Core starts, of this release or of cloud-v0.102.0, whose migration of the chats is the same.
+      const core = async () => {
+        await migrateCloudAi();
+        await migrateCloudAgents();
+      };
+      await Promise.race([Promise.all([core(), inChats(), inChats()]), tooLong.promise]);
+      await Promise.race([inChats(), tooLong.promise]);
+      expect(await waiting()).toBe(true);
+    } finally {
+      clearTimeout(timer);
+      await reader`ROLLBACK`.simple();
+      reader.release();
+    }
+    await settled();
+    expect((await objects()).filter(({ definition }) => definition.startsWith("CREATE INDEX"))).toHaveLength(2);
   }, 60_000);
 });
