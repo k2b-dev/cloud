@@ -1,0 +1,390 @@
+// The way of an event with a service account, from publish() to its readers: at the size limit, published twice, past the
+// framework, and between an application and a Core of different releases.
+
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempDisposableSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+import { migrate as migrateAppEvents } from "../../../apps/cloud/services/core/src/migrate/core/app-events";
+import { migrate as migrateEvents } from "../../../apps/cloud/services/core/src/migrate/core/events";
+import { APP_EVENT_TOO_LARGE, appEventJsonbBytes } from "../../../packages/cloud/src/_internal/app-event-size";
+import { compileCapabilities } from "../../../packages/cloud/src/_internal/capabilities";
+import { createAppEventDeliveryRoutes } from "../../../packages/cloud/src/api/app-event-delivery";
+import eventsCli from "../../../packages/cloud/src/cli/events";
+import type { CloudCliContext } from "../../../packages/cloud/src/cli/index";
+import {
+  type AppEventEnvelope,
+  AppEventEnvelopeSchema,
+  splitAppEventAccount,
+  withAppEventAccount,
+} from "../../../packages/cloud/src/contracts/app-events";
+import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
+import type { CapabilityRegistryEntry } from "../../../packages/cloud/src/contracts/registry";
+import { type AppEventMessage, type AppEventOutboxRow, appEventFromOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
+import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
+import { serviceAccounts } from "../../../packages/cloud/src/services";
+import { createAppEventBroker, subscribeResourceEvent } from "../../../packages/cloud/src/services/app-events";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+if (testInfra.database && testInfra.valkey && testInfra.nats) {
+  const database = await useMigratedDatabase("event_account_transport");
+  afterAll(() => database.drop());
+}
+await import("../../../scripts/fixtures/authorization-preload");
+
+const PRODUCER = "producer";
+const RECEIVER = "receiver";
+const data = z.strictObject({ text: z.string().max(5000) });
+const producer = defineCapabilities({
+  protocolVersion: 2,
+  types: {
+    item: { title: "Item", description: "An item." },
+    shelf: { title: "Shelf", description: "Items that stand together.", reader: "shelf.read" },
+  },
+  queries: {
+    "shelf.read": {
+      title: "Read a shelf",
+      description: "Reads one shelf.",
+      openWorld: false,
+      input: z.strictObject({ id: z.string().describe("Shelf ID.") }),
+      data: z.object({}),
+      run: async () => ({ ok: true, data: { data: {} } }),
+    },
+  },
+  events: {
+    // An application listens to the first one, and Code at its shelf to the second one.
+    changed: { version: 1, title: "Changed", description: "An item changed.", subject: "item", group: "shelf", schema: data },
+    moved: { version: 1, title: "Moved", description: "An item moved.", subject: "item", place: "shelf", schema: data },
+  },
+});
+const heard: AppEventEnvelope[] = [];
+const receiver = defineCapabilities({
+  protocolVersion: 2,
+  subscribes: { [`${PRODUCER}.changed`]: { version: 1, schema: data, run: async (event) => void heard.push(event) } },
+});
+const compiled = { [PRODUCER]: compileCapabilities(PRODUCER, producer), [RECEIVER]: compileCapabilities(RECEIVER, receiver) };
+const entries = Object.entries(compiled).map(
+  ([appId, { manifest }]): CapabilityRegistryEntry => ({
+    appId,
+    appName: appId,
+    appDescription: "Fixture application.",
+    appIcon: "box",
+    endpoint: `http://${appId}.test/api/_internal/capabilities/v1`,
+    manifest,
+  }),
+);
+bindAppEvents(PRODUCER, producer);
+
+/** What an application and a Core of the newest release before this change accept. */
+const EarlierEnvelope = AppEventEnvelopeSchema.extend({ cause: z.strictObject({ requestId: z.string().min(1).max(256) }).optional() });
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("the way of an event with a service account", () => {
+  const seenByCode: AppEventEnvelope[] = [];
+  const answers: number[] = [];
+  let sequence = 0;
+  let earlierReceiver = false;
+  const application = createAppEventDeliveryRoutes(compiled[RECEIVER]!);
+  const makeBroker = () =>
+    createAppEventBroker({
+      registry: async () => entries,
+      getApp: async (appId) => entries.find((entry) => entry.appId === appId) ?? null,
+      authorizeResource: async () => true,
+      resourceConsumer: () => async (_binding, event) => void seenByCode.push(event),
+      fetch: Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const { envelope } = z.object({ envelope: z.unknown() }).parse(JSON.parse(String(init?.body)));
+          const answer =
+            earlierReceiver && !EarlierEnvelope.safeParse(envelope).success
+              ? new Response(null, { status: 422 })
+              : await application.request("/deliver", init);
+          answers.push(answer.status);
+          return answer;
+        },
+        { preconnect: fetch.preconnect },
+      ),
+    });
+
+  let broker: ReturnType<typeof makeBroker>;
+
+  const robot = async () => {
+    const account = await serviceAccounts.createStandalone({ name: `Robot ${crypto.randomUUID().slice(0, 8)}` });
+    if (!account.ok) throw new Error(account.error.message);
+    return account.data.id;
+  };
+  /** A request in which this account or person acts. `work` gets the ID as an application sees it. */
+  const requestOf = async <T>(kind: "person" | "service_account", id: string, work: (requestId: string) => Promise<T>): Promise<T> => {
+    const request = new Request("http://producer.test/", { headers: { "x-request-id": "req-1" } });
+    let result: { value: T } | undefined;
+    await withRequestSql(request, async () => {
+      setRequestAccount({ kind, id, personId: null, signInName: null, names: [] });
+      result = { value: await work(request.headers.get("x-request-id")!) };
+      return new Response(null, { status: 204 });
+    });
+    return result!.value;
+  };
+  type Sent = { event?: "changed" | "moved"; text?: string; requestId?: string; id?: string };
+  const publish = ({ event = "changed", text = "", requestId, id }: Sent) =>
+    sql.begin((tx) => {
+      const input = { subject: "item-1", data: { text }, requestId };
+      return event === "changed"
+        ? appEvents(producer).publish(tx, event, { ...input, group: "shelf-1" }, { id })
+        : appEvents(producer).publish(tx, event, { ...input, place: "shelf-1" }, { id });
+    });
+  /** Takes the waiting events out of the outbox as their delivery reads them, and gives Core what arrives over NATS. */
+  const messages = async (): Promise<AppEventMessage[]> => {
+    const rows = await sql<AppEventOutboxRow[]>`WITH taken AS (DELETE FROM events.outbox WHERE app_id = ${PRODUCER} RETURNING *)
+      SELECT * FROM taken ORDER BY seq`;
+    return rows.map((row) => JSON.parse(JSON.stringify(appEventFromOutbox(row))));
+  };
+  const accept = async (...arrived: unknown[]) => {
+    for (const message of arrived) await broker.accept(message, ++sequence);
+  };
+  const stored = async (id: string) => {
+    const [row] = await sql<{ envelope: AppEventEnvelope; state: string; code: string | null; account: string | null }[]>`
+      SELECT envelope, state, code, service_account_id AS account FROM events.app_events WHERE id = ${id}::uuid`;
+    return row;
+  };
+  beforeEach(async () => {
+    await sql`TRUNCATE events.app_deliveries, events.app_subscriptions, events.app_events, events.outbox RESTART IDENTITY CASCADE`.simple();
+    await sql`UPDATE events.app_broker_status SET last_sequence = 0, state = 'ready', gap_from = NULL, gap_to = NULL, unseen_sequences = '{}'::int8multirange`;
+    await sql`TRUNCATE events.app_manifests, events.app_declarations CASCADE`.simple();
+    sequence = 0;
+    earlierReceiver = false;
+    for (const list of [heard, seenByCode, answers]) list.length = 0;
+    broker = makeBroker();
+    await broker.reconcileSubscriptions();
+    const shelf = { type: `${PRODUCER}.shelf`, id: "shelf-1" };
+    const subscription = await subscribeResourceEvent(sql, {
+      appId: PRODUCER,
+      type: `${PRODUCER}.moved`,
+      version: 1,
+      binding: {
+        consumer: "fixture",
+        key: "code",
+        revision: "1",
+        mandateId: crypto.randomUUID(),
+        mandateRevision: 1,
+        mandateOwnerAppId: PRODUCER,
+        place: shelf,
+      },
+    });
+    await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
+  });
+
+  // First in this file: a process looks for the column of the account until it finds it.
+  test("a new application beside an earlier Core loses no event, and names the account as soon as Core is updated", async () => {
+    const account = await robot();
+    await publish({ text: "before the update" });
+    await sql`ALTER TABLE events.outbox DROP COLUMN service_account_id`.simple();
+    const early = await requestOf("service_account", account, (requestId) => publish({ requestId, text: "during the update" }));
+    expect(early.cause).toEqual({ requestId: expect.stringMatching(/^req-1~sa-/) });
+    await migrateEvents();
+    const late = await requestOf("service_account", account, (requestId) => publish({ requestId, text: "after the update" }));
+    expect(late.cause).toEqual({ requestId: early.cause!.requestId, serviceAccountId: account });
+    const sent = await messages();
+    expect(sent.map((message) => [message.data, message.serviceAccountId])).toEqual([
+      [{ text: "before the update" }, undefined],
+      [{ text: "during the update" }, undefined],
+      [{ text: "after the update" }, account],
+    ]);
+    // The earlier Core reads the newest event too. It does not know the field beside the event and leaves it out.
+    const { serviceAccountId: _account, ...event } = sent[2]!;
+    expect(EarlierEnvelope.strip().parse(sent[2])).toEqual(event);
+  });
+
+  test("a start that finds the columns takes no lock from the writers", async () => {
+    for (const [table, migrate] of [
+      ["events.outbox", migrateEvents],
+      ["events.app_events", migrateAppEvents],
+    ] as const) {
+      await sql.begin(async (tx) => {
+        // What an insert holds until its transaction ends. ALTER TABLE would wait for it.
+        await tx.unsafe(`LOCK TABLE ${table} IN ROW EXCLUSIVE MODE`);
+        await migrate();
+      });
+    }
+  });
+
+  test.each(["changed", "moved"] as const)(
+    "an event at the size limit arrives with its account, and one byte more never (%s)",
+    async (event) => {
+      const account = await robot();
+      const [atLimit, tooLarge] = await requestOf("service_account", account, async (requestId) => {
+        const { event: small } = splitAppEventAccount(await publish({ event, requestId }));
+        await sql`DELETE FROM events.outbox WHERE id = ${small.id}::uuid`;
+        const room = 4096 - appEventJsonbBytes(small);
+        const text = "x".repeat(room);
+        await expect(publish({ event, requestId, text: `${text}x` })).rejects.toThrow(APP_EVENT_TOO_LARGE);
+        return [await publish({ event, requestId, text }), { ...small, data: { text: `${text}x` } }];
+      });
+      expect(appEventJsonbBytes({ ...atLimit, cause: { requestId: atLimit.cause!.requestId } })).toBe(4096);
+      expect(atLimit.cause?.serviceAccountId).toBe(account);
+      await accept(...(await messages()));
+      expect(await stored(atLimit.id)).toMatchObject({
+        state: "accepted",
+        account,
+        envelope: { cause: { requestId: atLimit.cause!.requestId } },
+      });
+      await broker.work();
+      const [arrived] = event === "changed" ? heard : seenByCode;
+      // The outbox sets the time of its row.
+      expect(arrived).toEqual({ ...atLimit, time: arrived!.time });
+
+      // The same limit, whoever looks: the outbox, its delivery, Core and `cld`.
+      const oversized = { ...tooLarge, id: crypto.randomUUID() };
+      const row = { id: oversized.id, app_id: PRODUCER, created_at: oversized.time, attempts: 0, ordering_key: "k", payload: oversized };
+      expect(() => appEventFromOutbox({ ...row, service_account_id: account })).toThrow(APP_EVENT_TOO_LARGE);
+      await expect(
+        (async () => sql`SELECT events.enqueue(${row.id}::uuid, ${PRODUCER}, 'event', 'k', ${JSON.stringify(oversized)}::text::jsonb)`)(),
+      ).rejects.toThrow("check constraint");
+      await accept({ ...oversized, serviceAccountId: account });
+      expect(await stored(oversized.id)).toMatchObject({ state: "rejected", code: "event_too_large", account: null });
+      expect(await replay(withAppEventAccount(oversized, account))).toContain(APP_EVENT_TOO_LARGE);
+      expect(await replay(arrived!)).toEqual(arrived!);
+    },
+  );
+  /** `cld events replay` with this one event: what the local handler gets, or the refusal. */
+  const replay = async (event: AppEventEnvelope): Promise<unknown> => {
+    using folder = mkdtempDisposableSync(join(tmpdir(), "cloud-event-account-"));
+    const [fixtures, handler, received] = ["events.jsonl", "handler.ts", "received.json"].map((name) => join(folder.path, name));
+    await Bun.write(fixtures!, `${JSON.stringify(event)}\n`);
+    await Bun.write(handler!, `export default (event) => Bun.write(${JSON.stringify(received)}, JSON.stringify(event));`);
+    const catalog = Object.entries(producer.events).map(([name, declared]) => ({
+      type: `${PRODUCER}.${name}`,
+      version: 1,
+      title: declared.title,
+      description: declared.description,
+      subject: `${PRODUCER}.item`,
+      place: "place" in declared ? `${PRODUCER}.shelf` : null,
+      group: "group" in declared ? `${PRODUCER}.shelf` : null,
+      automation: true,
+      dataSchema: z.toJSONSchema(data),
+      subscribers: [],
+    }));
+    const unused = () => {
+      throw new Error("Not used here");
+    };
+    const ctx: CloudCliContext = {
+      args: ["replay", fixtures!],
+      flags: { handler: handler! },
+      options: { profile: "test", server: "https://cloud.test", token: "fixture", output: "json" },
+      getDefault: async () => undefined,
+      setDefault: async () => undefined,
+      createApiClient: unused,
+      fetch: async () => Response.json({ events: catalog }),
+      readJson: async (response) => response.json(),
+      print: () => {},
+      write: async () => {},
+      error: () => {},
+      json: () => {},
+      jsonLine: () => {},
+      table: unused,
+    };
+    try {
+      await eventsCli.run(ctx);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    return Bun.file(received!).json();
+  };
+
+  test("an event published twice under its own ID keeps what the first one said", async () => {
+    const [account, other] = [await robot(), await robot()];
+    const byRobot = (robotId: string, id: string) => requestOf("service_account", robotId, (requestId) => publish({ requestId, id }));
+    // The second one comes while the first still waits, and then again after it was sent.
+    const first = await byRobot(account, "named-1");
+    await publish({ id: "named-1" });
+    await byRobot(other, "named-1");
+    await accept(...(await messages()));
+    await publish({ id: "named-1" });
+    await byRobot(other, "named-1");
+    await accept(...(await messages()));
+    expect(await stored(first.id)).toMatchObject({ account });
+    // The first one named nobody, and it stays like that.
+    const unnamed = await publish({ id: "named-2" });
+    await byRobot(account, "named-2");
+    await accept(...(await messages()));
+    await byRobot(account, "named-2");
+    await accept(...(await messages()));
+    expect(await stored(unnamed.id)).toMatchObject({ account: null });
+    expect((await stored(unnamed.id))!.envelope).not.toHaveProperty("cause");
+  });
+
+  test("an account that did not come from publish() is dropped, and a person is never named", async () => {
+    const account = await robot();
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`event-person-${crypto.randomUUID()}`}, 'local', 'user', 'Anna Berger') RETURNING id`;
+    const plain = await requestOf("person", person!.id, (requestId) => publish({ requestId }));
+    expect(plain.cause).toEqual({ requestId: "req-1" });
+    const [asBefore] = await messages();
+    expect(asBefore).toEqual({ ...plain, time: asBefore!.time });
+    // Written past publish(), straight into the outbox.
+    const forged = { ...plain, id: crypto.randomUUID(), cause: { requestId: "req-1", serviceAccountId: account } };
+    await sql`SELECT events.enqueue(${forged.id}::uuid, ${PRODUCER}, 'event', 'k', ${JSON.stringify(forged)}::text::jsonb)`;
+    const [sent] = await messages();
+    expect(sent).toMatchObject({ cause: { requestId: "req-1" } });
+    expect(JSON.stringify(sent)).not.toContain(account);
+    // Straight to Core: inside the cause, the ID of a person, an account that never existed, and no ID at all.
+    const direct = (extra: object) => ({ ...plain, id: crypto.randomUUID(), ...extra });
+    const cases = [
+      direct({ cause: { requestId: "req-1", serviceAccountId: account } }),
+      direct({ serviceAccountId: person!.id }),
+      direct({ serviceAccountId: crypto.randomUUID() }),
+      direct({ serviceAccountId: "Anna Berger" }),
+    ];
+    await accept(...cases);
+    for (const { id } of cases) {
+      const row = await stored(id);
+      expect(row).toMatchObject({ state: "accepted", account: null });
+      expect(row!.envelope.cause).toEqual({ requestId: "req-1" });
+    }
+    // An application that tries it in publish() learns so at once.
+    for (const extra of [{ serviceAccountId: account }, { cause: { requestId: "req-1", serviceAccountId: account } }]) {
+      const input = { subject: "item-1", group: "shelf-1", data: { text: "" }, ...extra };
+      // @ts-expect-error The input has no field for the account.
+      await expect(sql.begin((tx) => appEvents(producer).publish(tx, "changed", input))).rejects.toThrow("cannot name its account");
+    }
+  });
+
+  test("an account that was deleted meanwhile stays named", async () => {
+    const account = await robot();
+    const event = await requestOf("service_account", account, (requestId) => publish({ requestId }));
+    const sent = await messages();
+    const deleted = await serviceAccounts.delete({ id: account });
+    expect(deleted.ok).toBe(true);
+    await accept(...sent);
+    expect(await stored(event.id)).toMatchObject({ account });
+  });
+
+  describe("a new Core beside an application of the newest release", () => {
+    test("gives it the event in the shape it knows, once", async () => {
+      earlierReceiver = true;
+      const event = await requestOf("service_account", await robot(), (requestId) => publish({ requestId }));
+      await accept(...(await messages()));
+      await broker.work();
+      expect(answers).toEqual([422, 200]);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toMatchObject({ id: event.id, cause: { requestId: event.cause!.requestId }, group: { id: "shelf-1" } });
+      expect(heard[0]!.cause).not.toHaveProperty("serviceAccountId");
+      expect(await sql`SELECT state, attempts FROM events.app_deliveries`).toMatchObject([{ state: "done", attempts: 1 }]);
+    });
+
+    test("takes the events that it publishes", async () => {
+      const event = await publish({ requestId: "from-the-earlier-app" });
+      const [message] = await messages();
+      expect(EarlierEnvelope.parse(message)).toEqual(message!);
+      await accept(message);
+      await broker.work();
+      expect(heard).toHaveLength(1);
+      expect(heard[0]!.cause).toEqual({ requestId: "from-the-earlier-app" });
+      expect(await stored(event.id)).toMatchObject({ state: "accepted", account: null });
+    });
+  });
+});

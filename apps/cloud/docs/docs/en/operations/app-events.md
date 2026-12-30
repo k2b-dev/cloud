@@ -383,6 +383,23 @@ Use **0.3 events/s aggregate** (25,920/day) as the thin-envelope planning rate,
 with roughly 4% of stream space left beyond that allowance. At the full
 4096-byte envelope limit plus the allowance, only 52,428 events fit: about
 two days at 0.3 events/s. Byte pressure can shorten history before seven days.
+
+The limit of 4096 bytes is for what the application publishes. When Cloud adds
+the service account that caused the event, it stands beside the event and takes
+at most **58 bytes** more in the stream: `,"serviceAccountId":"<UUID>"`. The
+largest message is therefore 4154 bytes. The measured notebook message has 692
+retained bytes, of which 428 bytes are transport. With the account these become
+486 bytes, less than half of the 1024-byte allowance. All numbers on this page
+that use the allowance stay valid: 52,428 events at the limit, 0.3 events/s, and
+524 due tasks in one tick. In PostgreSQL the account has a UUID column of 16
+bytes in `events.outbox`, `events.app_events` and, for a run that an event
+started, `code.runs`. The size checks of the tables measure the event without it.
+
+During an update an event may go without its account. An application that runs
+before Core is updated finds no column for it, publishes the event as before and
+logs one warning. A new Core sends an event with an account to an application of
+an earlier release, gets `422`, and sends it again without the account in the
+same attempt. No event waits or gets lost for the account.
 JetStream reserves the byte limit on every replica; replication multiplies
 physical storage. The stream buffers events until Core stores them, so this
 outage budget matters when Core cannot ingest.
@@ -576,7 +593,7 @@ remain visible. There is no global publisher rate limiter for app events.
 
 At 0.3 events/s, 30 days of Core history contain 777,600 envelopes: about
 0.21 GiB at 285 bytes or up to 2.97 GiB at the 4096-byte limit, before table
-and index overhead. At four subscribers and a conservative 4 KiB per delivery,
+and index overhead. The accounts add 16 bytes to an event, at most 13 MB. At four subscribers and a conservative 4 KiB per delivery,
 allow 2.77 GiB for seven days of completed rows, or 11.87 GiB for 30 days of
 unresolved deliveries. Provision indexes and operational headroom separately.
 The bounded cleanup removes at most 1000 rows from each retention class per

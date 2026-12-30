@@ -102,7 +102,7 @@ handler on the same `CapabilityExecutionContext`:
 
 | Field | Meaning |
 | --- | --- |
-| `context.requestId` | Correlation id of the originating Cloud request. The dispatcher reuses a valid incoming `x-request-id` and generates one otherwise, then forwards it unchanged to the app and stores it on the execution record |
+| `context.requestId` | Correlation id of the originating Cloud request. The dispatcher reuses a valid incoming `x-request-id` and generates one otherwise, then forwards it to the app and stores it on the execution record. For a service account that sent an ID of its own, the app sees it with [an ending for this account](/en/docs/platform/app-events#the-request-id-of-a-service-account) |
 | `context.origin` | Cloud surface that invoked the capability: `assistant`, `mcp`, `http`, or `app` |
 | `context.via` | Content provenance derived by the framework: `assistant`, `mcp`, or `null` |
 

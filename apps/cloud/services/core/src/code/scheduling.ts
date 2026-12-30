@@ -442,9 +442,9 @@ export async function codeRunnerLease(
     heartbeatMs: CODE_RUN_HEARTBEAT_MS,
     outputBytes: run.payload_bytes,
     input:
-      run.trigger === "event"
+      run.trigger === "event" && run.event_service_account_id
         ? withAppEventAccount(AppEventEnvelopeSchema.parse(run.input), run.event_service_account_id)
-        : run.trigger === "path"
+        : run.trigger === "path" || run.trigger === "event"
           ? run.input
           : { runId: run.id, scheduledAt: run.scheduled_at?.toISOString() ?? null, input: run.input },
   };

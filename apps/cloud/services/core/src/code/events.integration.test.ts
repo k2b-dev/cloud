@@ -98,6 +98,14 @@ const declaration: CapabilityRegistryEntry = {
         place: "collection",
         schema: z.strictObject({ id: CloudResourceRefSchema.shape.id }),
       },
+      noted: {
+        version: 1,
+        title: "Noted",
+        description: "Somebody wrote a note about an item.",
+        subject: "item",
+        place: "collection",
+        schema: z.strictObject({ text: z.string().max(4096) }),
+      },
       changed: {
         version: 1,
         title: "Changed",
@@ -831,6 +839,56 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       { event_subject_key: `${place.type}:${place.id}` },
     ]);
   });
+  test("a Code version from before the account runs unchanged and reads who caused the event, at the size limit too", async () => {
+    await version("fixture.noted");
+    await activate();
+    const [before] = await sql`SELECT * FROM code.versions WHERE id = ${versionId}::uuid`;
+    const [account] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts (name, kind) VALUES ('Robot', 'standalone') RETURNING id`;
+    const cause = { requestId: "req-1" };
+    const plain = { ...event(90, "item-a"), type: "fixture.noted", cause };
+    const bytes = async (value: unknown) => {
+      const [row] = await sql<{ bytes: number }[]>`SELECT octet_length(${JSON.stringify(value)}::text::jsonb::text) AS bytes`;
+      return row!.bytes;
+    };
+    const caused = { ...plain, data: { text: "x".repeat(4096 - (await bytes({ ...plain, data: { text: "" } }))) } };
+    expect(await bytes(caused)).toBe(4096);
+    const reader = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    const ownerCheck = spyOn(ownerChecks, "checkCodeOwnerBeforeRun").mockResolvedValue(true);
+    // The input that the runner gives the handler.
+    const handlerInput = async () => {
+      const [claimed] = await claimCodeRuns(1, limits);
+      return (await codeRunnerLease(claimed!, async () => "fixture-run-token"))?.input;
+    };
+    await broker.accept({ ...caused, serviceAccountId: account!.id }, ++sequence);
+    await broker.work();
+    // The run keeps the event as a Core of an earlier release knows it, and the handler gets the account with it.
+    const withAccount = { ...caused, cause: { ...cause, serviceAccountId: account!.id } };
+    try {
+      expect((await runs()).map((run) => [run.input, run.version_id])).toEqual([[caused, versionId]]);
+      expect(await handlerInput()).toEqual(withAccount);
+      expect(Array.from(await sql`SELECT * FROM code.versions WHERE id = ${versionId}::uuid`)).toEqual([before]);
+
+      // Started again after a failure, it still names the account. Nobody can put another one into the input.
+      const [failed] = await runs();
+      await sql`UPDATE code.runs SET state = 'failed', outcome = 'failed', ended_at = clock_timestamp() WHERE id = ${failed!.id}::uuid`;
+      const again = (input: AppEventEnvelope, idempotencyKey: string) =>
+        startCodeRun(
+          { codeId, entrypoint: "event:fixture.noted@1", input, rerunOf: failed!.id, idempotencyKey },
+          createCodeResourceContext(editor),
+        );
+      await expect((async () => again(withAccount, "with-an-account"))()).rejects.toMatchObject({ code: "BAD_INPUT" });
+      await again(caused, "as-it-was");
+      expect(await handlerInput()).toEqual(withAccount);
+    } finally {
+      reader.mockRestore();
+      ownerCheck.mockRestore();
+    }
+  });
   test("an event with a group that an earlier Core failed for Code runs when it is delivered or started again", async () => {
     const group = { type: "fixture.collection", id: "collection-b" };
     const undelivered = { ...event(78, "item-a"), group };
@@ -880,11 +938,13 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       const context = createCodeResourceContext(editor);
       const start = (n: number, sent: AppEventEnvelope<{ id: string }>) =>
         startCodeEventCatchup(codeId, { operationId: id(n), versionId, events: [sent] }, context);
-      // The caller holds an event from before the group.
-      expect(await start(76, event(75))).toMatchObject({ total: 1 });
+      // The caller holds an event from before the group. Nobody checked an account that comes from history.
+      const account = { cause: { requestId: "req-1", serviceAccountId: principal } };
+      historical = { ...historical, ...account };
+      expect(await start(76, { ...event(75), ...account })).toMatchObject({ total: 1 });
       stop = await startCodeEventCatchupRuntime();
       while ((await runs()).length === 0) await Bun.sleep(50);
-      expect((await runs()).map((run) => run.input)).toEqual([{ ...event(75), group }]);
+      expect((await runs()).map((run) => run.input)).toEqual([{ ...event(75), group, cause: { requestId: "req-1" } }]);
       historical = { ...event(77), group: { type: "other.collection", id: "x" } };
       await expect((async () => start(78, event(77)))()).rejects.toMatchObject({
         code: "BAD_INPUT",
