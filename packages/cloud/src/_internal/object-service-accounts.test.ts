@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { ok } from "@k2b/stdlib";
+import type { TransactionSQL } from "bun";
 import { Hono } from "hono";
 import { createObjectServiceAccountRoutes, objectServiceAccountsPath } from "../api/object-service-accounts";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../contracts/capabilities";
-import type { ObjectServiceAccountsDeclaration } from "../contracts/object-service-accounts";
+import type { ObjectServiceAccountsDeclaration, ServiceAccountObject } from "../contracts/object-service-accounts";
 import { compileCapabilities } from "./capabilities";
+import type { StartOptions } from "./define-app";
 import { openApiDocument } from "./openapi";
 
 const authorize: ObjectServiceAccountsDeclaration["authorize"] = async () => ok(null);
@@ -75,4 +77,44 @@ test("a type that keeps grants also has the routes for the access of an account 
     "put /shelf/{objectId}/access/{accountId}",
     "delete /shelf/{objectId}/access/{accountId}",
   ]);
+});
+
+test("code that takes the grants out of a declaration cannot call them, because it has no object that is locked and managed", () => {
+  // Only the types are tested: `lock()` of the type is the only place that makes such an object, so none of this compiles.
+  const secondReader = async (app: StartOptions, tx: TransactionSQL, object: ServiceAccountObject, serviceAccountId: string) => {
+    const { types } = app.capabilities ?? {};
+    for (const [, { serviceAccounts }] of Object.entries(types ?? {})) {
+      // @ts-expect-error a plain object is not enough
+      await serviceAccounts?.grants?.write(tx, object, { serviceAccountId, level: "admin" });
+      // @ts-expect-error a plain object is not enough
+      await serviceAccounts?.grants?.remove(tx, object, serviceAccountId);
+      // Reading changes nothing, and Cloud reads for the list too.
+      await serviceAccounts?.grants?.read(tx, object, [serviceAccountId]);
+    }
+  };
+  const shorter = async (declaration: ObjectServiceAccountsDeclaration, tx: TransactionSQL, object: ServiceAccountObject) => {
+    const grant = { serviceAccountId: "", level: "admin" } as const;
+    let taken: ObjectServiceAccountsDeclaration["grants"];
+    ({ grants: taken } = declaration);
+    // @ts-expect-error also not after an assignment
+    await taken?.write(tx, object, grant);
+    const key = "grants";
+    // @ts-expect-error also not through a key
+    await declaration[key]?.write(tx, object, grant);
+    // @ts-expect-error also not with the fields written out
+    await declaration.grants?.write(tx, { id: object.id, ref: object.ref }, grant);
+    // @ts-expect-error also not as a function that takes any object
+    const write: (tx: TransactionSQL, object: ServiceAccountObject, given: typeof grant) => Promise<unknown> = declaration.grants!.write;
+    return write;
+  };
+  expect([secondReader, shorter]).toHaveLength(2);
+
+  // An application still writes its functions for a plain object.
+  const written = async (_tx: TransactionSQL, _object: ServiceAccountObject) => ok();
+  const own: ObjectServiceAccountsDeclaration = {
+    levels: ["read"],
+    authorize,
+    grants: { read: async () => [], write: written, remove: written },
+  };
+  expect(own.grants?.write).toBe(written);
 });

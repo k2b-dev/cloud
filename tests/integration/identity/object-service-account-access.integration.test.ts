@@ -485,6 +485,38 @@ suiteFor(
       expect(await grantsOf(accountId)).toEqual(before);
     });
 
+    test("an account of a person with rights of its own that has access already can be changed and removed", async () => {
+      const bedId = await bed();
+      const made = await serviceAccounts.createOwnOfPerson({ name: "Helper", userId: manager });
+      if (!made.ok) throw new Error(made.error.message);
+      const accountId = made.data.id;
+      const own = (
+        await sql<{ id: string }[]>`SELECT access_id AS id FROM greenhouse_bed_access
+        WHERE app_id = ${example.id} AND bed_id = ${bedId}`
+      ).map((row) => row.id);
+      // As an application does it that says on what such access rests.
+      const given = await createAccess({
+        principal: { type: "service_account", serviceAccountId: accountId },
+        permission: "read",
+        resourceAccess: { own, inherited: null },
+      });
+      if (!given.ok) throw new Error(given.error.message);
+      await sql`INSERT INTO greenhouse_bed_access (app_id, bed_id, access_id) VALUES (${example.id}, ${bedId}, ${given.data.id}::uuid)`;
+
+      expect(await look(bedId, accountId)).toBe("read");
+      expect(await give(bedId, accountId, "write")).toBe("write");
+      expect(await give(bedId, accountId, "admin")).toBe("400 BAD_INPUT");
+      expect(await look(bedId, accountId)).toBe("write");
+      expect(await take(bedId, accountId)).toBeNull();
+      expect(await give(bedId, accountId, "read")).toBe("400 BAD_INPUT");
+      expect(await grantsOf(accountId)).toEqual([]);
+      // The entry holds no name of it: that goes with the person.
+      expect((await historyOf(accountId)).map(({ label, metadata }) => [label, metadata.previousLevel, metadata.level])).toEqual([
+        [null, "read", "write"],
+        [null, "write", null],
+      ]);
+    });
+
     test("a refusal names the kind of the account, never its name, owner or object", async () => {
       const bedId = await bed();
       for (const [name, { account, answers }] of Object.entries(rows)) {

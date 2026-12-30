@@ -239,7 +239,7 @@ What an account can get depends on what it is:
 | Managed by Cloud or an application, such as an account of Code | Every level except `admin` (`SERVICE_ACCOUNT_CANNOT_MANAGE`). The message names the levels that are left. If the type offers only `admin`, the account cannot get access |
 | Of this object | Refused (`SERVICE_ACCOUNT_OF_THIS_OBJECT`). Use the routes for the accounts of the object |
 | With all rights of its person, such as a personal API key | Refused (`SERVICE_ACCOUNT_USES_OWNER_RIGHTS`), because it needs no access of its own |
-| Of a person, with rights of its own | Refused. An application cannot share with such an account through `grants` yet |
+| Of a person, with rights of its own | Refused while it has no access to the object, because an application cannot share with such an account through `grants` yet. If it has access already, for example from the access dialog of your application, its level changes. It never gets `admin` |
 | Disabled, waiting for its application, ended, or its object has ended | Refused (`SERVICE_ACCOUNT_NOT_ACTIVE`, `SERVICE_ACCOUNT_WAITING`, `SERVICE_ACCOUNT_ENDED`, `SERVICE_ACCOUNT_OBJECT_ENDED`) |
 | Unknown ID | `404` |
 

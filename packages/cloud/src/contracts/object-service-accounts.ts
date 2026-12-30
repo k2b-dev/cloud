@@ -1,6 +1,7 @@
 import type { Result } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import type { RequestAuthority } from "../server/middleware/auth";
+import type { ManagedServiceAccountObject } from "../services/object-service-account-grants";
 import type { CloudResourceRef } from "./resource-reference";
 
 export const OBJECT_SERVICE_ACCOUNT_LEVELS = ["read", "write", "admin"] as const;
@@ -22,7 +23,11 @@ export type ServiceAccountObject = { id: string; ref: CloudResourceRef };
 /** What `authorize` finds. An account carries the id of its object, so another spelling of it counts as no object. */
 export type ObjectServiceAccountAuthority = { id: string; level: "none" | ObjectServiceAccountLevel };
 
-/** Grants in the application's own table. Every function runs in the transaction in which `authorize` locked the object. */
+/**
+ * Grants in the application's own table. Every function runs in the transaction in which `authorize` locked the object.
+ * `write` and `remove` check nothing themselves. They take an object that Cloud hands out only after `authorize` has
+ * answered `admin`, so nobody can call them without that check.
+ */
 export type ObjectServiceAccountGrants = {
   /** The level that each of these accounts has at the object itself. Leave out an account without a grant. */
   read: (
@@ -33,11 +38,11 @@ export type ObjectServiceAccountGrants = {
   /** Gives the account this level at the object, whether or not it has a grant there already. */
   write: (
     tx: TransactionSQL,
-    object: ServiceAccountObject,
+    object: ManagedServiceAccountObject,
     grant: { serviceAccountId: string; level: ObjectServiceAccountLevel },
   ) => Promise<Result<unknown>>;
   /** Removes the grant of the account at the object. Without a grant it does nothing. */
-  remove: (tx: TransactionSQL, object: ServiceAccountObject, serviceAccountId: string) => Promise<Result<unknown>>;
+  remove: (tx: TransactionSQL, object: ManagedServiceAccountObject, serviceAccountId: string) => Promise<Result<unknown>>;
 };
 
 /**

@@ -158,7 +158,8 @@ const change = async (
     {
       action: level === null ? "service_account.access.remove" : "service_account.access.set",
       actor: person,
-      target: { type: "service_account", id: accountId, label: null },
+      // In the spelling that Cloud stores, so that a history also finds the account of a refused attempt.
+      target: { type: "service_account", id: accountId.toLowerCase(), label: null },
       metadata: { appId: type.appId, resourceType: type.localType, resourceId: objectId, level },
       requestId: caller.requestId,
     },

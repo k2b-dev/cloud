@@ -9,6 +9,15 @@ import type { RequestAuthority } from "../server/middleware/auth";
 
 export type ObjectServiceAccountCaller = { authority: RequestAuthority; locale?: string; requestId?: string | null };
 
+/** Not exported, so no other file can write an object that has it. */
+const lockedAndManaged: unique symbol = Symbol("locked and managed");
+
+/**
+ * An object that is locked, and whose caller manages it. Only `lock()` below makes one, and `grants.write` and
+ * `grants.remove` of an application take nothing else: code that forgets the check does not compile.
+ */
+export type ManagedServiceAccountObject = ServiceAccountObject & { readonly [lockedAndManaged]: true };
+
 /**
  * An object that this transaction has locked for a caller who manages it. The functions that change a grant exist only
  * here, so nobody can call them without that check. Without grants of its own the type has nothing to change.
@@ -45,10 +54,6 @@ export type ObjectServiceAccountType = {
   ) => Promise<Result<{ managed: ManagedObject | null } | null>>;
 };
 
-/**
- * The only reader of `declaration.grants`: they check nothing themselves. The repository check
- * `object-grants-behind-lock` keeps every other one out.
- */
 export const objectServiceAccountType = (
   appId: string,
   localType: string,
@@ -69,10 +74,11 @@ export const objectServiceAccountType = (
     // A uuid column also finds an id in capitals. An account with that spelling would not end with its object.
     if (!found.data || found.data.id !== object.id || found.data.level === "none") return ok(null);
     if (found.data.level !== "admin") return ok({ managed: null });
+    const own: ManagedServiceAccountObject = { ...object, [lockedAndManaged]: true };
     return ok({
       managed: {
-        setLevel: async (serviceAccountId, level) => (grants ? grants.write(tx, object, { serviceAccountId, level }) : ok()),
-        removeLevel: async (serviceAccountId) => (grants ? grants.remove(tx, object, serviceAccountId) : ok()),
+        setLevel: async (serviceAccountId, level) => (grants ? grants.write(tx, own, { serviceAccountId, level }) : ok()),
+        removeLevel: async (serviceAccountId) => (grants ? grants.remove(tx, own, serviceAccountId) : ok()),
       },
     });
   },
