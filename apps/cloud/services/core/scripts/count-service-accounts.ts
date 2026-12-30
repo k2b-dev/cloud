@@ -1,7 +1,7 @@
 /**
  * Counts the service accounts and API keys of an installation. Before the changeover to one account for each API key
- * (#6929) it lists the keys that end; afterwards it lists the accounts that wait for their app and those that the
- * changeover disabled. It only reads.
+ * (#6929) it lists the keys of people and of the organization that end; afterwards it lists the accounts that wait for
+ * their app and those that the changeover disabled. It only reads.
  *
  * It has to run in a container of an installation whose image does not contain it. So this is one file that imports
  * nothing from the workspace.
@@ -9,9 +9,9 @@
 import { SQL } from "bun";
 
 const help = `Counts the service accounts and API keys of a Cloud. Before the changeover to one account
-for each API key it lists the keys that end. Afterward it says when the changeover ran, how
-many accounts wait for their app, and which accounts it disabled. It only reads: the database
-refuses every write.
+for each API key it lists the keys of people and of the organization that end. Afterward it
+says when the changeover ran, how many accounts wait for their app, and which accounts it
+disabled. It only reads: the database refuses every write.
 
 The output contains names of people. Only administrators may see it.
 
@@ -470,7 +470,10 @@ function report(data: Data): string {
       );
   } else {
     section(`3. KEYS THAT END WITH THE CHANGEOVER: ${ending.length}`);
-    lines.push("  Valid keys of people and of the organization, the last used first.");
+    lines.push(
+      "  Valid keys of people and of the organization, the last used first.",
+      "  Keys of objects that are gone or in the trash end later. The update notes have a query for them.",
+    );
     for (const key of ending)
       lines.push(
         "",

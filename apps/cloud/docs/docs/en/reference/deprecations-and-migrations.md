@@ -122,7 +122,8 @@ says what an administrator does.
   the application has taken over.
 - **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
   until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
-  Without this call the keys never work again. See
+  Without this call the keys never work again. With it, the accounts of objects that are
+  gone or in the trash are deleted with their keys. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
 
 ## Accounts and keys of a person are created in Core

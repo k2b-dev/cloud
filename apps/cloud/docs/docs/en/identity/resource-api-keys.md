@@ -502,8 +502,9 @@ Cloud cannot turn it into "Try again" for you.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
 - **An account of an object that is gone or in the trash** is deleted with its keys after the
-  start. The log says how many there are before the first one ends, and at the end how many
-  have ended. Say so in your release notes, because only a backup brings them back.
+  start, whatever its status is and also if an OAuth client uses it. The log says how many there
+  are before the first one ends, and at the end how many have ended. Say so in your release
+  notes, because only a backup brings them back.
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public

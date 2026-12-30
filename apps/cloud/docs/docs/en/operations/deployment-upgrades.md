@@ -20,8 +20,10 @@ is described for the people who use them. For you, three things matter:
 
 - **All applications stop for the update.** An application of the release before
   cannot sign in a converted key.
-- **Two sorts of keys end:** keys that only open AI models, and keys of people and
-  of the organization with limited scopes.
+- **Three sorts of keys end:** keys that only open AI models, keys of people and of the
+  organization with limited scopes, and [keys of objects that are gone or in the
+  trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends when the
+  application of the object takes over its accounts.
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. Metrics tokens and the source keys
   of Pulse are such keys too. You do not have to wait: a new key works right after the
@@ -38,10 +40,12 @@ from the new release:
 docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
-Part 3 lists every key that ends, with its owner and its last use. Tell the owners
-to create a new key after the update. Part 5 says how many OAuth clients use the
-account of an object. Part 6 says how many accounts Core disables.
-The output contains names of people, so only administrators may see it.
+Part 3 lists every key of a person or of the organization that ends, with its owner and its last
+use. Tell the owners to create a new key after the update. It does not list [the keys of objects
+that are gone or in the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash), which
+have a query of their own. Part 5 says how many OAuth clients use the account of an object. Part
+6 says how many accounts Core disables. The output contains names of people, so only
+administrators may see it.
 
 ### Find what is shared publicly with Edit or Manage
 
@@ -324,18 +328,19 @@ source keys. Create new ones:
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.
 
-An old key works again when its application
-[takes over its account](#when-an-application-takes-over-its-accounts). If you do not want
-that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
+An old key works again when its application [takes over its
+account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). If you do not want that, revoke
+it in **Accounts**, where its account shows **Waiting for its app**.
 
 ### Link OAuth clients of objects to another account
 
-A program can sign in as the account of an object with an OAuth client instead of a
-key. After the update this account waits, so Cloud refuses the program. It works again when
-the application of the object
-[takes over its accounts](#when-an-application-takes-over-its-accounts). Nobody can end the
-wait by hand. If the program cannot wait, link its client to the account of a new key at the
-same object:
+A program can sign in as the account of an object with an OAuth client instead of a key. After
+the update this account waits, so Cloud refuses the program. It works again when the application
+of the object [takes over its accounts](#when-an-application-takes-over-its-accounts), unless
+[the object is gone or in the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash).
+Nobody can end the wait by hand. If the program cannot wait, link its client to the account of a
+new key at the same object:
 
 1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
    and the second command says whether this account is waiting for its app:
@@ -363,10 +368,10 @@ or a notebook can. A source of Pulse accepts only accounts of its own.
 
 ### When an application takes over its accounts
 
-A version of an application that can do this takes over all its accounts when it starts.
-You do nothing. Its release notes say so. Afterwards every old key has an account of its
-own. The access of this account at the object is the same as before, or less. The audit log
-says which keys ended.
+A version of an application that can do this takes over all its accounts when it starts. You do
+nothing. Its release notes say so. Afterwards every old key of an object that is there has an
+account of its own. The access of this account at the object is the same as before, or less. The
+audit log says which keys ended.
 
 After the takeover, an account has access only at its own object, and it can still enter its
 own application. Every other permission is removed. The audit log says for each account how
@@ -383,9 +388,11 @@ Two more things are different from before:
   that must not do this.
 
 An account whose object is gone or in the trash is deleted with its keys, as when somebody
-deletes an object today. [Find these accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
-before the update, because only the backup brings them back. If somebody takes the object out
-of the trash later, create new keys there.
+deletes an object today. This also holds for an account that is disabled, that has no valid key,
+or that an OAuth client uses. [Find these
+accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update, because
+only the backup brings them back. If somebody takes the object out of the trash later, create
+new keys there.
 
 The application deletes them soon after it is ready, so this holds up neither its start nor
 another application. The log says first how many accounts of a type will end. Its last line
@@ -423,13 +430,14 @@ blocked the accounts for five minutes. The accounts that it had already taken ov
 others still wait, and other applications are not affected. Fix the cause and start the
 application again. It goes on where it stopped.
 
-An account that you disabled stays disabled, also every account that its other keys get. If
+An account that you disabled stays disabled if its object is there, also every account that its
+other keys get. If
 you disable an account while its application takes it over, you can get the answer that it was
 just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
 each has an account of its own now, and disable these accounts.
 
-An account that had no valid key left is disabled too. You can still
-[show, disable and enable](#check-the-result) all of them. An account without a key
+An account that had no valid key left is disabled too, if its object is there. You can still
+[show, disable and enable](#check-the-result) all these accounts. An account without a key
 opens nothing after you enable it. Its keys do not come back, so create a new account with
 a key at the object instead.
 
@@ -462,9 +470,11 @@ cld admin service-accounts keys list --search "<name of the key>" --json
 
 ### Check the result
 
-Run the command that counts again. It now says when the changeover ran, how many
-accounts wait for each application, and which accounts it disabled. An application that
-you removed long ago can stand there too. To enable a disabled account:
+Run the command that counts again. It now says when the changeover ran, how many accounts wait
+for each application, and which accounts it disabled. An application that you removed long ago
+can stand there too. A disabled account in this list whose object is [gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) is deleted later, also if you
+enable it. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes

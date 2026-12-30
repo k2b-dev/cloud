@@ -448,10 +448,12 @@ such a key.
 
 ## Accounts and keys from before the changeover
 
-Earlier, a person had one account for all their API keys, and a key could limit its
-account. The new Core converts what is there at its first start. Administrators
-[prepare the update](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
-and can list all keys that end beforehand.
+Earlier, a person had one account for all their API keys, and a key could limit its account. The
+new Core converts what is there at its first start. Administrators [prepare the
+update](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key) and
+can list beforehand which keys end. The keys of [objects that are gone or in the
+trash](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+have a list of their own.
 
 | Before | After |
 | --- | --- |
@@ -459,8 +461,8 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an account of the organization with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an account of the organization, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
-| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
+| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away. If the object is gone or in the trash, the key ends |
+| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key. If the object is gone or in the trash, the client loses its account |
 | Key of an application | Works as before |
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
@@ -483,9 +485,9 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again. Every valid key has an account of its own at the
-object. The access of this account is at most what the key opened before. A key whose
-scopes did not open the object gets an account without access or ends, and an account
+Afterwards the old keys work again if their object is there. Every valid key has an account of
+its own at the object. The access of this account is at most what the key opened before. A key
+whose scopes did not open the object gets an account without access or ends, and an account
 without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
@@ -496,14 +498,15 @@ Administrators can
 before the update.
 
 An account whose object is gone or in the trash is deleted with its keys when the application
-takes over its accounts. If somebody restores the object later, create new keys there.
-Administrators can
-[find these accounts](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+takes over its accounts, also if it is disabled or has no valid key. If somebody restores the
+object later, create new keys there. Administrators can [find these
+accounts](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
 before the update.
 
 Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
-Administrators can still show, disable and enable these accounts with the commands below.
+Administrators can still show, disable and enable the accounts that were taken over with the
+commands below.
 An account whose keys have all ended opens nothing, also after somebody enables it. Create
 a new account with a key at the object instead.
 
@@ -513,9 +516,12 @@ waits again.
 
 ### Accounts that the changeover disabled
 
-An account without a valid key and without an OAuth client is disabled. It is not
-deleted, so older entries still show its name. The
-[command that counts](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+An account without a valid key and without an OAuth client is disabled. Core does not delete it.
+There is one exception: if it belongs to an object that is [gone or in the
+trash](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash),
+the application of the object deletes it later, also if somebody has enabled it. Older entries
+still show the name of the account in both cases. The [command that
+counts](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
 lists these accounts with their ids. Administrators enable one again:
 
 ```bash

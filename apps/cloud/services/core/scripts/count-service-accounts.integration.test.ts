@@ -194,6 +194,7 @@ The groups add up: each of the 28 service accounts and 41 keys is in exactly one
 3. KEYS THAT END WITH THE CHANGEOVER: 6
 
   Valid keys of people and of the organization, the last used first.
+  Keys of objects that are gone or in the trash end later. The update notes have a query for them.
 
   "Writer"
     of the organization, account "Helper"
