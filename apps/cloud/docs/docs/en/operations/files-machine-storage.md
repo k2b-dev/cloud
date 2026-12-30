@@ -5,7 +5,7 @@ section: Operations
 order: 1250
 description: Provision, preserve and recover independently owned Files storage for machine accounts.
 tags: [operations, files, storage, service-accounts]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Operate machine file storage
@@ -24,8 +24,8 @@ adds no operator UID range, account allocator or human impersonation rule.
 Ownership claims survive account deletion and prevent path reuse. The human
 account lifecycle scanner does not archive these directories.
 
-Back up the Files database together with the existing Filegate data and state.
-Machine ownership, exact storage bindings, path grants and upload reservations
+The Files database and the data and state of Filegate belong to the same
+[backup of Cloud](/en/docs/operations/back-up-and-restore). Machine ownership, exact storage bindings, path grants and upload reservations
 are durable database state. Expiring transfer tickets contain encrypted gateway
 lease information; preserve the existing Cloud secret encryption key when
 restoring the database. A gateway or path change does not silently rebind a

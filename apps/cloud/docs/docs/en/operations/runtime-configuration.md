@@ -5,7 +5,7 @@ section: Operations
 order: 1140
 description: Configure application containers, platform connections, and environment-specific values.
 tags: [configuration, environment, settings]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Runtime configuration
@@ -79,8 +79,8 @@ the old values on restart.
 Keep RSQL private and retain its token and original server while databases
 exist. Changing the URL does not move databases: the platform refuses an
 existing placement on another URL. Keep the platform's `rsql` schema alongside
-Core's Code mapping tables in Postgres backups, and back up the RSQL data or
-namespace exports as well. Apps that never use a database continue without
+Core's Code mapping tables in Postgres backups, and
+[back up the RSQL data](/en/docs/operations/back-up-and-restore) as well. Apps that never use a database continue without
 RSQL; an unavailable database does not prevent Code's usage page from opening.
 
 ## AI conversation read responses

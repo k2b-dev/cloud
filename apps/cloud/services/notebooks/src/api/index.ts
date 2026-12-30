@@ -53,6 +53,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { AnnotationProjectionSchema } from "@/lib/annotation-contracts";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
 import { linkExcerpt } from "@/lib/link-excerpt";
 import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
@@ -73,12 +74,15 @@ import {
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
 import { readAdminActivity } from "../admin-activity";
+import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
+import * as annotations from "../service/annotations";
 import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
+import { readEarlyBlocks } from "../service/first-view";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
@@ -739,7 +743,15 @@ const EditableNoteRouteStateSchema = z.object({
 
 const RouteStateQuerySchema = z.object({
   href: z.string().min(1).max(500),
+  draw: z
+    .enum(["top", "whole", "headings"])
+    .optional()
+    .describe(
+      "Draws the blocks of the note's first screen, or of the whole note when it opens further down, with the places of its headings when it opens at one; omitted, it draws none",
+    ),
 });
+/** The open note stays until the next one is complete, so its blocks may take longer than those of a page that is still empty. */
+const NEXT_NOTE_BLOCKS_WAIT_MS = 3_000;
 
 const BookSnapshotSchema = z.object({
   href: z.string(),
@@ -778,7 +790,18 @@ const BlockPreviewSchema = z.object({
 const RouteStateResponseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ok"),
-    state: EditableNoteRouteStateSchema,
+    state: EditableNoteRouteStateSchema.extend({
+      firstView: z.object({
+        early: z
+          .object({
+            blocks: BlockPreviewSchema.nullable(),
+            complete: z.boolean(),
+            imageSizes: z.record(z.string(), z.object({ width: z.number(), height: z.number() })),
+          })
+          .nullable(),
+        annotations: AnnotationProjectionSchema.extend({ text: z.string().optional() }).nullable(),
+      }),
+    }),
   }),
   z.object({
     kind: z.literal("fallback"),
@@ -1932,16 +1955,57 @@ const app = new Hono<AuthContext>()
       const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
+      const requestId = c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID();
+      const { href, draw } = c.req.valid("query");
+      const bypassAccess = hasRole(user, "admin");
+      const locale = getLocale(c);
+      const permissions = c.get("notebookPermissions");
+      const signal = c.req.raw.signal;
       const data = await loadEditableNoteRouteData({
-        requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
+        requestId,
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
-        href: c.req.valid("query").href,
+        href,
         origin: new URL(c.req.url).origin,
         canWrite: permission === "write" || permission === "admin",
         defaultPresentationMode: notebook!.defaultPresentationMode,
         userId: user.id,
-        bypassAccess: hasRole(user, "admin"),
+        bypassAccess,
+        readFirstView: async (note) => {
+          const admitted = await permissions.context.require(permissions.rule, notebook!.id, "read");
+          if (!admitted.ok) return { early: null, annotations: null };
+          const [early, comments] = await Promise.all([
+            draw
+              ? readEarlyBlocks({
+                  proof: admitted.data,
+                  rule: permissions.rule,
+                  notebookId: notebook!.id,
+                  notebookShortId: notebook!.shortId,
+                  noteId: note.id,
+                  noteShortId: note.shortId,
+                  userId: user.id,
+                  locale,
+                  text: editorText(note.contentMd ?? "", false),
+                  part: draw,
+                  waitMs: NEXT_NOTE_BLOCKS_WAIT_MS,
+                  linkMode: "write",
+                  bypassAccess,
+                  geoCaller: { cookie: c.req.header("Cookie"), authorization: c.req.header("Authorization"), locale, signal },
+                })
+              : null,
+            // Comments that cannot be read now are read by the editor, which says so if it fails.
+            annotations
+              .list(
+                note.shortId,
+                {},
+                { permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale, requestId, signal },
+              )
+              .catch(() => null),
+          ]);
+          if (!comments?.ok) return { early, annotations: null };
+          const { text, ...projection } = comments.data;
+          return { early, annotations: { ...projection, text: text === note.contentMd ? undefined : text } };
+        },
       });
 
       return respond(c, ok(data));

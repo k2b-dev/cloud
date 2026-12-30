@@ -18,7 +18,7 @@ import {
   useLocale,
   VisuallyHidden,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
+import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { MEMBER_PAGE_SIZE } from "../../service/contracts";
 import { createChannelForm } from "../ChannelDialogs";
 import { useChatMessages } from "../chat-dialog";
@@ -57,6 +57,42 @@ const reached = [
   face({ face: "oval", skin: "s1", hair: "bob", hairColor: "grey", eyes: "ovals", mouth: "smile", glasses: "half", bg: "sand" }),
 ];
 
+/** How long after a press another one is still the rest of it, as in a double click or a double tap. */
+const SECOND_PRESS_MS = 500;
+
+/**
+ * For a button that takes the place of another one. `replaces` notes the press that brings it, and `counts` says
+ * whether a press on it is a new one. A key and a click without a
+ * pointer, as voice control and a screen reader send it, always count.
+ */
+const createSecondPress = () => {
+  let before = Number.NEGATIVE_INFINITY;
+  let rest = false;
+  const pointerDown = (event: PointerEvent) => {
+    rest = event.timeStamp - before < SECOND_PRESS_MS;
+    // a third quick press follows the second
+    if (rest) before = event.timeStamp;
+  };
+  // the rest of a double click takes no focus either, or Enter would then press what it did not press
+  const mouseDown = (event: MouseEvent) => {
+    if (rest && event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+  };
+  onMount(() => {
+    window.addEventListener("pointerdown", pointerDown, true);
+    window.addEventListener("mousedown", mouseDown, true);
+    onCleanup(() => {
+      window.removeEventListener("pointerdown", pointerDown, true);
+      window.removeEventListener("mousedown", mouseDown, true);
+    });
+  });
+  return {
+    replaces: (event: MouseEvent) => {
+      before = event.timeStamp;
+    },
+    counts: (event: MouseEvent) => event.detail === 0 || (event.detail === 1 && !rest),
+  };
+};
+
 const everyone = "authenticated";
 const newChatForm = "chat-new";
 
@@ -82,6 +118,9 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
   const pending = () => !!active().intent?.pending();
   const locked = () => busy() || pending();
   let form: HTMLFormElement | undefined;
+  // "Open existing" comes where "Start chat" stood, and after "Back" the form's "Cancel" where "Back" stood
+  const afterStart = createSecondPress();
+  const afterBack = createSecondPress();
 
   const refusal = createMemo((): Refusal => {
     const failure = active().failure();
@@ -353,7 +392,12 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
           when={chat.matches()}
           fallback={
             <>
-              <Button disabled={busy()} onClick={() => active().cancel()}>
+              <Button
+                disabled={busy()}
+                onClick={(event) => {
+                  if (afterBack.counts(event)) active().cancel();
+                }}
+              >
                 {kind() === "chat" && chat.contactConflict() ? t().close : t().cancel}
               </Button>
               <Button
@@ -361,6 +405,7 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                 type="submit"
                 form={newChatForm}
                 busy={busy()}
+                onClick={afterStart.replaces}
                 disabled={!busy() && (kind() === "chat" ? chat.contactConflict() : !!missing())}
                 reason={kind() === "chat" ? words().contactConflict : missing()}
                 reserve={[t().startChat, words().createChannel, t().retry]}
@@ -380,12 +425,24 @@ export function NewChatDialogV2(props: NewChatProps & Shown<string>): JSX.Elemen
                   </Button>
                 }
               >
-                <Button disabled={busy()} onClick={chat.back}>
+                <Button
+                  disabled={busy()}
+                  onClick={(event) => {
+                    afterBack.replaces(event);
+                    chat.back();
+                  }}
+                >
                   {t().back}
                 </Button>
               </Show>
               {/* The most recently active match is the one the person most likely means. */}
-              <Button variant="primary" disabled={locked()} onClick={() => props.close(found()[0]?.id)}>
+              <Button
+                variant="primary"
+                disabled={locked()}
+                onClick={(event) => {
+                  if (afterStart.counts(event)) props.close(found()[0]?.id);
+                }}
+              >
                 {t().openExisting}
               </Button>
             </>
