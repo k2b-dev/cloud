@@ -187,7 +187,7 @@ suiteFor(
       for (const mailbox of mailboxes) await waitFor(async () => (await server.stored(mailbox, "Folder-3")).length === 1, "the messages");
     }, 45_000);
 
-    test("nobody looks while a mailbox did not get through its folders in the last minute, and every Inbox stays first", async () => {
+    test("nobody looks while a mailbox got through fewer folders in the last minute than are due, and every Inbox stays first", async () => {
       const large = await server.connect("behind-large", { folders: 14 });
       const small = await server.connect("behind-small", { folders: 3 });
       const largeIds = [...large.folders.values()];

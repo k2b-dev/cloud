@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Mail background database work
@@ -69,15 +69,30 @@ job costs about 15 entries a minute.
   0.8 seconds, because the folder jobs wait for them.
 - Folder jobs of an earlier minute still wait.
 
-In a minute in which any mailbox did not get through its folders in the minute
-before, Mail looks into no mailbox at all, and the folders of all mailboxes get
-jobs. The mailbox that is behind needs the whole minute for its jobs. Looks come
-back as soon as every mailbox gets through its folders in a minute. Until then one
-minute in ten has looks all the same, because folders that are too many for a
-minute of jobs can be few enough for a look. So one mailbox that is always behind
-keeps the number of entries high for all mailboxes. Examples are a server that
-answers slowly, or a mailbox with more than about 300 folders on a server without
-`LIST-STATUS`.
+While any mailbox is behind, Mail looks into no mailbox at all, and the folders of all
+mailboxes get jobs. A mailbox counts as behind when it got through fewer folders in
+the minute before than are due now. There are two reasons for that:
+
+- **It is too slow for its folders.** It then needs the whole minute for its jobs.
+  Examples are a server that answers slowly, or a mailbox with more than about 300
+  folders on a server without `LIST-STATUS`. A mailbox that is always too slow keeps
+  the number of entries high for all mailboxes.
+- **It had few folders to check in the minute before,** for example right after
+  somebody refreshed it. The scheduler leaves out folders that were just asked for,
+  and afterwards the mailbox checks about twice as many folders each minute until it
+  is back at all of them. This takes about five minutes for a mailbox with 40
+  folders, and longer with more. New mail in the other mailboxes is not later
+  because of it.
+
+Looks come back as soon as no mailbox is behind. Until then one minute in ten has looks
+all the same, because folders that are too many for a minute of jobs can be few enough
+for a look.
+
+A jump in the number of entries therefore does not have to mean a slow server. After
+a refresh it ends by itself within minutes. The refresh also shows in the log line
+`Mail folder sync activity`, which each process writes every ten active minutes:
+`triggers.maintenance` counts one request for every folder of the refreshed mailbox.
+The line names no mailbox, and it can come some minutes after the jump.
 
 A look that fails marks no folder or mailbox as broken. The folder's own job
 finds the failure and shows it. While a server that stopped answering is left
