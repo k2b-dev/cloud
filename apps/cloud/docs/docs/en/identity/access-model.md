@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Who may do what
@@ -70,7 +70,7 @@ it is in no group, it gets nothing from "all signed-in people", and it cannot
 create an object at the top level, such as a Space.
 
 There is no dialog yet to create such an account or to add it to an object. For
-the rules of such an account and the functions that add it to an object, see
+the route that creates one and the functions that add it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 
 ## Groups inside groups
