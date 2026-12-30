@@ -5,7 +5,7 @@ section: Operations
 order: 547
 description: Account for record attachments in Grids base quotas, backups and import work.
 tags: [grids, files, storage]
-updated: 2026-12-21
+updated: 2026-12-29
 ---
 
 # Budget Grids v2 attachment storage
@@ -18,9 +18,10 @@ listing, and deletion. Check both `grids.max_file_size_mb` and
 Include attachments that predate a lower setting when sizing the store.
 Allow space for the original databases and the new objects during migration.
 
-Back up Postgres, every RSQL namespace, and the private Grids objects together.
-Use a consistent restore point. Stop every old Grids process, including
-readers and background workers, before starting the new version. An older
+Make a [complete backup](/en/docs/operations/back-up-and-restore) first. It holds
+Postgres, RSQL, and the private Grids objects from the same moment. Stop every
+old Grids process, including readers and background workers, before starting the
+new version. An older
 reader can try to reinstall the previous storage layout when it opens a
 base. New and converted bases reject this attempt before it can change
 the layout. A mixed rollout can therefore leave some requests unavailable.

@@ -5,7 +5,7 @@ section: Operations
 order: 1164
 description: Check the target bucket, move Mail files, verify every copy and rehearse a restore before reclaiming disk space.
 tags: [mail, operations, storage, database]
-updated: 2026-12-21
+updated: 2026-12-29
 ---
 
 # Move Mail files to object storage
@@ -60,11 +60,11 @@ Moving message files does not shrink that relation.
    before changing it. The transfer never raises limits.
 3. Set `storage.deleted_object_retention_days` at least as high as the
    oldest database backup you might restore. The default is 30 days.
-   Mail schedules unused objects for deletion at retirement. Keep independent
-   bucket backups and configure a lifecycle for abandoned multipart uploads.
-4. Back up the database, object data and the settings needed to read the
-   bucket. Rehearse restoring them together in isolation. Disable all external
-   deliveries and provider connections during the rehearsal.
+   Mail schedules unused objects for deletion at retirement. Configure a
+   lifecycle for abandoned multipart uploads.
+4. Make a [complete backup](/en/docs/operations/back-up-and-restore). Rehearse
+   restoring it in isolation. Disable all external deliveries and provider
+   connections during the rehearsal.
 
 The following probe creates a temporary multipart upload, reads it in full,
 checks a byte range and deletes it. A failure can leave a cleanup reservation.

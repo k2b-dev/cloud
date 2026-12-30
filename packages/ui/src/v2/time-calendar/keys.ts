@@ -1,6 +1,7 @@
 import { createComputed, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
+import { afterAwake } from "./clock";
 import { addMonths, clamp, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import type { Editing } from "./editing";
 import { stepBeside } from "./steps";
@@ -9,6 +10,11 @@ import type { Point } from "./zoom";
 
 const WAY: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
 const STEPS: Readonly<Record<string, TimeCalendarStep>> = { 1: "day", 2: "week", 3: "month", 4: "year" };
+
+/** The browser rolls the picture with them when the calendar leaves them to it and there is anything to roll. */
+const ROLLING: ReadonlySet<string> = new Set(["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "]);
+/** The browser has begun to roll with a key by then, if it does at all. */
+const BEGINS = 250;
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
@@ -141,6 +147,28 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     else target.click();
     return true;
   };
+  let cancelWatch = () => {};
+  /**
+   * The next scroll of what `target` lies in closes the small window. Whether the browser rolls with a key depends on the
+   * system, the keys held with it and the room that is left, so only the picture can tell. The band alone cannot say that it
+   * was a key and not its own way to a whole week.
+   */
+  const closeOnScroll = (target: Element) => {
+    cancelWatch();
+    const shown = calendar.window();
+    const scrolled = ({ target: scroller }: Event) => {
+      if (!(scroller instanceof Element) || !scroller.contains(target)) return;
+      cancelWatch();
+      if (calendar.window() === shown) calendar.closeWindow({ back: false });
+    };
+    root.addEventListener("scroll", scrolled, { capture: true, passive: true });
+    const cancel = afterAwake(calendar.clock, BEGINS, () => cancelWatch());
+    cancelWatch = () => {
+      cancel();
+      root.removeEventListener("scroll", scrolled, { capture: true });
+      cancelWatch = () => {};
+    };
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -152,7 +180,10 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     // It stands in front of the window for something new, when both are open.
     if (calendar.window()) {
       // An entry without an address is no link, so the browser does not press it.
-      if (event.key === "Enter" || event.key === " ") pressEntry(event);
+      if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
+      // The focus is back in the picture, and a new movement closes the window.
+      const { target } = event;
+      if (ROLLING.has(event.key) && target instanceof Element && target.closest(".k2-tcal-area")) closeOnScroll(target);
       return;
     }
     if (editing.open()) return;
@@ -219,6 +250,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   root.addEventListener("pointerleave", left);
   root.addEventListener("pointerdown", pressed, true);
   return () => {
+    cancelWatch();
     root.removeEventListener("keydown", down);
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerleave", left);

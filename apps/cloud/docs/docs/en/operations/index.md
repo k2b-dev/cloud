@@ -5,7 +5,7 @@ section: Operations
 order: 1100
 description: Develop and operate an independent Cloud application through the shared gateway.
 tags: [operations, deployment, runtime]
-updated: 2026-12-20
+updated: 2026-12-29
 ---
 
 # Operations
@@ -42,8 +42,9 @@ container ownership.
 5. [Scale and stop services safely](/en/docs/operations/scaling-and-shutdown);
    use [Maintenance mode](/en/docs/operations/maintenance-mode) for updates that
    need the whole Cloud closed.
-6. Use [Observability](/en/docs/operations/observability) for health and failure.
-7. Use [Troubleshooting](/en/docs/operations/troubleshooting) when the registry,
+6. [Back up Cloud](/en/docs/operations/back-up-and-restore) and rehearse the restore.
+7. Use [Observability](/en/docs/operations/observability) for health and failure.
+8. Use [Troubleshooting](/en/docs/operations/troubleshooting) when the registry,
    gateway, or dependencies disagree.
 
 Configure people and their access through [Accounts & sign-in](/en/docs/accounts):

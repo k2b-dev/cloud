@@ -90,6 +90,12 @@ export type LightboxItem = {
   /** `false` leaves out Open in new tab, for a file whose server only offers it as a download. */
   newTab?: false;
   /**
+   * `false` leaves out Print, and Ctrl+P or ⌘P no longer prints the file for the viewer: the browser prints the page as it
+   * is. It only takes away a command and protects nothing: a person who can see a file can still save or print it, so it
+   * does not replace a permission check.
+   */
+  print?: false;
+  /**
    * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,
    * instead of a file. The caller passes what it already has, so nothing loads again.
    */

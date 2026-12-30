@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { PassThrough, Readable } from "node:stream";
 import type { Socket } from "bun";
 import { type FetchMessageObject, ImapFlow, type ListResponse } from "imapflow";
@@ -304,30 +304,47 @@ describe("IMAP connection failures", () => {
 
 describe("Shared IMAP sessions", () => {
   const MESSAGE_ID = "<shared-session@example.test>";
-  const CAPABILITIES = "IMAP4rev1 MOVE UIDPLUS";
+  type FolderName = "INBOX" | "Archive";
+  type FolderState = { uids: number[]; uidNext: number; modseq: number };
 
-  // INBOX (UIDVALIDITY 10) holds UID 7, Archive (UIDVALIDITY 20) starts empty. Answers what a message
-  // action sends: LIST, SELECT and EXAMINE, UID FETCH, UID SEARCH, and UID MOVE with COPYUID.
-  // `dropAfter` ends the connection right after that command was answered; `onLogin` runs before LOGIN is answered.
-  // The first `refusedLogins` logins are refused as by a server at its limit of connections.
-  const mailServer = (options: { dropAfter?: string; onLogin?: () => void; refusedLogins?: number } = {}) => {
+  // INBOX (UIDVALIDITY 10) holds UID 7, Archive (UIDVALIDITY 20) starts empty. Answers what folder checks
+  // and message actions send: LIST, STATUS, SELECT and EXAMINE, UID FETCH, UID SEARCH, and UID MOVE with
+  // COPYUID. Like Dovecot, it shows a connection its open folder as it was when the connection opened or
+  // last refreshed it, in STATUS and LIST with STATUS too, and shows every other folder as it is.
+  // `dropAfter` ends the connection right after that command was answered; `onLogin` runs before LOGIN is
+  // answered. The first `refusedLogins` logins are refused as by a server at its limit of connections.
+  // `onNoop` answers NOOP in place of the server. With `listStatus`, LIST returns the status.
+  const mailServer = (
+    options: {
+      dropAfter?: string;
+      onLogin?: () => void;
+      refusedLogins?: number;
+      onNoop?: (socket: { write(data: string): number; end(): void }, tag: string) => void;
+      listStatus?: boolean;
+    } = {},
+  ) => {
+    const CAPABILITIES = `IMAP4rev1 MOVE UIDPLUS CONDSTORE${options.listStatus ? " LIST-STATUS" : ""}`;
     const stats = { connections: 0, logins: 0, logouts: 0, commands: [] as string[] };
-    const server = Bun.listen<{ selected: "INBOX" | "Archive" | null }>({
+    const server = Bun.listen<{ selected: FolderName | null; writable: boolean; view: FolderState }>({
       hostname: "127.0.0.1",
       port: 0,
       socket: {
         open: (socket) => {
           stats.connections += 1;
-          socket.data = { selected: null };
+          socket.data = { selected: null, writable: false, view: structuredClone(folders.INBOX) };
           socket.write(`* OK [CAPABILITY ${CAPABILITIES}] fixture ready\r\n`);
         },
         data: (socket, data) => {
+          const status = (name: FolderName): string => {
+            const state = name === socket.data.selected ? socket.data.view : folders[name];
+            return `* STATUS ${name} (MESSAGES ${state.uids.length} UIDNEXT ${state.uidNext} UIDVALIDITY ${name === "INBOX" ? 10 : 20} UNSEEN 0 HIGHESTMODSEQ ${state.modseq})\r\n`;
+          };
           for (const line of data.toString().split("\r\n").filter(Boolean)) {
             const [tag, ...words] = line.split(" ");
             const command = (words[0] === "UID" ? `UID ${words[1]}` : (words[0] ?? "")).toUpperCase();
-            const name = (words.at(-1) ?? "").replaceAll('"', "");
+            const name = ((command === "LIST" ? words[2] : command === "STATUS" ? words[1] : words.at(-1)) ?? "").replaceAll('"', "");
             const folder = name === "Archive" ? "Archive" : "INBOX";
-            const uids = folders[socket.data.selected ?? "INBOX"];
+            const uids = socket.data.view.uids;
             stats.commands.push(command);
             if (command === "LOGIN") {
               stats.logins += 1;
@@ -339,29 +356,51 @@ describe("Shared IMAP sessions", () => {
               socket.write(`${tag} OK [CAPABILITY ${CAPABILITIES}] logged in\r\n`);
             } else if (command === "LIST") {
               // An empty name asks for the hierarchy delimiter only.
-              socket.write(`* LIST (${name ? "" : "\\Noselect"}) "/" ${name ? folder : '""'}\r\n${tag} OK done\r\n`);
+              const listed: FolderName[] = name === "*" ? ["INBOX", "Archive"] : [folder];
+              const entries = listed.map((entry) => `* LIST () "/" ${entry}\r\n${line.includes("STATUS") ? status(entry) : ""}`);
+              socket.write(`${name ? entries.join("") : '* LIST (\\Noselect) "/" ""\r\n'}${tag} OK done\r\n`);
+            } else if (command === "STATUS") {
+              socket.write(`${status(folder)}${tag} OK done\r\n`);
             } else if (command === "SELECT" || command === "EXAMINE") {
-              socket.data.selected = folder;
+              const view = structuredClone(folders[folder]);
+              socket.data = { selected: folder, writable: command === "SELECT", view };
               const access = command === "SELECT" ? "READ-WRITE" : "READ-ONLY";
               socket.write(
-                `* FLAGS (\\Seen)\r\n* ${folders[folder].length} EXISTS\r\n* OK [UIDVALIDITY ${folder === "INBOX" ? 10 : 20}] ok\r\n` +
-                  `* OK [UIDNEXT 100] ok\r\n${tag} OK [${access}] done\r\n`,
+                `* FLAGS (\\Seen)\r\n* ${view.uids.length} EXISTS\r\n* OK [UIDVALIDITY ${folder === "INBOX" ? 10 : 20}] ok\r\n` +
+                  `* OK [UIDNEXT ${view.uidNext}] ok\r\n* OK [HIGHESTMODSEQ ${view.modseq}] ok\r\n${tag} OK [${access}] done\r\n`,
               );
+            } else if (command === "NOOP" && options.onNoop) {
+              options.onNoop(socket, tag ?? "");
+            } else if (command === "NOOP" && socket.data.selected) {
+              const before = socket.data.view.uids;
+              socket.data.view = structuredClone(folders[socket.data.selected]);
+              const now = socket.data.view.uids;
+              const gone = before
+                .filter((uid) => !now.includes(uid))
+                .map((uid, removed) => `* ${before.indexOf(uid) + 1 - removed} EXPUNGE\r\n`);
+              socket.write(`${gone.join("")}* ${now.length} EXISTS\r\n* 1 FETCH (FLAGS (\\Seen))\r\n${tag} OK done\r\n`);
+            } else if (command === "CLOSE") {
+              // CLOSE removes what any program marked as deleted, unless the folder is open for reading only.
+              const closed = socket.data.selected && socket.data.writable ? folders[socket.data.selected] : null;
+              if (closed) closed.uids = closed.uids.filter((uid) => !markedDeleted.has(uid));
+              socket.data.selected = null;
+              socket.write(`${tag} OK done\r\n`);
             } else if (command === "UID FETCH") {
-              const uid = Number(words[2]);
-              const seq = uids.indexOf(uid) + 1;
-              const found =
-                seq > 0
-                  ? `* ${seq} FETCH (UID ${uid} FLAGS () ENVELOPE (NIL "Shared" NIL NIL NIL NIL NIL NIL NIL "${MESSAGE_ID}"))\r\n`
-                  : "";
-              socket.write(`${found}${tag} OK done\r\n`);
+              const [low = 0, high = low] = (words[2] ?? "").split(":").map(Number);
+              const found = uids.map((uid, index) =>
+                uid >= low && uid <= high
+                  ? `* ${index + 1} FETCH (UID ${uid} FLAGS () ENVELOPE (NIL "Shared" NIL NIL NIL NIL NIL NIL NIL "${MESSAGE_ID}"))\r\n`
+                  : "",
+              );
+              socket.write(`${found.join("")}${tag} OK done\r\n`);
             } else if (command === "UID SEARCH") {
               socket.write(`* SEARCH ${uids.join(" ")}\r\n${tag} OK done\r\n`);
             } else if (command === "UID MOVE") {
               const uid = Number(words[2]);
               const seq = uids.indexOf(uid) + 1;
               uids.splice(seq - 1, 1);
-              folders.Archive.push(3);
+              folders.INBOX.uids = folders.INBOX.uids.filter((kept) => kept !== uid);
+              folders.Archive.uids.push(3);
               socket.write(`* OK [COPYUID 20 ${uid} 3] moved\r\n* ${seq} EXPUNGE\r\n${tag} OK done\r\n`);
             } else if (command === "LOGOUT") {
               stats.logouts += 1;
@@ -375,8 +414,31 @@ describe("Shared IMAP sessions", () => {
         },
       },
     });
-    const folders = { INBOX: [7], Archive: [] as number[] };
-    return { server, stats };
+    const folders: Record<FolderName, FolderState> = {
+      INBOX: { uids: [7], uidNext: 8, modseq: 1 },
+      Archive: { uids: [], uidNext: 1, modseq: 1 },
+    };
+    const markedDeleted = new Set<number>();
+    /** Changes another program makes. */
+    const elsewhere = {
+      deliver: (name: FolderName) => {
+        folders[name].uids.push(folders[name].uidNext);
+        folders[name].uidNext += 1;
+        folders[name].modseq += 1;
+      },
+      markRead: (name: FolderName) => {
+        folders[name].modseq += 1;
+      },
+      markDeleted: (name: FolderName, uid: number) => {
+        markedDeleted.add(uid);
+        folders[name].modseq += 1;
+      },
+      remove: (name: FolderName, uid: number) => {
+        folders[name].uids = folders[name].uids.filter((kept) => kept !== uid);
+        folders[name].modseq += 1;
+      },
+    };
+    return { server, stats, folders, elsewhere };
   };
 
   const config: ProviderConnectionInput = {
@@ -666,6 +728,183 @@ describe("Shared IMAP sessions", () => {
       await closeReusableImapSessions();
       server.stop(true);
     }
+  });
+
+  describe("a folder that is still open on a used connection", () => {
+    const status = (messages: number, uidNext: number, highestModseq: string) => ({ uidValidity: "10", uidNext, highestModseq, messages });
+    /** One folder check of an account: `check` runs over the connection the last check kept. */
+    const checksOver = (port: number, created: ImapSession[] = []) => {
+      const check = <T>(fn: (session: ProviderConnectionInput) => Promise<T>) =>
+        withSharedImapSession(config, sessionFor(port, 60_000, created), fn, { reuseKey: "account:open-folder" });
+      /** Reads a message, which leaves its folder open, for writing as commands do. */
+      const readMessage = (session: ProviderConnectionInput) => imapSmtpConnector.getMessageState(session, inboxMessage);
+      return { check, readMessage };
+    };
+    const inboxStatus = (session: ProviderConnectionInput) => imapSmtpConnector.getFolderStatus(session, "INBOX");
+
+    test("shows the next check what changed since", async () => {
+      const { server, stats, elsewhere } = mailServer();
+      const { check, readMessage } = checksOver(server.port);
+      const read = (session: ProviderConnectionInput) => readMessage(session).then(() => inboxStatus(session));
+      try {
+        expect(await check(read)).toEqual(status(1, 8, "1"));
+        elsewhere.deliver("INBOX");
+        expect(await check(inboxStatus)).toEqual(status(2, 9, "2"));
+        elsewhere.deliver("INBOX");
+        expect(await check(inboxStatus)).toEqual(status(3, 10, "3"));
+        elsewhere.markRead("INBOX");
+        expect(await check(inboxStatus)).toEqual(status(3, 10, "4"));
+        elsewhere.remove("INBOX", 7);
+        expect(await check(inboxStatus)).toEqual(status(2, 10, "5"));
+        // A check that starts with the messages instead of the status sees the same.
+        elsewhere.deliver("INBOX");
+        const window = await check((session) => imapSmtpConnector.fetchUidWindow(session, "INBOX", "10", 1, 20));
+        expect(window.map((entry) => entry.uid)).toEqual([8, 9, 10]);
+        expect(stats.logins).toBe(1);
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test.each([{ listStatus: true }, { listStatus: false }])("shows it to a look at every folder: %j", async (options) => {
+      const { server, stats, elsewhere } = mailServer(options);
+      const { check, readMessage } = checksOver(server.port);
+      try {
+        await check(readMessage);
+        elsewhere.deliver("INBOX");
+        elsewhere.deliver("Archive");
+        const folders = await check((session) => imapSmtpConnector.discoverFolders(session));
+        expect(folders.map(({ path, uidNext, highestModseq }) => ({ path, uidNext, highestModseq }))).toEqual([
+          { path: "INBOX", uidNext: "9", highestModseq: "2" },
+          { path: "Archive", uidNext: "2", highestModseq: "2" },
+        ]);
+        expect(stats.logins).toBe(1);
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test("shows a second status in the same session what changed since", async () => {
+      const { server, stats, elsewhere } = mailServer();
+      try {
+        const statuses = await withSharedImapSession(config, sessionFor(server.port), async (session) => {
+          const first = await inboxStatus(session);
+          await imapSmtpConnector.getMessageState(session, inboxMessage);
+          elsewhere.deliver("INBOX");
+          return [first, await inboxStatus(session)];
+        });
+        expect(statuses).toEqual([status(1, 8, "1"), status(2, 9, "2")]);
+        expect(stats.logins).toBe(1);
+      } finally {
+        server.stop(true);
+      }
+    });
+
+    test("costs one command, and none when nothing old could be read", async () => {
+      const { server, stats, elsewhere } = mailServer();
+      const { check, readMessage } = checksOver(server.port);
+      const refreshes = () => stats.commands.filter((command) => command === "NOOP").length;
+      try {
+        // Nothing was kept, and then no folder is open on the kept connection.
+        await check(inboxStatus);
+        await check(async (session) => {
+          await inboxStatus(session);
+          await readMessage(session);
+          await readMessage(session);
+        });
+        expect(refreshes()).toBe(0);
+        // The status of another folder is current without a refresh of the open one, which still waits for it.
+        elsewhere.deliver("Archive");
+        elsewhere.deliver("INBOX");
+        const archive = await check((session) => imapSmtpConnector.getFolderStatus(session, "Archive"));
+        expect(archive).toEqual({ uidValidity: "20", uidNext: 2, highestModseq: "2", messages: 1 });
+        expect(refreshes()).toBe(0);
+        // The server writes the Inbox as INBOX whatever a caller calls it.
+        expect(await check((session) => imapSmtpConnector.getFolderStatus(session, "Inbox"))).toEqual(status(2, 9, "2"));
+        expect(refreshes()).toBe(1);
+        expect(stats.logins).toBe(1);
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test("keeps a message that another program marked as deleted", async () => {
+      const { server, stats, folders, elsewhere } = mailServer();
+      const { check, readMessage } = checksOver(server.port);
+      try {
+        await check(readMessage);
+        elsewhere.markDeleted("INBOX", 7);
+        expect(await check(inboxStatus)).toEqual(status(1, 8, "2"));
+        await check(readMessage);
+        await closeReusableImapSessions();
+        expect(folders.INBOX.uids).toEqual([7]);
+        expect(stats.commands).not.toContain("CLOSE");
+        expect(stats.commands).not.toContain("EXPUNGE");
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test.each([
+      ["was closed by the server", (socket: { end(): void }) => socket.end()],
+      ["refuses the refresh", (socket: { write(data: string): number }, tag: string) => void socket.write(`${tag} NO folder is gone\r\n`)],
+    ] as const)("goes on with a new connection when the kept one %s", async (_name, onNoop) => {
+      const { server, stats, elsewhere } = mailServer({ onNoop });
+      const created: ImapSession[] = [];
+      const { check, readMessage } = checksOver(server.port, created);
+      try {
+        await check(readMessage);
+        elsewhere.deliver("INBOX");
+        expect(await check(inboxStatus)).toEqual(status(2, 9, "2"));
+        expect(stats.logins).toBe(2);
+        expect(created[0]!.client.usable).toBe(false);
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test("goes on with a new connection when the kept one does not answer within 5 seconds", async () => {
+      const asked = Promise.withResolvers<void>();
+      const { server, stats, elsewhere } = mailServer({ onNoop: () => asked.resolve() });
+      const { check, readMessage } = checksOver(server.port);
+      try {
+        await check(readMessage);
+        elsewhere.deliver("INBOX");
+        jest.useFakeTimers();
+        const checked = check(inboxStatus);
+        await Promise.race([asked.promise, checked]);
+        jest.advanceTimersByTime(4_999);
+        expect(stats.logins).toBe(1);
+        jest.advanceTimersByTime(1);
+        jest.useRealTimers();
+        expect(await checked).toEqual(status(2, 9, "2"));
+        expect(stats.logins).toBe(2);
+      } finally {
+        jest.useRealTimers();
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
+
+    test("opens no new connection when the check is aborted during the refresh", async () => {
+      const controller = new AbortController();
+      const reason = new Error("the lease is lost");
+      const { server, stats } = mailServer({ onNoop: () => controller.abort(reason) });
+      const { check, readMessage } = checksOver(server.port);
+      try {
+        await check(readMessage);
+        await expect(check((session) => imapSmtpConnector.getFolderStatus(session, "INBOX", controller.signal))).rejects.toBe(reason);
+        expect(stats.logins).toBe(1);
+      } finally {
+        await closeReusableImapSessions();
+        server.stop(true);
+      }
+    });
   });
 
   test("open no connection when no step reaches the provider", async () => {
