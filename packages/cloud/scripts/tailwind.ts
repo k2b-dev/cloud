@@ -14,10 +14,12 @@ const colorMixPolyfill =
 const propertyFallback =
   /^@layer properties \{\n  @supports \(\(-webkit-hyphens: none\) and \( ?not \(margin-trim: inline\)\)\) or \(\(-moz-orient: inline\) and \( ?not \(color:rgb\(from red r g b\)\)\)\) \{\n    (?:\*, ::before, ::after, ::backdrop|:root, ?:host) \{\n      --/gm;
 
-// The typography plugin writes rules that depend on every element, so a small change styles the whole page again on
-// every page. It has no setting for them, so the build writes the same rules with a name in each place. `not-prose` was
-// an attribute selector on `class`, which every changed class touches; the class matches the same elements with the
-// same weight. What follows a heading was `*`; a list of the tags that a text can hold matches the same elements.
+// The typography plugin writes rules that make a small change style the whole page again, on every page. It has no
+// setting for them, so the build writes the same rules with a name in each place. `not-prose` was an attribute selector
+// on `class`, which every changed class touches; the class matches the same elements with the same weight. What follows
+// a heading was `*`; a list of the tags that a text can hold matches the same elements. That list helps only where a
+// list of the page holds none of these tags: a heading has no class that could stand on the left side, so in a list
+// whose rows have a `+` rule of their own, a row that comes or goes still styles the whole list (#6986).
 const textTags =
   "a, abbr, address, article, aside, audio, b, bdi, bdo, blockquote, br, button, canvas, center, cite, code, data, datalist, dd, del, " +
   "details, dfn, dialog, dir, div, dl, dt, em, embed, fieldset, figcaption, figure, font, footer, form, h1, h2, h3, h4, h5, h6, header, " +
