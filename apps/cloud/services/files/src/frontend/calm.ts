@@ -69,8 +69,10 @@ export const createCalm = (): Calm => {
   onMount(() => {
     /** What lay under the pointer when it last went down, and whether that press counts. */
     let press: { on: string | null; counts: boolean } = { on: null, counts: true };
+    /** Its `mousedown` is still to come. */
+    let told = false;
     /** The first press of what may be a double click. */
-    let first: PointerEvent | undefined;
+    let first: MouseEvent | undefined;
     let release: ReturnType<typeof setTimeout> | undefined;
     const letGo = (wait = 0) => {
       clearTimeout(release);
@@ -88,7 +90,7 @@ export const createCalm = (): Calm => {
       top = now;
       if (!scrolls) changed("list");
     };
-    const down = (event: PointerEvent) => {
+    const down = (event: MouseEvent) => {
       deeds++;
       // The browser tells of a scroll only with the next frame, and a press can come before it.
       scrolled();
@@ -106,8 +108,18 @@ export const createCalm = (): Calm => {
       press = { on: thingOf(event.target), counts: !area || first!.timeStamp - seen[area] >= STOOD_MS };
       if (!press.counts) drop(event);
     };
+    /** After a drag, Safari tells of the next press only with `mousedown`. A second button is no press of its own. */
+    const mouse = (event: MouseEvent) => {
+      if (!told && !(event.buttons & (event.buttons - 1))) down(event);
+      told = false;
+      click(event);
+    };
     // Until the click has come the list stays as it is, so that the click still finds what was pressed.
-    const up = (event: PointerEvent) => letGo(event.pointerType === "mouse" ? 0 : CLICK_MS);
+    const up = (event: PointerEvent) => {
+      // A press that does not count has no `mousedown`. The one of a finger comes only now.
+      if (event.pointerType === "mouse") told = false;
+      letGo(event.pointerType === "mouse" ? 0 : CLICK_MS);
+    };
     const click = (event: MouseEvent) => {
       // A key or a screen reader makes a click or opens a menu too, without a press.
       if (event.type === "click" ? event.detail === 0 : event.type === "contextmenu" && !pressed()) return;
@@ -141,12 +153,19 @@ export const createCalm = (): Calm => {
       // On the window, before anything on the page answers.
       for (const name of names) window.addEventListener(name, listener, { capture: true, passive, signal: ends.signal });
     };
-    on(["pointerdown"], down);
+    on(["pointerdown"], (event) => {
+      down(event);
+      told = true;
+    });
     on(["pointerup"], up);
     // So ends a finger that scrolls, and a drag: Safari says nothing else of it. No click comes.
-    on(["pointercancel", "dragend"], () => letGo());
+    on(["pointercancel", "dragend"], () => {
+      told = false;
+      letGo();
+    });
     on(["blur"], (event) => event.target === window && letGo());
-    on(["mousedown", "click", "auxclick", "dblclick", "contextmenu"], click);
+    on(["mousedown"], mouse);
+    on(["click", "auxclick", "dblclick", "contextmenu"], click);
     on(["keydown"], key);
     on(["input"], deed);
     on(["wheel", "touchmove"], swipe, true);

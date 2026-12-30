@@ -255,6 +255,75 @@ for (const [form, look, width] of FORMS)
       }
     });
 
+    test.skipIf(phone)("after a drag, the next click counts for what it is on, and not before that has stood", async () => {
+      const files = chain();
+      const { tab, context, changed, point } = await openPresses(browser, files, look, width);
+      try {
+        // Safari tells of the click after a drag without a `pointerdown`.
+        await tab.evaluate(() => window.addEventListener("mousedown", ({ timeStamp }) => window.__note?.(timeStamp), { capture: true }));
+        const seen = asks(files);
+        /** The middle of the entry before the one under the pointer. */
+        const [x, y] = await tab.evaluate(([left, top]) => {
+          const links = [...document.querySelectorAll('[data-scroll-preserve="files"] :is(tbody tr, [role=listitem])')];
+          const at = links.indexOf(document.elementFromPoint(left!, top!)!.closest("tbody tr, [role=listitem]")!);
+          const box = links[at - 1]!.getBoundingClientRect();
+          return [box.x + 70, box.y + box.height / 2] as const;
+        }, point);
+        const drag = async (fromX: number, fromY: number) => {
+          await tab.mouse.move(fromX, fromY);
+          await tab.mouse.down();
+          for (const step of [15, 30, 45]) await tab.mouse.move(fromX + step, fromY + step);
+          await tab.mouse.up();
+          await Bun.sleep(700);
+          await stand(tab);
+          seen.asked = [];
+        };
+        const counts = async (what: string, at: readonly [number, number]) => {
+          const aimed = await under(tab, at);
+          await tab.mouse.click(...at);
+          await until(what, () => seen.asked.length > 0);
+          expect({ what, asked: seen.asked }).toEqual({ what, asked: [aimed!] });
+          await Bun.sleep(600);
+        };
+        await drag(...point);
+        await counts("another file", [x, y]);
+        const storage = (await tab.locator("nav a[href^='/app/files/']").last().boundingBox())!;
+        await drag(storage.x + 30, storage.y + storage.height / 2);
+        await counts("a file after a storage", point);
+        await drag(...point);
+        await tab.getByRole("button", { name: "Neu", exact: true }).click();
+        await tab.getByRole("menuitem", { name: "Neuer Ordner" }).waitFor();
+        await tab.keyboard.press("Escape");
+        await tab.getByRole("menu").waitFor({ state: "detached" });
+        // What was dragged comes to lie under the pointer.
+        let early = 0;
+        for (let round = 0; round < 6 && early < 2; round++) {
+          await drag(x, y);
+          await tab.mouse.move(...point);
+          changed.clear();
+          files.add(GARDEN, `AA ${9 - round}.txt`, 5);
+          await comeBack(tab);
+          // settled: the press comes right after the change
+          await until("the change", () => changed.has("place"));
+          await tab.mouse.click(...point);
+          await Bun.sleep(200);
+          const stood = await tab.evaluate(() => window.__press.at - window.__since.place);
+          if (stood >= STOOD_MS) continue;
+          early++;
+          expect({ stood, asked: seen.asked }).toEqual({ stood, asked: [] });
+          await stand(tab);
+          await Bun.sleep(400);
+          await counts("the dragged file, once it has stood", point);
+        }
+        expect(early).toBeGreaterThan(0);
+        await drag(...point);
+        await tab.locator("nav a[href^='/app/files/']").last().click();
+        await tab.waitForURL((url) => !url.pathname.includes(GARDEN));
+      } finally {
+        await context.close();
+      }
+    });
+
     // In WebKit a tap of Playwright gets its time only when the page hears of it, so there it never comes too early.
     test.skipIf(phone && browserName === "webkit")(
       "while the page is busy with new rows, a press at what the screen still shows does nothing, and the next one counts",
