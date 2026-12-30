@@ -118,3 +118,33 @@ describe("what the person saw when they took hold of an entry", () => {
     expect(held.current(read).recurrenceId).toBe("2026-10-13T07:00:00.000Z");
   });
 });
+
+describe("the ids of the events of a series in the calendar", () => {
+  test("a series that this person moved gets new ids once it is read, because its old dates come back with the old times", () => {
+    let items = [event(12), event(13), changed, item({})];
+    const held = createHeld(() => items);
+    const before = items.map(held.idOf);
+    expect(before).toEqual(items.map(({ id }) => id));
+    held.take();
+    const dragged = held.find(before[1]!)!;
+    held.saved(new Map(), (entry) => entry, "Series");
+    // What shows keeps its id until the calendar has read again, so the moved event stays where it was dropped.
+    expect(items.map(held.idOf)).toEqual(before);
+    expect(held.find(before[1]!)!.item).toBe(dragged.item);
+    items = [event(13), event(14), { ...changed }, item({})];
+    const after = items.map(held.idOf);
+    expect(after.slice(0, 2).filter((id) => before.includes(id))).toEqual([]);
+    expect(after.slice(2)).toEqual(before.slice(2));
+    held.take();
+    expect(held.find(after[0]!)!.item).toBe(items[0]!);
+  });
+
+  test("a change that moves no series leaves every id, so the focus stays on its event", () => {
+    let items = [event(12), event(13)];
+    const held = createHeld(() => items);
+    const before = items.map(held.idOf);
+    held.saved(new Map());
+    items = [event(12), event(13)];
+    expect(items.map(held.idOf)).toEqual(before);
+  });
+});

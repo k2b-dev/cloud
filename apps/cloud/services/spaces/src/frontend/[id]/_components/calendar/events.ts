@@ -17,6 +17,8 @@ export const openedItem = (item: CalendarItem) => ({
 export const isOccurrence = (item: CalendarItem) => Boolean(item.recurrenceId);
 
 type Look = {
+  /** The id an entry has in the calendar (`held.ts`). */
+  idOf: (item: CalendarItem) => string;
   /** The Space's own address, without a query. */
   spaceHref: string;
   filter: CalendarFilter;
@@ -49,7 +51,7 @@ const eventOf = (item: CalendarItem, look: Look): TimeCalendarEvent => {
   const times = calendarEventTimes(item, look.dateConfig);
   const flagged = isCalendarFlagged(item);
   return {
-    id: item.id,
+    id: look.idOf(item),
     title: item.title,
     start: times.start,
     ...(task ? {} : { end: times.end }),

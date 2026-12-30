@@ -37,8 +37,10 @@ export const createRemovals = (params: {
       try {
         await removal.remove();
       } catch (error) {
-        show(removal);
-        params.toast(error instanceof Error ? error.message : params.t.deleteItemFailed, { status: "bad", retry: () => start(removal) });
+        params.toast(error instanceof Error ? error.message : params.t.deleteItemFailed, {
+          status: "bad",
+          retry: () => start({ ...removal }),
+        });
       }
       await params.settled();
       show(removal);

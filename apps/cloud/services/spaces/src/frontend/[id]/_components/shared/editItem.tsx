@@ -2,7 +2,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
 import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
-import { readResponseError, readSaveError } from "../../../lib/response";
+import { readCreateError, readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
@@ -40,7 +40,7 @@ export const createSpaceItem = async (spaceId: string, data: ItemFormData, failu
     },
     { init: { signal: signal } },
   );
-  if (!res.ok) throw new Error(await readResponseError(res, failure));
+  if (!res.ok) throw await readCreateError(res, failure);
   return res.json();
 };
 

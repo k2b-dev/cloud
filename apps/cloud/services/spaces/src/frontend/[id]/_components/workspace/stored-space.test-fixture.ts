@@ -90,6 +90,8 @@ export const createStoredSpaces = () => {
           hold: undefined as Promise<void> | undefined,
           /** The next change reaches the server, but its answer is lost. */
           lost: false,
+          /** Runs once, after the server has the next change and before the page hears of it. */
+          meanwhile: undefined as (() => Promise<unknown>) | undefined,
           /** How many requests wait for their answer. */
           busy: 0,
           /** What the server refused, and the changes that reached it. */
@@ -126,6 +128,11 @@ export const createStoredSpaces = () => {
               await control.hold;
             }
             const response = await ask(path, { method, body: request.postData() });
+            if (method !== "GET" && control.meanwhile) {
+              const { meanwhile } = control;
+              control.meanwhile = undefined;
+              await meanwhile();
+            }
             if (method !== "GET" && control.lost) {
               control.lost = false;
               return Response.json({ message: "The connection was lost" }, { status: 502 });
@@ -151,22 +158,42 @@ export const createStoredSpaces = () => {
           SELECT title, CASE WHEN recurring_event_id IS NOT NULL THEN 'changed' WHEN recurrence_rrule IS NOT NULL THEN 'series' ELSE 'single' END AS kind
           FROM spaces.items WHERE space_id = ${space!.id}::uuid ORDER BY title, kind`
       ).map(({ title, kind }) => `${title}: ${kind}`);
-    /** Every event the server has from October to December, as "title start". */
-    const events = async () =>
-      (
-        await items.listCalendar({
-          subject: { type: "user", userId: created.users.at(-1)! },
-          spaceId: space!.id,
-          from: "2026-09-30T22:00:00.000Z",
-          to: "2026-12-31T23:00:00.000Z",
-          dateConfig: SPACE_DATES,
-        })
-      )
-        .map((event) => `${event.title} ${event.startsAt}`)
-        .sort();
+    /** Every event the server has from October to December. */
+    const listed = () =>
+      items.listCalendar({
+        subject: { type: "user", userId: created.users.at(-1)! },
+        spaceId: space!.id,
+        from: "2026-09-30T22:00:00.000Z",
+        to: "2026-12-31T23:00:00.000Z",
+        dateConfig: SPACE_DATES,
+      });
+    /** The same as "title start". */
+    const events = async () => (await listed()).map((event) => `${event.title} ${event.startsAt}`).sort();
     const shortId = async (id: string) =>
       (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${id}::uuid`)[0]!.short_id;
-    return { id: space!.id, shortId: space!.short_id, columnId: column!.short_id, add, person, rows, events, publicId: shortId };
+    /** The same with the length in hours: "start hours". */
+    const hours = async () => {
+      const found = await listed();
+      return found.map(({ startsAt, endsAt }) => `${startsAt} ${(Date.parse(endsAt!) - Date.parse(startsAt!)) / HOUR}`).sort();
+    };
+    /** The id of the one event of a series that was changed on its own. */
+    const changed = async (seriesId: string) =>
+      (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE recurring_event_id = ${seriesId}::uuid`)[0]!.short_id;
+    /** Someone takes everything away. */
+    const wipe = () => sql`DELETE FROM spaces.items WHERE space_id = ${space!.id}::uuid`;
+    return {
+      hours,
+      changed,
+      wipe,
+      id: space!.id,
+      shortId: space!.short_id,
+      columnId: column!.short_id,
+      add,
+      person,
+      rows,
+      events,
+      publicId: shortId,
+    };
   };
 
   const clear = async () => {

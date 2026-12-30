@@ -13,6 +13,8 @@ export type NewKind = NonNullable<TimeCalendarDraft["kind"]>;
 
 /** A new entry that has no title yet. */
 export type Draft = {
+  /** Stays while the window goes on with what was typed. */
+  readonly id: string;
   readonly times: Times;
   /** Where the window stands in a view that marks nothing. */
   readonly near?: DOMRect;
@@ -96,9 +98,10 @@ export const createCreating = (
     if (!times.allDay && start > found.start.getTime() && zone.wallOf(start) === times.from) found.start = new Date(start);
     return what === "task" ? { ...found, end: found.start } : found;
   };
+  let drafts = 0;
   const current = (): TimeCalendarDraft | undefined => {
     const now = untrack(draft);
-    return now && { ...timesFor(now.times, untrack(kind)), title: untrack(title).trim(), kind: untrack(kind) };
+    return now && { ...timesFor(now.times, untrack(kind)), id: now.id, title: untrack(title).trim(), kind: untrack(kind) };
   };
 
   return {
@@ -133,13 +136,14 @@ export const createCreating = (
       const back = () => (before instanceof HTMLElement && before.isConnected && before !== document.body ? before : undefined);
       batch(() => {
         // What was typed into another one stays, and only its time changes.
+        const kept = untrack(typed) ? untrack(draft)?.id : undefined;
         if (!untrack(typed)) {
           setTitle("");
           setKind(wanted ?? untrack(() => kindsOf(calendar))[0] ?? "event");
         }
         setError(undefined);
         setBusy(false);
-        setDraft({ times, near, back });
+        setDraft({ id: kept ?? `draft ${++drafts}`, times, near, back });
       });
     },
     async submit() {

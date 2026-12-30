@@ -5,7 +5,7 @@ import { openDialog } from "../../../lib/open-dialog";
 import type { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { type CreateMenuChoice, createMenuEntries } from "../shared/create-menu";
-import { createSpaceItem } from "../shared/editItem";
+import type { CreateOnce } from "../shared/create-once";
 import ItemForm from "../shared/ItemForm";
 import { instantFromLocalDateTime } from "../shared/item-form/date";
 import type { ItemFormProps, SpaceSign } from "../shared/item-form/types";
@@ -44,6 +44,7 @@ export const createCalendarCreate = (params: {
   locale: () => string;
   t: ReturnType<typeof useSpaceMessages>;
   toast: ShowToast;
+  create: CreateOnce;
   /** Where the page's own "New event" creates: the calendar's small window, or `false` when it has none. */
   window: (kind: "event" | "task") => boolean;
   /** The times the calendar would create at. */
@@ -58,9 +59,10 @@ export const createCalendarCreate = (params: {
   });
 
   let open = false;
-  const openForm = async (defaults: Defaults) => {
+  const openForm = async (defaults: Defaults, entry: string = crypto.randomUUID()) => {
     if (open) return;
     open = true;
+    let tried = false;
     try {
       // The form stays open until the create answers, so a failure shows in it with the input still there.
       const item = await openDialog<SpaceItem | null>(params.locale(), (close) => (
@@ -70,12 +72,19 @@ export const createCalendarCreate = (params: {
           tags={params.tags}
           templates={[...params.templates()]}
           defaults={{ ...fromFilter(), ...defaults }}
-          onSubmit={async (data, signal) => close(await createSpaceItem(space.id, data, t.createItemFailed, signal))}
+          onSubmit={async (data, signal) => {
+            tried = true;
+            close(await params.create(entry, data, t.createItemFailed, signal));
+          }}
           onCancel={() => close(null)}
           dateConfig={dateConfig}
         />
       ));
-      if (!item) return;
+      if (!item) {
+        // A try that failed can have made it, and only its answer was lost.
+        if (tried) void params.refresh();
+        return;
+      }
       params.toast(item.startsAt && item.endsAt ? t.eventCreated : t.taskCreated, { status: "ok" });
       void params.refresh();
     } finally {
@@ -88,8 +97,6 @@ export const createCalendarCreate = (params: {
       templateId: template.id,
     });
 
-  /** What was sent last and has no answer yet: sent once more, the server knows it and makes no second one. */
-  let attempt: { input: string; key: string } | undefined;
   return {
     /** What the calendar's small window sends. */
     draft: async (draft: TimeCalendarDraft) => {
@@ -102,20 +109,22 @@ export const createCalendarCreate = (params: {
           ? { deadline: deadlineAt(draft, dateConfig) }
           : { startsAt: draft.start.toISOString(), endsAt: draft.end.toISOString(), allDay: draft.allDay }),
       };
-      const input = JSON.stringify(data);
-      const sent = attempt?.input === input ? attempt : { input, key: crypto.randomUUID() };
-      attempt = sent;
-      const made = await createSpaceItem(space.id, { ...data, requestKey: sent.key }, t.createItemFailed);
-      if (attempt === sent) attempt = undefined;
-      await params.refresh();
-      return { id: made.id };
+      try {
+        return { id: (await params.create(draft.id, data, t.createItemFailed)).id };
+      } finally {
+        // Also after a failure: the server can have it although its answer was lost.
+        await params.refresh();
+      }
     },
     /** Goes on in the full form with what was typed. */
     more: (draft: TimeCalendarDraft) =>
-      void openForm({
-        ...defaultsAt(draft.kind === "task" ? "task" : draft.allDay ? "allday" : "event", draft, dateConfig),
-        title: draft.title,
-      }),
+      void openForm(
+        {
+          ...defaultsAt(draft.kind === "task" ? "task" : draft.allDay ? "allday" : "event", draft, dateConfig),
+          title: draft.title,
+        },
+        draft.id,
+      ),
     /** The head's create menu. */
     choose: (choice: CreateMenuChoice) => {
       if (choice.type === "template") return void fromTemplate(choice.template);

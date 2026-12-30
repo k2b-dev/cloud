@@ -7,8 +7,8 @@ import { readSaveError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
 import { resolveCompletionClaim } from "../shared/claim/claim";
 import { confirmCompletion, setItemCompleted } from "../shared/completion";
+import type { CreateOnce } from "../shared/create-once";
 import { deleteEvents } from "../shared/delete-events";
-import { createSpaceItem } from "../shared/editItem";
 import { isCalendarTask } from "./colors";
 import { isOccurrence, openedItem } from "./events";
 import {
@@ -64,6 +64,7 @@ export const createCalendarWrites = (params: {
   t: ReturnType<typeof useSpaceMessages>;
   toast: ShowToast;
   held: HeldEntries;
+  create: CreateOnce;
   askScope: () => Promise<RecurringScope | null>;
   /** Sends what still waits for "Undo" to go in this series, before the series changes. */
   settleRemovals: (seriesId: string) => void;
@@ -96,9 +97,13 @@ export const createCalendarWrites = (params: {
     if (!response.ok) throw await refusalOf(response, failure);
     return response.json();
   };
-  /** After a refusal the calendar goes back to what the server has, which someone else may have changed. */
-  const refused = (error: unknown): never => {
-    void params.refresh();
+  /**
+   * After a refusal the calendar goes back to what the server has, which someone else may have changed. The change can also
+   * be saved and only its answer be lost. So the entries are read first, and nobody goes on from what is out of date.
+   */
+  const refused = async (error: unknown): Promise<never> => {
+    params.outdated();
+    await params.refresh();
     throw error;
   };
 
@@ -140,6 +145,7 @@ export const createCalendarWrites = (params: {
     if (!now.follows) {
       await patchItem(now.itemId, { ...span, expectedRecurrence: null }, t.eventUpdateFailed);
       held.saved(new Map(), (entry) => (entry.itemId === now.itemId ? { ...entry, ...at } : entry));
+      params.patch(now.itemId, span);
       return;
     }
     const recurrenceId = now.recurrenceId ?? undefined;
@@ -189,10 +195,14 @@ export const createCalendarWrites = (params: {
         () => {},
       );
     }
-    held.saved(repeats, (entry) =>
-      entry.seriesId === seriesId && entry.recurrenceId && (later.id === seriesId || Date.parse(entry.recurrenceId) >= Date.parse(from))
-        ? { ...movedWith(entry, from, new Date(span.startsAt), dateConfig), seriesId: later.id }
-        : entry,
+    held.saved(
+      repeats,
+      (entry) =>
+        entry.seriesId === seriesId && entry.recurrenceId && (later.id === seriesId || Date.parse(entry.recurrenceId) >= Date.parse(from))
+          ? { ...movedWith(entry, from, new Date(span.startsAt), dateConfig), seriesId: later.id }
+          : entry,
+      // From its first event on the whole series moved.
+      later.id === seriesId && Date.parse(span.startsAt) !== Date.parse(from) ? seriesId : undefined,
     );
   };
 
@@ -200,18 +210,25 @@ export const createCalendarWrites = (params: {
   const changeWhole = async (now: Current, seriesId: string, next: TimeCalendarTimes, repeats: Repetition | undefined) => {
     const { startsAt, endsAt } = await seriesAsSeen(now, seriesId, repeats);
     if (!now.startsAt || !now.endsAt || !startsAt || !endsAt) throw new Error(t.recurringDataMissing);
+    const start = movedAlong(startsAt, now.startsAt, next.start, dateConfig);
     const saved = await patchItem(
       seriesId,
       {
-        startsAt: movedAlong(startsAt, now.startsAt, next.start, dateConfig),
-        endsAt: movedAlong(endsAt, now.endsAt, next.end, dateConfig),
+        startsAt: start,
+        // Every event is as long as this one was made, also when this was saved before and only the answer was lost. One that
+        // was changed on its own has a length of its own, so there only the difference counts.
+        endsAt: now.follows
+          ? movedAlong(start, next.start.toISOString(), next.end, dateConfig)
+          : movedAlong(endsAt, now.endsAt, next.end, dateConfig),
         allDay: next.allDay,
         expectedRecurrence: repeats,
       },
       t.eventUpdateFailed,
     );
-    held.saved(new Map([[seriesId, repetitionOf(saved)]]), (entry) =>
-      entry.seriesId === seriesId ? movedWith(entry, startsAt, new Date(saved.startsAt ?? startsAt), dateConfig) : entry,
+    held.saved(
+      new Map([[seriesId, repetitionOf(saved)]]),
+      (entry) => (entry.seriesId === seriesId ? movedWith(entry, startsAt, new Date(saved.startsAt ?? startsAt), dateConfig) : entry),
+      Date.parse(start) === Date.parse(startsAt) ? undefined : seriesId,
     );
   };
 
@@ -239,8 +256,10 @@ export const createCalendarWrites = (params: {
         if (!now.follows) await changeOccurrence(now, seriesId, next);
       }
       params.outdated();
-      // Other events of the series moved with it, or this one has another id now: only the server knows them.
-      await params.refresh();
+      // Other events of the series moved with it, or this one has another id now: only the server knows them. An event that
+      // had an item of its own stands at its new times already.
+      const refreshed = params.refresh();
+      if (now.follows) await refreshed;
       return true;
     }).catch(refused);
   };
@@ -265,22 +284,28 @@ export const createCalendarWrites = (params: {
   };
 
   /**
-   * A new item with the entry's fields, at `next` where the calendar dropped it, which then says so itself. Of an event in
-   * a series the copy is one event, without the series.
+   * A new item with the entry's fields, at `next` where the calendar dropped it, which then says so itself, or at the time
+   * the entry has once everything sent for it before is saved. Of an event in a series the copy is one event, without the
+   * series.
    */
   const copy = async (id: string, next?: TimeCalendarTimes): Promise<{ id: string }> => {
     const entry = heldEntry(id);
     const { item } = entry;
-    const { follows, seriesId, itemId } = held.current(entry);
-    const source = await readItem(follows && seriesId ? seriesId : itemId, t.entryCopyFailed);
-    const times = next
-      ? isCalendarTask(item)
-        ? { deadline: deadlineAt(next, dateConfig) }
-        : spanOf(next)
-      : item.startsAt && item.endsAt
-        ? { startsAt: item.startsAt, endsAt: item.endsAt, allDay: item.allDay }
-        : {};
-    const made = await createSpaceItem(spaceId, { ...dataOf(source), ...times, requestKey: crypto.randomUUID() }, t.entryCopyFailed);
+    const made = await inTurn(rootOf(item), async () => {
+      const { follows, seriesId, itemId, startsAt, endsAt } = held.current(entry);
+      const inSeries = follows && seriesId;
+      const source = dataOf(await readItem(inSeries ? seriesId : itemId, t.entryCopyFailed));
+      const times = next
+        ? isCalendarTask(item)
+          ? { deadline: deadlineAt(next, dateConfig) }
+          : spanOf(next)
+        : // The series has the times of its first event.
+          inSeries && startsAt && endsAt
+          ? { startsAt, endsAt }
+          : {};
+      const data = { ...source, ...times };
+      return params.create(JSON.stringify(data), data, t.entryCopyFailed);
+    }).catch(refused);
     if (!next) params.toast(t.entryCopied({ item: item.title }), { status: "ok" });
     await params.refresh();
     return { id: made.id };

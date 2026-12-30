@@ -88,7 +88,8 @@ export default function DayTasks(props: {
       failure = toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), {
         status: "bad",
       });
-      if (block) void props.refresh();
+      // It can be planned although the answer was lost.
+      void props.refresh();
       return false;
     }
     const day = new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", {

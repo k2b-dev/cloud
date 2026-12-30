@@ -7,6 +7,7 @@ import {
   Pane,
   TimeCalendar,
   type TimeCalendarController,
+  type TimeCalendarEvent,
   type TimeCalendarPlace,
   type TimeCalendarProps,
   type TimeCalendarRange,
@@ -36,6 +37,7 @@ import type { CalendarView } from "../calendar/types";
 import { createCalendarWrites } from "../calendar/writes";
 import { rememberCalendarHourHeight, writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
+import { createOnce } from "../shared/create-once";
 import type { SpaceSign } from "../shared/item-form/types";
 import { addDaysToKey, createCalendarDays, daysOfRange, refreshedDays } from "./calendar-days";
 import { useSpacesCalendarQuery } from "./calendar-query";
@@ -170,9 +172,10 @@ export default function SpacesCalendarRoute(props: Props) {
   const held = createHeld(() => untrack(days.items));
   const removals = createRemovals({ t, toast, settled: refresh });
   const shown = createMemo(() => (removals.isAny() ? days.items().filter((item) => !removals.isHidden(item)) : days.items()));
-  const itemsById = createMemo(() => new Map(shown().map((item) => [item.id, item])));
+  const itemsById = createMemo(() => new Map(shown().map((item) => [held.idOf(item), item])));
   const toEvent = createMemo(() =>
     eventsOf({
+      idOf: held.idOf,
       spaceHref,
       filter: filter(),
       columns: props.columns,
@@ -182,6 +185,10 @@ export default function SpacesCalendarRoute(props: Props) {
     }),
   );
   const events = createMemo(() => shown().map(toEvent()));
+  const openEvent = createMemo(() => {
+    const open = shown().find((item) => item.id === selectedItemId());
+    return open && held.idOf(open);
+  });
 
   /* ---- The address ---- */
   /** The address as it is, with another place or filter. */
@@ -218,6 +225,7 @@ export default function SpacesCalendarRoute(props: Props) {
   });
 
   /* ---- Changes ---- */
+  const createEntry = createOnce(props.space.id);
   const writes = createCalendarWrites({
     spaceId: props.space.id,
     currentUserId: props.currentUserId,
@@ -225,6 +233,7 @@ export default function SpacesCalendarRoute(props: Props) {
     t,
     toast,
     held,
+    create: createEntry,
     askScope: () => askRecurringScope(locale()),
     settleRemovals: removals.flush,
     patch: days.patch,
@@ -242,6 +251,7 @@ export default function SpacesCalendarRoute(props: Props) {
     locale,
     t,
     toast,
+    create: createEntry,
     window: (kind) => {
       const calendar = controller();
       calendar?.create(kind);
@@ -256,6 +266,29 @@ export default function SpacesCalendarRoute(props: Props) {
     refresh,
   });
   props.onCreateReady?.(create.choose);
+  /** What shows at a key or a press is what the person changes with it. A key that comes while something is held changes nothing. */
+  const watchHands = (element: HTMLElement) => {
+    let pressed = false;
+    const take = () => {
+      if (!pressed) held.take();
+    };
+    const letGo = () => {
+      pressed = false;
+    };
+    element.addEventListener(
+      "pointerdown",
+      () => {
+        held.take();
+        pressed = true;
+      },
+      true,
+    );
+    for (const type of ["keydown", "contextmenu"]) element.addEventListener(type, take, true);
+    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, letGo, true);
+    onCleanup(() => {
+      for (const type of ["pointerup", "pointercancel"]) window.removeEventListener(type, letGo, true);
+    });
+  };
   /** The item of an entry; one that someone else took away meanwhile cannot change any more. */
   const itemOf = (event: { id: string }): CalendarItem => {
     const item = itemsById().get(event.id);
@@ -279,12 +312,13 @@ export default function SpacesCalendarRoute(props: Props) {
     for (const key of ["item", "occurrence"]) url.searchParams.delete(key);
     requestSpacesDetailNavigation(url.href, { scroll: "preserve" });
   };
-  const removeItem = async (item: CalendarItem) => {
-    const entry = held.find(item.id);
+  /** `startsAt`: where the calendar shows it, also while its move is being saved. */
+  const removeItem = async (item: CalendarItem, startsAt: string) => {
+    const entry = held.find(held.idOf(item));
     if (!entry) return void toast(t.entryNotFound, { status: "bad" });
     let scope: RecurringScope | null = null;
     if (isOccurrence(item)) {
-      scope = await askRemovalScope(locale(), { title: item.title, startsAt: item.startsAt ?? "", dateConfig: props.dateConfig });
+      scope = await askRemovalScope(locale(), { title: item.title, startsAt, dateConfig: props.dateConfig });
       if (!scope) return;
     }
     /** Which entries go. Their series can still move, so this asks again where the event is now. */
@@ -299,7 +333,7 @@ export default function SpacesCalendarRoute(props: Props) {
     closeDetailOf(takes, scope === "series" ? rootOf(item) : undefined);
     removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope) });
   };
-  const eventMenu = (event: { id: string; href?: string }): MenuEntry[] => {
+  const eventMenu = (event: TimeCalendarEvent): MenuEntry[] => {
     const item = itemsById().get(event.id);
     if (!item) return [];
     const open: MenuEntry[] = [
@@ -313,9 +347,9 @@ export default function SpacesCalendarRoute(props: Props) {
       {
         label: t.duplicate,
         icon: "copy",
-        onClick: () => void writes.copy(item.id).catch((error: Error) => toast(error.message, { status: "bad" })),
+        onClick: () => void writes.copy(event.id).catch((error: Error) => toast(error.message, { status: "bad" })),
       },
-      { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item) },
+      { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item, new Date(event.start).toISOString()) },
     ];
   };
 
@@ -381,7 +415,7 @@ export default function SpacesCalendarRoute(props: Props) {
             overdueHref={overdueHref()}
             onFilter={setFilter}
           />
-          <div class="sp-cal-time" ref={(element) => element.addEventListener("pointerdown", held.take, true)}>
+          <div class="sp-cal-time" ref={watchHands}>
             <TimeCalendar
               label={t.calendar}
               accent={props.space.color}
@@ -410,7 +444,7 @@ export default function SpacesCalendarRoute(props: Props) {
                   )
                   .map(toEvent());
               }}
-              open={selectedItemId() || undefined}
+              open={openEvent()}
               onOpen={(event) => {
                 const item = itemsById().get(event.id);
                 if (item) openItem(item);

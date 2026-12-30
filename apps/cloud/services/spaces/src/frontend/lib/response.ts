@@ -29,6 +29,25 @@ export class ChangedMeanwhileError extends Error {
   }
 }
 
+const SPENT_KEYS = ["IDEMPOTENCY_CONFLICT", "CREATE_RESULT_GONE"] as const;
+
+/** The server has created something under this request key already: from other input, or it is gone since. */
+export class SpentKeyError extends Error {
+  constructor(
+    message: string,
+    readonly code: (typeof SPENT_KEYS)[number],
+  ) {
+    super(message);
+  }
+}
+
+/** What to throw for a refused create. */
+export const readCreateError = async (response: Answer, failed: string): Promise<Error> => {
+  const refusal = await readRefusal(response, failed);
+  const code = SPENT_KEYS.find((known) => known === refusal.code);
+  return code ? new SpentKeyError(refusal.message, code) : new Error(refusal.message);
+};
+
 /**
  * What to throw for a refused save of a text or a repetition. Only the server's code says that someone else changed it: a 409 has other
  * reasons too, and they keep the server's words. `say.changed` has the sentence of each one the save sent.

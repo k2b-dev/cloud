@@ -125,6 +125,11 @@ export type TimeCalendarNewAnswer = Promise<{ readonly id: string } | boolean | 
 
 /** What the small window for creating sends. */
 export type TimeCalendarDraft = TimeCalendarTimes & {
+  /**
+   * Stays the same while its window is open, so another try after a failure can be told from another entry. "More details"
+   * has it too. Only this calendar knows it: it is no id to store.
+   */
+  id: string;
   title: string;
   kind: "event" | "task";
 };

@@ -67,6 +67,7 @@ import {
   takeOverTask,
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
+import { createOnce } from "../shared/create-once";
 import { deleteEvents } from "../shared/delete-events";
 import { openEditItemDialog } from "../shared/editItem";
 import { assigneeChoice } from "../shared/item-form/assignee-choice";
@@ -517,33 +518,33 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: failed,
   });
 
+  const createEntry = createOnce(spaceId);
   const duplicateMutation = mutations.create<SpaceItem, void>({
     mutation: async () => {
       const source = item();
-      const res = await apiClient[":id"].items.$post({
-        param: { id: spaceId },
-        json: {
-          requestKey: crypto.randomUUID(),
-          columnId: source.columnId,
-          title: `${source.title} (Copy)`,
-          description: source.description ?? undefined,
-          startsAt: source.startsAt ?? undefined,
-          endsAt: source.endsAt ?? undefined,
-          deadline: source.deadline ?? undefined,
-          estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
-          priority: source.priority ?? undefined,
-          assigneeIds: source.assignees?.map((assignee) => assignee.id),
-          tagIds: source.tags?.map((tag) => tag.id),
-        },
-      });
-      if (!res.ok) throw new Error(await readResponseError(res, t.duplicateItemFailed));
-      return res.json();
+      const copy = {
+        columnId: source.columnId,
+        title: `${source.title} (Copy)`,
+        description: source.description ?? undefined,
+        startsAt: source.startsAt ?? undefined,
+        endsAt: source.endsAt ?? undefined,
+        deadline: source.deadline ?? undefined,
+        estimatedDurationMinutes: source.estimatedDurationMinutes ?? undefined,
+        priority: source.priority ?? undefined,
+        assigneeIds: source.assignees?.map((assignee) => assignee.id),
+        tagIds: source.tags?.map((tag) => tag.id),
+      };
+      return createEntry(JSON.stringify(copy), copy, t.duplicateItemFailed);
     },
     onSuccess: () => {
       toast(t.itemDuplicated, { status: "ok" });
       reconcileAfterWrite();
     },
-    onError: failed,
+    onError: (error) => {
+      failed(error);
+      // The copy can be there although its answer was lost.
+      reconcileAfterWrite();
+    },
   });
 
   /** `from` is the item and the event that the detail showed. */

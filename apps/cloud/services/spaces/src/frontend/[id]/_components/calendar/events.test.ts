@@ -27,6 +27,7 @@ const item = (fields: Partial<CalendarItem>): CalendarItem => ({
   ...fields,
 });
 const look = {
+  idOf: (one: CalendarItem) => one.id,
   spaceHref: "/app/spaces/Space1",
   filter: { ...defaultCalendarFilter, type: "task" as const },
   columns: [],

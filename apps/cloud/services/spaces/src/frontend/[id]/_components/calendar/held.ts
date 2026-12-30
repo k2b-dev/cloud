@@ -92,17 +92,34 @@ export const createHeld = (items: () => readonly CalendarItem[]) => {
   let clock = 0;
   let last = { at: 0, items: items() };
   const saves: Save[] = [];
+  /** How often this person moved a series, and the ids of the entries as they were read. */
+  const moves = new Map<string, number>();
+  const ids = new WeakMap<CalendarItem, string>();
+  /**
+   * The id of an entry in the calendar. The calendar keeps a moved event where it was dropped until its id has other times
+   * or is gone. The events of a series are named by their dates, so when a daily one moves by a day, the date of the moved
+   * event comes back with the times it had. What is read after such a move therefore has other ids.
+   */
+  const idOf = (item: CalendarItem): string => {
+    const known = ids.get(item);
+    if (known !== undefined) return known;
+    const count = item.isRecurringInstance && moves.get(rootOf(item));
+    const id = count ? `${item.id}#${count}` : item.id;
+    ids.set(item, id);
+    return id;
+  };
   const newerThan = ({ item, at }: Held) => saves.filter((save) => save.at > at || save.shown.has(item));
 
   return {
+    idOf,
     /** Something is pressed. What the calendar shows now is what the person sees. */
     take: () => {
       last = { at: ++clock, items: items() };
     },
-    /** The entry as it was shown then, or as it is now if it came later. */
+    /** The entry with this id in the calendar as it was shown then, or as it is now if it came later. */
     find: (id: string): Held | undefined => {
-      const before = last.items.find((item) => item.id === id);
-      const [item, among, at] = before ? [before, last.items, last.at] : [items().find((other) => other.id === id), items(), ++clock];
+      const before = last.items.find((item) => idOf(item) === id);
+      const [item, among, at] = before ? [before, last.items, last.at] : [items().find((other) => idOf(other) === id), items(), ++clock];
       if (!item) return undefined;
       const series = seriesIdOf(item);
       const teller = item.recurrence || !series ? item : among.find((other) => seriesIdOf(other) === series && other.recurrence);
@@ -137,8 +154,13 @@ export const createHeld = (items: () => readonly CalendarItem[]) => {
       const nearest = read.sort((one, other) => away(one) - away(other))[0];
       return { ...entry, recurrenceId: nearest?.recurrenceId ?? entry.recurrenceId };
     },
-    /** The server has taken a change. */
-    saved: (repeats: ReadonlyMap<string, Repetition>, apply: Save["apply"] = (entry) => entry) => {
+    /** The server has taken a change. `moved` is a series that begins at another time now. */
+    saved: (repeats: ReadonlyMap<string, Repetition>, apply: Save["apply"] = (entry) => entry, moved?: string) => {
+      if (moved !== undefined) {
+        // What shows now keeps its id.
+        for (const item of items()) idOf(item);
+        moves.set(moved, (moves.get(moved) ?? 0) + 1);
+      }
       saves.push({ at: ++clock, shown: new WeakSet(items()), repeats, apply });
     },
   };

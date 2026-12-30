@@ -263,6 +263,36 @@ test("the window stays with what was typed when the application refuses it", asy
   });
 }, 20_000);
 
+test("every try from one window has the same id, also with another title and for more details, and the next window has its own", async () => {
+  await pages.open(scene({ edits: "wait", more: true }), WIDE, async (page) => {
+    const open = async (day: string) => {
+      const at = await inDay(page, day);
+      await page.mouse.dblclick(at.x, at.y);
+    };
+    const refused = async (nr: number) => {
+      await page.keyboard.press("Enter");
+      await page.evaluate((nr) => window.calendarPage.changes[nr]!.refuse("Der Tag ist gesperrt."), nr);
+      await nextFrames(page);
+    };
+    await open("2027-03-23");
+    await page.keyboard.type("Regale");
+    await refused(0);
+    await page.keyboard.type(" liefern");
+    await refused(1);
+    await page.getByRole("button", { name: "Mehr Angaben" }).click();
+    await open("2027-03-24");
+    await page.keyboard.type("Messe");
+    await refused(2);
+    await page.keyboard.press("Escape");
+    await open("2027-03-24");
+    await page.keyboard.type("Messe");
+    await refused(3);
+    const drafts = await page.evaluate(() => window.calendarPage.drafts);
+    expect(drafts.map((id) => drafts.indexOf(id))).toEqual([0, 0, 0, 3, 4]);
+    await page.keyboard.press("Escape");
+  });
+}, 20_000);
+
 test("an application adds tasks and more details, and its page can open the window", async () => {
   await pages.open(week({ createKinds: ["event", "task"], more: true }), WIDE, async (page) => {
     const at = await atTime(page, "2027-03-11", 17.2);
