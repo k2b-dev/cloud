@@ -217,6 +217,64 @@ for (const [step, onwards, back] of [
   }, 60_000);
 }
 
+for (const step of ["week", "day"] as const) {
+  test(`${step}: the hour or the event with the focus is in the picture after h, and after Alt with an arrow, also when the next key comes at once`, async () => {
+    const at = (hour: number, id: string) => ({ id, title: id, start: `2027-03-10T${hour}:00`, end: `2027-03-10T${hour}:30` });
+    const events = [at(22, "late"), at(10, "now"), { id: "bar", title: "bar", start: "2027-03-10" }];
+    await pages.open(scene({ step, date: "2027-03-10", events, edits: "apply" }), { width: 1126, height: 620 }, async (page) => {
+      /** What has the focus, and whether it shows between the heads and the lower edge. */
+      const shown = () =>
+        page.evaluate(() => {
+          const element = document.activeElement as HTMLElement;
+          const [box, corner, scroller] = [
+            element,
+            ...[".k2-tcal-corner", ".k2-tcal-hours-scroll"].map((one) => document.querySelector(one)!),
+          ].map((one) => one!.getBoundingClientRect());
+          const inHours = element.closest(".k2-tcal-net") !== null;
+          return {
+            hidden: element.closest("[aria-hidden]") !== null || !element.closest(".k2-tcal-hours-scroll"),
+            shows: !inHours || (box!.bottom > corner!.bottom + 1 && box!.top < scroller!.bottom - 1),
+          };
+        });
+      const cases = [
+        ["hour", "h", undefined, "ArrowDown", "ArrowUp", "ArrowRight"],
+        ["late", "h", undefined, "ArrowDown"],
+        ["late", "Alt+ArrowRight", undefined, "ArrowDown", "ArrowRight"],
+        ["late", "Alt+ArrowDown", undefined, "ArrowUp"],
+        ["now", "Alt+ArrowLeft", undefined, "ArrowUp"],
+        ["now", "Alt+ArrowUp", "ArrowDown", "h"],
+        ["bar", "Alt+ArrowRight", undefined, "ArrowDown"],
+      ] as const;
+      for (const [from, key, ...then] of cases) {
+        for (const next of then) {
+          await page.evaluate(
+            ({ events, step }) => {
+              window.calendarPage.setEvents(events);
+              window.calendarPage.setPlace({ step, date: "2040-01-01" });
+              window.calendarPage.setPlace({ step, date: "2027-03-10", minute: 18 * 60 });
+            },
+            { events, step },
+          );
+          await rested(page);
+          if (from === "hour") {
+            await page.locator(".k2-tcal-area [data-hour]").focus();
+            while ((await page.locator(".k2-tcal-area [data-hour]").getAttribute("data-hour")) !== "22")
+              await page.keyboard.press("ArrowDown");
+            await rested(page);
+          } else await page.locator(`[data-front] [data-entry="${from}"]`).first().focus();
+          await page.keyboard.press(key);
+          if (next) {
+            await page.waitForTimeout(80);
+            await page.keyboard.press(next);
+          }
+          await rested(page);
+          expect({ from, key, next, ...(await shown()) }).toEqual({ from, key, next, hidden: false, shows: true });
+        }
+      }
+    });
+  }, 60_000);
+}
+
 test("after something new was begun and given up, the focus is on the chosen day, also when the place changed meanwhile", async () => {
   for (const [step, width] of [
     ["month", 390],

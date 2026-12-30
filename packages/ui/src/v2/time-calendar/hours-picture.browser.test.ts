@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { nextFrames, runClock } from "../../../test/time-calendar-hand";
 import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
@@ -232,6 +233,97 @@ test('"Today" ends at the right place when whole days arrive on its way', async 
     });
   }
 }, 20_000);
+
+/** `counts`: rows of whole days in pages that follow each other, the first of which begins with `start`. */
+const rowsOfPages = (counts: readonly number[], start: string, days: number): TimeCalendarEvent[] =>
+  counts.flatMap((count, page) =>
+    Array.from({ length: count }, (_, row) => ({
+      id: `row ${page} ${row}`,
+      title: `Zeile ${row + 1}`,
+      start: keyOfDay(dayOfKey(start) + page * days),
+      end: keyOfDay(dayOfKey(start) + (page + 1) * days),
+    })),
+  );
+/** What lies over the column with the hours, from the corner down to the lower edge, and heads that are cut off. */
+const overHours = (page: Page) =>
+  page.evaluate(() => {
+    const boxOf = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const [corner, scroller] = [boxOf(".k2-tcal-corner"), boxOf(".k2-tcal-hours-scroll")];
+    const at = (x: number, y: number) => document.elementFromPoint(x, y);
+    const wrong = new Set<string>();
+    for (const x of [corner.left + 2, corner.left + corner.width / 2, corner.right - 2]) {
+      if (!at(x, corner.top + corner.height / 2)?.closest(".k2-tcal-corner")) wrong.add("something over the corner");
+      for (let y = corner.bottom + 1; y < scroller.bottom - 1; y += 3) {
+        const there = at(x, y);
+        if (!there?.closest(".k2-tcal-times")) wrong.add(`${there?.className} over the hours`);
+      }
+    }
+    for (const heads of document.querySelectorAll(".k2-tcal-heads")) {
+      const { left, right, bottom } = heads.getBoundingClientRect();
+      const [from, to] = [Math.max(left, corner.right), Math.min(right, scroller.right)];
+      if (to - from > 8 && at((from + to) / 2, bottom - 2)?.closest(".k2-tcal-heads") !== heads) wrong.add("heads that are cut off");
+    }
+    return [...wrong];
+  });
+
+for (const step of ["week", "day"] as const)
+  test(`${step}: the hours stay in sight whatever rows of whole days the pages beside have, at rest and in the middle of a swipe`, async () => {
+    const [days, start] = step === "week" ? [7, "2027-03-01"] : [1, "2027-03-09"];
+    // The third page is the one that opens. The first two rounds are a higher page on the left and one on the right.
+    const rounds = [
+      [2, 4, 1, 0, 0],
+      [0, 0, 1, 5, 2],
+      [0, 6, 0, 3, 6],
+      [5, 1, 3, 0, 4],
+      [3, 0, 6, 2, 1],
+    ];
+    for (const counts of rounds) {
+      const open = keyOfDay(dayOfKey(start) + 2 * days);
+      const events = rowsOfPages(counts, start, days);
+      await pages.open(scene({ step, date: open, events, manual: true }), { width: 1440, height: 900 }, async (page) => {
+        /** Lets the page come to rest, also once the browser has told of what it scrolled. */
+        const rest = async () => {
+          for (let round = 0; round < 3; round++) {
+            await runClock(page, 400);
+            await nextFrames(page);
+          }
+        };
+        await rest();
+        const wrong: string[] = [];
+        const look = async (when: string) => {
+          for (const what of await overHours(page)) wrong.push(`${counts} ${when}: ${what}`);
+        };
+        await look("opened");
+        let at = 2;
+        for (const way of [-1, -1, 1, 1, 1, 1, -1, -1]) {
+          // The fingers hold the page not quite half way, because the time of the calendar stands still.
+          await page.evaluate((way) => {
+            const scroller = document.querySelector(".k2-tcal-hours-scroll")!;
+            const init = { deltaX: way * 55, clientX: 700, clientY: 600, bubbles: true, cancelable: true };
+            for (let step = 0; step < 10; step++) scroller.dispatchEvent(new WheelEvent("wheel", init));
+          }, way);
+          await look(`from ${at}, half way by ${way}`);
+          await rest();
+          at += way;
+          expect(await page.evaluate(() => window.calendarPage.calendar!.from())).toBe(dayOfKey(start) + at * days);
+          await look(`at ${at}`);
+        }
+        expect(wrong).toEqual([]);
+        // Right below the corner the column can be taken as well.
+        const corner = (await page.locator(".k2-tcal-corner").boundingBox())!;
+        // settled: the time of the calendar stands still, so nothing moves between two runs of its clock
+        const height = () => page.evaluate(() => document.querySelector(".k2-tcal-net")!.getBoundingClientRect().height / 24);
+        const before = await height();
+        await page.mouse.move(corner.x + 20, corner.y + corner.height + 6);
+        await page.mouse.down();
+        await page.mouse.move(corner.x + 20, corner.y + corner.height + 66, { steps: 4 });
+        await runClock(page, 50);
+        await page.mouse.up();
+        await rest();
+        expect(await height()).toBeGreaterThan(before + 10);
+      });
+    }
+  }, 60_000);
 
 test("a click counts for the entry that lies there, also at the ring of a low block and at every height of an hour", async () => {
   const at = (id: string, start: string, end: string, done?: boolean) => ({

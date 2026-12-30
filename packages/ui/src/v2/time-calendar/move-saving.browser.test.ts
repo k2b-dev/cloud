@@ -100,6 +100,40 @@ test("a refused change glides back with its reason, and one that was given up sa
   });
 }, 30_000);
 
+test("Undo after two quick changes of which the first was refused asks for the place where the event really was", async () => {
+  const [first, back] = ["move tour 2027-03-13T08:30 2027-03-13T09:15", "Rückgängig"];
+  for (const early of [false, true]) {
+    await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
+      const undo = () => toast(page).filter({ hasText: "verschoben" }).getByRole("button", { name: back }).click();
+      await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+      await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
+      if (early) await undo();
+      await answer(page, 0, false);
+      await nextFrames(page);
+      await answer(page, 1);
+      await nextFrames(page);
+      if (!early) await undo();
+      expect(await soon(async () => (await changes(page)).slice(2), [first])).toEqual([first]);
+      expect(await dayOf(page, "tour")).toBe("2027-03-13");
+      await answer(page, 2);
+      await nextFrames(page);
+      expect([await dayOf(page, "tour"), await leftovers(page)]).toEqual(["2027-03-13", []]);
+    });
+  }
+  // a first change that stands is where the second one goes back to, as before
+  await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
+    for (const at of [0, 1]) {
+      await answer(page, at);
+      await nextFrames(page);
+    }
+    await page.keyboard.press("Control+z");
+    expect(await soon(async () => (await changes(page)).length, 3)).toBe(3);
+    expect((await changes(page)).at(-1)).toBe("move tour 2027-03-18T08:30 2027-03-18T09:15");
+  });
+}, 40_000);
+
 test("a series stays where it was put while the application asks, and offers no Undo", async () => {
   await pages.open(scene({ edits: "wait", events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     await drag(page, await inside(page, "series"), await inDay(page, "2027-03-18"));

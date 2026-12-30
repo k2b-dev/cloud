@@ -18,6 +18,11 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
   ...((sized || event.end !== undefined) && { end: times.end }),
 });
 
+/** A change that waits for its answer: the entry before it, and the change that had put it there and waits as well. */
+type Asked = { readonly entry: Entry; readonly before: Asked | undefined; refused: boolean };
+/** Where the entry stood before a change, for all that is known: a place that was refused was never one. */
+const stoodAt = ({ entry, before }: Asked): Entry => (before?.refused ? stoodAt(before) : entry);
+
 /**
  * Sends a change to the application: it shows at once, a message offers to take it back, and a refused one glides to
  * where it was. Changes of one entry reach the application one after the other, those of others do not wait for them.
@@ -26,6 +31,8 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
   const toast = useToast();
   /** The last request for each entry, so that Undo and a quick second change do not overtake it. */
   const waiting = new Map<string, Promise<unknown>>();
+  /** The last change of each entry that has no answer yet. */
+  const asking = new Map<string, Asked>();
   let message: string | undefined;
   /**
    * How long an entry was meant to be on the clock where a change put it, the last change first. The application knows only
@@ -100,11 +107,11 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       const ask = { move: props.onMove, size: props.onResize, copy: props.onCopy }[kind];
       if (!ask) return;
       const zone = calendar.zone();
-      const timesAt = (at: Times): TimeCalendarTimes => {
+      const timesAt = (at: Times, entry: Entry): TimeCalendarTimes => {
         const times = changedTimes(entry, at, zone);
         return entry.task ? { ...times, end: times.start } : times;
       };
-      const times = timesAt(to);
+      const times = timesAt(to, entry);
       const shown = eventAt(event, times, kind === "size");
       const next = kind === "copy" ? { ...shown, id: calendar.makeId(`${event.id} copy`), href: undefined } : shown;
       const text = said(kind, next);
@@ -112,21 +119,33 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       lengths.unshift({ id: next.id, from, to: end, length: kind === "size" ? end - from : lengthOf(entry) });
       dismiss();
       calendar.setMoved(next.id);
-      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event);
+      const mine: Asked = { entry, before: asking.get(next.id), refused: false };
+      asking.set(next.id, mine);
+      const sent = send(next, () => ask(event, times), kind === "copy" ? undefined : event).then((stands) => {
+        mine.refused = !stands;
+        if (asking.get(next.id) === mine) asking.delete(next.id);
+        return stands;
+      });
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {
         if (await sent) toast(text);
         return;
       }
       const undo = () => {
+        const old = stoodAt(mine);
+        const { start, end, allDay } = old.event;
         const current = calendar.index().get(event.id);
-        void send(current ? { ...current.event, start: event.start, end: event.end, allDay: event.allDay } : event, async () =>
-          (await sent) ? ask(shown, timesAt(entry)) : false,
-        );
+        void send(current ? { ...current.event, start, end, allDay } : old.event, async () => {
+          if (!(await sent)) return false;
+          if (stoodAt(mine) === old) return ask(shown, timesAt(old, old));
+          // The change before this one was refused only now, so the entry goes to where it really stood.
+          undo();
+          return false;
+        });
       };
-      const mine = toast(text, { undo });
-      message = mine;
-      if ((await sent) || message !== mine) return;
+      const offer = toast(text, { undo });
+      message = offer;
+      if ((await sent) || message !== offer) return;
       dismiss();
     },
     /** Puts a new entry where it will be, and answers with what went wrong. */
