@@ -130,8 +130,9 @@ described above, when:
   then stores what it has at once;
 - it does not fit into the 8 MB that one sync fetches for all new messages;
 - it is larger than 1 MB and the server did not describe its parts, or the parts
-  do not clearly say which of them are the text. Mail then loads the whole
-  message with the job and shows nothing before;
+  do not clearly say which of them are the text. The same is true when the
+  server may have [cut a part at the wrong line](#when-a-server-cuts-a-part-at-the-wrong-line).
+  Mail then loads the whole message with the job and shows nothing before;
 - the server returned the text incomplete, no longer has the message, or the
   text could not be read or stored. The other messages keep their text;
 - it arrived in a Sent folder.
@@ -149,7 +150,9 @@ shows yet that it is a copy. The same is true for a message above 1 MB, because
 only the whole message shows that it is a copy.
 
 A sync that stops before the transaction stores nothing, and the next sync
-fetches the same messages again. The transaction locks the mailbox before any
+fetches the same messages again. A sync job that did not end twice, for example
+because its process stopped, leaves the texts to the hydration job. The
+transaction locks the mailbox before any
 message or conversation, as actions and conversation merges do, and locks
 conversations in the order of their IDs. The hydration job stores a text with
 the same function and the same order.
@@ -180,8 +183,16 @@ before it downloads the first attachment. It downloads one large message at a
 time, in pieces of 256 KB to 4 MB. The size of a piece follows the speed of the
 connection, so that one piece takes about a second. Between two pieces the job
 lets a waiting command or folder sync go first and then continues where it
-stopped. If a piece fails, the job asks for that piece again, at most twice,
-before it ends the attempt.
+stopped. If a piece fails, the job asks for that piece again, at most twice and
+for less each time, before it ends the attempt.
+
+Fetching the texts first never holds back a message. If the server closes the
+connection, refuses the command or does not answer within 15 seconds, the job
+goes on with its downloads, and the large message loads as a whole. A job that
+did not end twice skips the texts. A message above 128 MB has no download that
+could follow, so each failed fetch of its text counts as one of its five
+attempts. The same is true when the job loses its turn on the mailbox during this
+step.
 
 All downloads of a Mail process share 32 MB of memory for their pieces. This room
 is separate from the 256 MB in which Mail reads and stores messages.
@@ -194,6 +205,22 @@ copy from the server is loaded. Its `attachmentsState` is `complete` all the
 time, because Mail has the files of the draft.
 
 The hydration job of a JMAP account loads every message as a whole.
+
+### When a server cuts a part at the wrong line
+
+Boundary lines separate the parts of a message. Some servers also take a line of
+the text for a boundary when it only starts like one. The text they return then
+ends too early, and the rest can look like a part of its own.
+
+Mail does not rely on this division. Together with the parts, it fetches the
+message as it was sent, up to its first large attachment, and the end of the
+message if a text follows the last attachment. In both, every line that starts like a
+boundary must be exactly one of the boundaries, in the order that the structure
+says. For a text between two large attachments, the announced sizes must fill the
+space between those lines to the byte. If one of these checks fails, Mail loads
+the whole message and shows nothing before. This also happens when a text and
+its HTML version stand together between two large attachments, and when a server
+announces inexact sizes for a text there.
 
 ## Text missing from a complete message
 

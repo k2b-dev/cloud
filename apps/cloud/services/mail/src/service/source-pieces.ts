@@ -8,6 +8,8 @@ import { isProviderAuthenticationFailure } from "./provider-errors";
 const MIN_PIECE_BYTES = 256 * 1024;
 const FIRST_PIECE_BYTES = 1024 * 1024;
 const MAX_PIECE_BYTES = 4 * 1024 * 1024;
+/** What the last try of a piece asks for: no more than a download that was not made in pieces took at once. */
+const LAST_TRY_BYTES = 64 * 1024;
 /** How long one piece should take, so that other work of the mailbox never waits much longer. */
 const PIECE_MS = 1_000;
 const PIECE_RETRY_DELAYS_MS = [500, 2_000];
@@ -73,7 +75,7 @@ export const downloadSourceInPieces = async <T>(params: {
         const retryDelay = PIECE_RETRY_DELAYS_MS[attempt];
         if (signal.aborted || retryDelay === undefined || isProviderAuthenticationFailure(error)) throw error;
         // A connection that broke may only be too slow for this much at once.
-        pieceBytes = MIN_PIECE_BYTES;
+        pieceBytes = attempt === 0 ? MIN_PIECE_BYTES : LAST_TRY_BYTES;
         await delay(retryDelay, undefined, { signal });
       }
     }

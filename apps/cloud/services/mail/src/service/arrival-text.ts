@@ -33,6 +33,8 @@ export const ARRIVAL_TEXT_MESSAGES = 20;
 export const ARRIVAL_TEXT_WAIT_MS = 3_000;
 const ARRIVAL_SOURCES_BYTES = 8 * 1024 * 1024;
 const PARALLEL_READS = 4;
+/** A server that takes longer to send the parts with the text loses its turn to send them ahead. */
+const FIRST_TEXT_FETCH_MS = 15_000;
 const COMMAND_CHECK_MS = 100;
 
 /** The texts of arriving messages, by UID. */
@@ -60,12 +62,18 @@ export const loadFirstText = async (params: {
   signal: AbortSignal;
 }): Promise<MessageTextContent | null> => {
   const { plan, mimeStructure, signal } = params;
-  const parts = await imapSmtpConnector.fetchMessageParts(
-    params.runtime,
-    params.folderPath,
-    { uidValidity: params.uidValidity, uid: params.uid, parts: plan.requests },
-    signal,
-  );
+  const tooSlow = AbortSignal.timeout(FIRST_TEXT_FETCH_MS);
+  const parts = await imapSmtpConnector
+    .fetchMessageParts(
+      params.runtime,
+      params.folderPath,
+      { uidValidity: params.uidValidity, uid: params.uid, parts: plan.requests },
+      AbortSignal.any([signal, tooSlow]),
+    )
+    .catch((error: unknown) => {
+      if (signal.aborted || !tooSlow.aborted) throw error;
+      throw Object.assign(new Error("The mail server did not send the text of a message in time"), { code: "ETIMEOUT", cause: error });
+    });
   const source = parts && assembleFirstText(plan, parts);
   if (!source) return null;
   return withProcessingMemory(

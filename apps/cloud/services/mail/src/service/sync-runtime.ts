@@ -83,6 +83,7 @@ import {
   hydrateMessageFromSource,
   JMAP_HYDRATION_INTERRUPTED,
   parseMimeStructure,
+  recordFailedFirstText,
   recordMissingMessageSources,
   releaseExpiredHydrationClaims,
   storeMessageText,
@@ -2749,6 +2750,9 @@ export const commitSyncBatch = async (params: {
   return result;
 };
 
+/** A job that did not end twice, such as one whose process stopped, no longer fetches texts ahead. */
+const FIRST_TEXT_JOB_ATTEMPTS = 2;
+
 /**
  * Imports one batch of the folder. Syncs and background work take turns with commands of the
  * same mailbox. A sync that checks for new mail gets a head start over background work; a batch
@@ -2759,7 +2763,12 @@ export const syncFolderBatch = async (
   folderId: string,
   jobHeartbeat: () => Promise<void>,
   priority: ProviderLeasePriority = "sync",
-  options: { remoteResourceId?: string; park?: (left: string | null) => string } = {},
+  options: {
+    remoteResourceId?: string;
+    park?: (left: string | null) => string;
+    /** Leaves the texts of new messages to the hydration job. */
+    withoutTexts?: boolean;
+  } = {},
 ): Promise<SyncBatchResult> => {
   // A job that knows its folder's remote mailbox asks for the lease before it reads the folder,
   // so a turn that finds the lease busy costs no database statement. The batch reads the folder
@@ -2918,7 +2927,8 @@ export const syncFolderBatch = async (
             if (reconcileWindow) await extendSyncLease(lock, "after UID reconciliation");
 
             // The last provider work of the turn: giving up on a text closes the connection.
-            const arrived = envelope.kind === "incremental" && !draftsFolder ? (envelopeBatch?.messages ?? []) : [];
+            const arrived =
+              envelope.kind === "incremental" && !draftsFolder && !options.withoutTexts ? (envelopeBatch?.messages ?? []) : [];
             const isWholeArrival = beforeCursor?.incrementalNextHigh == null && cursor.incrementalNextHigh == null;
             const arrivalTexts =
               isWholeArrival && arrived.length > 0 && arrived.length <= ARRIVAL_TEXT_MESSAGES
@@ -3209,7 +3219,7 @@ export const submitJmapAccountJob = async (input: JmapAccountJobInput): Promise<
 
 /** Runs one `mail:sync-folder` attempt and returns its counted outcome. */
 const runSyncFolderJobOutcome = async (
-  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit">,
+  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit"> & Partial<Pick<JobContext<SyncFolderJobInput>, "attempt">>,
 ): Promise<SyncBatchResult | { deferred: string }> => {
   const { folderId } = ctx.input;
   let backfill = ctx.input.backfill === true;
@@ -3242,6 +3252,8 @@ const runSyncFolderJobOutcome = async (
     const data = await syncFolderBatch(folderId, () => ctx.heartbeat(), pushed ? "command" : backfill ? "background" : "sync", {
       ...carried,
       ...(park ? { park } : {}),
+      // New messages must appear, also when reading a text ends the process.
+      withoutTexts: (ctx.attempt ?? 1) > FIRST_TEXT_JOB_ATTEMPTS,
     });
     countFolderBatch(data.unchanged ? "unchanged" : "committed");
     if (data.hasMore) {
@@ -3312,9 +3324,8 @@ const runSyncFolderJobOutcome = async (
  * Allows tests to drive the job's failure handling without its tracing wrapper. A turn that found
  * the lease busy and asked for no continuation parked (`acquireProviderLease`).
  */
-export const runSyncFolderJob = (
-  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit">,
-): Promise<SyncBatchResult | { deferred: string }> => runSyncFolderJobOutcome(ctx);
+export const runSyncFolderJob = (ctx: Parameters<typeof runSyncFolderJobOutcome>[0]): Promise<SyncBatchResult | { deferred: string }> =>
+  runSyncFolderJobOutcome(ctx);
 /** Classify every counted effect, including draft projections, before suppressing a run span. */
 export const summarizeSyncFolderOutcome = (result: SyncBatchResult | { deferred: string }) => {
   if ("deferred" in result) {
@@ -3746,10 +3757,22 @@ const takeProviderTurnAgain = async (params: {
   }
 };
 
+type FirstTexts = {
+  /** Too large to load, with its text stored, which is all that Mail ever shows. */
+  tooLarge: Set<string>;
+  /** Too large to load, and its text could not be fetched. A later job tries again, up to the usual limit. */
+  failed: Map<string, unknown>;
+};
+
 /**
- * Stores the text of the large messages among `candidates` that have none yet, and returns the ones
- * that are too large to load: their text is all that Mail ever shows. A message whose parts do not
- * name its text keeps waiting for its whole source, and so does one that Mail probably holds already.
+ * Stores the text of the large messages among `candidates` that have none yet. A message whose parts
+ * do not name its text keeps waiting for its whole source, and so does one that Mail probably holds
+ * already.
+ *
+ * This step only makes texts appear earlier, so no failure of the provider here ends the job: the
+ * downloads that follow get their turn and count their attempts. A broken connection ends the step,
+ * because the next text would probably break it again. Where no download can follow, the attempt is
+ * counted here, so a message never waits without end.
  */
 const storeFirstTexts = async (params: {
   candidates: readonly ImapHydrationCandidate[];
@@ -3757,18 +3780,31 @@ const storeFirstTexts = async (params: {
   runtime: ProviderConnectionInput;
   folderPath: string;
   transportFence: MailboxTransportFence;
+  /** This step ended the job before: it fetches nothing, and a message without a download counts the attempt. */
+  skipped: boolean;
   signal: AbortSignal;
-}): Promise<Set<string>> => {
-  const tooLargeIds = new Set<string>();
+}): Promise<FirstTexts> => {
+  const texts: FirstTexts = { tooLarge: new Set(), failed: new Map() };
   const planned = params.candidates.flatMap((candidate) => {
-    const plan = candidate.first_text ? planFirstText(candidate.first_text.mimeStructure, Number(candidate.size_bytes)) : null;
-    const tooLarge = Number(candidate.size_bytes) > MAX_IMAP_LITERAL_BYTES;
+    const sizeBytes = Number(candidate.size_bytes);
+    const plan = candidate.first_text ? planFirstText(candidate.first_text.mimeStructure, sizeBytes) : null;
+    const tooLarge = sizeBytes > MAX_IMAP_LITERAL_BYTES;
     return plan && (tooLarge || !candidate.first_text?.knownCopy) ? [{ candidate, plan, tooLarge }] : [];
   });
-  if (planned.length === 0) return tooLargeIds;
-  const stored = new Set<string>();
+  if (planned.length === 0) return texts;
+  const settled = new Set<string>();
   let activity = false;
+  const countFailure = async (id: string, error: unknown, failure: { code: string; tooLarge: boolean }): Promise<void> => {
+    for (const messageId of await recordFailedFirstText(id, params.transportFence, failure)) settled.add(messageId);
+    texts.failed.set(id, error);
+  };
   try {
+    if (params.skipped) {
+      const code = "FIRST_TEXT_INTERRUPTED";
+      const error = Object.assign(new Error("Reading the text of a large message ended its job"), { code });
+      for (const { candidate, tooLarge } of planned) if (tooLarge) await countFailure(candidate.id, error, { code, tooLarge });
+      return texts;
+    }
     await imapSmtpConnector.withSession(params.runtime, async (runtime) => {
       for (const { candidate, plan, tooLarge } of planned) {
         try {
@@ -3792,36 +3828,34 @@ const storeFirstTexts = async (params: {
             return waiting ? storeMessageText(tx, { messageId: candidate.id, mailboxId: params.mailboxId, text, tooLarge }) : null;
           });
           if (!result) continue;
-          stored.add(candidate.id);
-          if (tooLarge) tooLargeIds.add(candidate.id);
+          settled.add(candidate.id);
+          if (tooLarge) texts.tooLarge.add(candidate.id);
           activity ||= result.activity;
         } catch (error) {
-          const code = normalizeSyncErrorCode(error);
-          if (
-            params.signal.aborted ||
-            code === MAIL_STORAGE_UNAVAILABLE ||
-            code === "MAILBOX_TRANSPORT_CHANGED" ||
-            isTransientProviderFailure(error)
-          )
-            throw error;
-          // The whole message brings its text, so one that is unusual never holds back the others.
-          log.warn("Mail left the text of a large message to its whole download", {
+          const code = normalizeSyncErrorCode(params.signal.aborted ? params.signal.reason : error);
+          if (code === MAIL_STORAGE_UNAVAILABLE || code === "MAILBOX_TRANSPORT_CHANGED") throw error;
+          const lostTurn = code === "SYNC_LEASE_LOST";
+          if (lostTurn || (tooLarge && !params.signal.aborted)) await countFailure(candidate.id, error, { code, tooLarge });
+          if (params.signal.aborted) throw params.signal.reason;
+          if (lostTurn) throw error;
+          log.warn("Mail left the text of a large message to a later step", {
             messageId: candidate.id,
             code,
             ...databaseErrorFacts(error),
           });
+          if (isTransientProviderFailure(error)) return;
         }
       }
     });
   } finally {
     if (activity) mailLive.wake();
-    await invalidateSettledConversations(params.mailboxId, stored);
+    await invalidateSettledConversations(params.mailboxId, settled);
   }
-  return tooLargeIds;
+  return texts;
 };
 
 export const hydrateMessageBatch = async (
-  ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit">,
+  ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit"> & Partial<Pick<JobContext<HydrationInput>, "attempt">>,
   /** The JMAP fixture's transport in tests; production uses HTTPS. */
   options: { jmapTransport?: JmapTransportDependencies } = {},
 ): Promise<{ hydrated: boolean; empty?: boolean; accountDeltaRequired?: true }> => {
@@ -4089,14 +4123,16 @@ export const hydrateMessageBatch = async (
             await assertProviderLeaseActive();
             await assertMailboxTransportFence(transportFence);
             // The texts of large messages come before any attachment, so none waits for another's.
-            const tooLarge = await storeFirstTexts({
+            const { tooLarge, failed } = await storeFirstTexts({
               candidates,
               mailboxId: message.mailbox_id,
               runtime,
               folderPath: folder.path,
               transportFence,
+              skipped: (ctx.attempt ?? 1) > FIRST_TEXT_JOB_ATTEMPTS,
               signal,
             });
+            if ("messageId" in ctx.input) targetError = failed.get(message.id) ?? null;
             await assertProviderLeaseActive();
             // A large message is loaded by itself, in pieces. One that does not lead this batch leads a later one.
             const [lead] = candidates;
@@ -4105,9 +4141,12 @@ export const hydrateMessageBatch = async (
             const batched = large
               ? []
               : candidates.filter(
-                  (candidate) => !tooLarge.has(candidate.id) && (candidate === lead || Number(candidate.size_bytes) <= LARGE_MESSAGE_BYTES),
+                  (candidate) =>
+                    !tooLarge.has(candidate.id) &&
+                    !failed.has(candidate.id) &&
+                    (candidate === lead || Number(candidate.size_bytes) <= LARGE_MESSAGE_BYTES),
                 );
-            for (const messageId of tooLarge) settled.add(messageId);
+            for (const messageId of [...tooLarge, ...failed.keys()]) settled.add(messageId);
             try {
               if (large) {
                 const waiter = `hydrate:${hydrationJobKey(ctx.input)}`;

@@ -30,7 +30,7 @@ import { materializeOutboundMessage } from "./outbound-message-projection";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import { acquireProviderLease, releaseProviderLease } from "./provider-operation-lock";
-import { hydrateMessageBatch, syncFolderBatch } from "./sync-runtime";
+import { hydrateMessageBatch, runSyncFolderJob, syncFolderBatch } from "./sync-runtime";
 
 const DATE = new Date("2026-11-01T12:00:00Z");
 const noHeartbeat = async (): Promise<void> => undefined;
@@ -80,6 +80,8 @@ suiteFor(
   let requested: number[] = [];
   /** The pieces that the jobs asked for, and what the server does before it answers one. */
   let pieces: { uid: number; start: number; maxBytes: number }[] = [];
+  /** What the server does before it answers a request for the text of one large message. */
+  let beforeParts: ((request: { uid: number }) => Promise<void>) | null = null;
   let beforePiece: ((piece: { uid: number; start: number }) => Promise<void>) | null = null;
   /** How the server answers the one command for small sources; the default delivers all of them. */
   let answer: ((deliver: SourceStep, sources: Map<number, Buffer>, signal?: AbortSignal) => Promise<void>) | null = null;
@@ -236,8 +238,8 @@ suiteFor(
       },
     };
   };
-  const runJob = (fixture: Fixture) =>
-    hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId }, heartbeat: async () => undefined, resubmit: () => undefined });
+  const runJob = (fixture: Fixture, attempt = 1) =>
+    hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId }, heartbeat: async () => undefined, resubmit: () => undefined, attempt });
   const attachmentsOf = async (messageId: string) => [
     ...(await sql<{ id: string; short_id: string; filename: string; loaded: boolean; status: string }[]>`
       SELECT attachment.id, attachment.short_id, attachment.filename, blob.complete AS loaded, part.hydration_status AS status
@@ -392,8 +394,15 @@ suiteFor(
         for (const [uid, source] of sources) deliver(uid, source);
       }),
       spyOn(imapSmtpConnector, "fetchMessageParts").mockImplementation(async (config, path, request) => {
+        await beforeParts?.(request);
         const section = folderOf(config.username, path).mails[request.uid - 1]?.section;
         return section ? answerSections({ section }, request.parts) : null;
+      }),
+      spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, path, requests, consume) => {
+        for (const request of requests) {
+          const { source } = folderOf(config.username, path).mails[request.uid - 1]!;
+          if ((await consume({ ...request, expectedSize: source.length, stream: Readable.from([source]) })) === "stop") return;
+        }
       }),
       spyOn(imapSmtpConnector, "fetchSourcePiece").mockImplementation(async (config, path, request) => {
         pieces.push({ uid: request.uid, start: request.start, maxBytes: request.maxBytes });
@@ -407,6 +416,7 @@ suiteFor(
   afterEach(() => {
     answer = null;
     requested = [];
+    beforeParts = null;
     beforePiece = null;
     pieces = [];
   });
@@ -612,10 +622,31 @@ suiteFor(
         },
       },
     });
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({
+      ok: true,
+      data: { data: { state: "loading", extraction: { status: "pending", errorCode: null } } },
+    });
     expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject(loading);
     expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).toMatchObject(loading);
 
+    // A file that waits for a person, and one that Mail never loads, are not "pending".
+    for (const [state, error, code] of [
+      ["failed", "MAIL_SYNC_FAILED", "ATTACHMENTS_LOAD_FAILED"],
+      ["too_large", "MESSAGE_TOO_LARGE", "ATTACHMENTS_TOO_LARGE"],
+    ] as const) {
+      await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5, hydration_error_code = ${error}
+        WHERE id = ${message!.id}::uuid`;
+      expect(await queries["attachment.read"].run(file, agent)).toMatchObject({
+        ok: true,
+        data: { data: { state, extraction: { status: "failed", available: false, errorCode: code } } },
+      });
+      expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject({ ok: false, error: { code } });
+    }
+    await sql`UPDATE mail.message_contents SET hydration_status = 'body', hydration_attempt = 0, hydration_error_code = NULL
+      WHERE id = ${message!.id}::uuid`;
+
     await runJob(fixture);
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "complete" } } });
     expect(await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, agent)).toMatchObject({
       ok: true,
       data: { data: { hydrationStatus: "complete", attachmentsState: "complete", attachments: [{ id: attachment!.short_id }] } },
@@ -690,6 +721,105 @@ suiteFor(
     expect(texts).toEqual(["Text of several-1", "Text of several-2", "Text of several-3"]);
     expect((await stored(fixture)).filter((row) => row.hydration_status === "complete")).toHaveLength(1);
     expect(new Set(pieces.map((piece) => piece.uid)).size).toBe(1);
+  });
+
+  const providerErrors = {
+    "closes the connection": () => Object.assign(new Error("Connection not available"), { code: "NoConnection" }),
+    "does not answer": () => Object.assign(new Error("Socket timeout"), { code: "ETIMEOUT" }),
+    "refuses the command": () => Object.assign(new Error("Command failed"), { responseStatus: "NO" }),
+  };
+  for (const [failure, error] of Object.entries(providerErrors)) {
+    test(`a server that ${failure} for the text parts alone holds back no message`, async () => {
+      const label = `parts-${Object.keys(providerErrors).indexOf(failure)}`;
+      const fixture = await createFixture(label);
+      let asked = 0;
+      beforeParts = async () => {
+        asked += 1;
+        throw error();
+      };
+      answer = async () => undefined;
+      const mails = [largeMail(`${label}-large-1`), largeMail(`${label}-large-2`), mail(`${label}-small-1`), mail(`${label}-small-2`)];
+      // The folder sync reads first texts too, and all four appear.
+      expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ imported: 4, withoutText: 4 });
+      expect(asked).toBeGreaterThan(0);
+      for (let jobs = 0; jobs < 3; jobs += 1) await runJob(fixture);
+      const messages = await stored(fixture);
+      expect(messages.map((message) => message.hydration_status)).toEqual(["complete", "complete", "complete", "complete"]);
+      expect(messages.map((message) => message.hydration_attempt)).toEqual([1, 1, 1, 1]);
+      expect(messages[0]!.plain_text?.trim()).toBe(`Text of ${label}-large-1`);
+    });
+  }
+
+  test("a connection that breaks once for the text parts leaves the text ahead of the attachment", async () => {
+    const fixture = await createFixture("parts-once");
+    let failures = 1;
+    beforeParts = async () => {
+      if (failures === 0) return;
+      failures -= 1;
+      throw providerErrors["closes the connection"]();
+    };
+    expect(await arrive(fixture.folders.INBOX, largeMail("parts-once"))).toMatchObject({ withoutText: 1 });
+    let early: string | null | undefined;
+    beforePiece = async () => {
+      early ??= (await stored(fixture))[0]!.plain_text;
+    };
+    await runJob(fixture);
+    expect(early?.trim()).toBe("Text of parts-once");
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete" }]);
+  });
+
+  test("a message above the limit counts each failed attempt to fetch its text, and gets it when one works", async () => {
+    const size = MAX_IMAP_LITERAL_BYTES + 1;
+    const broken = await createFixture("limit-broken");
+    const once = await createFixture("limit-once");
+    beforeParts = async () => {
+      throw providerErrors["closes the connection"]();
+    };
+    for (const fixture of [broken, once]) {
+      await arrive(fixture.folders.INBOX, largeMail(fixture.account.split("@")[0]!, { size }), mail(`${fixture.account}-small`));
+      await runJob(fixture);
+      const [large] = (await stored(fixture)).filter((message) => message.message_id?.startsWith("<limit"));
+      expect(large).toMatchObject({ hydration_attempt: 1, plain_text: null });
+    }
+    for (let attempt = 2; attempt <= 5; attempt += 1) await runJob(broken);
+    const messages = await stored(broken);
+    const given = messages.find((message) => message.hydration_status !== "complete")!;
+    expect(given).toMatchObject({ hydration_status: "failed", hydration_attempt: 5 });
+    expect(await getMessage({ context, mailboxId: broken.mailboxId, messageId: given.id })).toMatchObject({
+      ok: true,
+      data: { attachmentsState: "too_large" },
+    });
+    // A job that this step ended twice fetches no text and still counts.
+    await runJob(once, 3);
+    expect((await stored(once)).map((message) => message.hydration_attempt).toSorted()).toEqual([1, 2]);
+    beforeParts = null;
+    await runJob(once);
+    expect((await stored(once)).map((message) => message.plain_text?.trim()).toSorted()).toEqual(
+      [`Text of ${once.account}-small`, `Text of ${once.account.split("@")[0]}`].toSorted(),
+    );
+    expect(pieces).toEqual([]);
+  });
+
+  test("a text that ends the job or its turn does not hold back the message", async () => {
+    // Its process stopped twice: the third delivery goes straight to the whole message.
+    const stopped = await createFixture("parts-stopped");
+    beforeParts = async () => {
+      throw Object.assign(new Error("Mail sync lease was lost"), { code: "SYNC_LEASE_LOST" });
+    };
+    const { INBOX } = stopped.folders;
+    INBOX.mails.push(largeMail("parts-stopped"));
+    const asked = spyOn(imapSmtpConnector, "fetchMessageParts");
+    asked.mockClear();
+    const ctx = { input: { folderId: INBOX.id }, heartbeat: async () => undefined, resubmit: () => undefined };
+    expect(await runSyncFolderJob({ ...ctx, attempt: 3 })).toMatchObject({ imported: 1, withoutText: 1 });
+    expect(asked).not.toHaveBeenCalled();
+    // A turn that is lost during this step counts, as one that is lost during a download does.
+    await expect(runJob(stopped)).rejects.toMatchObject({ code: "SYNC_LEASE_LOST" });
+    expect(await stored(stopped)).toMatchObject([{ hydration_attempt: 1, plain_text: null }]);
+    asked.mockClear();
+    await runJob(stopped, 3);
+    expect(asked).not.toHaveBeenCalled();
+    expect(await stored(stopped)).toMatchObject([{ hydration_status: "complete" }]);
   });
 
   test("a piece that fails is loaded again, not the whole message", async () => {

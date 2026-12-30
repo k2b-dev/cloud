@@ -787,7 +787,28 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, fail
  * message the provider keeps listing without a source uses up its attempts and ends as failed.
  * Returns the messages whose attempt was counted.
  */
-export const recordMissingMessageSources = async (messageIds: string[], transportFence: MailboxTransportFence): Promise<string[]> => {
+export const recordMissingMessageSources = (messageIds: string[], transportFence: MailboxTransportFence): Promise<string[]> =>
+  countHydrationAttempt(messageIds, transportFence, { code: "MESSAGE_SOURCE_MISSING" });
+
+/**
+ * Counts an attempt to fetch only the text of a large message, when no download of the whole message
+ * can follow that would count: Mail lost its turn, or the message is too large to load.
+ */
+export const recordFailedFirstText = (
+  messageId: string,
+  transportFence: MailboxTransportFence,
+  failure: { code: string; tooLarge: boolean },
+): Promise<string[]> =>
+  countHydrationAttempt([messageId], transportFence, {
+    code: failure.code,
+    ...(failure.tooLarge ? { lastCode: MESSAGE_TOO_LARGE } : {}),
+  });
+
+const countHydrationAttempt = async (
+  messageIds: string[],
+  transportFence: MailboxTransportFence,
+  { code, lastCode = code }: { code: string; lastCode?: string },
+): Promise<string[]> => {
   const { recorded, events } = await sql.begin(async (tx) => {
     await assertMailboxTransportFence(transportFence, tx);
     // Keeping a conversation locks it before it retries the conversation's failed messages, so the
@@ -806,7 +827,7 @@ export const recordMissingMessageSources = async (messageIds: string[], transpor
       UPDATE mail.message_contents
       SET
         hydration_attempt = hydration_attempt + 1,
-        hydration_error_code = 'MESSAGE_SOURCE_MISSING',
+        hydration_error_code = CASE WHEN hydration_attempt + 1 >= ${MAX_HYDRATION_ATTEMPTS} THEN ${lastCode} ELSE ${code} END,
         hydration_status = CASE WHEN hydration_attempt + 1 >= ${MAX_HYDRATION_ATTEMPTS} THEN 'failed' ELSE hydration_status END
       WHERE id = ANY(${toPgUuidArray(messageIds)}::uuid[])
         AND hydration_status IN ('envelope', 'headers', 'body', 'failed')
