@@ -6,6 +6,7 @@
 import type { EditorState } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { convertHtml, parseClipboardHtml } from "./clipboard-html";
+import type { PendingPaste } from "./clipboard-loading";
 import type { PasteTools } from "./paste";
 import type { Table } from "./table-lines";
 import { parseTsv, tableFromGrid } from "./table-ops";
@@ -133,4 +134,36 @@ export const pasteText = (
   }
   view.dispatch(view.state.replaceSelection(insert), { userEvent: "input.paste", scrollIntoView: true });
   return true;
+};
+
+/** Brings in a paste that waited for this part, where it was meant to go. After a newer step of the person they get it back. */
+export const replayPaste = (view: EditorView, queued: PendingPaste, syncSelection?: (view: EditorView) => void): void => {
+  // Publish a native cell selection before deciding if a newer gesture took over.
+  if (view.dom.isConnected) syncSelection?.(view);
+  const { target, focused, range, clipboard } = queued;
+  const current = view.dom.ownerDocument.getSelection();
+  const currentRange = current?.rangeCount ? current.getRangeAt(0) : null;
+  const sameRange =
+    !range ||
+    (currentRange &&
+      range.startContainer === currentRange.startContainer &&
+      range.endContainer === currentRange.endContainer &&
+      range.startOffset === currentRange.startOffset &&
+      range.endOffset === currentRange.endOffset);
+  if (
+    !queued.valid ||
+    view.state.readOnly ||
+    view.dom.ownerDocument.activeElement !== focused ||
+    (!queued.edited && !sameRange) ||
+    !(target instanceof HTMLElement) ||
+    !target.isConnected
+  )
+    return queued.recover();
+  // Both prose and table cells follow an explicit mapped source selection.
+  // Keep later typing's caret by mapping it through the replay transaction.
+  if (!view.state.selection.eq(queued.selection)) queued.restore = view.state.selection;
+  queued.replaying = true;
+  if (queued.edited) view.dispatch({ selection: queued.selection });
+  target.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
+  if (queued.restore) view.dispatch({ selection: queued.restore });
 };

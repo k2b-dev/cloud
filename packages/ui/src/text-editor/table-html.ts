@@ -13,11 +13,20 @@ export const tableGridHtml = (
   options: { editable: boolean; locale: string; cellHtml: (raw: string, table: T.Table, row: number, column: number) => string },
 ): string => {
   const text = textEditorMessages.resolve([options.locale]).t;
-  const html = gridHtml(
-    t,
-    { cellLabel: (row, column, name) => text.cellLabel({ row, column, name }), actionLabel: (action) => text[action] },
-    (raw, row, column) => options.cellHtml(raw, t, row, column),
-  );
+  const grid = gridHtml(t, {
+    cellLabel: (row, column, name) => text.cellLabel({ row, column, name }),
+    actionLabel: (action) => text[action],
+  });
+  // The cells have the same box as in the editor, their content, and nothing of what only editing needs. The labels in the
+  // grid are escaped, so these patterns meet nothing else.
+  const html = grid
+    .replace(/<button[^>]*k2b-ste-grip.*?<\/button>|<div class="k2b-ste-field".*?<\/span>/g, "")
+    .replace(/(?: data-r="\d+")? role="\w+"/g, "")
+    .replace('class="k2b-ste-addColumn"', "$& disabled")
+    .replace(
+      / data-r="(\d+)" data-c="(\d+)"([^>]*>)/g,
+      (_, r, c, rest) => rest + options.cellHtml(T.gridLine(t, Number(r))?.cells[c]?.text ?? "", t, Number(r), Number(c)),
+    );
   return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
 };
 

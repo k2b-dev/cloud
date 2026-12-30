@@ -9,11 +9,11 @@ import type { InlineFormat } from "./format";
 import type { MenuAction } from "./markdown-table";
 import { inspectClipboard } from "./paste-text";
 import type { Spot, TableTarget, TableTools } from "./table";
-import { CELLS, type Change, escapeCell, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
+import { CELLS, type Change, escapeCell, firstRow, gridLine, hasHeader, insertRow, rowCount, type Table } from "./table-lines";
 import * as T from "./table-ops";
 
 /** No ordinal fallback: only a freshly resolved table/row/column can receive focus. */
-export const focusTableTarget = (view: EditorView, { choose, findWrap, firstRow, tablesIn }: TableTools, target: TableTarget | null) => {
+export const focusTableTarget = (view: EditorView, { choose, findWrap, tablesIn }: TableTools, target: TableTarget | null) => {
   if (!target || !view.dom.isConnected || view.state.readOnly) return;
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === target.tableFrom);
@@ -178,6 +178,27 @@ export const changeTable = (
   if (wrap) choose(view, wrap, { r: target[0]!, c: target[1]! });
 };
 
+/** The place in the source of a cell that is drawn at this point. */
+export const offsetAt = (cell: HTMLElement, source: string, x: number, y: number): number => {
+  const document = cell.ownerDocument;
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const range = caret ? null : document.caretRangeFromPoint?.(x, y);
+  const [node, offset] = caret ? [caret.offsetNode, caret.offset] : [range?.startContainer, range?.startOffset ?? 0];
+  // The result of a formula has no place in its source.
+  if (!node || !cell.contains(node) || source.startsWith("=")) return source.length;
+  const before = document.createRange();
+  before.selectNodeContents(cell);
+  before.setEnd(node, offset);
+  // The signs of the source are not drawn, so its letters are found one after another.
+  let at = 0;
+  for (const letter of before.toString()) {
+    const next = source.indexOf(letter, at);
+    if (next < 0) return source.length;
+    at = next + letter.length;
+  }
+  return at;
+};
+
 /** Cells one paste may write; larger blocks are refused visibly instead of running thousands of transactions. */
 const MAX_PASTE_CELLS = 2000;
 
@@ -238,6 +259,18 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
   choose(view, wrap, at, { r: at.r + grid.length - 1, c: columns - 1 });
 };
 
+/** The cells that a table copied. Any page can write this type, so everything else counts as no cells. */
+const copiedCells = (json: string): string[][] | null => {
+  try {
+    const grid: unknown = JSON.parse(json);
+    const row = (cells: unknown): cells is string[] =>
+      Array.isArray(cells) && cells.length > 0 && cells.every((cell) => typeof cell === "string" && !/[\r\n]/.test(cell));
+    return Array.isArray(grid) && grid.length > 0 && grid.every(row) ? grid : null;
+  } catch {
+    return null;
+  }
+};
+
 /** A paste into the chosen or open cell. */
 export const pasteCells = (view: EditorView, tools: TableTools, wrap: HTMLElement, event: ClipboardEvent) => {
   const { areaOf, choices, findTables, finish, tableHost } = tools;
@@ -253,7 +286,7 @@ export const pasteCells = (view: EditorView, tools: TableTools, wrap: HTMLElemen
   if ("error" in clipboard) return host?.onError(clipboard.error);
   const { html, text, images, files } = clipboard;
   if (images) host?.onDroppedImages?.(images, files);
-  const copied: string[][] | null = data.getData(CELLS) ? JSON.parse(data.getData(CELLS)) : null;
+  const copied = copiedCells(data.getData(CELLS));
   const grid = copied ?? (html ? htmlTableGrid(html) : null) ?? T.parseTsv(text);
   const inline = ((html && convertHtml(html, false)?.markdown) || text).replace(/\s*\r?\n\s*/g, " ");
   const { r0, r1, c0, c1 } = areaOf(choice);

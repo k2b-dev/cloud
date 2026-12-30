@@ -243,18 +243,30 @@ for (const outcome of ["late", "gone"] as const)
       await page.keyboard.type("Dye");
       await page.keyboard.press("Tab");
       await plain("12");
-      const typed = "Before\n\n| Product | Count |\n| :--- | ---: |\n| Paper | 4 |\n| Pens | 7 |\n| Dye | 12 |\n\nAfter";
+      const typed = "Before\n\n| Product | Count |\n| :--- | ---: |\n| Paper | 4 |\n| Pens | 7 |\n| Dye  | 12  |\n\nAfter";
       expect(await text()).toBe(typed);
       expect(requests).toBe(1);
       await page.keyboard.press("Alt+ArrowUp");
       expect(await text()).toBe(typed);
+      // Somebody else adds a row above meanwhile. The action still means the row in which it began.
+      await page.evaluate(() => window.sharedEditorHarness.remoteStructure("insertRow", 1));
+      const waiting = await text();
+      expect(waiting).not.toBe(typed);
       release();
       if (outcome === "late") {
-        await page.waitForFunction((typed) => window.sharedEditorHarness.text() !== typed, typed);
-        expect(await text()).toBe(typed.replace("| Pens | 7 |\n| Dye | 12 |", "| Dye | 12 |\n| Pens | 7 |"));
+        await page.waitForFunction((waiting) => window.sharedEditorHarness.text() !== waiting, waiting);
+        expect(await text()).toBe(waiting.replace("| Pens | 7 |\n| Dye  | 12  |", "| Dye  | 12  |\n| Pens | 7 |"));
+        // The focus is in the cell in which it began, one row further up.
+        expect(
+          await page.evaluate(() => {
+            const field = document.activeElement!;
+            const { activeR, activeC } = field.closest<HTMLElement>(".k2b-ste-table")!.dataset;
+            return field.matches(".k2b-ste-field") && [activeR, activeC];
+          }),
+        ).toEqual(["3", "1"]);
         // The row took the choice along.
         await plain("a\tb");
-        expect(await text()).toContain("| Dye | a | b |");
+        expect(await text()).toMatch(/\| Dye +\| a +\| b +\|/);
         expect(await reported()).toEqual([]);
       } else {
         await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 0);
@@ -263,7 +275,7 @@ for (const outcome of ["late", "gone"] as const)
         await plain("a\tb");
         await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
         expect((await reported()).at(-1)).toBe("recovery:a\tb");
-        expect(await text()).toBe(typed);
+        expect(await text()).toBe(waiting);
         // In the text it goes in as it is.
         await page.locator(".cm-line", { hasText: "After" }).click();
         await page.keyboard.press("End");

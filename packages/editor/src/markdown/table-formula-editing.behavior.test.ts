@@ -4,7 +4,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { TableHost } from "@k2b/ui/text-editor";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import { chooseCell, pressInTable, tableField } from "../../../ui/test/table-field";
+import { chooseCell, pressInTable, tableField, until } from "../../../ui/test/table-field";
 import { tableOptions } from "./table-options.fixture";
 
 // The public browser entry defines Solid controls at import time.
@@ -69,6 +69,7 @@ test("moving a row or a column carries the addresses along and is one undo step"
   const h = mount(table);
   try {
     h.press(1, 1, "ArrowDown");
+    await until(() => h.text() !== table);
     expect(h.text()).toBe(
       "| Item | Price | Sum |\n| --- | --- | --- |\n| Ash | 5 | =SUM(B2:B3) |\n| Oak | 3 | =B3*2 |\n| Elm | 7 | =SUM(Price) |",
     );
@@ -115,6 +116,7 @@ test("an editor without formulas moves its rows and leaves the text of the cells
   const h = mount(table, false);
   try {
     h.press(1, 1, "ArrowDown");
+    await until(() => h.text() !== table);
     expect(h.text()).toContain("| Oak | 3 | =B2*2 |\n| Elm");
   } finally {
     await h.destroy();

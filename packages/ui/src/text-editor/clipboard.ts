@@ -13,3 +13,5 @@ export const loadDeferredParts = (): Promise<void> =>
       throw error;
     },
   ));
+/** For a moment in which nobody waits for them. An action that needs them tries again, and says when it fails. */
+export const preloadParts = (): void => void loadDeferredParts().catch(() => {});

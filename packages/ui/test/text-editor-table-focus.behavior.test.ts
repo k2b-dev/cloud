@@ -1,10 +1,13 @@
-import { expect, test } from "bun:test";
+import { beforeAll, expect, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { loadDeferredParts } from "../src/text-editor/clipboard";
 import { findTables, gridLine } from "../src/text-editor/markdown-table";
 import { runTableAction, type TableFocusTarget, tableGrid, tableHost } from "../src/text-editor/table";
 import { createDomTestHarness } from "./dom";
 import { chooseCell, chosenCell } from "./table-field";
+
+beforeAll(loadDeferredParts);
 
 const initial = "Before\n\n| Item |\n| --- |\n| Paper |\n\nAfter";
 const expanded = "Remote preface\n\nBefore\n\n| Item | New |\n| --- | --- |\n| Paper | Here |\n\nAfter";

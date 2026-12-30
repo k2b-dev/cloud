@@ -37,6 +37,7 @@ else
         toggle(this, false);
       };
       const { TextEditor } = await import("../src/text-editor/TextEditor");
+      await (await import("../src/text-editor/clipboard")).loadDeferredParts();
       const { dialogCore } = await import("../src/feedback/dialog-core");
       // A phone loads the sheet's code with its menus; from then on a tap opens the sheet within the tap.
       if (phone) await (await import("../src/actions/menu-sheet-open")).loadMenuSheet();

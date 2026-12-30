@@ -275,6 +275,8 @@ test.each([
     });
     expect(Math.abs(heights[0]! - heights[1]!)).toBeLessThan(1);
   },
+  // It chooses and opens every cell, and waits for the page after each step.
+  20_000,
 );
 
 test.each([
@@ -338,6 +340,15 @@ test("ranges: Shift, dragging and Ctrl+A; copy, cut, paste and Delete work on th
   ]);
   await page.keyboard.press("Control+z");
   expect(await text(page)).toBe(small);
+
+  // Another page can write the type of copied cells as well. What is no cell counts as text.
+  await cell(page, 1, 0).click();
+  for (const cells of ["{", "[]", "[[1]]", JSON.stringify([["a\n\nb"]])]) {
+    await paste({ "text/plain": "plain", "application/x-k2b-cells": cells });
+    expect((await rowsOf(page))[1]).toEqual(["plain", "two", "three"]);
+    await page.keyboard.press("Control+z");
+    expect(await text(page)).toBe(small);
+  }
 
   await settled(page);
   const [from, to] = [(await cell(page, 1, 1).boundingBox())!, (await cell(page, 2, 2).boundingBox())!];

@@ -34,13 +34,13 @@ import {
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { type Deferred, deferredParts, loadDeferredParts } from "./clipboard";
+import { type Deferred, deferredParts, loadDeferredParts, preloadParts } from "./clipboard";
 import { clipboardLoading } from "./clipboard-loading";
 import { formatLabels, formatMarker, type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { shownCells, tableHtml, tsv } from "./table-copy";
-import { CELLS, escapeHtml, hasHeader } from "./table-lines";
+import { CELLS, escapeHtml, firstRow, hasHeader } from "./table-lines";
 import { actionAllowed } from "./table-ops";
 import { scanTables, type TableScan, tableIssues } from "./table-scan";
 
@@ -240,7 +240,6 @@ const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
   } else selection.setBaseAndExtent(el, 0, el, 0);
 };
 
-const firstRow = (t: T.Table) => (hasHeader(t) ? 0 : 1);
 const shapeOf = (t: T.Table) => `${T.rowCount(t)}x${T.width(t)}:${firstRow(t)}`;
 const renderedDocuments = new WeakMap<HTMLElement, Text>();
 /** The height a table was last drawn with, handed from widget to widget while its shape stays. */
@@ -272,6 +271,11 @@ const bleed = (view: EditorView, wrap: HTMLElement): number => {
     }
   return Math.max(0, Math.min(wanted, Math.floor(start - limit)));
 };
+/** Says that columns go on behind an edge of the grid. */
+const showEdges = (wrap: HTMLElement, left: number, width: number, total: number) => {
+  wrap.toggleAttribute("data-scrolled", left > 0);
+  wrap.toggleAttribute("data-more", left + width < total - 1);
+};
 /** The size at which a grid last got rid of an old scrollbar. */
 const settled = new WeakMap<HTMLElement, string>();
 const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
@@ -299,8 +303,7 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       const drawn = drawnHeights.get(wrap);
       // A hidden editor has no height to remember.
       if (drawn && height > 0) drawn.height = height;
-      wrap.toggleAttribute("data-scrolled", left > 0);
-      wrap.toggleAttribute("data-more", left + width < total - 1);
+      showEdges(wrap, left, width, total);
       if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
       // The grid has another width now, so its height and its scrollbar can be others too.
@@ -357,14 +360,8 @@ class GridWidget extends WidgetType {
     return true;
   }
   override destroy(dom: HTMLElement) {
-    const source = sources.get(dom);
-    if (source) {
-      const draft = source.editor.state.doc.toString();
-      if (draft !== source.base) queueMicrotask(() => source.recover(draft));
-      source.cleanup();
-      source.editor.destroy();
-      sources.delete(dom);
-    }
+    sources.get(dom)?.remove();
+    sources.delete(dom);
   }
   override ignoreEvent() {
     return true;
@@ -376,42 +373,40 @@ class GridWidget extends WidgetType {
   }
 }
 
+/** The Markdown of a table while a person edits it in place of the grid; see `table-source.ts`. */
 type SourceSession = {
   element: HTMLElement;
   editor: EditorView;
-  base: string;
-  recover: (text: string) => void;
-  readOnly: Compartment;
-  cleanup: () => void;
   pending: boolean;
+  setEditable: (on: boolean) => void;
+  /** The table goes. What was not brought into the note comes back to the person. */
+  remove: () => void;
 };
 const sources = new WeakMap<HTMLElement, SourceSession>();
 
 /**
  * Runs something that no first key needs. That part loads as soon as a text has a table. An action that comes earlier
- * waits for it, and goes on only in the text it was meant for.
+ * waits for it, and goes on only while `still` says that it finds what it was meant for.
  */
-const later = (view: EditorView, run: (parts: Deferred) => void): void => {
+const later = (view: EditorView, still: () => boolean, run: (parts: Deferred) => void): void => {
   const parts = deferredParts();
   if (parts) return run(parts);
-  const { doc } = view.state;
-  const failed = () => view.state.facet(tableHost)?.onError("structureFailed");
-  loadDeferredParts().then(() => {
-    if (view.dom.isConnected && view.state.doc.eq(doc)) later(view, run);
-    else if (view.dom.isConnected) failed();
-  }, failed);
+  const failed = () => view.dom.isConnected && view.state.facet(tableHost)?.onError("structureFailed");
+  loadDeferredParts().then(() => (view.dom.isConnected && still() ? run(deferredParts()!) : failed()), failed);
 };
 
 /** Opens the Markdown of one table in its place. */
 export const editTableSource = (view: EditorView, wrap: HTMLElement): void =>
-  later(view, ({ openTableSource }) => openTableSource(view, wrap, sourceTools()));
+  later(
+    view,
+    () => wrap.isConnected,
+    ({ openTableSource }) => openTableSource(view, wrap, sourceTools()),
+  );
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   // While the document opens, the grid keeps the look and the room of one that can be edited.
   const looksEditable = on || view.state.facet(tableHost)?.settling?.() === true;
-  const source = sources.get(wrap);
-  if (source && source.editor.state.readOnly !== (!on || source.pending))
-    source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
+  sources.get(wrap)?.setEditable(on);
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
     const structure = view.state.facet(tableHost)?.structure;
     // A row can already be asked for while the document opens: the host keeps the press until then.
@@ -426,7 +421,10 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   if (grid?.getAttribute("aria-readonly") === String(!on)) return;
   grid?.setAttribute("aria-readonly", String(!on));
   // The menus and a paste load now, so they are there before anybody needs them. A focus tries again.
-  if (looksEditable) loadDeferredParts().catch(() => {});
+  // WebKit would hold back the page's `load` event for them, so they come after it.
+  if (looksEditable)
+    if (document.readyState === "complete") preloadParts();
+    else addEventListener("load", preloadParts, { once: true });
   const field = fieldOf(wrap);
   const waited = field.contentEditable === "false";
   field.contentEditable = on ? "plaintext-only" : "false";
@@ -449,17 +447,17 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
 
 /** Only a reader can focus a cell. For a writer the field says where they are. */
 const dressCells = (view: EditorView, wrap: HTMLElement, on: boolean) =>
-  wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
-    if (on) for (const name of ["role", "tabindex", "aria-label", "aria-readonly", "aria-keyshortcuts"]) cell.removeAttribute(name);
-    else {
-      const { r, c } = spotOf(cell);
-      cell.setAttribute("role", "textbox");
-      cell.setAttribute("aria-readonly", "true");
-      cell.setAttribute("aria-keyshortcuts", "Shift+F10");
-      cell.setAttribute("aria-label", labelOf(view, wrap, { r, c }));
+  wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell, index) => {
+    for (const [name, value] of [
+      ["role", "textbox"],
       // Exactly one grid entry point.
-      cell.tabIndex = cell === wrap.querySelector(".k2b-ste-cell") ? 0 : -1;
-    }
+      ["tabindex", index ? "-1" : "0"],
+      ["aria-label", on ? "" : labelOf(view, wrap, spotOf(cell))],
+      ["aria-readonly", "true"],
+      ["aria-keyshortcuts", "Shift+F10"],
+    ] as const)
+      if (on) cell.removeAttribute(name);
+      else cell.setAttribute(name, value);
   });
 
 /** As wide as the widest row, so text beyond the header's columns stays visible (never hidden). */
@@ -470,40 +468,29 @@ const cells = (t: T.Table) => {
 
 type GridText = Pick<TableHost, "cellLabel" | "actionLabel">;
 
-/**
- * A grid's table and its add buttons. `page` draws the cells of a page without a browser: they have their content and
- * the same box, and none of what only editing needs.
- */
-export const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: number, column: number) => string): string => {
-  const grid = cells(t);
+/** A grid's table, its input field and its add buttons. The cells are still empty; `table-html.ts` fills them for a page. */
+export const gridHtml = (t: T.Table, text: GridText | null): string => {
   const label = (action: Parameters<NonNullable<TableHost["actionLabel"]>>[0], fallback: string) =>
     escapeHtml(text?.actionLabel?.(action) ?? fallback);
   // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
   // Full icon names: icon subsets keep only the names that appear in the bundle.
-  const grip = (kind: "rowMenu" | "columnMenu", c: number) =>
-    page
-      ? ""
-      : `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${kind}" data-c="${c}" aria-label="${label(kind, kind === "rowMenu" ? "Row menu" : "Column menu")}" aria-haspopup="menu"><i class="ti ${kind === "rowMenu" ? "ti-grip-vertical" : "ti-grip-horizontal"}" aria-hidden="true"></i></button>`;
-  const rows = grid.map((row, r) => {
+  const grip = (kind: "rowMenu" | "columnMenu", fallback: string, icon: string, c: number) =>
+    `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${kind}" data-c="${c}" aria-label="${label(kind, fallback)}" aria-haspopup="menu"><i class="ti ${icon}" aria-hidden="true"></i></button>`;
+  const rows = cells(t).map((row, r) => {
     if (r < firstRow(t)) return "";
     const tag = r === 0 ? "th" : "td";
     const drawn = row.map((raw, c) => {
       // A cell beyond the header's columns: email renderers drop it, so it is marked for review.
       const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c ? ' data-extra="1"' : "";
       const placeholder = r === 1 && c === 0 && !raw ? ` data-placeholder="${label("emptyCell", "Type or paste cells")}"` : "";
-      const place = page ? "" : ` data-r="${r}" data-c="${c}"`;
-      const role = page ? "" : ` role="${r === 0 ? "columnheader" : "gridcell"}"`;
-      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra}${role}><div class="k2b-ste-cell"${place}${placeholder}>${page?.(raw, r, c) ?? ""}</div>${c === 0 ? grip("rowMenu", c) : ""}${r === firstRow(t) ? grip("columnMenu", c) : ""}</${tag}>`;
+      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra} role="${r === 0 ? "columnheader" : "gridcell"}"><div class="k2b-ste-cell" data-r="${r}" data-c="${c}"${placeholder}></div>${c === 0 ? grip("rowMenu", "Row menu", "ti-grip-vertical", c) : ""}${r === firstRow(t) ? grip("columnMenu", "Column menu", "ti-grip-horizontal", c) : ""}</${tag}>`;
     });
-    return page ? `<tr>${drawn.join("")}</tr>` : `<tr data-r="${r}" role="row">${drawn.join("")}</tr>`;
+    return `<tr data-r="${r}" role="row">${drawn.join("")}</tr>`;
   });
   const plus = '<i class="ti ti-plus" aria-hidden="true"></i>';
   const row = label("addRow", "Row");
-  const field = page
-    ? ""
-    : '<div class="k2b-ste-field" role="textbox" spellcheck="true" aria-keyshortcuts="Shift+F10"></div><span class="k2b-ste-announcement" aria-live="polite"></span>';
   // The parser of a page puts rows into a table body of its own.
-  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table>${field}<div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn"${page ? " disabled" : ""} aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
+  return `<table role="grid"><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-field" role="textbox" spellcheck="true" aria-keyshortcuts="Shift+F10"></div><span class="k2b-ste-announcement" aria-live="polite"></span><div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn" aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
 };
 
 /** The parts of a grid; its cells are still empty. */
@@ -1008,8 +995,9 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   field.setAttribute("aria-label", edit ? label : `${label}: ${cellAt(wrap, choice.b.r, choice.b.c)?.textContent ?? ""}`);
   const state = edit || choice.composing ? (edit && !edit.over ? "open" : "over") : "chosen";
   if (edit || choice.composing) {
-    const { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, textAlign, padding } = getComputedStyle(cell);
-    Object.assign(field.style, { fontFamily, fontSize, fontWeight, lineHeight, letterSpacing, textAlign, padding });
+    const style = getComputedStyle(cell);
+    for (const name of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textAlign", "padding"] as const)
+      field.style[name] = style[name];
   }
   field.dataset.state = state;
   place(view, wrap);
@@ -1074,28 +1062,6 @@ const open = (view: EditorView, wrap: HTMLElement, offset?: number) => {
   queueSelection(view);
 };
 
-/** The place in the source that is drawn at this point. */
-const offsetAt = (cell: HTMLElement, x: number, y: number): number => {
-  const raw = T.displayCell(cell.dataset.raw ?? "");
-  const document = cell.ownerDocument;
-  const caret = document.caretPositionFromPoint?.(x, y);
-  const range = caret ? null : document.caretRangeFromPoint?.(x, y);
-  const [node, offset] = caret ? [caret.offsetNode, caret.offset] : [range?.startContainer, range?.startOffset ?? 0];
-  // The result of a formula has no place in its source.
-  if (!node || !cell.contains(node) || raw.startsWith("=")) return raw.length;
-  const before = document.createRange();
-  before.selectNodeContents(cell);
-  before.setEnd(node, offset);
-  // The signs of the source are not drawn, so its letters are found one after another.
-  let at = 0;
-  for (const letter of before.toString()) {
-    const next = raw.indexOf(letter, at);
-    if (next < 0) return raw.length;
-    at = next + letter.length;
-  }
-  return at;
-};
-
 /** The row of totals stays the last one; the host marks it when it draws it. */
 const lastRow = (wrap: HTMLElement | null, t: T.Table) => {
   const last = T.rowCount(t) - 1;
@@ -1157,8 +1123,20 @@ export const runTableAction = (
   const index = at();
   const t = tablesIn(view.state)[index];
   // A new row at the end is safe without the server, and the next letters already belong into it.
-  if (!t || view.state.readOnly || action !== "rowBelow" || r < lastRow(findWrap(view, index), t))
-    return later(view, ({ changeTable }) => changeTable(view, tableTools, tableFrom, r, c, action, options));
+  if (!t || view.state.readOnly || action !== "rowBelow" || r < lastRow(findWrap(view, index), t)) {
+    const choice = choices.get(view);
+    const { doc } = view.state;
+    // Others may write until it runs. The chosen cell moves along with that, any other place only counts in this text.
+    const chosen = choice?.table === index && choice.a.r === r && choice.a.c === c ? choice : null;
+    return later(
+      view,
+      () => (chosen ? choices.get(view) === chosen : view.state.doc.eq(doc)),
+      ({ changeTable }) => {
+        const from = chosen ? tableOf(view)!.from : tableFrom;
+        changeTable(view, tableTools, from, chosen?.a.r ?? r, chosen?.a.c ?? c, action, options);
+      },
+    );
+  }
   // The formulas take over a changed title first.
   finish(view);
   const now = tablesIn(view.state)[at()];
@@ -1216,7 +1194,7 @@ const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") 
 };
 
 /** The next cell in one direction; `far` goes to the edge. */
-const step = (t: T.Table, { r, c }: Spot, down: number, right: number, far = false): Spot => ({
+const step = (t: T.Table, { r, c }: Spot, down: number, right: number, far?: boolean): Spot => ({
   r: Math.max(firstRow(t), Math.min(T.rowCount(t) - 1, far && down ? down * Infinity : r + down)),
   c: Math.max(0, Math.min(T.width(t) - 1, far && right ? right * Infinity : c + right)),
 });
@@ -1270,6 +1248,11 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     return;
   }
   const { a, b, edit } = choice;
+  /** Goes on from the chosen cell, or takes the cells up to there with Shift. */
+  const go = (down: number, right: number, far?: boolean) => {
+    const to = step(t, shiftKey ? b : a, down, right, far);
+    choose(view, wrap, shiftKey ? a : to, to);
+  };
   if (mod && !altKey) {
     const letter = key.toLowerCase();
     const format = ({ b: "bold", i: "italic", k: "link" } as const)[letter];
@@ -1295,8 +1278,7 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
       moveInText(view, field, event);
     } else if (arrow) {
       taken();
-      const to = step(t, shiftKey ? b : a, down, right, true);
-      choose(view, wrap, shiftKey ? a : to, to);
+      go(down, right, true);
     }
     return;
   }
@@ -1326,15 +1308,12 @@ const pressKey = (view: EditorView, wrap: HTMLElement, event: KeyboardEvent) => 
     // While a formula is written, the arrow keys move in it.
     taken();
     if (edit && (!edit.over || shiftKey || field.textContent!.startsWith("="))) return moveInText(view, field, event);
-    const to = step(t, shiftKey ? b : a, down, right);
-    if (shiftKey) choose(view, wrap, a, to);
-    else if (down && to.r === a.r) leave(view, wrap, down < 0 ? "before" : "after");
-    else choose(view, wrap, to);
+    if (down && !shiftKey && step(t, a, down, 0).r === a.r) leave(view, wrap, down < 0 ? "before" : "after");
+    else go(down, right);
   } else if (!edit) {
     if (key === "Home" || key === "End") {
       taken();
-      const to = step(t, shiftKey ? b : a, 0, key === "Home" ? -1 : 1, true);
-      choose(view, wrap, shiftKey ? a : to, to);
+      go(0, key === "Home" ? -1 : 1, true);
     } else if (key === "F2") {
       taken();
       open(view, wrap);
@@ -1354,7 +1333,9 @@ const pressCell = (view: EditorView, wrap: HTMLElement, cell: HTMLElement, event
   const same = here && choice.a.r === at.r && choice.a.c === at.c && choice.b.r === at.r && choice.b.c === at.c;
   event.preventDefault();
   if (event.shiftKey && here) choose(view, wrap, choice.a, at);
-  else if (same && !choice.edit) return open(view, wrap, offsetAt(cell, event.clientX, event.clientY));
+  // Without that part the caret goes to the end.
+  else if (same && !choice.edit)
+    return open(view, wrap, deferredParts()?.offsetAt(cell, T.displayCell(cell.dataset.raw ?? ""), event.clientX, event.clientY));
   else choose(view, wrap, at);
   const { a } = choices.get(view) ?? { a: at };
   const page = wrap.ownerDocument.defaultView!;
@@ -1446,8 +1427,7 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
     wrap.querySelectorAll<HTMLElement>(".k2b-ste-columnMenu").forEach((grip) => delete grip.dataset.hovered);
   });
   wrap.addEventListener("scroll", () => {
-    wrap.toggleAttribute("data-scrolled", wrap.scrollLeft > 0);
-    wrap.toggleAttribute("data-more", wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1);
+    showEdges(wrap, wrap.scrollLeft, wrap.clientWidth, wrap.scrollWidth);
     place(view, wrap);
   });
   wrap.addEventListener("keydown", (event) => pressKey(view, wrap, event));
@@ -1565,7 +1545,12 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
 export const formatActiveCell = (view: EditorView, name: InlineFormat): boolean => {
   const wrap = chosenWrap(view);
   if (!wrap || (view.state.readOnly && !sources.get(wrap)?.element.contains(view.dom.ownerDocument.activeElement))) return false;
-  later(view, ({ formatCells }) => formatCells(view, tableTools, wrap, name));
+  const choice = choices.get(view);
+  later(
+    view,
+    () => choices.get(view) === choice,
+    ({ formatCells }) => formatCells(view, tableTools, wrap, name),
+  );
   return true;
 };
 
@@ -1752,10 +1737,42 @@ export const tableGrid = (): Extension => [
 
 /** What `table-changes.ts` uses of this file and its libraries. */
 const tableTools = {
-  ...{ areaOf, cellAtPos, cellDisplayMap: T.cellDisplayMap, cellOf, cells, ChangeSet, choices, choose, currentTable, dispatchChanges },
-  ...{ EditorSelection, EditorState, expectChange, fieldOf, findTables: T.findTables, findWrap, finish },
-  ...{ firstRow, formatLabels, formatMarker, inlineFormat, open, queueSelection, renderCell, restructure },
-  ...{ selectionOffsets, setCellText: T.setCellText, show, sources, sync, tableHost, tableOf, tablesIn, Text, titleOf, write, writeCells },
+  areaOf,
+  cellAtPos,
+  cellDisplayMap: T.cellDisplayMap,
+  cellOf,
+  cells,
+  ChangeSet,
+  choices,
+  choose,
+  currentTable,
+  dispatchChanges,
+  EditorSelection,
+  EditorState,
+  expectChange,
+  fieldOf,
+  findTables: T.findTables,
+  findWrap,
+  finish,
+  formatLabels,
+  formatMarker,
+  inlineFormat,
+  open,
+  queueSelection,
+  renderCell,
+  restructure,
+  selectionOffsets,
+  setCellText: T.setCellText,
+  show,
+  sources,
+  sync,
+  tableHost,
+  tableOf,
+  tablesIn,
+  Text,
+  titleOf,
+  write,
+  writeCells,
 };
 export type TableTools = typeof tableTools;
 

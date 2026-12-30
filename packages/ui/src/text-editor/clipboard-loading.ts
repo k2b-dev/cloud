@@ -1,119 +1,102 @@
 import type { EditorSelection } from "@codemirror/state";
 import { type EditorView, ViewPlugin } from "@codemirror/view";
-import { deferredParts, loadDeferredParts } from "./clipboard";
+import { deferredParts, loadDeferredParts, preloadParts } from "./clipboard";
 import type { TableHost } from "./table";
 import { CELLS } from "./table-lines";
 
-type PendingPaste = {
+/** A paste that waits. Its selection moves along with every change in the text; `replayPaste` brings it in. */
+export type PendingPaste = {
   selection: EditorSelection;
+  /** False when somebody replaced the selected text, or the person selected something else. */
   valid: boolean;
   edited: boolean;
   replaying: boolean;
   restore?: EditorSelection;
+  target: EventTarget | null;
+  focused: Element | null;
+  range: Range | null;
+  clipboard: DataTransfer;
+  recover: () => void;
 };
 
 /** Preload on focus and map a delayed paste through edits at its original target. */
 export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null, syncSelection?: (view: EditorView) => void) =>
   ViewPlugin.define((view) => {
-    let disposed = false;
     let pending: PendingPaste | undefined;
-    const preload = () => {
-      void loadDeferredParts().catch(() => {});
-    };
     const paste = (event: ClipboardEvent) => {
-      const host = getHost(view);
-      const data = event.clipboardData;
+      const { clipboardData: data, target } = event;
       if (view.state.readOnly || deferredParts() || pending?.replaying || !data) return;
-      const field = event.target instanceof Element && event.target.closest(".k2b-ste-field");
-      const cells = data.getData(CELLS);
+      const field = target instanceof Element && target.closest(".k2b-ste-field");
       const text = data.getData("text/plain");
       const html = data.getData("text/html");
       // Plain text needs nothing that is still loading, unless it holds a table or goes into several cells.
-      const waits =
-        html || cells || data.files.length || /[\t|]/.test(text) || (field && (/[\r\n]/.test(text) || field.closest("[data-range]")));
-      if (!waits) return;
+      if (
+        !html &&
+        !data.getData(CELLS) &&
+        !data.files.length &&
+        !/[\t|]/.test(text) &&
+        !(field && (/[\r\n]/.test(text) || field.closest("[data-range]")))
+      )
+        return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (text.length > (host?.maxLength ?? Infinity) || html.length > (host?.maxLength ?? Infinity)) {
-        host?.onError("textTooLarge");
+      const host = getHost(view);
+      // Pictures alone need nothing that is still loading.
+      if (data.files.length && !text && !html && host?.onDroppedImages) {
+        const images = [...data.files].filter((file) => file.type.startsWith("image/"));
+        if (images.length) host.onDroppedImages(images.length, images);
         return;
       }
-      if (pending) {
-        host?.onRecovery(text || html);
-        return;
-      }
+      const recover = () => host?.onRecovery(text || html);
+      if (pending) return recover();
       syncSelection?.(view);
+      // The browser empties the clipboard of the event after it.
       const clipboard = new DataTransfer();
-      clipboard.setData("text/plain", text);
-      if (html) clipboard.setData("text/html", html);
-      if (cells) clipboard.setData(CELLS, cells);
+      for (const type of ["text/plain", "text/html", CELLS]) if (data.getData(type)) clipboard.setData(type, data.getData(type));
       for (const file of data.files) clipboard.items.add(file);
-      const target = event.target;
-      const focused = view.dom.ownerDocument.activeElement;
-      const native = view.dom.ownerDocument.getSelection();
-      const range = native?.rangeCount ? native.getRangeAt(0).cloneRange() : null;
+      const document = view.dom.ownerDocument;
+      const native = document.getSelection();
       const queued: PendingPaste = {
         selection: view.state.selection,
         valid: true,
         edited: false,
         replaying: false,
+        target,
+        focused: document.activeElement,
+        range: native?.rangeCount ? native.getRangeAt(0).cloneRange() : null,
+        clipboard,
+        recover,
       };
       pending = queued;
-      void loadDeferredParts()
-        .catch((error: unknown) => {
-          // In the text, plain text goes in as it is.
-          if (html || field) throw error;
-        })
-        .then(() => {
-          // Publish a native cell selection before deciding if a newer gesture took over.
-          if (!disposed) syncSelection?.(view);
-          const current = view.dom.ownerDocument.getSelection();
-          const currentRange = current?.rangeCount ? current.getRangeAt(0) : null;
-          const sameRange =
-            !range ||
-            (currentRange &&
-              range.startContainer === currentRange.startContainer &&
-              range.endContainer === currentRange.endContainer &&
-              range.startOffset === currentRange.startOffset &&
-              range.endOffset === currentRange.endOffset);
-          if (
-            disposed ||
-            !queued.valid ||
-            view.state.readOnly ||
-            view.dom.ownerDocument.activeElement !== focused ||
-            (!queued.edited && !sameRange) ||
-            !(target instanceof HTMLElement) ||
-            !target.isConnected
-          ) {
-            host?.onRecovery(text || html);
-            return;
-          }
-          // Both prose and table cells follow an explicit mapped source selection.
-          // Keep later typing's caret by mapping it through the replay transaction.
-          if (!view.state.selection.eq(queued.selection)) queued.restore = view.state.selection;
-          queued.replaying = true;
-          if (queued.edited) view.dispatch({ selection: queued.selection });
-          target.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
-          if (queued.restore) view.dispatch({ selection: queued.restore });
-        })
-        .catch(() => host?.onRecovery(text || html))
+      loadDeferredParts()
+        .then(
+          () => deferredParts()!.replayPaste(view, queued, syncSelection),
+          () => {
+            // Plain text goes into the text as it is, if the person is still there.
+            queued.replaying = true;
+            if (html || field || queued.edited || !queued.valid || !view.hasFocus) recover();
+            else target!.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: clipboard }));
+          },
+        )
+        .catch(recover)
         .finally(() => {
           pending = undefined;
         });
     };
-    view.dom.addEventListener("focusin", preload);
+    view.dom.addEventListener("focusin", preloadParts);
     view.dom.addEventListener("paste", paste, true);
     return {
       update(update) {
         if (!pending) return;
         if (pending.replaying) {
-          if (pending.restore) pending.restore = pending.restore.map(update.changes, 1);
+          pending.restore = pending.restore?.map(update.changes, 1);
           return;
         }
         for (const tr of update.transactions) {
           if (tr.docChanged) {
+            const { ranges } = pending.selection;
             tr.changes.iterChangedRanges((from, to) => {
-              for (const range of pending!.selection.ranges) if (from < range.to && to > range.from) pending!.valid = false;
+              if (ranges.some((range) => from < range.to && to > range.from)) pending!.valid = false;
             });
             pending.selection = pending.selection.map(tr.changes, -1);
             pending.edited = true;
@@ -121,8 +104,7 @@ export const clipboardLoading = (getHost: (view: EditorView) => TableHost | null
         }
       },
       destroy() {
-        disposed = true;
-        view.dom.removeEventListener("focusin", preload);
+        view.dom.removeEventListener("focusin", preloadParts);
         view.dom.removeEventListener("paste", paste, true);
       },
     };

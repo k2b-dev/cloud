@@ -22,3 +22,8 @@ export const pressInTable = (root: ParentNode, key: string, extra: KeyboardEvent
   tableField(root).dispatchEvent(event);
   return event;
 };
+
+/** Waits for the first action of a menu or its keys: the part that knows them loads after the editor. */
+export const until = async (done: () => boolean) => {
+  for (let tries = 0; tries < 400 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+};

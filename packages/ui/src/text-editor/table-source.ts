@@ -59,9 +59,8 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
     return element;
   };
   const close = (r: number, c: number, changed: number[] = [], restoreFocus = true) => {
-    sources.get(wrap)?.cleanup();
+    stop();
     sources.delete(wrap);
-    source.destroy();
     overlay.remove();
     delete wrap.dataset.source;
     wrap.style.removeProperty("height");
@@ -278,14 +277,23 @@ export const openTableSource = (view: EditorView, wrap: HTMLElement, tools: Sour
     event.returnValue = "";
   };
   view.dom.ownerDocument.defaultView?.addEventListener("beforeunload", beforeUnload);
+  const stop = () => {
+    view.dom.ownerDocument.defaultView?.removeEventListener("beforeunload", beforeUnload);
+    source.destroy();
+  };
   sources.set(wrap, {
     element: overlay,
     pending: false,
     editor: source,
-    base,
-    readOnly,
-    recover: (text) => host?.onRecovery(text),
-    cleanup: () => view.dom.ownerDocument.defaultView?.removeEventListener("beforeunload", beforeUnload),
+    setEditable: (on) => {
+      const locked = !on || !!sources.get(wrap)?.pending;
+      if (source.state.readOnly !== locked) source.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(locked)) });
+    },
+    remove: () => {
+      const draft = source.state.doc.toString();
+      if (draft !== base) queueMicrotask(() => host?.onRecovery(draft));
+      stop();
+    },
   });
   wrap.style.height = `${wrap.getBoundingClientRect().height}px`;
   wrap.dataset.source = "1";

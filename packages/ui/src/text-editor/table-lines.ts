@@ -57,6 +57,9 @@ export const insertRow = (table: Table, after: number): Change[] => {
   return [{ from: line.to, to: line.to, insert: `${newline}|${"   |".repeat(table.columns)}` }];
 };
 
+/** The first row that the grid shows: an empty header stays hidden. */
+export const firstRow = (table: Table): number => (hasHeader(table) ? 0 : 1);
+
 /** The type of the raw content of copied cells, beside what they show: a formula stays one. */
 export const CELLS = "application/x-k2b-cells";
 

@@ -1,5 +1,5 @@
 /** Toolbar and keyboard commands. Each one is a plain Markdown edit of the selection. */
-import { EditorSelection, type EditorState, Facet, type TransactionSpec } from "@codemirror/state";
+import { type ChangeSpec, EditorSelection, type EditorState, Facet, type Line, type TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
 /** Insertion text follows the editor's inherited locale, including keyboard commands. */
@@ -61,79 +61,60 @@ const inlineCommand = (name: InlineFormat) => (view: EditorView) => {
   return true;
 };
 
-const linePrefix = (pattern: RegExp, prefix: (state: EditorState, n: number) => string) => (view: EditorView) => {
-  if (view.state.readOnly) return false;
-  const { state } = view;
-  const lines = new Set<number>();
-  for (const r of state.selection.ranges)
-    for (let n = state.doc.lineAt(r.from).number; n <= state.doc.lineAt(r.to).number; n++) lines.add(n);
-  const all = [...lines].every((n) => pattern.test(state.doc.line(n).text));
-  const changes = state.changes(
-    [...lines].map((n) => {
-      const line = state.doc.line(n);
-      const m = pattern.exec(line.text);
-      return all && m ? { from: line.from, to: line.from + m[0].length } : { from: line.from, insert: prefix(state, n) };
-    }),
-  );
-  // A caret at the line start follows the new prefix, so the next typed letter lands after it.
-  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: "input.format" });
-  view.focus();
-  return true;
-};
-
-const orderedList = (view: EditorView) => {
+/** Changes the beginning of all selected lines; `edit` gets them from top to bottom. */
+const lineCommand = (edit: (lines: Line[], state: EditorState) => ChangeSpec[]) => (view: EditorView) => {
   if (view.state.readOnly) return false;
   const { state } = view;
   const numbers = new Set<number>();
   for (const range of state.selection.ranges)
     for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) numbers.add(n);
   const lines = [...numbers].sort((a, b) => a - b).map((n) => state.doc.line(n));
-  const marker = /^(\s*)(\d+)\. /;
-  const remove = lines.every((line) => marker.test(line.text));
-  let ordinal = 1;
-  let previous = -1;
-  let indentation = "";
-  const changes = state.changes(
-    lines.map((line) => {
-      const match = marker.exec(line.text);
-      const indent = /^\s*/.exec(line.text)?.[0] ?? "";
-      if (line.number !== previous + 1 || indent !== indentation) {
-        const preceding = line.number > 1 ? marker.exec(state.doc.line(line.number - 1).text) : null;
-        ordinal = match ? Number(match[2]) : preceding?.[1] === indent ? Number(preceding[2]) + 1 : 1;
-      }
-      previous = line.number;
-      indentation = indent;
-      return {
-        from: line.from + indent.length,
-        to: line.from + (match?.[0].length ?? indent.length),
-        insert: remove ? "" : `${ordinal++}. `,
-      };
-    }),
-  );
+  const changes = state.changes(edit(lines, state));
+  // A caret at the line start follows the new prefix, so the next typed letter lands after it.
   view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: "input.format" });
   view.focus();
   return true;
 };
 
-const heading = (level: number) => (view: EditorView) => {
-  if (view.state.readOnly) return false;
-  const { state } = view;
-  const numbers = new Set<number>();
-  for (const range of state.selection.ranges)
-    for (let n = state.doc.lineAt(range.from).number; n <= state.doc.lineAt(range.to).number; n++) numbers.add(n);
+const linePrefix = (pattern: RegExp, prefix: string) =>
+  lineCommand((lines) => {
+    const all = lines.every((line) => pattern.test(line.text));
+    return lines.map(({ from, text }) => (all ? { from, to: from + pattern.exec(text)![0].length } : { from, insert: prefix }));
+  });
+
+const orderedList = lineCommand((lines, state) => {
+  const marker = /^(\s*)(\d+)\. /;
+  const remove = lines.every((line) => marker.test(line.text));
+  let ordinal = 1;
+  let previous = -1;
+  let indentation = "";
+  return lines.map((line) => {
+    const match = marker.exec(line.text);
+    const indent = /^\s*/.exec(line.text)?.[0] ?? "";
+    if (line.number !== previous + 1 || indent !== indentation) {
+      const preceding = line.number > 1 ? marker.exec(state.doc.line(line.number - 1).text) : null;
+      ordinal = match ? Number(match[2]) : preceding?.[1] === indent ? Number(preceding[2]) + 1 : 1;
+    }
+    previous = line.number;
+    indentation = indent;
+    return {
+      from: line.from + indent.length,
+      to: line.from + (match?.[0].length ?? indent.length),
+      insert: remove ? "" : `${ordinal++}. `,
+    };
+  });
+});
+
+const heading = (level: number) => {
   const prefix = `${"#".repeat(level)} `;
-  const lines = [...numbers].sort((a, b) => a - b).map((number) => state.doc.line(number));
-  const remove = lines.every((line) => line.text.startsWith(prefix));
-  const changes = state.changes(
-    lines.map((line) => ({
-      from: line.from,
-      to: line.from + (/^#{1,6} /.exec(line.text)?.[0].length ?? 0),
+  return lineCommand((lines) => {
+    const remove = lines.every((line) => line.text.startsWith(prefix));
+    return lines.map(({ from, text }) => ({
+      from,
+      to: from + (/^#{1,6} /.exec(text)?.[0].length ?? 0),
       insert: remove ? "" : prefix,
-    })),
-  );
-  view.dispatch({ changes, selection: state.selection.map(changes, 1), userEvent: "input.format" });
-  view.focus();
-  return true;
+    }));
+  });
 };
 
 export const commands = {
@@ -165,9 +146,9 @@ export const commands = {
     view.focus();
     return true;
   },
-  bulletList: linePrefix(/^\s*[-*] /, () => "- "),
+  bulletList: linePrefix(/^\s*[-*] /, "- "),
   orderedList,
-  quote: linePrefix(/^> ?/, () => "> "),
+  quote: linePrefix(/^> ?/, "> "),
   link: inlineCommand("link"),
   table: (view: EditorView) => {
     if (view.state.readOnly) return false;

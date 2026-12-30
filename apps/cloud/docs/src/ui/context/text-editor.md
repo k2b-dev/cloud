@@ -127,17 +127,20 @@ one item retain their paragraph breaks. The cursor scrolls into view after paste
 
 The HTML sanitizer, the conversion of pasted tables, and the menu actions and
 formats of a table are not in the editor's first part. They start loading when
-the editor shows a table or receives focus. Selecting cells, typing, every key
-that moves between cells, and a new row at the end work before that.
+the page is loaded and shows a table, or when the editor receives focus.
+Selecting cells, typing, every key that moves between cells, and a new row at
+the end work before that. Until then a second click opens a cell with the caret
+at its end.
 
 A paste that arrives before loading finishes follows its original position
 through typing and unrelated edits. If its selected text is replaced, the person
 moves the selection or focus, or editing becomes unavailable, the editor keeps
 the pasted text in its copyable recovery surface. If loading fails, it does the
 same for HTML and for a paste into a table; plain text goes into the prose as it
-is. A menu action or a format waits as well. It calls `onError` with
-`structureFailed` if loading fails or the text changes first, and the next
-attempt loads again.
+is. Pasted images without text do not wait. A menu action or a format waits as
+well, and follows the selected cell when somebody else changes the table
+meanwhile. It calls `onError` with `structureFailed` if loading fails or the
+person selects another cell first, and the next attempt loads again.
 
 Pasting code into a fenced,
 indented or inline code region preserves the clipboard's plain text, including
