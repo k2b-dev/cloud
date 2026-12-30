@@ -1,6 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import {
-  createComputed,
   createContext,
   createEffect,
   createMemo,
@@ -20,7 +19,6 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
 import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
-import { KeyedFor } from "../internal/keyed-for";
 import { noteTouch } from "../internal/last-touch";
 import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useLocale } from "../intl/locale";
@@ -2929,7 +2927,6 @@ export type ChoiceOption =
       picture?: JSX.Element;
       // an option that holds more is a ChoiceDetailedOption
       end?: never;
-      unavailable?: never;
     };
 
 export type ChoiceProps = {
@@ -2939,7 +2936,7 @@ export type ChoiceProps = {
   name: string;
   /**
    * The few options, all visible: words, a value with its words (and a `person` whose face leads them), or, without
-   * `inline`, a `ChoiceDetailedOption` with an amount, a reason or stronger words.
+   * `inline`, a `ChoiceDetailedOption` with an amount or stronger words.
    */
   options: readonly ChoiceOption[];
   /**
@@ -2986,8 +2983,8 @@ export type ChoiceProps = {
 );
 
 /**
- * An option that shows more than its words and one quiet line: what people compare, what they should notice, or why they
- * cannot choose it. As points, as boxes and as `cards`; a row of `inline` chips has no room for it.
+ * An option that shows more than its words and one quiet line: what people compare, or what they should notice. As
+ * points, as boxes and as `cards`; a row of `inline` chips has no room for it.
  */
 export type ChoiceDetailedOption = {
   /** What the form sends and `onChange` gets. */
@@ -3005,12 +3002,6 @@ export type ChoiceDetailedOption = {
   meta?: ChoiceLine;
   /** The other line `meta` can show: the option keeps the height of the longer one. Only the line shown is heard. */
   reserve?: ChoiceLine;
-  /**
-   * It cannot be chosen, and this says why, such as "Created outside this app": it stays in the list, dimmed, with the
-   * reason under its words. No form sends it, also while it is the chosen one, which it stays until a person chooses
-   * another one or the page changes `value`.
-   */
-  unavailable?: string;
 } & (
   | {
       /**
@@ -3063,15 +3054,6 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const cards = () => props.multiple !== true && props.cards === true;
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
-  let group: HTMLDivElement | undefined;
-  const inputs = () => [...(group?.querySelectorAll<HTMLInputElement>("input.k2-mark-input") ?? [])];
-  /** The option with the focus before the options change. */
-  let held: { input: HTMLInputElement; at: number } | undefined;
-  const hold = () => {
-    const all = inputs();
-    const at = all.findIndex((input) => input === document.activeElement);
-    if (at >= 0) held = { input: all[at]!, at };
-  };
   // read once: an option may bring JSX, its picture
   const options = createMemo(() =>
     props.options.map((option): ChoiceDetailedOption & { short?: string } =>
@@ -3079,21 +3061,14 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
     ),
   );
   const pictures = () => cards() && options().some((option) => option.picture !== undefined);
-  const ends = createMemo(() => {
-    // the first end moves the rows as soon as this changes
-    hold();
-    return !inline() && options().some((option) => option.end !== undefined);
-  });
+  const ends = createMemo(() => !inline() && options().some((option) => option.end !== undefined));
   /** The options hold more than their words, so each needs its own room. */
   const lines = () => !inline() && options().some((option) => detailed(option) || (!cards() && !!option.meta));
-  const locked = (option: { unavailable?: string }) => option.unavailable !== undefined;
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
   const [own, setOwn] = createSignal<readonly string[]>(initial);
   const chosen = () => (props.onChange ? given() : own());
-  // The browser's own marks stay as the person left them until the value changes: a page may answer later, and until
-  // then a press on the option that still shows as chosen has to reach it too.
   const choose = (value: string, on: boolean) => {
     if (props.multiple) {
       const next = on ? [...chosen().filter((each) => each !== value), value] : chosen().filter((each) => each !== value);
@@ -3107,14 +3082,7 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
       props.onChange?.(value);
     }
   };
-  /**
-   * The chosen option is locked. A browser lets the Tab key into a group of points only at the chosen one, and that one
-   * takes no focus, so nobody would reach the others: a locked chosen point leaves the native group (it has no `name`,
-   * which no form sends anyway). The group then has no chosen point, so it asks for none by itself.
-   */
-  const lockedChosen = createMemo(() => !props.multiple && options().some((option) => locked(option) && chosen().includes(option.value)));
-  /** The box that says "choose at least one": the first one a person can choose, or none. */
-  const asks = createMemo(() => options().find((option) => !locked(option))?.value);
+  let group: HTMLDivElement | undefined;
   const onReset = (event: Event) => {
     if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
     setOwn(initial);
@@ -3132,133 +3100,61 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   onMount(() => {
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
-    // An option that is locked, moves or leaves while it has the focus would drop it to the page.
-    const change = () => options().map((option) => [option.end, locked(option)]);
-    // before the page changes: a computation runs ahead of every effect
-    createComputed(() => {
-      change();
-      hold();
-    });
-    createEffect(() => {
-      change();
-      if (!held || !group) return;
-      const { input, at } = held;
-      held = undefined;
-      const now = document.activeElement;
-      if (now && now !== input && now !== document.body) return;
-      const all = inputs();
-      if (input.isConnected && !input.disabled) {
-        if (now !== input) input.focus({ preventScroll: true });
-        return;
-      }
-      const from = input.isConnected ? all.indexOf(input) : at;
-      const next = all.slice(from).find((each) => !each.disabled) ?? all.slice(0, from).findLast((each) => !each.disabled);
-      if (next) return next.focus({ preventScroll: true });
-      // nothing left to choose: the group itself keeps the place, until the person moves on
-      group.tabIndex = -1;
-      group.addEventListener("blur", () => group?.removeAttribute("tabindex"), { once: true });
-      group.focus({ preventScroll: true });
-    });
   });
-  // one set of rows for both places below, so an option that gets its `end` later keeps its input
-  const rows = resolveChildren(() => (
-    <KeyedFor each={options()} by={(option) => option.value}>
-      {(row, index) => {
-        // the same object is no change, also when another option comes, leaves or moves
-        const option = createMemo(row);
-        const on = () => chosen().includes(option().value);
-        const off = () => props.disabled || locked(option());
-        const name = () => (lockedChosen() && on() ? undefined : props.name);
-        /** What the input starts with. From then on `ref` alone writes the two, together and in a certain order. */
-        const first = untrack(() => ({ on: on(), name: name() }));
+  // new rows for each of the two places below: a browser takes the mark off a point that moves while another one has it
+  const rows = () => (
+    <For each={options()}>
+      {(option, index) => {
+        const on = () => chosen().includes(option.value);
         const lineId = createUniqueId();
         /** Its name is its words alone: what stands with them describes it. */
-        const described = () => cards() || detailed(option()) || (!inline() && !!option().meta);
+        const described = () => cards() || detailed(option) || (!inline() && !!option.meta);
         const box = (id: string) => (
-          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the place and the number go to radio points only
           <input
             class="k2-mark-input"
             type={props.multiple ? "checkbox" : "radio"}
-            value={option().value}
-            checked={first.on}
-            name={first.name}
+            name={props.name}
+            value={option.value}
+            checked={on()}
             aria-invalid={field?.invalid ? "true" : undefined}
-            aria-label={described() ? option().label : undefined}
-            aria-describedby={[...(described() ? lineIds(option(), id) : []), field?.described].filter(Boolean).join(" ") || undefined}
-            // the browser counts the points of a native group, and the locked chosen one stands outside it
-            aria-posinset={lockedChosen() ? index() + 1 : undefined}
-            aria-setsize={lockedChosen() ? options().length : undefined}
+            aria-label={described() ? option.label : undefined}
+            aria-describedby={[...(described() ? lineIds(option, id) : []), field?.described].filter(Boolean).join(" ") || undefined}
             // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
             // so the form asks for one, and no box sounds mandatory on its own
-            required={(field?.required && !props.multiple && !lockedChosen()) || undefined}
+            required={(field?.required && !props.multiple) || undefined}
             ref={(input: HTMLInputElement) => {
-              input.defaultChecked = initial.includes(untrack(option).value);
-              const join = (group: string | undefined) => {
-                if (group === undefined) input.removeAttribute("name");
-                else if (input.name !== group) input.name = group;
-              };
-              // A checked point that joins a native group takes the mark from every other one. So one that is not chosen
-              // lets go before it gets its name, and the chosen one takes the mark after it has its name.
-              createRenderEffect(() => {
-                const mark = on();
-                if (!mark) input.checked = false;
-                join(untrack(name));
-                if (mark) input.checked = true;
-              });
-              // The lock alone changes no mark, because the page may still owe an answer to a press: a point that comes
-              // back into the group leaves the mark with the one a person pressed since.
-              createRenderEffect(() => {
-                const group = name();
-                const back = group !== undefined && !input.name && !props.multiple;
-                if (back && (!untrack(on) || inputs().some((other) => other !== input && other.checked))) input.checked = false;
-                join(group);
-              });
+              input.defaultChecked = initial.includes(option.value);
               // the box that is first now: options that change their order hand the sentence on
               if (props.multiple)
                 createRenderEffect(() =>
-                  input.setCustomValidity(option().value === asks() && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                  input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
                 );
             }}
-            disabled={off()}
-            onChange={(event) => choose(option().value, event.currentTarget.checked)}
+            disabled={props.disabled}
+            onChange={(event) => choose(option.value, event.currentTarget.checked)}
           />
         );
         if (cards()) {
-          // a card without a sign brings no empty place for one, so its words keep the distance to the edge
-          const sign = createMemo(() => {
-            const mark = option().picture === undefined ? option().mark : undefined;
-            return mark && <Mark {...mark} />;
-          });
+          const { mark, picture } = option;
           const content = {
-            get picture() {
-              return option().picture;
-            },
-            get visual() {
-              return sign();
-            },
-            get label() {
-              return option().label;
-            },
+            // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+            ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
+            label: option.label,
             get description() {
-              const meta = option().meta;
-              return !detailed(option()) && typeof meta === "string" ? meta : undefined;
+              return !detailed(option) && typeof option.meta === "string" ? option.meta : undefined;
             },
-            get reserve() {
-              const reserve = option().reserve;
-              return typeof reserve === "string" ? reserve : undefined;
-            },
+            reserve: typeof option.reserve === "string" ? option.reserve : undefined,
             get disabled() {
-              return off();
+              return props.disabled;
             },
           };
           return (
             <TileOption
               checked={on()}
               content={content}
-              unavailable={locked(option())}
               lines={(id) => (
-                <Show when={detailed(option())}>
-                  <ChoiceLines option={option()} id={id} />
+                <Show when={detailed(option)}>
+                  <ChoiceLines option={option} id={id} />
                 </Show>
               )}
               input={box}
@@ -3270,15 +3166,15 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
             when={inline()}
             fallback={
               // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-              <label class="k2-choice" data-disabled={off() ? "" : undefined} data-unavailable={locked(option()) ? "" : undefined}>
+              <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
                 <ChoiceMark checked={on()} checkbox={props.multiple}>
                   {box(lineId)}
                 </ChoiceMark>
-                <Show when={option().person}>{(person) => <Avatar {...person()} decorative />}</Show>
-                <Show when={described()} fallback={<span class="k2-choice-text">{option().label}</span>}>
+                <Show when={option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                <Show when={described()} fallback={<span class="k2-choice-text">{option.label}</span>}>
                   <span class="k2-choice-copy">
-                    <span class="k2-choice-text">{option().label}</span>
-                    <ChoiceLines option={option()} id={lineId} />
+                    <span class="k2-choice-text">{option.label}</span>
+                    <ChoiceLines option={option} id={lineId} />
                   </span>
                 </Show>
               </label>
@@ -3286,14 +3182,14 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
           >
             {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
             {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
-            <label class="k2-choice-chip" data-disabled={off() ? "" : undefined}>
+            <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
               {box(lineId)}
               <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
-                <Show when={option().short} fallback={option().label}>
+                <Show when={option.short} fallback={option.label}>
                   {(short) => (
                     <>
                       <span aria-hidden="true">{short()}</span>
-                      <span class="k2-hidden-text">{option().label}</span>
+                      <span class="k2-hidden-text">{option.label}</span>
                     </>
                   )}
                 </Show>
@@ -3302,8 +3198,8 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
           </Show>
         );
       }}
-    </KeyedFor>
-  ));
+    </For>
+  );
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div

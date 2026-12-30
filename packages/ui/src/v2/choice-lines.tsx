@@ -21,20 +21,15 @@ export type ChoiceEnd = {
   meta?: string;
 };
 
-type Details = { end?: ChoiceEnd; meta?: ChoiceLine; reserve?: ChoiceLine; unavailable?: string };
+type Details = { end?: ChoiceEnd; meta?: ChoiceLine; reserve?: ChoiceLine };
 
 /** Whether an option shows more than its words and one plain quiet line. */
 export const detailed = (option: Details) =>
-  option.end !== undefined || option.unavailable !== undefined || typeof option.meta === "object" || typeof option.reserve === "object";
+  option.end !== undefined || typeof option.meta === "object" || typeof option.reserve === "object";
 
 /** The ids of the lines an option shows, in the order they are read. */
 export const lineIds = (option: Details, id: string) =>
-  [
-    option.end && `${id}-end`,
-    option.end?.meta && `${id}-end-meta`,
-    option.meta && id,
-    option.unavailable !== undefined && `${id}-reason`,
-  ].filter((each): each is string => !!each);
+  [option.end && `${id}-end`, option.end?.meta && `${id}-end-meta`, option.meta && id].filter((each): each is string => !!each);
 
 /** The parts of a line in their order. The space belongs to the text: Chromium keeps a space of its own from a screen reader. */
 const partsOf = (line: ChoiceLine): { icon?: string; strong?: string; text?: string } =>
@@ -62,8 +57,8 @@ const Line = (props: { line: ChoiceLine; unseen?: boolean }) => (
 );
 
 /**
- * What an option of a `Choice` shows with its words, in the order it is read: its end, its quiet line and why it cannot
- * be chosen. The ids are those of `lineIds`.
+ * What an option of a `Choice` shows with its words, in the order it is read: its end and its quiet line. The
+ * ids are those of `lineIds`.
  */
 export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element => (
   <>
@@ -97,26 +92,20 @@ export const ChoiceLines = (props: { option: Details; id: string }): JSX.Element
         </span>
       )}
     </Show>
-    <Show when={props.option.unavailable !== undefined}>
-      <span class="k2-choice-reason" id={`${props.id}-reason`}>
-        {props.option.unavailable}
-      </span>
-    </Show>
   </>
 );
 
 /**
  * Every text an option can show, unseen, to measure the room it needs: its words, both quiet lines with their sign and
- * stronger words, and its end with the line below it. The reason counts only for the width of a whole card (`reason`):
- * it takes the full width of its option, below the words and the end.
+ * stronger words, and its end with the line below it.
  */
-const NeededLines = (props: { options: readonly (Details & { label: string })[]; reason?: boolean }) => (
+const NeededLines = (props: { options: readonly (Details & { label: string })[] }) => (
   <div class="k2-choice-need" aria-hidden="true">
     <For each={props.options}>
       {(option) => (
         <>
           <span class="k2-choice-need-words" data-text={option.label} />
-          <For each={[option.meta, option.meta && option.reserve, props.reason ? option.unavailable : undefined]}>
+          <For each={[option.meta, option.meta && option.reserve]}>
             {(line) => (
               <Show when={line}>
                 {(line) => (
@@ -149,7 +138,7 @@ const NeededLines = (props: { options: readonly (Details & { label: string })[];
  * out the options, which stand in it at their full width. Whether something fits does not depend on how the options
  * stand, or on which of its two lines an option shows, so nothing goes back and forth.
  * Cards ask the same once more before that (`k2-choice-fit`): they stand beside each other only where one card has room
- * for every end on one line, and for the lines above and below it.
+ * for every end on one line, and for the lines above it.
  */
 export const ChoiceEnds = (props: { options: readonly (Details & { label: string })[]; cards: boolean; children: JSX.Element }) => {
   const list = (
@@ -164,7 +153,7 @@ export const ChoiceEnds = (props: { options: readonly (Details & { label: string
     <Show when={props.cards} fallback={list}>
       <div class="k2-choice-fit">
         <div class="k2-choice-fit-room">{list}</div>
-        <NeededLines options={props.options} reason />
+        <NeededLines options={props.options} />
       </div>
     </Show>
   );

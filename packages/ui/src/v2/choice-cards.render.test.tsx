@@ -94,7 +94,7 @@ test("a card whose line can change holds the room of the other line without sayi
   expect(html.replace(/<[^>]*>/g, " ")).not.toContain("Die andere");
 });
 
-test("options of words alone, and cards with a plain line, carry nothing of an end or a lock", () => {
+test("options of words alone, and cards with a plain line, carry nothing of an end", () => {
   const plain = ["Abholung", "Lieferung"];
   for (const html of [
     renderToString(() => createComponent(Choice, { name: "way", options: plain })),
@@ -102,7 +102,7 @@ test("options of words alone, and cards with a plain line, carry nothing of an e
     renderToString(() => createComponent(Choice, { name: "way", inline: true, options: [{ value: "a", label: "A", meta: "Erste" }] })),
     renderToString(() => createComponent(Choice, { name: "template", cards: true, options })),
   ])
-    expect(html).not.toMatch(/data-(lines|ends|unavailable)|k2-choice-(copy|end|room|need|meta|reason)|aria-(posinset|setsize)/);
+    expect(html).not.toMatch(/data-(lines|ends)|k2-choice-(copy|end|room|need|meta)/);
 });
 
 test("a column of points shows the quiet line too, which describes the option and is no part of its name", () => {

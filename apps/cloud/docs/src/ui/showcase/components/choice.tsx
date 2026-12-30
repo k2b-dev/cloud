@@ -24,11 +24,6 @@ const invoices = [
   },
   { value: "125", label: "Invoice 125", end: { text: "€12.00 → €32.00", meta: "1 → 2 articles" }, meta: "Pickup" },
 ];
-const slots = [
-  { value: "morning", label: "Morning", meta: "8:00 to 12:00" },
-  { value: "noon", label: "Noon", meta: "12:00 to 15:00", unavailable: "Fully booked. Choose another time or another day." },
-  { value: "evening", label: "Evening", meta: "15:00 to 19:00" },
-];
 const directions = [
   {
     value: "send",
@@ -66,7 +61,6 @@ export default showcase(Choice, {
         one: "One",
         people: "People",
         amounts: "With an amount",
-        locked: "One not possible",
         cards: "Cards",
         pictures: "Cards with a picture",
         several: "Several",
@@ -88,7 +82,6 @@ export default showcase(Choice, {
     "With a picture": { kind: "pictures", label: "How does the data arrive?" },
     People: { kind: "people", label: "Assigned to" },
     "With an amount": { kind: "amounts", label: "Move the article to" },
-    "One not possible": { kind: "locked", label: "Delivery time" },
     Error: { error: true },
     Disabled: { disabled: true },
   },
@@ -98,7 +91,6 @@ export default showcase(Choice, {
     const [delivery, setDelivery] = createSignal(p.error ? "" : "Home delivery");
     const [person, setPerson] = createSignal("Lea Brandt");
     const [invoice, setInvoice] = createSignal("118");
-    const [slot, setSlot] = createSignal("morning");
     const [template, setTemplate] = createSignal("shop");
     const [direction, setDirection] = createSignal("send");
     const [start, setStart] = createSignal("Review");
@@ -115,7 +107,6 @@ export default showcase(Choice, {
         )}
         {p.kind === "people" && <Choice name="person" options={people} value={person()} onChange={setPerson} disabled={p.disabled} />}
         {p.kind === "amounts" && <Choice name="invoice" options={invoices} value={invoice()} onChange={setInvoice} disabled={p.disabled} />}
-        {p.kind === "locked" && <Choice name="slot" options={slots} value={slot()} onChange={setSlot} disabled={p.disabled} />}
         {p.kind === "cards" && (
           <Choice name="template" cards options={templates} value={template()} onChange={setTemplate} disabled={p.disabled} />
         )}
