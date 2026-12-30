@@ -79,7 +79,7 @@ databaseSuite()("an agent that nobody manages any more", () => {
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${ben}::uuid`;
     const [account] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.service_accounts (name, kind) VALUES ('Example program', 'standalone') RETURNING id`;
+    >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Example program ${crypto.randomUUID()}`}, 'standalone') RETURNING id`;
     await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${account!.id}::uuid, ${inner}::uuid)`;
     expect(await listed()).toContain(byGroup.shortId);
   });
@@ -127,7 +127,7 @@ databaseSuite()("an agent that nobody manages any more", () => {
     const agent = await agents.addTeam();
     const [account] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.service_accounts (name, kind) VALUES ('Example program', 'standalone') RETURNING id`;
+    >`INSERT INTO auth.service_accounts (name, kind) VALUES (${`Example program ${crypto.randomUUID()}`}, 'standalone') RETURNING id`;
     expect(said(await add(agent, clara, { id: clara, authority: await inBrowser(clara) }))).toBe("403 FORBIDDEN");
     expect(said(await add(agent, clara, { id: root.id, authority: await asAccount(account!.id) }))).toBe("403 FORBIDDEN");
     // The request still says administrator, and the role is gone or the account is locked.

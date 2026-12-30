@@ -63,12 +63,19 @@ databaseSuite()("the access to a shared agent", () => {
   const use = (principal: Principal) => ({ principal, level: "read" as const });
   const removePerson = (id: string) => localUsers.remove({ id, actor: { userId: crypto.randomUUID(), uid: "example-admin" } });
 
-  /** The ids in `auth.access` of the entries at an agent, in the order in which they were given. */
+  /** The ids in `auth.access` of the entries at an agent, in no order. */
   const entriesAt = async (agent: Agent) =>
     (
       await sql<{ access_id: string }[]>`SELECT link.access_id FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
-        WHERE link.agent_id = ${agent.id}::uuid ORDER BY held.created_at, held.id`
+        WHERE link.agent_id = ${agent.id}::uuid`
     ).map((row) => row.access_id);
+  /** The entry of a person or a group. */
+  const entryOf = async (agent: Agent, holder: string): Promise<string> => {
+    const [entry] = await sql<{ id: string }[]>`SELECT held.id FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
+      WHERE link.agent_id = ${agent.id}::uuid AND ${holder}::uuid IN (held.user_id, held.group_id)`;
+    if (!entry) throw new Error("The entry is missing");
+    return entry.id;
+  };
   const managersOf = async (agent: Agent) =>
     (
       await sql`SELECT 1 FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
@@ -208,16 +215,20 @@ databaseSuite()("the access to a shared agent", () => {
     test("no writer takes it away, whether it is a person or a group", async () => {
       const [anna, ben, program] = [await agents.addPerson(), await agents.addPerson(), await addAccount()];
       const other = await agents.addTeam();
-      for (const last of [manage(person(anna)), manage(group(await addGroup(anna)))]) {
+      const groupId = await addGroup(anna);
+      for (const [holder, last] of [
+        [anna, manage(person(anna))],
+        [groupId, manage(group(groupId))],
+      ] as const) {
         const grants = [last, use(person(ben))];
         for (const agent of [await agents.addTeam({ grants }), await agents.addPrivateChats({ grants })]) {
-          const [id] = await entriesAt(agent);
+          const id = await entryOf(agent, holder);
           for (const [what, lose] of Object.entries(waysToLose(other, ben, program))) {
-            expect(await answer(lose(id!, sql)), what).toBe(LAST_MANAGER);
+            expect(await answer(lose(id, sql)), what).toBe(LAST_MANAGER);
             // The same in a transaction that says at its start what every other rule wants to hear.
             const later = sql.begin(async (tx) => {
               await tx`SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`;
-              await lose(id!, tx).execute();
+              await lose(id, tx).execute();
               await tx`UPDATE ai.agents SET summary = 'Example' WHERE id = ${agent.id}::uuid`;
             });
             expect(await answerOf(later), what).toBe(LAST_MANAGER);
@@ -225,8 +236,8 @@ databaseSuite()("the access to a shared agent", () => {
           // Two of them in one statement: Postgres itself refuses it, or the rule does.
           expect(
             await answer(
-              sql`WITH unlinked AS (DELETE FROM ai.agent_access WHERE access_id = ${id!}::uuid)
-                UPDATE auth.access SET permission = 'read' WHERE id = ${id!}::uuid`,
+              sql`WITH unlinked AS (DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid)
+                UPDATE auth.access SET permission = 'read' WHERE id = ${id}::uuid`,
             ),
           ).not.toBe("accepted");
           expect(await managersOf(agent)).toBe(1);
@@ -265,13 +276,13 @@ databaseSuite()("the access to a shared agent", () => {
     test("a dialog that saves several changes at once can go through a state in between", async () => {
       const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
       const agent = await agents.addTeam({ grants: [manage(person(anna)), use(person(ben))] });
-      const [first, second] = await entriesAt(agent);
+      const [first, second] = [await entryOf(agent, anna), await entryOf(agent, ben)];
       await sql.begin(async (tx) => {
-        await tx`DELETE FROM auth.access WHERE id = ${first!}::uuid`;
-        await tx`UPDATE auth.access SET permission = 'admin' WHERE id = ${second!}::uuid`;
+        await tx`DELETE FROM auth.access WHERE id = ${first}::uuid`;
+        await tx`UPDATE auth.access SET permission = 'admin' WHERE id = ${second}::uuid`;
       });
       expect(await managersOf(agent)).toBe(1);
-      expect(await answer(sql`UPDATE auth.access SET user_id = ${anna}::uuid WHERE id = ${second!}::uuid`)).toBe("accepted");
+      expect(await answer(sql`UPDATE auth.access SET user_id = ${anna}::uuid WHERE id = ${second}::uuid`)).toBe("accepted");
       expect(await managersOf(agent)).toBe(1);
     });
 
@@ -279,7 +290,7 @@ databaseSuite()("the access to a shared agent", () => {
       for (const serializable of [false, true]) {
         const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
         const agent = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben))] });
-        const ids = await entriesAt(agent);
+        const ids = [await entryOf(agent, anna), await entryOf(agent, ben)] as const;
         const take = (id: string, how: (tx: SQL) => Statement) => () =>
           answerOf(
             sql.begin(async (tx) => {
@@ -291,8 +302,8 @@ databaseSuite()("the access to a shared agent", () => {
         const answers = await inLockOrder(
           (holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
           [
-            take(ids[0]!, (tx) => tx`DELETE FROM auth.access WHERE id = ${ids[0]!}::uuid`),
-            take(ids[1]!, (tx) => tx`UPDATE auth.access SET permission = 'read' WHERE id = ${ids[1]!}::uuid`),
+            take(ids[0], (tx) => tx`DELETE FROM auth.access WHERE id = ${ids[0]}::uuid`),
+            take(ids[1], (tx) => tx`UPDATE auth.access SET permission = 'read' WHERE id = ${ids[1]}::uuid`),
           ],
         );
         expect(answers[0]).toBe("accepted");
@@ -342,7 +353,7 @@ databaseSuite()("the access to a shared agent", () => {
       expect(await localGroups.remove({ id: groupId })).toMatchObject({ ok: true });
       for (const agent of [byPerson, byGroup]) {
         expect(await managersOf(agent)).toBe(0);
-        const [entry] = await entriesAt(agent);
+        const entry = await entryOf(agent, ben);
         expect(await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid`).toHaveLength(1);
         const clara = await agents.addPerson();
         expect(
@@ -355,7 +366,7 @@ databaseSuite()("the access to a shared agent", () => {
             }),
           ),
         ).toBe("accepted");
-        expect(await answer(sql`DELETE FROM auth.access WHERE id = ${entry!}::uuid`)).toBe("accepted");
+        expect(await answer(sql`DELETE FROM auth.access WHERE id = ${entry}::uuid`)).toBe("accepted");
         expect(await answer(sql`UPDATE ai.agents SET name = 'Other name' WHERE id = ${agent.id}::uuid`)).toBe("accepted");
         expect(await answer(sql`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`)).toBe("accepted");
       }
@@ -365,10 +376,10 @@ databaseSuite()("the access to a shared agent", () => {
       for (const removedFirst of [true, false]) {
         const [mia, ben] = [await agents.addPerson(), await agents.addPerson()];
         const agent = await agents.addTeam({ grants: [manage(person(mia)), manage(person(ben))] });
-        const [, ofBen] = await entriesAt(agent);
+        const ofBen = await entryOf(agent, ben);
         const steps = [
           async () => said((await removePerson(mia)) as Answer),
-          () => answer(sql`DELETE FROM auth.access WHERE id = ${ofBen!}::uuid`),
+          () => answer(sql`DELETE FROM auth.access WHERE id = ${ofBen}::uuid`),
         ];
         if (!removedFirst) steps.reverse();
         const answers = await inLockOrder(
