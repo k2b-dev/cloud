@@ -341,6 +341,18 @@ Each table is needed for something else:
   An application that takes over its accounts lets them go on entering it. Without the grant,
   it does not start.
 
+The role of the Assistant needs one more right (replace `assistant_role`):
+
+```sql
+GRANT SELECT (owner_user_id, is_default) ON ai.agents TO assistant_role;
+```
+
+**`ai.agents`** is new and holds the [agents](/en/docs/reference/migrations-ai#tables-for-agents)
+of all people. When somebody opens the Assistant, it looks whether they have an agent, and asks
+Core for one if not. Without the grant, the Assistant opens but never asks Core, so people without
+an agent never get one. Its log then says "The Assistant could not find or create the agent of a
+person." Grant only these two columns. The others hold what people write into their agents.
+
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
 that enables accounts itself with `serviceAccounts.setStatus()` also needs

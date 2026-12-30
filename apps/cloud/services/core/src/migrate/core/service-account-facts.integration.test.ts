@@ -149,6 +149,15 @@ const CHECK_BEFORE = `CASE WHEN kind IS NULL THEN owned_by_user_id IS NOT NULL A
       OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
   END`;
 
+/** The check that knew the account of a named thing already, but took an empty text for its name. */
+const CHECK_WITHOUT_NAMES = CHECK_BEFORE.replace(
+  /account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls\([^)]*\) = 0 ELSE/,
+  `num_nonnulls(delegated_user_id, app_id, resource_type, resource_id, owned_by_type, owned_by_id, handle) = 0
+    AND ((account_access IS NOT DISTINCT FROM 'own' AND num_nonnulls(managed_by_app, managed_for_type, managed_for_id) = 0)
+      OR (account_access IS NOT DISTINCT FROM 'owner' AND managed_by_app IS NOT DISTINCT FROM 'core'
+        AND num_nonnulls(managed_for_type, managed_for_id) = 2)) ELSE`,
+);
+
 databaseSuite()("the facts about a service account", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
   useTestAppRegistry(["core", "grids", "mail", "inventory"]);
@@ -517,6 +526,7 @@ databaseSuite()("the facts about a service account", () => {
       expect(await insert(id(102), { type: "NULL", thing: "NULL" })).toBe(FACTS);
       expect(await insert(id(102), { app: "NULL", type: "NULL", thing: "NULL" })).toBe(FACTS);
       expect(["23514 service_accounts_managed_check", FACTS]).toContain(await insert(id(102), { thing: "NULL" }));
+      for (const empty of [{ type: "''" }, { thing: "''" }, { type: "''", thing: "''" }]) expect(await insert(id(102), empty)).toBe(FACTS);
       for (const [column, value] of [
         ["kind", "'agent'"],
         ["delegated_user_id", `'${person}'`],
@@ -541,13 +551,33 @@ databaseSuite()("the facts about a service account", () => {
     }
   });
 
-  test("a database with the check from before gets the new one, and the start after that changes nothing", async () => {
+  test("an app names what its account exists for, too", async () => {
+    const insert = (type: string, thing: string) =>
+      refusal(sql`INSERT INTO auth.service_accounts (id, name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id,
+          account_access, managed_by_app, managed_for_type, managed_for_id)
+        VALUES (${id(120)}::uuid, 'Rule', 'resource_bound', 'inventory', 'item', '7', 'inventory.item', '7', 'own', 'inventory', ${type}, ${thing})`);
+    for (const [type, thing] of [
+      ["", "rule-1"],
+      ["inventory.rule", ""],
+    ] as const)
+      expect(await insert(type, thing)).toBe("23514 service_accounts_facts_check");
+    expect(await insert("inventory.rule", "rule-1")).toBe("accepted");
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${id(120)}::uuid`;
+  });
+
+  test("a database with a check from before gets the new one, and the start after that changes nothing", async () => {
     const wanted = await schema();
+    const install = (check: string) =>
+      sql
+        .unsafe(`ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check,
+          ADD CONSTRAINT service_accounts_facts_check CHECK (${check})`)
+        .simple();
+    await install(CHECK_WITHOUT_NAMES);
+    expect(await schema()).not.toEqual(wanted);
+    await migrate();
+    expect(await schema()).toEqual(wanted);
     await sql`DELETE FROM auth.service_accounts WHERE kind IS NULL`;
-    await sql
-      .unsafe(`ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check,
-        ADD CONSTRAINT service_accounts_facts_check CHECK (${CHECK_BEFORE})`)
-      .simple();
+    await install(CHECK_BEFORE);
     expect(await schema()).not.toEqual(wanted);
     const store = () =>
       refusal(sql`INSERT INTO auth.service_accounts(id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)

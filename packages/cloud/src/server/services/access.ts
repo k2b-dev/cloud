@@ -3,6 +3,7 @@ import type { SQLQuery, TransactionSQL } from "bun";
 import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
+import { AGENT_RESOURCE_TYPE } from "../../ai/agents/contracts";
 import type { CloudResourceRef } from "../../contracts/resource-reference";
 import { sql } from "../../runtime/clients";
 import {
@@ -199,6 +200,9 @@ const mapToAccessEntry = (row: DbAccess): AccessEntry => ({
 // Core Access Service
 // ==========================
 
+/** An entry for it would say something that is not true: it acts with all rights of its person. The database refuses it too. */
+const accountOfPersonalAgent = () =>
+  err.badInput("This is the account of a person's agent. It can do what this person can do, so share with the person instead");
 /** An app looks after the account and may remove it at any time, so it never manages anything. The database refuses it too. */
 const managedAccountCannotManage = () => err.badInput("The account of a Code or of an app cannot receive manage access");
 /** It never gets more than the person who owns it can take away again. The database refuses it too. */
@@ -222,7 +226,12 @@ const managesOnlyOwnObject = () =>
     message: "This account belongs to an object, so it can manage only this object. Everywhere else it can edit at most.",
   });
 
-type AccountOwnerRow = { managed: boolean; own_of_person: boolean; owned_by_type: string | null; owned_by_id: string | null };
+type AccountOwnerRow = {
+  managed: boolean;
+  own_of_person: boolean;
+  owned_by_type: string | null;
+  owned_by_id: string | null;
+};
 const accountOwnerSql = () => sql`account.managed_by_app IS NOT NULL AS managed,
   account.owned_by_user_id IS NOT NULL AND account.account_access = 'own' AS own_of_person, account.owned_by_type, account.owned_by_id`;
 
@@ -322,13 +331,16 @@ export const createAccess = async (
     }
   } else if (principal.type === "service_account") {
     serviceAccountId = principal.serviceAccountId;
-    const [serviceAccount] = await db<AccountOwnerRow[]>`
-      SELECT ${accountOwnerSql()} FROM auth.service_accounts account
+    const [serviceAccount] = await db<(AccountOwnerRow & { of_personal_agent: boolean })[]>`
+      SELECT ${accountOwnerSql()},
+        account.account_access = 'owner' AND account.managed_for_type IS NOT DISTINCT FROM ${AGENT_RESOURCE_TYPE} AS of_personal_agent
+      FROM auth.service_accounts account
       WHERE account.id = ${serviceAccountId}::uuid AND account.status = 'active' FOR SHARE
     `;
     if (!serviceAccount) {
       return fail(err.notFound("Service account"));
     }
+    if (serviceAccount.of_personal_agent) return fail(accountOfPersonalAgent());
     const refusal = permission === "admin" ? manageRefusal(serviceAccount, params.object) : null;
     if (refusal) return refusal;
     if (serviceAccount.own_of_person) {

@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import { type AccessSubject, buildAccessPrincipalTierConditions } from "../server/services/access";
-import { ownAccountOfPersonSql } from "../services/accounts/group-sql";
+import { unlistedAccountOfPersonSql } from "../services/accounts/group-sql";
 import { hasBillableAiPricing } from "../shared/ai-costs";
 import { type AiQuotaConfig, AiQuotaConfigSchema, type AiQuotaIdentity, type AiQuotaSnapshot } from "../shared/ai-quotas";
 import { readAiQuotaConfig, readAiSettingsState } from "./settings";
@@ -166,13 +166,13 @@ export const aiQuotas = {
     });
   },
   async users(search: string, page: number): Promise<{ items: AiQuotaIdentity[]; total: number; page: number; perPage: number }> {
-    // A search never finds the account of a person with rights of its own; the list shows it once it has used AI.
+    // Without a search, everybody who used AI is listed. A personal agent never is: what it uses counts for its person.
     const source = sql`SELECT 'user'::text AS type,u.id,COALESCE(NULLIF(u.display_name,''),u.uid) AS label,
         (SELECT max(started_at) FROM ai.inference_calls WHERE kind='chat' AND user_id=u.id) AS last_used
       FROM auth.users u WHERE (${search}<>'' OR EXISTS(SELECT 1 FROM ai.inference_calls WHERE kind='chat' AND user_id=u.id) OR EXISTS(SELECT 1 FROM ai.conversations c JOIN ai.turns t ON t.conversation_id=c.id WHERE c.created_by_user_id=u.id AND t.run_config->>'assistantChat'='true' AND t.run_config->'mandate' IS NULL))
       UNION ALL SELECT 'service_account',sa.id,sa.name,(SELECT max(started_at) FROM ai.inference_calls WHERE kind='chat' AND service_account_id=sa.id)
       FROM auth.service_accounts sa WHERE CASE WHEN ${search}='' THEN EXISTS(SELECT 1 FROM ai.inference_calls WHERE kind='chat' AND service_account_id=sa.id)
-        ELSE NOT ${ownAccountOfPersonSql()} END`;
+        ELSE NOT ${unlistedAccountOfPersonSql()} END`;
     const filtered = sql`SELECT * FROM (${source}) users WHERE position(lower(${search}) in lower(label))>0 OR id::text=${search}`;
     const [count] = await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM (${filtered}) q`;
     const total = count?.total ?? 0,

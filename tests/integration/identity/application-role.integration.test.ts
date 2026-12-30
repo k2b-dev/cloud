@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
+import { addPageReader, prepareAssistantPage } from "../../../apps/cloud/services/assistant/src/frontend/page.test-fixture";
 import { migrate as changeOverToAgents } from "../../../apps/cloud/services/core/src/migrate/core/agent-changeover";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
@@ -12,6 +13,7 @@ import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-
 import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test-fixture";
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
+import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
@@ -23,7 +25,7 @@ import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/te
 import { createTables, LIBRARY, library, shelvesBefore } from "./service-account-takeover.test-fixture";
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules", "ai.agents"];
+const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
@@ -35,6 +37,8 @@ databaseSuite()("an application with a database role of its own", () => {
   let application: SQL;
   let added: string[];
   let grants: string[];
+  /** What only the role of the Assistant needs. */
+  let assistantGrants: string[];
   // Roles belong to the whole server, so each run has its own.
   const role = `application_${crypto.randomUUID().slice(0, 8)}`;
   const object = { appId: "inventory", resourceType: "item", resourceId: "item-1" };
@@ -127,11 +131,15 @@ databaseSuite()("an application with a database role of its own", () => {
 
     const text = await Bun.file(notes).text();
     const named = [...text.matchAll(/^```sql\n(GRANT .*?)^```$/gms)].map(([, block]) => block!);
-    expect(named).toHaveLength(1);
-    grants = named[0]!
-      .trim()
-      .split("\n")
-      .map((line) => line.replace("application_role", role));
+    expect(named).toHaveLength(2);
+    [grants, assistantGrants] = ["application_role", "assistant_role"].map((name, block) =>
+      named[block]!.trim()
+        .split("\n")
+        .map((line) => {
+          expect(line).toEndWith(` TO ${name};`);
+          return line.replace(name, role);
+        }),
+    ) as [string[], string[]];
     // Also what several queries at a time and a transaction inside need, so not one connection with SET ROLE.
     application = createSql({ max: 4, connection: { role } });
   });
@@ -146,7 +154,7 @@ databaseSuite()("an application with a database role of its own", () => {
     const [session] = await application<{ name: string }[]>`SELECT current_user AS name`;
     expect(session).toEqual({ name: role });
     expect(added).toContain("auth.changeover_disabled_accounts");
-    const granted = grants.flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
+    const granted = [...grants, ...assistantGrants].flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
     expect([...granted.filter((name) => added.includes(name)), ...ONLY_CORE].sort()).toEqual(added);
   });
 
@@ -285,7 +293,7 @@ databaseSuite()("an application with a database role of its own", () => {
         "UPDATE ai.agent_jobs SET state = 'running'",
         "DELETE FROM ai.agent_jobs",
       ];
-      for (const statement of [...writes, ...AGENT_TABLES.map((name) => `SELECT 1 FROM ${name}`)])
+      for (const statement of [...writes, ...[...AGENT_TABLES, "ai.agents"].map((name) => `SELECT 1 FROM ${name}`)])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
       // The role may write any grant, and has no right to look for agents. The rule asks for it.
       const level = (permission: "admin" | "write") => refused(() => updateAccess({ id: grant!.id, permission }));
@@ -316,6 +324,49 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(await sql<{ id: string }[]>`SELECT id FROM ai.agent_jobs`).toEqual([{ id: other.id }]);
     } finally {
       await jobs.cleanUp();
+    }
+  });
+
+  test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {
+    const reader = await addPageReader("reader");
+    const core = sql;
+    const page = prepareAssistantPage();
+    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
+    const told = () => warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("the agent of a person"));
+    let asked = 0;
+    const transport = spyOn(globalThis, "fetch").mockImplementation((async (input: Request) => {
+      expect(new URL(input.url).pathname).toBe("/api/ai/agents/default");
+      asked++;
+      // Core has a role of its own.
+      return Response.json({}, { status: (await ensureDefaultAgent({ userId: reader.id }, { db: core })).ok ? 200 : 500 });
+    }) as unknown as typeof fetch);
+    const open = () =>
+      asApplication(async () => {
+        for (const path of ["/pwa/assistant", "/app/assistant", "/app/assistant/panel"]) {
+          const response = await page.request(reader, `https://cloud.example.test${path}`);
+          await response.text();
+          expect(response.status, path).toBe(200);
+        }
+      });
+    try {
+      await open();
+      expect(asked).toBe(0);
+      // One line, and it names the cause.
+      expect(told()).toEqual([expect.stringContaining("permission denied for table agents")]);
+
+      for (const grant of assistantGrants) await sql.unsafe(grant).simple();
+      await open();
+      expect(asked).toBe(1);
+      expect(told()).toHaveLength(1);
+      expect(await sql`SELECT name FROM ai.agents WHERE owner_user_id = ${reader.id}::uuid AND is_default`.values()).toEqual([["Gustav"]]);
+      // It reads only whether there is one, and nothing that a person writes into an agent.
+      for (const column of ["name", "instructions"])
+        expect(await refused(() => application.unsafe(`SELECT ${column} FROM ai.agents`).simple()), column).toBe("42501");
+    } finally {
+      transport.mockRestore();
+      warnings.mockRestore();
+      page.restore();
+      await sql`DELETE FROM auth.users WHERE id = ${reader.id}::uuid`;
     }
   });
 
