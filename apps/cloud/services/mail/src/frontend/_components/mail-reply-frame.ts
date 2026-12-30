@@ -39,6 +39,17 @@ export type MailReplyFrame = {
   placeholder: () => string;
   /** Reserves the editor's place during hydration and loading. */
   pending?: () => JSX.Element;
+  /** On a phone the message comes first: its reader sees only Reply and Forward, so the editor behind them can wait. */
+  afterText?: {
+    /** This is such a layout now. */
+    applies: Accessor<boolean>;
+    /** The person opened the box, or it stands open since the conversation opened. */
+    opened: Accessor<boolean>;
+    /** The text of the message is on the screen. */
+    textStands: Accessor<boolean>;
+    /** Takes the focus and the first words within the tap on Reply, where the editor's text will be. */
+    field: (field: { ref: (element: HTMLTextAreaElement) => void; onInput: () => void }) => JSX.Element;
+  };
   /** Stands in the box's place when no verified sender can send: why, and who can change it. */
   blocked?: () => JSX.Element;
 };

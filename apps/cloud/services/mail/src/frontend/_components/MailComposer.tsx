@@ -150,6 +150,8 @@ export type MailInlineDraftControls = {
   changed: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
+  /** Takes over what someone wrote in a plain field before the editor stood, with its selection and its focus. */
+  takeOver: (field: HTMLTextAreaElement) => void;
   /** Appends a quoted selection as text; the whole original then stays out, so nothing goes along twice. */
   quoteText: (text: string) => void;
   /** Saves what is typed and gives the edit lease back; the draft stays mounted and takes input again later. */
@@ -1936,6 +1938,7 @@ export default function MailComposer(props: {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
     },
+    takeOver: (field) => editorActions?.takeOver(field),
     quoteText: (text) => {
       setQuoteSource(null);
       if (editorActions) editorActions.appendText(text);

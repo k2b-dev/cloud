@@ -119,6 +119,8 @@ function MessageV2(props: {
   onRespond?: (intent: MailRespondIntent, message: MailWorkspaceMessage) => void;
   /** "Use as new" of the message's "…" (absent where the person cannot write). */
   onDerive?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
+  /** Its text is there to read, or it has none. */
+  onShown: () => void;
   /** Opens a draft that a deed on the message's delivery brought back, in the conversation's reply. */
   onOpenDraft?: ((draftId: string) => void) | undefined;
 }) {
@@ -279,6 +281,10 @@ function MessageV2(props: {
       }
     },
   });
+  // Nothing to wait for: a message of attachments only, or one whose text could not be loaded.
+  createEffect(() => {
+    if (!format() && (!textMissing() || props.message.hydrationStatus === "failed")) props.onShown();
+  });
   let textPlace: HTMLDivElement | undefined;
   onMount(() => {
     if (!textPlace || !textMissing() || props.message.hydrationStatus === "failed") return;
@@ -415,6 +421,7 @@ function MessageV2(props: {
               remoteContent={props.message.remoteContent}
               linksDisabled={linksDisabled()}
               onOpenImageSettings={() => void c().openSettings("images")}
+              onShown={props.onShown}
               frameStyle={MAIL_V2_FRAME_STYLE}
               sharedFontsOrigin={cloudUrl ?? undefined}
               onSelectionChange={() => undefined}
@@ -625,6 +632,11 @@ export default function MailReaderV2(props: {
     cursor: () => data().commentsCursor,
   });
   const [column, setColumn] = createSignal<number>();
+  /** The conversation whose first text is on the screen: the newest message's, or that of the older one it opened at. */
+  const [shownIn, setShownIn] = createSignal<string | null>(null);
+  const shown = (messageId: string) => {
+    if (messageId === (olderMessage() ?? data().detailMessages.at(-1)?.id)) setShownIn(data().selectedConversationId);
+  };
   // One reply per conversation: another conversation, or another mailbox, starts at rest again.
   const reply = createMemo(
     on(
@@ -633,6 +645,7 @@ export default function MailReaderV2(props: {
         data().selectedConversationId
           ? createMailV2Reply({
               chat,
+              textStands: (conversationId) => shownIn() === conversationId,
               width: () => column() ?? Infinity,
               createNote: notes.create,
               summaryWriter: () => {
@@ -1152,6 +1165,7 @@ export default function MailReaderV2(props: {
                           text={props.text}
                           onReply={c().canWrite() ? () => answer(entry.message) : undefined}
                           onRespond={reply()?.shown() ? (intent, message) => respond(intent, message) : undefined}
+                          onShown={() => shown(entry.message.id)}
                           onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
                           onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
                         />

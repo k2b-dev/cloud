@@ -23,6 +23,8 @@ export type MailTextEditorActions = {
   format: (command: "bold" | "italic" | "bulletList" | "link") => void;
   /** Appends text after a blank line, as one step of the person's undo history, also in a shared draft. */
   appendText: (text: string) => void;
+  /** Takes over what someone wrote in a plain field before this editor stood: text, selection and, if it is there, focus. */
+  takeOver: (field: HTMLTextAreaElement) => void;
 };
 
 /** Mail owns templates, attachments and draft replacement; the shared editor owns text and tables. */
@@ -299,6 +301,18 @@ export default function MailTextEditor(props: {
                 const before = doc.toString();
                 value.view.dispatch({
                   changes: { from: doc.length, insert: `${before.endsWith("\n") || !before ? "" : "\n\n"}${text}` },
+                  userEvent: "input.paste",
+                  annotations: isolateHistory.of("full"),
+                });
+              },
+              takeOver: (field) => {
+                // The focus goes first: it ends a word that an input method still composes, so the field holds all of it.
+                if (document.activeElement === field) value.view.focus();
+                if (!field.value) return;
+                value.view.dispatch({
+                  changes: { from: 0, insert: value.view.state.doc.length ? `${field.value}\n\n` : field.value },
+                  selection: { anchor: field.selectionStart, head: field.selectionEnd },
+                  scrollIntoView: true,
                   userEvent: "input.paste",
                   annotations: isolateHistory.of("full"),
                 });

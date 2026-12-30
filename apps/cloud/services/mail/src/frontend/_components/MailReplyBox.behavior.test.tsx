@@ -129,6 +129,9 @@ describe("MailReplyBox", () => {
         text: () => typed,
         changed: () => typed !== "",
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
+        takeOver: (field) => {
+          typed = field.value + typed;
+        },
         quoteText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         release: spyOn({ fn: async () => undefined }, "fn"),
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
@@ -391,6 +394,97 @@ describe("MailReplyBox", () => {
     await Bun.sleep(20);
     expect(dom.root.querySelector("[data-mail-reply-box='note'] textarea")).not.toBeNull();
     expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+  });
+
+  describe("on a phone, where the text of the message comes first", () => {
+    const phone = (over: Partial<NonNullable<MailReplyFrame["afterText"]>> = {}): MailReplyFrame => ({
+      render: () => null,
+      placeholder: () => "",
+      afterText: {
+        applies: () => true,
+        opened: () => false,
+        textStands: () => false,
+        field: ({ ref, onInput }) => <textarea data-first-field ref={ref} on:input={onInput} />,
+        ...over,
+      },
+    });
+    const field = () => dom.root.querySelector<HTMLTextAreaElement>("[data-first-field]");
+    const write = (text: string) => {
+      field()!.value = text;
+      field()!.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    /** Mounts the box and gives it time in which it would have set up an editor that does not wait. */
+    const mountWaiting = async (options: Parameters<typeof mount>[0]) => {
+      let api: MailReplyBoxApi | undefined;
+      const mounted = mount({ ...options, onRegister: (box) => (api = box) });
+      await waitFor(() => Boolean(api));
+      await Bun.sleep(100);
+      return { api: api!, mounted };
+    };
+
+    test("the editor waits for the text", async () => {
+      const [stands, setStands] = createSignal(false);
+      const { mounted } = await mountWaiting({ frame: phone({ textStands: stands }) });
+      expect(requests).toEqual([]);
+      setStands(true);
+      await mounted;
+      expect(posts("/draft-seeds")).toHaveLength(1);
+      expect(mounts).toHaveLength(1);
+    });
+
+    test("a stored reply, an open box and a layout that shows the box do not wait", async () => {
+      await mount({ frame: phone(), drafts: () => [summary()] });
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+      dispose();
+      await mount({ frame: phone({ opened: () => true }) });
+      dispose();
+      await mount({ frame: phone({ applies: () => false }) });
+    });
+
+    test("a reply that a colleague begins meanwhile ends the wait", async () => {
+      const [drafts, setDrafts] = createSignal<ConversationDraftSummary[]>([]);
+      const { mounted } = await mountWaiting({ frame: phone(), drafts });
+      expect(mounts).toHaveLength(0);
+      setDrafts([summary()]);
+      await mounted;
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+      expect(posts("/draft-seeds")).toHaveLength(0);
+    });
+
+    test("a reply that is still being saved shows as soon as its draft exists", async () => {
+      const { keepClosingReply } = await import("./mail-reply-box");
+      const saved = Promise.withResolvers<string | null>();
+      keepClosingReply(`Box${mailbox}`, "Conv01", saved.promise);
+      const { mounted } = await mountWaiting({ frame: phone() });
+      saved.resolve("Draft1");
+      await mounted;
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+    });
+
+    test("Reply gives a field within the call, and the editor takes its words once", async () => {
+      const { api, mounted } = await mountWaiting({ frame: phone() });
+      api.open("reply");
+      expect(dom.document.activeElement === field()).toBe(true);
+      write("Hello Mara");
+      await mounted;
+      expect(field()).toBeNull();
+      expect(typed).toBe("Hello Mara");
+      expect(posts("/draft-seeds")).toHaveLength(1);
+      expect(mounts[0]!.controls.appendText).not.toHaveBeenCalled();
+      expect(localStorage.getItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:pending`)).toBeNull();
+    });
+
+    test("a draft that opens instead never gets the words; they wait beside it", async () => {
+      const { api, mounted } = await mountWaiting({ frame: phone() });
+      api.open("reply");
+      write("Hello Mara");
+      api.openDraft("Draft1");
+      await mounted;
+      expect(field()).toBeNull();
+      expect(typed).toBe("");
+      expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+      expect(localStorage.getItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:meanwhile`)).toBe(JSON.stringify(["Hello Mara"]));
+    });
   });
 
   test("an arrow used before a draft that is gone answers its message once the box fills again", async () => {

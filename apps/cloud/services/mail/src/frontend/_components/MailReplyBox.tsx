@@ -22,6 +22,7 @@ import {
 } from "./mail-compose-windows";
 import type { UnfinishedDraftUpload } from "./mail-composer-attachment-manager";
 import { createDefaultMailComposerPanesLayout } from "./mail-composer-panes";
+import { whenBrowserIdle } from "./mail-composer-preload";
 import type { MailComposerSignatures } from "./mail-composer-signature";
 import { showDeliveryToast } from "./mail-delivery-toast";
 import { messageDeliveryAllowsResponses } from "./mail-message-presentation";
@@ -95,6 +96,11 @@ type Mount =
 type PendingAction = { kind: "append" | "quote"; text: string } | { kind: "sendAt"; at: string } | { kind: "focus" };
 
 class NoVerifiedSender extends Error {}
+
+/** The longest the editor waits for the text of a message on a phone. */
+const TEXT_WAIT_MS = 3_000;
+/** How long the first field keeps a word that is still being composed or dictated after its last change. */
+const WORD_WAIT_MS = 1_000;
 
 /** The modes a frame offers as one choice, in the order of the v1 menu. */
 const frameModes = ["reply", "reply_all", "forward", "note"] as const satisfies readonly MailReplyMode[];
@@ -201,6 +207,13 @@ export default function MailReplyBox(props: {
   const [pending, setPending] = createSignal<PendingAction | null>(null);
   const [controls, setControls] = createSignal<MailInlineDraftControls | null>(null);
   const [scheduledBusy, setScheduledBusy] = createSignal(false);
+  /** On a phone the text of the message comes first; the editor nobody sees yet is set up after it. */
+  const [waiting, setWaiting] = createSignal(false);
+  /** The plain field that takes the focus and the first words within the tap on Reply, until the editor stands. */
+  const [firstField, setFirstField] = createSignal(false);
+  let first: HTMLTextAreaElement | undefined;
+  /** Until when the first field keeps an unfinished word; an input method would write a word cut off there twice. */
+  let wordUntil = 0;
   /** The draft id the mounted composer writes, also after its seed became a draft. */
   const [draftId, setDraftId] = createSignal<string | null>(null);
   // Drafts that left this box (sent or discarded here); the list may name them until its next refresh.
@@ -317,6 +330,9 @@ export default function MailReplyBox(props: {
     const generation = ++loadGeneration;
     loading = true;
     batch(() => {
+      setWaiting(false);
+      // A draft that exists is no place for these words: they wait as a copy to restore (below).
+      if (target.kind === "draft") setFirstField(false);
       setControls(null);
       setMount(null);
       setLoadError(null);
@@ -359,14 +375,16 @@ export default function MailReplyBox(props: {
         editor,
         target.prepared ?? prepareSeed(target.intent, target.message, target.withText, target.quoted),
       ]);
+      while (firstField() && performance.now() < wordUntil && !disposed && generation === loadGeneration)
+        await new Promise((resolve) => setTimeout(resolve, 50));
       if (disposed || generation !== loadGeneration) return false;
       // Read before the composer mounts: text typed while an earlier send held the place.
-      const buffered = storedText("pending");
+      const buffered = firstField() ? "" : storedText("pending");
       batch(() => {
         setMailMode(target.intent);
         setDraftId(null);
         setConsolidated(0);
-        setMount({ key: ++mountKey, kind: "seed", seed, parts, autofocus: Boolean(options.autofocus) });
+        setMount({ key: ++mountKey, kind: "seed", seed, parts, autofocus: Boolean(options.autofocus) && !firstField() });
       });
       // Text typed while an earlier send held the place comes back into the fresh seed, also after navigation.
       if (buffered.trim()) setPending({ kind: "append", text: buffered });
@@ -397,7 +415,11 @@ export default function MailReplyBox(props: {
     if (storedNote) writeSummary = props.frame?.summaryWriter?.();
     if (storedNote || storedText("pending") || meanwhile().length) props.frame?.reveal?.();
     const closing = closingReply(props.mailboxId, props.conversationId);
-    if (!closing) return settle();
+    if (!closing) {
+      const nothingWritten = !storedNote && !storedText("pending") && !meanwhile().length && !replyDraft();
+      if (nothingWritten && props.frame?.afterText?.applies() && !props.frame.afterText.opened()) return setWaiting(true);
+      return settle();
+    }
     // This conversation's reply closed during its first save: show that draft, not an empty reply beside it.
     props.frame?.reveal?.();
     loading = true;
@@ -407,6 +429,31 @@ export default function MailReplyBox(props: {
       loading = false;
       waitsForClosing = false;
       settle({ saved });
+    });
+  });
+  const endWait = () => {
+    if (!untrack(waiting)) return;
+    setWaiting(false);
+    untrack(settle);
+  };
+  createEffect(() => {
+    if (!waiting()) return;
+    const limit = setTimeout(endWait, TEXT_WAIT_MS);
+    onCleanup(() => clearTimeout(limit));
+  });
+  createEffect(() => {
+    const after = props.frame?.afterText;
+    if (!waiting() || !after) return;
+    if (!after.applies()) return endWait();
+    if (!after.textStands()) return;
+    // The next frame draws the text at its height; idle time comes after it.
+    let cancel = () => {};
+    const drawn = requestAnimationFrame(() => {
+      cancel = whenBrowserIdle(endWait, TEXT_WAIT_MS);
+    });
+    onCleanup(() => {
+      cancelAnimationFrame(drawn);
+      cancel();
     });
   });
   // A colleague's new reply draft replaces an untouched seed; a scheduled send ends and the box fills again.
@@ -426,6 +473,35 @@ export default function MailReplyBox(props: {
       { defer: true },
     ),
   );
+
+  /** Puts the caret into a plain field at once: a phone opens its keyboard only for a focus set within the tap. */
+  const writeAtOnce = () => {
+    if (firstField()) return first?.focus({ preventScroll: true });
+    wordUntil = 0;
+    setFirstField(true);
+    if (!first) return;
+    first.value = storedText("pending");
+    first.setSelectionRange(first.value.length, first.value.length);
+    first.focus({ preventScroll: true });
+    const composing = (event: Event) => {
+      const data = event instanceof InputEvent || event instanceof CompositionEvent ? event.data : null;
+      // Dictation and swiped words come in pieces that the phone still corrects.
+      const unfinished = event.type !== "compositionend" && ((event instanceof InputEvent && event.isComposing) || (data?.length ?? 0) > 1);
+      wordUntil = unfinished ? performance.now() + WORD_WAIT_MS : 0;
+    };
+    first.addEventListener("input", composing);
+    first.addEventListener("compositionend", composing);
+  };
+  // The editor stands: it takes the text, the caret and the focus over in one step, so no key falls between the two.
+  createEffect(() => {
+    if (!firstField() || !controls()?.ready()) return;
+    untrack(() => {
+      // The editor keeps the text from now on, also in this place while an earlier send still holds it.
+      storeText("pending", "");
+      if (first) controls()?.takeOver(first);
+      setFirstField(false);
+    });
+  });
 
   // Work for the next draft runs once it takes input: append text, send at a time, or put the caret in the text.
   createEffect(() => {
@@ -577,6 +653,7 @@ export default function MailReplyBox(props: {
       setMode("note");
       setNoteError(null);
     });
+    endWait();
     // The reply draft stays as it is: saved, its lease free for colleagues while the note is written.
     void controls()?.release();
     queueMicrotask(() => noteField?.focus());
@@ -710,6 +787,8 @@ export default function MailReplyBox(props: {
       }
       setSwitchError(null);
       setMode(intent);
+      if (!current && !options.window && source && props.frame?.afterText?.applies() && !replyDraft() && !scheduled() && !justSent())
+        writeAtOnce();
       const changeWhileLoading = !current && !replyDraft() && !scheduled() && !justSent() && (message || intent !== mailMode());
       if (source && (replaceSeed || changeWhileLoading)) {
         void load(
@@ -729,7 +808,8 @@ export default function MailReplyBox(props: {
         return;
       }
       if (options.window) setWindowIntent(intent);
-      setPending(quote ? { kind: "quote", text: quote } : { kind: "focus" });
+      // The editor gets the caret from the first field, where it stands there.
+      setPending(quote ? { kind: "quote", text: quote } : firstField() ? null : { kind: "focus" });
       if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
@@ -1142,11 +1222,21 @@ export default function MailReplyBox(props: {
             })}
           </div>
         </Show>
+        <Show when={firstField()}>
+          <div data-mail-reply-box="first" hidden={mode() === "note"}>
+            {props.frame?.afterText?.field({
+              ref: (element) => {
+                first = element;
+              },
+              onInput: () => storeText("pending", first?.value ?? ""),
+            })}
+          </div>
+        </Show>
         <Show
           when={mount()}
           keyed
           fallback={
-            <Show when={mode() !== "note"}>
+            <Show when={mode() !== "note" && (!firstField() || loadError() || noSender())}>
               <Show
                 when={!props.frame?.pending || loadError() || noSender()}
                 fallback={

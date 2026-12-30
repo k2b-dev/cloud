@@ -417,6 +417,13 @@
 @media not all and (min-width:1024px) {
   .mail-rp.thread .mail-write .mail-reply-frame-body {font-size:16px;line-height:26px}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-reply-frame-body {--mail-caret-room:15px}
+  /* The first words of a reply, before its editor stands: its text begins where the editor's does, at the same height. */
+  .mail-rp.thread .mail-first-words .mail-destination {min-height:45px}
+  .mail-rp.thread .mail-first-words textarea {
+    display:block;box-sizing:border-box;width:100%;min-height:203px;padding:15px 0 0;border:0;outline:none;resize:none;
+    field-sizing:content;background:transparent;font:400 16px/26px var(--k2-font);color:var(--k2-text)
+  }
+  .mail-rp.thread .mail-first-words textarea::placeholder {color:var(--k2-muted);opacity:1}
 }
 @media (min-width:1800px){
   .mail-rp.thread[data-port][data-chat]{--mail-inset:15px}

@@ -29,6 +29,8 @@ export type MailV2Session = {
 export function createMailV2Reply(props: {
   controller: MailboxController;
   chat: () => boolean;
+  /** The text of the opened message of this conversation is on the screen. */
+  textStands: (conversationId: string) => boolean;
   width: () => number;
   summaryWriter: NonNullable<MailReplyFrame["summaryWriter"]>;
   createNote: ReturnType<typeof createMailConversationNotes>["create"];
@@ -183,6 +185,27 @@ export function createMailV2Reply(props: {
     ),
     placeholder: () => props.text().replyPlaceholder,
     pending: () => <Loading rows={4} />,
+    // The chat shows the reply all the time. Only the classic view on a phone hides it behind Reply and Forward.
+    afterText: {
+      applies: () => phone() && !props.chat(),
+      opened: expanded,
+      textStands: () => props.textStands(conversationId),
+      field: (field) => (
+        <div class="mail-write mail-first-words">
+          <div class="mail-destination">
+            <span class="mail-target">
+              {props.text().to} <strong>{toLabel()}</strong>
+            </span>
+          </div>
+          <textarea
+            ref={field.ref}
+            aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
+            placeholder={props.text().replyPlaceholder}
+            onInput={field.onInput}
+          />
+        </div>
+      ),
+    },
     modes: (state) => (
       <>
         <MailReplyModes
