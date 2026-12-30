@@ -579,6 +579,11 @@ describe("New, upload, download and rename", () => {
 
 /** What the messages of the page say, each as one text. */
 const toasts = (tab: Page) => tab.locator(".k2-toast .k2-toast-text").allInnerTexts();
+/** The one message on the page. The first one of a page comes once the page has loaded what draws it. */
+const expectMessage = async (tab: Page, message: string) => {
+  await until("the message", async () => (await toasts(tab)).length > 0);
+  expect(await toasts(tab)).toEqual([message]);
+};
 const ARCHIVE = idOf(6);
 const NO_LONGER = "Der Ordner existiert nicht mehr, oder du hast keinen Zugriff mehr darauf.";
 
@@ -618,7 +623,7 @@ describe("Rights", () => {
       await tab.getByRole("menuitem", { name: "Öffnen" }).waitFor();
       expect(await tab.getByRole("menuitem").allInnerTexts()).toEqual(["Öffnen"]);
       expect(await names(tab)).not.toContain("AAA zuerst.txt");
-      expect(await toasts(tab)).toEqual(["Der neue Name wurde nicht gespeichert. „Stadtgarten“ kannst du nur noch ansehen."]);
+      await expectMessage(tab, "Der neue Name wurde nicht gespeichert. „Stadtgarten“ kannst du nur noch ansehen.");
       expect(files.writes).toEqual([]);
     });
   });
@@ -660,7 +665,7 @@ describe("Rights", () => {
         await tab.getByText(signs[to]).first().waitFor();
         await tab.getByText("„Eins.txt“ wird hochgeladen (1 von 3)").waitFor();
         const why = to === "read" ? "„Archiv“ kannst du nur noch ansehen." : NO_LONGER;
-        expect(await toasts(tab)).toEqual([`2 Dateien wurden nicht hochgeladen: „Vier.txt“, „Fünf.txt“. ${why}`]);
+        await expectMessage(tab, `2 Dateien wurden nicht hochgeladen: „Vier.txt“, „Fünf.txt“. ${why}`);
         arrive();
         await tab.getByText("3 Dateien hochgeladen").first().waitFor();
         expect(inFolder(files, GARDEN, three)).toEqual(three);
@@ -685,10 +690,12 @@ describe("Rights", () => {
         await tab.getByText("„Eins.txt“ hochgeladen").first().waitFor();
         expect(inFolder(others, GARDEN, ["Eins.txt"])).toEqual(["Eins.txt"]);
       });
-      // A question for another name, a name that is typed, and files that are chosen: Back leaves them open.
-      for (const [what, begin, finish] of [
+      // Back leaves a question for another name and a name that is typed open. It closes the chooser for files, but that
+      // stays when a storage that opens slowly arrives behind it.
+      for (const [what, from, begin, finish] of [
         [
           "another name for a file",
+          ARCHIVE,
           async (tab: Page, files: FakeFiles) => {
             await press(inNav(tab, GARDEN));
             await tab.waitForURL(`**${garden}`);
@@ -706,6 +713,7 @@ describe("Rights", () => {
         ],
         [
           "a new name",
+          ARCHIVE,
           async (tab: Page) => {
             await press(inNav(tab, GARDEN));
             await entry(tab, PLANS).waitFor();
@@ -724,12 +732,21 @@ describe("Rights", () => {
         ],
         [
           "files being chosen",
-          async (tab: Page) => {
-            await press(inNav(tab, GARDEN));
-            await tab.waitForURL(`**${garden}`);
+          GARDEN,
+          async (tab: Page, files: FakeFiles) => {
+            const wait = Promise.withResolvers<void>();
+            let asked = false;
+            files.before = ({ path }) => {
+              if (path !== `/entries/${ARCHIVE}/view`) return;
+              asked = true;
+              return wait.promise;
+            };
+            await press(inNav(tab, ARCHIVE));
+            await until("the storage on its way", () => asked);
             await openNew(tab, "Hochladen");
             await tab.locator("dialog[open] .k2b-dropzone").waitFor();
-            await tab.goBack();
+            files.before = () => {};
+            wait.resolve();
           },
           async (tab: Page, files: FakeFiles) => {
             await pick(tab, async () => {}, [text("Gewählt.txt")]);
@@ -739,7 +756,7 @@ describe("Rights", () => {
         ],
       ] as const) {
         const files = usual();
-        await inFiles(browser, files, { path: `/app/files/${ARCHIVE}` }, async ({ tab }) => {
+        await inFiles(browser, files, { path: `/app/files/${from}` }, async ({ tab }) => {
           await begin(tab, files);
           await tab.waitForURL(`**/${ARCHIVE}`);
           await until(`Archiv under ${what}`, async () => (await tab.title()) === "Archiv");
@@ -751,6 +768,29 @@ describe("Rights", () => {
         });
       }
     });
+
+  test("the message comes also when the page has not loaded yet what draws it", async () => {
+    const files = usual();
+    await inFiles(browser, files, { path: garden }, async ({ tab }) => {
+      await entry(tab, PLANS).focus();
+      await tab.keyboard.press("F2");
+      await field(tab).fill("Halb getippt");
+      const late = Promise.withResolvers<void>();
+      const scripts: string[] = [];
+      await tab.route("**/*.js", async (route) => {
+        scripts.push(route.request().url());
+        await late.promise;
+        await route.fallback();
+      });
+      change(files, GARDEN, "nothing");
+      await tab.getByText(signs.nothing).first().waitFor();
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      await until("the script of the messages", () => scripts.length > 0);
+      expect(await toasts(tab)).toEqual([]);
+      late.resolve();
+      await expectMessage(tab, `Der neue Name wurde nicht gespeichert. ${NO_LONGER}`);
+    });
+  });
 
   test("a storage that opens slowly still opens when the one from before is lost meanwhile", async () => {
     const files = usual();
@@ -781,8 +821,7 @@ describe("Rights", () => {
         const lose = async (tab: Page, said: string) => {
           change(files, GARDEN, to);
           await tab.getByText(signs[to]).first().waitFor();
-          await until("the message", async () => (await toasts(tab)).length > 0);
-          expect(await toasts(tab)).toEqual([`${said} ${why}`]);
+          await expectMessage(tab, `${said} ${why}`);
           expect(await tab.getByRole("dialog").count()).toBe(0);
           expect(await tab.getByText("wird hochgeladen").count()).toBe(0);
         };
@@ -825,8 +864,7 @@ describe("Rights", () => {
         // Cloud took the name just before the right was lost, or it did not.
         if (stored) files.storages.find(({ id }) => id === GARDEN)!.permission = "write";
         wait.resolve();
-        await until("the message", async () => (await toasts(tab)).length > 0);
-        expect(await toasts(tab)).toEqual([stored ? "In „Beete neu“ umbenannt" : "Der neue Name wurde nicht gespeichert. FORBIDDEN"]);
+        await expectMessage(tab, stored ? "In „Beete neu“ umbenannt" : "Der neue Name wurde nicht gespeichert. FORBIDDEN");
       });
     }
   });
@@ -851,8 +889,7 @@ describe("Rights", () => {
         change(files, GARDEN, "read");
         await tab.getByText(signs.read).waitFor();
         wait.resolve();
-        await until("the message", async () => (await toasts(tab)).length > 0);
-        expect(await toasts(tab)).toEqual([`${said} „Stadtgarten“ kannst du nur noch ansehen.`]);
+        await expectMessage(tab, `${said} „Stadtgarten“ kannst du nur noch ansehen.`);
         expect(await tab.getByRole("dialog").count()).toBe(0);
       });
     }
@@ -995,10 +1032,9 @@ describe("Rights", () => {
           };
           expect({ what, ...ways }).toEqual({ what, new: 0, menu: 0, dialog: 0, focus: true, drop: true });
           expect(await entry(tab, inside).count()).toBe(1);
-          expect({ what, said: await toasts(tab) }).toEqual({
-            what,
-            said: what === "files are being chosen" ? ["Es wurde nichts hochgeladen. „Beetpläne“ kannst du nur noch ansehen."] : [],
-          });
+          if (what === "files are being chosen")
+            await expectMessage(tab, "Es wurde nichts hochgeladen. „Beetpläne“ kannst du nur noch ansehen.");
+          else expect({ what, said: await toasts(tab) }).toEqual({ what, said: [] });
           files.before = () => {};
           wait.resolve();
           await end(tab);
@@ -1099,7 +1135,7 @@ describe("Rights", () => {
         await tab.getByText("oder du hast keinen Zugriff").first().waitFor();
         const text = await tab.locator("body").innerText();
         for (const gone of ["Pachtvertrag", "Beetpläne", "Halb getippt", "wird hochgeladen"]) expect(text).not.toContain(gone);
-        expect(await toasts(tab)).toEqual([`${said} ${NO_LONGER}`]);
+        await expectMessage(tab, `${said} ${NO_LONGER}`);
         expect(await tab.getByRole("dialog").count()).toBe(0);
         // What the browser keeps for Back is gone as well.
         expect(await tab.evaluate(() => JSON.stringify({ ...sessionStorage, state: history.state }))).not.toContain("Pachtvertrag");

@@ -86,7 +86,7 @@ export const topEntry = (tab: Page) =>
       area = area.parentElement;
     const edge = (area ?? document.documentElement).getBoundingClientRect().top;
     const head = list.querySelector("thead")?.getBoundingClientRect().height ?? 0;
-    const entries = [...list.querySelectorAll<HTMLElement>("tbody tr, .k2-tile, .k2-row")].filter((row) => row.querySelector("a[href]"));
+    const entries = [...list.querySelectorAll<HTMLElement>("tbody tr, [role=listitem]")].filter((row) => row.querySelector("a[href]"));
     const first = entries.find((row) => row.getBoundingClientRect().top >= edge + head - 1);
     return {
       id: first?.querySelector("a[href]")?.getAttribute("href") ?? null,
@@ -102,7 +102,7 @@ export const middleOf = async (what: Locator) => {
 export const under = (tab: Page, x: number, y: number) =>
   tab.evaluate(
     ([left, top]) =>
-      document.elementFromPoint(left!, top!)?.closest("tr, .k2-tile, .k2-row")?.querySelector("a[href]")?.getAttribute("href") ?? null,
+      document.elementFromPoint(left!, top!)?.closest("tbody tr, [role=listitem]")?.querySelector("a[href]")?.getAttribute("href") ?? null,
     [x, y],
   );
 export const scroll = async (tab: Page, by: number) => {
