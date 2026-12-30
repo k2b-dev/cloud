@@ -103,6 +103,9 @@ suiteFor(
     expect((await send({ content: text("First question") })).status).toBe(201);
   };
 
+  /** The message of an answer, without the time at which it left the model's text. Everything else stays the same. */
+  const sentMessage = (answer: Answer): object => Object.assign({}, answer.body.message, { compactedAt: null });
+
   // ---- the key
   test("the same key gives the first answer: at once, after the turn, and after the message left the model's text", async () => {
     await save("Quote for linen", 0);
@@ -114,8 +117,7 @@ suiteFor(
       const answer = await send(body);
       expect(answer.status).toBe(200);
       expect(answer.body.turn.id).toBe(first.body.turn.id);
-      // The message says by now whether it left the model's text; everything else stays the same.
-      expect(Object.assign({}, answer.body.message, { compactedAt: null })).toEqual(first.body.message);
+      expect(sentMessage(answer)).toEqual(sentMessage(first));
       const asked = await anna("GET", `/sends/${body.key}`);
       expect(asked.body.sent.turn?.id).toBe(first.body.turn.id);
     };

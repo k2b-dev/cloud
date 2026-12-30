@@ -6,6 +6,7 @@ import { accounts } from "../services";
 import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
+import * as platformSettings from "../services/settings";
 import { processAiDictation } from "./dictation-runtime";
 import { aiDictations } from "./dictations";
 import { AiTurnExecutor } from "./executor";
@@ -68,6 +69,8 @@ suiteFor(
   beforeAll(async () => {
     if (!testInfra.database) return;
     database = await useMigratedDatabase("ai_former_project");
+    // Many requests of one person in a row are the subject here, not how many they may make.
+    await platformSettings.set("security.rate_limit_per_second", 100_000);
     for (const name of ["owner", "member", "manager", "stranger"] as const) {
       const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
         VALUES(${`former-${name}`},'local','user',${name}) RETURNING id`;
