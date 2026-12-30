@@ -248,7 +248,6 @@ The preview keeps its shape in every state, so the page does not move. Its icon 
 Use it to show files without a download: pictures, PDFs, tables, videos, audio and text. It works over the whole screen or, with `embedded`, inside a pane. It only shows files. To edit one, open your editor.
 
 - **Over the page:** render the component to open it, and remove it in `onClose`.
-  Over a window wider than 880 px the controls float over the file: the name and Close at the top left, the commands at the top right, page and zoom with the file strip at the bottom, and an arrow at each side. On a phone one flat line stays at the top and the file strip at the bottom; page, zoom and rotation are in **More actions**.
 - **In a pane:** set `embedded` and give the parent a height. People can expand it to the whole screen and return to the same place in the document. Without `index` it tracks the open file itself.
 - **In place** in a column, panel, dialog, tab or unfolded result, reserve the height and use `embedded compact`. The file fills the width with square corners and one strip of tools below. Put **Open large preview** (`arrows-maximize`) in the surrounding head. Use the same handler for `onOpen` and pass the page from `onPageChange` to the large item's `page`.
 - **Text files** need `renderers={lightboxRenderers}` from `@k2b/ui`, its full stylesheet and a `.k2b-ui` ancestor. On a page with only `v2.css` pass `renderers={null}`; text files then show their details and a download.
@@ -296,13 +295,13 @@ import { Lightbox } from "@k2b/ui/v2";
 - `i`: open or close the panel with the details.
 - In a PDF: Home and End for the first and last page, Ctrl or Command with F to search and with P to print.
 
-**Panel:** one panel on the right shows the pages of a PDF, the sheets of a workbook, the settings of a CSV file, and the details of every file. The **Details** button at the top right opens and closes it. By default it is open in a viewer wider than 1120 px and closed in a pane; `initialPages` changes that. Up to 880 px it comes from below, and with `compact` there is none. Pass `facts` on an item to add what your application knows, such as who changed the file and when. [Panel](/en/ui/content/media#panel) shows an example.
+**Panel:** one panel on the right shows the pages of a PDF, the sheets of a workbook, the settings of a CSV file, and the details of every file. The **Details** button in the head opens and closes it. By default it is open in a viewer wider than 1120 px and closed in a pane; `initialPages` changes that. Up to 880 px it comes from below, and with `compact` there is none. Pass `facts` on an item to add what your application knows, such as who changed the file and when. [Panel](/en/ui/content/media#panel) shows an example.
 
 **PDF:** the panel shows small pictures of the pages, and `initialFit` fits the page or its width. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
 
-**New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such command, because it could run scripts there.
+**New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such button, because it could run scripts there.
 
-**Tables:** the viewer detects delimiter and encoding, and people can change both in the panel or read the file as text. People choose the sheet of a workbook at the bottom left, on a phone in **More actions**, and in a pane from tabs. The panel lists the sheets with their number of rows. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
+**Tables:** the viewer detects delimiter and encoding, and people can change both in the panel or read the file as text. A workbook has one tab per sheet, and the panel lists the sheets with their number of rows. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
 
 <Props of="Lightbox" />
 
