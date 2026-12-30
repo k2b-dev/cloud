@@ -279,8 +279,11 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
           const repeats = repetitionOf(item);
           if (move && repeats) goAlong(move, item.id, repeats);
         },
-        /** Nothing more will be read of it. */
-        ends: () => void (move && moves.delete(move)),
+        /** The last read that can bring it is in. */
+        ends: () => {
+          follow();
+          if (move) moves.delete(move);
+        },
       };
     },
   };

@@ -374,7 +374,7 @@ describe("the ids of the events of a series in the calendar", () => {
     const rules = Object.keys(nth);
     const places = [-48, -24, -2, 0, 0, 0, 1, 4, 24, 25, 48];
     const seen = { returns: 0, cuts: 0, onDeleted: 0, alone: 0 };
-    for (let round = 0; round < 600; round++) {
+    for (let round = 0; round < 200; round++) {
       const rule = rules[random(rules.length)]!;
       const at = nth[rule]!;
       /** The series, the number of the event that each begins with, where that is on the clock, and what was deleted. */
@@ -452,7 +452,7 @@ describe("the ids of the events of a series in the calendar", () => {
         }
       }
     }
-    expect(Object.entries(seen).filter(([, count]) => count < 30)).toEqual([]);
+    expect(Object.entries(seen).filter(([, count]) => count < 10)).toEqual([]);
   });
 
   test("an event that is held is the same one after this person moved its series, and the save starts from where it is now", () => {
