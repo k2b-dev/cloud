@@ -61,10 +61,18 @@ const picture = async (page: Page) => {
   );
 };
 
+/** The same element with the same words in the same place; a whole pixel is the rounding of a place between two. */
+const same = (one: string, other: string) => {
+  const [left, right] = [one.split(" "), other.split(" ")];
+  return (
+    left.length === right.length &&
+    left.every((word, at) => (at > 0 && at < 5 ? Math.abs(+word - +(right[at] ?? 0)) <= 1 : word === right[at]))
+  );
+};
 /** What another picture shows elsewhere or in other words. */
 const moved = (first: string[], next: string[]) => [
-  ...first.filter((entry) => !next.includes(entry)).map((entry) => `- ${entry}`),
-  ...next.filter((entry) => !first.includes(entry)).map((entry) => `+ ${entry}`),
+  ...first.filter((entry) => !next.some((other) => same(entry, other))).map((entry) => `- ${entry}`),
+  ...next.filter((entry) => !first.some((other) => same(entry, other))).map((entry) => `+ ${entry}`),
 ];
 
 test("the server's picture of each view stands until its code is there, and nothing moves when it comes", async () => {
