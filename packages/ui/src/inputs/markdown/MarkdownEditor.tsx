@@ -93,7 +93,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
       return;
     }
     let pointing = false;
-    let frame: number | undefined;
+    let leaving: number | undefined;
     const leave = () => {
       if (pointing || root.contains(document.activeElement)) return;
       const readScroll = textarea?.scrollTop ?? 0;
@@ -105,7 +105,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
     };
     const up = () => {
       pointing = false;
-      frame = requestAnimationFrame(leave);
+      leaving = requestAnimationFrame(leave);
     };
     const blur = (event: FocusEvent) => {
       if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
@@ -116,7 +116,7 @@ export const startMarkdownEditing: StartMarkdownEditing = (props, frame) => {
     document.addEventListener("mouseup", up, true);
     root.addEventListener("focusout", blur);
     onCleanup(() => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      if (leaving !== undefined) cancelAnimationFrame(leaving);
       document.removeEventListener("mousedown", down, true);
       document.removeEventListener("mouseup", up, true);
       root.removeEventListener("focusout", blur);
