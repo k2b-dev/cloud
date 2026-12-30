@@ -1,12 +1,10 @@
 import { i18n } from "@k2b/stdlib";
-import { workTexts } from "./work-messages";
 
-/** The Spaces overview strings. */
+/** The Spaces overview strings that the mobile app does not show; `work-messages.ts` has the shared ones. */
 export const overviewMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      ...workTexts.en,
       newTask: "New task",
       starterQuestion: "What do you start with?",
       blankCard: "Blank",
@@ -132,7 +130,6 @@ export const overviewMessages = i18n.define({
       activityAttachmentDeleted: "Removed a file from {object}",
     },
     de: {
-      ...workTexts.de,
       newTask: "Neue Aufgabe",
       starterQuestion: "Womit fängst du an?",
       blankCard: "Leer",

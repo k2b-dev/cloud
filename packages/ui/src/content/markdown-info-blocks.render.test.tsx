@@ -273,7 +273,9 @@ describe("Info blocks in the form of a quote", () => {
       ["料理", "料理"],
     ] as const)
       expect(seen(word), word).toEqual({ ...recipe, title });
-    expect(new Set([...types.map(([type]) => type), "tip", "important", "caution", "recipe"].map((word) => seen(word).icon)).size).toBe(9);
+    // Caution has the icon of danger; every other pair differs.
+    expect(seen("caution").icon).toBe(seen("danger").icon);
+    expect(new Set([...types.map(([type]) => type), "tip", "important", "recipe"].map((word) => seen(word).icon)).size).toBe(8);
     // A title takes the name's place.
     expect(look(renderSafeMarkdown("> [!recipe] Pancakes & <jam>\n> Mix."))).toEqual({ ...recipe, title: "Pancakes &amp; &lt;jam&gt;" });
   });
