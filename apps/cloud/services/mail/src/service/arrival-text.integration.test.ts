@@ -629,7 +629,7 @@ suiteFor(
     );
   });
 
-  test("a late event starts once when two processes, the job and another copy meet", async () => {
+  test("a late event starts once when two transactions, the job and another copy meet", async () => {
     for (let round = 0; round < 10; round += 1) {
       const options = { messageId: `<reused-race-${round}@example.test>` };
       const other = mail("race-2", { ...options, body: "Another text" });
