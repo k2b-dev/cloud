@@ -1,8 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { serializeCapabilityProviderResult } from "../_internal/capabilities";
-import { capabilityViewLevel } from "../contracts/capability-view-level";
+import { capabilityViewLevel, pageViewLevel } from "../contracts/capability-view-level";
 import { bindView, validateBlocks } from "./index";
-import type { BlockView } from "./schema";
+import type { BlockView, ViewFormField } from "./schema";
 import { resultForViewLevel, retainedResultForViewLevel } from "./view-level";
 
 const ctx = { appId: "spaces", appPrefixes: ["/app/spaces"] };
@@ -65,7 +65,7 @@ test("an app answers for level 1 unless its caller names more", () => {
   expect(body(2)).toMatch(LEVEL_2);
   expect(capabilityViewLevel(new Headers())).toBe(1);
   expect(capabilityViewLevel(new Headers({ "x-cloud-view-level": "1.5" }))).toBe(1);
-  expect(capabilityViewLevel(new Headers({ "x-cloud-view-level": "7" }))).toBe(2);
+  expect(capabilityViewLevel(new Headers({ "x-cloud-view-level": "7" }))).toBe(3);
 });
 
 test("a retained result keeps its data, whatever became of its view", () => {
@@ -78,4 +78,66 @@ test("a retained result keeps its data, whatever became of its view", () => {
   // bindings that no longer find their data
   expect(retainedResultForViewLevel({ data: {}, view }, 1)).toEqual({ data: {} });
   for (const plain of [null, "text", 7, [view], { data }]) expect(retainedResultForViewLevel(plain, 1)).toBe(plain);
+});
+
+describe("a form with a date field", () => {
+  const field = { kind: "text", name: "name", label: "Name", required: true } as const;
+  const form = (...fields: ViewFormField[]): BlockView => ({
+    version: 1,
+    blocks: [
+      { kind: "Heading", text: "Bikes" },
+      {
+        kind: "Section",
+        title: "Rent",
+        children: [
+          {
+            kind: "Form",
+            id: "rent",
+            title: "Rent a bike",
+            fields: [field, ...fields],
+            submit: "Rent",
+            then: { action: "bikes.action.rent" },
+          },
+        ],
+      },
+    ],
+  });
+  const dated = {
+    data: { bike: "b1" },
+    view: form(
+      { kind: "date", name: "day", label: "Day", value: "2027-05-01" },
+      { kind: "datetime", name: "pickup", label: "Pick-up", value: "2027-05-01T08:00:00Z" },
+    ),
+  };
+
+  test("is its words as a whole below level 3, in its place, and the data stays", () => {
+    for (const level of [1, 2])
+      for (const kind of [resultForViewLevel, retainedResultForViewLevel]) {
+        const fitted = kind(dated, level) as typeof dated;
+        expect(fitted.data).toBe(dated.data);
+        expect(fitted.view.blocks[0]).toEqual({ kind: "Heading", text: "Bikes" });
+        const [text] = (fitted.view.blocks[1] as { children: { kind: string; text: string }[] }).children;
+        expect(text?.kind).toBe("Text");
+        expect(text?.text.replaceAll("\u202f", " ")).toBe(
+          ["Rent a bike", "Name (text): —", "Day (date): May 1, 2027", "Pick-up (datetime): May 1, 2027, 8:00 AM (UTC)", "Rent"].join("\n"),
+        );
+        expect(() => validateBlocks(bindView(fitted.view, {}).blocks, "result", { appId: "bikes", appPrefixes: [] })).not.toThrow();
+      }
+    expect(resultForViewLevel(dated, 3)).toBe(dated);
+    expect(retainedResultForViewLevel(dated, 3)).toBe(dated);
+  });
+
+  test("one such field is enough, and a form without one stays a form for every level", () => {
+    const one = { data: {}, view: form({ kind: "date", name: "day", label: "Day" }) };
+    expect(JSON.stringify(resultForViewLevel(one, 2).view)).not.toContain('"Form"');
+    const plain = { data: {}, view: form() };
+    for (const level of [1, 2, 3]) expect(resultForViewLevel(plain, level)).toBe(plain);
+  });
+
+  test("a page names its level; one that does not is of a release that drew level 2", () => {
+    expect(pageViewLevel(new Headers())).toBe(2);
+    expect(pageViewLevel(new Headers({ "x-cloud-view-level": "1" }))).toBe(1);
+    expect(pageViewLevel(new Headers({ "x-cloud-view-level": "3" }))).toBe(3);
+    expect(pageViewLevel(new Headers({ "x-cloud-view-level": "9" }))).toBe(3);
+  });
 });

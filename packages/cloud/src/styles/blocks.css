@@ -708,6 +708,48 @@
   text-align: left;
 }
 
+/* A date field is v2's, in a scope of its own, with the label and the letters of the fields around it. What the change of
+   the clocks did to a time stands below it as a hint. */
+.k2b-ui .cloud-blocks__form-date {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field {
+  grid-template-rows: none;
+  row-gap: 0.375rem;
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label {
+  min-height: 0;
+  color: var(--k2b-text-secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.125rem;
+}
+
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+@media (pointer: fine) {
+  .k2b-ui .cloud-blocks__form-date .k2-input > input {
+    font-size: 0.875rem;
+  }
+}
+
+.k2b-ui .cloud-blocks__form-clocks {
+  margin: 0;
+  color: var(--k2b-text-muted);
+  font-size: 0.8125rem;
+}
+
+.k2b-ui .cloud-blocks__form-clocks:not(:empty) {
+  margin-top: 0.25rem;
+}
+
 .k2b-ui .cloud-blocks__form-group {
   display: grid;
   min-width: 0;

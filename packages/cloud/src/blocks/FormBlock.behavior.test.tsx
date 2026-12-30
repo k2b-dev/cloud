@@ -68,17 +68,18 @@ describe("FormBlock", () => {
   let cleanup = () => {};
   afterEach(() => cleanup());
 
-  const mount = async (host?: ViewFormHost, block: ViewForm = form) => {
+  const mount = async (host?: ViewFormHost, block: ViewForm = form, timeZone = "UTC", locale = "en") => {
     const dom = createDomTestHarness();
     delegateEvents(["input", "click", "keydown", "focusin", "focusout"]);
     const { FormBlock } = await import("./FormBlock");
+    const { FormDateField } = await import("./FormDateField");
     const { LocaleProvider } = await import("@k2b/ui");
     const dispose = render(
       () =>
         createComponent(LocaleProvider, {
-          locale: "en",
+          locale,
           get children() {
-            return createComponent(FormBlock, { block, locale: "en", timeZone: "UTC", host });
+            return createComponent(FormBlock, { block, locale, timeZone, host, dateField: FormDateField });
           },
         }),
       dom.root,
@@ -280,8 +281,8 @@ describe("FormBlock", () => {
           locale: "en",
           get children() {
             return [
-              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC" }),
-              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC" }),
+              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC", dateField: undefined }),
+              createComponent(FormBlock, { block: form, locale: "en", timeZone: "UTC", dateField: undefined }),
             ];
           },
         }),
@@ -468,6 +469,213 @@ describe("FormBlock", () => {
     await waitFor(() => place.length === 2, "the Escape passed on");
     expect(place).toEqual(["Escape", "Escape"]);
     expect(view.control("title").value).toBe("");
+  });
+
+  const rent = (...fields: ViewForm["fields"]): ViewForm => ({
+    kind: "Form",
+    id: "rent",
+    title: "Rent a bike",
+    fields,
+    submit: "Rent",
+    then: { action: "bikes.action.rent" },
+  });
+  /** Types into one of a field's inputs as a person does: the text, then leaving the field. */
+  const enter = (root: HTMLElement, field: string, value: string, index = 0) => {
+    const input = root.querySelectorAll<HTMLInputElement>(`[data-field="${field}"] input[type="text"]`)[index]!;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const texts = (root: HTMLElement, field: string) =>
+    [...root.querySelectorAll<HTMLInputElement>(`[data-field="${field}"] input[type="text"]`)].map((input) =>
+      input.value.replaceAll("\u202f", " "),
+    );
+  const clocks = (root: HTMLElement) =>
+    root.querySelector("[role=status].cloud-blocks__form-clocks")?.textContent?.replaceAll("\u202f", " ");
+
+  test("a day is sent as it is, a time as its moment, and both start with their first value in the reader's zone", async () => {
+    const sent: FormValues[] = [];
+    const block = rent(
+      { kind: "date", name: "day", label: "Day", value: "2027-05-01" },
+      { kind: "datetime", name: "pickup", label: "Pick-up", value: "2027-05-01T02:30:20Z" },
+      { kind: "datetime", name: "back", label: "Back" },
+    );
+    const view = await mount({ submit: async (values) => (sent.push(values), { status: "failed" }) }, block, "America/New_York");
+    expect(texts(view.root, "day")).toEqual(["05/01/2027"]);
+    expect(texts(view.root, "pickup")).toEqual(["04/30/2027", "10:30 PM"]);
+    view.submit();
+    await waitFor(() => sent.length === 1, "the untouched form");
+    // a value nobody changed stays the exact moment the app gave
+    expect(sent[0]).toEqual({ day: "2027-05-01", pickup: "2027-05-01T02:30:20Z", back: "" });
+    await waitFor(() => view.button("Rent")?.disabled === false, "the open form");
+    enter(view.root, "day", "05/03/2027");
+    enter(view.root, "back", "05/04/2027", 0);
+    enter(view.root, "back", "6:15 PM", 1);
+    view.submit();
+    await waitFor(() => sent.length === 2, "the changed form");
+    expect(sent[1]).toEqual({ day: "2027-05-03", pickup: "2027-05-01T02:30:20Z", back: "2027-05-04T22:15:00.000Z" });
+  });
+
+  test.each([
+    // zone, day, a time the clocks skip, the one it becomes, its moment
+    ["Europe/Berlin", "03/28/2027", "2:30 AM", "3:30 AM", "2027-03-28T01:30:00.000Z"],
+    ["America/New_York", "03/14/2027", "2:30 AM", "3:30 AM", "2027-03-14T07:30:00.000Z"],
+    ["Australia/Adelaide", "10/03/2027", "2:30 AM", "3:30 AM", "2027-10-02T17:00:00.000Z"],
+  ])("in %s a time that the change of the clocks skips moves on, and the form says so", async (zone, day, time, used, moment) => {
+    const sent: FormValues[] = [];
+    const block = rent({ kind: "datetime", name: "pickup", label: "Pick-up" });
+    const view = await mount({ submit: async (values) => (sent.push(values), { status: "failed" }) }, block, zone);
+    enter(view.root, "pickup", day, 0);
+    enter(view.root, "pickup", time, 1);
+    expect(texts(view.root, "pickup")).toEqual([day, used]);
+    expect(clocks(view.root)).toBe(`The clocks go forward on this day, so there is no ${time}. ${used} is used.`);
+    view.submit();
+    await waitFor(() => sent.length === 1, "the submission");
+    expect(sent[0]).toEqual({ pickup: moment });
+    enter(view.root, "pickup", "9:00 AM", 1);
+    expect(clocks(view.root)).toBe("");
+  });
+
+  test.each([
+    // zone, day, a time that comes twice, its first and its second moment
+    ["Europe/Berlin", "10/31/2027", "2:30 AM", "2027-10-31T00:30:00.000Z", "2027-10-31T01:30:00.000Z"],
+    ["America/New_York", "11/07/2027", "1:30 AM", "2027-11-07T05:30:00.000Z", "2027-11-07T06:30:00.000Z"],
+    ["Australia/Adelaide", "04/04/2027", "2:30 AM", "2027-04-03T16:00:00.000Z", "2027-04-03T17:00:00.000Z"],
+  ])("in %s a time that comes twice is its first one, unless the app gave the second", async (zone, day, time, first, second) => {
+    const sent: FormValues[] = [];
+    const block = rent(
+      { kind: "datetime", name: "pickup", label: "Pick-up" },
+      { kind: "datetime", name: "back", label: "Back", value: second },
+    );
+    const view = await mount({ submit: async (values) => (sent.push(values), { status: "failed" }) }, block, zone);
+    enter(view.root, "pickup", day, 0);
+    enter(view.root, "pickup", time, 1);
+    expect(texts(view.root, "pickup")).toEqual([day, time]);
+    expect(texts(view.root, "back")).toEqual([day, time]);
+    const said = [...view.root.querySelectorAll(".cloud-blocks__form-clocks")].map((line) => line.textContent?.replaceAll("\u202f", " "));
+    expect(said).toEqual([
+      `The clocks go back on this day, so ${time} comes twice. This is the first one, before the change.`,
+      `The clocks go back on this day, so ${time} comes twice. This is the second one, after the change.`,
+    ]);
+    // typing the same minute again does not turn the second one into the first
+    enter(view.root, "back", "9:00 AM", 1);
+    enter(view.root, "back", time, 1);
+    view.submit();
+    await waitFor(() => sent.length === 1, "the submission");
+    expect(sent[0]).toEqual({ pickup: first, back: second });
+  });
+
+  test("a date field says what is wrong in the reader's words, and nothing is sent", async () => {
+    const submit = mock(async (): Promise<ViewFormReply> => ({ status: "failed" }));
+    const block = rent(
+      { kind: "date", name: "day", label: "Day", required: true, min: "2027-05-01", max: "2027-05-31" },
+      { kind: "datetime", name: "pickup", label: "Pick-up", min: "2027-05-01T07:00:30Z", max: "2027-05-31T16:00:30Z" },
+    );
+    const view = await mount({ submit }, block, "Europe/Berlin", "de");
+    const field = (name: string) => view.root.querySelector(`[data-field="${name}"]`)?.textContent ?? "";
+    view.submit();
+    await waitFor(() => field("day").includes("Dieses Feld ausfüllen."), "the missing day");
+    await waitFor(() => document.activeElement === view.control("day"), "the focus on the missing day");
+    enter(view.root, "day", "30.04.2027");
+    expect(field("day")).toContain("01.05.2027 oder später eingeben.");
+    enter(view.root, "day", "01.06.2027");
+    expect(field("day")).toContain("31.05.2027 oder früher eingeben.");
+    enter(view.root, "day", "31.05.2027");
+    expect(field("day")).not.toContain("eingeben");
+    enter(view.root, "pickup", "01.05.2027", 0);
+    enter(view.root, "pickup", "09:00", 1);
+    // the limit has seconds, a person enters minutes
+    expect(field("pickup")).toContain("01.05.2027, 09:01 oder später eingeben.");
+    enter(view.root, "pickup", "09:01", 1);
+    expect(field("pickup")).not.toContain("eingeben");
+    enter(view.root, "pickup", "31.05.2027", 0);
+    enter(view.root, "pickup", "18:01", 1);
+    expect(field("pickup")).toContain("31.05.2027, 18:00 oder früher eingeben.");
+    view.submit();
+    await Bun.sleep(20);
+    expect(submit).not.toHaveBeenCalled();
+    expect(view.foot()).toBe("Bitte die markierten Felder prüfen.");
+  });
+
+  test("half a time and text that is no day are asked for, never sent as an empty field", async () => {
+    const sent: FormValues[] = [];
+    const editing: boolean[] = [];
+    const block = rent({ kind: "date", name: "day", label: "Day" }, { kind: "datetime", name: "pickup", label: "Pick-up" });
+    const host: ViewFormHost = {
+      submit: async (values) => (sent.push(values), { status: "failed" }),
+      onEditing: (now) => editing.push(now),
+    };
+    const view = await mount(host, block);
+    const inputs = () => [...view.root.querySelectorAll<HTMLInputElement>('[data-field="pickup"] input[type="text"]')];
+    enter(view.root, "pickup", "05/01/2027", 0);
+    await waitFor(() => editing.at(-1) === true, "the form in use");
+    view.submit();
+    await waitFor(() => view.foot() === "Check the marked fields.", "the missing time");
+    expect(document.activeElement).toBe(inputs()[1]!);
+    expect(sent).toHaveLength(0);
+    enter(view.root, "pickup", "9:00 AM", 1);
+    enter(view.root, "day", "02/30/2027");
+    view.submit();
+    await waitFor(() => document.activeElement === view.control("day"), "the focus on the day that does not exist");
+    expect(view.control("day").value).toBe("02/30/2027");
+    expect(sent).toHaveLength(0);
+    enter(view.root, "day", "");
+    await waitFor(() => view.foot() !== "Check the marked fields.", "the corrected form");
+    view.submit();
+    await waitFor(() => sent.length === 1, "the submission");
+    expect(sent[0]).toEqual({ day: "", pickup: "2027-05-01T09:00:00.000Z" });
+  });
+
+  test("a place that takes the form off the page gets its half-typed dates back", async () => {
+    const draft: NonNullable<ViewFormHost["draft"]> = {};
+    const block = rent({ kind: "date", name: "day", label: "Day" }, { kind: "datetime", name: "pickup", label: "Pick-up" });
+    const host = (): ViewFormHost => ({ draft, submit: async () => ({ status: "failed" }) });
+    const first = await mount(host(), block);
+    enter(first.root, "day", "someday");
+    enter(first.root, "pickup", "5:00 PM", 1);
+    await Bun.sleep(0);
+    cleanup();
+    const again = await mount(host(), block);
+    expect(texts(again.root, "day")).toEqual(["someday"]);
+    expect(texts(again.root, "pickup")).toEqual(["", "5:00 PM"]);
+    again.submit();
+    await waitFor(() => again.foot() === "Check the marked fields.", "the fields asked for");
+  });
+
+  test("a sending form holds its date fields without taking the focus; Cloud's errors stand at the field", async () => {
+    let answer!: (reply: ViewFormReply) => void;
+    const block = rent(
+      { kind: "date", name: "day", label: "Day", min: "2027-05-01" },
+      { kind: "datetime", name: "pickup", label: "Pick-up" },
+    );
+    const view = await mount({ submit: () => new Promise((resolve) => (answer = resolve)) }, block);
+    enter(view.root, "day", "05/03/2027");
+    enter(view.root, "pickup", "05/03/2027", 0);
+    enter(view.root, "pickup", "9:00 AM", 1);
+    const time = view.root.querySelectorAll<HTMLInputElement>('[data-field="pickup"] input[type="text"]')[1]!;
+    time.focus();
+    view.submit();
+    await waitFor(() => view.root.querySelector("form")?.getAttribute("aria-busy") === "true", "the running request");
+    expect(document.activeElement).toBe(time);
+    expect(time.readOnly).toBe(true);
+    time.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+    expect(texts(view.root, "pickup")).toEqual(["05/03/2027", "9:00 AM"]);
+    answer({ status: "invalid", errors: { day: "too_small" } });
+    await waitFor(() => view.root.textContent?.includes("Enter 05/01/2027 or later.") ?? false, "Cloud's error");
+    expect(time.readOnly).toBe(false);
+    expect(texts(view.root, "day")).toEqual(["05/03/2027"]);
+    expect(texts(view.root, "pickup")).toEqual(["05/03/2027", "9:00 AM"]);
+  });
+
+  test("Escape and Discard also clear a date that is only half typed", async () => {
+    const view = await mount({ submit: async () => ({ status: "failed" }) }, rent({ kind: "datetime", name: "pickup", label: "Pick-up" }));
+    enter(view.root, "pickup", "05/03/2027", 0);
+    view.control("pickup").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    const discard = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Discard");
+    await waitFor(() => Boolean(discard()), "the question before discarding");
+    discard()!.click();
+    await waitFor(() => texts(view.root, "pickup").every((text) => text === ""), "the empty field");
   });
 
   test("answered, superseded and host-less forms only show their fields", async () => {

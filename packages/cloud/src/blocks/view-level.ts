@@ -1,20 +1,25 @@
 import { CAPABILITY_MAX_RESULT_BYTES } from "../contracts/capability-limits";
 import { bindView } from "./bind";
-import { type Block, type BlockInput, type BlockView, BlockViewSchema } from "./schema";
+import { type Block, type BlockInput, type BlockView, BlockViewSchema, type ViewFormField } from "./schema";
 import { blocksText } from "./text";
 
 /** The first view level that knows a kind; every kind not named here is level 1. */
 const KIND_LEVELS: Partial<Record<Block["kind"], number>> = { Timeline: 2, List: 2, Figure: 2, Ticks: 2, Status: 2, Links: 2 };
-const levelOf = (kind: Block["kind"]): number => KIND_LEVELS[kind] ?? 1;
+/** The first view level that knows a form's field. The whole form needs it: with a field missing, nobody could fill it in. */
+const FIELD_LEVELS: Partial<Record<ViewFormField["kind"], number>> = { date: 3, datetime: 3 };
+const levelOf = (block: BlockInput): number =>
+  block.kind === "Form" && "then" in block
+    ? Math.max(1, ...block.fields.map((field) => FIELD_LEVELS[field.kind] ?? 1))
+    : (KIND_LEVELS[block.kind] ?? 1);
 
 const needs = (blocks: readonly BlockInput[], level: number): boolean =>
-  blocks.some((block) => levelOf(block.kind) > level || (block.kind === "Section" && needs(block.children, level)));
+  blocks.some((block) => levelOf(block) > level || (block.kind === "Section" && needs(block.children, level)));
 
 /** The same tree for a reader of `level`: a newer block becomes a `Text` with the words a terminal reads. */
 const fit = (blocks: readonly BlockInput[], bound: readonly Block[], level: number, locale: string | undefined): BlockInput[] =>
   blocks.map((block, index) => {
     const drawn = bound[index]!;
-    if (levelOf(block.kind) > level) return { kind: "Text", text: blocksText([drawn], { locale }) };
+    if (levelOf(block) > level) return { kind: "Text", text: blocksText([drawn], { locale }) };
     if (block.kind === "Section" && drawn.kind === "Section")
       return { ...block, children: fit(block.children, drawn.children, level, locale) };
     return block;

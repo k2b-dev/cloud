@@ -510,7 +510,7 @@ describe("capability widgets", () => {
           origin: "http",
           locale: "de",
           widget: { size: "medium" },
-          viewLevel: 2,
+          viewLevel: 2, // a page that names no level
           input: { place: "berlin", done: false, note: "Hello", space: "one" },
           authority: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } },
         });
