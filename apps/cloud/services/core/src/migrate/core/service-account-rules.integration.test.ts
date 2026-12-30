@@ -269,6 +269,39 @@ databaseSuite()("the rules for the keys, grants and mandates of service accounts
     await nothingBroken();
   });
 
+  test("what is allowed today goes on working for the account of an app, its key and its grant", async () => {
+    const account = await create(APP);
+    await sql.unsafe(appKey(the(account)));
+    const keyId = idOf(await sql`SELECT id FROM auth.service_account_credentials WHERE service_account_id = ${account}::uuid`);
+    const granted = await sql.begin(async (tx) => {
+      await tx`ALTER TABLE auth.access DISABLE TRIGGER USER`.simple();
+      const rows = await tx<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+        VALUES (${account}::uuid, 'admin') RETURNING id`;
+      await tx`ALTER TABLE auth.access ENABLE TRIGGER USER`.simple();
+      return idOf(rows);
+    });
+    const ofAccount = (set: string) => `UPDATE auth.service_accounts SET ${set} WHERE id = '${account}' RETURNING id`;
+    const ofKey = (set: string) => `UPDATE auth.service_account_credentials SET ${set} WHERE id = '${keyId}' RETURNING id`;
+    for (const [index, level] of LEVELS.entries())
+      for (const statement of [
+        ofAccount("name = name || ' new'"),
+        ofAccount("status = 'disabled'"),
+        ofAccount("status = 'active'"),
+        ofAccount("kind = kind, app_id = app_id, resource_type = resource_type, resource_id = resource_id"),
+        ofAccount("managed_by_app = managed_by_app, owned_by_type = owned_by_type, owned_by_id = owned_by_id"),
+        ofKey("expires_at = '2100-01-01Z'"),
+        ofKey("last_used_at = '2030-01-01Z'"),
+        ofKey("status = 'revoked', revoked_at = '2030-01-01Z'"),
+        // Another key each time: an account has the same one only once.
+        appKey(the(account)).replace("A".repeat(43), `${"BCD".charAt(index).repeat(42)}A`),
+        `UPDATE auth.access SET created_at = created_at WHERE id = '${granted}' RETURNING id`,
+      ])
+        expect(await at(level, statement), `${level}: ${statement}`).toHaveLength(1);
+    await sql`UPDATE auth.access SET permission = 'write' WHERE id = ${granted}::uuid`;
+    await nothingBroken();
+    expect(await sql`DELETE FROM auth.access WHERE id = ${granted}::uuid RETURNING id`).toHaveLength(1);
+  });
+
   /** A grant to `account` that rests on a share of the person, written as `createAccess()` does. */
   const withBasis = async (account: string, db: SQL = sql) => {
     const basis = idOf(await db`INSERT INTO auth.access (user_id, permission) VALUES (${person}::uuid, 'admin') RETURNING id`);
