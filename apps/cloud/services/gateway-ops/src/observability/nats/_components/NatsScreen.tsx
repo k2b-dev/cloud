@@ -302,7 +302,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                         cell: (row) => (row.deadLetters ? toned(row.deadLetters) : row.messages),
                       },
                       { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().retention, width: { min: 80, default: 110 }, cell: (row) => row.retention, drop: true },
+                      { title: t().retention, width: { min: 80, default: 120 }, cell: (row) => row.retention, drop: true },
                       {
                         title: t().replicas,
                         width: { min: 170, default: 190 },

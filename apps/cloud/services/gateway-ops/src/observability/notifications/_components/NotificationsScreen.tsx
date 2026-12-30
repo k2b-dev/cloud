@@ -402,7 +402,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                       ),
                       drop: true,
                     },
-                    { title: t().events7d, width: { min: 100, default: 110 }, align: "end", cell: (row) => row.events },
+                    { title: t().events7d, width: { min: 100, default: 130 }, align: "end", cell: (row) => row.events },
                     {
                       title: t().failures7d,
                       width: { min: 100, default: 110 },

@@ -249,8 +249,9 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                     },
                     {
                       title: t().reason,
-                      // beside the open entry it is the last column and holds the longest reason whole
-                      width: { min: 220, default: props.entry ? 360 : 320 },
+                      // beside the open entry the longest reason needs the free room, and a name does not
+                      width: { min: 220, default: 320 },
+                      rest: Boolean(props.entry),
                       cell: (row) => ({ lines: [reasonChip(t(), d().demoted, row.reason), reasonLabel(t(), row.reason)] }),
                     },
                     { title: t().deleted, width: { min: 160, default: 170 }, cell: (row) => row.deleted, drop: true },
