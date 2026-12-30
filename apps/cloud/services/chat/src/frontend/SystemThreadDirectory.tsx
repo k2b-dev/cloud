@@ -1,7 +1,7 @@
 import { type LinkNavigateEvent, listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { AppWorkspace, Button, FilterToggle, Illustration, InlineGuidance, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { chatMessages } from "../messages";
 import type { Conversation } from "./chat-dialog";
@@ -107,9 +107,11 @@ export default function SystemThreadDirectory(props: {
     const value = params.get("filter");
     setFilter(value === "open" || value === "done" || value === "unread" ? value : undefined);
   };
+  // The chat's record is replaced on every update; only another chat brings another search.
+  const chatId = createMemo(() => props.conversation.id);
   createEffect(
     on(
-      () => props.conversation.id,
+      chatId,
       (id) => {
         if (!mounted()) return;
         if (location.pathname.startsWith(`${props.basePath ?? "/app/chat"}/c/${id}`)) readAddress();

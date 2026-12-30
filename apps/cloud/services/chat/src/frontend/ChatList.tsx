@@ -72,6 +72,8 @@ export default function ChatList(props: {
   onDiscover?: (navigation: LinkNavigateEvent) => Promise<void>;
   basePath?: string;
   activeId: string | null;
+  /** The open chat shows what the page last knew of it: nobody reads it yet, so its row keeps its count. */
+  held?: boolean;
   viewerId: string;
   dateConfig: DateContext;
   now: () => Date;
@@ -244,7 +246,7 @@ export default function ChatList(props: {
                         <AppWorkspace.SidebarItemStatus
                           {...notificationMarks(
                             row(),
-                            row().id === props.activeId && (expanded() || row().read?.unreadFromSeq == null)
+                            row().id === props.activeId && !props.held && (expanded() || row().read?.unreadFromSeq == null)
                               ? undefined
                               : unreadMark(row()),
                           )}
