@@ -148,6 +148,29 @@ test("the person types beside the words of a cell that others move twice at once
   await ends(page, { rows: left([title!, build!, plan!, last!], 1), back: "Annabcd" });
 }, 60_000);
 
+test("others move a cell and write in it before the letters of the person are there: nothing of it is written over", async () => {
+  await using note = await open();
+  const { page } = note;
+  await page.evaluate(() => {
+    window.noteHarness.hold(true, { text: true });
+    window.noteHarness.delay(1_500);
+  });
+  await cell(page, 1, 1).click();
+  await page.keyboard.type("ab");
+  await page.evaluate(async () => {
+    const { hold, peerTable, peerType } = window.noteHarness;
+    await peerTable("moveColLeft", 1, 0);
+    peerType("Ann", "x");
+    peerType("Bonn", "y");
+    hold(false);
+  });
+  const rows = changed(left(start, 1), (rows) => {
+    rows[1]![0] = "Annx";
+    rows[2]![3] = "Bonny";
+  });
+  await ends(page, { rows, back: "ab" });
+}, 60_000);
+
 test("a paste and letters on their way while the column moves: both keep their cell, and nobody loses one", async () => {
   for (const html of [false, true]) {
     await using note = await open();

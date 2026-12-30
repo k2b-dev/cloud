@@ -561,6 +561,8 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   }
   const all = [...(choice?.edit ? [{ edit: choice.edit, at: { ...choice.a, table: choice.table } }] : []), ...cells];
   for (const { edit } of all) {
+    // While letters are missing in it, the cell holds what the server has. Others can write there as well.
+    if (edit.owed) continue;
     const [own] = lettersOf(edit, update);
     hold(edit, own ? startState.sliceDoc(own.from, own.to).trim() : "");
   }
