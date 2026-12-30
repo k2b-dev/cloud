@@ -38,13 +38,16 @@ export type PrincipalPickerV2Props = PrincipalSearchOptions & {
 export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
   const locale = useLocale();
   const t = () => accessMessages.resolve([locale()]).t;
-  // What the searches found, by key, so a pick knows its principal and face. The chosen ones come from `value` itself,
-  // also when the caller set it after mount (a restored draft). A newer search adds to the older ones, because the
-  // rows of an older one can still be on screen when somebody presses them.
-  const found = new Map<string, PickedPrincipal>();
+  // Everybody who had a row, by key, so a pick knows its principal and face: whom the searches found, and whom `value`
+  // held, also when the caller set it after mount (a restored draft). Nobody is forgotten while the picker stands: the
+  // row of an older search, or of somebody just taken out, can still be on screen when a person presses it.
+  const seen = new Map<string, PickedPrincipal>();
   // Picking resolves the current selection from input callbacks, outside a Solid owner.
-  const value = createMemo(() => props.value);
-  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? found.get(key);
+  const value = createMemo(() => {
+    for (const picked of props.value) seen.set(principalKey(picked.principal), picked);
+    return props.value;
+  });
+  const lookup = (key: string) => value().find((picked) => principalKey(picked.principal) === key) ?? seen.get(key);
   const keys = createMemo(() => value().map((picked) => principalKey(picked.principal)));
   const itemOf = (entry: PrincipalSearchEntry, unavailable?: string): LookupItem => ({
     value: principalKey(entry.principal),
@@ -70,7 +73,7 @@ export function PrincipalPickerV2(props: PrincipalPickerV2Props) {
       entry.label.toLowerCase().includes(typed);
     for (const entry of entries.filter(answers)) {
       const key = principalKey(entry.principal);
-      found.set(key, {
+      seen.set(key, {
         principal: entry.principal,
         display: {
           displayName: entry.label,

@@ -259,6 +259,102 @@ describe("the permission editor on v2", () => {
       }
     });
 
+  // Somebody who is taken out keeps the row, so the row must take them back, also when no search has brought them.
+  for (const view of [views[0]!, views[2]!]) {
+    const start = async (query = "") => {
+      const page = await open(view, query, pickerAlone, ".k2-chip-x");
+      const { tab } = page;
+      const panel = tab.getByRole("dialog", { name: "People" });
+      return {
+        ...page,
+        panel,
+        openPicker: async (button: RegExp) => {
+          await tab.getByRole("button", { name: button }).click();
+          await panel.getByRole("option", { name: "Ada Falk" }).waitFor();
+          await settled(tab);
+        },
+        press: async (name: string) => {
+          // a second press within half a second is a double click
+          await tab.waitForTimeout(600);
+          const person = panel.getByRole("option", { name: `${name} Falk` });
+          await (view.touch ? person.tap() : person.click());
+        },
+        // the cross stands behind the open list; voice control and screen readers press it there
+        cross: (name: string) =>
+          tab
+            .getByRole("button", { name: `Remove ${name} Falk`, includeHidden: true })
+            .evaluate((button: HTMLButtonElement) => button.click()),
+        takeOut: (name: string) =>
+          tab.evaluate((who) => (window as unknown as { takeOut: (name: string) => void }).takeOut(who), `${name} Falk`),
+        holds: (...names: string[]) =>
+          tab.waitForFunction(
+            (all) => (window as unknown as { picked: string[] }).picked.join() === all,
+            names.map((name) => `${name} Falk`).join(),
+          ),
+      };
+    };
+
+    test(`${view.name} px: a picker that opens with people chosen takes one out and back again`, async () => {
+      const { context, tab, errors, panel, openPicker, press, cross, takeOut, holds } = await start();
+      try {
+        await openPicker(/Add/);
+        const outAndBack = async () => {
+          await press("Ben");
+          await holds("Ada", "Clara", "Dario", "Edda", "Finn");
+          await press("Ben");
+          await holds("Ada", "Clara", "Dario", "Edda", "Finn", "Ben");
+          await tab.keyboard.press("Enter");
+          await holds("Ada", "Clara", "Dario", "Edda", "Finn");
+          await tab.keyboard.press("Enter");
+          await holds("Ada", "Clara", "Dario", "Edda", "Finn", "Ben");
+        };
+        await outAndBack();
+        // a new search that finds nobody: the chosen ones stay
+        await panel.getByRole("searchbox").fill("quitte");
+        await panel.getByText("No matches.").waitFor();
+        await outAndBack();
+        await takeOut("Dario");
+        await holds("Ada", "Clara", "Edda", "Finn", "Ben");
+        await press("Dario");
+        await holds("Ada", "Clara", "Edda", "Finn", "Ben", "Dario");
+        // on a wide screen the focus goes on to the next chip, which closes the list; the sheet of the phone stays
+        if (view.touch) {
+          await cross("Clara");
+          await holds("Ada", "Edda", "Finn", "Ben", "Dario");
+          await press("Clara");
+          await holds("Ada", "Edda", "Finn", "Ben", "Dario", "Clara");
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+    test(`${view.name} px: a picker for one person takes back the one it opened with`, async () => {
+      const { context, tab, errors, panel, openPicker, press, cross, takeOut, holds } = await start("?single");
+      try {
+        for (const leave of [cross, takeOut]) {
+          await openPicker(/Change/);
+          await leave("Ada");
+          await holds();
+          await press("Ada");
+          await holds("Ada");
+          await panel.waitFor({ state: "hidden" });
+          await openPicker(/Change/);
+          await leave("Ada");
+          await holds();
+          await panel.getByRole("option", { name: "Ada Falk" }).focus();
+          await tab.keyboard.press("Enter");
+          await holds("Ada");
+          await panel.waitFor({ state: "hidden" });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+  }
+
   // The same table as for the other lists with a search (second-press.browser.test.ts in packages/ui). The changes of five
   // times the arrow down, the arrow up, Home and End, each with Enter, by the first letter of the name.
   for (const [scene, changes] of [
