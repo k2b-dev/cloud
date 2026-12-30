@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { createAppQueryRoutes } from "../../_internal/app-queries";
 import { compileCapabilities, invokeCompiledCapability } from "../../_internal/capabilities";
@@ -325,7 +326,7 @@ suiteFor(
     );
     const credential = idOf(
       await sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes)
-        VALUES (${id}::uuid, 'Runtime', 'api_token', ${crypto.randomUUID().slice(0, 8)}, ${"0".repeat(64)}, ARRAY['identity:invoke']) RETURNING id`,
+        VALUES (${id}::uuid, 'Runtime', 'api_token', ${testShortId(8)}, ${"0".repeat(64)}, ARRAY['identity:invoke']) RETURNING id`,
     );
     caller = { credentialId: credential, serviceAccountId: id };
   });
