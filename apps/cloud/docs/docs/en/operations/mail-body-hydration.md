@@ -189,6 +189,10 @@ is separate from the 256 MB in which Mail reads and stores messages.
 When the whole message is read, Mail replaces the text only if it differs from
 the one that is already shown. The attachments keep their IDs.
 
+A message that Mail sends itself also has the `hydrationStatus` `body` until its
+copy from the server is loaded. Its `attachmentsState` is `complete` all the
+time, because Mail has the files of the draft.
+
 The hydration job of a JMAP account loads every message as a whole.
 
 ## Text missing from a complete message
