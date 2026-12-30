@@ -97,7 +97,7 @@ const endPackage = async (
 };
 
 /** Why a package failed, as an operator reads it. Without a value of a row, which the error of the database can quote. */
-const reasonOf = (attempt: Attempt, error: unknown): string => {
+const textOf = (attempt: Attempt, error: unknown): string => {
   if (attempt.failing) return failed(attempt.failing, error).message;
   return isBlocked(error) ? `other transactions blocked them: ${errorText(error)}` : errorText(error);
 };
@@ -107,13 +107,13 @@ const runPackage = async (
   task: AccountsToEnd,
   accounts: readonly MissingAccount[],
   stopped: () => boolean,
-): Promise<{ ended: number } | { failure: string }> => {
+): Promise<{ ended: number } | { whyNot: string }> => {
   for (let left = ATTEMPTS; ; left--) {
     const attempt: Attempt = {};
     try {
       return { ended: await sql.begin((tx) => endPackage(tx, task, attempt, accounts)) };
     } catch (error) {
-      if (!isBlocked(error) || left <= 1 || stopped()) return { failure: reasonOf(attempt, error) };
+      if (!isBlocked(error) || left <= 1 || stopped()) return { whyNot: textOf(attempt, error) };
       await Bun.sleep(PAUSE_MS);
     }
   }
@@ -126,21 +126,21 @@ const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise
   log.info("Ending service accounts from before whose object no longer exists", { ...about, accounts: task.accounts.length });
   let ended = 0;
   let next = 0;
-  const failures: { accounts: MissingAccount[]; failure: string }[] = [];
+  const failures: { accounts: MissingAccount[]; whyNot: string }[] = [];
   while (next < task.accounts.length && failures.length < FAILURES_PER_PASS && !stopped()) {
     const accounts = task.accounts.slice(next, next + ACCOUNTS_PER_PACKAGE);
     next += accounts.length;
     const done = await runPackage(task, accounts, stopped);
-    if ("failure" in done) failures.push({ accounts, failure: done.failure });
+    if ("whyNot" in done) failures.push({ accounts, whyNot: done.whyNot });
     else ended += done.ended;
   }
   // Those that failed come last, so they do not keep the others from ending.
   const left = [...task.accounts.slice(next), ...failures.flatMap((failed) => failed.accounts)];
-  const failure = failures[0]?.failure;
+  const whyNot = failures[0]?.whyNot;
   // Whoever stops the application knows why it did not finish.
-  if (failure && !stopped())
+  if (whyNot && !stopped())
     log.warn(
-      `Not all service accounts from before could be ended: ${failure}. The application works all the same and tries again in ${AGAIN_AFTER_MS / 60_000} minutes`,
+      `Not all service accounts from before could be ended: ${whyNot}. The application works all the same and tries again in ${AGAIN_AFTER_MS / 60_000} minutes`,
       { ...about, left: left.length },
     );
   log.info("Ended service accounts from before whose object no longer exists", {
