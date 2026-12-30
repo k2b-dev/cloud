@@ -182,6 +182,11 @@ suiteFor(
     expect((await open(message.id)).blobId).toStartWith("compact:");
     const compact = await readAll();
     expect(compact).toEqual(complete);
+    // Nothing can be cut out of this form, so it has several pieces and the first bytes hold only a part of the first one.
+    const whole = await takeApart(storedFile(raw).read, new Map());
+    expect(whole.pieces.length).toBeGreaterThan(2);
+    await storeCompactForm(message.id, whole);
+    expect(await readAll()).toEqual(complete);
     expect(compact.inspected.source).toEqual({ available: true, exact: true, byteLength: raw.length, contentHash: sha256(raw) });
     expect(compact.inspected.headers.find(({ name }) => name === "Subject")?.value).toBe("Plan");
     expect(compact.opened).toMatchObject({ total: raw.length, contentHash: sha256(raw), contentType: "message/rfc822" });
@@ -264,6 +269,44 @@ suiteFor(
           });
       } finally {
         await sql`DELETE FROM mail.security_policies WHERE value = ${SENDER}`;
+      }
+    }, 30_000);
+  }
+
+  // Marked as damaged and moved to object storage: see message-source-objects.integration.test.ts.
+  const changes = {
+    "the message is deleted": (id: string) => sql`DELETE FROM mail.message_contents WHERE id = ${id}::uuid`,
+    "another original takes its place": async (id: string) => {
+      const other = await blobs.storeReadableBlob(Readable.from([noise(1000, 91)]));
+      await sql`UPDATE mail.message_contents SET source_blob_id = ${other.id}::uuid WHERE id = ${id}::uuid`;
+    },
+    "the original is gone": (id: string) =>
+      sql.begin(async (tx) => {
+        await tx`UPDATE mail.message_contents SET source_blob_id = NULL WHERE id = ${id}::uuid`;
+        await tx`DELETE FROM mail.message_compact_sources WHERE message_id = ${id}::uuid`;
+      }),
+    "a stored file is incomplete": (id: string) => sql`UPDATE mail.message_part_blobs SET complete = false
+      WHERE id IN (SELECT source_blob_id FROM mail.message_contents WHERE id = ${id}::uuid
+        UNION SELECT blob_id FROM mail.attachments WHERE message_id = ${id}::uuid)`,
+  };
+  for (const [form, seed] of [
+    ["complete", 41],
+    ["compact", 61],
+  ] as const) {
+    test(`a running download stops before its next block when what it reads changes (${form})`, async () => {
+      const removed = { "an attachment is gone": (id: string) => sql`DELETE FROM mail.attachments WHERE message_id = ${id}::uuid` };
+      for (const [index, [name, change]] of Object.entries(form === "compact" ? { ...changes, ...removed } : changes).entries()) {
+        const { raw } = planned(seed + index * 2);
+        const message = await addMessage(raw);
+        if (form === "compact") await makeCompact(message.id);
+        let changed = false;
+        const { bytes, error } = await receive(
+          await download(message.id, {}, async () => {
+            if (!changed) await change(message.id);
+            changed = true;
+          }),
+        );
+        expect({ name, error, received: bytes.length }).toMatchObject({ name, error: { code: "ACCESS_REVOKED" }, received: MIB });
       }
     }, 30_000);
   }

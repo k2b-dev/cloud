@@ -15,7 +15,7 @@ import { objectFile } from "./blob-objects";
 import { controlMailTransfer, runMailTransferBatch } from "./blob-transfer";
 import { createMailbox } from "./mailboxes";
 import { hydrateMessageFromSource } from "./message-hydration";
-import { openMessageSource, recheckMessageSource } from "./message-inspector";
+import { inspectMessage, openMessageSource, previewMessageSource, recheckMessageSource } from "./message-inspector";
 import { openMessageSourceBytes } from "./message-source";
 import { createAttachmentStream } from "./messages";
 
@@ -28,6 +28,8 @@ suiteFor(
   const bucket = useMailObjectStore();
   let context: MailRequestContext;
   let mailboxId: string;
+  // Stored while Mail still kept its files in the database.
+  const early: { messageId: string; raw: Buffer }[] = [];
 
   beforeAll(async () => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
@@ -36,6 +38,15 @@ suiteFor(
     if (!user) throw new Error("Missing fixture user");
     context = { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } };
     mailboxId = unwrap(await createMailbox(context, { name: "Objects" })).id;
+    for (const [seed, compact] of [
+      [11, false],
+      [13, true],
+    ] as const) {
+      const raw = multipart([text, attachment(lines(noise(4 * 1024 * 1024 + 11, seed)))]);
+      const messageId = await addMessage(raw);
+      if (compact) await makeCompact(messageId);
+      early.push({ messageId, raw });
+    }
     await activateMailObjects(bucket);
   });
 
@@ -54,11 +65,52 @@ suiteFor(
     if (!stored?.object_id) throw new Error("The file is not in object storage");
     return objectFile({ bucket, id: stored.object_id });
   };
-  /** The operator's check of all files. */
+  /** The operator's move of all files into object storage. */
+  const moveFiles = async () => {
+    expect(await controlMailTransfer("copy")).toBe(true);
+    expect((await runMailTransferBatch()).failed).toBe(false);
+    expect(await sql`SELECT 1 FROM mail.message_part_blobs WHERE object_id IS NULL`).toHaveLength(0);
+  };
+  /** The operator's check of all files. It needs every file in object storage. */
   const verify = async () => {
     expect(await controlMailTransfer("verify")).toBe(true);
     return (await runMailTransferBatch()).failed;
   };
+
+  /** Downloads an original with the checks that the API makes before every block. */
+  const download = async (messageId: string, beforeThirdBlock?: () => Promise<unknown>) => {
+    const params = { context, mailboxId, messageId };
+    const { blobId, ...source } = unwrap(await openMessageSource(params));
+    let blocks = 0;
+    let received = 0;
+    const hash = new Bun.CryptoHasher("sha256");
+    const stream = createAttachmentStream({
+      ...source,
+      blobId,
+      start: 0,
+      endExclusive: source.total,
+      assertCurrentAccess: async (last) => {
+        blocks += 1;
+        if (blocks === 3) await beforeThirdBlock?.();
+        await recheckMessageSource(params, blobId, last);
+      },
+    });
+    try {
+      for await (const chunk of stream) {
+        hash.update(chunk);
+        received += chunk.byteLength;
+      }
+      return { received, sha256: hash.digest("hex"), error: null };
+    } catch (error) {
+      return { received, sha256: null, error };
+    }
+  };
+
+  test("a running download goes on while Mail moves its files from the database to object storage", async () => {
+    for (const { messageId, raw } of early)
+      for (const beforeThirdBlock of [moveFiles, undefined])
+        expect(await download(messageId, beforeThirdBlock)).toEqual({ received: raw.length, sha256: sha256(raw), error: null });
+  }, 60_000);
 
   test("gives the same bytes, and fails without the object", async () => {
     const file = noise(2 * 1024 * 1024 + 5);
@@ -80,7 +132,8 @@ suiteFor(
   }, 30_000);
 
   for (const form of ["complete", "compact"]) {
-    test(`a running download stops when Mail marks the stored file as damaged (${form})`, async () => {
+    test(`a running download stops when Mail marks a stored file as damaged or lost (${form})`, async () => {
+      await moveFiles();
       const file = noise(4 * 1024 * 1024 + 11, form === "complete" ? 3 : 5);
       const raw = multipart([text, attachment(lines(file))]);
       const messageId = await addMessage(raw);
@@ -91,43 +144,25 @@ suiteFor(
       const damaged = Buffer.from(content);
       damaged[damaged.length - 100]! ^= 1;
 
-      const download = async (beforeThirdBlock?: () => Promise<unknown>) => {
-        const { blobId, ...source } = unwrap(await openMessageSource(params));
-        let blocks = 0;
-        let received = 0;
-        const hash = new Bun.CryptoHasher("sha256");
-        const stream = createAttachmentStream({
-          ...source,
-          blobId,
-          start: 0,
-          endExclusive: source.total,
-          assertCurrentAccess: async (last) => {
-            blocks += 1;
-            if (blocks === 3) await beforeThirdBlock?.();
-            await recheckMessageSource(params, blobId, last);
-          },
+      for (const lost of [false, true]) {
+        // The download itself reads the damaged bytes. The mark arrives after its second block.
+        if (!lost) await object.write(damaged);
+        const broken = await download(messageId, async () => {
+          if (lost) await object.delete();
+          expect(await verify()).toBe(true);
         });
-        try {
-          for await (const chunk of stream) {
-            hash.update(chunk);
-            received += chunk.byteLength;
-          }
-          return { received, sha256: hash.digest("hex"), error: null };
-        } catch (error) {
-          return { received, sha256: null, error };
-        }
-      };
+        expect(broken).toMatchObject({ error: { code: "ACCESS_REVOKED" }, received: 2 * 1024 * 1024 });
+        // A new download does not even begin.
+        const refused = form === "complete" ? { status: 404 } : { status: 409, code: "MESSAGE_SOURCE_UNBUILDABLE" };
+        expect(await openMessageSource(params)).toMatchObject({ ok: false, error: refused });
+        expect(await previewMessageSource(params)).toMatchObject({ ok: false, error: refused });
+        const inspected = unwrap(await inspectMessage(params));
+        expect(inspected.source.unbuildable).toBe(form === "compact" ? true : undefined);
 
-      await object.write(damaged);
-      const broken = await download(async () => expect(await verify()).toBe(true));
-      expect(broken.error).toMatchObject({ code: "ACCESS_REVOKED" });
-      expect(broken.received).toBe(2 * 1024 * 1024);
-      // A new download does not even begin.
-      expect(await openMessageSource(params)).toMatchObject({ ok: false, error: { status: form === "complete" ? 404 : 409 } });
-
-      await object.write(content);
-      expect(await verify()).toBe(false);
-      expect(await download()).toEqual({ received: raw.length, sha256: sha256(raw), error: null });
-    }, 60_000);
+        await object.write(content);
+        expect(await verify()).toBe(false);
+        expect(await download(messageId)).toEqual({ received: raw.length, sha256: sha256(raw), error: null });
+      }
+    }, 90_000);
   }
 });

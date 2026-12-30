@@ -23,6 +23,9 @@ export type MessageSource = {
   read: () => Readable;
 };
 
+/** Holds the head of nearly every form. A download opens its source before every block and must not read a whole piece then. */
+const FIRST_BYTES = 64 * 1024;
+
 /** The id that {@link MessageSource} has for a message with these columns. The complete original counts while it exists. */
 export const messageSourceId = (row: {
   source_blob_id: string | null;
@@ -46,9 +49,10 @@ const hasHeaderEnd = (bytes: Buffer) => bytes.includes("\r\n\r\n") || bytes.incl
 const compactSource = async (messageId: string, sourceHash: string | null, first: Uint8Array): Promise<MessageSource> => {
   async function* pieces() {
     yield first;
-    for (let position = 1; ; position += 1) {
+    for (let position = first.byteLength < FIRST_BYTES ? 1 : 0; ; position += 1) {
       const [piece] = await sql<{ bytes: Uint8Array }[]>`
-        SELECT bytes FROM mail.message_compact_sources WHERE message_id = ${messageId}::uuid AND position = ${position}`;
+        SELECT substring(bytes FROM ${position === 0 ? FIRST_BYTES + 1 : 1}::int) AS bytes
+        FROM mail.message_compact_sources WHERE message_id = ${messageId}::uuid AND position = ${position}`;
       if (!piece) return;
       yield piece.bytes;
     }
@@ -120,7 +124,7 @@ async function* range(original: AsyncGenerator<Uint8Array>, start: number, endEx
  */
 export const openMessageSourceBytes = async (messageId: string): Promise<MessageSource | null> => {
   const [message] = await sql<{ source_blob_id: string | null; source_hash: string | null; first: Uint8Array | null }[]>`
-    SELECT mc.source_blob_id, mc.source_hash, compact.bytes AS first
+    SELECT mc.source_blob_id, mc.source_hash, substring(compact.bytes FROM 1 FOR ${FIRST_BYTES}::int) AS first
     FROM mail.message_contents mc
     LEFT JOIN mail.message_compact_sources compact
       ON mc.source_blob_id IS NULL AND compact.message_id = mc.id AND compact.position = 0
