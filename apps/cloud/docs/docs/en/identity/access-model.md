@@ -5,7 +5,7 @@ section: Identity and access
 order: 305
 description: Five words and three rules explain accounts, permissions, API keys, and applications.
 tags: [identity, accounts, authorization, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Who may do what
@@ -71,7 +71,13 @@ create an object at the top level, such as a Space.
 
 A **personal agent** is the opposite: its account may do exactly what its person may do.
 So you never share an object with the agent. Share it with the person instead. Cloud
-refuses the account of an agent in every share and in every group.
+refuses the account of a personal agent in every share and in every group.
+
+A **shared agent** belongs to nobody. People and groups get **Use** or **Manage** at it, and
+its account reaches only what somebody shares with this account. Only a person manages an agent,
+in the browser or in the mobile app. A service account, an API key and the personal agent of a
+manager get at most **Use**. At least one person or group keeps **Manage**. See
+[who can get access to a shared agent](/en/docs/reference/migrations-ai#shared-agents).
 
 There is no dialog yet to create an account with rights of its own or to add it to an object. For
 the rules of such an account and the functions that add it to an object, see
