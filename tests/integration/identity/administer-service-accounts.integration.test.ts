@@ -9,10 +9,10 @@ import * as clients from "../../../apps/cloud/services/oauth/src/service/clients
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import meRoutes from "../../../packages/cloud/src/api/me";
 import {
-  ApiKeyStateSchema,
   CreatePersonServiceAccountResponseSchema,
   ListPersonServiceAccountsResponseSchema,
-} from "../../../packages/cloud/src/contracts/shared";
+} from "../../../packages/cloud/src/contracts/person-service-accounts";
+import { ApiKeyStateSchema } from "../../../packages/cloud/src/contracts/shared";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
 import { type AuthContext, auth } from "../../../packages/cloud/src/server";
@@ -299,6 +299,7 @@ suiteFor(
     const another = await asked(lea, "/service-accounts", { method: "POST", body: { access: "own", name: "Another", key: {} } }, meRoutes);
     expect(another.status).toBe(201);
     const { account: other, key: otherKey } = CreatePersonServiceAccountResponseSchema.parse(await another.json());
+    if (!otherKey) throw new Error("The new account has no key");
     expect(await statuses([nightly.token, otherKey.token])).toEqual([401, 204]);
     await sql`DELETE FROM auth.service_accounts WHERE id = ${other.id}::uuid`;
     await saysToLea("account_disabled", "disabled");

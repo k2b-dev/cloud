@@ -285,7 +285,7 @@ suiteFor(
     await shown();
     for (const credentialId of [replaced.data.credential.id, report.id])
       expect((await serviceAccountCredentials.revokeForDelegatedUser({ credentialId, user })).ok).toBe(true);
-    expect((await serviceAccounts.get({ id: backup.accountId }))?.status).toBe("disabled");
+    expect((await serviceAccounts.get({ id: backup.accountId }))?.status).toBe("active");
     await shown();
   });
 

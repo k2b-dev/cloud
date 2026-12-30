@@ -463,10 +463,11 @@ they must not persist or replay a browser cookie.
 ## Confirm new access in a browser
 
 New passkeys, personal API keys, and
-[accounts of a person with rights of their own](/en/docs/identity/service-accounts#create-one)
+[service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person)
 require a browser sign-in from the last ten minutes. Cloud checks the session again in
 the transaction that stores the key or passkey, so starting registration before the
-window ends is not enough.
+window ends is not enough. Replacing the key of such an account needs the confirmation
+too. Removing a key and deleting an account do not.
 
 OAuth access tokens, API keys, and Cloud app sessions cannot create these credentials.
 The account API answers `403` with `BROWSER_SIGN_IN_REQUIRED`. A background mandate
@@ -522,7 +523,7 @@ treat the request actor's roles as the upper bound and never add `admin` back.
 The Cloud app cannot create access that would keep working after the device
 is removed:
 
-- passkeys, personal API keys, and accounts of a person with rights of their own follow the
+- passkeys, personal API keys, and service accounts of a person follow the
   [browser confirmation rule](#confirm-new-access-in-a-browser) above and return
   `403` with `BROWSER_SIGN_IN_REQUIRED`;
 - Core's account API answers `403` with

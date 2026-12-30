@@ -5,7 +5,7 @@ section: Platform services
 order: 964
 description: Report owner deletion transactionally, clean up its account and pause Code whose owner is missing.
 tags: [code, identity, permissions]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Code owner lifecycle
@@ -31,12 +31,14 @@ Call `resourceEnded()` from `@k2b/cloud` in the transaction that deletes or
 soft-deletes the resource:
 
 ```ts
-import { resourceEnded, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, sql } from "@k2b/cloud";
 
-await sql.begin(async (tx) => {
-  await tx`UPDATE example.projects SET deleted_at=now() WHERE short_id=${projectId}`;
-  await resourceEnded(tx, { type: "example.project", id: projectId });
-});
+await busyOnLockConflict(() =>
+  sql.begin(async (tx) => {
+    await tx`UPDATE example.projects SET deleted_at=now() WHERE short_id=${projectId}`;
+    await resourceEnded(tx, { type: "example.project", id: projectId });
+  }),
+);
 ```
 
 The same call ends the other service accounts of the resource. Its rules, and

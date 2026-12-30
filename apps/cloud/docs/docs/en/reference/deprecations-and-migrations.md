@@ -10,6 +10,33 @@ updated: 2026-12-30
 
 # Deprecations and migrations
 
+## Commands for your own service accounts
+
+**Breaking:** `cld account api-keys` is gone. `cld account service-accounts` lists the
+service accounts that you created, those with rights of their own too.
+
+| Before | Now |
+| --- | --- |
+| `cld account api-keys list` | `cld account service-accounts list` |
+| `cld account api-keys revoke <key> --yes` | `cld account service-accounts remove-key <account-id> --yes` ends the key and keeps the account. Nobody can sign in with it until it gets a new key. `cld account service-accounts delete <account-id> --yes` deletes both |
+| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → API keys** (`/me/security?view=keys`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
+
+The new commands take the ID of the account, not the ID, the prefix, or the name of the key.
+With `--json`, `list` answers `items` and `pagination`. Each item is an account with its
+`key`, which has a `state` and no `scopes` and no `tokenPrefix`.
+
+- **An ended key no longer disables its account.** Before, this happened when a person or an
+  administrator revoked a personal API key. Now the account stays active without a key,
+  and it can get a new one. An administrator who wants to stop the account itself
+  [disables it](/en/docs/identity/service-accounts#disable-and-enable).
+- **`GET /api/me/service-accounts` also lists accounts with `access: "owner"`,** and `key` can
+  be `null` in the answer to `POST`. Read `access` if your program needs only one sort.
+- **`serviceAccounts.ownActors()` and `serviceAccounts.ownActorsSql()`** also name the deleted
+  accounts of a person. If your applications have separate database roles, each of them needs
+  `SELECT` on `auth.deleted_service_accounts`. Without it, the functions fail with an error.
+
+See [Service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person).
+
 ## One kind of service account in the administration
 
 **Breaking:** The accounts of the kinds `agent` and `standalone` are one sort now: service
@@ -160,7 +187,8 @@ accounts of the object and its Code. If the object can come back, call
   resourceType: "item", resourceId })`, pass `{ type: "inventory.item", id: resourceId }`.
 - **After the end, nobody can add an account or Code to the object.** Without
   `resourceRestored()`, a restored object cannot get new ones.
-- **A failure throws.** Answer `AccessMutationBusyError` with `409`.
+- **A failure throws.** Put `busyOnLockConflict()` from `@k2b/cloud` around the
+  transaction, and answer `AccessMutationBusyError` with `409`.
 
 `createAccess()` and `updateAccess()` refuse `admin` for the account of an object with
 `ACCOUNT_MANAGES_ONLY_ITS_OBJECT`, unless you pass the object of the entry as `object`.

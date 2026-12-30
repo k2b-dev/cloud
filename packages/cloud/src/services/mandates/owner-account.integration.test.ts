@@ -31,8 +31,10 @@ import {
 import { historyActorLabel } from "../../shared";
 import { authorizeResourceEvent, subscribeResourceEvent } from "../app-events/resources";
 import { audit } from "../audit";
+import { personServiceAccounts } from "../person-service-accounts";
 import { EMERGENCY_ADMIN_UID } from "../providers/local/constants";
 import { serviceAccounts } from "../service-accounts";
+import { createTestBrowserSignIn } from "../session/session.test-fixture";
 import { loadCurrentUser } from "../session/user";
 import * as settings from "../settings";
 import { type Mandate, mandates } from ".";
@@ -537,6 +539,32 @@ suiteFor(
         expect(await opens(mandate, box), way).toEqual(every(false));
         expect((await mandates.resume(change(mandate, as(person)))).ok).toBe(false);
       }
+  });
+
+  test("Anna replaces and removes the key of the account: the mandate goes on. She deletes the account: it is gone at once", async () => {
+    const id = await addPerson("Anna Berger");
+    const user = await loadCurrentUser({ userId: id });
+    if (!user) throw new Error("Anna cannot sign in");
+    const caller = { user, browserSignIn: await createTestBrowserSignIn(id) };
+    const made = valueOf(await personServiceAccounts.create(caller, { access: "owner", name: "Night work", key: { expiresAt: null } }));
+    const mandate = await create(id, made.account.id);
+    const box = await addBox({ type: "user", userId: id });
+    const replaced = valueOf(await personServiceAccounts.addKey(caller, made.account.id, { replaces: made.account.key!.id }));
+    expect(await opens(mandate, box)).toEqual(every(true));
+    valueOf(await personServiceAccounts.removeKey(caller, made.account.id, replaced.key.id));
+    expect(await opens(mandate, box)).toEqual(every(true));
+    expect(await current(mandate)).toMatchObject({ state: "active", revision: mandate.revision });
+
+    // The call is on its way when she deletes the account.
+    const before = { opened: opened.length, issued };
+    onTheWay = async () => {
+      valueOf(await personServiceAccounts.remove(caller, made.account.id));
+    };
+    await ways.directly!(mandate, box);
+    onTheWay = undefined;
+    expect({ opened: opened.length, issued }).toEqual({ opened: before.opened, issued: before.issued + 1 });
+    expect(await mandates.get(mandate.id)).toBeNull();
+    expect(await opens(mandate, box)).toEqual(every(false));
   });
 
   test("a category of accounts that is off for a while is no lock: the mandate works again without Anna", async () => {

@@ -313,7 +313,11 @@ Each table is needed for something else:
 - **`auth.deleted_service_accounts`** is new and keeps the
   [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
   for histories. Without the grant, Accounts cannot show or search entries of a service
-  account in the audit log, and an application cannot show a history that names one.
+  account in the audit log, and an application cannot show a history that names one. An
+  application also fails where it looks up what belongs to a person, such as their drafts
+  and comments, or whether a repeated request ran already. Grids, Mail, Notebooks, Pulse
+  and Spaces do this, and so does every application that calls `serviceAccounts.ownActors()`
+  or `serviceAccounts.ownActorsSql()`.
   Deleting an account or a person needs no grant on it: the database keeps and removes
   the names itself.
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the

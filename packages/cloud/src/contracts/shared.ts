@@ -556,35 +556,6 @@ export const NewServiceAccountKeySchema = z.object({
   token: z.string().describe("The API key itself. This is the only answer that contains it."),
 });
 
-/** A service account of a person with rights of its own, as this person sees it. */
-export const PersonServiceAccountSchema = z.object({
-  id: z.uuid(),
-  name: z.string(),
-  access: ServiceAccountAccessSchema.extract(["own"]).describe("The account has rights of its own, not those of the person."),
-  status: ServiceAccountStatusSchema,
-  key: ServiceAccountKeySchema.nullable().describe("The API key, never its secret. Null means that nobody can sign in with this account."),
-  createdAt: z.string(),
-});
-export type PersonServiceAccount = z.infer<typeof PersonServiceAccountSchema>;
-
-export const ListPersonServiceAccountsResponseSchema = z.object({
-  items: z.array(PersonServiceAccountSchema),
-  pagination: PaginationResponseSchema,
-});
-
-export const CreatePersonServiceAccountSchema = z
-  .object({
-    access: ServiceAccountAccessSchema.extract(["own"]),
-    name: z.string().trim().min(1).max(120),
-    key: z.object({ expiresAt: z.iso.datetime().nullable().default(null) }).strict(),
-  })
-  .strict();
-
-export const CreatePersonServiceAccountResponseSchema = z.object({
-  account: PersonServiceAccountSchema,
-  key: NewServiceAccountKeySchema,
-});
-
 export const WebAuthnPasskeySchema = z.object({
   id: z.uuid(),
   userId: z.uuid(),

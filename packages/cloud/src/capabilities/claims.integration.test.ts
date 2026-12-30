@@ -11,7 +11,9 @@ import type { CapabilityRegistryEntry } from "../contracts/registry";
 import type { User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
+import { accounts } from "../services/accounts";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
+import { personServiceAccounts } from "../services/person-service-accounts";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
 import { serviceAccounts } from "../services/service-accounts";
 import {
@@ -294,7 +296,7 @@ suite("platform capability idempotency claims", () => {
       expect(calls.forwarded).toBe(2);
     }));
 
-  test("a repeated request still finds its result after the oldest key of the person has ended", () =>
+  test("a repeated request still finds its result after the oldest key of the person has ended, and after its account is gone", () =>
     withPeople(1, async ([mia]) => {
       const [oldest, other] = [await signInWithPersonalKey(mia!, null), await signInWithPersonalKey(mia!, null)];
       const key = `ended-${crypto.randomUUID()}`;
@@ -306,11 +308,26 @@ suite("platform capability idempotency claims", () => {
         system: { service: "claims-test", reason: "ended" },
       });
       expect(ended.ok).toBe(true);
-      // Entries name the account, so it must stay: it is only disabled, and nothing deletes it on its own.
+      // The account stays without a key, and only the person deletes it.
       expect((await serviceAccounts.delete({ id: oldest.serviceAccountId })).ok).toBe(false);
-      expect(await serviceAccounts.get({ id: oldest.serviceAccountId })).toMatchObject({ status: "disabled" });
+      expect(await serviceAccounts.get({ id: oldest.serviceAccountId })).toMatchObject({ status: "active" });
       expect(await invoke({ key, fetch, authority: other.authority })).toEqual(answer);
       expect(calls.forwarded).toBe(1);
+
+      const user = await accounts.users.get({ id: mia! });
+      if (!user) throw new Error("Missing fixture account");
+      const byOldest = await signInWithPersonalKey(mia!, null);
+      const repeated = `deleted-${crypto.randomUUID()}`;
+      const before = await invoke({ key: repeated, fetch, authority: byOldest.authority });
+      // A claim from before the keys of a person shared theirs has the name of the account.
+      await sql`UPDATE capabilities.idempotency_claims SET principal = ${`service_account:${byOldest.serviceAccountId}`}
+        WHERE app_id = 'demo' AND key_hash = ${capabilityIdempotencyKeyHash(repeated)}`;
+      for (const { serviceAccountId: id } of [oldest, byOldest]) expect((await personServiceAccounts.remove({ user }, id)).ok).toBe(true);
+      for (const again of [other, await signInWithPersonalKey(mia!, null)]) {
+        expect(await invoke({ key, fetch, authority: again.authority })).toEqual(answer);
+        expect(await invoke({ key: repeated, fetch, authority: again.authority })).toEqual(before);
+      }
+      expect(calls.forwarded).toBe(2);
     }));
 
   test("rejects the same key with different input", async () => {
