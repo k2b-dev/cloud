@@ -12,10 +12,11 @@ import { yearMessages } from "./year-messages";
 /** A year that stands in the document, with as many of its months as are drawn. */
 type Year = { readonly year: number; readonly drawn: Accessor<number>; readonly setDrawn: (months: number) => void };
 
-/** At rest so many years on both sides of the picture are drawn as well, the nearest first, so that a second turn finds one. */
-const STOCK = 2;
-/** Their months come a few in each frame. */
-const STOCK_A_FRAME = 3;
+/**
+ * At rest two years on both sides of the picture are drawn as well, the nearest first, so that a second turn finds one. So
+ * many of their months come in one frame: more of the year right beside the picture, because the next turn needs it.
+ */
+const STOCK_A_FRAME = [2, 1] as const;
 /** Further away than this a year is let go. */
 const KEEP = 3;
 const MONTHS = Array.from({ length: 12 }, (_, month) => month);
@@ -81,8 +82,8 @@ const YearView = (props: ViewProps) => {
     const stock = (from: number, to: number) => {
       cancelStock = calendar.clock.frame(() => {
         if (calendar.isHidden()) return;
-        for (let away = 1; away <= STOCK; away++) {
-          if (stand(to + away, STOCK_A_FRAME) || stand(from - away, STOCK_A_FRAME)) return stock(from, to);
+        for (const [at, months] of STOCK_A_FRAME.entries()) {
+          if (stand(to + at + 1, months) || stand(from - at - 1, months)) return stock(from, to);
         }
       });
     };
