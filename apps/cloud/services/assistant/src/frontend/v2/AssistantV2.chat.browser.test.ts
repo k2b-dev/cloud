@@ -374,7 +374,6 @@ describe("Assistant on v2", () => {
           changeId: "6aa295df-11bb-4a31-9c89-7676238e2824",
           domains: [domain],
           conversationId: FIXTURE_OPEN_ID,
-          projectId: null,
           at: FIXTURE_NOW,
         } satisfies AiInvalidation);
 
