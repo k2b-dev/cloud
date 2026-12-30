@@ -3,10 +3,12 @@ import { sql } from "../../runtime/clients";
 import { buildConcurrentIndexesInBackground } from "../../services/concurrent-index";
 import { logger } from "../../services/logging";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
+import { createDeferredTrigger, migrateAgentAccess } from "./agent-access-migrate";
 import { AGENT_CHAT_INDEXES, migrateChatColumns } from "./chat-columns-migrate";
 import {
   AGENT_ACCESS_LEVELS,
   AGENT_ACCOUNT_ENDED_CONSTRAINT,
+  AGENT_ENDED_CONSTRAINT,
   AGENT_PLACE_LEVELS,
   AGENT_RESOURCE_TYPE,
   AGENT_RULE_LEVELS,
@@ -133,6 +135,9 @@ const createFunctions = (db: SQL) => {
             WHERE account.id = NEW.account_id AND account.status <> 'disabled' AND ${madeFor("account", "NEW")};
           IF NOT FOUND THEN
             ${refuse("The account of an agent must be a new one, made for exactly this agent")}
+          END IF;
+          IF EXISTS (SELECT 1 FROM auth.ended_resources WHERE type = '${AGENT_RESOURCE_TYPE}' AND id = NEW.short_id) THEN
+            ${refuse("This id belonged to an agent that was deleted", AGENT_ENDED_CONSTRAINT)}
           END IF;`,
         ),
         define(
@@ -222,12 +227,13 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
   [
     "ai.agent_access",
     "agent_access_shared",
-    "AFTER INSERT OR UPDATE ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_at_personal_agent()",
+    "AFTER INSERT OR UPDATE OF agent_id ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_at_personal_agent()",
   ],
   [
     "ai.agent_access",
     "agent_access_level",
-    "AFTER INSERT OR UPDATE ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_access_level()",
+    // Not for every write: `agent_manager_leaves` writes here while the entry itself is being changed.
+    "AFTER INSERT OR UPDATE OF agent_id, access_id ON ai.agent_access FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_access_level()",
   ],
   [
     "ai.agent_places",
@@ -256,18 +262,6 @@ const TRIGGERS: [table: string, name: string, definition: string][] = [
   ]),
 ];
 
-/** Postgres cannot replace a trigger that waits for the commit, so a later change of this one needs another name. */
-const createDefaultTrigger = async (db: SQL) => {
-  const missing = async (tx: SQL) =>
-    (await tx`SELECT 1 FROM pg_trigger WHERE tgrelid = 'ai.agents'::regclass AND tgname = 'agent_default_kept'`).length === 0;
-  if (!(await missing(db))) return;
-  await withTableLock(db, "ai.agents", async (tx) => {
-    if (await missing(tx))
-      await tx`CREATE CONSTRAINT TRIGGER agent_default_kept AFTER INSERT OR DELETE OR UPDATE OF is_default ON ai.agents
-        DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ai.refuse_person_without_default_agent()`.simple();
-  });
-};
-
 /**
  * The tables of agents, and every state that an agent must never have. The database refuses it whoever writes, also past
  * every function: `AGENT_KINDS` says the same for the code.
@@ -276,6 +270,7 @@ const createDefaultTrigger = async (db: SQL) => {
  * - A person who has agents has exactly one default agent at every commit, and only an agent of a person can be one. So the
  *   default is deleted only after another one took its place, and the last agent of a person only with the person.
  * - A personal agent has no grants and no places. A shared one has only the levels "Use" (`read`) and "Manage" (`admin`).
+ *   `./agent-access-migrate` says who can get them and that the last manager stays.
  * - The account of an agent is made for exactly this agent. The row of an account that still has an agent cannot be deleted.
  * - The account of a shared agent is deleted with it. That of a personal agent is disabled and stays until the person is
  *   removed, because what the agent did for the person is stored under it. Nobody enables it again, and no other agent gets
@@ -302,7 +297,14 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
   await createIndexes(db, "ai.agent_access", [{ name: "idx_ai_agent_access_access", definition: "(access_id)" }]);
   await createFunctions(db);
   for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
-  await createDefaultTrigger(db);
+  await createDeferredTrigger(
+    db,
+    "ai.agents",
+    "agent_default_kept",
+    "AFTER INSERT OR DELETE OR UPDATE OF is_default",
+    "EXECUTE FUNCTION ai.refuse_person_without_default_agent()",
+  );
+  await migrateAgentAccess(db);
   await migrateChatColumns(db);
   await migrateAgentJobs(db);
   // Always last. A build holds `ai.conversations` until every older transaction in the database has ended, so a step that needs

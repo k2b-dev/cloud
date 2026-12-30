@@ -1,0 +1,487 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import type { SQL } from "bun";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
+import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import type { Principal } from "../../contracts/shared";
+import { sql } from "../../runtime/clients";
+import { accessRevision } from "../../server/services/access-revision";
+import * as localGroups from "../../services/accounts/local-groups";
+import * as localUsers from "../../services/providers/local/users";
+import { serviceAccounts } from "../../services/service-accounts";
+import { agentAccess } from "./agent-access";
+import { grantAgentAccess, listAgentGrants, revokeAgentAccess, updateAgentAccess } from "./agent-grants";
+import { prepareAgents } from "./agents.test-fixture";
+import { asAccount, inBrowser, inEveryWay } from "./chat-access.test-fixture";
+import type { Agent, AgentAccessLevel } from "./contracts";
+import { renameAgent } from "./shared-agents";
+
+type Statement = { execute(): Promise<unknown> };
+const answerOf = (run: Promise<unknown>) =>
+  run.then(
+    () => "accepted",
+    (error: { errno?: string; constraint?: string; message: string }) => `${error.errno} ${error.constraint ?? error.message}`,
+  );
+/** What the database says to a statement: `accepted`, or the code with the constraint or the words of the rule. */
+const answer = (statement: Statement) => answerOf(statement.execute());
+type Answer = { ok: true } | { ok: false; error: { status: number; code: string; message: string } };
+const said = (result: Answer) => (result.ok ? "ok" : `${result.error.status} ${result.error.code}`);
+
+const LAST_MANAGER = "23514 ai_agent_access_last_manager";
+const RECIPIENT = "23514 ai_agent_access_recipient";
+const TEAM = "team";
+const PRIVATE = "private chats";
+
+databaseSuite()("the access to a shared agent", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const agents = prepareAgents();
+  let count = 0;
+  beforeAll(async () => {
+    database = await useMigratedDatabase("agent_grants");
+  });
+  afterEach(() => agents.cleanUp());
+  afterAll(async () => {
+    await database?.drop();
+  });
+
+  const addGroup = async (...members: string[]) => {
+    const name = `example-group-${++count}`;
+    const [group] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`;
+    for (const member of members)
+      await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${member}::uuid, ${group!.id}::uuid)`;
+    return group!.id;
+  };
+  const addAccount = async () => {
+    const created = await serviceAccounts.createStandalone({ name: `Example program ${++count}` });
+    if (!created.ok) throw new Error(created.error.message);
+    return created.data.id;
+  };
+  const person = (userId: string): Principal => ({ type: "user", userId });
+  const group = (groupId: string): Principal => ({ type: "group", groupId });
+  const manage = (principal: Principal) => ({ principal, level: "admin" as const });
+  const use = (principal: Principal) => ({ principal, level: "read" as const });
+  const removePerson = (id: string) => localUsers.remove({ id, actor: { userId: crypto.randomUUID(), uid: "example-admin" } });
+
+  /** The ids in `auth.access` of the entries at an agent, in the order in which they were given. */
+  const entriesAt = async (agent: Agent) =>
+    (
+      await sql<{ access_id: string }[]>`SELECT link.access_id FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
+        WHERE link.agent_id = ${agent.id}::uuid ORDER BY held.created_at, held.id`
+    ).map((row) => row.access_id);
+  const managersOf = async (agent: Agent) =>
+    (
+      await sql`SELECT 1 FROM ai.agent_access link JOIN auth.access held ON held.id = link.access_id
+        WHERE link.agent_id = ${agent.id}::uuid AND held.permission = 'admin' AND (held.user_id IS NOT NULL OR held.group_id IS NOT NULL)`
+    ).length;
+
+  describe("who can stand in an entry", () => {
+    const rows: {
+      who: string;
+      principal: () => Promise<Principal>;
+      level: AgentAccessLevel;
+      at: string;
+      allowed: boolean;
+      says?: string;
+    }[] = [
+      ...[TEAM, PRIVATE].flatMap((at) =>
+        (["read", "admin"] as const).flatMap((level) => [
+          { who: "a person", principal: async () => person(await agents.addPerson()), level, at, allowed: true },
+          { who: "a group", principal: async () => group(await addGroup()), level, at, allowed: true },
+          {
+            who: "all signed-in people",
+            principal: async (): Promise<Principal> => ({ type: "authenticated" }),
+            level,
+            at,
+            allowed: level === "read",
+            says: "All signed-in people can use an agent",
+          },
+          {
+            who: "a service account",
+            principal: async (): Promise<Principal> => ({ type: "service_account", serviceAccountId: await addAccount() }),
+            level,
+            at,
+            allowed: level === "read" && at === TEAM,
+            says: at === TEAM ? "A service account can use an agent" : "only people can use it",
+          },
+          {
+            who: "everyone without signing in",
+            principal: async (): Promise<Principal> => ({ type: "public" }),
+            level,
+            at,
+            allowed: false,
+            says: "cannot be public",
+          },
+        ]),
+      ),
+      ...[TEAM, PRIVATE].map((at) => ({
+        who: "an account with the rights of its person",
+        principal: async (): Promise<Principal> => {
+          const owner = await agents.addPerson();
+          const key = await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: owner });
+          if (!key.ok) throw new Error(key.error.message);
+          return { type: "service_account", serviceAccountId: key.data.id };
+        },
+        level: "read" as const,
+        at,
+        allowed: false,
+        says: at === TEAM ? "share with the person instead" : "only people can use it",
+      })),
+    ];
+    const insertEntry = (db: SQL, principal: Principal, level: string) => db<{ id: string }[]>`
+      INSERT INTO auth.access (user_id, group_id, service_account_id, authenticated_only, permission) VALUES (
+        ${principal.type === "user" ? principal.userId : null}::uuid, ${principal.type === "group" ? principal.groupId : null}::uuid,
+        ${principal.type === "service_account" ? principal.serviceAccountId : null}::uuid, ${principal.type === "authenticated"}, ${level})
+      RETURNING id`;
+
+    for (const { who, principal, level, at, allowed, says } of rows)
+      test(`${who} with ${level === "read" ? "Use" : "Manage"} at an agent with ${at}: ${allowed ? "yes" : "no"}`, async () => {
+        const anna = await agents.addPerson();
+        const grants = [manage(person(anna))];
+        const agent = at === TEAM ? await agents.addTeam({ grants }) : await agents.addPrivateChats({ grants });
+        const [bySql, byChange, byFunction] = [await principal(), await principal(), await principal()];
+
+        // Past every function: a new entry, and an entry that changes after it was linked.
+        const linked = answerOf(
+          sql.begin(async (tx) => {
+            const [entry] = await insertEntry(tx, bySql, level);
+            await tx`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${entry!.id}::uuid, 'example')`;
+          }),
+        );
+        expect(await linked).toBe(allowed ? "accepted" : RECIPIENT);
+        const ben = await agents.addPerson();
+        const [entry] = await insertEntry(sql, person(ben), "read");
+        await sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${entry!.id}::uuid, 'changes')`;
+        const changed = sql`UPDATE auth.access SET permission = ${level},
+          user_id = ${byChange.type === "user" ? byChange.userId : null}::uuid,
+          group_id = ${byChange.type === "group" ? byChange.groupId : null}::uuid,
+          service_account_id = ${byChange.type === "service_account" ? byChange.serviceAccountId : null}::uuid,
+          authenticated_only = ${byChange.type === "authenticated"} WHERE id = ${entry!.id}::uuid`;
+        const after = await answer(changed);
+        if (allowed) expect(after).toBe("accepted");
+        else expect(after).toStartWith("23514 ");
+
+        const granted = await grantAgentAccess(
+          { shortId: agent.shortId, principal: byFunction, permission: level },
+          { authority: await inBrowser(anna) },
+        );
+        if (allowed && byFunction.type !== "authenticated") expect(granted).toMatchObject({ ok: true, data: { permission: level } });
+        // The same recipient as in the entry above.
+        else if (allowed) expect(said(granted)).toBe("409 CONFLICT");
+        else expect(granted).toMatchObject({ ok: false, error: { status: 400, message: expect.stringContaining(says!) } });
+      });
+
+    test("one statement that adds an account, an agent and an entry gets past none of the rules", async () => {
+      const all = (level: string, privateChats: boolean) => sql`
+        WITH ids AS (SELECT ${`one-${++count}`}::text AS short_id),
+        account AS (INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id,
+            account_access, managed_by_app, managed_for_type, managed_for_id)
+          SELECT 'Example', 'resource_bound', 'core', 'agent', short_id, 'core.agent', short_id, 'own', 'core', 'core.agent', short_id FROM ids
+          RETURNING id),
+        program AS (INSERT INTO auth.service_accounts (name, kind) SELECT ${`Example program ${count}`}, 'standalone' RETURNING id),
+        agent AS (INSERT INTO ai.agents (short_id, private_chats, account_id, name)
+          SELECT short_id, ${privateChats}, account.id, 'Example' FROM ids, account RETURNING id),
+        entry AS (INSERT INTO auth.access (service_account_id, permission) SELECT id, ${level} FROM program RETURNING id)
+        INSERT INTO ai.agent_access (agent_id, access_id, short_id) SELECT agent.id, entry.id, 'one' FROM agent, entry`;
+      expect(await answer(all("admin", false))).toBe(RECIPIENT);
+      expect(await answer(all("read", true))).toBe(RECIPIENT);
+      expect(await answer(all("read", false))).toBe("accepted");
+      await sql`DELETE FROM ai.agents WHERE name = 'Example' AND short_id LIKE 'one-%'`;
+    });
+  });
+
+  describe("the last manager", () => {
+    const waysToLose = (other: Agent, ben: string, program: string): Record<string, (id: string, db: SQL) => Statement> => ({
+      "delete the entry": (id, db) => db`DELETE FROM auth.access WHERE id = ${id}::uuid`,
+      "lower the entry": (id, db) => db`UPDATE auth.access SET permission = 'read' WHERE id = ${id}::uuid`,
+      "turn it into one for all signed-in people": (id, db) =>
+        db`UPDATE auth.access SET user_id = NULL, group_id = NULL, authenticated_only = true, permission = 'read' WHERE id = ${id}::uuid`,
+      "turn it into one for a service account": (id, db) =>
+        db`UPDATE auth.access SET user_id = NULL, group_id = NULL, service_account_id = ${program}::uuid, permission = 'read' WHERE id = ${id}::uuid`,
+      "turn it into one of somebody else with Use": (id, db) =>
+        db`UPDATE auth.access SET user_id = ${ben}::uuid, group_id = NULL, permission = 'read' WHERE id = ${id}::uuid`,
+      "unlink and lower it in one statement": (id, db) =>
+        db`WITH unlinked AS (DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid) UPDATE auth.access SET permission = 'read' WHERE id = ${id}::uuid`,
+      "unlink it": (id, db) => db`DELETE FROM ai.agent_access WHERE access_id = ${id}::uuid`,
+      "move it to another agent": (id, db) =>
+        db`UPDATE ai.agent_access SET agent_id = ${other.id}::uuid, short_id = 'moved' WHERE access_id = ${id}::uuid`,
+    });
+
+    test("no writer takes it away, whether it is a person or a group", async () => {
+      const [anna, ben, program] = [await agents.addPerson(), await agents.addPerson(), await addAccount()];
+      const other = await agents.addTeam();
+      for (const last of [manage(person(anna)), manage(group(await addGroup(anna)))]) {
+        const grants = [last, use(person(ben))];
+        for (const agent of [await agents.addTeam({ grants }), await agents.addPrivateChats({ grants })]) {
+          const [id] = await entriesAt(agent);
+          for (const [what, lose] of Object.entries(waysToLose(other, ben, program))) {
+            expect(await answer(lose(id!, sql)), what).toBe(LAST_MANAGER);
+            // The same in a transaction that says at its start what every other rule wants to hear.
+            const later = sql.begin(async (tx) => {
+              await tx`SET TRANSACTION ISOLATION LEVEL SERIALIZABLE`;
+              await lose(id!, tx).execute();
+              await tx`UPDATE ai.agents SET summary = 'Example' WHERE id = ${agent.id}::uuid`;
+            });
+            expect(await answerOf(later), what).toBe(LAST_MANAGER);
+          }
+          expect(await managersOf(agent)).toBe(1);
+        }
+      }
+    });
+
+    test("an entry that points to another one of its owner takes no manager away unseen", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const agent = await agents.addTeam({ grants: [manage(person(anna))] });
+      const [id] = await entriesAt(agent);
+      const [weak] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission) VALUES (${ben}::uuid, 'read') RETURNING id`;
+      expect(await answer(sql`UPDATE ai.agent_access SET access_id = ${weak!.id}::uuid WHERE access_id = ${id!}::uuid`)).toBe(LAST_MANAGER);
+      // First unlinked and then changed, and the other way round, in one transaction.
+      for (const steps of [
+        (tx: SQL) => [
+          tx`DELETE FROM ai.agent_access WHERE access_id = ${id!}::uuid`,
+          tx`UPDATE auth.access SET permission = 'read' WHERE id = ${id!}::uuid`,
+        ],
+        (tx: SQL) => [
+          tx`UPDATE auth.access SET permission = 'read' WHERE id = ${id!}::uuid`,
+          tx`DELETE FROM ai.agent_access WHERE access_id = ${id!}::uuid`,
+          tx`DELETE FROM auth.access WHERE id = ${id!}::uuid`,
+        ],
+      ])
+        expect(
+          await answerOf(
+            sql.begin(async (tx) => {
+              for (const step of steps(tx)) await step;
+            }),
+          ),
+        ).toBe(LAST_MANAGER);
+      expect(await managersOf(agent)).toBe(1);
+    });
+
+    test("a dialog that saves several changes at once can go through a state in between", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const agent = await agents.addTeam({ grants: [manage(person(anna)), use(person(ben))] });
+      const [first, second] = await entriesAt(agent);
+      await sql.begin(async (tx) => {
+        await tx`DELETE FROM auth.access WHERE id = ${first!}::uuid`;
+        await tx`UPDATE auth.access SET permission = 'admin' WHERE id = ${second!}::uuid`;
+      });
+      expect(await managersOf(agent)).toBe(1);
+      expect(await answer(sql`UPDATE auth.access SET user_id = ${anna}::uuid WHERE id = ${second!}::uuid`)).toBe("accepted");
+      expect(await managersOf(agent)).toBe(1);
+    });
+
+    test("two people take Manage from each other at the same moment, and one succeeds", async () => {
+      for (const serializable of [false, true]) {
+        const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+        const agent = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben))] });
+        const ids = await entriesAt(agent);
+        const take = (id: string, how: (tx: SQL) => Statement) => () =>
+          answerOf(
+            sql.begin(async (tx) => {
+              if (serializable) await tx`SET TRANSACTION ISOLATION LEVEL REPEATABLE READ`;
+              await tx`SELECT 1 FROM auth.access WHERE id = ${id}::uuid`;
+              await how(tx).execute();
+            }),
+          );
+        const answers = await inLockOrder(
+          (holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
+          [
+            take(ids[0]!, (tx) => tx`DELETE FROM auth.access WHERE id = ${ids[0]!}::uuid`),
+            take(ids[1]!, (tx) => tx`UPDATE auth.access SET permission = 'read' WHERE id = ${ids[1]!}::uuid`),
+          ],
+        );
+        expect(answers[0]).toBe("accepted");
+        expect(answers[1]).toBe(serializable ? "40001 could not serialize access due to concurrent update" : LAST_MANAGER);
+        expect(await managersOf(agent)).toBe(1);
+      }
+    });
+
+    test("the same two people through the functions: the second one reads why", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const agent = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben))] });
+      const [asAnna, asBen] = [await inBrowser(anna), await inBrowser(ben)];
+      const listed = await listAgentGrants({ shortId: agent.shortId }, { authority: asAnna });
+      if (!listed.ok) throw new Error(listed.error.message);
+      const idOf = (userId: string) =>
+        listed.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === userId)!.id;
+      const revoke = (id: string, authority: typeof asAnna) => () =>
+        revokeAgentAccess({ shortId: agent.shortId, id }, { authority, locale: "en" });
+      const answers = await inLockOrder(
+        (holder) => holder`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid FOR UPDATE`,
+        [revoke(idOf(ben), asAnna), revoke(idOf(anna), asBen)],
+      );
+      // Ben lost the agent before his turn, so it does not exist for him any more.
+      expect(answers.map(said)).toEqual(["ok", "404 NOT_FOUND"]);
+      for (const [locale, words] of [
+        ["en", "The last entry with “Manage” access can't be lowered or removed."],
+        ["de", "Der letzte Eintrag mit Zugriff „Verwalten“ kann nicht herabgestuft oder entfernt werden."],
+      ] as const)
+        for (const change of [
+          revokeAgentAccess({ shortId: agent.shortId, id: idOf(anna) }, { authority: asAnna, locale }),
+          updateAgentAccess({ shortId: agent.shortId, id: idOf(anna), permission: "read" }, { authority: asAnna, locale }),
+        ])
+          expect(await change).toMatchObject({
+            ok: false,
+            error: { code: "LAST_MANAGER", status: 409, message: expect.stringContaining(words) },
+          });
+    });
+
+    test("a person or a group is removed from Cloud as the last manager, and every other change goes on working", async () => {
+      const [mia, tom, ben] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
+      const groupId = await addGroup(tom);
+      const [byPerson, byGroup] = [
+        await agents.addTeam({ grants: [manage(person(mia)), use(person(ben))] }),
+        await agents.addPrivateChats({ grants: [manage(group(groupId)), use(person(ben))] }),
+      ];
+      expect(await removePerson(mia)).toMatchObject({ ok: true });
+      expect(await localGroups.remove({ id: groupId })).toMatchObject({ ok: true });
+      for (const agent of [byPerson, byGroup]) {
+        expect(await managersOf(agent)).toBe(0);
+        const [entry] = await entriesAt(agent);
+        expect(await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid`).toHaveLength(1);
+        const clara = await agents.addPerson();
+        expect(
+          await answerOf(
+            sql.begin(async (tx) => {
+              const [added] = await tx<
+                { id: string }[]
+              >`INSERT INTO auth.access (user_id, permission) VALUES (${clara}::uuid, 'read') RETURNING id`;
+              await tx`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${agent.id}::uuid, ${added!.id}::uuid, 'later')`;
+            }),
+          ),
+        ).toBe("accepted");
+        expect(await answer(sql`DELETE FROM auth.access WHERE id = ${entry!}::uuid`)).toBe("accepted");
+        expect(await answer(sql`UPDATE ai.agents SET name = 'Other name' WHERE id = ${agent.id}::uuid`)).toBe("accepted");
+        expect(await answer(sql`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`)).toBe("accepted");
+      }
+    });
+
+    test("the removal of a person goes on while somebody changes the same agent, in both orders", async () => {
+      for (const removedFirst of [true, false]) {
+        const [mia, ben] = [await agents.addPerson(), await agents.addPerson()];
+        const agent = await agents.addTeam({ grants: [manage(person(mia)), manage(person(ben))] });
+        const [, ofBen] = await entriesAt(agent);
+        const steps = [
+          async () => said((await removePerson(mia)) as Answer),
+          () => answer(sql`DELETE FROM auth.access WHERE id = ${ofBen!}::uuid`),
+        ];
+        if (!removedFirst) steps.reverse();
+        const answers = await inLockOrder(
+          (holder) => holder`SELECT 1 FROM auth.access held JOIN ai.agent_access link ON link.access_id = held.id
+            WHERE link.agent_id = ${agent.id}::uuid FOR UPDATE OF held`,
+          steps,
+        );
+        // Whoever comes second sees the first. The removal always succeeds.
+        expect(answers[removedFirst ? 0 : 1]).toBe("ok");
+        expect([LAST_MANAGER, "accepted"]).toContain(answers[removedFirst ? 1 : 0]!);
+        expect(await sql`SELECT 1 FROM auth.users WHERE id = ${mia}::uuid`).toHaveLength(0);
+      }
+    });
+  });
+
+  describe("the functions", () => {
+    test("a manager gives, changes and takes access, and the list is one for the access dialog", async () => {
+      const [anna, ben] = [await agents.addPerson("Anna Example"), await agents.addPerson("Ben Example")];
+      const agent = await agents.addTeam({ grants: [manage(person(anna))] });
+      const caller = { authority: await inBrowser(anna), locale: "en" };
+      const { shortId } = agent;
+      const granted = await grantAgentAccess({ shortId, principal: person(ben), permission: "read" }, caller);
+      if (!granted.ok) throw new Error(granted.error.message);
+      expect(granted.data).toMatchObject({ principal: person(ben), permission: "read", displayName: "Ben Example" });
+      expect(said(await grantAgentAccess({ shortId, principal: person(ben), permission: "admin" }, caller))).toBe("409 CONFLICT");
+      const { id } = granted.data;
+      expect(said(await updateAgentAccess({ shortId, id, permission: "admin" }, caller))).toBe("ok");
+      const listed = await listAgentGrants({ shortId }, caller);
+      if (!listed.ok) throw new Error(listed.error.message);
+      expect(listed.data.map(({ displayName, permission }) => [displayName, permission])).toEqual([
+        ["Anna Example", "admin"],
+        ["Ben Example", "admin"],
+      ]);
+      const seen = accessRevision(listed.data);
+      expect(said(await updateAgentAccess({ shortId, id, permission: "read", expectedRevision: seen }, caller))).toBe("ok");
+      // What the person saw before is not what is there now.
+      for (const late of [
+        updateAgentAccess({ shortId, id, permission: "admin", expectedRevision: seen }, caller),
+        revokeAgentAccess({ shortId, id, expectedRevision: seen }, caller),
+        grantAgentAccess({ shortId, principal: { type: "authenticated" }, permission: "read", expectedRevision: seen }, caller),
+      ])
+        expect(said(await late)).toBe("409 CONFLICT");
+      expect(said(await revokeAgentAccess({ shortId, id }, caller))).toBe("ok");
+      expect(said(await revokeAgentAccess({ shortId, id }, caller))).toBe("404 NOT_FOUND");
+      expect(await entriesAt(agent)).toHaveLength(1);
+      expect(await sql`SELECT 1 FROM auth.access WHERE user_id = ${ben}::uuid`).toHaveLength(0);
+    });
+
+    test("an account of a person with rights of its own gets Use while this person manages the agent", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const agent = await agents.addTeam({ grants: [manage(person(anna)), manage(person(ben))] });
+      const own = await serviceAccounts.createOwnOfPerson({ name: "Example program", userId: anna, createdBy: anna });
+      if (!own.ok) throw new Error(own.error.message);
+      const principal: Principal = { type: "service_account", serviceAccountId: own.data.id };
+      const { shortId } = agent;
+      const asBen = { authority: await inBrowser(ben) };
+      const granted = await grantAgentAccess({ shortId, principal, permission: "read" }, { authority: await inBrowser(anna) });
+      expect(granted).toMatchObject({ ok: true, data: { permission: "read" } });
+      const levelOf = async () => (await agentAccess(await asAccount(own.data.id), agent.id)).level;
+      expect(await levelOf()).toBe("use");
+      const before = await listAgentGrants({ shortId }, asBen);
+      if (!before.ok) throw new Error(before.error.message);
+      const ofAnna = before.data.find((entry) => entry.principal.type === "user" && entry.principal.userId === anna)!;
+      expect(said(await revokeAgentAccess({ shortId, id: ofAnna.id }, asBen))).toBe("ok");
+      expect(await levelOf()).toBe("none");
+      const resting = async () => {
+        const listed = await listAgentGrants({ shortId }, asBen);
+        return listed.ok
+          ? listed.data.filter((entry) => entry.principal.type === "service_account").map((entry) => entry.atRest ?? false)
+          : [];
+      };
+      expect(await resting()).toEqual([true]);
+      // Anna manages it again, so adding the account again gives its entry back.
+      expect(said(await grantAgentAccess({ shortId, principal: person(anna), permission: "admin" }, asBen))).toBe("ok");
+      expect(said(await grantAgentAccess({ shortId, principal, permission: "read" }, asBen))).toBe("ok");
+      expect(await resting()).toEqual([false]);
+      expect(await levelOf()).toBe("use");
+    });
+
+    test("only a person who manages the agent changes it, and nobody for them", async () => {
+      const [anna, ben, tom] = [await agents.addPerson(), await agents.addPerson(), await agents.addPerson()];
+      const own = await agents.addPersonal(anna);
+      const program = await addAccount();
+      const groupId = await addGroup(anna);
+      await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${program}::uuid, ${groupId}::uuid)`;
+      const agent = await agents.addTeam({ grants: [manage(group(groupId)), use(person(ben))] });
+      const { shortId } = agent;
+      const entry = (await sql<{ short_id: string }[]>`SELECT short_id FROM ai.agent_access WHERE agent_id = ${agent.id}::uuid`)[0]!
+        .short_id;
+      const { browser, phone, ...others } = await inEveryWay(anna, own.accountId);
+      const tried = async (authority: typeof browser) =>
+        (
+          await Promise.all([
+            listAgentGrants({ shortId }, { authority }),
+            grantAgentAccess({ shortId, principal: person(tom), permission: "read" }, { authority }),
+            updateAgentAccess({ shortId, id: entry, permission: "read" }, { authority }),
+            revokeAgentAccess({ shortId, id: entry }, { authority }),
+            renameAgent({ shortId, name: "Taken over", revision: agent.revision }, { authority }),
+          ])
+        ).map(said);
+      for (const [way, authority] of Object.entries({ ...others, "a service account in the group": await asAccount(program) }))
+        expect(new Set(await tried(authority)), way).toEqual(new Set(["403 ONLY_IN_PERSON"]));
+      expect(new Set(await tried(await inBrowser(ben)))).toEqual(new Set(["403 FORBIDDEN"]));
+      expect(new Set(await tried(await inBrowser(tom)))).toEqual(new Set(["404 NOT_FOUND"]));
+      expect(await sql`SELECT name FROM ai.agents WHERE id = ${agent.id}::uuid`.values()).toEqual([[agent.name]]);
+      expect(await entriesAt(agent)).toHaveLength(2);
+      for (const authority of [browser, phone]) expect((await listAgentGrants({ shortId }, { authority })).ok).toBe(true);
+    });
+
+    test("an agent of a person has no entries, also for its owner", async () => {
+      const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+      const { shortId } = await agents.addPersonal(anna);
+      const caller = { authority: await inBrowser(anna) };
+      expect(await grantAgentAccess({ shortId, principal: person(ben), permission: "read" }, caller)).toMatchObject({
+        ok: false,
+        error: { status: 400, message: "The agent of a person cannot be shared" },
+      });
+      expect(await listAgentGrants({ shortId }, caller)).toEqual({ ok: true, data: [] });
+    });
+  });
+});

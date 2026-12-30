@@ -93,11 +93,14 @@ export const toReleaseSchema = async () => {
       ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
     ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
     DROP TRIGGER agent_access_level ON auth.access;
+    DROP TRIGGER agent_manager_leaves ON auth.access;
+    DROP TRIGGER agent_access_recipient ON auth.access;
     DROP TABLE ai.agent_changeover, ai.agent_places, ai.agent_rules, ai.agent_access, ai.agents;
     DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.end_agent_account(),
       ai.refuse_person_without_default_agent(), ai.keep_personal_agent_account(), ai.refuse_personal_agent_account(),
       ai.refuse_agent_account_change(), ai.refuse_at_personal_agent(), ai.refuse_agent_access_level(),
-      ai.refuse_level_of_agent_access()`.simple();
+      ai.refuse_level_of_agent_access(), ai.entry_manages_agent(uuid), ai.note_manager_leaving_agent(),
+      ai.refuse_agent_without_manager(), ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid)`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),

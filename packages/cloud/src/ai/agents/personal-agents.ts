@@ -3,49 +3,36 @@ import type { SQL, SQLQuery } from "bun";
 import { withTransaction } from "../../_internal/sql-transaction";
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
-import { isUniqueViolation } from "../../services/postgres";
 import { requireCoreForPerson } from "../../services/service-accounts";
-import { createAiShortId } from "../short-id";
+import { agentName, agentSql, withNewShortIds } from "./agent-rows";
 import { AGENT_RESOURCE_TYPE, type Agent } from "./contracts";
 import { AGENT_KINDS } from "./kinds";
 
 /** The agent that Cloud gives to every person. */
 export const DEFAULT_AGENT_NAME = "Gustav";
 
-const MAX_NAME_LENGTH = 120;
-const SHORT_ID_ATTEMPTS = 5;
-/** Each of them keeps an id of an agent from being given twice. The last two also know the agents that are gone. */
-const SHORT_ID_CONSTRAINTS = ["ai_agents_short_id_key", "uniq_service_accounts_managed", "uniq_service_accounts_agent"];
-
-const agentSql =
-  () => sql`agent.id, agent.short_id AS "shortId", agent.owner_user_id AS "ownerUserId", agent.private_chats AS "privateChats",
-  agent.is_default AS "isDefault", agent.account_id AS "accountId", agent.name, agent.avatar, agent.summary, agent.instructions, agent.model,
-  agent.revision, agent.created_at AS "createdAt", agent.updated_at AS "updatedAt"`;
-
-/** Agents of people, each with its account. An id that was given before is drawn again, and nothing else of `tx` is lost. */
+/** Agents of people, each with its account. */
 const insertPersonalAgents = async (
   tx: SQL,
   agents: readonly { userId: string; name: string; isDefault: boolean }[],
-  createShortId: () => string,
+  createShortId?: () => string,
 ): Promise<Agent[]> => {
   if (agents.length === 0) return [];
-  for (let attempt = 1; ; attempt++) {
-    const rows = JSON.stringify(agents.map((agent) => ({ ...agent, shortId: createShortId() })));
-    try {
-      return await withTransaction(tx, async (db) => {
-        const wanted = sql`jsonb_to_recordset(${rows}::text::jsonb) AS wanted("userId" uuid, "shortId" text, name text, "isDefault" boolean)`;
-        await db`INSERT INTO auth.service_accounts
-            (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
-          SELECT name, "userId", ${AGENT_KINDS.personal.accountAccess}, 'core', ${AGENT_RESOURCE_TYPE}, "shortId" FROM ${wanted}`;
-        return db<Agent[]>`INSERT INTO ai.agents AS agent (short_id, owner_user_id, is_default, account_id, name)
-          SELECT wanted."shortId", wanted."userId", wanted."isDefault", account.id, wanted.name FROM ${wanted}
-          JOIN auth.service_accounts account ON account.managed_for_type = ${AGENT_RESOURCE_TYPE} AND account.managed_for_id = wanted."shortId"
-          RETURNING ${agentSql()}`;
-      });
-    } catch (error) {
-      if (attempt >= SHORT_ID_ATTEMPTS || !SHORT_ID_CONSTRAINTS.some((constraint) => isUniqueViolation(error, constraint))) throw error;
-    }
-  }
+  return withNewShortIds(
+    tx,
+    async (db, newShortId) => {
+      const rows = JSON.stringify(agents.map((agent) => ({ ...agent, shortId: newShortId() })));
+      const wanted = sql`jsonb_to_recordset(${rows}::text::jsonb) AS wanted("userId" uuid, "shortId" text, name text, "isDefault" boolean)`;
+      await db`INSERT INTO auth.service_accounts
+          (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
+        SELECT name, "userId", ${AGENT_KINDS.personal.accountAccess}, 'core', ${AGENT_RESOURCE_TYPE}, "shortId" FROM ${wanted}`;
+      return db<Agent[]>`INSERT INTO ai.agents AS agent (short_id, owner_user_id, is_default, account_id, name)
+        SELECT wanted."shortId", wanted."userId", wanted."isDefault", account.id, wanted.name FROM ${wanted}
+        JOIN auth.service_accounts account ON account.managed_for_type = ${AGENT_RESOURCE_TYPE} AND account.managed_for_id = wanted."shortId"
+        RETURNING ${agentSql()}`;
+    },
+    createShortId,
+  );
 };
 
 /**
@@ -82,12 +69,11 @@ export const createPersonalAgent = async (
   params: { userId: string; name: string },
   options: { db?: SQL; createShortId?: () => string } = {},
 ): Promise<Result<Agent>> => {
-  const name = params.name.trim();
-  if (!name) return fail(err.badInput("The name of the agent is required"));
-  if (name.length > MAX_NAME_LENGTH) return fail(err.badInput(`The name of the agent must be ${MAX_NAME_LENGTH} characters or fewer`));
+  const name = agentName(params.name);
+  if (!name.ok) return name;
   return withPersonLocked(params.userId, options.db, async (tx) => {
     const isDefault = !(await hasDefaultAgent(params, tx));
-    const [agent] = await insertPersonalAgents(tx, [{ userId: params.userId, name, isDefault }], options.createShortId ?? createAiShortId);
+    const [agent] = await insertPersonalAgents(tx, [{ userId: params.userId, name: name.data, isDefault }], options.createShortId);
     return agent ? ok({ ...agent }) : fail(err.internal("Failed to create the agent"));
   });
 };
@@ -125,6 +111,9 @@ export const makeDefaultAgent = (params: { userId: string; shortId: string }, op
  */
 export const deletePersonalAgent = async (params: { userId: string; shortId: string }): Promise<Result<void>> => {
   const deleted = await withPersonLocked<void>(params.userId, undefined, async (tx) => {
+    // Whoever writes a message has its chat and then needs the agent. So this takes the chats before the agent.
+    await tx`SELECT auth.lock_chats_before_end(NULL, agent.id) FROM ai.agents agent
+      WHERE agent.owner_user_id = ${params.userId}::uuid AND agent.short_id = ${params.shortId} AND NOT agent.is_default`;
     const agent = await lockedAgent(tx, params);
     if (!agent) return fail(err.notFound("Agent"));
     if (agent.is_default) return fail(err.conflict("This is the default agent. Make another agent the default first."));
@@ -148,5 +137,5 @@ export const giveDefaultAgents = async (tx: SQL, userIds: readonly string[]): Pr
   const people = await tx<{ userId: string }[]>`SELECT person.id AS "userId" FROM auth.users person WHERE ${among(sql`person.id`)}
     AND NOT EXISTS (SELECT 1 FROM ai.agents agent WHERE agent.owner_user_id = person.id)`;
   const agents = people.map(({ userId }) => ({ userId, name: DEFAULT_AGENT_NAME, isDefault: true }));
-  return (await insertPersonalAgents(tx, agents, createAiShortId)).length;
+  return (await insertPersonalAgents(tx, agents)).length;
 };

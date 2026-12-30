@@ -8,12 +8,11 @@ import { SIGN_IN_OF_A_PERSON } from "../../server/in-person";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import { createAccess } from "../../server/services/access";
 import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
-import { delegateSessionToAccount } from "../../services/identity";
 import { serviceAccounts } from "../../services/service-accounts";
 import { createAiShortId } from "../short-id";
 import { prepareAgents } from "./agents.test-fixture";
 import { CHAT_LEVELS, type ChatAccess, type ChatLevel, chatAccess, chatAccessSql, chatLevelReaches } from "./chat-access";
-import { addChat, asAccount, inBrowser, passedOn } from "./chat-access.test-fixture";
+import { addChat, asAccount, inBrowser, inEveryWay, WAYS } from "./chat-access.test-fixture";
 import { AGENT_ACCESS_LEVELS, type AgentAccessLevel } from "./contracts";
 import { AGENT_KINDS, type AgentKind } from "./kinds";
 
@@ -21,22 +20,6 @@ const PEOPLE = ["owner", "use", "use by group", "manage", "manage by group", "st
 const ACCOUNTS = ["account with use", "account with use by group", "account with manage", "strange account"] as const;
 type Person = (typeof PEOPLE)[number];
 type Asker = Person | (typeof ACCOUNTS)[number];
-
-/**
- * Every way in which something acts with the rights of a person: whether it is the person themselves, and which sign-in of
- * Cloud it shows. Without `signIn` something stands between the sign-in and the chat.
- */
-const WAYS = {
-  browser: { inPerson: true, signIn: "session" },
-  phone: { inPerson: true, signIn: "mobile" },
-  "OAuth program": { inPerson: false, signIn: "oauth" },
-  "API key": { inPerson: false, signIn: "api_key" },
-  "own agent": { inPerson: false },
-  "own account beside a session": { inPerson: false },
-  "passed on by an app": { inPerson: false },
-  "work that Cloud calls a session": { inPerson: false },
-} as const satisfies Record<string, { inPerson: boolean; signIn?: string }>;
-type Way = keyof typeof WAYS;
 
 /** A single level counts for every way, and a pair is `[they themselves, a program or an agent for them]`. */
 type Cell = ChatLevel | readonly [ChatLevel, ChatLevel];
@@ -136,52 +119,16 @@ databaseSuite()("who may use a chat", () => {
   const addPersonWithWays = async (person: Person) => {
     const userId = await agents.addPerson(`Example ${person}`);
     people[person] = userId;
-    const browser = await inBrowser(userId);
-    if (browser.actor.kind !== "user") throw new Error("A person signs in as a person");
     const agent = await agents.addPersonal(userId);
-    const byAgent = await asAccount(agent.accountId, userId);
-    const key = await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: userId });
-    if (!key.ok || byAgent.actor.kind !== "service_account" || !byAgent.actor.delegatedUser) throw new Error("The account is missing");
-    const ways: Record<Way, RequestAuthority> = {
-      browser,
-      phone: { ...browser, actor: { ...browser.actor, sessionKind: "app" } },
-      "OAuth program": {
-        ...browser,
-        actor: { ...browser.actor, oauthScopes: ["read", "write"] },
-        credentialKind: "oauth",
-        credentialProof: { kind: "oauth", payload: { client_id: "cloud-cli" } },
-        scopes: ["read", "write"],
-      },
-      "API key": {
-        actor: {
-          kind: "service_account",
-          serviceAccount: key.data,
-          delegatedUser: byAgent.actor.delegatedUser,
-          scopes: [],
-          unscoped: true,
-        },
-        accessSubject: { type: "user", userId },
-        credentialKind: "api_key",
-        credentialProof: { kind: "api_key", credentialId: crypto.randomUUID() },
-        scopes: [],
-      },
-      "own agent": byAgent,
-      // A session and an account at once: the kind of sign-in alone would say that the person sits there.
-      "own account beside a session": delegateSessionToAccount(browser, key.data),
-      "passed on by an app": await passedOn(browser),
-      "work that Cloud calls a session": {
-        actor: browser.actor,
-        accessSubject: browser.accessSubject,
-        credentialKind: "session",
-        scopes: [],
-      },
-    };
-    for (const [way, authority] of Object.entries(ways)) authorities.set(`${person} / ${way}`, authority);
+    for (const [way, authority] of Object.entries(await inEveryWay(userId, agent.accountId)))
+      authorities.set(`${person} / ${way}`, authority);
     return agent.id;
   };
 
   beforeAll(async () => {
     database = await useMigratedDatabase("chat_access");
+    // The database refuses some of the grants below. If one is there anyway, it must not open a chat to anybody.
+    for (const table of ["ai.agent_access", "auth.access"]) await sql.unsafe(`ALTER TABLE ${table} DISABLE TRIGGER agent_access_recipient`);
     const personal = {} as Record<Person, string>;
     for (const person of PEOPLE) personal[person] = await addPersonWithWays(person);
     for (const account of ACCOUNTS) {

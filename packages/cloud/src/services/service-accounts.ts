@@ -597,11 +597,21 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
  * after its key has ended: a history shows its name, and what the keys of the person share can be stored under its id.
  */
 export const delete_ = async (params: { id: string }): Promise<Result<void>> => {
-  const result = await sql`
-    DELETE FROM auth.service_accounts
-    WHERE id = ${params.id}::uuid AND account_access <> 'owner'
-  `;
-  if (result.count === 0) return fail(err.notFound("Service account"));
+  try {
+    const result = await sql`
+      DELETE FROM auth.service_accounts
+      WHERE id = ${params.id}::uuid AND account_access <> 'owner'
+    `;
+    if (result.count === 0) return fail(err.notFound("Service account"));
+  } catch (error) {
+    // The agent holds its account, so the database decides, also when somebody deletes the agent at the same moment.
+    if (violatedConstraint(error) !== "agents_account_id_fkey") throw error;
+    return fail({
+      code: "SERVICE_ACCOUNT_OF_AGENT",
+      status: 409,
+      message: "This account belongs to an agent and ends with it. Delete the agent instead.",
+    });
+  }
   wakeIdentityAccessChanged();
   return ok();
 };
