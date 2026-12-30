@@ -52,12 +52,14 @@ export const createStoredSpaces = () => {
       return result.data.id;
     };
 
+    const people: string[] = [];
     /** Someone who may write in the Space. */
     const person = async () => {
       const [user] = await sql<{ id: string }[]>`
         INSERT INTO auth.users (uid, provider, profile, display_name)
         VALUES (${`calendar-${crypto.randomUUID()}`}, 'local', 'user', 'Robin Example') RETURNING id`;
       created.users.push(user!.id);
+      people.push(user!.id);
       const [access] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (user_id, permission) VALUES (${user!.id}::uuid, 'write') RETURNING id`;
       await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space!.id}::uuid, ${access!.id}::uuid)`;
@@ -162,7 +164,7 @@ export const createStoredSpaces = () => {
     /** Every event the server has from October to December. */
     const listed = () =>
       items.listCalendar({
-        subject: { type: "user", userId: created.users.at(-1)! },
+        subject: { type: "user", userId: people.at(-1)! },
         spaceId: space!.id,
         from: "2026-09-30T22:00:00.000Z",
         to: "2026-12-31T23:00:00.000Z",

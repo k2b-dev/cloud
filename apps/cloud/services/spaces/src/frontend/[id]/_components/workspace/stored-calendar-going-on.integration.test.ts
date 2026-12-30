@@ -226,6 +226,10 @@ suite("what a person is in the middle of, before the real server", () => {
     }
     await tab.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   };
+  /** Each way has a space and a page of its own and mostly waits for the calendar, so two of them run side by side. */
+  const inPairs = async <Way>(ways: readonly Way[], run: (way: Way) => Promise<void>) => {
+    for (let at = 0; at < ways.length; at += 2) await Promise.all(ways.slice(at, at + 2).map(run));
+  };
   /** What a person can be in the middle of, and how it goes on. */
   const hands: { what: string; begin: (tab: Page, event: Shown) => Promise<() => Promise<void>>; asks?: string }[] = [
     {
@@ -301,7 +305,7 @@ suite("what a person is in the middle of, before the real server", () => {
   ];
   for (const { what, begin, asks } of hands)
     test(`an event ${what} while its series moves, by this person or someone else, whole or from one event on: it goes on`, async () => {
-      for (const by of ["entire", "following", "someone else", "someone else cuts it"] as const) {
+      await inPairs(["entire", "following", "someone else", "someone else cuts it"] as const, async (by) => {
         const space = await spaces.createSpace();
         const id = await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=4"));
         const kim = await space.person();
@@ -349,7 +353,7 @@ suite("what a person is in the middle of, before the real server", () => {
               await saved(tab, control);
               expect(await space.events()).toEqual(before);
               await shows(tab, thisWeek(before));
-              continue;
+              return;
             }
             if (asks === DELETE) await gone(tab, control);
             await saved(tab, control);
@@ -364,7 +368,7 @@ suite("what a person is in the middle of, before the real server", () => {
         } finally {
           await context.close();
         }
-      }
+      });
     });
 
   /** Waits until the focus is on this event at the place where the calendar shows it. A glide ends in its own time. */
@@ -380,7 +384,7 @@ suite("what a person is in the middle of, before the real server", () => {
     }, wanted);
   };
   test("after every answer to the question the focus is on the event where it stands, and the next key moves it on", async () => {
-    for (const choice of [ONE, FOLLOWING, ALL, undefined]) {
+    await inPairs([ONE, FOLLOWING, ALL, undefined], async (choice) => {
       const space = await spaces.createSpace();
       await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=3");
       const { tab, context, errors, control } = await (await space.person()).open();
@@ -411,18 +415,20 @@ suite("what a person is in the middle of, before the real server", () => {
       } finally {
         await context.close();
       }
-    }
+    });
   });
 
   /** The event of this day as the server has it. */
   const onDay = async (space: Awaited<ReturnType<typeof spaces.createSpace>>, day: number) =>
     thisWeek(await space.events()).find((event) => event.day === day)!;
-  for (const { ways, first, second } of [
-    { ways: "whole and then from one event on", first: ALL, second: FOLLOWING },
-    { ways: "from one event on, twice", first: FOLLOWING, second: FOLLOWING },
-    { ways: "from one event on and then whole", first: FOLLOWING, second: ALL },
-  ])
-    test(`a series moves on and back to its old time, ${ways}: the keys stay with the event`, async () => {
+  test("a series moves on and back to its old time, whole, from one event on or first one and then the other: the keys stay with the event", async () => {
+    const ways = [
+      [ALL, FOLLOWING],
+      [FOLLOWING, FOLLOWING],
+      [FOLLOWING, ALL],
+      [ALL, ALL],
+    ] as const;
+    await inPairs(ways, async ([first, second]) => {
       const space = await spaces.createSpace();
       await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=5");
       const { tab, context, errors, control } = await (await space.person()).open();
@@ -455,9 +461,11 @@ suite("what a person is in the middle of, before the real server", () => {
         await context.close();
       }
     });
+  });
 
   test("the later part of a series goes back to its old time while one of its events is carried or has its card open: it goes on", async () => {
-    for (const hand of hands.filter(({ what }) => what === "is being carried" || what === "has its card open")) {
+    const both = hands.filter(({ what }) => what === "is being carried" || what === "has its card open");
+    await inPairs(both, async (hand) => {
       const space = await spaces.createSpace();
       await space.add("Standup", at(0, 9), 1, "FREQ=DAILY;COUNT=5");
       const { tab, context, errors, control } = await (await space.person()).open();
@@ -493,7 +501,7 @@ suite("what a person is in the middle of, before the real server", () => {
       } finally {
         await context.close();
       }
-    }
+    });
   });
 
   test("every window that a menu of the calendar opens gives the focus back to where the menu was opened", async () => {
