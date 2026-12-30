@@ -58,10 +58,10 @@ test("inside a note with text, the template's sections land at the caret on line
   expect(editor.view.state.doc.toString()).toBe("# Plan\n\nIntro\n\n- **Notes by:** Ada\n\n## Agenda\n\n1.\n\n text");
 });
 
-test("at the end of a note the sections follow after a blank line", () => {
-  using editor = mount("# Plan\n\nIntro\n");
+test.each(["Intro", "- Item\n\u00a0"])("at the end of a note the sections follow after a blank line: %j", (text) => {
+  using editor = mount(`# Plan\n\n${text}\n`);
   applyPageTemplate(editor.view, template);
-  expect(editor.view.state.doc.toString()).toBe("# Plan\n\nIntro\n\n- **Notes by:** Ada\n\n## Agenda\n\n1.\n");
+  expect(editor.view.state.doc.toString()).toBe(`# Plan\n\n${text}\n\n- **Notes by:** Ada\n\n## Agenda\n\n1.\n`);
 });
 
 test("the empty-note offer reads only short notes", () => {

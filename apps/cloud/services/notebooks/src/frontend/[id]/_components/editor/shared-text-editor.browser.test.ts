@@ -174,12 +174,13 @@ describe("Notebook on the shared text editor", () => {
     });
 
   // A valid definition of a link lets the tag below begin an HTML block, and the table in it is only text. An edit in one
-  // line so decides about a table two lines below, which the edited line does not show.
-  for (const [change, link, tag, keys, before, after] of [
-    ["makes a link definition invalid", "[site]: https://example.com", '<a id="costs">', [..." our site"], 0, 1],
-    ["makes a link definition valid", "[a]: /x y", "<br>", ["Backspace", "Backspace"], 1, 0],
+  // line so decides about a table two lines below, which the edited line does not show. An edit of the person keeps a table
+  // with an empty line above it, so the one that takes the table away comes from another person.
+  for (const [change, link, tag, by, words, before, after] of [
+    ["an edit that makes a link definition invalid", "[site]: https://example.com", '<a id="costs">', "person", " our site", 0, 1],
+    ["an edit of another person that makes a link definition valid", "[a", "<br>", "peer", "]: /x", 1, 0],
   ] as const)
-    test(`an edit that ${change} above an HTML line changes the table below at once`, async () => {
+    test(`${change} above an HTML line changes the table below at once`, async () => {
       const { page, close } = await open({
         doc: `# Note\n\n${link}\n${tag}\n| A | B |\n| - | - |\n| 1 | 2 |\n\nLast line`,
       });
@@ -187,8 +188,10 @@ describe("Notebook on the shared text editor", () => {
         const tables = page.locator(".k2b-ste-table");
         await playwrightExpect(page.locator(".cm-line", { hasText: "Last line" })).toBeVisible();
         await playwrightExpect(tables).toHaveCount(before);
-        await page.evaluate((link) => window.noteHarness.placeCaret(link, link.length), link);
-        for (const key of keys) await page.keyboard.press(key === " " ? "Space" : key);
+        if (by === "person") {
+          await page.evaluate((link) => window.noteHarness.placeCaret(link, link.length), link);
+          await page.keyboard.type(words);
+        } else await page.evaluate(([link, words]) => window.noteHarness.peerType(link, words), [link, words] as const);
         await playwrightExpect(tables).toHaveCount(after);
         await page.locator(".cm-line", { hasText: "Last line" }).click();
         await page.keyboard.type(" more");
@@ -1787,6 +1790,56 @@ test("toolbar menu shortcuts sit next to single-line actions", async () => {
     await close();
   }
 }, 30_000);
+
+const uploaded = { mimeType: "", sizeBytes: 900, notebookId: "Book01", createdBy: null, createdAt: "2026-01-01T00:00:00Z" };
+const attachments = [
+  { ...uploaded, id: "Pic001", kind: "image", filename: "photo.png" },
+  { ...uploaded, id: "File01", kind: "file", filename: "plan.pdf" },
+];
+for (const [kind, markdown] of [
+  ["picture", "![photo.png](attach://Pic001)"],
+  ["file", "[plan.pdf](attach://File01)"],
+  ["link", "[https://example.org/page](https://example.org/page)"],
+] as const)
+  for (const [place, before, after, gap] of [
+    ["in the text", "First\n\n", "\n\nLast", ""],
+    ["between a list and a table", "- item\n", "\n| A | B |\n| - | - |\n| 1 | 2 |", "\n"],
+  ] as const)
+    test(`a ${kind} chosen in the dialog ${place} is drawn at once, typing goes on behind it, and one undo removes it`, async () => {
+      const { page, close } = await open({ doc: before + after });
+      try {
+        await page.route("**/api/notebooks/Book01/attachments", (route) => route.fulfill({ json: attachments }));
+        const content = page.locator(".cm-content");
+        const editorText = () => page.evaluate(() => window.noteHarness.editorText());
+        // The person writes in the text before the dialog opens.
+        await content.getByText(before.includes("item") ? "item" : "First").click();
+        await page.evaluate((at) => window.noteHarness.caret(at), before.length);
+        if (kind === "link") {
+          await page.keyboard.press("ControlOrMeta+k");
+          await page.locator("input[type=url]").fill("https://example.org/page");
+          await page.keyboard.press("Enter");
+        } else {
+          await moreAction(page, "Attach file or image");
+          await page.getByRole("button", { name: kind === "picture" ? "photo.png" : "plan.pdf" }).click();
+        }
+        await playwrightExpect.poll(editorText).toBe(before + markdown + gap + after);
+        await playwrightExpect(content).toBeFocused();
+        await playwrightExpect(content).not.toContainText("](");
+        await playwrightExpect(content.locator('img[alt="photo.png"]')).toHaveCount(kind === "picture" ? 1 : 0);
+        await playwrightExpect(page.locator(".k2b-ste-cell")).toHaveCount(gap ? 4 : 0);
+        await page.evaluate(() => window.noteHarness.undoStep());
+        await page.keyboard.type("x");
+        // A drawn picture takes its whole line, so the letter goes into the empty line below it.
+        const typed = kind === "picture" ? `\nx${gap ? gap + after : after.slice(1)}` : `x${gap}${after}`;
+        await playwrightExpect.poll(editorText).toBe(before + markdown + typed);
+        await page.keyboard.press("ControlOrMeta+z");
+        await playwrightExpect.poll(editorText).toBe(before + markdown + gap + after);
+        await page.keyboard.press("ControlOrMeta+z");
+        await playwrightExpect.poll(editorText).toBe(before + after);
+      } finally {
+        await close();
+      }
+    }, 30_000);
 
 test("slash suggestions recover after a miss and tags open from the details action", async () => {
   const { page, close } = await open({ doc: "Messe #intern\n\nPlan" });

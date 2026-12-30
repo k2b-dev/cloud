@@ -10,6 +10,7 @@ import { tableAround } from "@k2b/editor";
 import { images } from "@k2b/stdlib/browser";
 import { apiClient } from "../../../../api/client";
 import { type AttachmentRef, attachmentMarkdown } from "../../../lib/editor/attachment-url";
+import { insertDrawn } from "./insert-drawn";
 
 // =============================================================================
 // Auto-shrink oversize images
@@ -122,10 +123,7 @@ export const insertAttachment = (view: EditorView, att: AttachmentRef): void => 
     if (before.trim().length > 0) text = `\n\n${text}`;
     if (after.trim().length > 0) text = `${text}\n`;
   }
-  view.dispatch({
-    changes: { from, to, insert: text },
-    selection: { anchor: from + text.length },
-  });
+  insertDrawn(view, from, to, text);
   view.focus();
 };
 

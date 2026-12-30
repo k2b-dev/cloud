@@ -268,10 +268,22 @@ export const planStructuralInverse = (
   record: SharedTextStructuralHistory,
   moveFormulas?: T.MoveFormulas,
 ): { changes: SharedTextChange[]; retained: boolean } => {
-  const exact = record.retained ? null : planExactInverse(text, record);
-  if (exact) return { changes: exact, retained: false };
-  const planned = planStructure(text, record);
-  return { ...planned, changes: restoreFormulas(text, record, planned.changes, moveFormulas) };
+  const plan = () => {
+    const exact = record.retained ? null : planExactInverse(text, record);
+    if (exact) return { changes: exact, retained: false };
+    const planned = planStructure(text, record);
+    return { ...planned, changes: restoreFormulas(text, record, planned.changes, moveFormulas) };
+  };
+  const planned = plan();
+  return record.after?.table && !reachesTable(text.toString(), planned.changes) ? reject() : planned;
+};
+
+/** Whether `changes` are in a table or bring one back. The signs of a table may be text of a list item or a quote by now. */
+const reachesTable = (source: string, changes: SharedTextChange[]): boolean => {
+  const [first] = changes.toSorted((a, b) => a.from - b.from);
+  if (!first) return true;
+  const isTable = (text: string, to: number) => T.findTables(text).some((table) => table.from <= to && table.to >= first.from);
+  return isTable(source, first.to) || isTable(T.applyChanges(source, changes), first.from + first.insert.length);
 };
 
 const planStructure = (text: Y.Text, record: SharedTextStructuralHistory): { changes: SharedTextChange[]; retained: boolean } => {

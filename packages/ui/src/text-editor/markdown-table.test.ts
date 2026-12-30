@@ -3,7 +3,7 @@ import { ChangeSet, EditorState, Text } from "@codemirror/state";
 import { GFM, MarkdownParser, parser } from "@lezer/markdown";
 import * as Y from "yjs";
 import * as T from "./markdown-table";
-import { tableIssuesIn } from "./table";
+import { tableGrid, tableIssuesIn } from "./table";
 import { tableCheck } from "./table-html";
 import { parseLine } from "./table-scan";
 
@@ -43,7 +43,7 @@ describe("table review state", () => {
     }
   });
   /** What the whole Markdown parser makes of a text, written down once more as the measure for everybody who asks. */
-  const whole = parser.configure(GFM);
+  const whole = parser.configure(T.gfm);
   const expected = (source: string) => {
     const text = source.replace(/\r\n?/g, "\n");
     const lines = text.split("\n").map((line) => parseLine(line, 0, ""));
@@ -653,4 +653,22 @@ test("plain prose does not enter the table parser and narrow GFM tables still do
   } finally {
     parse.mockRestore();
   }
+});
+
+test.each([
+  ["a list item", "text\n", 0, 0, "- ", "- text\n\n"],
+  ["a quote", "one\ntwo\n", 0, 0, "> ", "> one\ntwo\n\n"],
+  ["the first line of a box goes", ":::note\n- item\n:::\n", 0, 8, "", "- item\n:::\n\n"],
+  ["text before a list goes", "x- item\n", 0, 1, "", "- item\n\n"],
+  ["a heading", "text\n", 0, 0, "# ", "# text\n"],
+  ["a link definition gets valid above an HTML line", "[a]: /x y\n<br>\n", 7, 9, "", "[a]: /x\n<br>\n\n"],
+  // An empty line there would stand in the code, and the table would still be a part of it.
+  ["three backticks", "\ntext\n", 0, 0, "```", "```\ntext\n"],
+  ["three backticks right above", "\n", 0, 0, "```", "```\n"],
+])("what a person writes above a table ends it only in code: %s", (name, before, from, to, insert, after) => {
+  const grid = "| A | B |\n| - | - |\n| 1 | 2 |";
+  const state = EditorState.create({ doc: before + grid, extensions: tableGrid() });
+  const next = state.update({ changes: { from, to, insert }, userEvent: insert ? "input.type" : "delete.backward" }).state;
+  expect(next.doc.toString()).toBe(after + grid);
+  expect(T.findTables(next.doc.toString())).toHaveLength(name.includes("backticks") ? 0 : 1);
 });

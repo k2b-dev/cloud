@@ -5,20 +5,33 @@ import { EditorState, type Extension, StateEffect, type Transaction } from "@cod
 import { EditorView } from "@codemirror/view";
 
 import { isolateYjsHistory } from "@k2b/editor/collab";
+import { findTables } from "@k2b/ui/text-editor/model";
 import { isServer } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 
 const loading = createDomTestHarness();
-const { basicExtensions, markdownExtension } = await import("@k2b/editor/markdown");
+const { basicExtensions, markdownEditorFocused, markdownExtension, setListKind } = await import("@k2b/editor/markdown");
+const { tableGrid } = await import("@k2b/ui/text-editor");
 const { toggleInlineMark, caretFormat, setHeadingLevel, toggleHeadingLevel, insertTable, toggleQuote, insertNoteLink } = await import(
   "./editor-actions"
 );
+const { insertAttachment } = await import("./attachments-client");
+const { slashCommands } = await import("./slash-commands/commands");
 const noteSearch = await import("../search/openNoteSearchPrompt");
 const { formattingKeymap } = await import("./EditorToolbar");
 const { renderNotebookBook } = await import("../../../../lib/book-renderer");
 loading.cleanup();
+
+/** Picks a command of the slash menu, as the menu does: what the person typed goes first. */
+const slash = (view: EditorView, name: string) => {
+  const from = view.state.doc.toString().indexOf(`/${name}`);
+  view.dispatch({ changes: { from, to: from + name.length + 1 }, selection: { anchor: from }, userEvent: "input.complete" });
+  void slashCommands
+    .find((command) => command.name === name)!
+    .run(view, { notebookId: "n", notebookName: "n", openTablePicker: () => {} }, undefined);
+};
 
 const mount = (doc: string, anchor: number, head = anchor, extensions: Extension[] = [], parse = true) => {
   const dom = createDomTestHarness();
@@ -560,6 +573,69 @@ describe("insert dialogs after the note became read-only", () => {
     } finally {
       picker.mockRestore();
     }
+  });
+
+  test.each([
+    ["- Paper\n", "\n"],
+    ["> Paper\n", "\n"],
+    ["> [!note] Paper\n", "\n"],
+    ["- Paper\n  ", "\n"],
+    ["- Paper", "\n\n"],
+    ["- Paper\n\u00a0", "\n\n"],
+    ["Paper\n", ""],
+    ["@prices\n", ""],
+  ])("a table inserted below %j is a table there", async (text, lead) => {
+    using editor = mount(text, text.length);
+    await insertTable(editor.view, { rows: 1, cols: 1 }, "en");
+    expect(editor.text()).toStartWith(`${text}${lead}| `);
+    expect(findTables(editor.text()).map((table) => table.from)).toEqual([text.length + lead.length]);
+  });
+
+  // Every command that changes how a line starts, or writes on the empty line that keeps a table apart. The slash menu uses the same ones for lists and headings.
+  test.each<[name: string, before: string, run: (view: EditorView) => unknown, after: string]>([
+    ["the quote button", "Paper", toggleQuote, "> Paper"],
+    ["/quote", "/quotePaper", (view) => slash(view, "quote"), "> Paper"],
+    ["the bullet list button", "Paper", setListKind("bullet"), "- Paper"],
+    ["the numbered list button", "Paper", setListKind("ordered"), "1. Paper"],
+    ["the checklist button", "Paper", setListKind("task"), "- [ ] Paper"],
+    ["a heading off", "# 1. Paper", (view) => setHeadingLevel(view, 0), "1. Paper"],
+    ["bold off", "**1. Paper**", (view) => toggleInlineMark(view, "bold"), "1. Paper"],
+    ["italic off", "*- Paper*", (view) => toggleInlineMark(view, "italic"), "- Paper"],
+    ["strikethrough off", "~~> Paper~~", (view) => toggleInlineMark(view, "strikethrough"), "> Paper"],
+    ["highlight off", "==1. Paper==", (view) => toggleInlineMark(view, "highlight"), "1. Paper"],
+    ["code off", "`- Paper`", (view) => toggleInlineMark(view, "code"), "- Paper"],
+    [
+      "a file",
+      "- Paper\n",
+      (view) => insertAttachment(view, { id: "File01", kind: "file", filename: "a.pdf" }),
+      "- Paper\n[a.pdf](attach://File01)",
+    ],
+    ["a link to a note", "- Paper\n", (view) => insertNoteLink(view, "Book01", "en"), "- Paper\n[Other](note://Other1)"],
+  ])("%s right above a table leaves the table a table, and one undo takes it back", async (_name, before, run, after) => {
+    using _picker = spyOn(noteSearch, "openNoteLinkPrompt").mockResolvedValue({ id: "Other1", title: "Other" });
+    const table = "| a | b |\n| - | - |\n| 1 | 2 |";
+    const text = new Y.Doc().getText("codemirror");
+    text.insert(0, `${before}\n${table}`);
+    const undoManager = new Y.UndoManager(text);
+    using editor = mount(text.toString(), before.length, undefined, [
+      tableGrid(),
+      yCollab(text, null, { undoManager }),
+      isolateYjsHistory(undoManager),
+    ]);
+    await run(editor.view);
+    expect(editor.text()).toBe(`${after}\n\n${table}`);
+    expect(findTables(editor.text())).toHaveLength(1);
+    undoManager.undo();
+    expect(editor.text()).toBe(`${before}\n${table}`);
+  });
+
+  test.each([true, false])("a note link keeps whether the person writes in the text: %s", async (writing) => {
+    using _picker = spyOn(noteSearch, "openNoteLinkPrompt").mockResolvedValue({ id: "Other1", title: "Other" });
+    using editor = mount("- Paper\n\n| a | b |\n| - | - |", 8, undefined, [tableGrid(), markdownEditorFocused]);
+    if (writing) editor.view.dispatch({ selection: { anchor: 8 }, userEvent: "select" });
+    await insertNoteLink(editor.view, "Book01", "en");
+    expect(editor.text()).toBe("- Paper\n[Other](note://Other1)\n\n| a | b |\n| - | - |");
+    expect(editor.view.state.field(markdownEditorFocused)).toBe(writing);
   });
 
   test("a table picker answered after the note became read-only inserts nothing", async () => {

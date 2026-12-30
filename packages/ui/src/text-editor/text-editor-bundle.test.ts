@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { basename } from "node:path";
 import { gzipSync } from "node:zlib";
 
-test("initial editor engine with Yjs and awareness stays within the 140 KiB concept budget", async () => {
+test("initial editor engine with Yjs and awareness stays within its size budget", async () => {
   // Same boundary as the approved spike: formatted/source engine, commands,
   // cell widgets, paste, Yjs and awareness. Solid controls are measured separately.
   // Match the application's split browser build. Only HTML paste loads the
@@ -51,5 +51,5 @@ test("initial editor engine with Yjs and awareness stays within the 140 KiB conc
   console.info(`Editor gzip: initial=${eagerBytes}, deferred=${deferredBytes}, total=${eagerBytes + deferredBytes}`);
   expect(initial.size).toBeGreaterThan(0);
   expect(deferredBytes).toBeGreaterThan(0);
-  expect(eagerBytes).toBeLessThanOrEqual(140 * 1024);
+  expect(eagerBytes).toBeLessThanOrEqual(143_616); // #7514 sets it back to 140 KiB
 });

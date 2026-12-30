@@ -1,7 +1,8 @@
 /** Links, files and code in a text that is drawn as one piece, such as a table cell or a notice. */
 import { markdownLinkReference, renderMarkdownLink } from "@k2b/ui";
+import { gfm } from "@k2b/ui/text-editor/model";
 import type { SyntaxNode } from "@lezer/common";
-import { GFM, parser } from "@lezer/markdown";
+import { parser } from "@lezer/markdown";
 import { sizedImageSyntax } from "../image-syntax";
 import { parseNoteLink } from "../lib/heading-anchors";
 import { bracketLinkSyntax } from "../link-syntax";
@@ -10,7 +11,7 @@ import { escapeHtml } from "./escape-html";
 import { definitionsIn, type NamedAddress, namesOwnContent, picturesIn, targetOf } from "./link-target";
 
 /** The same Markdown as the text around it. */
-const reader = parser.configure([GFM, sizedImageSyntax, bracketLinkSyntax]);
+const reader = parser.configure([gfm, sizedImageSyntax, bracketLinkSyntax]);
 
 export type InlinePiece =
   | { kind: "code"; from: number; to: number; text: string }

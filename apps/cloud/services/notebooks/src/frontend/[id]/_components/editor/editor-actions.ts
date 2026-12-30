@@ -12,11 +12,13 @@ import {
   MARK_REGEX,
   TAG_REGEX,
 } from "@k2b/editor/markdown";
+import { tableLead } from "@k2b/ui/text-editor";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { notebookExcludedRanges } from "../../../../lib/drawn-parts";
 import { whileUnsent } from "../../../lib/unsent-words";
 import { notebookWorkspaceMessages } from "../../messages";
 import { openNoteLinkPrompt } from "../search/openNoteSearchPrompt";
+import { insertDrawn } from "./insert-drawn";
 import { requestWebLink } from "./web-link";
 
 /**
@@ -254,7 +256,7 @@ export const toggleInlineMark = (view: EditorView, mark: InlineMark): void => {
         if (!span) return;
       }
     }
-    view.dispatch({ changes, selection: selectionAfter(changes), annotations: isolateHistory.of("full") });
+    view.dispatch({ changes, selection: selectionAfter(changes), annotations: isolateHistory.of("full"), userEvent: "input.format" });
     view.focus();
   };
   const mapSelection = (changes: ChangeSet) =>
@@ -351,7 +353,7 @@ export const setHeadingLevel = (view: EditorView, level: HeadingLevel): void => 
   let selection = state.selection.map(changes, 1);
   if (setext && state.selection.main.empty && state.selection.main.head > content.to)
     selection = selection.replaceRange(EditorSelection.cursor(changes.mapPos(content.to, 1)));
-  view.dispatch({ changes, selection, annotations: isolateHistory.of("full") });
+  view.dispatch({ changes, selection, annotations: isolateHistory.of("full"), userEvent: "input.format" });
   view.focus();
 };
 
@@ -373,6 +375,9 @@ export const insertAtCursor = (view: EditorView, text: string): void => {
   view.dispatch({
     changes: { from, insert: text },
     selection: { anchor: from + text.length },
+    // One undo takes this and the command that the person typed for it away.
+    annotations: isolateHistory.of("after"),
+    userEvent: "input.complete",
   });
   view.focus();
 };
@@ -509,8 +514,7 @@ export const insertTable = async (view: EditorView, dimensions: { rows: number; 
   const block = buildTable(rows, cols, resolvedLocale);
   const { from } = view.state.selection.main;
   const line = view.state.doc.lineAt(from);
-  const separator = line.text.trim() ? "\n\n" : "";
-  const insert = `${separator}${block}\n`;
+  const insert = `${tableLead(view.state, line)}${block}\n`;
   const insertStart = line.to;
   const header1 = t.tableHeader({ index: 1 });
   const header1Offset = insert.indexOf(header1);
@@ -538,8 +542,7 @@ function writeLink(view: EditorView, title: string, url: string) {
   const { from, to } = view.state.selection.main;
   const text = (view.state.sliceDoc(from, to) || title).replace(/[\\[\]]/g, "\\$&");
   const space = to === view.state.doc.length || /\w/u.test(view.state.sliceDoc(to, to + 1)) ? " " : "";
-  const insert = `[${text}](${url})${space}`;
-  view.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, annotations: isolateHistory.of("full") });
+  insertDrawn(view, from, to, `[${text}](${url})${space}`, isolateHistory.of("full"));
 }
 
 export const insertLink = async (view: EditorView, locale?: string): Promise<void> => {
@@ -569,5 +572,5 @@ export function toggleQuote(view: EditorView) {
       remove ? { from: line.from, to: line.from + (line.text.startsWith("> ") ? 2 : 1) } : { from: line.from, insert: "> " },
     ),
   );
-  view.dispatch({ changes, selection: state.selection.map(changes, 1), annotations: isolateHistory.of("full") });
+  view.dispatch({ changes, selection: state.selection.map(changes, 1), annotations: isolateHistory.of("full"), userEvent: "input.format" });
 }

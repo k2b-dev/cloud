@@ -730,9 +730,17 @@ const beside: [name: string, before: string, caret: string, keys: string[], afte
   ["below, at the end", `${grid}\n`, `${grid}\n`, ["text"], `${grid}\n\ntext`],
   ["below, before a chart", `${grid}\n\n:::chart\ny: B\n:::\n`, `${grid}\n`, ["text"], `${grid}\n\ntext\n\n:::chart\ny: B\n:::\n`],
   ["below, before a line", `${grid}\n\n---\n`, `${grid}\n`, ["text"], `${grid}\n\ntext\n\n---\n`],
+  ["below, before text and a table", `${grid}\n\ntext\n${grid}`, `${grid}\n`, ["x"], `${grid}\n\nx\n\ntext\n${grid}`],
   ["between two tables", `${grid}\n\n${grid}`, `${grid}\n`, ["text"], `${grid}\n\ntext\n\n${grid}`],
   ["above, with a pipe", `\n${grid}`, "", ["a | b"], `a | b\n\n${grid}`],
   ["above, without one", `\n${grid}`, "", ["text"], `text\n${grid}`],
+  ["above, a list item", `\n${grid}`, "", ["- item"], `- item\n\n${grid}`],
+  ["above, a quote", `\n${grid}`, "", ["> quote"], `> quote\n\n${grid}`],
+  ["a line above that becomes a list item", `text\n${grid}`, "", ["- "], `- text\n\n${grid}`],
+  ["a line above that becomes a numbered item", `text\n${grid}`, "", ["1. "], `1. text\n\n${grid}`],
+  ["the first of two lines above that becomes a quote", `one\ntwo\n${grid}`, "", ["> "], `> one\ntwo\n\n${grid}`],
+  ["the second of two lines above that becomes a list item", `one\ntwo\n${grid}`, "one\n", ["- "], `one\n- two\n\n${grid}`],
+  ["Backspace on the empty line below a list item", `- item\n\n${grid}`, "- item\n", ["Backspace"], `- item\n\n${grid}`],
   ["Backspace on the empty line", `${grid}\n\ntext`, `${grid}\n\n`, ["Backspace"], `${grid}\n\ntext`],
   ["a hyphen that becomes a list", `${grid}\n`, `${grid}\n`, ["- item"], `${grid}\n\n- item`],
   ["below, a line with pipes", `${grid}\n\nEnd`, `${grid}\n`, ["| a | b |"], `${grid}\n\n| a | b |\n\nEnd`],
@@ -765,6 +773,89 @@ test("text beside a table stays text, and what follows stays what it was", async
     document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
   }, grid);
   expect(await text(page)).toBe(`${grid}\n\none\ntwo`);
+});
+
+test("a table right under a list item, a quote or a box is text without a field, and the command puts one below them", async () => {
+  const page = await open();
+  for (const lead of ["- item\n", "1. item\n", "> quote\n", "> [!note] Title\n> text\n", "- item\n  - inner\n"]) {
+    const both = `${lead}${grid}\n\n${grid}`;
+    await page.evaluate((doc) => window.sharedEditorHarness.load(doc), both);
+    // Only the second table has cells, and a word typed there stays there.
+    expect(await page.locator(".k2b-ste-field").count()).toBe(1);
+    await cell(page, 1, 0).click();
+    await page.keyboard.type("new");
+    expect(await field(page)).toBe("1,0 over new");
+    expect(await text(page)).toBe(`${lead}${grid}\n\n${grid.replace("1", "new")}`);
+
+    await page.evaluate((doc) => {
+      window.sharedEditorHarness.load(doc);
+      window.sharedEditorHarness.selection(doc.length);
+      window.sharedEditorHarness.command("table");
+    }, lead);
+    const inserted = await text(page);
+    expect(inserted).toStartWith(`${lead}\n| Column 1 |`);
+    expect(await field(page)).toBe("0,0 chosen");
+    await page.keyboard.type("Name");
+    expect(await text(page)).toBe(inserted.replace("Column 1", "Name"));
+    await page.keyboard.press("Escape");
+    await page.evaluate((doc) => {
+      window.sharedEditorHarness.load(doc);
+      window.sharedEditorHarness.selection(doc.length);
+      window.sharedEditorHarness.command("table");
+    }, lead);
+    // The empty line and the table are one step.
+    await page.keyboard.press("Control+z");
+    expect(await text(page)).toBe(lead);
+  }
+});
+
+const buttons = [
+  ["bulletList", "- "],
+  ["orderedList", "1. "],
+  ["quote", "> "],
+] as const;
+test("a button that makes a list or a quote of the text above a table leaves the table and its cells", async () => {
+  const page = await open();
+  for (const lead of ["text\n", "one\ntwo\n"])
+    for (const [command, sign] of buttons) {
+      await page.evaluate(
+        ([doc, command]) => {
+          window.sharedEditorHarness.load(doc);
+          window.sharedEditorHarness.selection(0);
+          window.sharedEditorHarness.command(command);
+        },
+        [lead + grid, command] as const,
+      );
+      expect(await text(page)).toBe(`${sign}${lead}\n${grid}`);
+      expect(await page.locator(".k2b-ste-field").count()).toBe(1);
+      // The sign and the empty line are one step.
+      await page.keyboard.press("Control+z");
+      expect(await text(page)).toBe(lead + grid);
+    }
+});
+
+test("somebody makes a list or a quote of the text above a table: the person who types in a cell stays there", async () => {
+  const [page, other] = [await open(), await open()];
+  for (const lead of ["text\n", "one\ntwo\n"])
+    for (const [command, sign] of buttons) {
+      await page.evaluate((doc) => window.sharedEditorHarness.load(doc), lead + grid);
+      await cell(page, 1, 0).click();
+      await page.keyboard.type("ne");
+      await other.evaluate(
+        ([doc, command]) => {
+          window.sharedEditorHarness.load(doc);
+          window.sharedEditorHarness.selection(0);
+          window.sharedEditorHarness.command(command);
+        },
+        [lead + grid, command] as const,
+      );
+      const above = (await text(other)).slice(0, -grid.length);
+      await page.evaluate(([above, to]) => window.sharedEditorHarness.remote(0, above, to), [above, lead.length] as const);
+      await page.keyboard.type("w");
+      expect(await field(page)).toBe("1,0 over new");
+      expect(await text(page)).toBe(`${sign}${lead}\n${grid.replace("1", "new")}`);
+      expect(await errors(page)).toEqual([]);
+    }
 });
 
 /** Seeded, so a red run can be repeated with its number. */

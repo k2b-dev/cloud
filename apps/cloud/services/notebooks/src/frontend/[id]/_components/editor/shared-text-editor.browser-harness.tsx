@@ -39,6 +39,8 @@ import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from 
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { notebookWorkspaceMessages } from "../../messages";
+import { EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
+import { type AttachmentRef, insertAttachment } from "./attachments-client";
 import { drawnBesideNew } from "./drawn-beside-new.browser-harness";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
 import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
@@ -367,6 +369,10 @@ function Harness() {
   };
 
   onMount(() => {
+    // As `NoteEditor` does for the attachment dialog.
+    window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, (event) =>
+      insertAttachment(view()!, (event as CustomEvent<AttachmentRef>).detail),
+    );
     window.noteHarness = {
       addTag: () => startTagAtEnd(view()!),
       ready: () => {

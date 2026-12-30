@@ -1671,55 +1671,58 @@ const decorate = (state: EditorState, previous: DecorationSet = Decoration.none,
 };
 
 /**
- * Markdown takes a line that touches a table as one of its rows, and other lines there can end the table. What a person
- * writes beside a table is text, also when it begins with a pipe, so an empty line keeps the two apart.
+ * Markdown takes a line that touches a table as one of its rows, other lines there can end the table, and a list or a quote
+ * right above takes all of it in. What a person writes beside a table is text, also when it begins with a pipe, so an empty
+ * line keeps the two apart, but only where that leaves the table a table.
  */
 const keepTextBeside = EditorState.transactionFilter.of((tr) => {
   if (!tr.docChanged || tr.annotation(inTable) || !["input", "delete", "move"].some((event) => tr.isUserEvent(event))) return tr;
-  const old = tablesIn(tr.startState).filter((table) => {
-    let near = false,
-      inside = false;
-    tr.changes.iterChangedRanges((from, to) => {
-      near ||= from <= table.to + 2 && to >= table.from - 2;
-      inside ||= from < table.to && to > table.from;
-    });
-    return !inside && (near || tr.changes.touchesRange(table.from, table.to));
-  });
-  if (!old.length) return tr;
-  const { startState, newDoc: doc } = tr;
-  const now = scanOf(doc).tables;
-  const blank = (text: string) => !text.trim();
-  const gaps = new Map<number, string>();
-  for (const table of old) {
-    const from = tr.changes.mapPos(table.from, 1),
-      to = tr.changes.mapPos(table.to, -1);
-    const first = doc.lineAt(from),
-      last = doc.lineAt(to);
-    const next = last.number < doc.lines ? doc.line(last.number + 1) : null;
-    const same = now.find((other) => other.from === from);
-    if (same?.to !== to) {
-      const glued = doc.sliceString(to, last.to);
-      // Without a pipe at its end the last cell goes on.
-      if (!blank(glued)) table.lines.at(-1)!.trailingPipe && gaps.set(to, "\n\n");
-      else if (next && !blank(next.text)) gaps.set(to, "\n");
+  const { startState } = tr;
+  let { newDoc: doc, changes } = tr;
+  const endsOf = (doc: Text) => new Map(scanOf(doc).tables.map(({ from, to }) => [from, to]));
+  const textOf = (doc: Text, line: number) => (doc.lines < line || !line ? "" : doc.line(line).text.trim());
+  let ends = endsOf(doc);
+  let gaps = ChangeSet.empty(doc.length);
+  // In code an empty line gives no table back, neither this one nor those after it.
+  let lost = false;
+  for (const table of tablesIn(startState)) {
+    if (lost || changes.touchesRange(table.from + 1, table.to - 1)) continue;
+    let from = changes.mapPos(table.from, 1);
+    /** Text on the line of the table goes to its own one. */
+    const add = (at: number, text: string) => {
+      const gap = ChangeSet.of({ from: at, insert: text ? "\n\n" : "\n" }, doc.length);
+      const next = gap.apply(doc);
+      const now = endsOf(next);
+      const start = gap.mapPos(from, 1);
+      lost = !now.has(start);
+      if (lost) return;
+      from = start;
+      doc = next;
+      ends = now;
+      gaps = gaps.compose(gap);
+      changes = changes.compose(gap);
+    };
+    if (!ends.has(from)) {
+      const first = doc.lineAt(from);
+      const joined = doc.sliceString(first.from, from).trim();
+      if (!joined) from = first.from;
+      if (!ends.has(from) && (joined || textOf(doc, first.number - 1))) add(from, joined);
     }
-    if (!same) {
-      if (!blank(doc.sliceString(first.from, from))) gaps.set(from, "\n\n");
-      else if (first.number > 1 && !blank(doc.line(first.number - 1).text)) gaps.set(first.from, "\n");
-    }
+    if (!changes.touchesRange(table.to, table.to + 2)) continue;
+    const to = changes.mapPos(table.to, -1);
+    const last = doc.lineAt(to);
+    const rest = doc.sliceString(to, last.to).trim();
+    // Without a pipe at its end the last cell goes on.
+    if (ends.get(from) !== to && (rest ? table.lines.at(-1)!.trailingPipe : textOf(doc, last.number + 1))) add(to, rest);
     // The empty line below the table got its first letter, so the block after it needs another one.
     const below = startState.doc.lineAt(table.to).number + 1;
-    if (below >= startState.doc.lines || !blank(startState.doc.line(below).text)) continue;
-    const block = startState.doc.line(below + 1);
-    const line = doc.lineAt(tr.changes.mapPos(block.from, 1));
-    if (!blank(block.text) && line.number > last.number + 1 && !blank(doc.line(line.number - 1).text)) gaps.set(line.from, "\n");
+    if (textOf(startState.doc, below) || !textOf(startState.doc, below + 1)) continue;
+    const line = doc.lineAt(changes.mapPos(startState.doc.line(below + 1).from, 1));
+    if (line.number > last.number + 1 && textOf(doc, line.number - 1)) add(line.from, "");
   }
-  if (!gaps.size) return tr;
-  const changes = [...gaps].map(([from, insert]) => ({ from, insert }));
+  if (gaps.empty) return tr;
   // Taking the empty line away brings it back, so nothing happens.
-  const result = ChangeSet.of(changes, doc.length).apply(doc);
-  if (result.eq(startState.doc)) return [];
-  return [tr, { changes, sequential: true }];
+  return doc.eq(startState.doc) ? [] : [tr, { changes: gaps, sequential: true }];
 });
 
 export const tableGrid = (): Extension => [
