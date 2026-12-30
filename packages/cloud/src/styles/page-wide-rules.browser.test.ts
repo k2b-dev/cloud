@@ -1,8 +1,19 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import tailwind from "../../scripts/tailwind";
+
+const root = mkdtempSync(resolve(tmpdir(), "cloud-page-wide-rules-"));
+registerSsrTestPlugin({ dev: true, rootDir: root });
+process.once("exit", () => rmSync(root, { recursive: true, force: true }));
+
+const { AppWorkspace, MobileShell, TabBar } = await import("@k2b/ui");
 
 // The stylesheet that every page loads, built as the release builds it. A rule in it that depends on every element
 // makes a small change style the whole page again, so the tests count what the browser styles for one change.
@@ -156,16 +167,53 @@ const listOf = ({ row, cell, word }: { row: string; cell: string; word: string }
   return `<div id="page"><div>${`<${row} class="probe-row">${cells}</${row}>`.repeat(40)}</div></div>`;
 };
 
+const plainRows = listOf({ row: "div", cell: "div", word: "span" });
+const items = [{ id: "start", label: "Start", icon: "ti ti-home", href: "/pwa/", current: true }];
+/** The phone shell with a screen of its own and the keyboard up: at 1440 px the browser reaches each of its rules. */
+const shell = renderToString(() =>
+  createComponent(MobileShell, {
+    screen: true,
+    get sidebar() {
+      return createComponent(MobileShell.Sidebar, { label: "App", title: "Example", items });
+    },
+    get header() {
+      return createComponent(MobileShell.Header, { title: "Tasks" });
+    },
+    get footer() {
+      return createComponent(TabBar, { label: "App", items });
+    },
+    children: "ROWS",
+  }),
+).replace("data-k2b-screen", "data-k2b-keyboard data-k2b-screen");
+const workspace = renderToString(() =>
+  createComponent(AppWorkspace, {
+    get children() {
+      return [
+        createComponent(AppWorkspace.Sidebar, { label: "Lists", children: "Lists" }),
+        createComponent(AppWorkspace.Content, {
+          get children() {
+            return createComponent(AppWorkspace.Main, { children: "ROWS" });
+          },
+        }),
+      ];
+    },
+  }),
+);
+
 // Two lists, because each shows rules that the other hides. A rule that names nothing before `+` or `~` costs something
 // only in a list whose own rows have a `+` rule, as those of Code and the notices of a dialog do. Its rows hold tags
 // that no rule names: the typography rules name each tag that can follow a heading, and those still count in such a
 // list. A rule such as `.a + :not(.b)`, which the browser tries on every element, shows in plain rows of common tags.
+// The same plain rows stand in the phone shell and in a workspace too: a rule below one of these, such as
+// `.shell > .main ~ *`, is tried on every element inside it and on none outside.
 const lists: [name: string, body: string][] = [
   [
     "rows with a + rule",
     `<style>.probe-row + .probe-row { outline: 0 }</style>${listOf({ row: "probe-row", cell: "probe-cell", word: "probe-word" })}`,
   ],
-  ["plain rows", listOf({ row: "div", cell: "div", word: "span" })],
+  ["plain rows", plainRows],
+  ["plain rows in the phone shell", shell.replace("ROWS", plainRows)],
+  ["plain rows in a workspace", workspace.replace("ROWS", plainRows)],
 ];
 
 // Only Chromium tells how many elements it styled.
@@ -176,6 +224,7 @@ test.skipIf(browserName !== "chromium").each(lists)(
     try {
       await settled(page);
       expect(await page.locator("*").count()).toBeGreaterThan(2400);
+      expect(await page.locator(".probe-row").first().isVisible()).toBe(true);
       expect(await styledBy(page, () => document.querySelectorAll(".probe-row")[10]!.remove()), "a row goes").toBeLessThan(100);
       expect(await styledBy(page, () => document.querySelector("#page")!.classList.add("other")), "a class changes").toBeLessThan(100);
       const added = await styledBy(page, () => {
