@@ -24,7 +24,7 @@ const alarms: AssistantChatContextGroup = {
   unfold: true,
   rows: [{ key: "wakeup:w1", icon: "ti ti-alarm", title: "Lena Vogt wegen der Messe Köln anrufen", word: "21:17", wakeup: "w1" }],
 };
-// A chat without project, Skills, memories, results, or sources: before the alarm rings its only content is the alarm.
+// A chat without Skills, memories, results, or sources: before the alarm rings its only content is the alarm.
 const beforeRing = emptySidebarSnapshot({ groups: [alarms] });
 const afterRing = emptySidebarSnapshot({ groups: [] });
 
@@ -38,7 +38,7 @@ const mount = (initial: AssistantChatContextSnapshot) => {
         <LocaleProvider locale="de">
           <AssistantChatContextBox
             variant="island"
-            state={{ snapshot, projectContext: () => null, error: () => undefined, refresh: async () => undefined }}
+            state={{ snapshot, error: () => undefined, refresh: async () => undefined }}
             actions={{ onOpen: noop, onJump: noop, onOpenAll: noop, onOpenSources: noop, onOpenContext: noop }}
             frozen={() => false}
           />
@@ -86,8 +86,7 @@ test("a dictation is new once, even across refresh, focus and a held reading sna
     const panel = createRoot((dispose) => {
       cleanup.push(dispose);
       return createChatPanel({
-        state: { snapshot, projectContext: () => null, error: () => undefined, refresh: async () => undefined },
-        project: () => null,
+        state: { snapshot, error: () => undefined, refresh: async () => undefined },
         frozen,
       });
     });
@@ -126,8 +125,7 @@ test("the first file opens context once even when sources were already there", (
   createRoot((dispose) => {
     cleanup.push(dispose);
     createChatPanel({
-      state: { snapshot, projectContext: () => null, error: () => undefined, refresh: async () => undefined },
-      project: () => null,
+      state: { snapshot, error: () => undefined, refresh: async () => undefined },
       frozen: () => false,
       onFirstFile: () => openings++,
     });

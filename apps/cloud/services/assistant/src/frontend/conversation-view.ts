@@ -39,12 +39,13 @@ export const isConversationBusy = (conversation: AssistantSidebarChat): boolean 
 
 /**
  * Whether "New chat" may hand this chat back while it is still empty: a plain Assistant chat that is open and nobody
- * shaped yet. A Project, an app launch with its tool ceiling, a chosen title or description, a pin, and a done or
- * archived chat all make the next chat a different one, so New chat creates it.
+ * shaped yet. A former Project (the server still gives such a chat its instructions), an app launch with its tool
+ * ceiling, a chosen title or description, a pin, and a done or archived chat all make the next chat a different one,
+ * so New chat creates it.
  */
 export const isPlainChat = (
   conversation: AssistantSidebarChat &
-    Partial<Pick<AiConversation, "launchedByAppId" | "allowedTools" | "titleSource" | "descriptionSource">>,
+    Partial<Pick<AiConversation, "projectId" | "launchedByAppId" | "allowedTools" | "titleSource" | "descriptionSource">>,
 ): boolean =>
   !conversation.projectId &&
   !conversation.launchedByAppId &&

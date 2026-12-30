@@ -159,7 +159,7 @@ export function createServiceCalls(services: RuntimeServices) {
           "Studio RSQL database grants are unavailable in runner code_run. Use application capabilities.",
         );
       case "storage":
-        throw new CloudError("unavailable", "Studio app storage is unavailable in chat code_run. Use chat or Project files.");
+        throw new CloudError("unavailable", "Studio app storage is unavailable in chat code_run. Use chat files.");
       default:
         throw new CloudError("invalid", "Unsupported host operation");
     }

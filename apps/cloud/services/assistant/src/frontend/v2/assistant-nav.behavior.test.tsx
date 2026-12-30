@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
-import type { AiConversation, AiProject } from "@k2b/cloud/ai";
+import type { AiConversation } from "@k2b/cloud/ai";
 import type { MenuEntry, NavGroup, NavItem } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
@@ -41,25 +41,10 @@ const conversation = (id: string, over: Partial<AiConversation> = {}): AiConvers
   updatedAt: now,
   ...over,
 });
-const project: AiProject = {
-  id: "Proj01",
-  shortId: "Proj01",
-  name: "Work",
-  description: "",
-  icon: "ti ti-folders",
-  instructions: "",
-  defaultModel: null,
-  permission: "read",
-  revision: 1,
-  createdAt: "",
-  updatedAt: "",
-};
-
 const mount = (chats: AiConversation[], openConversation = async (_id: string) => true) => {
   const dom = createDomTestHarness();
   cleanups.push(() => dom.cleanup());
   const [active, setActive] = createSignal<string | null>(null);
-  const [activeProject, setActiveProject] = createSignal<string | null>(null);
   const updated: AiConversation[] = [];
   let nav: ReturnType<typeof createAssistantNav> | undefined;
   const dispose = render(
@@ -74,8 +59,6 @@ const mount = (chats: AiConversation[], openConversation = async (_id: string) =
             renderedAt: now,
             activeConversationId: active,
             activeView: () => "chat",
-            activeProjectId: activeProject,
-            projects: () => [project],
             waitingCount: () => 0,
             hasPersonalCode: () => false,
             placeChats: () => ({ total: 0, items: [] }),
@@ -83,10 +66,8 @@ const mount = (chats: AiConversation[], openConversation = async (_id: string) =
             moreConversations: () => false,
             anyChats: () => true,
             openConversation,
-            openProject: async () => true,
             openApprovals: () => {},
             openCode: () => {},
-            createProject: () => {},
             editConversation: () => {},
             showDetails: () => {},
             archiveConversation: () => {},
@@ -109,7 +90,7 @@ const mount = (chats: AiConversation[], openConversation = async (_id: string) =
     nav!
       .chatMenu(chats.find((chat) => chat.id === id)!)
       .find((item): item is Extract<MenuEntry, { label: string }> => typeof item === "object" && "label" in item && item.label === label);
-  return { dom, row, entry, updated, setActive, setActiveProject };
+  return { dom, row, entry, updated, setActive };
 };
 const search = () => contextCommandsWithShortcuts().find((command) => command.id === "assistant.search");
 /** What a click on a link hands over: the moves it makes are recorded. */
@@ -144,10 +125,7 @@ test("a chat opens in place and writes its address; a superseded one moves nothi
   h.setActive("aaaaaa");
   expect(await open("aaaaaa")).toEqual([]);
   expect(opened).toEqual(["aaaaaa", "bbbbbb", "cccccc"]);
-  // A Project or a view in front takes the mark of the open chat away.
   expect(h.row("aaaaaa").current).toBe(true);
-  h.setActiveProject("Proj01");
-  expect(h.row("aaaaaa").current).toBe(false);
 });
 
 test("marking a chat done hands the new chat on and offers to take it back; a failed one leaves the chat and says so", async () => {
@@ -182,7 +160,7 @@ test("a running chat cannot be marked done, a pinned one is not offered it, and 
   expect(h.entry("done02", "Chat wieder öffnen")).toBeDefined();
 });
 
-test("the search of every chat holds mod+shift+k while no chat is open, and a Project searches its own chats", () => {
+test("the search of every chat holds mod+shift+k while no chat is open", () => {
   const h = mount([]);
   expect(search()?.shortcut).toBe("mod+shift+k");
   h.setActive("aaaaaa");
@@ -190,12 +168,6 @@ test("the search of every chat holds mod+shift+k while no chat is open, and a Pr
   expect(search()?.action).toMatchObject({ search: { scope: { appId: "assistant" } } });
   h.setActive(null);
   expect(search()?.shortcut).toBe("mod+shift+k");
-  h.setActiveProject("Proj01");
-  expect(search()).toMatchObject({
-    shortcut: "mod+shift+k",
-    action: { search: { scope: { ref: { type: "assistant.project", id: "Proj01" }, label: "Work" } } },
-  });
-  h.setActiveProject(null);
   expect(search()?.action).toMatchObject({ search: { scope: { appId: "assistant" } } });
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
   expect(search()).toBeUndefined();

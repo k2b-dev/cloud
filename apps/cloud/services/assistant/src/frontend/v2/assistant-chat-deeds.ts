@@ -1,4 +1,4 @@
-import type { AiConversation, AiProject } from "@k2b/cloud/ai";
+import type { AiConversation } from "@k2b/cloud/ai";
 import { confirm, useToast } from "@k2b/ui/v2";
 import { assistantApi } from "../../api/client";
 import type { AssistantSidebarChat } from "../../sidebar";
@@ -25,7 +25,6 @@ export type AssistantChatDeedsOptions = {
   basePath: string;
   locale: () => string;
   live: AssistantLiveHub;
-  projects: () => readonly AiProject[];
   conversations: () => readonly AssistantSidebarChat[];
   activeConversationId: () => string | null;
   archiveBlocker: (conversation: AssistantSidebarChat) => AssistantArchiveBlocker;
@@ -37,7 +36,7 @@ export type AssistantChatDeedsOptions = {
 };
 
 /**
- * What the person does to one chat from its "…", in the sidebar, the head and a Project's chat rows: edit its name,
+ * What the person does to one chat from its "…", in the sidebar and the head: edit its name,
  * description and pin in its settings, and archive it after asking, from its menu and from its settings alike.
  */
 export const createAssistantChatDeeds = (options: AssistantChatDeedsOptions) => {

@@ -86,7 +86,7 @@ describe("Assistant New chat reuse", () => {
   });
 
   test.each<[string, Partial<AiConversation>]>([
-    ["a Project chat", { projectId: "project-1" }],
+    ["a chat of a former Project", { projectId: "project-1" }],
     ["a chat an app launched", { launchedByAppId: "contacts" }],
     ["a chat with no tools", { allowedTools: [] }],
     ["a chat with a narrow tool ceiling", { allowedTools: ["contacts.search"] }],

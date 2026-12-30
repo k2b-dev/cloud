@@ -221,10 +221,6 @@ const open = async (width: number, theme: string) => {
           initialWorkspaceHref: path + url.search,
           initialDetail: detail(id),
           initialContext: null,
-          projects: [],
-          initialProject: null,
-          initialProjectChats: null,
-          initialProjectContext: null,
           approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
         };
         return new Response(
@@ -233,7 +229,7 @@ const open = async (width: number, theme: string) => {
         );
       }
       if (path === "/api/assistant/workspace/sidebar")
-        return Response.json({ conversations: chats, projects: [], doneCount: 0, questions: { items: [], count: 0 } });
+        return Response.json({ conversations: chats, doneCount: 0, questions: { items: [], count: 0 } });
       const chat = /^\/api\/ai\/conversations\/(Source|Target)$/.exec(path);
       if (chat) return Response.json(detail(chat[1]!));
       if (path.endsWith("/draft") && request.method === "PUT") {

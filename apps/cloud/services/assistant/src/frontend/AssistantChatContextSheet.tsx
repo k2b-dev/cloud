@@ -1,4 +1,3 @@
-import type { AiProject } from "@k2b/cloud/ai";
 import { BottomSheet, bottomSheetOptions, dialogCore } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { AssistantChatContextBox, type ContextBoxActions } from "./AssistantChatContextBox";
@@ -12,7 +11,6 @@ import type { ChatSidebarState } from "./AssistantChatSidebar";
 export const openAssistantContextBoxSheet = async (props: {
   state: ChatSidebarState;
   actions: ContextBoxActions;
-  project?: AiProject | null;
   wrap?: (children: () => JSX.Element) => JSX.Element;
 }) => {
   let after: (() => void) | undefined;
@@ -41,7 +39,6 @@ export const openAssistantContextBoxSheet = async (props: {
               <AssistantChatContextBox
                 state={props.state}
                 actions={actions}
-                project={props.project}
                 frozen={() => true}
                 variant="sheet"
                 headingId="assistant-context-sheet-title"

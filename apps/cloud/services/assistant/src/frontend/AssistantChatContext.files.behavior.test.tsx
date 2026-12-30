@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import type { AiFileStat, AiProject, AiProjectFile } from "@k2b/cloud/ai";
+import type { AiFileStat } from "@k2b/cloud/ai";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 import type { AssistantChatContextSnapshot } from "../chat-context";
-import type { AssistantProjectContextSnapshot } from "../project-context";
 import { emptySidebarSnapshot } from "./AssistantChatSidebar.fixture";
 
 // Load the UI before the test clock starts; cold JSX compilation is setup, not a file operation.
@@ -26,36 +25,6 @@ const chatFile = (path: string, origin: AiFileStat["origin"]): AiFileStat => ({
   version: 1,
 });
 const chatSnapshot = (files: AiFileStat[]): AssistantChatContextSnapshot => emptySidebarSnapshot({ chatId: "Chat01", files });
-const project: AiProject = {
-  id: "Proj01",
-  shortId: "Proj01",
-  name: "Launch",
-  description: "",
-  icon: "ti ti-folder",
-  instructions: "",
-  defaultModel: null,
-  permission: "admin",
-  revision: 1,
-  createdAt: "2026-09-01T10:00:00.000Z",
-  updatedAt: "2026-09-01T10:00:00.000Z",
-};
-const projectFile: AiProjectFile = {
-  id: "File01",
-  shortId: "File01",
-  projectId: "Proj01",
-  path: "/brief.pdf",
-  mediaType: "application/pdf",
-  size: 1024,
-  updatedAt: "2026-09-01T10:00:00.000Z",
-};
-const projectSnapshot: AssistantProjectContextSnapshot = {
-  projectId: "Proj01",
-  knowledge: [],
-  files: [projectFile],
-  references: [],
-  skills: { items: [], page: 1, hasNext: false },
-};
-
 describe("Assistant chat files", () => {
   if (isServer) {
     test.skip("requires browser conditions and the DOM preload", () => {});
@@ -69,7 +38,6 @@ describe("Assistant chat files", () => {
     deleteResponse?: () => Response;
     deletedElsewhere?: boolean;
     files?: AiFileStat[];
-    project?: AiProject | null;
   }) => {
     const dom = createDomTestHarness();
     const { prompts, toast } = await import("@k2b/ui");
@@ -95,7 +63,6 @@ describe("Assistant chat files", () => {
             if (response.ok) files = files.filter((file) => file.path !== path);
             return response;
           }
-          if (url.includes("/workspace/projects/Proj01/context")) return Response.json(projectSnapshot);
           if (url.includes("/workspace/conversations/Chat01/context")) return Response.json(chatSnapshot(files));
           return new Response(null, { status: 404 });
         },
@@ -110,7 +77,6 @@ describe("Assistant chat files", () => {
         <AssistantLiveProvider value={live}>
           <AssistantChatContextContent
             chatId="Chat01"
-            project={options.project === undefined ? project : options.project}
             category="files"
             initial={chatSnapshot(files)}
             onOpenView={() => undefined}
@@ -140,11 +106,9 @@ describe("Assistant chat files", () => {
 
   test("a confirmed trash action deletes the chat file, closes its tab and removes the row", async () => {
     const view = await mount({ confirm: true });
-    // Each trash button names its file, so a screen reader can tell them apart. The shared Project file is never
-    // deletable here; it is listed read-only under Context.
+    // Each trash button names its file, so a screen reader can tell them apart.
     expect(view.deleteButton("report.pdf")).not.toBeNull();
     expect(view.deleteButton("upload.pdf")).not.toBeNull();
-    expect(view.deleteButton("brief.pdf")).toBeNull();
 
     // The button sits in the row that reveals it on hover or keyboard focus.
     const button = view.deleteButton("report.pdf")!;
@@ -180,7 +144,7 @@ describe("Assistant chat files", () => {
   });
 
   test("deleting the last file hands focus to the search field", async () => {
-    const view = await mount({ confirm: true, files: [chatFile("/report.pdf", "user")], project: null });
+    const view = await mount({ confirm: true, files: [chatFile("/report.pdf", "user")] });
     view.deleteButton("report.pdf")!.focus();
     view.deleteButton("report.pdf")!.click();
     await tick();

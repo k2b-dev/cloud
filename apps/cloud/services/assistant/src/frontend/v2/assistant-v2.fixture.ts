@@ -1,8 +1,8 @@
-import type { AiConversation, AiProject, AiStoredMessage } from "@k2b/cloud/ai";
+import type { AiConversation, AiStoredMessage } from "@k2b/cloud/ai";
 
 /**
- * Invented data for the Assistant's v2 screens: one person's chats over a month, Projects, chats at places, done
- * chats and one open conversation. `worst` stretches every name and count, `huge` holds the 40 open chats the server lists at most (`ASSISTANT_SIDEBAR_CHATS`), with more behind them, `empty` none.
+ * Invented data for the Assistant's v2 screens: one person's chats over a month (some were started in a Project, which
+ * no longer shows), chats at places, done chats and one open conversation. `worst` stretches every name and count, `huge` holds the 40 open chats the server lists at most (`ASSISTANT_SIDEBAR_CHATS`), with more behind them, `empty` none.
  */
 export type AssistantV2FixtureState = "usual" | "worst" | "huge" | "empty";
 
@@ -33,27 +33,6 @@ const chat = (id: string, title: string, minutesAgo: number, patch: Partial<AiCo
   updatedAt: at(minutesAgo),
   ...patch,
 });
-
-const project = (id: string, name: string, icon: string, description: string): AiProject => ({
-  id,
-  shortId: id,
-  name,
-  description,
-  icon,
-  instructions: "",
-  defaultModel: null,
-  permission: "admin",
-  revision: 1,
-  createdAt: at(40_000),
-  updatedAt: at(2_000),
-});
-
-export const FIXTURE_PROJECTS: AiProject[] = [
-  project("Prj01", "Werkstatt Angebote", "ti ti-hammer", "Angebote und Aufmaße der Werkstatt"),
-  project("Prj02", "Küche Lindqvist", "ti ti-tools-kitchen-2", "Planung und Abstimmung mit der Kundin"),
-  project("Prj03", "Buchhaltung 2026", "ti ti-receipt", "Belege, Mahnungen und Monatsabschluss"),
-  project("Prj04", "Messe Frühjahr", "ti ti-presentation", "Stand, Material und Termine"),
-];
 
 const USUAL: AiConversation[] = [
   chat("Pin001", "Wochenplan Werkstatt", 15, { pinnedAt: at(9_000) }),
@@ -149,16 +128,6 @@ const HUGE: AiConversation[] = Array.from({ length: 40 }, (_, index) =>
 
 export const fixtureConversations = (state: AssistantV2FixtureState): AiConversation[] =>
   state === "empty" ? [] : state === "worst" ? [...WORST, ...DONE] : state === "huge" ? HUGE : [...USUAL, ...DONE];
-
-export const fixtureProjects = (state: AssistantV2FixtureState): AiProject[] =>
-  state === "empty"
-    ? []
-    : state === "worst"
-      ? [
-          project("Prj09", "Sanierung Altbau Hauptstraße 12 mit Denkmalschutzauflagen und Fördermitteln", "ti ti-building", ""),
-          ...FIXTURE_PROJECTS,
-        ]
-      : FIXTURE_PROJECTS;
 
 const message = (seq: number, role: "user" | "assistant", text: string): AiStoredMessage => ({
   id: `m${seq}`,

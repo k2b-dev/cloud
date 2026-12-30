@@ -186,20 +186,8 @@ describe("Assistant chat context", () => {
     const source = await Bun.file(resolve(import.meta.dir, "AssistantChatContext.tsx")).text();
     expect(source).toContain("openAssistantContextFiles");
     expect(source).toContain("assistantFileLightboxItem");
-    expect(source).toContain("openAssistantKnowledgeSearch");
     expect(source).not.toContain("AssistantChatDetailPanel");
     expect(source).not.toContain("onViewDetail");
-  });
-
-  test("uses the shared compact action rows and keeps Project editing out of chats", async () => {
-    const [context, shared] = await Promise.all([
-      Bun.file(resolve(import.meta.dir, "AssistantChatContext.tsx")).text(),
-      Bun.file(resolve(import.meta.dir, "AssistantContextContent.tsx")).text(),
-    ]);
-    expect(context).toContain('title={text("View project")}');
-    expect(context).toMatch(/icon="ti ti-eye"\s+title=\{text\("View project"\)\}/);
-    expect(context).not.toContain("openAssistantProjectSettingsDialog");
-    expect(shared).toContain("<DetailPanel.Action");
   });
 });
 

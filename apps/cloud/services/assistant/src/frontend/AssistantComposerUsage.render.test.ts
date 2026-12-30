@@ -63,10 +63,6 @@ test("the start page's composer shows the usage ring, empty, in the foot", () =>
           initialArtifactPath: null,
           initialDetail: null,
           initialContext: null,
-          projects: [],
-          initialProject: null,
-          initialProjectChats: null,
-          initialProjectContext: null,
           approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
         });
       },

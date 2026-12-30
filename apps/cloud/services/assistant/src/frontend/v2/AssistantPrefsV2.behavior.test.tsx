@@ -769,9 +769,8 @@ test("a new Skill, once created, goes on in the editor that saves: what is writt
   }));
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(created);
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [createSkill, updateSkill, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [createSkill, updateSkill, getSkill, listSkillAccess]) spy.mockRestore();
   });
   const h = mount({ tab: "skills", skill: "new", skills: [] });
   const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -829,9 +828,8 @@ test("what is typed while a new Skill's first save runs stays, as a change of th
   );
   const getSkill = spyOn(assistantApi, "getSkill").mockResolvedValue(created);
   const listSkillAccess = spyOn(assistantApi, "listSkillAccess").mockResolvedValue([]);
-  const linkedSkillProjects = spyOn(assistantApi, "linkedSkillProjects").mockResolvedValue([]);
   cleanups.push(() => {
-    for (const spy of [createSkill, getSkill, listSkillAccess, linkedSkillProjects]) spy.mockRestore();
+    for (const spy of [createSkill, getSkill, listSkillAccess]) spy.mockRestore();
   });
   const h = mount({ tab: "skills", skill: "new", skills: [] });
   const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {

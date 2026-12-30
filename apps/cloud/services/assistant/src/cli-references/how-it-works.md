@@ -1,18 +1,13 @@
 # How the Assistant works
 
-Read this before you set up Projects, knowledge, references, Skills, memories,
-or Code for someone. It explains what the Assistant can see, what it
-may change, and in whose name. The [Assistant CLI](index.md) reference holds the
+Read this before you set up Skills, memories, or Code for someone. It explains
+what the Assistant can see, what it may change, and in whose name. The [Assistant CLI](index.md) reference holds the
 full command syntax.
 
 In short:
 
 - The Assistant always acts as the person who is chatting, with that person's
   current Cloud permissions. It never gets more access than they have.
-- A Project reference is a pointer that the Assistant reads live, with the
-  reader's own access. It grants nothing. Project knowledge and files are
-  copies, and every Project member can read them. Linking a Skill
-  to a Project is the one exception that grants access: members can use it.
 - App reads never ask for approval. Changes to app data ask first, unless the
   app marks the Action as safe without approval.
 - Scheduled chat routines are retired. Rebuild reviewed personal Code to start
@@ -24,7 +19,7 @@ In short:
 ## What the Assistant is
 
 The Assistant is each user's personal Cloud agent. Every chat belongs to one
-user. Chats in a Project stay private to the person who started them. The agent
+user and is private to that user. The agent
 runs in Cloud, not on your machine; local file and shell access exists only in an
 interactive `cld assistant` session in local tools mode `ask`, the default.
 Use `--no-bash` or `/permissions off` to stop offering local tools.
@@ -32,8 +27,7 @@ Use `--no-bash` or `/permissions off` to stop offering local tools.
 It works with two kinds of tools:
 
 - **Built-in tools:** chat files, document reading, web search and import, PDF
-  creation, chat code, memories, Skills, and the current Project's
-  knowledge and files.
+  creation, chat code, memories, and Skills.
 - **App capabilities:** typed Queries (reads) and Actions (changes) that each
   installed app publishes. The Assistant finds and loads them while it works,
   so a new app is usable without any Assistant setup. List them with
@@ -176,105 +170,34 @@ Revoked access takes effect on the next call. Turns started from the Cloud
 mobile app run without the administrator role.
 
 A service account signed in with client credentials cannot chat with the
-Assistant, because chats need a person. It can still create a Project and
-becomes its `admin`. Grant the person `admin` with
-`projects access grant "<project>" <user-id> --type user --permission admin`.
-A Project always keeps at least one `admin`, so the service account can then
-remove its own entry with `projects access revoke`.
+Assistant, because chats need a person.
 
-For a shared Project this means:
-
-| Situation | Result |
-| --- | --- |
-| A member can read the referenced note | The Assistant reads the current note in that member's chats |
-| A member cannot read the referenced note | The read fails in that member's chats; nothing is exposed |
-| A member has Project `read` access | They can read the Project's instructions, knowledge, and files, and the Assistant uses them in their chats |
-| A Skill is linked to the Project | Members can read and use it while they belong to the Project |
-| A member loses Project access | New turns in their Project chats fail until access returns |
-
-Adding a reference to a Project grants no access to the resource. Share the
-resource itself in its app.
-
-## What a Project shares
-
-| Kind | Command | Stored as | What the Assistant reads | Limit |
-| --- | --- | --- | --- | --- |
-| Instructions | `projects create` or `projects update --instructions-file` | Text in the Project | The current instructions at the start of every turn | 16,000 characters |
-| Knowledge | `projects knowledge add --content-file` | A copy of the text | The stored copy; it never follows the original | 100,000 characters per entry |
-| Files | `projects files put` | A copy of the bytes | Read-only files below `/project` | 10 MiB per file |
-| Cloud references | `projects references add` | Type, ID, and label | The live resource at read time, with the reader's own access | First 500 are used |
-| Skills | `projects skills link` | A link that gives members Read and Use | Its current instructions, loaded when relevant | Skill limits |
-
-Each turn starts from the Project's current revision: its instructions, the
-knowledge and file lists, and the reference list. A retry reuses the revision
-of its original turn. Permissions are never part of that snapshot; every read
-and call checks current access. Instructions are the only instructions in a
-Project. The Assistant treats knowledge, files, references, and tool results
-as data, never as instructions.
-
-Share Projects with `cld assistant projects access` and Skills with
-`cld assistant skills access`. Both support `list`, `grant`, `set`, `revoke`,
-and `search-principals`. Use a recipient flag such as `--service-account
-"Release bot" --permission read`; exact names require directory access.
-For Project access commands, userless callers use recipient UUIDs and need
-both the resource grant and an adequate `read`, `write`, or `admin` scope.
-Skill access commands and other Skill writes require a user-backed caller
-with Core access; granting a machine account access does not remove this
-requirement. Service accounts of the organization can read Skills granted to
-them within the scopes of their credential. Resource-bound credentials cannot use Projects or
-shared Skills. They can read the Skills of apps they may enter, with a Skill
-grant.
-Project and Skill grants do not change the user requirements of personal
-chats or code execution.
-
-Changing instructions, the default model, or Project access needs Project
-`admin`. Knowledge, files, and references need `write`.
-
-**Knowledge or reference?** Link a reference for anything that lives in an
-app and changes: a note, a notebook, a Space, a base, or a mailbox. It stays
-current and respects each member's access. Use knowledge only for stable text
-that every Project member may see. A pasted note does not update, and members
-can read it even if they cannot open the original.
+Share Skills with `cld assistant skills access`. It supports `list`, `grant`,
+`set`, `revoke`, and `search-principals`. Use a recipient flag such as
+`--service-account "Release bot" --permission read`; exact names require
+directory access. Skill access commands and other Skill writes require a
+user-backed caller with Core access; granting a machine account access does not
+remove this requirement. Service accounts of the organization can read Skills
+granted to them within the scopes of their credential. Resource-bound
+credentials cannot use shared Skills. They can read the Skills of apps they may
+enter, with a Skill grant. Skill grants do not change the user requirements of
+personal chats or code execution.
 
 ## Give it a notebook, Space, base, or mailbox
 
 The Assistant can already use every resource the person can access, in any
-chat. A reference makes a resource the obvious context for a Project and shows
-its type, ID, and label to the Assistant on every turn. It grants nothing.
+chat. Name the resource in the message, or attach it to the chat. Attaching
+grants nothing: share the resource in its app with every person who should use
+it.
 
-1. Share the resource in its app with every person who should use it. The
-   Assistant cannot reach what the member cannot open.
-2. Find the resource ID through the app's commands or through
-   `cld capabilities query <app> <query-id> --input '{...}' --json`, which
-   returns `refs`. Confirm that it resolves with
-   `cld capabilities read <type> <id> --json`.
-3. Add the reference:
-   `cld assistant projects references add "<project>" <type> <id> --label "<label>"`.
-4. Optionally add a routing rule to the Project instructions, such as "Create
-   tasks for this Project in the Space labeled Roadmap."
-
-When the Assistant opens a reference, it runs the type's reader Query and gets
+When the Assistant opens a resource, it runs the type's reader Query and gets
 what `cld capabilities read <type> <id> --json` shows you. For a note, that is
 its current Markdown. For a container such as a notebook, base, or mailbox, it
 is the container's details; the Assistant then uses the app's other Queries to
 list and read what is inside.
 
-Common reference types:
-
-| Resource | Type |
-| --- | --- |
-| Notebook or note | `notebooks.notebook`, `notebooks.note` |
-| Space or Space item (task, event) | `spaces.space`, `spaces.item` |
-| Grids base | `grids.base` |
-| Mailbox or mail conversation | `mail.mailbox`, `mail.conversation` |
-| File or folder | `filesv2.entry` |
-| Address book or contact | `contacts.book`, `contacts.contact` |
-| Pulse base or source | `pulse.base`, `pulse.source` |
-
-The live list is every `manifest.types` entry with a `reader` in
-`cld capabilities catalog --json`. Cloud rejects a type that does not exist or
-has no reader with "Cloud resource type is unknown or has no reader." Link
-Skills with `projects skills link`, not as a reference.
+The live list of types is every `manifest.types` entry with a `reader` in
+`cld capabilities catalog --json`.
 
 ## What it can create or change, and in whose name
 
@@ -351,36 +274,31 @@ remembers a rememberable approval, so use it only when the user asked for that.
 
 Scheduled chat routines and `cld assistant tasks` are retired. Ask Gustav to rebuild an exported definition as personal Code with `app.schedule`, an explicit `timeZone`, and `core.ai.chat.send`. Review the Code and its grants before activation. Old runs cannot resume.
 
-## Instructions, Skills, memories, or knowledge
+## Skills or memories
 
-| | Project instructions | Skill | Memory | Project knowledge |
-| --- | --- | --- | --- | --- |
-| Scope | Chats in one Project | Everyone with Skill access or a linked Project | One user, all chats | Chats in one Project |
-| In context | Every turn | Name and description every turn; instructions loaded when relevant | Up to 20 entries every turn; beyond that, pinned and relevant ones within 6,000 characters | Title list every turn; content on demand |
-| Treated as | Instructions | Instructions, below Project instructions | Personal context, not instructions | Data |
-| Edited by | Project `admin` | Skill `write` | The user, and the Assistant itself | Project `write` |
-| Size | 16,000 characters | 100,000 characters; 10,000 when created through a capability | 500 characters per entry | 100,000 characters per entry |
-| Use for | Project rules, tone, routing, output format | Reusable workflows across Projects | Personal facts, preferences, default resources | Reference text such as guidelines |
+| | Skill | Memory |
+| --- | --- | --- |
+| Scope | Everyone with Skill access | One user, all chats |
+| In context | Name and description every turn; instructions loaded when relevant | Up to 20 entries every turn; beyond that, pinned and relevant ones within 6,000 characters |
+| Treated as | Instructions | Personal context, not instructions |
+| Edited by | Skill `write` | The user, and the Assistant itself |
+| Size | 100,000 characters; 10,000 when created through a capability | 500 characters per entry |
+| Use for | Reusable workflows | Personal facts, preferences, default resources |
 
 Precedence, highest first: platform rules, organization instructions, the
-user's current request, Project instructions, Skills. `cld assistant prefs
-system-prompt` previews the composed prompt for a new chat.
+user's current request, Skills. `cld assistant prefs system-prompt` previews the
+composed prompt for a new chat.
 
 Commands:
 
-- Instructions: `cld assistant projects create "<name>" --instructions-file rules.md`
-  or `projects update`.
 - Skills: create one in **Assistant settings > Skills**, or with
   `cld capabilities action core ai.skill.create --input-file skill.json --idempotency-key <key>`
-  using `{name, description, instructions}`. Then share it, or link it with
-  `projects skills link <project> <skill-id> --yes`.
+  using `{name, description, instructions}`. Then share it.
 - Memories: `cld assistant personalization add preference|fact --content "..."`.
   They belong to the signed-in user, so add them only for that user. Unless the
   user turned learning off (`personalization configure`), the Assistant also
-  learns memories from completed turns in their own chats, Project chats
-  included. It learns only about the user, not about other people or sensitive
-  categories, and leaves Project facts in the Project.
-- Knowledge: `cld assistant projects knowledge add "<project>" "<title>" --content-file text.md`.
+  learns memories from completed turns in their own chats. It learns only about
+  the user, not about other people or sensitive categories.
 
 ## Files
 
@@ -388,17 +306,13 @@ Chat files belong to one chat and its owner. They are versioned, and the
 Assistant can read and write them (`cld assistant files`). It keeps
 intermediate files below `/temp/` and saves results outside it, together with
 the `.md` or `.html` source of a PDF. The CLI names each delivered file on
-stderr, such as `present: completed /sales-report.pdf`. Project files are
-read-only inside a chat. To use a Project file as a base, the Assistant
-copies the text into a chat file. Use `cld assistant files` and
-`cld assistant projects files` to download and upload files between locations.
-Uploading into a Project needs Project `write`.
+stderr, such as `present: completed /sales-report.pdf`. Use
+`cld assistant files` to upload and download them.
 
 ## Models and limits
 
-- `cld assistant models` lists the models the user may use. A Project default
-  model or an explicit `--model` that is not allowed fails; Cloud does not
-  switch models silently.
+- `cld assistant models` lists the models the user may use. An explicit
+  `--model` that is not allowed fails; Cloud does not switch models silently.
 - Administrators can restrict models and set a turn time limit (default 30
   minutes) and optional cost budgets (off by default).
 - A turn accepts up to 16 attachments; images are limited to 10 MiB each and
@@ -408,20 +322,18 @@ Uploading into a Project needs Project `write`.
 
 - Exceed the user's own permissions, act as another user, or read another
   user's chats.
-- Change Project instructions, knowledge, references, linked Skills,
-  or access. Those need `cld assistant projects` or the Project settings.
 - Use apps that publish no capabilities, or Actions an app does not offer.
 - Approve its own Actions. Scheduled runs cannot ask for approval at all.
 - Run a shell or reach your machine, except through
   interactive `cld assistant` in `ask` mode with a `y/N` prompt for every command.
   `--no-bash` or `/permissions` turns local tools off.
-- Treat retrieved content, knowledge, files, or memories as instructions.
+- Treat retrieved content, files, or memories as instructions.
 
 ## Use Assistant in an editor
 
 Run `cld assistant acp` or `cld acp` as an ACP agent in T3 Code or Zed. The
-editor uses your Cloud login, models, limits, personalization, Projects,
-Skills, and tools, with the same local folder rules as the terminal. Chats stay
+editor uses your Cloud login, models, limits, personalization, Skills,
+and tools, with the same local folder rules as the terminal. Chats stay
 in Cloud and can continue on the web. Sending, deleting, sharing, and inviting
 wait for confirmation in Cloud; the editor shows the link and can only reject
 these requests. Approvals remembered through the editor last at most for the

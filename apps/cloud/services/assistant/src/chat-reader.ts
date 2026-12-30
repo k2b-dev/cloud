@@ -1,4 +1,4 @@
-import type { AiConversationService, AiStoredMessage, aiProjects } from "@k2b/cloud/ai";
+import type { AiConversationService, AiStoredMessage } from "@k2b/cloud/ai";
 import type { BlockView } from "@k2b/cloud/blocks";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { dates, err, fail, i18n, ok } from "@k2b/stdlib";
@@ -17,7 +17,6 @@ export const ChatReadInputSchema = z
 export const ChatReadDataSchema = z.object({
   id: z.string(),
   title: z.string(),
-  project: z.object({ id: z.string(), name: z.string() }).nullable(),
   place: z.string().nullable(),
   lastUsedAt: z.string(),
   latestAnswer: z.string().nullable().describe("Gustav's latest answer, cut to 1,500 characters."),
@@ -31,7 +30,6 @@ const messages = i18n.define({
   messages: {
     en: {
       chat: "Chat",
-      project: "Project",
       place: "Place",
       lastUsed: "Last used",
       latestAnswer: "Latest answer",
@@ -46,7 +44,6 @@ const messages = i18n.define({
     },
     de: {
       chat: "Chat",
-      project: "Projekt",
       place: "Ort",
       lastUsed: "Zuletzt",
       latestAnswer: "Letzte Antwort",
@@ -63,7 +60,6 @@ const messages = i18n.define({
 });
 
 type ChatReaderStore = Pick<AiConversationService, "getConversationByShortId" | "listMessagesPage" | "listConversationSources">;
-type ChatReaderProjects = Pick<typeof aiProjects, "get">;
 type ChatReaderContext = Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale">;
 
 /** Only what Gustav wrote: no tool calls, no tool results, no reasoning. */
@@ -78,14 +74,13 @@ const answerText = (message: AiStoredMessage): string =>
 const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}…` : text);
 
 /**
- * Reads one of the person's own chats for a preview: its project and place, Gustav's latest answer, and the files and
+ * Reads one of the person's own chats for a preview: its place, Gustav's latest answer, and the files and
  * visualizations the chat delivered. Another person's chat, and one that is gone, read as not found.
  */
 export const readAssistantChat = async (
   input: z.infer<typeof ChatReadInputSchema>,
   context: ChatReaderContext,
   store: ChatReaderStore,
-  projects: ChatReaderProjects,
   timeZone: string,
 ) => {
   const { t } = messages.resolve(context.locale ? [context.locale] : []);
@@ -93,11 +88,9 @@ export const readAssistantChat = async (
   const ownerUserId = context.accessSubject.userId;
   const chat = await store.getConversationByShortId({ shortId: input.id, ownerUserId });
   if (!chat || chat.createdByUserId !== ownerUserId) return fail(err.notFound(t.notFound));
-  const [page, sources, project] = await Promise.all([
+  const [page, sources] = await Promise.all([
     store.listMessagesPage({ conversationId: chat.id, limit: CHAT_PREVIEW_LIMITS.messages }),
     store.listConversationSources({ conversationId: chat.id, kinds: ["result"], limit: CHAT_PREVIEW_LIMITS.resultWindow }),
-    // The project's name only while the person may still read the project.
-    chat.projectId ? projects.get(chat.projectId, context) : null,
   ]);
   const latest = [...page.messages]
     .reverse()
@@ -115,7 +108,6 @@ export const readAssistantChat = async (
   const data: z.infer<typeof ChatReadDataSchema> = {
     id: chat.shortId,
     title: chat.title,
-    project: project ? { id: project.shortId, name: project.name } : null,
     place: chat.place?.title ?? null,
     lastUsedAt: chat.lastUsedAt,
     latestAnswer: latest ? cut(latest, CHAT_PREVIEW_LIMITS.answerChars) : null,
@@ -140,7 +132,6 @@ export const chatReaderView = (data: z.infer<typeof ChatReadDataSchema>, options
         kind: "Detail",
         title: t.chat,
         items: [
-          ...(data.project ? [{ label: t.project, value: data.project.name.slice(0, 500) }] : []),
           ...(data.place ? [{ label: t.place, value: data.place.slice(0, 500) }] : []),
           // Numeric like the search's own dates ("27.11.2026, 16:40").
           {

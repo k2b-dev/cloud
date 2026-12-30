@@ -11,9 +11,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const { assistantContextFileSource, assistantMarkdownBody, isAssistantContextImage, resolveAssistantCloudResource } = await import(
-  "./AssistantContextContent"
-);
+const { assistantContextFileSource, isAssistantContextImage, resolveAssistantCloudResource } = await import("./AssistantContextContent");
 const { assistantConversationFileSource } = await import("./dictation-files");
 type AssistantContextFile = import("./AssistantContextContent").AssistantContextFile;
 
@@ -66,12 +64,11 @@ describe("Assistant context files", () => {
         path: "/renamed.wav",
         mediaType: "audio/wav",
         size: 44,
-        scope: "chat",
         source: chat,
         dictationRecordedAt: "2026-09-11T11:42:00Z",
         displayName: "11.09.26, 13:42:00",
       },
-      { id: "uploaded", path: "/dictation-upload.m4a", mediaType: "audio/mp4", size: 44, scope: "chat", source: chat },
+      { id: "uploaded", path: "/dictation-upload.m4a", mediaType: "audio/mp4", size: 44, source: chat },
     ];
     const combined = assistantContextFileSource(files);
     const entries = await combined.list();
@@ -81,40 +78,10 @@ describe("Assistant context files", () => {
     expect(combined.downloadHref?.(entries[0]!.path)).toBe("/chat/renamed.wav");
   });
 
-  test("keeps Project and chat files in one collision-safe read-only browser", async () => {
-    const projectSource = source("project");
-    const chatSource = source("chat");
-    const files = [
-      { id: "project-file", path: "/notes.md", mediaType: "text/markdown", size: 20, scope: "project", source: projectSource },
-      { id: "chat-file", path: "/notes.md", mediaType: "text/markdown", size: 10, scope: "chat", source: chatSource },
-    ] satisfies AssistantContextFile[];
-    const combined = assistantContextFileSource(files);
-
-    expect((await combined.list()).map((file) => file.path)).toEqual(["/Project/notes.md", "/Chat/notes.md"]);
-    expect(await combined.read("/Project/notes.md")).toEqual({
-      encoding: "utf8",
-      content: "project:/notes.md",
-      mediaType: "text/plain",
-    });
-    expect(combined.downloadHref?.("/Chat/notes.md")).toBe("/chat/notes.md");
-    expect(combined.isReadOnly?.("/Project/notes.md")).toBeTrue();
-  });
-
   test("classifies images separately from regular files", () => {
-    const base = { id: "file", path: "/file", size: 10, scope: "chat", source: source("chat") } satisfies Omit<
-      AssistantContextFile,
-      "mediaType"
-    >;
+    const base = { id: "file", path: "/file", size: 10, source: source("chat") } satisfies Omit<AssistantContextFile, "mediaType">;
     expect(isAssistantContextImage({ ...base, mediaType: "image/png" })).toBeTrue();
     expect(isAssistantContextImage({ ...base, mediaType: "application/pdf" })).toBeFalse();
-  });
-});
-
-describe("Assistant context Markdown", () => {
-  test("removes only a leading H1 that duplicates the structured title", () => {
-    expect(assistantMarkdownBody("Typography and motion", "\n# Typography   and motion\n\nBody copy.")).toBe("Body copy.");
-    expect(assistantMarkdownBody("Typography and motion", "# Different heading\n\nBody copy.")).toBe("# Different heading\n\nBody copy.");
-    expect(assistantMarkdownBody("Typography and motion", "Body copy.")).toBe("Body copy.");
   });
 });
 

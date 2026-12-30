@@ -5,7 +5,7 @@ section: Platform services
 order: 560
 description: Project focused application Queries into the shared Cloud search.
 tags: [search, capabilities, authorization]
-updated: 2026-12-22
+updated: 2026-12-29
 ---
 
 # Universal search
@@ -518,7 +518,7 @@ openGlobalSearch({ scope: { appId: "notebooks", label: "Notebooks" } });
 
 // A list inside an app: one chip, no visible technical hashtag.
 openGlobalSearch({
-  scope: { appId: "assistant", tag: "assistant-project", label: "Projects", icon: "ti ti-folders" },
+  scope: { appId: "assistant", tag: "chat", label: "Chats", icon: "ti ti-messages" },
   query: "",
 });
 
@@ -561,15 +561,13 @@ openGlobalSearch({
 
 ### Choose the right context
 
-- Use `scope.ref` for the contents of a particular notebook, project, chat or mailbox.
+- Use `scope.ref` for the contents of a particular notebook, chat or mailbox.
 - Use `scope.appId` for everything searchable in an application.
 - Add `scope.tag` to select a list or search provider within that app, such as
-  Assistant projects, all chats. Use a tag declared by that
+  all chats of the Assistant. Use a tag declared by that
   provider; the tag is part of the context, not another visible filter chip.
 
-For example, use `tag: "assistant-project"` with the label **Projects**,
-`tag: "chat"` with **Chats**. The Studio app search tag is retired.
-Localize the label and give it the appropriate icon. Removing this single chip
+For example, use `tag: "chat"` with the label **Chats**. Localize the label and give it the appropriate icon. Removing this single chip
 removes both the application and provider restriction while keeping the text.
 
 Do not put a technical `#tag` into `query` to replace an app's old Spotlight.
@@ -992,12 +990,11 @@ restores the global search without reopening the dialog.
 
 | Entry point | Search context | Results |
 | --- | --- | --- |
-| Assistant project | `assistant.project` with the public project ID | Your chats in the selected project, matched by title and message content |
 | Mail mailbox | `mail.mailbox` with the public mailbox ID | Messages and attachments in that mailbox, newest first |
 | Accounts | Accounts app context | Groups; administrators can also find users and service accounts |
 
-Project and mailbox scopes are hidden contexts, not additional discoverable
-tags. Providers authorize the resource before searching and apply its scope
+The mailbox scope is a hidden context, not an additional discoverable
+tag. Providers authorize the resource before searching and apply its scope
 before the result limit. An unavailable context fails instead of searching
 all resources. Accounts uses Core's existing entity access rules. The
 Capabilities provider caches public catalog presentation for 30 seconds per

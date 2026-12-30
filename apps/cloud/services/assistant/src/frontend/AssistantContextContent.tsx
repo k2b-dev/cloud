@@ -1,4 +1,3 @@
-import type { AiProjectFile } from "@k2b/cloud/ai";
 import { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "@k2b/cloud/ai/browser";
 import { createSmallViewer, SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import {
@@ -12,24 +11,18 @@ import { downloadFileFromContent } from "@k2b/stdlib/browser";
 import {
   DetailPanel,
   type DetailPanelActionSecondary,
-  type DropdownItem,
   FileBrowserPanel,
   type FileSource,
   type FileTreeEntry,
   type FileViewContent,
   formatFileViewSize,
   getFileViewPreviewKind,
-  MarkdownView,
-  Placeholder,
   prompts,
-  ScrollArea,
 } from "@k2b/ui";
 import type { LightboxItem } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { type JSX, Show } from "solid-js";
 import { z } from "zod";
 import { assistantBrowserCopy, assistantBrowserText, useAssistantText } from "./ui-copy";
-
-export type AssistantContextScope = "chat" | "project";
 
 export type AssistantContextFile = {
   id: string;
@@ -38,7 +31,6 @@ export type AssistantContextFile = {
   size: number;
   dictationRecordedAt?: string;
   displayName?: string;
-  scope: AssistantContextScope;
   source: FileSource;
 };
 
@@ -47,21 +39,12 @@ export const isAssistantContextImage = (file: AssistantContextFile): boolean => 
 export const assistantContextCountTitle = (count: number, singular: string, plural: string): string =>
   count > 0 ? `${count} ${count === 1 ? singular : plural}` : plural;
 
-export function AssistantContextSection(props: { title: string; identity?: boolean; action?: JSX.Element; children: JSX.Element }) {
+export function AssistantContextSection(props: { title: string; children: JSX.Element }) {
   return (
     <section class="flex flex-col gap-2">
       <Show when={props.title}>
         <div class="flex min-h-7 items-center justify-between gap-2">
-          <h2
-            class={
-              props.identity
-                ? "min-w-0 flex-1 text-sm font-semibold text-[var(--ui-app-accent-text)]"
-                : "min-w-0 flex-1 text-xs font-medium text-secondary"
-            }
-          >
-            {props.title}
-          </h2>
-          {props.action}
+          <h2 class="min-w-0 flex-1 text-xs font-medium text-secondary">{props.title}</h2>
         </div>
       </Show>
       {props.children}
@@ -73,15 +56,9 @@ export function AssistantContextRow(props: {
   icon?: string;
   title: string;
   description?: string;
-  scope?: AssistantContextScope;
-  showScope?: boolean;
   onClick?: () => void;
-  menuItems?: readonly DropdownItem[];
-  menuLabel?: string;
   secondaryAction?: DetailPanelActionSecondary;
-  trailing?: JSX.Element;
 }) {
-  const text = useAssistantText();
   const leading = () =>
     props.icon ? (
       <i
@@ -90,33 +67,12 @@ export function AssistantContextRow(props: {
         aria-hidden="true"
       />
     ) : undefined;
-  const trailing = () => (
-    <>
-      <Show when={props.showScope && props.scope === "project"}>
-        <span class="shrink-0 rounded-full bg-[var(--ui-surface)] px-1.5 py-0.5 text-[0.625rem] text-dimmed">{text("Project")}</span>
-      </Show>
-      {props.trailing}
-    </>
-  );
-  return props.onClick && props.menuItems?.length ? (
+  return props.onClick ? (
     <DetailPanel.Action
       class="assistant-context-action"
       title={props.title}
       description={props.description}
       leading={leading()}
-      trailing={trailing()}
-      onClick={props.onClick}
-      secondaryAction={props.secondaryAction}
-      menuItems={props.menuItems}
-      menuLabel={props.menuLabel ?? `${text("Actions for")} ${props.title}`}
-    />
-  ) : props.onClick ? (
-    <DetailPanel.Action
-      class="assistant-context-action"
-      title={props.title}
-      description={props.description}
-      leading={leading()}
-      trailing={trailing()}
       onClick={props.onClick}
       secondaryAction={props.secondaryAction}
     />
@@ -130,63 +86,10 @@ export function AssistantContextRow(props: {
             <span class="k2b-detail-panel__action-description">{props.description}</span>
           </Show>
         </span>
-        <span class="k2b-detail-panel__action-trailing">{trailing()}</span>
       </span>
     </div>
   );
 }
-
-const normalizedMarkdownTitle = (value: string) => value.trim().replace(/\s+/gu, " ").toLocaleLowerCase();
-
-export const assistantMarkdownBody = (title: string, markdown: string): string => {
-  const lines = markdown.split(/\r?\n/u);
-  const headingIndex = lines.findIndex((line) => line.trim().length > 0);
-  if (headingIndex < 0) return markdown;
-  const heading = lines[headingIndex]?.match(/^\s*#\s+(.+?)\s*$/u);
-  if (!heading) return markdown;
-  const headingTitle = heading[1]?.replace(/\s+#+\s*$/u, "") ?? "";
-  if (normalizedMarkdownTitle(headingTitle) !== normalizedMarkdownTitle(title)) return markdown;
-  return lines
-    .slice(headingIndex + 1)
-    .join("\n")
-    .replace(/^(?:\s*\n)+/u, "");
-};
-
-// The scroll area reaches into the dialog's inset by a table's bleed, so a
-// Markdown table neither scrolls sideways nor loses its outer line ends.
-export const openAssistantMarkdown = (title: string, markdown: string, icon = "ti ti-file-description") =>
-  prompts.dialog<void>(
-    () => (
-      <ScrollArea class="-mx-2 max-h-[70vh] px-2">
-        <MarkdownView markdown={assistantMarkdownBody(title, markdown)} headingScale="compact" />
-      </ScrollArea>
-    ),
-    { title, icon, size: "large" },
-  );
-
-export const openAssistantKnowledgeSearch = async (items: readonly { id: string; title: string; content: string }[]) => {
-  const text = assistantBrowserText;
-  const selected = await prompts.search<{ title: string; content: string }>(
-    ({ query }) => {
-      const normalized = query.trim().toLocaleLowerCase();
-      return items
-        .filter(
-          (item) =>
-            !normalized || item.title.toLocaleLowerCase().includes(normalized) || item.content.toLocaleLowerCase().includes(normalized),
-        )
-        .map((item) => ({ id: item.id, value: { title: item.title, content: item.content }, label: item.title, icon: "ti ti-bulb" }));
-    },
-    {
-      title: text("Project knowledge"),
-      icon: "ti ti-bulb",
-      placeholder: text("Search Project knowledge…"),
-      minQueryLength: 0,
-      noResultsText: text("No matching knowledge."),
-      size: "small",
-    },
-  );
-  if (selected?.value) await openAssistantMarkdown(selected.value.title, selected.value.content, "ti ti-bulb");
-};
 
 export const confirmOpenAssistantLink = async (title: string, href: string) => {
   const text = assistantBrowserText;
@@ -296,7 +199,7 @@ export const openAssistantCloudReference = async (title: string, ref: CloudResou
 };
 
 const virtualPath = (file: AssistantContextFile): string =>
-  `/${assistantBrowserText(file.dictationRecordedAt ? "Voice inputs" : file.scope === "project" ? "Project" : "Chat")}/${file.path.replace(/^\/+/, "")}`;
+  `/${assistantBrowserText(file.dictationRecordedAt ? "Voice inputs" : "Chat")}/${file.path.replace(/^\/+/, "")}`;
 
 export const assistantContextFileSource = (files: readonly AssistantContextFile[]): FileSource => ({
   previewPreferencesKey: "assistant.csv-preview",
@@ -305,7 +208,7 @@ export const assistantContextFileSource = (files: readonly AssistantContextFile[
       path: virtualPath(file),
       mediaType: file.mediaType,
       size: file.size,
-      badge: file.dictationRecordedAt ? undefined : file.scope,
+      badge: file.dictationRecordedAt ? undefined : "chat",
       displayName: file.displayName,
       icon: file.dictationRecordedAt ? "ti-microphone" : undefined,
     }));
@@ -318,21 +221,6 @@ export const assistantContextFileSource = (files: readonly AssistantContextFile[
   downloadHref(path) {
     const file = files.find((candidate) => virtualPath(candidate) === path);
     return file ? (file.source.downloadHref?.(file.path) ?? null) : null;
-  },
-  isReadOnly: () => true,
-});
-
-export const assistantProjectFileSource = (projectId: string, files: () => readonly AiProjectFile[]): FileSource => ({
-  async list() {
-    return files().map((file) => ({ path: file.path, mediaType: file.mediaType, size: file.size, updatedAt: file.updatedAt }));
-  },
-  async read(path) {
-    const file = files().find((candidate) => candidate.path === path);
-    if (!file) throw new Error(assistantBrowserText("Project file is no longer available."));
-    const response = await fetch(`/api/ai/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(file.id)}`);
-    if (!response.ok) throw new Error(assistantBrowserText("Project file could not be loaded."));
-    const payload = (await response.json()) as { content: string; encoding: "base64"; file: { mediaType: string } };
-    return { content: payload.content, encoding: payload.encoding, mediaType: payload.file.mediaType };
   },
   isReadOnly: () => true,
 });
@@ -353,7 +241,7 @@ const contextSaveSource = async (file: AssistantContextFile, loaded?: FileViewCo
   return { name, content: new Blob([bytes], { type: content.mediaType || file.mediaType }) };
 };
 
-/** Saves a copy of a chat or project file into an app that stores files, such as Files. */
+/** Saves a copy of a chat file into an app that stores files, such as Files. */
 export const saveAssistantContextFile = async (file: AssistantContextFile, loaded?: FileViewContent): Promise<void> => {
   await saveFiles([await contextSaveSource(file, loaded)]);
 };
@@ -409,7 +297,7 @@ export const openAssistantContextFiles = (files: readonly AssistantContextFile[]
   );
 
 /**
- * A chat or project file in the Lightbox. It reads the file only when it is shown: a picture as a data address, video
+ * A chat file in the Lightbox. It reads the file only when it is shown: a picture as a data address, video
  * and audio from the download route, PDFs and text through the source. Save to Files and Download follow it, and
  * `open` adds the Open button where the Assistant can open the file in its workspace.
  */
@@ -464,30 +352,5 @@ export function AssistantContextViewAll(props: { onClick: () => void; count?: nu
       title={props.count === undefined ? text("View all") : `${text("View all")} · ${props.count}`}
       onClick={props.onClick}
     />
-  );
-}
-
-export function AssistantContextEmpty(props: { text: string }) {
-  return <Placeholder variant="inline" description={props.text} />;
-}
-
-export function AssistantKnowledgeRows(props: {
-  items: readonly { id: string; title: string; content: string }[];
-  limit?: number;
-  trailing?: (item: { id: string; title: string; content: string }) => JSX.Element;
-}) {
-  return (
-    <AssistantContextRows>
-      <For each={props.items.slice(0, props.limit ?? 3)}>
-        {(item) => (
-          <AssistantContextRow
-            icon="ti ti-bulb"
-            title={item.title}
-            onClick={() => void openAssistantMarkdown(item.title, item.content, "ti ti-bulb")}
-            trailing={props.trailing?.(item)}
-          />
-        )}
-      </For>
-    </AssistantContextRows>
   );
 }
