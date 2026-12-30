@@ -71,8 +71,10 @@ cell. Escape keeps what somebody else wrote in the cell meanwhile.
 An open cell is open again after undo, a search or a menu of the toolbar.
 
 What a person types stays with its cell when its row or column moves, also when
-somebody else moves it. If the cell or its table is deleted meanwhile,
-`onRecovery` receives the whole text a moment after the last letter.
+somebody else moves it, once or several times. If the cell or its table is
+deleted meanwhile, `onRecovery` receives the whole text a moment after the last
+letter, and `onError` receives `cellRemoved`. A person who had only selected the
+cell and types nothing gets no message.
 
 The cell menu inserts, moves or deletes rows and columns, changes alignment,
 toggles the header, copies the table or its Markdown, and deletes the table.
@@ -141,14 +143,20 @@ at its end.
 A paste that arrives before loading finishes follows its original position
 through typing and unrelated edits. If its selected text is replaced, the person
 moves the selection or focus, or editing becomes unavailable, the editor keeps
-the pasted text in its copyable recovery surface. If loading fails, it does the
+the pasted text in its copyable recovery surface. It does the same if the person
+types in the selected cell first, or in an open cell when several cells wait to
+go over it. If loading fails, it does the
 same for HTML and for a paste into a table; plain text goes into the prose as it
 is. Pasted images without text do not wait. Files in a paste that waits reach
 `onDroppedImages` and the `paste` listeners of the page around the editor once,
 whatever becomes of the text. A menu action or a format waits as well, and
 follows the selected cell when somebody else changes the table
-meanwhile. It calls `onError` with `structureFailed` if loading fails or the
-person selects another cell first, and the next attempt loads again.
+meanwhile. A format goes around what the person types while it waits. The menu
+action does not run then. It calls `onError` with `structureFailed`, as both do
+if loading fails or the person selects another cell first, and the next attempt
+loads again. A row or column that somebody else moves before loading finishes
+counts as deleted while a person writes in it: the text comes back through
+`onRecovery`.
 
 Pasting code into a fenced,
 indented or inline code region preserves the clipboard's plain text, including
