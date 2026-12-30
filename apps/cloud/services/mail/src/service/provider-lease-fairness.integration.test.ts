@@ -76,9 +76,9 @@ const MOVE_MS_PER_MESSAGE = 5;
 const UNREACHABLE_TIMEOUT_MS = 5_000;
 
 // Both entry points share body hydration: 11 fixed statements per turn, then
-// 26 per body after #5522 bundled blob/projection writes (previously 46).
+// 27 per body after #5522 bundled blob/projection writes (previously 46), one of them the lock of the source.
 // Includes transport fencing, individual commits, conversation state and live invalidation.
-const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 26 };
+const HYDRATION_SQL_STATEMENTS = { perTurn: 11, perBody: 27 };
 
 const connectTimeout = () => Object.assign(new Error("Failed to establish connection in required time"), { code: "CONNECT_TIMEOUT" });
 

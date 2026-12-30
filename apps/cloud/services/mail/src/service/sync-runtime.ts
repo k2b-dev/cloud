@@ -2446,11 +2446,11 @@ export const commitSyncBatch = async (params: {
           )
         ) AS is_drafts
       FROM mail.folders f
+      JOIN mail.mailboxes mailbox ON mailbox.id = ${params.folder.mailbox_id}::uuid
       WHERE f.id = ${params.folderId}::uuid
-      FOR NO KEY UPDATE
+      FOR NO KEY UPDATE OF f, mailbox
     `;
     if (!lockedFolder) throw new Error("Folder disappeared during sync");
-    await tx`SELECT id FROM mail.mailboxes WHERE id = ${params.folder.mailbox_id}::uuid FOR NO KEY UPDATE`;
     // A reconcile request (push EXPUNGE, reconnect) may have rewound the stored
     // cursor while this batch ran; the batch result must not overwrite it.
     const storedReconcileLow = lockedFolder.reconcile_next_low == null ? null : Number(lockedFolder.reconcile_next_low);

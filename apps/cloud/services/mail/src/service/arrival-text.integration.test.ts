@@ -193,8 +193,8 @@ suiteFor(
     work_status: string | null;
     placements: number;
   };
-  const stored = (fixture: Fixture) =>
-    sql<Stored[]>`
+  const stored = async (fixture: Fixture): Promise<Stored[]> => [
+    ...(await sql<Stored[]>`
       SELECT message.id, message.short_id, message.message_id, message.hydration_status, message.hydration_attempt, message.plain_text,
         conversation.work_status,
         (SELECT count(*)::int FROM mail.message_placements placement WHERE placement.message_id = message.id AND placement.deleted_at IS NULL) AS placements
@@ -203,7 +203,8 @@ suiteFor(
       LEFT JOIN mail.conversations conversation ON conversation.id = link.conversation_id
       WHERE message.mailbox_id = ${fixture.mailboxId}::uuid
       ORDER BY message.message_id, message.id
-    `;
+    `),
+  ];
   /** The public message IDs that `message.received` events of this mailbox name. */
   const received = async (fixture: Fixture): Promise<string[]> =>
     (
@@ -303,8 +304,8 @@ suiteFor(
     let watching = true;
     const watch = (async () => {
       while (watching) {
-        const rows = await stored(fixture);
         const events = await received(fixture);
+        const rows = await stored(fixture);
         seen.add(`${rows.length}/${rows.filter((row) => row.hydration_status === "complete").length}`);
         if (rows.length === 0 && events.length > 0) seen.add("event before its message");
       }
