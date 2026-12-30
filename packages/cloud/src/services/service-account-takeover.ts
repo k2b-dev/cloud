@@ -30,9 +30,10 @@ export type ServiceAccountsBefore = {
    * The public id of each object today, or `null` for one that is gone or in the trash. `null` is final: Cloud deletes the
    * accounts of this object with their keys ten minutes after the start, and asks once more right before. A wrong `null` ends
    * the keys of a living object for good, so throw if you cannot know the answer. It also receives ids of today, if a key was
-   * created under the old type with one: find these objects too, or throw. Answer every id that it receives, because a
-   * missing answer stops the takeover. An id can be any text. Read with `tx` only, and lock the rows with
-   * `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
+   * created under the old type with one: find these objects too, or throw. An object that `resourceEnded()` reported counts as
+   * gone until `resourceRestored()`, whatever this answers. Answer every id that it receives, because a missing answer stops
+   * the takeover. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of
+   * an object then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
@@ -42,13 +43,11 @@ export type ServiceAccountsBefore = {
   scopes?: Readonly<Record<string, ObjectServiceAccountLevel>>;
 };
 
-export type Source = {
+type Source = {
   appId: string;
   type: string;
   declaration: ObjectServiceAccountsDeclaration;
   before: ServiceAccountsBefore;
-  /** The accounts whose object this takeover did not know, once it is done. */
-  missing?: ReadonlySet<string>;
 };
 export type AccountRow = {
   id: string;
@@ -58,8 +57,14 @@ export type AccountRow = {
   awaits_app: boolean;
   object_before: string;
 };
-/** An account whose object the application does not know, exactly as the takeover read it. */
+/** An account whose object a takeover does not know, exactly as it read the account. */
 export type MissingAccount = Pick<AccountRow, "id" | "object_before" | "awaits_app">;
+/** One call of the application, remembered before anything can fail. */
+export type Takeover = Pick<Source, "appId" | "type" | "before"> & {
+  /** Only a takeover that is done knows them. */
+  missing?: readonly MissingAccount[];
+  failure?: string;
+};
 type KeyRow = {
   id: string;
   service_account_id: string;
@@ -128,14 +133,40 @@ const failedPackage = ({ appId, before }: Source) => `The service accounts of ${
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
-/** Every takeover of this process, also one that found all its objects or failed. */
-export const takeovers: Source[] = [];
+/** Every takeover of this process, also one that Cloud refused at once. */
+export const takeovers: Takeover[] = [];
+/**
+ * Why nobody knows which accounts of this application have lost their object. The lookup of one type does not know the
+ * objects of another, and an application can start although a takeover failed. So a single one that is not done is enough,
+ * and then no account of this application may end.
+ */
+export const whyUnknown = (appId: string): string | undefined => {
+  const open = takeovers.find((takeover) => takeover.appId === appId && !takeover.missing);
+  return open && `the takeover of ${appId}.${open.type} ${open.failure === undefined ? "is not done" : `failed: ${open.failure}`}`;
+};
 /** All takeovers under the same old name. Each lookup knows only the objects of its own type, so no single one can end an account. */
-export const takeoversLike = ({ appId, before }: Source) =>
+export const takeoversLike = ({ appId, before }: Takeover) =>
   takeovers.filter((other) => other.appId === appId && other.before.type === before.type);
-/** What the takeovers of this process leave for the time after the start, once for each old name. */
-export type AccountsToEnd = { source: Source; accounts: MissingAccount[] };
-export const accountsToEnd: AccountsToEnd[] = [];
+export const typesOf = (takeover: Takeover) =>
+  [...new Set(takeoversLike(takeover).map(({ appId, type }) => `${appId}.${type}`))].join(", ");
+/** Accounts under one old name, and one of the takeovers under it. */
+export type AccountsWithoutObject = { takeover: Takeover; accounts: MissingAccount[] };
+/**
+ * The accounts from before that no takeover under their old name knew, once for each old name. Nothing for an application of
+ * which nobody knows them.
+ */
+export const accountsWithoutObject = (): AccountsWithoutObject[] =>
+  [
+    ...Map.groupBy(
+      takeovers.filter(({ appId }) => whyUnknown(appId) === undefined),
+      ({ appId, before }) => `${appId}.${before.type}`,
+    ).values(),
+  ].flatMap((alike) => {
+    // They can also have run at the same time. Then each one misses accounts that another one took over.
+    const [first, ...others] = alike.map(({ missing = [] }) => new Map(missing.map((account) => [account.id, account])));
+    const accounts = [...first!.values()].filter(({ id, awaits_app }) => awaits_app && others.every((other) => other.has(id)));
+    return accounts.length ? [{ takeover: alike[0]!, accounts }] : [];
+  });
 
 /** What the scopes of a key gave in an application. */
 const levelOfScopes = (scopes: KeyRow["scopes"], appId: string): PermissionLevel =>
@@ -162,7 +193,7 @@ const endOfKey = (source: Source, key: KeyRow): string | null =>
       : null;
 
 export const entryOf = (
-  { appId }: Source,
+  { appId }: Takeover,
   action: string,
   target: { type: string; id: string; label: string },
   metadata: Record<string, unknown>,
@@ -173,7 +204,7 @@ export const entryOf = (
   reason: REASON,
   metadata: { provenance: "system", service: appId, changeover: true, ...metadata },
 });
-export const keyEnded = (source: Source, account: Taken, key: KeyRow, why: string) =>
+export const keyEnded = (source: Takeover, account: Taken, key: KeyRow, why: string) =>
   entryOf(
     source,
     "service_account_credential.revoke",
@@ -186,7 +217,7 @@ export const keyEnded = (source: Source, account: Taken, key: KeyRow, why: strin
 
 /** The accounts from before at this type that nobody has taken over yet, as `a`. Only those at the objects behind `after`. */
 export const waitingAccounts = (
-  { appId, type, before }: Source,
+  { appId, type, before }: Takeover,
   after: string | null,
 ) => sql`a.kind = 'resource_bound' AND a.app_id = ${appId}
   AND a.resource_type = ${before.type} AND a.owned_by_type <> 'cloud.app' AND a.managed_by_app IS NULL AND a.taken_over_at IS NULL
@@ -236,7 +267,7 @@ export const withBelongings = async (tx: TransactionSQL, accounts: readonly Acco
 /** The public id of each object, or `null` for one that is gone. Locks every object that is there. */
 export const objectsToday = async (
   tx: TransactionSQL,
-  source: Source,
+  source: Takeover,
   attempt: Attempt,
   ids: string[],
 ): Promise<Map<string, string | null>> => {
@@ -493,32 +524,17 @@ const runPackage = async (db: SQL, source: Source, after: string | null): Promis
   }
 };
 
-/**
- * Takes over the service accounts and API keys that this application gave its objects before Cloud kept one account for
- * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
- * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
- *
- * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
- * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and
- * it can still enter its own application. Every other grant is removed. Like every account of an object it also reads what
- * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what
- * the application created the old way since. It takes over a limited number of objects in each transaction. If one fails, it
- * throws, and the next start goes on there.
- *
- * Accounts from before the conversion whose object is gone or in the trash end with their keys, as when an object is
- * deleted. That happens after the start, so it never holds up the application, see `startEndingServiceAccounts()`. An
- * account that was created since the conversion stays, because its key works.
- */
-export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
-  capabilities: Definitions,
-  type: Extract<keyof NonNullable<Definitions["types"]>, string>,
+/** What the type declares today. Throws if that does not fit what the application says about the time before. */
+const declarationOf = (
+  appId: string,
+  { types = {} }: Pick<CapabilityDefinitions, "types">,
+  type: string,
   before: ServiceAccountsBefore,
-): Promise<void> => {
-  const { appId } = connections();
-  const declaration = capabilities.types?.[type]?.serviceAccounts;
+): ObjectServiceAccountsDeclaration => {
+  const declaration = types[type]?.serviceAccounts;
   if (!declaration) throw new Error(`The type ${appId}.${type} declares no serviceAccounts`);
   // The accounts from before at this name could belong to either type, and people have created others there since.
-  if (before.type !== type && Object.hasOwn(capabilities.types ?? {}, before.type))
+  if (before.type !== type && Object.hasOwn(types, before.type))
     throw new Error(
       `The accounts of ${appId}.${type} cannot come from "${before.type}", because that is another type of ${appId} today. Check \`type\`: it is the resourceType with which ${appId} created the accounts of ${appId}.${type}`,
     );
@@ -528,8 +544,11 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
     );
   if (!declaration.grants && !before.scopes)
     throw new Error(`Without grants name the scopes that opened ${appId}.${type}. All other keys end.`);
-  const source: Source = { appId, type, declaration, before };
-  takeovers.push(source);
+  return declaration;
+};
+
+/** Takes over all accounts at this type. Returns those whose object is missing. */
+const takeOver = async (source: Source): Promise<MissingAccount[]> => {
   const started = performance.now();
   const [found] = await sql<
     { waiting: number }[]
@@ -537,7 +556,7 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
     throw failed(failedPackage(source), error);
   });
   const waiting = found?.waiting ?? 0;
-  const about = { type: `${appId}.${type}` };
+  const about = { type: `${source.appId}.${source.type}` };
   if (waiting)
     log.info(
       "Taking over service accounts from before. This can take minutes. A restart does no harm: it goes on where this start stopped",
@@ -571,13 +590,38 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
       objectMissing: missing.length,
       seconds: Math.round((performance.now() - started) / 1000),
     });
-  // Takeovers under the same old name can also run at the same time. Then each one misses accounts that another one takes
-  // over, so only an account that every one of them missed counts. The last one to finish knows all lists.
-  source.missing = new Set(missing.map(({ id }) => id));
-  const alike = takeoversLike(source);
-  // The key of an account that was created since the conversion works, so nobody may delete it here.
-  const missedByAll = missing.filter(({ id, awaits_app }) => awaits_app && alike.every((other) => other.missing?.has(id) ?? true));
-  const earlier = accountsToEnd.findIndex((task) => alike.includes(task.source));
-  if (earlier >= 0) accountsToEnd.splice(earlier, 1);
-  if (missedByAll.length) accountsToEnd.push({ source, accounts: missedByAll });
+  return missing;
+};
+
+/**
+ * Takes over the service accounts and API keys that this application gave its objects before Cloud kept one account for
+ * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
+ * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
+ *
+ * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
+ * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and
+ * it can still enter its own application. Every other grant is removed. Like every account of an object it also reads what
+ * is public, and only reads it. What was taken over once stays as it is, so call it at every start: it then finds only what
+ * the application created the old way since. It takes over a limited number of objects in each transaction. If one fails, it
+ * throws, and the next start goes on there.
+ *
+ * Accounts from before the conversion whose object is gone or in the trash end with their keys, as when an object is
+ * deleted. That happens after the start, so it never holds up the application, see `startEndingServiceAccounts()`. An
+ * account that was created since the conversion stays, because its key works. If this function throws and the application
+ * starts all the same, no account of the application ends before the next start.
+ */
+export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
+  capabilities: Definitions,
+  type: Extract<keyof NonNullable<Definitions["types"]>, string>,
+  before: ServiceAccountsBefore,
+): Promise<void> => {
+  const { appId } = connections();
+  const takeover: Takeover = { appId, type, before };
+  takeovers.push(takeover);
+  try {
+    takeover.missing = await takeOver({ appId, type, before, declaration: declarationOf(appId, capabilities, type, before) });
+  } catch (error) {
+    takeover.failure = errorText(error);
+    throw error;
+  }
 };

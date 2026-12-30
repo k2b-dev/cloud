@@ -504,7 +504,8 @@ Right before the deletion, the application looks once more: an account whose obj
 then stays, and the next start takes it over. The last line in the log says how many have ended
 (`accounts`) and how many are left (`left`). If something blocks the deletion or a grant is
 missing, the application works all the same, its log says why, and it tries again every 10
-minutes. A restart does no harm. The audit log has an entry for each account and each valid key
+minutes. If one of its takeovers failed and it started all the same, nothing is deleted before
+the next start, and the log says why. A restart does no harm. The audit log has an entry for each account and each valid key
 that ended, with the reason. Histories go on showing the account with the name of its key, or
 as "API key" if it had none or several.
 

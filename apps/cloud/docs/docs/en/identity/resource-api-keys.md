@@ -523,6 +523,10 @@ that is back by then keeps its accounts, and the next start takes them over. If 
 throws or says nothing to the database for five seconds, nothing is deleted. Your application
 goes on, its log says why, and Cloud tries again after 10 minutes.
 
+**Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
+`resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
+`objects` returns its ID, and deletes its accounts from before the changeover with their keys.
+
 If your application gives the ID of a deleted object to a new one, answer `null` for the
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
 to use an ID again.
@@ -540,11 +544,28 @@ of all these calls, and deletes an account only if none of them knows its object
 type out, for example until a later release, its accounts are deleted with their keys.
 
 This does not work if one of your types still has the old name, because the function throws for
-the others. Their accounts are then deleted after the takeover of that type.
+the others. If you catch the error, [none of your accounts are
+deleted](#if-a-takeover-fails). If you leave these calls out, the accounts of the other types are
+deleted after the takeover of that type.
 
-You can make these calls one after the other or at the same time. In the log of each call,
-`objectMissing` can also count accounts that another call takes over. The warning about the
-accounts that will end counts only those that no call knows.
+You can make these calls one after the other or at the same time.
+
+### The number of accounts that end
+
+As soon as your application is ready, a warning in its log says how many accounts from before end
+because their object is gone or in the trash, once for each old name. An account counts if none of
+the calls for this name knows its object. An account that was created since the changeover does
+not count, because it stays.
+
+The log of each single call has a number of its own, `objectMissing`. It can also count accounts
+that another call takes over, and accounts that were created since the changeover.
+
+### If a takeover fails
+
+If one of your calls throws and your application starts all the same, Cloud does not know which
+accounts have lost their object. Then it deletes none of your application before the next start,
+under whatever old name, and the log says why. This also holds if Cloud refuses a call, for
+example because `scopes` is missing, and if a call is not done when your application is ready.
 
 ### Lock the objects that you look up
 

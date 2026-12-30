@@ -9,9 +9,9 @@ import { startRuntimeInterval } from "./runtime-lifecycle";
 import { backgroundWork } from "./runtime-quiesce";
 import {
   type AccountRow,
-  type AccountsToEnd,
+  type AccountsWithoutObject,
   type Attempt,
-  accountsToEnd,
+  accountsWithoutObject,
   entryOf,
   failed,
   isBlocked,
@@ -19,8 +19,11 @@ import {
   type MissingAccount,
   nameOf,
   objectsToday,
+  takeovers,
   takeoversLike,
+  typesOf,
   waitingAccounts,
+  whyUnknown,
   withBelongings,
 } from "./service-account-takeover";
 
@@ -59,7 +62,7 @@ const log = logger("service-account-end");
  */
 const endPackage = async (
   tx: TransactionSQL,
-  { source }: AccountsToEnd,
+  { takeover }: AccountsWithoutObject,
   attempt: Attempt,
   accounts: readonly MissingAccount[],
 ): Promise<number> => {
@@ -68,7 +71,7 @@ const endPackage = async (
     set_config('idle_in_transaction_session_timeout', ${`${LOOKUP_IDLE_MS}ms`}, true)`;
   // The application answers before anything is locked that somebody else needs, so it can hang here without harm.
   let missing = accounts;
-  for (const known of takeoversLike(source)) {
+  for (const known of takeoversLike(takeover)) {
     const objects = await objectsToday(tx, known, attempt, [...new Set(missing.map((account) => account.object_before))]);
     missing = missing.filter((account) => objects.get(account.object_before) === null);
     if (!missing.length) return 0;
@@ -80,11 +83,14 @@ const endPackage = async (
   await tx`LOCK TABLE auth.service_account_groups, auth.access IN ROW EXCLUSIVE MODE NOWAIT`;
   const locked = await tx<AccountRow[]>`
     SELECT a.id, a.name, a.status, a.awaits_app, a.resource_id AS object_before FROM auth.service_accounts a
-    WHERE ${waitingAccounts(source, null)} AND a.awaits_app AND (a.id, a.resource_id) IN (
+    WHERE ${waitingAccounts(takeover, null)} AND a.awaits_app AND (a.id, a.resource_id) IN (
       SELECT id, object FROM unnest(${toPgUuidArray(missing.map(({ id }) => id))}::uuid[],
         ${toPgTextArray(missing.map((account) => account.object_before))}::text[]) read(id, object))
     ORDER BY a.id FOR UPDATE OF a NOWAIT`;
   if (!locked.length) return 0;
+  // An application can take over another type at any time. It cannot take over these accounts any more, because they are locked.
+  const why = whyUnknown(takeover.appId);
+  if (why) throw new Error(why);
   const ending = (await withBelongings(tx, locked)).map((account) => ({ ...account, name: nameOf(account) }));
   const ids = toPgUuidArray(ending.map(({ id }) => id));
   // The database keeps the name of a deleted account, so a title has to leave it before. Disabled, because the database
@@ -93,9 +99,9 @@ const endPackage = async (
     FROM unnest(${ids}::uuid[], ${toPgTextArray(ending.map(({ name }) => name))}::text[]) named(id, name) WHERE a.id = named.id`;
   await audit.recordMany(
     ending.flatMap((account) => [
-      ...account.keys.filter((key) => key.live).map((key) => keyEnded(source, account, key, WHY)),
+      ...account.keys.filter((key) => key.live).map((key) => keyEnded(takeover, account, key, WHY)),
       entryOf(
-        source,
+        takeover,
         "service_account.delete",
         { type: "service_account", id: account.id, label: account.name },
         { serviceAccountId: account.id, why: WHY },
@@ -116,7 +122,7 @@ const textOf = (attempt: Attempt, error: unknown): string => {
 
 /** Runs a package again as long as somebody else blocks it, for a short time. Never throws. */
 const runPackage = async (
-  task: AccountsToEnd,
+  task: AccountsWithoutObject,
   accounts: readonly MissingAccount[],
   stopped: () => boolean,
 ): Promise<{ ended: number } | { whyNot: string }> => {
@@ -131,12 +137,9 @@ const runPackage = async (
   }
 };
 
-/** The types whose accounts these can be. */
-const typesOf = ({ source }: AccountsToEnd) => [...new Set(takeoversLike(source).map(({ appId, type }) => `${appId}.${type}`))].join(", ");
-
 /** One pass over the accounts under an old name. Returns those that are left for the next one. */
-const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise<MissingAccount[]> => {
-  const about = { type: typesOf(task) };
+const endAccounts = async (task: AccountsWithoutObject, stopped: () => boolean): Promise<MissingAccount[]> => {
+  const about = { type: typesOf(task.takeover) };
   const started = performance.now();
   let ended = 0;
   let next = 0;
@@ -166,12 +169,17 @@ const endAccounts = async (task: AccountsToEnd, stopped: () => boolean): Promise
   return left;
 };
 
-/** One pass over everything that is left. */
-export const endMissingAccounts = async (stopped: () => boolean): Promise<void> => {
-  for (const task of accountsToEnd.splice(0)) {
+/** One pass over everything that is left. Returns what is left for the next one. */
+export const endMissingAccounts = async (
+  tasks: readonly AccountsWithoutObject[],
+  stopped: () => boolean,
+): Promise<AccountsWithoutObject[]> => {
+  const left: AccountsWithoutObject[] = [];
+  for (const task of tasks) {
     const accounts = await endAccounts(task, stopped);
-    if (accounts.length) accountsToEnd.push({ ...task, accounts });
+    if (accounts.length) left.push({ ...task, accounts });
   }
+  return left;
 };
 
 /**
@@ -181,17 +189,26 @@ export const endMissingAccounts = async (stopped: () => boolean): Promise<void> 
  * returned function stops it, and the next start begins again. Only a test passes another time.
  */
 export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => Promise<void>) => {
-  if (!accountsToEnd.length) return async () => {};
-  for (const task of accountsToEnd)
+  for (const appId of new Set(takeovers.map((takeover) => takeover.appId))) {
+    const why = whyUnknown(appId);
+    if (why)
+      log.warn(
+        `Cloud cannot say which service accounts from before have lost their object, because ${why}. None of them ends before the next start`,
+        { app: appId },
+      );
+  }
+  let left = accountsWithoutObject();
+  if (!left.length) return async () => {};
+  for (const task of left)
     log.warn(
       `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. If this number cannot be right, stop the application before that`,
-      { type: typesOf(task), accounts: task.accounts.length },
+      { type: typesOf(task.takeover), accounts: task.accounts.length },
     );
   const job = startRuntimeInterval({
     run: async (signal) => {
-      await endMissingAccounts(() => signal.aborted || backgroundWork.paused());
+      left = await endMissingAccounts(left, () => signal.aborted || backgroundWork.paused());
       // Not awaited, because it waits for this pass.
-      if (!accountsToEnd.length) void job.stop();
+      if (!left.length) void job.stop();
     },
     intervalMs: passEveryMs,
     runNow: false,

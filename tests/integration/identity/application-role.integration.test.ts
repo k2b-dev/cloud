@@ -13,7 +13,7 @@ import * as connectionState from "../../../packages/cloud/src/runtime/connection
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { endMissingAccounts } from "../../../packages/cloud/src/services/service-account-end";
-import { accountsToEnd, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import { accountsWithoutObject, takeOverServiceAccounts, takeovers } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
 import { databaseSuite, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
@@ -203,7 +203,11 @@ databaseSuite()("an application with a database role of its own", () => {
     const own = connectionState.connections();
     const spy = spyOn(connectionState, "connections").mockReturnValue({ ...own, appId: LIBRARY });
     try {
-      const takeOver = () => takeOverServiceAccounts(library, "shelf", shelvesBefore);
+      const takeOver = () => {
+        // Each one is a start of its own.
+        takeovers.length = 0;
+        return takeOverServiceAccounts(library, "shelf", shelvesBefore);
+      };
       // Nothing else that such an application does needs these tables.
       await sql
         .unsafe(`REVOKE ALL ON ALL TABLES IN SCHEMA oauth FROM ${role}; REVOKE ALL ON SCHEMA oauth FROM ${role};
@@ -238,7 +242,11 @@ databaseSuite()("an application with a database role of its own", () => {
   test("without a grant the accounts of missing objects stay and the log names the table, and with it they end", async () => {
     const [named] = grants.filter((grant) => grant.includes("auth.service_account_groups"));
     const again = (table: string) => `GRANT SELECT, UPDATE, DELETE ON ${table} TO ${role}`;
-    expect(accountsToEnd.map((task) => task.accounts.map(({ id }) => id))).toEqual([[libraryAccounts.gone]]);
+    let left = accountsWithoutObject();
+    const pass = async () => {
+      left = await endMissingAccounts(left, () => false);
+    };
+    expect(left.map((task) => task.accounts.map(({ id }) => id))).toEqual([[libraryAccounts.gone]]);
     for (const [table, grant] of [
       ["auth.service_accounts", again("auth.service_accounts")],
       ["auth.access", again("auth.access")],
@@ -249,7 +257,7 @@ databaseSuite()("an application with a database role of its own", () => {
       const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void warned.push(line));
       try {
         // It does not throw: whoever runs it goes on.
-        await asApplication(() => endMissingAccounts(() => false));
+        await asApplication(pass);
       } finally {
         warn.mockRestore();
       }
@@ -262,10 +270,10 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
       await sql.unsafe(grant).simple();
     }
-    await asApplication(() => endMissingAccounts(() => false));
+    await asApplication(pass);
     // The other rights that the role had on them, for the tests below.
     await sql.unsafe(`GRANT ALL ON auth.service_accounts, auth.access, auth.service_account_groups TO ${role}`).simple();
-    expect(accountsToEnd).toEqual([]);
+    expect(left).toEqual([]);
     expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toBeNull();
     const [actor] = await resolveHistoryActors([{ account: { kind: "service_account", id: libraryAccounts.gone } }], { locale: "en" });
     expect(historyActorLabel(actor!, "en")).toBe("Import");

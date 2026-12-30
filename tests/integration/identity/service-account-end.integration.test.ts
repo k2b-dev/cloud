@@ -24,7 +24,8 @@ import { railShortcuts } from "../../../packages/cloud/src/services/rail-shortcu
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { endMissingAccounts, startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import {
-  accountsToEnd,
+  type AccountsWithoutObject,
+  accountsWithoutObject,
   type MissingAccount,
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
@@ -75,14 +76,20 @@ suiteFor(
   };
   /** A start is a process of its own, which knows nothing of the one before. */
   const forgetStarts = () => {
-    accountsToEnd.length = 0;
     takeovers.length = 0;
+    left = [];
   };
-  const startLibrary = (before: ServiceAccountsBefore = shelvesBefore) => {
+  /** What the job of the last start still has to end. */
+  let left: AccountsWithoutObject[] = [];
+  const start = async (takeOver: () => Promise<unknown>) => {
     forgetStarts();
-    return as(LIBRARY, () => takeOverServiceAccounts(library, "shelf", before));
+    await as(LIBRARY, takeOver);
+    left = accountsWithoutObject();
   };
-  const pass = () => endMissingAccounts(() => false);
+  const startLibrary = (before: ServiceAccountsBefore = shelvesBefore) => start(() => takeOverServiceAccounts(library, "shelf", before));
+  const pass = async () => {
+    left = await endMissingAccounts(left, () => false);
+  };
 
   /** An object of the library. Its number before is another one than today. */
   const addShelf = async (id = `shelf-${++count}`, oldId: string = crypto.randomUUID()) => {
@@ -353,7 +360,7 @@ suiteFor(
     >`SELECT service_account_id AS account FROM oauth.clients ORDER BY created_at DESC, id LIMIT 1`;
     expect(client).toEqual({ account: null });
     expect(await sql`SELECT 1 FROM auth.ended_resources`).toHaveLength(0);
-    expect(accountsToEnd).toEqual([]);
+    expect(left).toEqual([]);
 
     // The history goes on naming them, never with the name that the application gave them.
     const named = [
@@ -374,7 +381,7 @@ suiteFor(
     // Another start finds nothing more, also after somebody took the shelf out of the trash. It needs a new key.
     trash.clear();
     await startLibrary(before);
-    expect(accountsToEnd).toEqual([]);
+    expect(left).toEqual([]);
     expect(await logged(pass)).toEqual([]);
     expect(await living()).toEqual(all);
   }, 30_000);
@@ -407,16 +414,22 @@ suiteFor(
     const accounts: Account[] = [];
     for (const { oldId } of shelves) accounts.push(await addAccount(oldId, { status: "waiting" }));
     let restored = false;
+    const askedAgain = Promise.withResolvers<void>();
     const before: ServiceAccountsBefore = {
       ...shelvesBefore,
-      objects: async (tx, ids) => (restored ? shelvesBefore.objects(tx, ids) : ids.map((id) => ({ before: id, id: null }))),
+      objects: async (tx, ids) => {
+        if (!restored) return ids.map((id) => ({ before: id, id: null }));
+        askedAgain.resolve();
+        return shelvesBefore.objects(tx, ids);
+      },
     };
     await startLibrary(before);
     const all = await living();
     const lines = await logged(async () => {
       const stop = startEndingServiceAccounts(20);
       restored = true;
-      await until(() => !accountsToEnd.length);
+      await askedAgain.promise;
+      // It waits for the pass.
       await stop();
     });
     expect(lines).toEqual([
@@ -443,7 +456,7 @@ suiteFor(
     expect(await living()).toEqual(before);
     expect(await signsIn(back.token)).toBe(false);
     await startLibrary();
-    expect(accountsToEnd).toEqual([]);
+    expect(left).toEqual([]);
     expect(await signsIn(back.token)).toBe(true);
   });
 
@@ -475,9 +488,8 @@ suiteFor(
     test.each([["shelf", "drawer"] as const, ["drawer", "shelf"] as const])(
       "keep the accounts of every object that comes back, if the %s is taken over before the %s",
       async (first, second) => {
-        const start = () =>
-          as(LIBRARY, async () => {
-            forgetStarts();
+        const startBoth = () =>
+          start(async () => {
             await takeOver[first]();
             await takeOver[second]();
           });
@@ -488,7 +500,7 @@ suiteFor(
         const back = [await addAccount(returning.oldId, { status: "waiting" }), await addAccount(returningDrawer, { status: "waiting" })];
         const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
         await removeShelf(returning.id);
-        await start();
+        await startBoth();
         for (const { token } of stays) expect(await signsIn(token)).toBe(true);
         const type = `library.${first}, library.${second}`;
         // Each account counts once.
@@ -500,8 +512,8 @@ suiteFor(
         expect(await logged(pass)).toEqual([[DONE, { type, accounts: 1, left: 0, seconds: expect.any(Number) }]]);
         expect(await existing([gone])).toBe(0);
         expect(await living()).toEqual(before);
-        await start();
-        expect(accountsToEnd).toEqual([]);
+        await startBoth();
+        expect(left).toEqual([]);
         for (const { token } of [...stays, ...back]) expect(await signsIn(token)).toBe(true);
       },
     );
@@ -515,34 +527,71 @@ suiteFor(
         await addAccount((await addShelf()).oldId, { status: "waiting" });
       }
       const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
-      await as(LIBRARY, () => Promise.all([takeOver.shelf(), takeOver.drawer()]));
-      expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
+      await start(() => Promise.all([takeOver.shelf(), takeOver.drawer()]));
+      expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
       const before = await living([gone]);
       await pass();
       expect(await existing([gone])).toBe(0);
       expect(await living()).toEqual(before);
     }, 30_000);
 
-    test("keep the accounts of the second one, if the application starts although its takeover failed", async () => {
-      drawers.set("drawer-3", "today-3");
-      const account = await addAccount("drawer-3", { status: "waiting" });
-      let broken = true;
-      const before: ServiceAccountsBefore = {
-        ...drawersBefore,
-        objects: async (tx, ids) => {
-          if (broken) throw new Error("The drawers cannot be read");
-          return drawersBefore.objects(tx, ids);
-        },
-      };
-      await as(LIBRARY, async () => {
-        await takeOver.shelf();
-        await expect(takeOver.drawer(before)).rejects.toThrow("The drawers cannot be read");
-      });
-      await pass();
-      expect(await existing([account])).toBe(1);
-      broken = false;
-      await pass();
-      expect(accountsToEnd).toEqual([]);
+    test.each(["before", "after"])(
+      "nothing ends if the application starts although a takeover was refused %s another one",
+      async (when) => {
+        drawers.set("drawer-3", "today-3");
+        const accounts = [await addAccount("drawer-3"), await addAccount(crypto.randomUUID())];
+        // An account under another old name, because the rule holds for the whole application.
+        const crate = await addAccount(crypto.randomUUID(), { at: [LIBRARY, "crate"] });
+        const refused = () =>
+          expect(takeOver.drawer({ ...drawersBefore, scopes: undefined })).rejects.toThrow("Without grants name the scopes");
+        await start(async () => {
+          if (when === "before") await refused();
+          await takeOver.shelf();
+          await takeOverServiceAccounts(both, "shelf", { ...shelvesBefore, type: "crate" });
+          if (when === "after") await refused();
+        });
+        const before = await living();
+        const timers = spyOn(globalThis, "setInterval");
+        try {
+          expect(await logged(async () => startEndingServiceAccounts()())).toEqual([
+            [
+              expect.stringMatching(
+                /the takeover of library\.drawer failed: Without grants name the scopes.* None of them ends before the next start$/,
+              ),
+              { app: LIBRARY },
+            ],
+          ]);
+          expect(timers).not.toHaveBeenCalled();
+        } finally {
+          timers.mockRestore();
+        }
+        await pass();
+        expect(await living()).toEqual(before);
+
+        // The next start, without the mistake.
+        await start(async () => {
+          await takeOver.shelf();
+          await takeOver.drawer();
+          await takeOverServiceAccounts(both, "shelf", { ...shelvesBefore, type: "crate" });
+        });
+        await pass();
+        expect(await signsIn(accounts[0]!.token)).toBe(true);
+        expect(await existing([accounts[1]!, crate])).toBe(0);
+      },
+    );
+
+    test("nothing ends either if a takeover fails after the start, and the log says why", async () => {
+      const account = await addAccount("drawer-4");
+      await start(takeOver.shelf);
+      expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[account.id]]);
+      await as(LIBRARY, () => expect(takeOver.drawer({ ...drawersBefore, scopes: undefined })).rejects.toThrow());
+      expect(await logged(pass)).toEqual([
+        [
+          expect.stringMatching(/could be ended: the takeover of library\.drawer failed: .*tries again in 10 minutes$/),
+          { type: "library.shelf, library.drawer", left: 1 },
+        ],
+        [DONE, { type: "library.shelf, library.drawer", accounts: 0, left: 1, seconds: expect.any(Number) }],
+      ]);
       expect(await existing([account])).toBe(1);
     });
   });
@@ -561,7 +610,7 @@ suiteFor(
       const [{ objects }] = await sql<[{ objects: MissingAccount[] }]>`
         SELECT jsonb_agg(jsonb_build_object('id', id, 'object_before', resource_id, 'awaits_app', true)) AS objects
         FROM auth.service_accounts WHERE id IN ${sql(accounts.map(({ id }) => id))}`;
-      accountsToEnd[0]!.accounts.push(...objects);
+      left[0]!.accounts.push(...objects);
       await pass();
       expect(await existing([gone])).toBe(0);
       expect(await living()).toEqual(all);
@@ -601,7 +650,7 @@ suiteFor(
     const declared = await addDeclared("bookcase", shelf.id);
     const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
     await startLibrary(before);
-    expect(accountsToEnd.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
+    expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[gone.id]]);
     await pass();
     expect(await existing([gone])).toBe(0);
     for (const token of [old.token, oldWay.token, declared.token]) expect(await signsIn(token)).toBe(true);
@@ -610,11 +659,8 @@ suiteFor(
   test("two containers at the same time end each account once", async () => {
     const accounts = await addMissing(25);
     await startLibrary();
-    const tasks = [...accountsToEnd];
-    const first = pass();
-    accountsToEnd.push(...tasks);
-    await Promise.all([first, pass()]);
-    expect(accountsToEnd).toEqual([]);
+    const container = () => endMissingAccounts(left, () => false);
+    expect(await Promise.all([container(), container()])).toEqual([[], []]);
     expect(await existing(accounts)).toBe(0);
     for (const { id } of accounts) expect(await entriesAbout(id)).toEqual(endOf("Import", "Import"));
   }, 30_000);
@@ -645,7 +691,7 @@ suiteFor(
       expect(await living()).toEqual(before);
     }
     // One object that always fails does not keep the others from ending.
-    const [failing] = accountsToEnd[0]!.accounts;
+    const [failing] = left[0]!.accounts;
     forgetful.objects = async (tx, ids) => {
       if (ids.includes(failing!.object_before)) throw new Error("This one fails");
       return shelvesBefore.objects(tx, ids);
@@ -759,7 +805,6 @@ suiteFor(
     const stop = startEndingServiceAccounts(20);
     await until(async () => (await existing(accounts)) === 0);
     await stop();
-    expect(accountsToEnd).toEqual([]);
   }, 30_000);
 
   describe.each(["of this release", "of an older Core"])(
@@ -881,7 +926,7 @@ suiteFor(
           }
         });
         const job = (async () => {
-          while (accountsToEnd.length) await pass();
+          while (left.length) await pass();
         })().finally(() => {
           running = false;
         });
@@ -932,7 +977,7 @@ suiteFor(
       expect(await existing(accounts)).toBe(5);
       for (const { id } of accounts) expect((await entriesAbout(id)).length).toBe((await existing([{ id }])) ? 0 : 2);
       await startLibrary();
-      expect(accountsToEnd.map((task) => task.accounts.length)).toEqual([5]);
+      expect(left.map((task) => task.accounts.length)).toEqual([5]);
       await pass();
       expect(await existing(accounts)).toBe(0);
     }, 90_000);
