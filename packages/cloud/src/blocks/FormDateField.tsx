@@ -1,6 +1,6 @@
 import { dates } from "@k2b/stdlib";
 import { DateInput, DateTimeInput, Field, type TypedFieldHandle } from "@k2b/ui/v2";
-import { createEffect, createSignal, onMount, Show } from "solid-js";
+import { batch, createEffect, createSignal, onMount, Show } from "solid-js";
 import { formTimeStyle } from "./form-dates";
 import { formWords } from "./form-messages";
 import type { ViewFormField } from "./schema";
@@ -28,24 +28,37 @@ export function FormDateField(props: {
   readOnly: boolean;
   /** Hands over what puts the value back in place of text the field did not take. */
   ref: (field: { reset: () => void }) => void;
-  /** Texts that were no value yet when the place took the form off the page. */
+  /** Texts that were not what the value says when the place took the form off the page. */
   typed?: readonly string[];
-  /** The texts of the inputs after each change. */
-  onTyped?: (texts: readonly string[]) => void;
+  /** The texts of the inputs after each change; `kept` while they say something else than the value, a time the clocks skip. */
+  onTyped?: (texts: readonly string[], kept: boolean) => void;
 }) {
   let root: HTMLFieldSetElement | undefined;
   let control: TypedFieldHandle | undefined;
-  /** The time a person entered that the clocks skip on that day; the field shows the one it became. */
-  const [skipped, setSkipped] = createSignal<string>();
+  /** The last minute a person entered that the clocks skip. */
+  const [entered, setEntered] = createSignal<string>();
+  /** That minute while its replacement is the value: the field keeps what was typed, so another day or an arrow key goes on from there. */
+  const skipped = () => {
+    const wall = entered();
+    return wall && momentOf(wall, props.timeZone) === props.value ? wall : undefined;
+  };
   const inputs = () => [
     ...(root?.querySelectorAll<HTMLInputElement>("[data-k2-part='DateInput'] > input, [data-k2-part='TimeInput'] > input") ?? []),
   ];
   // after the field has taken the change
-  const typed = () => queueMicrotask(() => root?.isConnected && props.onTyped?.(inputs().map((input) => input.value)));
+  const typed = () =>
+    queueMicrotask(
+      () =>
+        root?.isConnected &&
+        props.onTyped?.(
+          inputs().map((input) => input.value),
+          skipped() !== undefined,
+        ),
+    );
 
   props.ref({
     reset: () => {
-      setSkipped(undefined);
+      setEntered(undefined);
       control?.reset();
     },
   });
@@ -72,24 +85,30 @@ export function FormDateField(props: {
     },
   };
 
-  /** The words of a corrected value keep their room until the form is sent again: the press that left the field may be on its button. */
-  const take = (value: string) => {
-    const room = root?.offsetHeight ?? 0;
-    props.onValueChange(value);
-    if (root && root.offsetHeight < room) root.style.minHeight = `${room}px`;
+  /**
+   * The words of a corrected value keep their room until the form is sent again: the press that left the field may be on
+   * its button. The room is taken before the words go: WebKit scrolls a chat that is at its end as soon as
+   * it measures the shorter page, and does not scroll back.
+   */
+  const take = (value: string, wall?: string) => {
+    if (root) root.style.minHeight = `${root.getBoundingClientRect().height}px`;
+    batch(() => {
+      setEntered(wall);
+      props.onValueChange(value);
+    });
+    const content = root?.lastElementChild?.getBoundingClientRect().bottom ?? 0;
+    if (root && content > root.getBoundingClientRect().bottom - 0.5) root.style.minHeight = "";
   };
   createEffect(() => {
     if ((props.error || props.readOnly) && root) root.style.minHeight = "";
   });
 
   const setMinute = (wall: string) => {
-    setSkipped(undefined);
     if (!wall) return take("");
     // The same minute stays the exact moment it was, also the second one of an hour that comes twice.
     for (const known of [props.value, props.field.value]) if (known && wallOf(known, props.timeZone) === wall) return take(known);
     const moment = momentOf(wall, props.timeZone);
-    if (wallOf(moment, props.timeZone) !== wall) setSkipped(wall);
-    take(moment);
+    take(moment, wallOf(moment, props.timeZone) === wall ? undefined : wall);
   };
   const time = (wall: string) =>
     new Intl.DateTimeFormat(props.locale, { ...formTimeStyle(props.locale), timeZone: "UTC" }).format(new Date(`${wall}:00Z`));
@@ -141,7 +160,7 @@ export function FormDateField(props: {
             ref={(handle) => {
               control = handle;
             }}
-            value={props.value ? wallOf(props.value, props.timeZone) : ""}
+            value={skipped() ?? (props.value ? wallOf(props.value, props.timeZone) : "")}
             timeZone={props.timeZone}
             onInput={(wall) => {
               setMinute(wall);

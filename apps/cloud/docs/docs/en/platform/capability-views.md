@@ -485,10 +485,15 @@ The Action `bikes.action.rent` receives
 - **Half an entry.** A day without its time, or a time without its day, is not
   empty. The form asks for the missing part and sends nothing, also when the
   field is optional.
-- **When the clocks change.** A time that the clocks skip moves on by the
-  skipped hour: 02:30 becomes 03:30. A time that comes twice is the first of the
-  two. In both cases a line under the field says so. A first value keeps its
-  exact moment until the person changes it, so it can also be the second one.
+- **When the clocks change.** For a time that the clocks skip, the app receives
+  the one after the skipped hour: 03:30 for 02:30. The field keeps 02:30, so it
+  counts as entered when the person then corrects the day. A time that comes
+  twice is the first of the two. In both cases a line under the field says so. A
+  first value keeps its exact moment until the person changes it, so it can also
+  be the second one.
+- **In a chat.** The message that shows the person's entry writes the day and the
+  time in the person's language and time zone. A time names that zone, because
+  the model reads the same message.
 
 Both fields need [view level](#view-levels) 3. The value reads as a day or a time
 in the zone of the reader; do not repeat the time in `hint`, because you do not

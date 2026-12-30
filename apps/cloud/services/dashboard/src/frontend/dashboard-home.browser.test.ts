@@ -505,6 +505,7 @@ describe("the dashboard on v2 in a browser", () => {
     [desktop, "medium"],
     [desktop, "small"],
     [phone, "medium"],
+    [phone, "small"],
   ] as const)
     test(`a form in a ${size} tile at ${view.width} px holds its date fields and their open calendar`, async () => {
       const formId = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
@@ -585,7 +586,11 @@ describe("the dashboard on v2 in a browser", () => {
         const time = pickup.getByRole("textbox", { name: "Time" });
         await time.fill("12:30 PM");
         await time.press("Tab");
-        expect(await time.evaluate((input) => input.scrollWidth <= input.clientWidth)).toBeTrue();
+        // every part shows all it holds, beside each other or, in a narrow tile, one below the other
+        const cutOff = (input: HTMLInputElement) => input.scrollWidth > input.clientWidth;
+        for (const part of [day, pickup.getByRole("textbox", { name: "Day" }), time]) expect(await part.evaluate(cutOff)).toBeFalse();
+        const parts = await pickup.locator(".k2-input").evaluateAll((all) => all.map((part) => part.getBoundingClientRect().top));
+        expect(parts[1]! > parts[0]!).toBe(size === "small" && view.touch);
         await settled(page);
         await shoot(page, name("filled"));
         await day.fill("01/01/2027");

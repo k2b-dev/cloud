@@ -668,6 +668,11 @@
   color: var(--k2b-danger-text);
 }
 
+/* Words that no longer hold keep their room, so the button beside them stays under the press. */
+.k2b-ui .cloud-blocks__choice-state[data-held] {
+  visibility: hidden;
+}
+
 /* A view's form: its question and hint as a choice has them, the shared fields with their labels above, then the same
    foot. The fields keep a readable width in a wide chat. Cloud's approval of the Action it sends takes the foot's
    place at the full width, so the fields above it never move. */
@@ -731,6 +736,32 @@
 :is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-label {
   /* v2-field-type: allow the labels of the other fields grow on the phone, too */
   font: 600 0.875rem / 1.25rem var(--k2-font);
+}
+
+/* The star of the other required fields, which v2 only has as a word on touch screens. */
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label > .k2-field-required {
+  display: inline;
+  margin-inline-start: calc(0.2rem - 8px);
+  color: var(--k2b-danger-text);
+  /* v2-field-type: allow the star has the size of its label, as in the other fields of the form */
+  font: inherit;
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label > .k2-field-required::before {
+  content: "*";
+}
+
+/* Where a day and its time would not both be readable side by side, such as a small tile on a phone, they stack, and a
+   whole date fits beside the calendar button. */
+@container (max-width: 15rem) {
+  .k2b-ui .cloud-blocks__form-date .k2-dtinput {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .k2b-ui .cloud-blocks__form-date .k2-input {
+    gap: 4px;
+    padding-inline: 8px;
+  }
 }
 
 @media (pointer: fine) {

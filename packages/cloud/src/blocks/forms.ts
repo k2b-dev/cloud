@@ -30,7 +30,7 @@ export type ViewFormSubmission = {
 
 /**
  * What a person entered and has not sent. `typed` holds the texts of a date field that are no value yet, such as a day
- * without its time, by the field's name.
+ * without its time, or that the value replaces, a time the clocks skip, by the field's name.
  */
 export type ViewFormDraft = { values?: FormValues; typed?: Record<string, readonly string[]> };
 

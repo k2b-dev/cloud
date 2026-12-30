@@ -25,8 +25,11 @@ type Review = Extract<ViewFormReply, { status: "review" }>;
  * the form first.
  */
 type Phase = "editing" | "sending" | "review" | "confirming" | "done" | "expired" | "unknown";
-/** What the foot says after an answer that leaves the form open. */
-type Feedback = "check" | "changed" | "failed";
+/**
+ * What the foot says after an answer that leaves the form open. `corrected` says nothing: it keeps the room of `check`
+ * until the form is sent again, because a date is corrected by the very press on the button beside these words.
+ */
+type Feedback = "check" | "corrected" | "changed" | "failed";
 
 /** Nothing more happens to the form; an unclear outcome still asks for the person's attention. */
 const final = (status: string) => status === "done" || status === "expired" || status === "unknown";
@@ -207,7 +210,7 @@ export function FormBlock(props: {
     if (checked()) setErrors(check(values()));
   };
   createEffect(() => {
-    if (feedback() === "check" && Object.keys(errors()).length === 0 && !typed.pending()) setFeedback(undefined);
+    if (feedback() === "check" && Object.keys(errors()).length === 0 && !typed.pending()) setFeedback("corrected");
   });
   const focusField = (name: string | undefined) => {
     const place = name
@@ -272,11 +275,10 @@ export function FormBlock(props: {
     setPhase(sent.approved ? "confirming" : "sending");
     const reply = sent.reply ?? (await sent.settled);
     sent.reply = reply;
-    if (!shown) {
-      // Off the page: the place keeps the answer until the person comes back; what they entered is no draft any more.
-      if (draft && final(reply.status)) draft.values = undefined;
-      return;
-    }
+    // What the person entered is no draft any more.
+    if (draft && final(reply.status)) draft.values = draft.typed = undefined;
+    // Off the page: the place keeps the answer until the person comes back.
+    if (!shown) return;
     // Back to the fields, a review or its outcome stays with the place; an answer that opens the form again is over.
     if (progress && (reply.status === "invalid" || reply.status === "failed")) progress.sent = undefined;
     await answer(reply, focus);
@@ -442,8 +444,8 @@ export function FormBlock(props: {
                   readOnly={locked()}
                   ref={(handle: { reset: () => void }) => dateFields.add(handle)}
                   typed={draft?.typed?.[field.name]}
-                  onTyped={(texts: readonly string[]) => {
-                    if (draft) draft.typed = { ...draft.typed, [field.name]: typed.pending(field.name) ? texts : [] };
+                  onTyped={(texts: readonly string[], kept: boolean) => {
+                    if (draft) draft.typed = { ...draft.typed, [field.name]: kept || typed.pending(field.name) ? texts : [] };
                   }}
                   onValueChange={(next: string) => set(field.name, next)}
                 />
@@ -521,7 +523,7 @@ export function FormBlock(props: {
   };
 
   /** The foot's one line: the host's state first, then this form's own; with its tone and sign. */
-  const foot = (): { text?: string; tone?: "done" | "error"; icon?: string } => {
+  const foot = (): { text?: string; tone?: "done" | "error"; icon?: string; held?: boolean } => {
     const t = words();
     if (hostState() === "answered") return { text: t.formAnswered, tone: "done", icon: "ti ti-circle-check" };
     if (hostState() === "superseded") return props.host ? { text: t.formSuperseded, icon: "ti ti-history" } : {};
@@ -538,8 +540,9 @@ export function FormBlock(props: {
     }
     const current = feedback();
     if (!current) return {};
-    const text = current === "check" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
-    return { text, tone: "error", icon: "ti ti-alert-triangle" };
+    const text =
+      current === "check" || current === "corrected" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
+    return { text, tone: "error", icon: "ti ti-alert-triangle", held: current === "corrected" };
   };
 
   if (earlier) void follow(earlier, props.host?.progress, false);
@@ -572,7 +575,12 @@ export function FormBlock(props: {
         fallback={
           <Show when={props.host || foot().text}>
             <div class="cloud-blocks__choice-foot">
-              <span class="cloud-blocks__choice-state" role={foot().tone === "error" ? "alert" : "status"} data-tone={foot().tone}>
+              <span
+                class="cloud-blocks__choice-state"
+                role={foot().tone === "error" ? "alert" : "status"}
+                data-tone={foot().tone}
+                data-held={foot().held ? "" : undefined}
+              >
                 <Show when={foot().icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
                 {foot().text}
               </span>

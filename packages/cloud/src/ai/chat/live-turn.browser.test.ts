@@ -326,7 +326,7 @@ for (const { width, touch, timezoneId, day, moment } of [
                 submit: "Rent",
                 then: { action: "bikes.action.rent" },
                 fields: [
-                  { kind: "text", name: "name", label: "Name", value: "Aria" },
+                  { kind: "text", name: "name", label: "Name", required: true, value: "Aria" },
                   { kind: "date", name: "day", label: "Rental day", required: true, min: "2026-10-08", max: "2026-10-31" },
                   { kind: "datetime", name: "pickup", label: "Pick-up", hint: "The shop opens at nine", min: "2026-10-08T07:00:00Z" },
                 ],
@@ -345,6 +345,18 @@ for (const { width, touch, timezoneId, day, moment } of [
       await shoot("empty");
       // the date field looks like the text field above it: the same edges, height and letters, and its label too
       const look = await form.evaluate((node) => {
+        /** The mark of a required field: its sign, look and distance to the end of the name. */
+        const star = (label: Element) => {
+          const mark = label.querySelector(".k2b-field__required, .k2-field-required")!;
+          const name = document.createRange();
+          name.selectNode(document.createTreeWalker(label, NodeFilter.SHOW_TEXT).nextNode()!);
+          const { color, fontSize, fontWeight, display } = getComputedStyle(mark);
+          return {
+            sign: mark.textContent?.trim() || getComputedStyle(mark, "::before").content.replaceAll('"', ""),
+            look: [color, fontSize, fontWeight, display === "none"],
+            distance: Math.round(mark.getBoundingClientRect().left - name.getBoundingClientRect().right),
+          };
+        };
         const of = (name: string) => {
           const place = node.querySelector(`[data-field="${name}"]`)!;
           const input = place.querySelector("input")!;
@@ -359,10 +371,12 @@ for (const { width, touch, timezoneId, day, moment } of [
             family: getComputedStyle(input).fontFamily.split(",")[0],
             label: [getComputedStyle(label).fontSize, getComputedStyle(label).fontWeight, getComputedStyle(label).color],
             gap: Math.round(box.top - label.getBoundingClientRect().bottom),
+            star: star(label),
           };
         };
         return { name: of("name"), day: of("day") };
       });
+      expect(look.name.star.sign).toBe("*");
       // for a finger the shared date field is taller than the older text field
       expect(look.day).toEqual({ ...look.name, height: touch ? 44 : 36 });
 
@@ -435,6 +449,100 @@ for (const { width, touch, timezoneId, day, moment } of [
       await context.close();
     }
   }, 30_000);
+
+for (const { height, fields } of [
+  { height: 700, fields: 8 },
+  { height: 844, fields: 12 },
+])
+  test(`the first press on the button after a corrected date sends the form at the end of a scrolled chat (${height}px)`, async () => {
+    const context = await browser.newContext({ viewport: { width: 1440, height }, reducedMotion: "reduce", timezoneId: "Europe/Berlin" });
+    const page = await context.newPage();
+    try {
+      const errors = pageErrors(page);
+      await page.addInitScript(pinPageDate, testNow);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+      await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+      await emit(page, {
+        ...base,
+        seq: 2,
+        type: "block_set",
+        block: {
+          id: "rent",
+          kind: "tool",
+          name: "bikes__query__rental",
+          callId: "rent",
+          status: "completed",
+          args: {},
+          result: { data: {} },
+          form: { state: "open" },
+          view: {
+            version: 1,
+            blocks: [
+              {
+                kind: "Form",
+                id: "rent",
+                title: "Rent a bike",
+                submit: "Rent",
+                then: { action: "bikes.action.rent" },
+                fields: Array.from({ length: fields }, (_, index) => ({
+                  kind: "date" as const,
+                  name: `day${index}`,
+                  label: `Day ${index + 1}`,
+                  max: "2026-10-31",
+                })),
+              },
+            ],
+          },
+        },
+      });
+      for (const sheet of ["onest", "tabler"]) await page.addStyleTag({ url: `/ui/${sheet}.css` });
+      await page.evaluate(() => document.fonts.ready);
+      const form = page.locator(".cloud-blocks__form");
+      const send = form.getByRole("button", { name: "Rent", exact: true });
+      const last = form.getByRole("textbox", { name: `Day ${fields}`, exact: true });
+      const tooLate = form.getByText("Enter 10/31/2026 or earlier.");
+      await last.fill("11/02/2026");
+      await send.click();
+      await tooLate.waitFor();
+      await last.fill("10/24/2026");
+      /** Where the button is and how far the chat is scrolled. */
+      const place = () =>
+        send.evaluate((button) => {
+          let scroller: Element = button;
+          while (
+            scroller.parentElement &&
+            !(scroller.scrollHeight > scroller.clientHeight + 1 && getComputedStyle(scroller).overflowY !== "visible")
+          )
+            scroller = scroller.parentElement;
+          return {
+            button: button.getBoundingClientRect().top,
+            scrolled: scroller.scrollTop,
+            end: scroller.scrollHeight - scroller.clientHeight,
+          };
+        });
+      await send.evaluate((button) => {
+        for (let node = button.parentElement; node; node = node.parentElement) node.scrollTop = node.scrollHeight;
+      });
+      await settled(page, ".cloud-blocks__form");
+      const before = await place();
+      expect(before.scrolled).toBeGreaterThan(0);
+      expect(Math.abs(before.end - before.scrolled)).toBeLessThanOrEqual(1);
+      const box = (await send.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 4);
+      expect(await tooLate.count()).toBe(1);
+      // the press takes the date first, and its words go: a page that got shorter for a moment would scroll now
+      await page.mouse.down();
+      expect(await tooLate.count()).toBe(0);
+      // settled: where the button is while it is pressed is the subject
+      expect(await place()).toEqual(before);
+      await page.mouse.up();
+      await form.getByText("Your entry didn't go through. Try again.").waitFor();
+      expect(await page.evaluate(() => Reflect.get(window, "forms"))).toHaveLength(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
 
 test("a live agenda links the full row and only emphasizes the title and arrow", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
