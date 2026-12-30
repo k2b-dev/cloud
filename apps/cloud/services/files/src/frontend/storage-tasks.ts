@@ -3,7 +3,7 @@ import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { useLocale } from "@k2b/ui";
 import { Dialog, type MenuEntry, useToast } from "@k2b/ui/v2";
 import { type Accessor, createEffect, createMemo, createSignal, on } from "solid-js";
-import { type ChangeStorage, type FolderView, KEPT_DAYS, type Storage, type StoragePrincipal } from "../contracts";
+import { type FolderView, KEPT_DAYS, type Storage, type StorageIcon, type StoragePrincipal } from "../contracts";
 import { useFilesMessages } from "./messages";
 import { NOWHERE } from "./place";
 import {
@@ -26,8 +26,10 @@ import {
 import { nameStorages } from "./storage-names";
 
 type Known = Pick<Storage, "id" | "name" | "icon">;
-/** The open dialog for the name and the icon, with each attempt whose answer got lost and what stood there before it. */
-type Looks = { kind: "looks"; storage: Known; lost: { sent: ChangeStorage; before: ChangeStorage }[] };
+type Changed = Partial<Wanted>;
+type Wanted = { name: string; icon: StorageIcon };
+/** The open dialog for the name and the icon, with what was sent in each attempt whose answer got lost. */
+type Looks = { kind: "looks"; storage: Known; lost: Changed[] };
 
 export type StorageTasksOptions = {
   storages: Accessor<readonly Storage[] | null | undefined>;
@@ -68,24 +70,29 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     toast(reasonOf(t(), problem), { status: "bad", keep: true, ...(canRetry(problem) ? { retry } : {}) });
   };
 
-  const listed = (id: string) => options.storages()?.find((storage) => storage.id === id);
   /** Also while the storages could not be read: that says nothing about this one, and the server decides anyway. */
   const manages = (id: string) => {
     const current = options.current();
     if (current?.id === id) return current.permission === "admin";
-    return !options.storages() || listed(id)?.permission === "admin";
+    const storages = options.storages();
+    return !storages || storages.find((storage) => storage.id === id)?.permission === "admin";
   };
 
   // ── What a person has to look at ──
   /** What stays on the screen until the person has seen to it. A message that goes by itself could be missed. */
   type Note = { text: string; storage: Known | null };
   const [unsettled, setUnsettled] = createSignal<readonly Note[]>([]);
-  const note = (text: string, storage: Known | null) => setUnsettled([...unsettled(), { text, storage }]);
+  /** One note for each storage, and one for the same words: the newest says all there is to look at. */
+  const note = (text: string, storage: Known | null) => {
+    const others = unsettled().filter((each) => (storage ? each.storage?.id !== storage.id : each.text !== text));
+    setUnsettled([...others, { text, storage }]);
+  };
   const settle = (seen: Note) => setUnsettled(unsettled().filter((each) => each !== seen));
   /** A note goes with its storage and comes back with it: the access list of a restored storage is the one from before. */
   const notes = createMemo(() => unsettled().filter(({ storage }) => !storage || manages(storage.id)));
-  /** Opens the access of the storage that a note is about. The note is settled when the server has shown the list. */
-  const check = (seen: Note) => seen.storage && void access(seen.storage, { settles: seen });
+  const noteAbout = (id: string) => unsettled().find(({ storage }) => storage?.id === id);
+  /** Opens the access of the storage that a note is about. */
+  const check = (seen: Note) => seen.storage && void access(seen.storage);
 
   // ── One dialog at a time ──
   type Open = { kind: "new" } | Looks | { kind: "access"; storage: Known; abort: AbortController };
@@ -129,38 +136,33 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
    * the dialog was opened. What an attempt without an answer has sent may be stored, so it is sent again, also when it
    * is back at what the dialog began with.
    */
-  const change = async ({ storage, lost }: Looks, wanted: Required<ChangeStorage>): Promise<Answer<unknown>> => {
+  const change = async ({ storage, lost }: Looks, wanted: Wanted): Promise<Answer<unknown>> => {
     const { id } = storage;
-    const sends = (key: keyof ChangeStorage) => wanted[key] !== storage[key] || lost.some(({ sent }) => sent[key] !== undefined);
-    const sent: ChangeStorage = { ...(sends("name") ? { name: wanted.name } : {}), ...(sends("icon") ? { icon: wanted.icon } : {}) };
+    const sends = (key: keyof Wanted) => wanted[key] !== storage[key] || lost.some((sent) => sent[key] !== undefined);
+    const sent: Changed = { ...(sends("name") ? { name: wanted.name } : {}), ...(sends("icon") ? { icon: wanted.icon } : {}) };
     if (sent.name === undefined && sent.icon === undefined) return { ok: true, data: null };
-    // What stands there now, unless an attempt without an answer has put it there.
-    const { name, icon } = listed(id) ?? storage;
-    const before: ChangeStorage = {
-      ...(sent.name === undefined ? {} : { name: lost.find((each) => each.sent.name === name)?.before.name ?? name ?? undefined }),
-      ...(sent.icon === undefined ? {} : { icon: lost.find((each) => each.sent.icon === icon)?.before.icon ?? icon }),
-    };
     const result = await changeStorage(id, sent);
     if (!result.ok) {
-      if (isUnsure(result.problem.status)) lost.push({ sent, before });
+      if (isUnsure(result.problem.status)) lost.push(sent);
       if (isGone(result.problem.status) || isUnsure(result.problem.status)) void options.reread();
       return result;
     }
-    /** Brings back what this change replaced, but nothing that was changed again since. */
+    const replaced = result.data;
+    const back: Changed = {
+      ...(sent.name !== undefined && replaced.name !== null && replaced.name !== sent.name ? { name: replaced.name } : {}),
+      ...(sent.icon !== undefined && replaced.icon !== sent.icon ? { icon: replaced.icon } : {}),
+    };
+    // What an attempt without an answer had put there hides what stood there before it. Nobody can bring that back.
+    const hidden = lost.some((each) => each.name === replaced.name || each.icon === replaced.icon);
+    /** Brings back what the server replaced, but nothing that was changed again since. */
     const undo = async (): Promise<void> => {
-      const now = await readStorage(id);
-      if (!now.ok) return failed(now.problem, undo);
-      const mine = { name: now.data.name === sent.name, icon: now.data.icon === sent.icon };
-      const back: ChangeStorage = { ...(mine.name ? { name: before.name } : {}), ...(mine.icon ? { icon: before.icon } : {}) };
-      if (back.name !== undefined || back.icon !== undefined) {
-        const result = await changeStorage(id, back);
-        if (!result.ok) return failed(result.problem, undo);
-      }
-      const newer = (key: keyof ChangeStorage) => sent[key] !== undefined && !mine[key] && now.data[key] !== before[key];
+      const undone = await changeStorage(id, { ...back, replaces: sent });
+      if (!undone.ok) return failed(undone.problem, undo);
+      const newer = (key: keyof Wanted) => back[key] !== undefined && undone.data[key] !== sent[key] && undone.data[key] !== back[key];
       if (newer("name") || newer("icon")) toast(t().newerStays);
       await options.reread();
     };
-    toast(t().saved, { status: "ok", undo });
+    toast(t().saved, { status: "ok", ...(hidden || (!back.name && !back.icon) ? {} : { undo }) });
     void options.reread();
     return result;
   };
@@ -175,13 +177,13 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     if (principal.type === "authenticated" || principal.type === "public") throw new Error("A storage is shared with accounts and groups");
     return principal;
   };
-  const access = async (storage: Known, { settles }: { settles?: Note } = {}) => {
+  const access = async (storage: Known) => {
     if (dialog()) return;
     const { id } = storage;
     const abort = new AbortController();
     setDialog({ kind: "access", storage, abort });
     const current = options.current();
-    const entries = !settles && current?.id === id ? current.access : null;
+    const entries = !noteAbout(id) && current?.id === id ? current.access : null;
     let wrote = false;
     /** What was sent and never answered, by the account or entry it was about, and is still not known to be stored. */
     const unanswered = new Set<string>();
@@ -210,13 +212,15 @@ export const createStorageTasks = (options: StorageTasksOptions) => {
     const saved = await openAccessDialog({
       resourceName: nameOf(storage),
       subtitle: t().accessScope,
-      // The folder on the screen has brought the list along. Only another storage's list is read, as its dialog opens.
+      // The folder on the screen has brought the list along. The list is read as the dialog opens for another storage,
+      // and for one with a note: that is settled once the open dialog shows what the server has.
       ...(entries
         ? { initialEntries: entries }
         : {
-            loadEntries: async () => {
+            loadEntries: async (closed) => {
               const list = await must(readAccess(id));
-              if (settles) settle(settles);
+              const seen = noteAbout(id);
+              if (seen && !closed.aborted) settle(seen);
               return list;
             },
           }),

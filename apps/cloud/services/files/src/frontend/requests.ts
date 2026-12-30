@@ -14,6 +14,7 @@ import {
   FolderViewSchema,
   FreeNameSchema,
   type Storage,
+  StorageChangedSchema,
   StorageListSchema,
   type StoragePrincipal,
   StorageSchema,
@@ -117,8 +118,9 @@ const list: (body: unknown) => AccessEntry[] = (body) => z.array(AccessEntrySche
 export const createStorage = (input: CreateStorage) => answer(apiClient.storages.$post({ json: input }), storage);
 /** Also a deleted one, for those who manage it. */
 export const readStorage = (id: string) => answer(apiClient.storages[":id"].$get({ param: { id } }), storage);
+/** Answers the name and the icon that the server found there. */
 export const changeStorage = (id: string, change: ChangeStorage) =>
-  answer(apiClient.storages[":id"].$patch({ param: { id }, json: change }), done);
+  answer(apiClient.storages[":id"].$patch({ param: { id }, json: change }), (body) => StorageChangedSchema.parse(body).before);
 export const previewDeletion = (id: string) =>
   answer(apiClient.storages[":id"]["deletion-preview"].$get({ param: { id } }), (body) => DeletionPreviewSchema.parse(body).files);
 export const deleteStorage = (id: string) => answer(apiClient.storages[":id"].$delete({ param: { id } }), done);

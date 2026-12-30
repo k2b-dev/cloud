@@ -3,7 +3,6 @@ import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { Button, Dialog, Field, IconInput, Input, List, Menu, type MenuEntry, Row, type RowProps, Section, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 import {
-  type ChangeStorage,
   type CreateStorage,
   FIRST_ACCESS_LIMIT,
   STORAGE_ICONS,
@@ -303,7 +302,7 @@ export const StorageLooksDialog = (props: {
   storage: Pick<Storage, "name" | "icon">;
   isTaken: (name: string) => boolean;
   /** Stores what is new in it. A refusal keeps the dialog open with what was typed. */
-  save: (wanted: Required<ChangeStorage>) => Promise<Answer<unknown>>;
+  save: (wanted: { name: string; icon: StorageIcon }) => Promise<Answer<unknown>>;
   onClose: () => void;
 }) => {
   const t = useFilesMessages();

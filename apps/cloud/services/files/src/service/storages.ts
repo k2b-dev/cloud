@@ -9,6 +9,7 @@ import {
   type StorageIcon,
   type StorageList,
   type StorageListQuery,
+  type StorageLooks,
   type StoragePrincipal,
 } from "../contracts";
 import {
@@ -213,15 +214,23 @@ export const listEveryStorage = async (caller: StorageCaller): Promise<Result<St
   }
 };
 
-/** Gives a storage another name, another icon, or both. */
-export const updateStorage = async (caller: StorageCaller, id: string, input: ChangeStorage): Promise<Result<void>> =>
+/**
+ * Gives a storage another name, another icon, or both, and answers what stood there until now. Only this request knows
+ * that: a caller who read it before may have missed a change in between.
+ */
+export const updateStorage = async (caller: StorageCaller, id: string, input: ChangeStorage): Promise<Result<StorageLooks>> =>
   changeStorage(caller, id, async (tx, storage) => {
     if (storage.deleted_at) return deletedStorageRefused(caller.locale);
     const name = input.name === undefined ? ok(storage.name) : storageName(input.name, caller.locale);
     if (!name.ok) return name;
-    const [renamed, marked] = [name.data !== storage.name, input.icon !== undefined && input.icon !== storage.icon];
-    if (!renamed && !marked) return ok();
-    await tx`UPDATE files.storages SET name = ${name.data}, icon = ${input.icon ?? storage.icon} WHERE id = ${storage.id}::uuid`;
+    const before = { name: storage.name, icon: storage.icon };
+    const newer = (key: keyof StorageLooks) => input.replaces?.[key] !== undefined && input.replaces[key] !== before[key];
+    const renamed = name.data !== storage.name && !newer("name");
+    const marked = input.icon !== undefined && input.icon !== storage.icon && !newer("icon");
+    if (!renamed && !marked) return ok(before);
+    await tx`
+      UPDATE files.storages SET name = ${renamed ? name.data : storage.name}, icon = ${marked ? input.icon : storage.icon}
+      WHERE id = ${storage.id}::uuid`;
     await recordActivity(tx, caller.authority, [
       ...(renamed
         ? [{ storageId: storage.id, action: "storage.renamed" as const, before: { name: storage.name }, after: { name: name.data } }]
@@ -230,7 +239,7 @@ export const updateStorage = async (caller: StorageCaller, id: string, input: Ch
         ? [{ storageId: storage.id, action: "storage.icon_changed" as const, before: { icon: storage.icon }, after: { icon: input.icon } }]
         : []),
     ]);
-    return ok();
+    return ok(before);
   });
 
 /** What deleting would take away now, for the question before it. Only those who may delete the storage ask. */

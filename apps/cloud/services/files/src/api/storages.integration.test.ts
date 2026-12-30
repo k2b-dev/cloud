@@ -89,6 +89,40 @@ suite("Storages", () => {
     expect((await send(person, "PATCH", `/storages/${first.id}`, { name: "🗂".repeat(120) })).status).toBe(200);
   });
 
+  test("a change answers what it replaced, and one that names what it replaces leaves a newer name or icon alone", async () => {
+    const [first, second] = [await createPerson(), await createPerson()];
+    const { id } = await createStorageOf(first, [{ principal: second.principal, permission: "admin" }], "Garden");
+    const change = async (by: typeof first, body: object) => {
+      const { status, body: answer } = await send(by, "PATCH", `/storages/${id}`, body);
+      return { status, before: answer.before };
+    };
+    const looks = async () => {
+      const { name, icon } = (await send(first, "GET", `/storages/${id}`)).body;
+      return { name, icon };
+    };
+    const old = await looks();
+    expect(old.name).toBe("Garden");
+    expect(await change(second, { name: "School garden" })).toEqual({ status: 200, before: old });
+    const mine = { name: "Our garden", icon: "plant-2" };
+    expect(await change(first, mine)).toEqual({ status: 200, before: { ...old, name: "School garden" } });
+    expect(await change(first, mine)).toEqual({ status: 200, before: mine });
+
+    // Taking it back while another manager has changed the icon again.
+    await change(second, { icon: "hammer" });
+    const back = { ...old, name: "School garden", replaces: mine };
+    expect(await change(first, back)).toEqual({ status: 200, before: { ...mine, icon: "hammer" } });
+    expect(await looks()).toEqual({ name: "School garden", icon: "hammer" });
+    const recorded = (await activityOf(id)).length;
+    expect(await change(first, back)).toEqual({ status: 200, before: { name: "School garden", icon: "hammer" } });
+    expect((await activityOf(id)).length).toBe(recorded);
+    expect((await change(first, { replaces: mine })).status).toBe(400);
+
+    // Two at the same moment: each hears what it really replaced.
+    const both = await Promise.all([change(first, { name: "A" }), change(second, { name: "B" })]);
+    const names = both.map(({ before }) => before.name).sort();
+    expect(names).toEqual([(await looks()).name === "A" ? "B" : "A", "School garden"]);
+  });
+
   test("everything a caller may not know about gets one answer for the same work", async () => {
     const [owner, reader, stranger] = [await createPerson(), await createPerson(), await createPerson()];
     const { id: closed } = await createStorageOf(owner);

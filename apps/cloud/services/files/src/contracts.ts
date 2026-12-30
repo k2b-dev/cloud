@@ -1,4 +1,4 @@
-import { AccessEntrySchema, ErrorResponseSchema } from "@k2b/cloud/contracts";
+import { AccessEntrySchema, ErrorResponseSchema, MessageResponseSchema } from "@k2b/cloud/contracts";
 import { z } from "zod";
 
 export { AccessEntrySchema, ErrorResponseSchema };
@@ -91,9 +91,23 @@ export const StorageNameSchema = z.object({
 });
 
 export const ChangeStorageSchema = z
-  .object({ name: StorageNameSchema.shape.name.optional(), icon: StorageIconSchema.optional() })
+  .object({
+    name: StorageNameSchema.shape.name.optional(),
+    icon: StorageIconSchema.optional(),
+    replaces: z
+      .object({ name: z.string().optional(), icon: StorageIconSchema.optional() })
+      .optional()
+      .describe(
+        "Changes the name or the icon only while it is still the one given here. A newer one stays; before in the answer shows it.",
+      ),
+  })
   .refine((change) => change.name !== undefined || change.icon !== undefined, "Give a name, an icon, or both.");
 export type ChangeStorage = z.infer<typeof ChangeStorageSchema>;
+const StorageLooksSchema = StorageSchema.pick({ name: true, icon: true });
+export type StorageLooks = z.infer<typeof StorageLooksSchema>;
+export const StorageChangedSchema = MessageResponseSchema.extend({
+  before: StorageLooksSchema.describe("The name and the icon right before this request."),
+});
 
 /** The version of a file that holds its content. It never changes; new content is a new version. */
 export const VersionSchema = z.object({

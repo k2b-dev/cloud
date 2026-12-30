@@ -13,7 +13,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
-import type { ServiceError } from "@k2b/stdlib";
+import { ok, type ServiceError } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -47,6 +47,7 @@ import {
   PageQuerySchema,
   ReplaceQuerySchema,
   StorageAccessParamSchema,
+  StorageChangedSchema,
   StorageListQuerySchema,
   StorageListSchema,
   StorageOverviewListSchema,
@@ -171,13 +172,17 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Storages"],
       summary: "Change the name or the icon of a storage",
-      description: "Needs Manage.",
+      description: "Needs Manage. The answer says what was there before, so that the change can be taken back.",
       ...requiresAuth,
-      responses: { 200: jsonResponse(MessageResponseSchema, "Storage changed"), ...invalid, ...changed },
+      responses: { 200: jsonResponse(StorageChangedSchema, "Storage changed"), ...invalid, ...changed },
     }),
     v("param", StorageParamSchema),
     v("json", ChangeStorageSchema),
-    async (c) => respondMessage(c, storagesService.update(callerOf(c), c.req.valid("param").id, c.req.valid("json")), "Storage changed"),
+    async (c) =>
+      respond(c, async () => {
+        const before = await storagesService.update(callerOf(c), c.req.valid("param").id, c.req.valid("json"));
+        return before.ok ? ok({ message: "Storage changed", before: before.data }) : before;
+      }),
   )
   .get(
     "/storages/:id/deletion-preview",

@@ -34,6 +34,10 @@ const button = (tab: Page, name: string) => dialog(tab).getByRole("button", { na
 const search = (tab: Page) => dialog(tab).locator('[data-k2-part="Lookup"] input');
 const creations = (files: FakeFiles) => files.writes.filter(({ method, path }) => method === "POST" && path === "/storages");
 const inSidebar = (tab: Page, id: string) => tab.locator(`nav a[href="/app/files/${id}"]`);
+const looksOf = (files: FakeFiles) => {
+  const { name, icon } = files.storages.find(({ id }) => id === GARDEN)!;
+  return { name, icon };
+};
 const until = async (what: string, check: () => Promise<boolean> | boolean) => {
   const end = performance.now() + 8_000;
   while (!(await check())) {
@@ -438,6 +442,51 @@ describe("Who has access", () => {
     });
   });
 
+  test("a storage has one note however often an answer got lost, and only a list in an open dialog settles it", async () => {
+    const files = usual();
+    const list = `/storages/${GARDEN}/access`;
+    await inFiles(files, { path: garden }, async ({ tab }) => {
+      const notes = tab.locator('[data-k2-part="Notice"]', { hasText: "Prüfe, wer Zugriff auf „Stadtgarten“ hat." });
+      const add = async (name: string) => {
+        files.after = ({ method, path }) => {
+          if (path !== list || method !== "POST") return;
+          files.after = (request) => (request.path === list ? "offline" : undefined);
+          return "offline";
+        };
+        await press(accessButton(tab));
+        await dialog(tab).getByText("Ilse Okafor").first().waitFor();
+        await dialog(tab).getByRole("searchbox").fill(name);
+        await press(dialog(tab).getByRole("button", { name: new RegExp(name) }));
+        await press(dialog(tab).getByRole("button", { name: /^Speichern/ }));
+        await dialog(tab).getByText("Änderung offen").first().waitFor();
+        await press(dialog(tab).getByRole("button", { name: /^Verwerfen/ }));
+        await press(dialog(tab).getByRole("button", { name: "Schließen" }).last());
+        await notes.first().waitFor();
+      };
+      await add("Deniz Aydın");
+      await add("Beetwächter");
+      expect(await notes.count()).toBe(1);
+
+      // The list comes when the person has closed the dialog again.
+      const slow = Promise.withResolvers<void>();
+      files.after = async ({ path }) => (path === list ? await slow.promise : undefined);
+      await press(notes.getByRole("button", { name: "Zugriff prüfen" }));
+      await dialog(tab).waitFor();
+      const arrives = tab.waitForResponse((response) => response.url().endsWith(list));
+      await tab.keyboard.press("Escape");
+      await until("no dialog", async () => (await tab.locator('[data-k2-part="Dialog"]').count()) === 0);
+      slow.resolve();
+      await (await arrives).finished();
+      await settled(tab);
+      expect(await notes.count()).toBe(1);
+
+      files.after = () => {};
+      await press(notes.getByRole("button", { name: "Zugriff prüfen" }));
+      for (const name of ["Deniz Aydın", "Beetwächter"]) await dialog(tab).getByText(name).first().waitFor();
+      await until("no note", async () => (await notes.count()) === 0);
+    });
+  });
+
   test("whoever has a dialog open while another manager deletes the storage hears that it is deleted", async () => {
     for (const open of ["Zugriff", "Name und Zeichen"]) {
       const files = usual();
@@ -518,7 +567,7 @@ describe("Name, icon and deleting", () => {
       await inSidebar(tab, GARDEN).first().getByText("Stadtgarten", { exact: true }).waitFor();
       expect(files.writes.map(({ body }) => body)).toEqual([
         { name: "Gemeinschaftsgarten", icon: "building" },
-        { name: "Stadtgarten", icon: "plant-2" },
+        { name: "Stadtgarten", icon: "plant-2", replaces: { name: "Gemeinschaftsgarten", icon: "building" } },
       ]);
     });
   });
@@ -558,39 +607,77 @@ describe("Name, icon and deleting", () => {
     [{ name: "Gemeinschaftsgarten" }, { icon: "hammer" }],
     [{ icon: "building" }, { name: "Garten der Schule" }],
   ] as const)
-    test(`a lost answer about the ${Object.keys(mine)} takes back nothing that another manager changed, and neither does Undo`, async () => {
-      const files = usual();
-      let lost = 0;
-      files.after = ({ method }) => (method === "PATCH" && lost++ === 0 ? "offline" : undefined);
-      const now = () => {
-        const { name, icon } = files.storages.find(({ id }) => id === GARDEN)!;
-        return { name, icon };
-      };
-      await inFiles(files, { path: garden }, async ({ tab }) => {
-        const before = now();
-        await rowMenu(tab, GARDEN);
-        await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
-        if ("name" in mine) await nameField(tab).fill(mine.name);
-        else {
-          await press(dialog(tab).getByRole("button", { name: /Pflanze/ }));
-          await press(tab.getByRole("gridcell", { name: "Haus" }));
-        }
-        await press(button(tab, "Speichern"));
-        await dialog(tab).getByText("Cloud antwortet nicht").waitFor();
-        files.elsewhere(GARDEN, theirs);
-        await ("name" in theirs
-          ? inSidebar(tab, GARDEN).first().getByText(theirs.name)
-          : inSidebar(tab, GARDEN).locator('.k2-icon[data-name="hammer"]').first()
-        ).waitFor();
-        await press(button(tab, "Speichern"));
-        await tab.getByText("Gespeichert").waitFor();
-        expect(now()).toEqual({ ...before, ...mine, ...theirs });
-        await press(tab.getByRole("button", { name: /Rückgängig/ }));
-        await until("the old value", () => files.writes.length === 3);
-        expect(now()).toEqual({ ...before, ...theirs });
-        expect(files.writes.map(({ body }) => Object.keys(body as object))).toEqual(Array(3).fill(Object.keys(mine)));
+    for (const stored of [true, false])
+      test(`a lost answer about the ${Object.keys(mine)}, ${stored ? "" : "not "}stored: nothing of another manager is taken back`, async () => {
+        const files = usual();
+        let lost = 0;
+        files[stored ? "after" : "before"] = ({ method }: { method: string }) =>
+          method === "PATCH" && lost++ === 0 ? ("offline" as const) : undefined;
+        await inFiles(files, { path: garden }, async ({ tab }) => {
+          const before = looksOf(files);
+          await rowMenu(tab, GARDEN);
+          await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
+          if ("name" in mine) await nameField(tab).fill(mine.name);
+          else {
+            await press(dialog(tab).getByRole("button", { name: /Pflanze/ }));
+            await press(tab.getByRole("gridcell", { name: "Haus" }));
+          }
+          await press(button(tab, "Speichern"));
+          await dialog(tab).getByText("Cloud antwortet nicht").waitFor();
+          files.elsewhere(GARDEN, theirs);
+          await ("name" in theirs
+            ? inSidebar(tab, GARDEN).first().getByText(theirs.name)
+            : inSidebar(tab, GARDEN).locator('.k2-icon[data-name="hammer"]').first()
+          ).waitFor();
+          await press(button(tab, "Speichern"));
+          await tab.getByText("Gespeichert").waitFor();
+          expect(looksOf(files)).toEqual({ ...before, ...mine, ...theirs });
+          expect(files.writes.map(({ body }) => body)).toEqual([mine, mine]);
+          const undo = tab.getByRole("button", { name: /Rückgängig/ });
+          // The first attempt had replaced something, and its answer is lost: there is nothing that Undo could promise.
+          if (stored) return expect(await undo.count()).toBe(0);
+          await press(undo);
+          await until("the old value", () => files.writes.length === 3);
+          expect(looksOf(files)).toEqual({ ...before, ...theirs });
+        });
       });
-    });
+
+  for (const [mine, theirs] of [
+    [{ name: "Gemeinschaftsgarten" }, { name: "Garten der Schule" }],
+    [{ icon: "building" }, { icon: "hammer" }],
+  ] as const)
+    for (const lost of [false, true])
+      test(`Undo brings back the ${Object.keys(mine)} that the server replaced, which the page never heard of${lost ? ", also after a lost answer" : ""}`, async () => {
+        const files = usual();
+        let sent = 0;
+        // Another manager is faster, and the live update about it does not arrive.
+        files.before = ({ method }) => {
+          if (method !== "PATCH") return;
+          if (lost && ++sent === 1) return "offline";
+          if (looksOf(files).name === "Stadtgarten" && looksOf(files).icon === "plant-2")
+            Object.assign(files.storages.find(({ id }) => id === GARDEN)!, theirs);
+        };
+        await inFiles(files, { path: garden }, async ({ tab }) => {
+          const before = looksOf(files);
+          await rowMenu(tab, GARDEN);
+          await press(tab.getByRole("menuitem", { name: "Name und Zeichen" }));
+          if ("name" in mine) await nameField(tab).fill(mine.name);
+          else {
+            await press(dialog(tab).getByRole("button", { name: /Pflanze/ }));
+            await press(tab.getByRole("gridcell", { name: "Haus" }));
+          }
+          await press(button(tab, "Speichern"));
+          if (lost) {
+            await dialog(tab).getByText("Cloud antwortet nicht").waitFor();
+            await press(button(tab, "Speichern"));
+          }
+          await tab.getByText("Gespeichert").waitFor();
+          expect(looksOf(files)).toEqual({ ...before, ...mine });
+          await press(tab.getByRole("button", { name: /Rückgängig/ }));
+          await until("the old value", () => files.writes.length === (lost ? 3 : 2));
+          expect(looksOf(files)).toEqual({ ...before, ...theirs });
+        });
+      });
 
   test("Undo leaves alone what was changed again since, and says so", async () => {
     const files = usual();
@@ -603,7 +690,7 @@ describe("Name, icon and deleting", () => {
       files.elsewhere(GARDEN, { name: "Garten der Schule" });
       await press(tab.getByRole("button", { name: /Rückgängig/ }));
       await tab.getByText("Eine neuere Änderung bleibt bestehen").waitFor();
-      expect(files.writes.length).toBe(1);
+      expect(looksOf(files).name).toBe("Garten der Schule");
       await inSidebar(tab, GARDEN).first().getByText("Garten der Schule").waitFor();
     });
   });

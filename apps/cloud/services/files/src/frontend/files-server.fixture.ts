@@ -1,6 +1,6 @@
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import type { Result } from "@k2b/stdlib";
-import type { FolderItem, FolderView, FolderViewQuery, Storage } from "../contracts";
+import type { ChangeStorage, FolderItem, FolderView, FolderViewQuery, Storage } from "../contracts";
 import type { FilesLiveEvent } from "../live-events";
 import { refuse } from "../service/messages";
 
@@ -303,7 +303,7 @@ export class FakeFiles {
     id: string,
     about: string | undefined,
     accessId: string | undefined,
-    input: { name?: string; icon?: Storage["icon"]; principal?: Principal; permission?: Storage["permission"] },
+    input: ChangeStorage & { principal?: Principal; permission?: Storage["permission"] },
   ): Reply {
     const storage = this.storages.find((each) => each.id === id);
     if (!storage || (storage.deletedAt && storage.permission !== "admin")) return this.refuse("STORAGE_NOT_FOUND");
@@ -342,7 +342,13 @@ export class FakeFiles {
         entries.map((entry) => (entry.id === accessId ? { ...entry, permission: input.permission ?? entry.permission } : entry)),
       );
     else if (method === "DELETE") Object.assign(storage, { deletedAt: NOW, removedAt: "2027-04-17T10:00:00.000Z" });
-    else Object.assign(storage, input);
+    else {
+      const before = { name: storage.name, icon: storage.icon };
+      const { replaces = {}, ...change } = input;
+      if (change.name && (replaces.name ?? before.name) === before.name) storage.name = change.name;
+      if (change.icon && (replaces.icon ?? before.icon) === before.icon) storage.icon = change.icon;
+      return { status: 200, body: { message: "Done", before } };
+    }
     return done;
   }
   /** What the search of the directory answers, for the fields that pick people and groups. */
