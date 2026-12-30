@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Resource API keys
@@ -125,6 +125,12 @@ Pass `object.ref` to `createAccess()` and `updateAccess()`, or they refuse
 in `authorize`, never the one you received. Cloud compares the two and answers `404` if
 they differ. A `uuid` column also finds an ID in capitals, and an account
 with that spelling would not end with its object.
+
+For these routes, Cloud itself checks how much the sign-in allows. In your own routes, use
+the lower one of the access at the object and
+[what the credential allows](/en/docs/identity/service-accounts#ask-the-platform-what-a-credential-allows).
+Otherwise a program that may only read and write can delete the object of a person who
+manages it.
 
 Put rules of your application into `authorize`. For example, a source of
 measurements can be changed only while its base is active. Read the level first and
@@ -308,14 +314,16 @@ const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
   sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
-    await resourceEnded(tx, itemRef(id));
+    const [item] = await tx<{ id: string }[]>`
+      UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+    if (item) await resourceEnded(tx, itemRef(item.id));
   });
 
 export const restoreItem = (id: string) =>
   sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
-    await resourceRestored(tx, itemRef(id));
+    const [item] = await tx<{ id: string }[]>`
+      UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+    if (item) await resourceRestored(tx, itemRef(item.id));
   });
 ```
 
@@ -332,6 +340,10 @@ The rules for both functions:
 
 - Use the type and ID that the accounts have. For accounts from the routes, this is
   `<app>.<type>` and the ID that `authorize` returns.
+- Take the ID from your table, as the example does with `RETURNING id`, never from the
+  request. A `uuid` column also finds an ID in capitals, but Cloud finds no account with
+  it. The object would then be gone, while its keys go on working at every other object that
+  somebody shared with their accounts.
 - Lock the object first, for example with the `UPDATE` above.
 - Use an ordinary transaction. Both refuse another isolation level than
   `READ COMMITTED`. The same applies when you add an account to an object, move it
@@ -384,7 +396,8 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 ```
 
 `owner` is the object that the account belongs to, and `for` is the thing it works
-for. Both must be types of your application. The account has no access at first. Give
+for. Both must be types of your application. Take the ID in `owner` from your table too, or
+the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
 key, and it ends with its object. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that

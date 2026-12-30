@@ -65,14 +65,16 @@ const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
   sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid`;
-    await resourceEnded(tx, itemRef(id));
+    const [item] = await tx<{ id: string }[]>`
+      UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+    if (item) await resourceEnded(tx, itemRef(item.id));
   });
 
 export const restoreItem = (id: string) =>
   sql.begin(async (tx) => {
-    await tx`UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid`;
-    await resourceRestored(tx, itemRef(id));
+    const [item] = await tx<{ id: string }[]>`
+      UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+    if (item) await resourceRestored(tx, itemRef(item.id));
   });
 
 const reminder = (itemId: string, reminderId: string) => ({
