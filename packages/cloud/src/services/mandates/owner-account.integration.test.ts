@@ -541,7 +541,7 @@ suiteFor(
 
   test("Anna replaces and removes the key of the account: the mandate goes on. She deletes the account: it is gone at once", async () => {
     const id = await addPerson("Anna Berger");
-    const user = await loadCurrentUser(id);
+    const user = await loadCurrentUser({ userId: id });
     if (!user) throw new Error("Anna cannot sign in");
     const caller = { user, browserSignIn: await createTestBrowserSignIn(id) };
     const made = valueOf(await personServiceAccounts.create(caller, { access: "owner", name: "Night work", key: { expiresAt: null } }));
