@@ -398,14 +398,17 @@ for (const step of ["month", "2weeks"] as const) {
 }
 
 test("a band that stands at a whole week when the browser stops is left alone", async () => {
-  for (const step of ["month", "2weeks"] as const) {
+  for (const [step, way] of [
+    ["month", 100],
+    ["2weeks", 300],
+  ] as const) {
     await pages.open(scene({ step }), WIDE, async (page) => {
       await hoverInPlace(day(page, "2027-03-17"));
       await watchBand(page);
       const before = (await watched(page)).row;
-      // Every browser snaps after a single step.
-      for (const way of [120, 120, -120]) {
-        await page.mouse.wheel(0, way);
+      // Every browser snaps after a single step, here one of most of a row.
+      for (const by of [way, way, -way]) {
+        await page.mouse.wheel(0, by);
         await atRest(page);
       }
       const { row, stops, sets } = await watched(page);
