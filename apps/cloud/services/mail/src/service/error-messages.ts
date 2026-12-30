@@ -1,7 +1,7 @@
 import { err } from "@k2b/stdlib";
 import { DRAFT_LEASE_ERROR_CODES } from "../contracts";
 import { draftAdoptionMessages } from "../draft-adoption-messages";
-import { mailErrorMessages } from "../mail-error-messages";
+import { isHydrationFailure, mailErrorMessages } from "../mail-error-messages";
 import { localizedComposeRenderMessage } from "./compose-render-errors";
 import { localizedMailLimitMessage } from "./limit-errors";
 import { localizedMailboxLogoMessage } from "./mailbox-logo-errors";
@@ -66,8 +66,6 @@ const genericGermanMessage = (error: HumanFacingError): string => {
     return "Dieser Ordner enthält aufbewahrte Unterhaltungen und kann nicht gelöscht werden. Verschiebe sie zuerst in einen anderen Ordner.";
   if (error.code === "KEPT_COPY_ONLY")
     return "Von diesen Nachrichten ist nur noch die in Cloud aufbewahrte Kopie vorhanden. Sie können auf dem Mailserver nicht geändert werden.";
-  if (error.code === "MAIL_MESSAGE_HYDRATION_FAILED")
-    return "Die Nachricht konnte nicht vollständig geladen werden. Lade sie in Mail erneut, bevor du die Verarbeitung wiederholst.";
   if (error.code === "BAD_INPUT" && error.message === "At least one recipient is required before sending")
     return "Gib mindestens eine Empfängeradresse an.";
   // The service's sentence is English and stays in the API's English message; a German text never carries it (#3677).
@@ -94,6 +92,13 @@ export const localizeMailError = <T extends HumanFacingError>(error: T, locale?:
   }
   // The shared guard's sentence does not say that only active accounts count, which Mail's rule does.
   if (error.code === "LAST_MANAGER") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.lastAdministrator };
+  if (error.code === "MAIL_MESSAGE_HYDRATION_FAILED")
+    return {
+      ...error,
+      message: mailErrorMessages.resolve([locale ?? "en"]).t.messageNotLoaded({
+        reason: "reason" in error && isHydrationFailure(error.reason) ? error.reason : null,
+      }),
+    };
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
   if (error.code === "ATTACHMENTS_LOADING") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsLoading };
   if (error.code === "ATTACHMENTS_LOAD_FAILED")

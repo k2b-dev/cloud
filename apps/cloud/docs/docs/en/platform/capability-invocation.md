@@ -707,7 +707,8 @@ SDK namespace and `Tag123` with a real mailbox tag ID:
 Mail’s `message.read({ id, waitForHydration: true })` waits up to 30 seconds.
 Repeat the waiting read while content is pending, within the original run deadline
 and call budget. Terminal hydration returns `mail_message_hydration_failed`;
-retry hydration in Mail before running the handler again. The default read returns
+load the message again in Mail before running the handler again. Above 128 MB,
+Mail never loads the attachments, and only the text can be read. The default read returns
 the current state immediately. A handler that needs only the text can pass
 `waitForText: true`; see
 [Handle incoming messages](/en/docs/platform/mail-code-automations#handle-incoming-messages).

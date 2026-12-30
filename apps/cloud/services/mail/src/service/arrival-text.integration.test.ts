@@ -641,6 +641,19 @@ suiteFor(
         data: { data: { state, extraction: { status: "failed", available: false, errorCode: code } } },
       });
       expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject({ ok: false, error: { code } });
+      const advice = {
+        failed: { en: "Load the attachments again", de: "Lade die Anhänge in Mail erneut" },
+        too_large: { en: "never loads them", de: "lädt sie nie" },
+      }[state];
+      for (const locale of ["en", "de"] as const) {
+        const waited = await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, { ...agent, locale });
+        expect(waited).toMatchObject({ ok: false, error: { code: "MAIL_MESSAGE_HYDRATION_FAILED" } });
+        const text = waited.ok ? "" : waited.error.message;
+        expect(text).toContain(advice[locale]);
+        expect(text).toContain(
+          locale === "en" ? "Its text can be read without waitForHydration" : "Ihr Text lässt sich ohne waitForHydration lesen",
+        );
+      }
     }
     await sql`UPDATE mail.message_contents SET hydration_status = 'body', hydration_attempt = 0, hydration_error_code = NULL
       WHERE id = ${message!.id}::uuid`;

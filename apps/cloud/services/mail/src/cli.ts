@@ -2048,7 +2048,10 @@ const everydayCommands = (t: Translate) => {
         }
         ctx.print("");
         if (message.plainText?.trim()) ctx.print(message.plainText);
-        else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
+        else if (message.hydrationStatus === "failed" && message.attachmentsState === "too_large") {
+          ctx.print(t({ en: "[The message is too large to load]", de: "[Die Nachricht ist zu groß zum Laden]" }));
+          return 1;
+        } else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
           ctx.print(t({ en: "[Body could not be loaded]", de: "[Text konnte nicht geladen werden]" }));
           ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
           return 1;
