@@ -66,6 +66,20 @@ suiteFor(
     const write = await send({ bearer: token }, "PUT", `/api/notice-boards/boards/${boardId}/notice`, { notice: "From a program" });
     return [read.status, write.status];
   };
+  /** Remembers the grants at a board. `left()` says later what the database still has of the board and of them. */
+  const traces = async (boardId: string) => {
+    const grants = await sql<{ id: string }[]>`SELECT access_id AS id FROM notice_boards.board_access WHERE board_id = ${boardId}::uuid`;
+    expect(grants.length).toBeGreaterThan(2);
+    const left = async () => {
+      const [row] = await sql<{ boards: number; accounts: number; grants: number }[]>`SELECT
+        (SELECT count(*)::int FROM notice_boards.boards WHERE id = ${boardId}::uuid) AS boards,
+        (SELECT count(*)::int FROM auth.service_accounts WHERE owned_by_type = 'notice-boards.board' AND owned_by_id = ${boardId}) AS accounts,
+        (SELECT count(*)::int FROM auth.access WHERE id IN ${sql(grants.map(({ id }) => id))}) AS grants`;
+      return row;
+    };
+    return { left };
+  };
+  const nothing = { boards: 0, accounts: 0, grants: 0 };
 
   test("a key reaches exactly the board it was created at, each with its own account and its own level", async () => {
     const [kitchen, workshop] = [await board("Kitchen"), await board("Workshop")];
@@ -135,10 +149,63 @@ suiteFor(
     const [gone, kept] = [await board("Summer party"), await board("Winter party")];
     const ended = await create(gone.id, "Guest list", "write");
     const works = await create(kept.id, "Guest list", "write");
+    const { left } = await traces(gone.id);
     expect((await send(manager.session, "DELETE", `/api/notice-boards/boards/${gone.id}`)).status).toBe(200);
+    expect(await left()).toEqual(nothing);
     expect(await reach(ended.key.token, gone.id)).toEqual([401, 401]);
     expect(await reach(works.key.token, kept.id)).toEqual([200, 200]);
     expect((await send(manager.session, "GET", accountsAt(gone.id))).status).toBe(404);
+  });
+
+  // The deletion waits for the account, the change of the account for the third request, and that one for the deletion.
+  // PostgreSQL looks for such a circle once, a second after a request begins to wait. The change of the account has looked
+  // before there is one, so the third request finds it, although it does nothing but wait for the board.
+  test.each([
+    ["changes the notice", "PUT", "/notice", { notice: "Closed on Monday" }],
+    ["deletes the board too", "DELETE", "", undefined],
+  ] as const)("three changes that block each other are answered with try again, the third one %s", async (_, method, path, body) => {
+    const { id } = await board("Crossroads");
+    const { account } = await create(id, "Website form", "read");
+    const { left } = await traces(id);
+    const at = `/api/notice-boards/boards/${id}`;
+    const asked: Promise<Response>[] = [];
+    const allWait = async (seconds: number) => {
+      const deadline = performance.now() + 10_000;
+      for (;;) {
+        const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
+        if (row?.count === asked.length) return;
+        if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the board`);
+        await Bun.sleep(10);
+      }
+    };
+    const holder = await sql.reserve();
+    try {
+      await holder`BEGIN`;
+      await holder`SELECT id FROM notice_boards.boards WHERE id = ${id}::uuid FOR UPDATE`;
+      for (const [verb, to, sent] of [
+        ["DELETE", at, undefined],
+        [method, `${at}${path}`, body],
+        ["PATCH", `${accountsAt(id)}/${account.id}`, { level: "write" }],
+      ] as const) {
+        asked.push(send(manager.session, verb, to, sent));
+        await allWait(0);
+      }
+      await allWait(1.2);
+    } finally {
+      await holder`ROLLBACK`;
+      holder.release();
+    }
+    const answers = await Promise.all(asked);
+    const refused = answers.filter(({ status }) => status !== 200 && status !== 404);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const answer of refused) {
+      expect(answer.status).toBe(409);
+      expect(await answer.json()).toMatchObject({ code: "CONFLICT", retryable: true });
+    }
+    // Nothing was saved for them, so a second try works.
+    expect([200, 404]).toContain((await send(manager.session, "DELETE", at)).status);
+    expect(await left()).toEqual(nothing);
   });
 
   test("a board that is deleted with its ID in capitals ends its accounts too, also at another board", async () => {

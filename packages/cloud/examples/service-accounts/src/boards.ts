@@ -1,4 +1,5 @@
 import {
+  busyOnLockConflict,
   defineCapabilities,
   ensureManagedServiceAccount,
   type ObjectServiceAccountLevel,
@@ -193,19 +194,24 @@ export const readBoard = async (receivedId: string, authority: RequestAuthority)
   return ok({ id, title, notice, writtenBy: writer ? historyActorLabel(writer, "en") : "", level });
 };
 
-/** Locks the board and runs `change` with its stored id if the caller has one of these levels at it. */
+/**
+ * Locks the board and runs `change` with its stored id if the caller has one of these levels at it. Several changes of one
+ * board can block each other. PostgreSQL then ends one of them, and its caller gets 409 and can try again.
+ */
 const changeBoard = <T>(
   receivedId: string,
   authority: RequestAuthority,
   levels: readonly PermissionLevel[],
   change: (tx: TransactionSQL, id: string) => Promise<Result<T>>,
 ): Promise<Result<T>> =>
-  sql.begin(async (tx) => {
-    const [board] = await tx<{ id: string }[]>`SELECT id FROM notice_boards.boards WHERE id = ${receivedId}::uuid FOR UPDATE`;
-    const level = board ? await levelAt(board.id, authority, tx) : "none";
-    if (!board || level === "none") return boardNotFound();
-    return levels.includes(level) ? change(tx, board.id) : fail(err.forbidden("Your access to this board does not allow it"));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [board] = await tx<{ id: string }[]>`SELECT id FROM notice_boards.boards WHERE id = ${receivedId}::uuid FOR UPDATE`;
+      const level = board ? await levelAt(board.id, authority, tx) : "none";
+      if (!board || level === "none") return boardNotFound();
+      return levels.includes(level) ? change(tx, board.id) : fail(err.forbidden("Your access to this board does not allow it"));
+    }),
+  );
 
 export const changeNotice = async (receivedId: string, authority: RequestAuthority, notice: string, writer: Writer) => {
   const changed = await changeBoard(receivedId, authority, ["write", "admin"], async (tx, id) => {
@@ -215,10 +221,12 @@ export const changeNotice = async (receivedId: string, authority: RequestAuthori
   return changed.ok ? readBoard(receivedId, authority) : changed;
 };
 
-/** Every service account of the board ends in the same transaction, with its key and all its access. */
+/** Every service account of the board ends in the same transaction, with its key and all its access. So do all grants at it. */
 export const deleteBoard = (receivedId: string, authority: RequestAuthority) =>
   changeBoard(receivedId, authority, ["admin"], async (tx, id) => {
     await resourceEnded(tx, boardRef(id));
+    const grants = await tx<{ id: string }[]>`SELECT access_id AS id FROM notice_boards.board_access WHERE board_id = ${id}::uuid`;
+    for (const grant of grants) await deleteAccess(grant, tx);
     await tx`DELETE FROM notice_boards.boards WHERE id = ${id}::uuid`;
     return ok({ deleted: true });
   });

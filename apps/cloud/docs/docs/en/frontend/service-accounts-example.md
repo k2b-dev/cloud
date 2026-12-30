@@ -53,7 +53,7 @@ cld login --server https://cloud.example.org \
 | File | What it does |
 | --- | --- |
 | `src/config.ts` | Declares the application. The first prefix in `routes` carries the routes for service accounts |
-| `src/boards.ts` | Holds one table of boards and one of grants, the level that somebody has at a board and that their sign-in allows, the `serviceAccounts` declaration, the account that the application keeps, and the deletion with `resourceEnded()` |
+| `src/boards.ts` | Holds one table of boards and one of grants, the level that somebody has at a board and that their sign-in allows, the `serviceAccounts` declaration, the account that the application keeps, and the deletion with `resourceEnded()`, which leaves no account and no grant behind |
 | `src/api.ts` | The routes that people and programs share |
 | `src/BoardScreen.island.tsx` | The page of a board with `<ServiceAccounts type="notice-boards.board" id={id} />` |
 | `test/accounts.integration.test.ts` | Proves that a key reaches exactly one board with its level, and that every account ends with its board |

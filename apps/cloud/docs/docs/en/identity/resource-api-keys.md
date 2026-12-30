@@ -308,23 +308,27 @@ Call `resourceEnded()` in the transaction that deletes the object, also for a so
 delete. Call it for every object that goes with another one, too:
 
 ```ts
-import { resourceEnded, resourceRestored, sql } from "@k2b/cloud";
+import { busyOnLockConflict, resourceEnded, resourceRestored, sql } from "@k2b/cloud";
 
 const itemRef = (id: string) => ({ type: "inventory.item", id });
 
 export const deleteItem = (id: string) =>
-  sql.begin(async (tx) => {
-    const [item] = await tx<{ id: string }[]>`
-      UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
-    if (item) await resourceEnded(tx, itemRef(item.id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = now() WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceEnded(tx, itemRef(item.id));
+    }),
+  );
 
 export const restoreItem = (id: string) =>
-  sql.begin(async (tx) => {
-    const [item] = await tx<{ id: string }[]>`
-      UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
-    if (item) await resourceRestored(tx, itemRef(item.id));
-  });
+  busyOnLockConflict(() =>
+    sql.begin(async (tx) => {
+      const [item] = await tx<{ id: string }[]>`
+        UPDATE inventory.items SET deleted_at = NULL WHERE id = ${id}::uuid RETURNING id`;
+      if (item) await resourceRestored(tx, itemRef(item.id));
+    }),
+  );
 ```
 
 `resourceEnded()` stops every account of the object, whoever manages it. The keys
@@ -356,9 +360,18 @@ The rules for both functions:
   your transaction is over and then ends the account too.
 - Only the application of the object can call them. They throw for a type of another
   application.
-- Both throw `AccessMutationBusyError` if someone changes the object or one of its
-  accounts at the same time. Do not catch it inside your transaction. Answer with
-  `409`; the person can try again.
+- Put `busyOnLockConflict()` around the whole transaction, as in the example, and around
+  every other transaction of yours that locks the object. When several people change the
+  object and its accounts at the same moment, their transactions can block each other.
+  PostgreSQL then ends one of them, and it can be one that only waits for the object. The
+  function turns this error into `AccessMutationBusyError`, which answers `409`. Nothing
+  is saved, so the person can try again.
+- Both throw `AccessMutationBusyError` themselves if someone changes the object or one of
+  its accounts at the same time. Do not catch it inside your transaction.
+- If you delete the row for good, delete the grants that are left at the object in the
+  same transaction, with `deleteAccess()` for each entry. `resourceEnded()` removes only the
+  grants of the object's own accounts, so those of people and groups would stay behind.
+  After a soft delete keep them, because the object can come back.
 - Do not call `resourceEnded()` when your application only goes offline.
 
 Every application needs a test for this, because Cloud cannot notice a missing call.
@@ -487,8 +500,8 @@ waits until the package is done and then ends the new accounts with the object.
 
 Without it, the two can block each other if you delete the row before you call
 [`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
-with the error `40P01`. It can be the deletion, and the error comes from your own statement, so
-Cloud cannot turn it into "Try again" for you.
+with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
+again", but the lock avoids it.
 
 ### What happens to each account
 

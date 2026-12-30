@@ -88,5 +88,5 @@ export {
 } from "./runtime/connections";
 export { ensureManagedServiceAccount, removeManagedServiceAccount } from "./services/object-service-accounts";
 export { ObjectWriteError, type ObjectWriteErrorCode, type ObjectWriteOutcome, storage } from "./services/object-store";
-export { resourceEnded, resourceRestored } from "./services/resource-end";
+export { busyOnLockConflict, resourceEnded, resourceRestored } from "./services/resource-end";
 export { type ServiceAccountsBefore, takeOverServiceAccounts } from "./services/service-account-takeover";
