@@ -360,6 +360,15 @@ const attach = async (page: Page, name: string) => {
   await chip(page, name).waitFor();
   await page.locator(".chat-conversation__composer .animate-spin").waitFor({ state: "detached" });
 };
+/** Shares a Cloud element through the add menu. */
+const share = async (page: Page, title: string) => {
+  await page.getByRole("button", { name: "Add to chat", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Share a Cloud element" }).click();
+  await page.locator('input[role="combobox"]').fill(title);
+  await page.getByRole("option", { name: new RegExp(title) }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
+  await chip(page, title).waitFor();
+};
 const chip = (page: Page, name: string) => page.locator(".chat-conversation__composer").getByText(name);
 const send = (page: Page) => page.locator(".chat-conversation__composer").getByRole("button", { name: "Send message" });
 /** Sends with Enter: a notice of a failed request lies over Send for some seconds. */
@@ -549,12 +558,7 @@ test("what is attached stays while others write, react, join and share in the ch
   await row(page, a).click();
   await shown(page, a);
   await attach(page, "notes.txt");
-  await page.getByRole("button", { name: "Add to chat", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Share a Cloud element" }).click();
-  await page.locator('input[role="combobox"]').fill("Inventory");
-  await page.getByRole("option", { name: /Inventory hall 3/ }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Add", exact: true }).click();
-  await chip(page, "Inventory hall 3").waitFor();
+  await share(page, "Inventory hall 3");
   const stays = async () => {
     // Off the messages, so no row under the pointer changes its colour while the page settles.
     await page.mouse.move(0, 0);
@@ -864,144 +868,281 @@ const field = (page: Page, words: string) =>
       document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value === words,
     words,
   );
-/** Prepares an answer with a file in Harvest, whose newest messages are not loaded, and says which message it answers. */
-const answerWithFile = async (page: Page) => {
-  const answered = feed(page)
-    .locator(".k2b-virtual-feed__item")
-    .filter({ has: page.getByText("Harvest: update 22", { exact: true }) });
-  await answered.waitFor();
-  await answered.press("r");
-  await attach(page, "plan.txt");
-  return (await answered.getAttribute("data-key"))!;
+/** What a message can consist of. Only a reply is not among them: Chat does not send one, see the last test of this table. */
+const contents: Record<string, { words?: string; files?: string[]; element?: string; reply?: true }> = {
+  "only words": { words: "Here is the plan" },
+  "only one file": { files: ["plan.txt"] },
+  "two files": { files: ["plan.txt", "list.txt"] },
+  "only a Cloud element": { element: "Inventory hall 3" },
+  "a file and a reply": { files: ["plan.txt"], reply: true },
+  "words, a file and a reply": { words: "Here is the plan", files: ["plan.txt"], reply: true },
 };
-/** The message stands in its field as it was written, and goes out once, as a whole. */
-const goesOutWhole = async (page: Page, replyTo: string) => {
-  await chip(page, "plan.txt").waitFor();
-  await chip(page, "Harvest: update 22").waitFor();
-  expect(await composer(page).inputValue()).toBe("Here is the plan");
+type Content = (typeof contents)[string];
+const answeredText = "Harvest: update 22";
+const chipsOf = (content: Content) => [
+  ...(content.files ?? []),
+  ...(content.element ? [content.element] : []),
+  ...(content.reply ? [answeredText] : []),
+];
+/** Prepares the message in the open thread and says which message it answers. */
+const prepare = async (page: Page, content: Content) => {
+  let replyTo: string | null = null;
+  if (content.reply) {
+    const answered = feed(page)
+      .locator(".k2b-virtual-feed__item")
+      .filter({ has: page.getByText(answeredText, { exact: true }) });
+    await answered.waitFor();
+    replyTo = await answered.getAttribute("data-key");
+    await answered.press("r");
+  }
+  for (const file of content.files ?? []) await attach(page, file);
+  if (content.element) await share(page, content.element);
+  if (content.words) await composer(page).fill(content.words);
+  return replyTo;
+};
+/** The whole content stands in the field, and nothing of it was deleted. */
+const stands = async (page: Page, content: Content) => {
+  for (const name of chipsOf(content)) await chip(page, name).waitFor();
+  await field(page, content.words ?? "");
   expect(harness.discarded).toEqual([]);
-  expect(harness.posted).toEqual([]);
-  await composer(page).press("Enter");
-  expect((await sent(1))[0]).toMatchObject({ body: "Here is the plan", replyTo, attachments: ["A00001"] });
-  await field(page, "");
-  await settled(page);
-  expect(harness.posted.length).toBe(1);
-  expect(harness.discarded).toEqual([]);
+};
+const thread = (page: Page, id: string) => page.locator(`a[href$="/t/${id}"]:visible`).first();
+const waits = (page: Page) => notices(page).getByText(/Your message waits/);
+const closeNotice = async (page: Page) => {
+  await notices(page).getByRole("button").first().click();
+  await notices(page).waitFor({ state: "detached" });
 };
 
-for (const from of ["a link", "the list"] as const)
-  test(`a message that fails on the way to the threads page waits as a whole, and its notice comes with that page: opened from ${from}`, async () => {
-    harness.reset();
-    const [a] = addChats(1) as [Chat];
-    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
-    const path = from === "a link" ? `/app/chat/c/${a.id}/t/${thread}` : "/app/chat";
-    const { page, close } = await load(path, { viewport: { width: 390, height: 844 } });
-    const away = () => page.getByRole("link", { name: "Back to the threads" }).click();
-    const harvest = async () => {
-      await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
-      await page.waitForURL(`**/t/${thread}`);
-      await shown(page, a);
-    };
-    if (from === "a link") {
-      await shown(page, a);
-      // The first way back needs no answer, because the page still has this thread. The next one asks for the whole chat.
-      await away();
-    } else await row(page, a).click();
-    await harvest();
-    const replyTo = await answerWithFile(page);
-    const newest = await holdNewest(page, a);
-    await say(page, "Here is the plan");
+const moments = ["before", "during", "after"] as const;
+const ways = ["another thread", "another chat", "the list on a phone"] as const;
+for (const moment of moments)
+  for (const way of ways)
+    test(`a message that fails ${moment} its reader goes to ${way} waits as a whole, whatever it consists of, and the notice is true`, async () => {
+      harness.reset();
+      harness.addElement({ id: "inventory", title: "Inventory hall 3" });
+      const rows = Object.entries(contents);
+      // One chat for each row, so no row finds what an earlier one has loaded.
+      const chats = addChats(rows.length + 1);
+      const other = chats.at(-1)!;
+      const threads = rows.map((_, index) => harness.addThread(chats[index]!.id, { name: "Harvest", count: 120, unread: 100 }));
+      const phone = way === "the list on a phone";
+      const { page, close } = await load("/app/chat", { viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 } });
+      let files = 0;
+      for (const [index, [name, content]] of rows.entries()) {
+        const chat = chats[index]!;
+        const harvest = threads[index]!;
+        const enter = async (from: "All threads" | "General" = "All threads") => {
+          if (phone) await thread(page, harvest).click();
+          else await chooseThread(page, from, "Harvest");
+          await page.waitForURL(`**/t/${harvest}`);
+          await shown(page, chat);
+        };
+        /** To the page of threads and from there to the list, as somebody does on a phone. */
+        const toList = async () => {
+          if (await composer(page).count()) await page.getByRole("link", { name: "Back to the threads" }).click();
+          await thread(page, harvest).waitFor();
+          await page
+            .getByRole("link", { name: /^Chats/ })
+            .first()
+            .click();
+          await row(page, chat).waitFor();
+        };
+        const toThread = async () => {
+          await chooseThread(page, "Harvest", "General");
+          await page.waitForURL("**/t/general");
+        };
+        const leave = way === "another thread" ? toThread : phone ? toList : () => open(page, other);
+        const comeBack = async () => {
+          if (way !== "another thread") await row(page, chat).click();
+          if (way === "another chat") await page.waitForURL(`**/c/${chat.id}`);
+          await enter(way === "another thread" ? "General" : "All threads");
+        };
+
+        await row(page, chat).click();
+        if (!phone) await page.waitForURL(`**/c/${chat.id}`);
+        await enter();
+        const replyTo = await prepare(page, content);
+        const newest = await holdNewest(page, chat);
+        await composer(page).press("Enter");
+        await newest.asked();
+        const place = way === "another chat" ? `Harvest · Team ${String.fromCharCode(65 + index)}` : "Harvest";
+        if (moment === "before") {
+          await newest.fail();
+          await stands(page, content);
+          await newest.release();
+          await leave();
+          // The person saw it come back, so nothing needs to be said.
+          expect(await visibleCount(waits(page))).toBe(0);
+          await comeBack();
+          if (index === rows.length - 1) {
+            // It waits however often they come and go.
+            await stands(page, content);
+            await leave();
+            await comeBack();
+          }
+        } else if (moment === "during") {
+          const answers = await holdAnswers(page);
+          // A message being prepared keeps its reader in this chat, so the way to another one leads over another thread.
+          if (phone) await page.getByRole("link", { name: "Back to the threads" }).click();
+          else await chooseThread(page, "Harvest", "General");
+          await answers.asked(chat.id);
+          await newest.fail();
+          await stands(page, content);
+          expect(await visibleCount(waits(page))).toBe(0);
+          if (way === "another chat") await row(page, other).click();
+          await answers.answer(way === "another chat" ? other.id : chat.id);
+          expect([name, ...(await notSent(page))]).toEqual([name, "Not sent", `Your message waits in “${place}”.`]);
+          await closeNotice(page);
+          await answers.release();
+          if (phone) await toList();
+          await comeBack();
+        } else if (way === "another chat") {
+          // Nobody can be in another chat by then: the page keeps its reader until the message is sent or failed.
+          await row(page, other).click();
+          // Said once in four seconds, so only the first row can wait for it.
+          if (index === 0)
+            await notices(page)
+              .getByText(chatMessages.resolve(["en"]).t.sendPreparing, { exact: true })
+              .waitFor();
+          await newest.fail();
+          await stands(page, content);
+          expect(new URL(page.url()).pathname).toBe(`/app/chat/c/${chat.id}/t/${harvest}`);
+          expect(await visibleCount(waits(page))).toBe(0);
+          await newest.release();
+        } else {
+          if (phone) {
+            await page.getByRole("link", { name: "Back to the threads" }).click();
+            await composer(page).waitFor({ state: "hidden" });
+          } else await toThread();
+          await newest.fail();
+          expect([name, ...(await notSent(page))]).toEqual([name, "Not sent", `Your message waits in “${place}”.`]);
+          await closeNotice(page);
+          await newest.release();
+          if (phone) await toList();
+          await comeBack();
+        }
+        await stands(page, content);
+        expect(await visibleCount(waits(page))).toBe(0);
+        expect(harness.posted.length).toBe(index);
+        await composer(page).press("Enter");
+        const message = (await sent(index + 1))[index]!;
+        const attachments = (content.files ?? []).map(() => `A${String(++files).padStart(5, "0")}`);
+        expect(message).toMatchObject({ chat: chat.id, body: content.words ?? "" });
+        expect(message.replyTo ?? null).toBe(replyTo);
+        expect(message.attachments ?? []).toEqual(attachments);
+        expect((message.refs ?? []).map((ref) => ref.id)).toEqual(content.element ? ["inventory"] : []);
+        for (const chipName of chipsOf(content)) await chip(page, chipName).waitFor({ state: "detached" });
+        await field(page, "");
+        if (phone) await toList();
+      }
+      expect(harness.posted.length).toBe(rows.length);
+      expect(harness.discarded).toEqual([]);
+      await close();
+    }, 120_000);
+
+test("a message that could not be sent counts as thrown away when the person says so, and its file is deleted once", async () => {
+  harness.reset();
+  const cases = [
+    ["empties the field and leaves", "words, a file and a reply"],
+    ["takes the file away", "only one file"],
+    ["takes the file away", "words, a file and a reply"],
+    ["sends without it", "words, a file and a reply"],
+  ] as const;
+  const chats = addChats(cases.length);
+  const threads = chats.map((chat) => harness.addThread(chat.id, { name: "Harvest", count: 120, unread: 100 }));
+  const { page, close } = await load("/app/chat");
+  for (const [index, [way, name]] of cases.entries()) {
+    const chat = chats[index]!;
+    const content = contents[name]!;
+    await open(page, chat);
+    await chooseThread(page, "All threads", "Harvest");
+    await page.waitForURL(`**/t/${threads[index]}`);
+    await shown(page, chat);
+    await prepare(page, content);
+    const newest = await holdNewest(page, chat);
+    await composer(page).press("Enter");
     await newest.asked();
-    const answers = await holdAnswers(page);
-    await away();
-    await answers.asked(a.id);
     await newest.fail();
-    // The thread is still on the screen, so the message comes back into its field.
-    await field(page, "Here is the plan");
-    expect(await visibleCount(notices(page))).toBe(0);
-    await answers.answer(a.id);
-    expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
-    expect(await composer(page).count()).toBe(0);
-    await answers.release();
-    await harvest();
-    await goesOutWhole(page, replyTo);
-    await close();
-  }, 60_000);
+    await chip(page, "plan.txt").waitFor();
+    await field(page, content.words ?? "");
+    await newest.release();
+    expect(harness.discarded.length).toBe(index);
+    if (way === "empties the field and leaves") await composer(page).fill("");
+    else {
+      const remove = page.locator(".chat-conversation__composer").getByRole("button", { name: /Remove plan\.txt/ });
+      await remove.click();
+      await remove.waitFor({ state: "detached" });
+      await until(() => harness.discarded.length > index, "the file to be deleted");
+    }
+    if (way === "sends without it") {
+      await composer(page).press("Enter");
+      const message = (await sent(1))[0]!;
+      expect(message.body).toBe(content.words!);
+      expect(message.attachments ?? []).toEqual([]);
+    }
+    await chooseThread(page, "Harvest", "General");
+    await page.waitForURL("**/t/general");
+    await until(() => harness.discarded.length > index, "the file to be deleted");
+    await chooseThread(page, "General", "Harvest");
+    await page.waitForURL(`**/t/${threads[index]}`);
+    await shown(page, chat);
+    expect(await visibleCount(chip(page, "plan.txt"))).toBe(0);
+  }
+  expect(harness.discarded.length).toBe(cases.length);
+  expect(harness.posted.length).toBe(1);
+  await close();
+}, 60_000);
 
-for (const next of ["that thread opens", "another chat opens", "a chat that was open before opens", "the list of chats opens"] as const)
+test("only a reply is no message: Enter keeps it in the field and asks nothing", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const harvest = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${harvest}`);
+  await shown(page, a);
+  await prepare(page, { reply: true });
+  expect(await send(page).isDisabled()).toBe(true);
+  await composer(page).press("Enter");
+  await chip(page, answeredText).waitFor();
+  expect(harness.posted).toEqual([]);
+  await close();
+}, 60_000);
+
+/** Two ways that the table leaves out: a chat that shows before its answer, and the list beside the chat. */
+for (const next of ["a chat that was open before opens", "the list of chats opens"] as const)
   test(`a message that fails on the way to another thread waits as a whole, and its notice names the place: ${next}`, async () => {
     harness.reset();
     const [a, b] = addChats(2) as [Chat, Chat];
-    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+    const harvest = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+    const content = contents["words, a file and a reply"]!;
     const { page, close } = await load("/app/chat");
     if (next === "a chat that was open before opens") await open(page, b);
     await open(page, a);
     await chooseThread(page, "All threads", "Harvest");
-    await page.waitForURL(`**/t/${thread}`);
+    await page.waitForURL(`**/t/${harvest}`);
     await shown(page, a);
-    const replyTo = await answerWithFile(page);
+    await prepare(page, content);
     const newest = await holdNewest(page, a);
     const answers = await holdAnswers(page);
-    await say(page, "Here is the plan");
+    await composer(page).press("Enter");
     await newest.asked();
     await chooseThread(page, "Harvest", "General");
     await answers.asked(a.id);
     await newest.fail();
-    // Harvest is still on the screen, so the message comes back into its field.
-    await field(page, "Here is the plan");
+    await stands(page, content);
     expect(await visibleCount(notices(page))).toBe(0);
-    if (next === "that thread opens") await answers.answer(a.id);
-    else if (next === "the list of chats opens") await page.evaluate(() => history.go(-2));
+    if (next === "the list of chats opens") await page.evaluate(() => history.go(-2));
     else {
       await row(page, b).click();
       await answers.answer(b.id);
       await page.waitForURL(`**/c/${b.id}`);
       await shown(page, b);
     }
-    const place = next === "that thread opens" ? "Harvest" : "Harvest · Team A";
-    expect(await notSent(page)).toEqual(["Not sent", `Your message waits in “${place}”.`]);
+    expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest · Team A”."]);
     await answers.release();
-    if (next !== "that thread opens") await open(page, a);
-    await chooseThread(page, next === "that thread opens" ? "General" : "All threads", "Harvest");
-    await page.waitForURL(`**/t/${thread}`);
-    await goesOutWhole(page, replyTo);
-    await close();
-  }, 60_000);
-
-for (const way of ["the person removes it", "the person empties the field and leaves"] as const)
-  test(`the file of a message that could not be sent waits, and the server deletes it when ${way}`, async () => {
-    harness.reset();
-    const [a] = addChats(1) as [Chat];
-    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
-    const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`);
-    await shown(page, a);
-    await answerWithFile(page);
-    const newest = await holdNewest(page, a);
-    await say(page, "Here is the plan");
-    await newest.asked();
-    await newest.fail();
-    await field(page, "Here is the plan");
-    await newest.release();
-    // It failed in its own field and only then its reader leaves: it waits all the same.
-    await chooseThread(page, "Harvest", "General");
-    await page.waitForURL("**/t/general");
-    await settled(page);
-    await chooseThread(page, "General", "Harvest");
-    await page.waitForURL(`**/t/${thread}`);
-    await chip(page, "plan.txt").waitFor();
-    expect(harness.discarded).toEqual([]);
-    if (way === "the person removes it")
-      await page
-        .locator(".chat-conversation__composer")
-        .getByRole("button", { name: /Remove plan\.txt/ })
-        .click();
-    else {
-      await composer(page).fill("");
-      await chooseThread(page, "Harvest", "General");
-      await page.waitForURL("**/t/general");
-    }
-    await until(() => harness.discarded.length > 0, "the file to be deleted");
-    expect(harness.discarded).toEqual(["A00001"]);
+    await open(page, a);
+    await chooseThread(page, "All threads", "Harvest");
+    await page.waitForURL(`**/t/${harvest}`);
+    await stands(page, content);
     await close();
   }, 60_000);
 

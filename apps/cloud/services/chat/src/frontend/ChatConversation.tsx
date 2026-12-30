@@ -988,7 +988,8 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
             dictation={props.dictation ? { source: props.dictation } : undefined}
             value={props.draft}
             onValueChange={(text, reason) => {
-              if (!text && reason !== "submit") next().failed = false;
+              // Only the person gives no reason. The composer also puts a message without words back, as an empty text.
+              if (!text && !reason && props.draft) next().failed = false;
               props.onDraftChange(text);
             }}
             onSubmit={async ({ text, attachments, mentions: typed }) => {
