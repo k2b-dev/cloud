@@ -58,6 +58,15 @@ test("Notebooks chart blocks give the preview and stay out of the excerpt", () =
   expect(meta.excerpt).toBe("Vorher. Nur ein Hinweis.");
 });
 
+test("a notice in the form of a quote reads like its title and its text, without its signs", () => {
+  const meta = deriveMeta(
+    "# Kaffee\n\n> [!recipe] Eiskaffee\n> Kalt #sommer\n>\n> ## Zutaten\n>\n> - [ ] Eis kaufen\n\n> [!tip]\n> Mit Sahne.\n\n> Zitat",
+  );
+  expect(meta).toMatchObject({ headings: ["Zutaten"], tags: ["sommer"], tasks: [{ done: false, text: "Eis kaufen" }] });
+  expect(meta.excerpt).toBe("Eiskaffee Kalt Mit Sahne. Zitat");
+  expect(deriveLines("> [!recipe] Eiskaffee\n> Kalt")).toEqual(["Eiskaffee", "Kalt"]);
+});
+
 test("long runs of Markdown punctuation derive in linear time", () => {
   // Shared notes come from strangers, so a pattern that backtracks would freeze the overview of whoever opens one.
   const n = 200_000;
@@ -66,6 +75,23 @@ test("long runs of Markdown punctuation derive in linear time", () => {
     deriveMeta(text);
     expect(performance.now() - start).toBeLessThan(1_000);
   }
+});
+
+test.each([
+  ["notices only", "> [!a]\n\n"],
+  ["words between notices", "word\n\n> [!a] t\n> b\n\n"],
+])("deriving goes through the notices once: %s", (_name, part) => {
+  const time = (count: number) =>
+    Math.min(
+      ...Array.from({ length: 5 }, () => {
+        const start = performance.now();
+        deriveMeta(part.repeat(count));
+        return performance.now() - start;
+      }),
+    );
+  time(1_000);
+  // No notice copies the text around it.
+  expect(time(16_000) / time(4_000)).toBeLessThan(9);
 });
 
 test("plain text keeps no tag, also where removing one joins two halves", () => {

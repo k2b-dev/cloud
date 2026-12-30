@@ -79,7 +79,13 @@ const HOSTILE: Record<NoteBlockKind, string[]> = {
   table: [
     `| ${NAME} | B |\n| --- | --- |\n| ${NAME} | [x](javascript:alert(1)) |\n| =CONCAT("<img src=x onerror=alert(1)>", A) | ![x](javascript:alert(1)) |`,
   ],
-  notice: [`:::warning ${NAME}\n${NAME}\n\n[x](javascript:alert(1))\n:::`],
+  notice: [
+    `:::warning ${NAME}\n${NAME}\n\n[x](javascript:alert(1))\n:::`,
+    `> [!recipe] ${NAME}\n> ${NAME}\n>\n> [x](javascript:alert(1))`,
+    `> [!${NAME}] Title\n> Text`,
+    `> [!recipe|${NAME}] Title\n> Text`,
+    `> [!tip] <svg class="k2b-callout__icon" onload="alert(1)"><path d="M0 0"/></svg><aside style="position:fixed">`,
+  ],
   data: [`:::data\n"${NAME.replaceAll('"', "'")}": "${NAME.replaceAll('"', "'")}"\n:::`],
   preview: [
     `:::chart\ntype: bar\ntitle: '${NAME}'\ncolumns: ['${NAME}', B]\nrows:\n  - ['${NAME}', 1]\nx: '${NAME}'\ny: B\n:::`,
