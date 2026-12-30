@@ -347,12 +347,13 @@ export function MailReplyFrameV2(props: {
 }
 
 /** The reply on a phone before its editor stands: to whom it goes, and the plain field of the first words. */
-export function MailReplyFirstWords(props: { text: MailV2Text; to: string; children: JSX.Element }) {
+export function MailReplyFirstWords(props: { text: MailV2Text; to: string; copies: number; children: JSX.Element }) {
   return (
     <div class="mail-write mail-first-words" data-port="mail-reply">
       <div class="mail-destination">
         <span class="mail-target">
-          {props.text.to} <strong>{props.to}</strong>
+          {props.text.to} <strong>{props.to || "…"}</strong>
+          {props.copies ? ` +${props.copies}` : ""}
         </span>
       </div>
       {props.children}

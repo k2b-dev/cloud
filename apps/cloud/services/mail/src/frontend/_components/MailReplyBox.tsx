@@ -320,20 +320,21 @@ export default function MailReplyBox(props: {
     return { draft, uploads: uploads.map(({ id, filename, byteLength, receivedBytes }) => ({ id, filename, byteLength, receivedBytes })) };
   };
 
+  type LoadTarget =
+    | { kind: "draft"; id: string; known?: MailDraft }
+    | {
+        kind: "seed";
+        intent: MailReplyMailMode;
+        message: MailWorkspaceMessage;
+        withText: boolean;
+        /** The selected words this reply starts with. */
+        quote?: string;
+        prepared?: MailDraftSeed;
+      };
+  /** What could not be loaded last, for the next try. */
+  let failed: LoadTarget | undefined;
   /** Mounts the composer for a draft or a fresh seed; a newer request replaces an older one still loading. */
-  const load = async (
-    target:
-      | { kind: "draft"; id: string; known?: MailDraft }
-      | {
-          kind: "seed";
-          intent: MailReplyMailMode;
-          message: MailWorkspaceMessage;
-          withText: boolean;
-          quoted?: boolean;
-          prepared?: MailDraftSeed;
-        },
-    options: { autofocus?: boolean; selection?: DraftTextSelection } = {},
-  ): Promise<boolean> => {
+  const load = async (target: LoadTarget, options: { autofocus?: boolean; selection?: DraftTextSelection } = {}): Promise<boolean> => {
     const generation = ++loadGeneration;
     loading = true;
     batch(() => {
@@ -342,7 +343,7 @@ export default function MailReplyBox(props: {
       if (target.kind === "draft") {
         if (firstField() && wantsToWrite()) options = { ...options, autofocus: true };
         setFirstField(false);
-      }
+      } else props.frame?.answers?.({ message: target.message, intent: target.intent });
       setControls(null);
       setMount(null);
       setLoadError(null);
@@ -362,6 +363,8 @@ export default function MailReplyBox(props: {
         const intent = loaded.draft.intent;
         batch(() => {
           if (isMailReplyMailMode(intent)) setMailMode(intent);
+          const source = props.messages.find((message) => message.id === loaded.draft.sourceMessageId);
+          props.frame?.answers?.(source && isMailReplyMailMode(intent) ? { message: source, intent } : null);
           setDraftId(loaded.draft.id);
           setConsolidated(loaded.draft.consolidatedCount ?? 0);
           setMount({
@@ -383,7 +386,7 @@ export default function MailReplyBox(props: {
       }
       const [parts, seed] = await Promise.all([
         editor,
-        target.prepared ?? prepareSeed(target.intent, target.message, target.withText, target.quoted),
+        target.prepared ?? prepareSeed(target.intent, target.message, target.withText, Boolean(target.quote)),
       ]);
       while (firstField() && performance.now() < wordUntil && !disposed && generation === loadGeneration)
         await new Promise((resolve) => setTimeout(resolve, 50));
@@ -401,6 +404,7 @@ export default function MailReplyBox(props: {
       return true;
     } catch (error) {
       if (disposed || generation !== loadGeneration) return false;
+      failed = target;
       if (error instanceof NoVerifiedSender) setNoSender(true);
       else setLoadError(error instanceof Error ? error.message : t().loadFailed);
       return false;
@@ -866,12 +870,11 @@ export default function MailReplyBox(props: {
         writeAtOnce();
       const changeWhileLoading = !current && !replyDraft() && !scheduled() && !justSent() && (message || intent !== mailMode());
       if (source && (replaceSeed || changeWhileLoading)) {
-        void load(
-          { kind: "seed", intent, message: source, withText: Boolean(quote), quoted: Boolean(quote) },
-          { autofocus: !options.window },
-        ).then((loaded) => {
-          if (loaded && quote) setPending({ kind: "quote", text: quote });
-        });
+        void load({ kind: "seed", intent, message: source, withText: Boolean(quote), quote }, { autofocus: !options.window }).then(
+          (loaded) => {
+            if (loaded && quote) setPending({ kind: "quote", text: quote });
+          },
+        );
         if (options.window) setWindowIntent(intent);
         return;
       }
@@ -888,6 +891,11 @@ export default function MailReplyBox(props: {
       if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
+  };
+  /** Asks once more for what failed: the same message, answered the same way, not a reply to the newest one. */
+  const tryAgain = () => {
+    if (failed?.kind !== "seed") return settle();
+    api.open(failed.intent, { message: failed.message, quote: failed.quote, window: windowIntent() !== undefined });
   };
   createEffect(
     on(mount, (current) => {
@@ -1350,7 +1358,7 @@ export default function MailReplyBox(props: {
                           description={noSender() ? t().noSender : (loadError() ?? t().loadFailed)}
                           inlineAction={{
                             label: t().retry,
-                            onClick: () => (noSender() ? props.onExplainSenderUnavailable() : settle()),
+                            onClick: () => (noSender() ? props.onExplainSenderUnavailable() : tryAgain()),
                           }}
                         />
                       </Show>

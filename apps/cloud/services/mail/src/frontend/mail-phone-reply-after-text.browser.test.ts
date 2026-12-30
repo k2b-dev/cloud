@@ -48,6 +48,7 @@ const openPhone = async (
   options: { path?: string; width?: number; text?: "held"; hold?: boolean; stored?: Record<string, string>; fail?: number } = {},
 ) => {
   const seeds: number[] = [];
+  const answered: string[] = [];
   let failures = options.fail ?? 0;
   const answer = Promise.withResolvers<void>();
   if (!options.hold) answer.resolve();
@@ -61,13 +62,15 @@ const openPhone = async (
       }, options.stored);
     await page.route("**/draft-seeds", async (route) => {
       seeds.push(performance.now());
+      const { intent, sourceMessageId } = route.request().postDataJSON().origin.input;
+      answered.push(`${intent} ${sourceMessageId}`);
       await answer.promise;
       if (failures-- > 0) return route.fulfill({ status: 503, json: { message: "Bitte später noch einmal." } });
       await route.fallback();
     });
   });
   if (!room) throw new Error("The draft's API was not set up");
-  return { page, room, seeds, release: () => answer.resolve() };
+  return { page, room, seeds, answered, release: () => answer.resolve() };
 };
 const tapReply = (page: Page) => page.locator(".mail-start").getByRole("button", { name: "Antworten", exact: true }).click();
 const written = (page: Page) =>
@@ -334,6 +337,64 @@ describe("the first words of a reply on a phone", () => {
           // The caret is where the person writes, also after a tap that chose nothing.
           if (!typed)
             await page.locator(`${open === "Antworten" ? EDITOR : '.reply [data-mail-reply-box="note"] textarea'}:focus`).waitFor();
+        } finally {
+          release();
+          await page.close();
+        }
+      }
+    }, 60_000);
+
+  for (const [choice, intent, name] of [
+    ["the Reply button", "reply", "Holzwerk Brandt"],
+    ["Reply all in the menu", "reply_all", "Holzwerk Brandt +1"],
+  ] as const)
+    test(`${choice} of an older message names its people from the first frame on, also after a failed try`, async () => {
+      for (const reply of ["on its way", "failed"] as const) {
+        // Two failures: the reply to the newest message, which Mail prepares by itself, and the one asked for.
+        const { page, seeds, answered, release } = await openPhone({
+          path: "?conversation=Demo01&forwarded=1&oldestCopy=1",
+          hold: true,
+          fail: reply === "failed" ? 2 : 0,
+        });
+        try {
+          while (seeds.length === 0) await Bun.sleep(25);
+          // The newest message is from "Team".
+          expect(await page.locator(".reply").getAttribute("aria-label")).toBe("Antwort an Team");
+          const oldest = page.locator('[data-letter="DemoMsg1"]');
+          await page.evaluate(() => {
+            const names = new Set<string>();
+            Object.assign(window, { names });
+            const frame = () => {
+              const field = document.querySelector(".reply .mail-first-words .mail-target");
+              if (field) names.add(`${field.textContent} | ${field.closest(".reply")?.getAttribute("aria-label")}`);
+              requestAnimationFrame(frame);
+            };
+            requestAnimationFrame(frame);
+          });
+          if (intent === "reply") await oldest.getByRole("button", { name: "Antworten", exact: true }).click();
+          else {
+            await oldest.getByRole("button", { name: "Nachrichtenaktionen" }).click();
+            await page.getByRole("menuitem", { name: "Allen antworten", exact: true }).click();
+          }
+          await page.locator(FIRST).waitFor();
+          await settled(page);
+          await page.locator(FIRST).click();
+          await page.keyboard.type("Guten Tag");
+          release();
+          if (reply === "failed") {
+            const retry = page.locator('.reply [data-mail-reply-box="pending"]').getByRole("button");
+            await retry.waitFor();
+            await settled(page);
+            await retry.click();
+          }
+          await editorHasFocus(page);
+          expect(await written(page)).toBe("Guten Tag");
+          const names = await page.evaluate(() => [...(Reflect.get(window, "names") as Set<string>)]);
+          expect({ reply, names }).toEqual({ reply, names: [`An ${name} | Antwort an Holzwerk Brandt`] });
+          expect(await page.locator(".reply .mail-target strong").innerText()).toBe("Holzwerk Brandt");
+          expect(await page.locator(".reply").getAttribute("aria-label")).toBe("Antwort an Holzwerk Brandt");
+          const asked = `${intent} DemoMsg1`;
+          expect(answered).toEqual(["reply DemoMsg3", asked, ...(reply === "failed" ? [asked] : [])]);
         } finally {
           release();
           await page.close();

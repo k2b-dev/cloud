@@ -97,6 +97,8 @@ describe("MailReplyBox", () => {
   let composerMock: Mock<(...args: never[]) => unknown> | undefined;
   /** What the fake composer holds as typed text. */
   let typed = "";
+  /** How many of the next replies cannot be prepared. */
+  let seedFailures = 0;
   let commentFailure: { status: number; message: string } | "offline" | null = null;
   let mailbox = 0;
 
@@ -111,6 +113,7 @@ describe("MailReplyBox", () => {
     mounts = [];
     typed = "";
     commentFailure = null;
+    seedFailures = 0;
     mailbox += 1;
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
     const composer = await import("./MailComposer");
@@ -159,6 +162,7 @@ describe("MailReplyBox", () => {
         const body: unknown = raw ? JSON.parse(raw) : null;
         requests.push({ method: request.method, path, body });
         if (path.endsWith("/draft-seeds")) {
+          if (seedFailures-- > 0) return Response.json({ message: "Not now" }, { status: 503 });
           const input = (body as { origin: { input: { intent: string; sourceMessageId: string; body: string } } }).origin.input;
           return Response.json({
             id: `seed-${input.intent}`,
@@ -292,6 +296,35 @@ describe("MailReplyBox", () => {
       expect(mounted.controls.appendText).not.toHaveBeenCalled();
     }
   };
+
+  test("Try again asks for the same message, the same way of answering and the same quote, also when a newer message came", async () => {
+    const older = { ...message, id: "Msg000", cc: [{ name: null, address: "copy@example.test" }] };
+    const newer = { ...message, id: "Msg999" };
+    for (const [intent, quote] of [
+      ["reply", undefined],
+      ["reply_all", undefined],
+      ["reply", "Selected words"],
+    ] as const) {
+      const [messages, setMessages] = createSignal([older, message]);
+      const { api } = await mount({ messages });
+      expect(mounts.at(-1)!.initialSeed?.sourceMessageId).toBe(message.id);
+      const before = mounts.length;
+      seedFailures = 1;
+      api().open(intent, { message: older, quote });
+      const retry = () => [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Try again");
+      await waitFor(() => Boolean(retry()));
+      setMessages([older, message, newer]);
+      await Bun.sleep(30);
+      retry()!.click();
+      await waitFor(() => mounts.length > before);
+      const { initialSeed, controls } = mounts.at(-1)!;
+      expect({ intent: initialSeed?.intent, source: initialSeed?.sourceMessageId }).toEqual({ intent, source: older.id });
+      if (quote) await waitFor(() => (controls.quoteText as Mock<(text: string) => void>).mock.calls.length > 0);
+      expect((controls.quoteText as Mock<(text: string) => void>).mock.calls.flat()).toEqual(quote ? [quote] : []);
+      dispose();
+      mounts = [];
+    }
+  });
 
   test("opening a conversation without a reply draft prepares a seed and creates no draft", async () => {
     await mount();

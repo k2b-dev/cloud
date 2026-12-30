@@ -1,7 +1,9 @@
 import type { DropdownItem } from "@k2b/ui";
 import type { MenuChoiceItem, MenuEntry, MenuItem } from "@k2b/ui/v2";
 import type { Accessor, JSX } from "solid-js";
+import type { MailWorkspaceMessage } from "../../service/workspace";
 import type { MailTextEditorActions } from "./MailTextEditor";
+import type { MailReplyMailMode } from "./mail-reply-box";
 
 /**
  * Another presentation of the reply box's open draft, chosen by its host (the Mail v2). The composer keeps every
@@ -16,6 +18,8 @@ export type MailReplyFrame = {
   teamOnly?: Accessor<string>;
   summaryLabel?: Accessor<string>;
   summaryPlaceholder?: Accessor<string>;
+  /** The message and the way of answering that the box prepares or shows now; `null` for a draft whose message is not here. */
+  answers?: (answer: { message: MailWorkspaceMessage; intent: MailReplyMailMode } | null) => void;
   reveal?: () => void;
   fold?: () => void;
   noteActions?: (actions: {
