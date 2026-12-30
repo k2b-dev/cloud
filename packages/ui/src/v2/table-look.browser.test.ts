@@ -511,7 +511,7 @@ test("the head of the current group stays under the column head, and a key never
   });
 }, 30_000);
 
-// Forced colours drop grounds and shadows. WebKit has no forced colours.
+// Forced colours drop grounds. WebKit has no forced colours.
 test.skipIf(browserName === "webkit")(
   "forced colours keep the lines, and the open and the chosen row in a frame",
   async () => {
@@ -533,18 +533,30 @@ test.skipIf(browserName === "webkit")(
   30_000,
 );
 
+// WebKit paints a shadow in every cell anew while the table scrolls, which made long tables four to seven times slower.
+test("no cell of a long table draws its line with a shadow", async () => {
+  await withLook("long", {}, async (page) => {
+    const shadows = await page.evaluate(() =>
+      [...document.querySelectorAll("table > * > tr > *")].map((cell) => getComputedStyle(cell).boxShadow),
+    );
+    expect(shadows.length).toBeGreaterThan(40);
+    expect(new Set(shadows)).toEqual(new Set(["none"]));
+  });
+}, 30_000);
+
 test("a table in a card keeps its small head and draws no lines", async () => {
   await withLook("card", {}, async (page) => {
     const found = await page.evaluate(() =>
       [...document.querySelectorAll("table > * > tr > *")].map((cell) => {
         const style = getComputedStyle(cell);
-        return { under: style.borderBottomWidth, before: style.boxShadow };
+        return { under: style.borderBottomWidth, before: style.backgroundImage, shadow: style.boxShadow };
       }),
     );
     expect(found.length).toBeGreaterThan(6);
     for (const cell of found) {
       expect(cell.under).toBe("0px");
-      expect(cell.before === "none" || cell.before.startsWith("rgba(0, 0, 0, 0)")).toBe(true);
+      expect(cell.before.replaceAll("rgba(0, 0, 0, 0)", "").replaceAll(/[\s,]/g, "")).toMatch(/^(none|linear-gradient\(\))$/);
+      expect(cell.shadow).toBe("none");
     }
   });
 }, 30_000);

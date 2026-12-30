@@ -190,7 +190,8 @@ test("an editable cell under the pointer takes the blue tint as a whole, over it
     });
     expect(await style(cell, "background-color")).toBe(tint);
     // the line between the columns stays as in a row at rest, and nothing frames the cell
-    expect(await style(cell, "box-shadow")).toBe(await style(row(page, "Schubladenschiene").locator("td[data-edit-column]"), "box-shadow"));
+    for (const part of ["background-image", "box-shadow"])
+      expect(await style(cell, part)).toBe(await style(row(page, "Schubladenschiene").locator("td[data-edit-column]"), part));
     expect(await style(pencil, "color")).toBe(await token(page, "--k2-blue-ink"));
     // the neighbour keeps the row's own tint
     expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).not.toBe(tint);

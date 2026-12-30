@@ -59,6 +59,27 @@
   --k2-blue-tint: #eff6ff;
   /* the ground of a chosen row one step stronger: under the pointer */
   --k2-blue-tint-step: color-mix(in srgb, var(--k2-blue) 7%, var(--k2-blue-tint));
+  /* the quiet and the coloured words of an open or a chosen row go towards the text while its ground is that step
+     stronger, each as far as 4.5:1 asks on the tint of every app colour (`table-contrast.browser.test.ts`) */
+  --k2-subtle-step: color-mix(in srgb, var(--k2-subtle) 89%, var(--k2-text));
+  --k2-muted-step: var(--k2-muted);
+  --k2-ok-step: color-mix(in srgb, var(--k2-ok) 86%, var(--k2-text));
+  --k2-warn-ink-step: color-mix(in srgb, var(--k2-warn-ink) 80%, var(--k2-text));
+  --k2-bad-step: var(--k2-bad);
+  --k2-ai-step: var(--k2-ai);
+  --k2-draft-step: color-mix(in srgb, var(--k2-draft) 83%, var(--k2-text));
+  --k2-blue-ink-step: var(--k2-blue-ink);
+  /* the quiet words of a tinted row at rest; dark needs a step for them already there */
+  --k2-subtle-tint: var(--k2-subtle);
+  /* the same inks as they are here, for a layer that opens from inside such a row */
+  --k2-subtle-rest: var(--k2-subtle);
+  --k2-muted-rest: var(--k2-muted);
+  --k2-ok-rest: var(--k2-ok);
+  --k2-warn-ink-rest: var(--k2-warn-ink);
+  --k2-bad-rest: var(--k2-bad);
+  --k2-ai-rest: var(--k2-ai);
+  --k2-draft-rest: var(--k2-draft);
+  --k2-blue-ink-rest: var(--k2-blue-ink);
   --k2-blue-ring: rgb(37 99 235 / 0.18);
   --k2-motion-pulse: 1.3s ease-in-out;
 
@@ -220,6 +241,15 @@
     --k2-blue-ink: #93c5fd;
     --k2-blue-tint: #172554;
     --k2-blue-tint-step: color-mix(in srgb, var(--k2-blue) 13%, var(--k2-blue-tint));
+    --k2-subtle-tint: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+    --k2-subtle-step: color-mix(in srgb, var(--k2-subtle) 40%, var(--k2-text));
+    --k2-muted-step: color-mix(in srgb, var(--k2-muted) 73%, var(--k2-text));
+    --k2-ok-step: color-mix(in srgb, var(--k2-ok) 100%, var(--k2-text));
+    --k2-warn-ink-step: color-mix(in srgb, var(--k2-warn-ink) 87%, var(--k2-text));
+    --k2-bad-step: color-mix(in srgb, var(--k2-bad) 69%, var(--k2-text));
+    --k2-ai-step: color-mix(in srgb, var(--k2-ai) 75%, var(--k2-text));
+    --k2-draft-step: color-mix(in srgb, var(--k2-draft) 52%, var(--k2-text));
+    --k2-blue-ink-step: color-mix(in srgb, var(--k2-blue-ink) 76%, var(--k2-text));
     --k2-blue-ring: rgb(96 165 250 / 0.35);
 
     --k2-ok-tint: #052e26;
@@ -3635,6 +3665,9 @@
   --k2-app-text: var(--k2-app-ink, var(--k2-app-ink-mix, var(--k2-blue-ink)));
   --k2-app-tint: var(--k2-app-tint-mix, var(--k2-blue-tint));
   --k2-app-tint-step: var(--k2-app-tint-step-mix, var(--k2-blue-tint-step));
+  /* the app's ink on that step, and as it is here for a layer */
+  --k2-app-text-step: color-mix(in srgb, var(--k2-app-text) 85%, var(--k2-text));
+  --k2-app-text-rest: var(--k2-app-text);
 }
 @media screen {
   .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
@@ -3646,6 +3679,7 @@
     --k2-app-ink-mix: color-mix(in srgb, var(--k2-app) 55%, #ffffff);
     --k2-app-tint-mix: color-mix(in srgb, var(--k2-app) 18%, var(--k2-surface));
     --k2-app-tint-step-mix: color-mix(in srgb, var(--k2-app) 13%, var(--k2-app-tint));
+    --k2-app-text-step: color-mix(in srgb, var(--k2-app-text) 67%, var(--k2-text));
   }
 }
 .k2-ui [data-k2-owner] {
@@ -4172,7 +4206,7 @@
 .k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press]) {
   position: relative;
 }
-.k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press]):where(:not(.k2-table-phone *))::before {
+.k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press]):where(:not(.k2-table-phone > .k2-list > .k2-virtual-item > .k2-row))::before {
   content: "";
   position: absolute;
   inset: calc(-1 * var(--k2-row-cover-size, 1px)) 0 auto;
@@ -4392,6 +4426,7 @@
 /* Row stretches a separate control over the title. Table puts the control in its first cell.
    Keep notes, other cells and the strike on completed tasks intact. */
 .k2-ui .k2-row[data-open] {
+  --k2-row-underlined: underline;
   --k2-row-underline: color-mix(in srgb, currentColor 45%, transparent);
 }
 .k2-ui .k2-row[data-open]:not([data-done]) > .k2-row-l1 > .k2-row-title,
@@ -4401,13 +4436,16 @@
   text-underline-offset: 3px;
 }
 /* In a table, in columns and in its phone form, a name stands without a line until the pointer is where a press opens
-   the row (below); the focus shows its ring alone. */
+   the row (below); the focus shows its ring alone. These are the table's own rows only: a list in the details of a row,
+   or in a layer a cell opens, keeps the look of a list. */
 .k2-ui .k2-table tr[data-open],
-.k2-ui .k2-table-phone .k2-row[data-open] {
+.k2-ui .k2-table-phone > .k2-list > .k2-row[data-open],
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-open] {
   --k2-row-underlined: none;
 }
 .k2-ui .k2-table .k2-cell-line[data-name],
-.k2-ui .k2-table-phone .k2-row-title {
+.k2-ui .k2-table-phone > .k2-list > .k2-row > .k2-row-l1 > .k2-row-title,
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row > .k2-row-l1 > .k2-row-title {
   font-weight: 500;
 }
 /* The results of a search field (List results): the mark says which one opens, so no title is underlined. */
@@ -4881,29 +4919,32 @@
 }
 .k2-ui .k2-table > thead > tr > th,
 .k2-ui .k2-table > thead > tr > td {
-  background: var(--k2-head-ground);
+  background-color: var(--k2-head-ground);
 }
 /* The line between two columns, in the head and in every row; none beside the boxes and the row's symbols. It lies inside
-   the cell and ends above the line under the row, so no crossing is darker than a line. A row that holds the focus
-   itself draws its ring over it (`--k2-cell-line`, below). */
+   the cell and ends above the line under the row, so no crossing is darker than a line. It is an image and no shadow:
+   WebKit scrolls a table with a shadow in every cell four to seven times slower. So a ground of a cell is only ever a
+   `background-color`, which leaves the line in place. */
 .k2-ui .k2-table > :where(thead, tbody) > tr > th:not(:where(:first-child, [data-row-action])),
 .k2-ui .k2-table > :where(thead, tbody) > tr > td:not(:where(:first-child, [data-row-action])) {
-  --k2-cell-line: inset 1px 0 0 var(--k2-table-line);
-  box-shadow: var(--k2-cell-line);
+  background-image: linear-gradient(var(--k2-table-line), var(--k2-table-line));
+  background-repeat: no-repeat;
+  background-size: 1px 100%;
 }
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + td,
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + th,
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-row-action] + td {
-  --k2-cell-line: 0 0 transparent;
+  background-image: none;
 }
 .k2-ui .k2-group .k2-table {
   --k2-table-line: transparent;
 }
-/* forced colours drop every shadow, so there the line is a border */
+/* forced colours keep an image in its own colour, so there the line is a border in the system's */
 @media (forced-colors: active) {
   .k2-ui .k2-table:not(:where(.k2-group .k2-table)) > :where(thead, tbody) > tr > th:not(:where(:first-child, [data-row-action])),
   .k2-ui .k2-table:not(:where(.k2-group .k2-table)) > :where(thead, tbody) > tr > td:not(:where(:first-child, [data-row-action])) {
+    background-image: none;
     border-inline-start: 1px solid;
   }
   .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
@@ -5949,7 +5990,7 @@
   white-space: nowrap;
 }
 .k2-ui .k2-table[data-grid] tbody td {
-  background: var(--k2-surface);
+  background-color: var(--k2-surface);
 }
 /* A selectable grid keeps the two-line row contract, including top-aligned text and a centred selection box. */
 .k2-ui .k2-table[data-grid][data-lines="2"] > tbody > tr:not([data-group]) > td {
@@ -6002,46 +6043,54 @@
 }
 /* The open row (`current`) is tinted in every table that knows its rows, not only in a large one. */
 .k2-ui .k2-table tbody tr[aria-current] > td {
-  background: var(--k2-app-tint);
+  background-color: var(--k2-app-tint);
 }
 .k2-ui .k2-table[data-grid] tbody tr[data-selected] > td {
-  background: var(--k2-blue-tint);
+  background-color: var(--k2-blue-tint);
 }
 /* The row under the pointer, and the one whose menu is open, stands one clear step stronger on its own ground: white turns
    grey, the open row goes towards its app and the chosen row towards blue. All cells change at once. A button or a chip
    in the row takes the next greys, so it stays in sight there. */
-.k2-ui .k2-table > tbody > tr {
+.k2-ui .k2-table > tbody > tr,
+.k2-ui .k2-table-phone > .k2-list > .k2-row,
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row {
   --k2-row-hover: var(--k2-n100);
 }
 .k2-ui .k2-table > tbody > tr[aria-current],
-.k2-ui .k2-table-phone .k2-row[data-current] {
+.k2-ui .k2-table-phone > .k2-list > .k2-row[data-current],
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-current] {
   --k2-row-hover: var(--k2-app-tint-step);
 }
 .k2-ui .k2-table[data-grid] > tbody > tr[data-selected],
-.k2-ui .k2-table-phone .k2-row[data-selected] {
+.k2-ui .k2-table-phone > .k2-list > .k2-row[data-selected],
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-selected] {
   --k2-row-hover: var(--k2-blue-tint-step);
 }
 .k2-ui .k2-table > tbody > tr[data-menu-open]:not([data-loading]) > td:not([colspan]) {
+  background-color: var(--k2-row-hover);
+}
+.k2-ui .k2-table-phone > .k2-list > .k2-row[data-menu-open]:not([data-loading]),
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-menu-open]:not([data-loading]) {
   background: var(--k2-row-hover);
 }
-.k2-ui .k2-table-phone .k2-row[data-menu-open]:not([data-loading]) {
-  background: var(--k2-row-hover, var(--k2-n100));
-}
-.k2-ui .k2-table > tbody > tr[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip),
-.k2-ui .k2-table-phone .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip) {
+.k2-ui .k2-table > tbody > tr[data-menu-open] > td:not([colspan]) :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
+.k2-ui .k2-table-phone > .k2-list > .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-menu-open] :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
   --k2-n100: var(--k2-n200);
   --k2-secondary: var(--k2-secondary-step);
   --k2-secondary-hover: var(--k2-secondary-hover-step);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table > tbody > tr:not([data-loading]):hover > td:not([colspan]) {
+    background-color: var(--k2-row-hover);
+  }
+  .k2-ui .k2-table-phone > .k2-list > .k2-row:not([data-loading]):hover,
+  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:not([data-loading]):hover {
     background: var(--k2-row-hover);
   }
-  .k2-ui .k2-table-phone .k2-row:not([data-loading]):hover {
-    background: var(--k2-row-hover, var(--k2-n100));
-  }
-  .k2-ui .k2-table > tbody > tr:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip),
-  .k2-ui .k2-table-phone .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip) {
+  .k2-ui .k2-table > tbody > tr:hover > td:not([colspan]) :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
+  .k2-ui .k2-table-phone > .k2-list > .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip),
+  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:hover :is(.k2-btn, .k2-chip):not([popover] .k2-btn):not([popover] .k2-chip):not(dialog .k2-btn):not(dialog .k2-chip) {
     --k2-n100: var(--k2-n200);
     --k2-secondary: var(--k2-secondary-step);
     --k2-secondary-hover: var(--k2-secondary-hover-step);
@@ -6049,12 +6098,52 @@
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
-@media screen {
-  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
-  .k2-ui.dark :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]),
-  .k2-ui[data-theme="dark"] :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]) {
-    --k2-subtle: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
+.k2-ui :is(.k2-row:is([data-current], [data-selected]), .k2-table tbody tr:is([aria-current], [data-selected]), .k2-band[data-tone="app"]) {
+  --k2-subtle: var(--k2-subtle-tint);
+}
+/* The step under the pointer takes ground from the words of such a row too, so they move with it. */
+.k2-ui .k2-table > tbody > tr:is([aria-current], [data-selected])[data-menu-open],
+.k2-ui .k2-table-phone > .k2-list > .k2-row:is([data-current], [data-selected])[data-menu-open],
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:is([data-current], [data-selected])[data-menu-open] {
+  --k2-subtle: var(--k2-subtle-step);
+  --k2-muted: var(--k2-muted-step);
+  --k2-ok: var(--k2-ok-step);
+  --k2-warn-ink: var(--k2-warn-ink-step);
+  --k2-bad: var(--k2-bad-step);
+  --k2-ai: var(--k2-ai-step);
+  --k2-draft: var(--k2-draft-step);
+  --k2-blue-ink: var(--k2-blue-ink-step);
+  --k2-app-text: var(--k2-app-text-step);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table > tbody > tr:is([aria-current], [data-selected]):hover,
+  .k2-ui .k2-table-phone > .k2-list > .k2-row:is([data-current], [data-selected]):hover,
+  .k2-ui .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row:is([data-current], [data-selected]):hover {
+    --k2-subtle: var(--k2-subtle-step);
+    --k2-muted: var(--k2-muted-step);
+    --k2-ok: var(--k2-ok-step);
+    --k2-warn-ink: var(--k2-warn-ink-step);
+    --k2-bad: var(--k2-bad-step);
+    --k2-ai: var(--k2-ai-step);
+    --k2-draft: var(--k2-draft-step);
+    --k2-blue-ink: var(--k2-blue-ink-step);
+    --k2-app-text: var(--k2-app-text-step);
   }
+}
+/* A menu, a popover, a tip or a dialog that a cell opens stands in the row's markup, but it is no part of the row. */
+.k2-ui .k2-table :is([popover], dialog),
+.k2-ui .k2-table-phone :is([popover], dialog) {
+  cursor: auto;
+  font-weight: 400;
+  --k2-subtle: var(--k2-subtle-rest);
+  --k2-muted: var(--k2-muted-rest);
+  --k2-ok: var(--k2-ok-rest);
+  --k2-warn-ink: var(--k2-warn-ink-rest);
+  --k2-bad: var(--k2-bad-rest);
+  --k2-ai: var(--k2-ai-rest);
+  --k2-draft: var(--k2-draft-rest);
+  --k2-blue-ink: var(--k2-blue-ink-rest);
+  --k2-app-text: var(--k2-app-text-rest);
 }
 /* Forced colours drop the tint: the open and the chosen rows stand in a frame of the system's highlight. */
 @media (forced-colors: active) {
@@ -6364,13 +6453,13 @@
   outline: none;
 }
 .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td {
-  box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue), var(--k2-cell-line, 0 0 transparent);
+  box-shadow: inset 0 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
 .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:first-child {
   box-shadow: inset 2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
 .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:last-child {
-  box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue), var(--k2-cell-line, 0 0 transparent);
+  box-shadow: inset -2px 2px 0 var(--k2-blue), inset 0 -2px 0 var(--k2-blue);
 }
 .k2-ui .k2-table tr:is([data-tree-row], [tabindex]):focus-visible > td:only-child {
   box-shadow: inset 0 0 0 2px var(--k2-blue);
@@ -6496,7 +6585,7 @@
 .k2-ui .k2-table tr[data-unfolded] > td,
 .k2-ui .k2-table tr[data-detail] > td,
 .k2-ui .k2-row-detail-item {
-  background: var(--k2-n50);
+  background-color: var(--k2-n50);
 }
 .k2-ui .k2-table tr[data-unfolded] > td {
   border-bottom-color: transparent;
@@ -6568,7 +6657,8 @@
   min-width: 0;
 }
 /* its rows part as the table's do, also beside a marked one */
-.k2-ui .k2-table-phone .k2-row {
+.k2-ui .k2-table-phone > .k2-list > .k2-row,
+.k2-ui .k2-table-phone > .k2-list > .k2-virtual-item:not([data-last]) > .k2-row {
   border-bottom-color: var(--k2-table-line);
 }
 /* a person leads a row of the phone form as a small mark, like in the cell (12 px after it, as after every lead) */
@@ -6695,20 +6785,20 @@
 }
 /* the whole cell answers, over the tint of its row */
 .k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:focus-visible) {
-  background: var(--k2-blue-tint);
+  background-color: var(--k2-blue-tint);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:hover) {
-    background: var(--k2-blue-tint);
+    background-color: var(--k2-blue-tint);
   }
 }
 /* a chosen row has that tint already: the cell goes one step further */
 .k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:focus-visible) {
-  background: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint-step));
+  background-color: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint-step));
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:hover) {
-    background: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint-step));
+    background-color: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint-step));
   }
 }
 .k2-ui .k2-cell-edit:focus-visible > .k2-icon {
@@ -26424,10 +26514,11 @@
   --k2-row-edge: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):where(:not(.k2-table-phone *)):hover:not([data-selected]) {
+  .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):where(:not(.k2-table-phone > .k2-list > .k2-row, .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row)):hover:not([data-selected]) {
     background: var(--k2-n100);
   }
-  .k2-ui .k2-ws[data-k2-touch] .k2-table-phone .k2-row[data-selected]:hover {
+  .k2-ui .k2-ws[data-k2-touch] .k2-table-phone > .k2-list > .k2-row[data-selected]:hover,
+  .k2-ui .k2-ws[data-k2-touch] .k2-table-phone > .k2-list > .k2-virtual-item > .k2-row[data-selected]:hover {
     background: var(--k2-app-tint-step);
   }
   .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover,
@@ -26435,7 +26526,7 @@
     --k2-row-edge: transparent;
   }
   /* in a long list the row under the pointer covers the line above it itself, as a marked row does */
-  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):where(:not(.k2-table-phone *)):hover::before {
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):where(:not(.k2-table-phone > .k2-list > .k2-virtual-item > .k2-row)):hover::before {
     content: "";
     position: absolute;
     inset: calc(-1 * var(--k2-row-cover-size, 1px)) 0 auto;
@@ -26620,10 +26711,10 @@
   --k2-row-hover: var(--k2-app-tint-step);
 }
 .k2-ui .k2-table[data-select-row] > tbody > tr[data-selected] > td {
-  background: var(--k2-app-tint);
+  background-color: var(--k2-app-tint);
 }
 .k2-ui .k2-table[data-select-row] > tbody > tr[data-touch-press]:not([data-selected]) > td {
-  background: var(--k2-n100);
+  background-color: var(--k2-n100);
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row[data-select-row] {
   height: var(--k2-phone-row, 68px);
