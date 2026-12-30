@@ -5,7 +5,7 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # AI and Code migrations
@@ -23,6 +23,7 @@ people notice nothing.
 | `agent_access` | Who has "Use" (`read`) or "Manage" (`admin`) at a shared agent |
 | `agent_rules` | For an action or query that somebody has set: `auto`, `ask` or `never` |
 | `agent_places` | A reminder of where somebody added a shared agent. It gives no access |
+| `agent_jobs` | A job: everything that belongs to one request to an agent, with its state and its one result |
 | `agent_changeover` | One row that says when the conversion of old data ran |
 
 The database refuses a state that an agent must never have, also when somebody writes
@@ -36,6 +37,27 @@ with plain SQL:
 
 An account ends with its agent. A personal agent ends with its person. You cannot delete
 the row of an account that still has an agent.
+
+For a job, the database refuses:
+
+- a change of its agent, chat, source, key, content hash, giver or sign-in limit
+- a change of state that is not in the table below, and every change after the end
+- an end without a result or a reason, and a second result
+- deleting it while its chat and its agent exist
+
+| From | To |
+| --- | --- |
+| `queued` | `running`, `failed`, `stopped` |
+| `running` | `queued`, `waiting`, `done`, `failed`, `stopped` |
+| `waiting` | `queued`, `failed`, `stopped` |
+
+The database sets the time of the end. A job ends with its chat or its agent. It stays when
+the person or the service account that gave it is deleted, and keeps only their id.
+
+`ai.queued_messages` and `ai.turns` get the column `job_id`. It is empty in every message and
+turn until a later release, and it can only name a job of the same chat. Core adds both
+columns without reading the tables. It builds their indexes after the start, while people
+keep writing in their chats.
 
 Only Core uses these tables. An application with a database role of its own needs no
 rights on them.

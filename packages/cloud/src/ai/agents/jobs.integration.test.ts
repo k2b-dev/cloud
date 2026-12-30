@@ -1,0 +1,643 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import type { TransactionSQL } from "bun";
+import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { sql } from "../../runtime/clients";
+import type { SignInLimit } from "../../server/middleware/auth";
+import { settleBackgroundIndexBuilds } from "../../services/concurrent-index";
+import { drainQueuedMessages, enqueueChatMessage, listQueuedMessages } from "../message-queue";
+import { migrateCloudAi } from "../migrate";
+import { aiConversations } from "../store";
+import { migrateCloudAgents } from "./agents-migrate";
+import { JOB_ENDS, JOB_STATES, type JobState } from "./job-states";
+import {
+  changeJobState,
+  createJob,
+  finishJob,
+  JOB_RESULT_MAX_BYTES,
+  type Job,
+  type JobEnd,
+  JobKeyConflict,
+  listOpenJobs,
+  type NewJob,
+  readJob,
+} from "./jobs";
+import { prepareJobs } from "./jobs.test-fixture";
+
+type Statement = { execute(): Promise<unknown> };
+/** What the database says to a statement: `accepted`, or the code with the constraint or the words of the rule. */
+const answer = (statement: Statement) =>
+  statement.execute().then(
+    () => "accepted",
+    (error: { errno?: string; constraint?: string; message: string }) => `${error.errno} ${error.constraint ?? error.message}`,
+  );
+const KEPT = "23514 A job keeps everything except its state, its result and its end";
+const STARTS = "23514 A new job starts at queued";
+const GIVER = "23514 A job is given by a person or a service account that exists";
+const STAYS = "23514 A job ends only with its chat or its agent";
+
+/** #7321, written down a second time: a state without a row here fails the first test. */
+const ALLOWED: Record<string, readonly JobState[]> = {
+  queued: ["running", "failed", "stopped"],
+  running: ["queued", "waiting", "done", "failed", "stopped"],
+  waiting: ["queued", "failed", "stopped"],
+  done: [],
+  failed: [],
+  stopped: [],
+};
+const PAIRS = JOB_STATES.flatMap((from) => JOB_STATES.map((to) => ({ from, to, allowed: ALLOWED[from]?.includes(to) ?? false })));
+const ENDS: Record<JobEnd["state"], JobEnd> = {
+  done: { state: "done", result: { text: "Paid" } },
+  failed: { state: "failed", reason: "time_limit" },
+  stopped: { state: "stopped", reason: "user" },
+};
+const isEnd = (state: JobState): state is JobEnd["state"] => JOB_ENDS.includes(state);
+
+/**
+ * Runs `second` while `first` has written and not committed, and ends the first one once the second waits for it: with a
+ * commit, or with `undo` by taking everything back.
+ */
+const atTheSameMoment = async <T>(
+  first: (tx: TransactionSQL) => Promise<T>,
+  second: (tx: TransactionSQL) => Promise<T>,
+  { undo = false } = {},
+) => {
+  const [written, waits] = [Promise.withResolvers<T>(), Promise.withResolvers<void>()];
+  const taken = new Error("Taken back");
+  const one = sql
+    .begin(async (tx) => {
+      written.resolve(await first(tx));
+      await waits.promise;
+      if (undo) throw taken;
+    })
+    .catch((error: unknown) => {
+      written.reject(error);
+      if (error !== taken) throw error;
+    });
+  const result = await written.promise;
+  const session = Promise.withResolvers<number>();
+  let over = false;
+  const other = Promise.allSettled([
+    sql.begin(async (tx) => {
+      const [own] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      session.resolve(own!.pid);
+      return second(tx);
+    }),
+  ]).finally(() => {
+    over = true;
+  });
+  const pid = await session.promise;
+  while (!over && !(await sql`SELECT 1 FROM pg_locks WHERE pid = ${pid} AND NOT granted`).length);
+  const waited = !over;
+  waits.resolve();
+  await one;
+  const [late] = await other;
+  expect(waited, "the second one waits for the first").toBe(true);
+  return { first: result, second: late };
+};
+
+databaseSuite()("jobs of agents", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const jobs = prepareJobs();
+  const { agents } = jobs;
+  beforeAll(async () => {
+    database = await useMigratedDatabase("agent_jobs");
+  });
+  afterEach(() => jobs.cleanUp());
+  afterAll(async () => {
+    await settleBackgroundIndexBuilds();
+    await database?.drop();
+  }, 60_000);
+
+  const read = (id: string) => sql.begin((tx) => readJob(tx, id));
+  /** The row as it stands, with every column. */
+  const row = async (id: string) => (await sql`SELECT to_jsonb(job) AS row FROM ai.agent_jobs job WHERE id = ${id}::uuid`.values())[0]?.[0];
+  const set = (id: string, values: string) => answer(sql.unsafe(`UPDATE ai.agent_jobs SET ${values} WHERE id = '${id}'`));
+  const create = (input: NewJob) => sql.begin((tx) => createJob(tx, input));
+  const newJob = async (input: Partial<NewJob> = {}): Promise<NewJob> => ({
+    source: "message",
+    sourceId: null,
+    key: "example-key",
+    ceiling: null,
+    content: [{ type: "text", text: "Check the offer" }],
+    files: [{ path: "offer.pdf", version: 1 }],
+    ...input,
+    agentId: input.agentId ?? (await agents.addTeam()).id,
+    conversationId: input.conversationId ?? (await jobs.addChat()),
+    givenBy: input.givenBy ?? { kind: "person", id: await agents.addPerson() },
+  });
+  const conflict = async (input: NewJob) => {
+    const error = await create(input).then(
+      () => null,
+      (thrown: unknown) => thrown,
+    );
+    if (!(error instanceof JobKeyConflict)) throw new Error(`Expected a conflict, got ${error}`);
+    return error.jobId;
+  };
+
+  test("the table of states has a row for every state, and only the three ends have none that follows", () => {
+    expect(Object.keys(ALLOWED)).toEqual([...JOB_STATES]);
+    expect(JOB_ENDS).toEqual(["done", "failed", "stopped"]);
+  });
+
+  test("the functions make exactly the changes of the table", async () => {
+    const agentId = (await agents.addTeam()).id;
+    for (const { from, to, allowed } of PAIRS) {
+      const job = await jobs.add({ state: from, agentId });
+      const before = await row(job.id);
+      if (isEnd(to)) {
+        const ended = await sql.begin((tx) => finishJob(tx, job.id, ENDS[to]));
+        expect(ended?.state, `${from} to ${to}`).toBe(allowed ? to : undefined);
+      } else {
+        const changed = await sql
+          .begin((tx) => changeJobState(tx, job.id, from, to))
+          .then(
+            (result) => result?.state,
+            (error: Error) => error.message,
+          );
+        expect(changed, `${from} to ${to}`).toBe(allowed ? to : `A job cannot go from ${from} to ${to}`);
+      }
+      const after = await read(job.id);
+      expect(after?.state).toBe(allowed ? to : from);
+      expect(after?.finishedAt !== null, `${from} to ${to}`).toBe(isEnd(after!.state));
+      if (!allowed) expect(await row(job.id)).toEqual(before);
+    }
+  });
+
+  test("plain SQL makes exactly the changes of the table", async () => {
+    const agentId = (await agents.addTeam()).id;
+    for (const { from, to, allowed } of PAIRS) {
+      const job = await jobs.add({ state: from, agentId });
+      const before = await row(job.id);
+      const said =
+        await answer(sql`UPDATE ai.agent_jobs SET state = ${to}, result = ${to === "done" ? '{"text":"Other"}' : null}::text::jsonb,
+        reason = ${to === "failed" || to === "stopped" ? "other" : null} WHERE id = ${job.id}::uuid`);
+      expect(said, `${from} to ${to}`).toBe(allowed ? "accepted" : `23514 A job cannot go from ${from} to ${to}`);
+      if (!allowed) expect(await row(job.id)).toEqual(before);
+    }
+    const job = await jobs.add();
+    for (const state of ["paused", ""])
+      expect(await answer(sql`UPDATE ai.agent_jobs SET state = ${state} WHERE id = ${job.id}::uuid`)).toBe(
+        `23514 A job cannot go from queued to ${state}`,
+      );
+    expect(await answer(sql`UPDATE ai.agent_jobs SET state = NULL WHERE id = ${job.id}::uuid`)).toStartWith("23514 ");
+  });
+
+  test("a job starts at queued, whoever writes it", async () => {
+    const job = await jobs.add();
+    for (const state of JOB_STATES)
+      expect(
+        await answer(sql`INSERT INTO ai.agent_jobs (agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id, state)
+          VALUES (${job.agentId}::uuid, ${job.conversationId}::uuid, 'message', ${state}, ${job.inputHash}, 'person', ${job.givenBy.id}::uuid, ${state})`),
+        state,
+      ).toBe(state === "queued" ? "accepted" : STARTS);
+  });
+
+  test("nothing but the state, the result and the end ever changes, also in an ended job", async () => {
+    const other = await jobs.add({ source: "trigger", sourceId: "other", ceiling: { kind: "api_key", scopes: ["read"] } });
+    const values: Record<string, string> = {
+      id: crypto.randomUUID(),
+      agent_id: other.agentId,
+      conversation_id: other.conversationId,
+      source: "plugin",
+      source_id: "other",
+      key: "other",
+      input_hash: "0".repeat(64),
+      ceiling: '{"kind":"oauth","scopes":["admin"]}',
+      given_by_kind: "service_account",
+      given_by_id: other.givenBy.id,
+      created_at: "2020-01-01T00:00:00Z",
+    };
+    const mayChange = ["state", "result", "reason", "finished_at"];
+    // A new column is protected too, and needs a value here.
+    const columns = await sql<{ name: string; type: string }[]>`SELECT attname AS name, format_type(atttypid, atttypmod) AS type
+      FROM pg_attribute WHERE attrelid = 'ai.agent_jobs'::regclass AND attnum > 0 AND NOT attisdropped`;
+    expect(columns.map(({ name }) => name).sort()).toEqual([...Object.keys(values), ...mayChange].sort());
+
+    for (const state of JOB_STATES) {
+      const job = await jobs.add({ state, ceiling: { kind: "oauth", scopes: [] } });
+      const before = await row(job.id);
+      for (const { name, type } of columns) {
+        if (mayChange.includes(name)) continue;
+        const change = `${name} = '${values[name]}'::${type}`;
+        expect(await set(job.id, change), `${name} at ${state}`).toBe(KEPT);
+        // Nor beside an allowed change.
+        expect(await set(job.id, `${change}, state = 'stopped', reason = 'user'`), `${name} at ${state}`).toBe(KEPT);
+      }
+      expect(await set(job.id, "ceiling = NULL"), state).toBe(KEPT);
+      if (isEnd(state))
+        for (const change of ['result = \'{"text":"Other"}\'', "reason = 'other'", "finished_at = now()", "finished_at = NULL"])
+          expect(await set(job.id, change), `${change} at ${state}`).toBe(`23514 A job cannot go from ${state} to ${state}`);
+      expect(await row(job.id)).toEqual(before);
+    }
+  });
+
+  test("the database sets the time of the end, and an end needs its result or its reason", async () => {
+    const running = await jobs.add({ state: "running" });
+    expect(await set(running.id, "state = 'waiting', finished_at = now()")).toBe("accepted");
+    expect((await read(running.id))?.finishedAt).toBeNull();
+    for (const time of ["NULL", "'2020-01-01'"]) {
+      const job = await jobs.add({ state: "running" });
+      expect(await set(job.id, `state = 'stopped', reason = 'user', finished_at = ${time}`)).toBe("accepted");
+      expect((await read(job.id))!.finishedAt!.getTime()).toBeGreaterThanOrEqual(job.createdAt.getTime());
+    }
+
+    const job = await jobs.add({ state: "running" });
+    const result = `'{"text":"Example"}'`;
+    for (const [values, said] of [
+      ["state = 'done'", "ai_agent_jobs_result_check"],
+      [`state = 'failed', reason = 'failed', result = ${result}`, "ai_agent_jobs_result_check"],
+      [`state = 'waiting', result = ${result}`, "ai_agent_jobs_result_check"],
+      ["state = 'failed'", "ai_agent_jobs_reason_check"],
+      [`state = 'done', result = ${result}, reason = 'failed'`, "ai_agent_jobs_reason_check"],
+      ["state = 'waiting', reason = 'failed'", "ai_agent_jobs_reason_check"],
+      ["state = 'failed', reason = 'Connection to 10.0.0.1 refused'", "ai_agent_jobs_reason_code_check"],
+      ["state = 'failed', reason = ''", "ai_agent_jobs_reason_code_check"],
+      ["state = 'done', result = 'null'", "ai_agent_jobs_result_form_check"],
+    ] as const)
+      expect(await set(job.id, values), values).toBe(`23514 ${said}`);
+
+    const room = JOB_RESULT_MAX_BYTES - Buffer.byteLength('{"text": ""}');
+    const finish = (text: string) => sql.begin((tx) => finishJob(tx, job.id, { state: "done", result: { text } }));
+    await expect(finish("x".repeat(room + 1))).rejects.toMatchObject({ constraint: "ai_agent_jobs_result_form_check" });
+    expect((await read(job.id))?.state).toBe("running");
+    expect((await finish("x".repeat(room)))?.result?.text).toHaveLength(room);
+  });
+
+  test("the limit of the sign-in is stored as it is, and one that nobody understands is refused", async () => {
+    const limits: (SignInLimit | null)[] = [null, { kind: "oauth", scopes: [] }, { kind: "api_key", scopes: ["mail:read", "read"] }];
+    for (const ceiling of limits) expect((await read((await jobs.add({ ceiling })).id))?.ceiling).toEqual(ceiling);
+    // The order of the scopes says nothing.
+    const input = await newJob({ ceiling: { kind: "oauth", scopes: ["write", "read"] } });
+    const { job } = await create(input);
+    expect(job.ceiling).toEqual({ kind: "oauth", scopes: ["read", "write"] });
+    expect(await create({ ...input, ceiling: { kind: "oauth", scopes: ["read", "write"] } })).toEqual({ job, created: false });
+
+    const count = async () => (await sql`SELECT count(*)::int FROM ai.agent_jobs`.values())[0]?.[0];
+    const before = await count();
+    for (const text of [
+      '{"kind":"session","scopes":[]}',
+      '{"kind":"oauth"}',
+      '{"kind":"oauth","scopes":null}',
+      '{"kind":"oauth","scopes":["read","read"]}',
+      '{"kind":"oauth","scopes":["read"],"until":"tomorrow"}',
+      "{}",
+      '"none"',
+    ])
+      await expect(create({ ...input, key: text.slice(0, 50), ceiling: JSON.parse(text) }), text).rejects.toThrow();
+    expect(await count()).toBe(before);
+
+    // JSON `null` would read as "no limit", and a form that somebody wrote past the function lets nobody read the job.
+    const write = (ceiling: string, key: string) => sql`INSERT INTO ai.agent_jobs
+      (agent_id, conversation_id, source, key, input_hash, ceiling, given_by_kind, given_by_id)
+      VALUES (${job.agentId}::uuid, ${job.conversationId}::uuid, 'main', ${key}, ${job.inputHash}, ${ceiling}::text::jsonb, 'person',
+        ${job.givenBy.id}::uuid) RETURNING id`;
+    for (const ceiling of ["null", "[]", '"read"']) expect(await answer(write(ceiling, "a"))).toBe("23514 ai_agent_jobs_ceiling_check");
+    const [strange] = await write('{"kind":"later"}', "b");
+    await expect(read(strange.id)).rejects.toThrow();
+  });
+
+  test("the same key gives the same job, and with other content an error that names it", async () => {
+    const input = await newJob();
+    const { job, created } = await create(input);
+    expect(created).toBe(true);
+    expect(job).toMatchObject({
+      state: "queued",
+      source: "message",
+      sourceId: null,
+      givenBy: input.givenBy,
+      result: null,
+      finishedAt: null,
+    });
+    expect(await create(structuredClone(input))).toEqual({ job, created: false });
+
+    const elsewhere = await jobs.addChat();
+    for (const other of [
+      { content: [{ type: "text", text: "Check the other offer" }] },
+      { files: [{ path: "offer.pdf", version: 2 }] },
+      { files: [] },
+      { files: [{ path: "offer.pdf", version: 1, at: new Date(0) }] },
+      { conversationId: elsewhere },
+      { ceiling: { kind: "oauth", scopes: [] } },
+      { ceiling: { kind: "api_key", scopes: [] } },
+    ] satisfies Partial<NewJob>[])
+      expect(await conflict({ ...input, ...other }), JSON.stringify(other)).toBe(job.id);
+    // Two times are two contents, although a `Date` has no properties.
+    const timed = { ...input, key: "timed", files: [{ at: new Date(0) }] };
+    const first = await create(timed);
+    expect(await conflict({ ...timed, files: [{ at: new Date(1) }] })).toBe(first.job.id);
+  });
+
+  test("the key still belongs to a job that has ended", async () => {
+    for (const end of Object.values(ENDS)) {
+      const input = await newJob();
+      const { job } = await create(input);
+      await sql.begin(async (tx) => {
+        await changeJobState(tx, job.id, "queued", "running");
+        await finishJob(tx, job.id, end);
+      });
+      const again = await create(input);
+      expect(again).toEqual({ job: (await read(job.id))!, created: false });
+      expect(again.job.state).toBe(end.state);
+      expect(await conflict({ ...input, content: "Other" })).toBe(job.id);
+    }
+  });
+
+  test("a key counts within its agent, its source and its giver", async () => {
+    const input = await newJob();
+    const helper = await agents.addTeam();
+    const own = await create(input);
+    const others = [
+      // Another person in the same chat of a team, and an account.
+      { givenBy: { kind: "person", id: await agents.addPerson() } },
+      { givenBy: { kind: "service_account", id: helper.accountId } },
+      { source: "main" },
+      { source: "trigger", sourceId: "monday" },
+      { source: "trigger", sourceId: "friday" },
+      { source: "plugin", sourceId: "monday" },
+      { agentId: helper.id },
+    ] satisfies Partial<NewJob>[];
+    const ids = [own.job.id];
+    for (const other of others) {
+      const { job, created } = await create({ ...input, ...other });
+      expect(created, JSON.stringify(other)).toBe(true);
+      expect(await create({ ...input, ...other })).toEqual({ job, created: false });
+      ids.push(job.id);
+    }
+    expect(new Set(ids).size).toBe(others.length + 1);
+    // Past the function too, also where the source has no id.
+    expect(
+      await answer(sql`INSERT INTO ai.agent_jobs (agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id)
+        SELECT agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id FROM ai.agent_jobs WHERE id = ${own.job.id}::uuid`),
+    ).toBe("23505 uniq_ai_agent_jobs_key");
+  });
+
+  test("two requests with the same key at the same moment give one job", async () => {
+    const input = await newJob();
+    const same = await atTheSameMoment(
+      (tx) => createJob(tx, input),
+      (tx) => createJob(tx, input),
+    );
+    expect(same.first.created).toBe(true);
+    expect(same.second).toEqual({ status: "fulfilled", value: { job: same.first.job, created: false } });
+
+    const other = { ...input, key: "other" };
+    const { first, second } = await atTheSameMoment(
+      (tx) => createJob(tx, other),
+      (tx) => createJob(tx, { ...other, content: "Other" }),
+    );
+    expect(second).toMatchObject({ status: "rejected", reason: { name: "JobKeyConflict", jobId: first.job.id } });
+
+    // Many at once, with two contents: one content wins, and everybody hears of the same job.
+    const many = { ...input, key: "many" };
+    const answers = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        create({ ...many, content: index % 2 }).then(
+          ({ job, created }) => ({ id: job.id, content: index % 2, created }),
+          (error: JobKeyConflict) => ({ id: error.jobId, content: null, created: false }),
+        ),
+      ),
+    );
+    expect(new Set(answers.map(({ id }) => id)).size).toBe(1);
+    expect(answers.filter(({ created }) => created)).toHaveLength(1);
+    expect(answers.filter(({ content }) => content !== null)).toHaveLength(6);
+    expect(new Set(answers.map(({ content }) => content).filter((content) => content !== null)).size).toBe(1);
+  });
+
+  test("a request that waits for one that is taken back creates the job itself", async () => {
+    const input = await newJob();
+    const { second } = await atTheSameMoment(
+      (tx) => createJob(tx, input),
+      (tx) => createJob(tx, input),
+      { undo: true },
+    );
+    expect(second).toMatchObject({ status: "fulfilled", value: { created: true } });
+
+    // With the chat its job goes, and nothing remains that the second request could get.
+    const gone = await atTheSameMoment<unknown>(
+      (tx) => tx`DELETE FROM ai.conversations WHERE id = ${input.conversationId}::uuid`.execute(),
+      (tx) => createJob(tx, input),
+    );
+    expect(gone.second).toMatchObject({ status: "rejected", reason: { errno: "23503" } });
+  });
+
+  test("two workers that finish the same job at the same moment leave one result and one time", async () => {
+    const job = await jobs.add({ state: "running" });
+    const finish = (text: string) => (tx: TransactionSQL) => finishJob(tx, job.id, { state: "done", result: { text } });
+    const { first, second } = await atTheSameMoment(finish("First"), finish("Second"));
+    expect(first).toMatchObject({ state: "done", result: { text: "First" } });
+    expect(second).toEqual({ status: "fulfilled", value: null });
+    expect(await read(job.id)).toEqual(first);
+    for (const end of Object.values(ENDS)) expect(await sql.begin((tx) => finishJob(tx, job.id, end))).toBeNull();
+    expect(await read(job.id)).toEqual(first);
+
+    // The end belongs to the transaction of the caller.
+    const undone = await jobs.add({ state: "running" });
+    await expect(
+      sql.begin(async (tx) => {
+        await finishJob(tx, undone.id, ENDS.done);
+        throw new Error("Later step");
+      }),
+    ).rejects.toThrow("Later step");
+    expect(await read(undone.id)).toEqual(undone);
+  });
+
+  test("of two that try the same change exactly one succeeds, and the other one learns it", async () => {
+    const job = await jobs.add();
+    const start = (tx: TransactionSQL) => changeJobState(tx, job.id, "queued", "running");
+    const { first, second } = await atTheSameMoment(start, start);
+    expect(first?.state).toBe("running");
+    expect(second).toEqual({ status: "fulfilled", value: null });
+    expect(await sql.begin((tx) => changeJobState(tx, crypto.randomUUID(), "queued", "running"))).toBeNull();
+    expect(await sql.begin((tx) => finishJob(tx, crypto.randomUUID(), ENDS.stopped))).toBeNull();
+    expect(await read(crypto.randomUUID())).toBeNull();
+  });
+
+  test("the open jobs of a chat are those that have not ended", async () => {
+    const conversationId = await jobs.addChat();
+    const added: Job[] = [];
+    for (const state of JOB_STATES) added.push(await jobs.add({ state, conversationId }));
+    await jobs.add();
+    expect(await sql.begin((tx) => listOpenJobs(tx, conversationId))).toEqual(added.filter(({ state }) => !isEnd(state)));
+  });
+
+  test("a job stays when the person or the account that gave it is deleted", async () => {
+    const person = await agents.addPerson();
+    const helper = await agents.addTeam();
+    for (const givenBy of [
+      { kind: "person", id: person },
+      { kind: "service_account", id: helper.accountId },
+    ] as const) {
+      const [open, ended] = [await jobs.add({ givenBy }), await jobs.add({ givenBy, state: "done" })];
+      if (givenBy.kind === "person") await sql`DELETE FROM auth.users WHERE id = ${person}::uuid`;
+      else await sql`DELETE FROM ai.agents WHERE id = ${helper.id}::uuid`;
+      expect(await sql`SELECT 1 FROM auth.service_accounts WHERE id = ${givenBy.id}::uuid`).toHaveLength(0);
+      for (const job of [open, ended]) expect(await read(job.id)).toEqual(job);
+      // The open one goes on.
+      expect((await sql.begin((tx) => finishJob(tx, open.id, ENDS.stopped)))?.givenBy).toEqual(givenBy);
+      // Nobody who is gone gives a new one, and an id of the other sort is nobody.
+      for (const kind of ["person", "service_account"] as const)
+        await expect(jobs.add({ givenBy: { kind, id: givenBy.id } })).rejects.toThrow(GIVER.slice(6));
+    }
+  });
+
+  test("somebody who is being deleted gives no job any more", async () => {
+    const input = await newJob();
+    const { second } = await atTheSameMoment(
+      async (tx) => {
+        await tx`DELETE FROM auth.users WHERE id = ${input.givenBy.id}::uuid`;
+        return false;
+      },
+      async (tx) => (await createJob(tx, input)).created,
+    );
+    expect(second).toMatchObject({ status: "rejected", reason: { message: GIVER.slice(6) } });
+  });
+
+  test("a job ends with its chat and with its agent, and nobody deletes or replaces it before", async () => {
+    const [inChat, ofAgent] = [await jobs.add({ state: "done" }), await jobs.add({ state: "running" })];
+    const [message, turn] = [await jobs.addMessage(ofAgent), await jobs.addTurn(ofAgent)];
+    await jobs.addMessage(inChat);
+    await jobs.addTurn(inChat);
+    for (const { id } of [inChat, ofAgent]) {
+      expect(await answer(sql`DELETE FROM ai.agent_jobs WHERE id = ${id}::uuid`)).toBe(STAYS);
+      expect(
+        await answer(sql`WITH away AS (DELETE FROM ai.agent_jobs WHERE id = ${id}::uuid RETURNING *)
+          INSERT INTO ai.agent_jobs (id, agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id)
+          SELECT id, agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id FROM away`),
+      ).toStartWith("23");
+    }
+    expect([await read(inChat.id), await read(ofAgent.id)]).toEqual([inChat, ofAgent]);
+
+    expect(await sql`DELETE FROM ai.conversations WHERE id = ${inChat.conversationId}::uuid RETURNING id`).toHaveLength(1);
+    expect(await sql`DELETE FROM ai.agents WHERE id = ${ofAgent.agentId}::uuid RETURNING id`).toHaveLength(1);
+    expect([await read(inChat.id), await read(ofAgent.id)]).toEqual([null, null]);
+    // The chat of today stays without its agent, and so do its message and its turn.
+    expect(await sql`SELECT job_id FROM ai.queued_messages WHERE id = ${message}::uuid`.values()).toEqual([[null]]);
+    expect(await sql`SELECT job_id FROM ai.turns WHERE id = ${turn}::uuid`.values()).toEqual([[null]]);
+
+    // A personal agent ends with its person, and its jobs with it.
+    const anna = await agents.addPerson();
+    const personal = await jobs.add({ agentId: (await agents.addPersonal(anna)).id, givenBy: { kind: "person", id: anna } });
+    await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid`;
+    expect(await read(personal.id)).toBeNull();
+  });
+
+  test("a message and a turn point only to a job of their own chat", async () => {
+    const [job, other] = [await jobs.add({ state: "waiting" }), await jobs.add({ state: "waiting" })];
+    const links = { queued_messages: await jobs.addMessage(job), turns: await jobs.addTurn(job) };
+    for (const [table, id] of Object.entries(links)) {
+      const change = (values: string) => answer(sql.unsafe(`UPDATE ai.${table} SET ${values} WHERE id = '${id}'`));
+      expect(await sql.unsafe(`SELECT job_id FROM ai.${table} WHERE id = '${id}'`).values()).toEqual([[job.id]]);
+      for (const values of [`job_id = '${other.id}'`, `job_id = '${crypto.randomUUID()}'`, `conversation_id = '${other.conversationId}'`])
+        expect(await change(values), `${table}: ${values}`).toBe(`23503 ai_${table}_job_fkey`);
+      expect(await change("job_id = NULL")).toBe("accepted");
+      expect(await change(`job_id = '${job.id}'`)).toBe("accepted");
+    }
+    const elsewhere = { ...other, conversationId: job.conversationId };
+    await expect(jobs.addMessage(elsewhere)).rejects.toMatchObject({ constraint: "ai_queued_messages_job_fkey" });
+    await expect(jobs.addTurn(elsewhere)).rejects.toMatchObject({ constraint: "ai_turns_job_fkey" });
+  });
+
+  test("the prepared jobs stand in each state with a message and a turn, and leave nothing behind", async () => {
+    const count = async () =>
+      (
+        await sql`SELECT (SELECT count(*)::int FROM ai.agent_jobs), (SELECT count(*)::int FROM ai.conversations),
+          (SELECT count(*)::int FROM ai.queued_messages), (SELECT count(*)::int FROM ai.turns), (SELECT count(*)::int FROM ai.agents),
+          (SELECT count(*)::int FROM auth.users), (SELECT count(*)::int FROM auth.service_accounts)`.values()
+      )[0];
+    const empty = await count();
+    const mine = prepareJobs();
+    for (const state of JOB_STATES) {
+      const job = await mine.add({ state });
+      expect(job.state).toBe(state);
+      await mine.addMessage(job);
+      await mine.addTurn(job);
+    }
+    expect((await count())?.slice(0, 5)).toEqual(empty!.slice(0, 5).map((value: number) => value + JOB_STATES.length));
+    await mine.cleanUp();
+    expect(await count()).toEqual(empty);
+  });
+
+  /** Everything that belongs to jobs, with the ids that change when it is made again. */
+  const objects = () =>
+    sql`SELECT 'relation' AS sort, oid::regclass::text AS name, oid::text || ' ' || relfilenode AS made FROM pg_class
+        WHERE relnamespace = 'ai'::regnamespace AND relname ~ '(agent_job|_job$)'
+      UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attnum::text FROM pg_attribute
+        WHERE attrelid IN ('ai.turns'::regclass, 'ai.queued_messages'::regclass) AND attname = 'job_id'
+      UNION ALL SELECT 'constraint', conname, oid::text || ' ' || xmin FROM pg_constraint
+        WHERE connamespace = 'ai'::regnamespace AND conname ~ '(agent_job|_job_fkey)'
+      UNION ALL SELECT 'trigger', tgname, oid::text || ' ' || xmin FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = to_regclass('ai.agent_jobs')
+      UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ 'agent_job'
+      ORDER BY 1, 2`.values();
+  const settled = async () => expect(await settleBackgroundIndexBuilds(20_000)).toBe(true);
+
+  test("a database of the newest release gets jobs, and an older Core starts beside them and sends messages as before", async () => {
+    await settled();
+    const fresh = (await objects()).map(([sort, name]) => [sort, name]);
+    // cloud-v0.102.0 has neither the table nor the two columns, and dropping them takes their indexes along.
+    await sql`ALTER TABLE ai.queued_messages DROP COLUMN job_id; ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
+      DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete()`.simple();
+    expect(await objects()).toHaveLength(0);
+
+    const ownerUserId = await agents.addPerson();
+    const send = async (conversationId: string, text: string) => {
+      const id = crypto.randomUUID();
+      await enqueueChatMessage(
+        id,
+        {
+          conversationId,
+          modelId: "fixture",
+          runConfig: { kind: "chat", input: text, toolSource: { kind: "none" } },
+          userMessage: { role: "user", content: [{ type: "text", text }] },
+          expectedProjectId: null,
+        },
+        [{ type: "text", text }],
+      );
+      return id;
+    };
+    const chat = (await aiConversations.createConversation({ ownerUserId })).id;
+    const early = await send(chat, "Before the update");
+
+    await migrateCloudAgents();
+    await settled();
+    const made = await objects();
+    expect(made.map(([sort, name]) => [sort, name])).toEqual(fresh);
+    expect(await sql`SELECT job_id FROM ai.queued_messages WHERE id = ${early}::uuid`.values()).toEqual([[null]]);
+
+    // The migration of chats, messages and turns is the same as in cloud-v0.102.0, so this is what its Core does at its start.
+    const waiting = await jobs.add({ state: "waiting" });
+    const turnOfJob = await jobs.addTurn(waiting);
+    await migrateCloudAi();
+    await settled();
+    expect(await objects()).toEqual(made);
+    expect(await read(waiting.id)).toEqual(waiting);
+    expect(await sql`SELECT job_id FROM ai.turns WHERE id = ${turnOfJob}::uuid`.values()).toEqual([[waiting.id]]);
+
+    // Its queue takes the message from before and one from after, in this order.
+    const late = await send(chat, "After the update");
+    const started: string[] = [];
+    const push = async ({ turnId }: { turnId: string }) => void started.push(turnId);
+    await drainQueuedMessages(push, chat);
+    expect(started).toHaveLength(1);
+    expect((await listQueuedMessages(chat)).map(({ id }) => id)).toEqual([late]);
+    expect(await aiConversations.completeTurn({ conversationId: chat, turnId: started[0]!, status: "completed", error: null })).toBe(
+      "completed",
+    );
+    await drainQueuedMessages(push, chat);
+    expect(started).toHaveLength(2);
+    expect(await sql`SELECT job_id FROM ai.turns WHERE conversation_id = ${chat}::uuid`.values()).toEqual([[null], [null]]);
+    expect(await sql`DELETE FROM ai.conversations WHERE id = ${chat}::uuid RETURNING id`).toHaveLength(1);
+
+    // A second start changes nothing. It also waits for nobody who writes in a chat meanwhile.
+    const writer = await sql.reserve();
+    try {
+      await writer`BEGIN`.simple();
+      await writer`LOCK TABLE ai.turns, ai.queued_messages, ai.conversations, ai.agent_jobs IN ROW EXCLUSIVE MODE`.simple();
+      await migrateCloudAgents();
+    } finally {
+      await writer`ROLLBACK`.simple();
+      writer.release();
+    }
+    await settled();
+    expect(await objects()).toEqual(made);
+  }, 90_000);
+});

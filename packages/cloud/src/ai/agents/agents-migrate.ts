@@ -2,6 +2,7 @@ import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
 import { AGENT_ACCESS_LEVELS, AGENT_PLACE_LEVELS, AGENT_RESOURCE_TYPE, AGENT_RULE_LEVELS } from "./contracts";
+import { migrateAgentJobs } from "./jobs-migrate";
 
 const list = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
 
@@ -206,4 +207,5 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
   await createIndexes(db, "ai.agent_access", [{ name: "idx_ai_agent_access_access", definition: "(access_id)" }]);
   await createFunctions(db);
   for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
+  await migrateAgentJobs(db);
 };
