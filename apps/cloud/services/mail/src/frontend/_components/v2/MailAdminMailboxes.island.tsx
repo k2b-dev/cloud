@@ -321,7 +321,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().access,
-              width: { min: 170, default: 200 },
+              width: { min: 170, default: 250 },
               // the access repair is the row's one deed: a mailbox nobody can manage gets its people back here
               cell: (row) => (
                 <Inline>

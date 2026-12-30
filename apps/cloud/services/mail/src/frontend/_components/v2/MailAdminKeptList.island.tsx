@@ -262,7 +262,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               // kept it, then the mailbox; the conversation and since when stay
               {
                 title: t().columnConversation,
-                width: { min: 220, default: 300 },
+                width: { min: 220, default: 260 },
                 cell: (row) => (
                   <Inline>
                     <Mark {...keptMark(row.mailboxDeleted)} />
@@ -272,7 +272,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               },
               {
                 title: t().columnMailbox,
-                width: { min: 180, default: 210 },
+                width: { min: 180, default: 230 },
                 cell: (row) =>
                   row.mailboxDeleted ? (
                     // the name stays; its state is a dot and a word (the status row counts these rows)
@@ -309,7 +309,7 @@ export default function MailAdminKeptList(props: MailAdminKeptListProps) {
               },
               {
                 title: t().columnKeptSince,
-                width: { min: 100, default: 110 },
+                width: { min: 100, default: 140 },
                 align: "end",
                 cell: (row) => (
                   <time dateTime={row.keptSince.iso} title={row.keptSince.title}>

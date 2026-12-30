@@ -263,7 +263,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
                 },
                 { title: t().attempts, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.attempts, drop: true },
                 // the lifecycle records one kind of reminder (account expiry), so the list needs no column for it
-                { title: t().lastAttempt, cell: (row) => row.lastAttempt ?? "–", drop: true },
+                { title: t().lastAttempt, width: { min: 140, default: 180 }, cell: (row) => row.lastAttempt ?? "–", drop: true },
               ]}
             />
           )}
