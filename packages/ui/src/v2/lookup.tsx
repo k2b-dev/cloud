@@ -2,7 +2,7 @@ import { createComputed, createMemo, createSignal, createUniqueId, For, on, onCl
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
-import { watchRows } from "./behavior/presses";
+import { watchRows } from "./behavior/press-rows";
 import { Button } from "./button";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";

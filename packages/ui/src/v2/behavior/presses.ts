@@ -11,25 +11,24 @@
  *
  * There is one pointer on a page, so there is one state for all lists. It outlives the list that was pressed, because a
  * choice can close it, and what lies below must not get the second press either.
+ *
+ * What only a list needs, the places of its rows, is in press-rows.ts: a page loads this file from the start, for the
+ * crosses of chips and to hear a press before any layer does, and that one with its first list.
  */
-import { type Accessor, createSignal, onCleanup } from "solid-js";
-
 /**
  * How long a press in the place of the row just taken still means that row. A double click lasts up to 500 ms (the
  * default of Windows, the longest of the common systems), and nobody reads a row that just came and presses it sooner.
  */
 const AGAIN_MS = 500;
-/** Nobody sees a row that just came and presses it sooner than this, so such a press was meant for the one before. */
-const SEEN_MS = 200;
 /** Away from the rows: how far beside its first tap the second one of a finger can land and still mean the same. */
 const NEAR_PX = 24;
 
 /** The lists that lie on the page. */
-const POPUPS = ".k2-menu, .k2-picker";
-const CONTROLS = "a[href], button, input, textarea, select";
+export const POPUPS = ".k2-menu, .k2-picker";
+export const CONTROLS = "a[href], button, input, textarea, select";
 
-type Place = { row: Element; box: DOMRect; text: string | null };
-type Taken = {
+export type Place = { row: Element; box: DOMRect; text: string | null };
+export type Taken = {
   /** The list of the row; a chip has none. */
   list?: HTMLElement;
   /** The row or the cross, until other rows stand in the list. */
@@ -49,28 +48,36 @@ type Taken = {
   form: [Element, number][];
   since: number;
 };
-let taken: Taken | undefined;
-/**
- * Where a list and its rows stood until they changed or moved: a press beside the shorter list was meant for it, and must not
- * close it. `chosen` says that it came with a choice.
- */
-let left: { pane: HTMLElement; box: DOMRect; rows: Place[]; chosen: boolean; since: number } | undefined;
+export let taken: Taken | undefined;
+/** What a list adds, from the moment the code of one is on the page (press-rows.ts). */
+type Lists = {
+  /** A press begins: the rows go back to where they were. */
+  look: () => void;
+  /** This press on no row just taken was meant for a row that stood there until now. */
+  missed: (x: number, y: number, target: Element | null, row: HTMLElement | undefined) => boolean;
+  /** A press begins on this row. */
+  press: (row: HTMLElement, event: PointerEvent) => void;
+  /** This row is taken: its list and what stands around it, or nothing for a row of no list. */
+  took: (row: HTMLElement) => Pick<Taken, "list" | "rows" | "pane" | "form"> | undefined;
+  follow: () => void;
+  forget: () => void;
+};
+let lists: Lists | undefined;
+export const listen = (heard: Lists) => {
+  lists = heard;
+};
 /** The press that is under way means the row just taken. */
 let again = false;
 /** What the press under way was compared with, and whether a finger or a pen made it. */
 let compared: Taken | undefined;
 let finger = false;
-/** The lists on the page, the field of each, and what a press on one of their rows does. */
-const lists = new Map<HTMLElement, { field?: Element; press: (event: PointerEvent) => void }>();
-
-const closest = (target: EventTarget | null, selector: string) =>
+export const closest = (target: EventTarget | null, selector: string) =>
   (target instanceof Element && target.closest<HTMLElement>(selector)) || undefined;
-const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
-const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
-const placesIn = (list: Element | null | undefined, rows = '[role="option"]'): Place[] =>
+export const inside = (box: DOMRect, x: number, y: number) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+export const recent = (since: number, ms = AGAIN_MS) => performance.now() - since < ms;
+export const placesIn = (list: Element | null | undefined, rows = '[role="option"]'): Place[] =>
   [...(list?.querySelectorAll(rows) ?? [])].map((row) => ({ row, box: row.getBoundingClientRect(), text: row.textContent }));
-const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(POPUPS) ?? list;
-const listOf = (row: HTMLElement) => [...lists.keys()].find((list) => list.contains(row));
+export const paneOf = (list: HTMLElement) => list.closest<HTMLElement>(POPUPS) ?? list;
 
 const meansTaken = ({ clientX: x, clientY: y, target: pressed }: MouseEvent) => {
   // the place on the page: a list that `stay` moved back just now stands there again
@@ -92,20 +99,7 @@ const meansTaken = ({ clientX: x, clientY: y, target: pressed }: MouseEvent) => 
     const beside = !(row && list?.contains(row)) && !stood && (finger || !open || control);
     if (beside && Math.hypot(x - taken.x, y - taken.y) < NEAR_PX) return true;
   }
-  if (!left || !recent(left.since) || !left.pane.isConnected || !inside(left.box, x, y)) return false;
-  // Only a list that lies on the page closes with a press beside it. A control that it covered counts as soon as a person
-  // can have seen it.
-  if (!left.pane.contains(target)) return left.pane.matches(POPUPS) && (!closest(target, CONTROLS) || recent(left.since, SEEN_MS));
-  const before = left.rows.find(({ box }) => inside(box, x, y));
-  if (!row || before?.text === row.textContent || !recent(left.since, SEEN_MS)) return false;
-  if (left.chosen) return true;
-  if (!before) return false;
-  // After typing, a row that is gone did not fit the text, so nobody meant it, nor one that moved to the chosen ones above
-  // the results. One that moved up among them, because the text left out others, may be meant. A row that moved down
-  // belongs to a text that the person took back.
-  let above = row.previousElementSibling;
-  while (above && above.textContent !== before.text) above = above.previousElementSibling;
-  return !!above;
+  return !!lists?.missed(x, y, target, row);
 };
 
 const swallow = (event: Event) => {
@@ -113,76 +107,21 @@ const swallow = (event: Event) => {
   event.stopImmediatePropagation();
 };
 
-/** The list scrolls by as much as it moved, so its rows stay where the person saw them. */
-const stay = () => {
-  if (!taken?.list || !taken.row?.isConnected) return;
-  const { list, row, box } = taken;
-  const moved = row.getBoundingClientRect().top - box.top;
-  if (Math.abs(moved) < 1) return;
-  let pane: HTMLElement | null = row.parentElement;
-  while (pane && !/auto|scroll/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
-  // the list scrolls itself, or the popup around it does: never the page or a dialog
-  if (!pane || !(list.contains(pane) || pane.contains(list)) || !pane.closest(POPUPS)) return;
-  const to = pane.scrollTop + moved;
-  const missing = to + pane.clientHeight - pane.scrollHeight;
-  if (missing > 0) {
-    // too short to scroll that far: room below its last row, within the height it has
-    pane.style.maxHeight = `${pane.offsetHeight}px`;
-    const last = list.lastElementChild ?? row;
-    const rows = last.getBoundingClientRect().bottom - pane.getBoundingClientRect().top - pane.clientTop + pane.scrollTop;
-    pane.style.paddingBottom = `${Math.max(0, Math.ceil(to + pane.clientHeight - rows))}px`;
-  }
-  pane.scrollTop = to;
-  stayed = pane;
-};
-/** The pane that `stay` scrolled, until its rows change. */
-let stayed: HTMLElement | undefined;
-const settle = () => {
-  if (!stayed) return;
-  stayed.style.maxHeight = "";
-  stayed.style.paddingBottom = "";
-  stayed.scrollTop = 0;
-  stayed = undefined;
-};
-/** Puts the rows back where they were. Where that cannot be, others stand in their places from now on. */
-const look = () => {
-  if (!taken?.list?.isConnected || !recent(taken.since)) return;
-  for (const [pane, top] of taken.form) if (pane.scrollTop !== top) pane.scrollTop = top;
-  if (!taken.row?.isConnected) return;
-  stay();
-  const { list, row, rows, pane } = taken;
-  const before = rows.find((place) => place.row === row);
-  if (!pane || !before || Math.abs(row.getBoundingClientRect().top - before.box.top) < 1) return;
-  const since = performance.now();
-  // nobody saw rows that stood for a moment only: the person still knows the places before those
-  if (left?.chosen && recent(left.since, SEEN_MS)) left.since = since;
-  else left = { pane: paneOf(list), box: pane, rows, chosen: true, since };
-  taken.rows = placesIn(list);
-  taken.pane = paneOf(list).getBoundingClientRect();
-};
-let next: ReturnType<typeof setTimeout> | undefined;
-/** Looks again and again as long as a press can belong to the choice, so whatever moves the list, the time it did counts. */
-const follow = () => {
-  clearTimeout(next);
-  look();
-  if (taken?.list && recent(taken.since)) next = setTimeout(follow);
-};
 const forget = () => {
   taken = undefined;
-  left = undefined;
+  lists?.forget();
 };
 
 const hear = (event: Event) => {
   if (event instanceof PointerEvent && event.type === "pointerdown") {
     if (event.button) return;
     finger = event.pointerType !== "mouse";
-    look();
+    lists?.look();
     again = meansTaken(event);
     compared = taken;
     if (again) return swallow(event);
     const row = closest(event.target, '[role="option"]');
-    const list = row && listOf(row);
-    if (list) lists.get(list)?.press(event);
+    if (row) lists?.press(row, event);
     return;
   }
   if (!(event instanceof MouseEvent)) return;
@@ -198,26 +137,19 @@ const hear = (event: Event) => {
     return swallow(event);
   forget();
   const row = closest(event.target, '[role="option"]:not([aria-disabled="true"]), .k2-chip-x');
-  const list = row && listOf(row);
-  if (!row || !(list || row.matches(".k2-chip-x"))) return;
-  const pane = list && paneOf(list);
-  const covers = pane?.getBoundingClientRect();
-  const field = list && lists.get(list)?.field;
-  const form: Taken["form"] = [];
-  if (field && covers && covers.top < field.getBoundingClientRect().top && !pane?.contains(field))
-    for (let around = field.parentElement; around; around = around.parentElement) form.push([around, around.scrollTop]);
+  if (!row) return;
+  const chip = row.matches(".k2-chip-x");
+  const around = lists?.took(row);
+  if (!chip && !around) return;
   taken = {
-    list,
     row,
-    rows: list ? placesIn(list) : placesIn(row.closest(".k2-chip")?.parentElement, ".k2-chip-x"),
-    pane: covers,
-    form,
+    ...(around ?? { rows: placesIn(row.closest(".k2-chip")?.parentElement, ".k2-chip-x"), form: [] }),
     box: row.getBoundingClientRect(),
     x: event.clientX,
     y: event.clientY,
     since: performance.now(),
   };
-  follow();
+  lists?.follow();
 };
 /** Shift, Ctrl, Alt or Cmd by itself. It repeats while a person holds it during their presses, and does nothing yet. */
 export const isModifier = (event: KeyboardEvent): boolean => ["Shift", "Control", "Alt", "Meta"].includes(event.key);
@@ -257,63 +189,4 @@ export const afterPress = (event: PointerEvent, end: () => void): AbortControlle
   for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "pointermove", "blur"])
     window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
   return press;
-};
-
-export type Rows = {
-  /** A press is on a row: the list keeps the rows it shows until the press is over. */
-  held: Accessor<boolean>;
-  /** The element with the rows, while it is on the page, and the field that a choice can make higher. */
-  watch: (list: HTMLElement, field?: Element) => void;
-  /** Other rows are about to stand in the list. */
-  changing: () => void;
-  /** A press on a row was the last thing the person did. */
-  pressing: () => boolean;
-};
-
-/** The rows of one list. Call it in the component of the list, and `watch` in the `ref` of its element. */
-export const watchRows = (): Rows => {
-  const [held, setHeld] = createSignal(false);
-  let shown: HTMLElement | undefined;
-  let press: AbortController | undefined;
-  const free = () => {
-    press?.abort();
-    setHeld(false);
-  };
-  onCleanup(free);
-  return {
-    held,
-    watch: (list, field) => {
-      shown = list;
-      lists.set(list, {
-        field,
-        press: (event) => {
-          press?.abort();
-          press = afterPress(event, free);
-          setHeld(true);
-          for (const part of [field, paneOf(list)])
-            if (part) moves.observe(part, { subtree: true, childList: true, attributeFilter: ["style"] });
-        },
-      });
-      // The field gets its chip at once, and a popup outside it follows a frame later. Each is put right before anything
-      // else happens on the page, so no press can begin on one row and end on another.
-      const moves = new MutationObserver(() => {
-        if (taken?.list === list) look();
-      });
-      onCleanup(() => {
-        moves.disconnect();
-        lists.delete(list);
-        if (stayed && !stayed.isConnected) stayed = undefined;
-        if (shown === list) free();
-      });
-    },
-    pressing: () => !!shown && taken?.list === shown,
-    changing: () => {
-      if (!shown?.isConnected) return;
-      const pane = paneOf(shown);
-      const chosen = taken?.list === shown;
-      left = { pane, box: pane.getBoundingClientRect(), rows: placesIn(shown), chosen, since: performance.now() };
-      if (taken && chosen) taken.row = undefined;
-      settle();
-    },
-  };
 };

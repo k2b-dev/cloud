@@ -20,7 +20,7 @@ import {
 } from "./adapter";
 import { type CoreBehaviorMessages, useCoreBehaviorMessages } from "./core-messages";
 import { type BehaviorMessages, useBehaviorMessages } from "./messages";
-import { type Rows, watchRows } from "./presses";
+import { type Rows, watchRows } from "./press-rows";
 
 /** What core announces about a list: results after a search, or a value taken out (a chip). */
 type ListChange = { type: "results"; count: number; loading: boolean } | { type: "removed"; label: string };

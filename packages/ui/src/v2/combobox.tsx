@@ -1,7 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
-import { watchRows } from "./behavior/presses";
+import { watchRows } from "./behavior/press-rows";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
 import { useControlMessages } from "./control-messages";
