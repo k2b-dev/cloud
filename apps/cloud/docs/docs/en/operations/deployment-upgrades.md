@@ -126,7 +126,8 @@ An application takes over the accounts of its objects at a start after the updat
 takeover, an account has access only at its own object, and it can still enter its own
 application. The takeover removes every other permission of the account:
 
-- at other objects, in the same application and in others, also for an AI model or a Skill;
+- at other objects, in the same application and in others;
+- at AI models and Skills;
 - in the lists of who may enter other applications.
 
 This holds for every account that is taken over, also for one that an OAuth client uses or
@@ -154,7 +155,11 @@ Ask the people who use these keys whether a program needs the other access. If i
 have two ways:
 
 - Give the program one key for each object. This works right after the update.
-- After the takeover, give the account the permission again. It then stays.
+- After the takeover, [give the account the permission again](#give-an-account-other-access-again).
+  It then stays.
+
+Most Skills that an application brings are open to everybody who is signed in. The keys of
+its objects go on reading them, because that needs no permission of the account.
 
 ### Update
 
@@ -307,8 +312,9 @@ says which keys ended.
 After the takeover, an account has access only at its own object, and it can still enter its
 own application. Every other permission is removed. The audit log says for each account how
 many there were (`removedGrants`) and the highest level among them (`highestRemovedLevel`). If
-a program needs such access again, give it to the account after the takeover. It then stays,
-also at every further start.
+a program needs such access again,
+[give it to the account](#give-an-account-other-access-again) after the takeover. It then
+stays, also at every further start.
 
 Two more things are different from before:
 
@@ -360,6 +366,31 @@ opens nothing after you enable it. Its keys do not come back, so create a new ac
 a key at the object instead.
 
 The only way back is the backup, as for the whole changeover.
+
+### Give an account other access again
+
+Do this after the application has taken over its accounts, because a takeover removes it:
+
+- **Another object:** share the object with the account, if its application can do that.
+  Otherwise create a key at that object.
+- **An AI model:** open its provider and the model in **Admin > AI**. Add the account under
+  **Access in Assistant**.
+- **A Skill:** the dialog of a Skill offers only accounts of the organization. A platform
+  administrator sends `POST /api/admin/core/ai-skills/<skill-id>/access` instead:
+
+  ```json
+  { "principal": { "type": "service_account", "serviceAccountId": "<account-id>" }, "permission": "read" }
+  ```
+
+- **Entering another application:** add the account to the list in the settings of that
+  application.
+
+Every key has an account of its own then. It is `serviceAccountId` in the answer of this
+command:
+
+```bash
+cld admin service-accounts keys list --search "<name of the key>" --json
+```
 
 ### Check the result
 

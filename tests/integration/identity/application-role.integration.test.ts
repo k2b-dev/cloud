@@ -214,7 +214,7 @@ databaseSuite()("an application with a database role of its own", () => {
         // Its message says what the application was doing.
         expect(await refused(takeOver)).toMatchObject({
           message: expect.stringMatching(
-            /^The service accounts of library\.bookcase could not be taken over: permission denied .*\(42501\)$/,
+            /^(The service accounts of library\.bookcase|Service account [0-9a-f-]{36} at library\.bookcase\/old-1) could not be taken over: permission denied .*\(42501\)$/,
           ),
         });
         await sql.unsafe(grant).simple();

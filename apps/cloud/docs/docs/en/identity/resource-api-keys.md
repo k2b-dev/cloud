@@ -436,9 +436,10 @@ Cloud cannot turn it into "Try again" for you.
 - **After the takeover, an account has access only at its own object, and it can still enter
   its own application.** If the old account stood in the
   [list of who may enter](/en/docs/identity/app-access) your application, every account that
-  comes from it stands there with `read`. Every other grant is removed. If one key opened
-  several objects in your application, somebody gives its account this access again
-  afterwards. Say so in your release notes.
+  comes from it stands there with `read`. Every other grant is removed, also at AI models
+  and Skills. If one key opened several objects in your application, somebody gives its
+  account this access again afterwards. Say so in your release notes, and link to
+  [where that is done](/en/docs/operations/deployment-upgrades#give-an-account-other-access-again).
 - **An OAuth client** keeps the old account with its grant at the object, and every key gets
   a new one.
 - **An account that an administrator disabled** stays disabled. An account without a

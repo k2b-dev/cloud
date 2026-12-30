@@ -11,6 +11,9 @@ import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/mi
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import * as registry from "../../../packages/cloud/src/_internal/registry";
+import { aiModelAccess } from "../../../packages/cloud/src/ai/model-access";
+import { aiSkills } from "../../../packages/cloud/src/ai/skills";
 import { createAdminIdentityRoutes } from "../../../packages/cloud/src/api/admin-identity";
 import { createObjectServiceAccountRoutes, ObjectServiceAccountSchema } from "../../../packages/cloud/src/api/object-service-accounts";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
@@ -22,6 +25,7 @@ import {
   getEffectivePermission,
   hasPermission,
   type PermissionLevel,
+  type RequestAuthority,
 } from "../../../packages/cloud/src/server";
 import { credentialScopeCeiling } from "../../../packages/cloud/src/server/credential-scope";
 import { canUseApp } from "../../../packages/cloud/src/services/app-access";
@@ -300,7 +304,7 @@ suiteFor(
   /** How both applications decide: the grant of the account, lowered by the scopes of the key. */
   const signIn = async (token: string) => {
     const signedIn = await serviceAccountCredentials.authenticateApiToken(token);
-    return signedIn && { account: signedIn.serviceAccount, scopes: signedIn.credential.scopes };
+    return signedIn && { account: signedIn.serviceAccount, key: signedIn.credential.id, scopes: signedIn.credential.scopes };
   };
   const levelAtShelf = async (token: string, shelfId: string): Promise<PermissionLevel | "no sign-in"> => {
     const signedIn = await signIn(token);
@@ -315,27 +319,27 @@ suiteFor(
     const ceiling = credentialScopeCeiling({ credentialKind: "api_key", scopes }, LIBRARY);
     return hasPermission(grant, ceiling) ? ceiling : grant;
   };
-  /** Whether a key may enter an application whose managers keep a list. */
-  const enters = async (token: string, appId: string) => {
+  /** What a request with this key hands on. */
+  const authorityOf = async (token: string): Promise<RequestAuthority> => {
     const signedIn = await signIn(token);
-    if (!signedIn) return false;
-    const { account, scopes } = signedIn;
-    return canUseApp(
-      {
-        actor: {
-          kind: "service_account",
-          serviceAccount: account,
-          delegatedUser: null,
-          scopes: scopes ?? [],
-          ...(scopes === null ? { unscoped: true as const } : {}),
-        },
-        accessSubject: { type: "service_account", serviceAccountId: account.id },
-        credentialKind: "api_key",
+    if (!signedIn) throw new Error("Nobody can sign in with this key");
+    const { account, key, scopes } = signedIn;
+    return {
+      actor: {
+        kind: "service_account",
+        serviceAccount: account,
+        delegatedUser: null,
+        credentialId: key,
         scopes: scopes ?? [],
+        ...(scopes === null ? { unscoped: true as const } : {}),
       },
-      { id: appId, access: { kind: "grants" } },
-    );
+      accessSubject: { type: "service_account", serviceAccountId: account.id },
+      credentialKind: "api_key",
+      scopes: scopes ?? [],
+    };
   };
+  /** Whether a key may enter an application whose managers keep a list. */
+  const enters = async (token: string, appId: string) => canUseApp(await authorityOf(token), { id: appId, access: { kind: "grants" } });
   /** The meters compared the account from before by its old id, and compare the owner now. */
   const levelAtSensor = async (token: string, sensorId: string): Promise<PermissionLevel | "no sign-in"> => {
     const signedIn = await signIn(token);
@@ -1117,10 +1121,42 @@ suiteFor(
     };
     const levelAtNote = async (accountId: string) =>
       getEffectivePermission({ accessIds: await noteGrants(), subject: { type: "service_account", serviceAccountId: accountId } });
+    /** The library runs and brings a Skill. Nobody may use it yet. */
+    const addSkill = async () => {
+      const apps = spyOn(registry, "listApps").mockResolvedValue([
+        {
+          id: LIBRARY,
+          name: "Library",
+          description: "Shelves",
+          icon: "ti ti-books",
+          routes: [],
+          baseUrl: "http://library.invalid",
+          access: { kind: "signedIn" },
+        },
+      ]);
+      const user = (await loadCurrentUser({ userId: person }))!;
+      const author: RequestAuthority = {
+        actor: { kind: "user", user },
+        accessSubject: { type: "user", userId: person },
+        credentialKind: "session",
+        scopes: [],
+      };
+      const name = `sort-shelves-${++count}`;
+      const skill = await aiSkills.create({ subject: author, name, description: "Sorts a shelf.", instructions: "Sort it." }, author);
+      await sql`INSERT INTO ai.app_skills (key, app_id, app_name, name, skill_id, available)
+        VALUES (${`app:${LIBRARY}/${name}`}, ${LIBRARY}, 'Library', ${name}, ${skill.id}::uuid, true)`;
+      return { id: skill.id, [Symbol.dispose]: () => apps.mockRestore() };
+    };
+    const readsSkill = async (token: string, skillId: string) => {
+      const authority = await authorityOf(token);
+      return (await aiSkills.get(skillId, authority, "read", authority)) !== null;
+    };
     const SCOPES = [["read"], ["write"], ["admin"], ["library:read"], ["library:*"]];
 
     test("with every kind of scope, alone or beside other keys, and beside a program", async () => {
       await forgetWaiting();
+      using skill = await addSkill();
+      await aiSkills.admin.grantAccess(skill.id, { principal: { type: "authenticated" }, permission: "read" });
       const open = await addShelf();
       await sql`WITH granted AS (INSERT INTO auth.access (permission) VALUES ('write') RETURNING id)
         INSERT INTO library_access (shelf_id, access_id) SELECT ${open}, id FROM granted`;
@@ -1158,13 +1194,15 @@ suiteFor(
               note: await levelAtNote(account.id),
               library: await enters(token, LIBRARY),
               meters: await enters(token, METERS),
+              // Open to everybody who is signed in. No account has a grant of its own there.
+              skill: await readsSkill(token, skill.id),
             });
           }
         return found;
       };
       const before = await opens();
       expect(before).toHaveLength(15);
-      for (const key of before) expect(key).toMatchObject({ library: true, note: "admin" });
+      for (const key of before) expect(key).toMatchObject({ library: true, note: "admin", skill: true });
       await startLibrary();
 
       const after = await opens();
@@ -1177,6 +1215,7 @@ suiteFor(
           note: "none",
           library: true,
           meters: false,
+          skill: true,
         })),
       );
       for (const [index, key] of after.entries()) expect(key.own).toBe(before[index]!.own);
@@ -1257,6 +1296,41 @@ suiteFor(
       }
       expect(await snapshot()).toEqual(before);
       for (const { token } of Object.values(keys)) expect(await levelAtShelf(token, shelf.elsewhere)).toBe("write");
+    });
+
+    test("a grant at a model and at a Skill that somebody gives afterwards works, and stays at every further start", async () => {
+      using skill = await addSkill();
+      const model = `model-${++count}`;
+      const id = await addShelf();
+      const { id: accountId, keys } = await addShelfAccount(id, { grant: "write", keys: { One: { scopes: ["write"] } } });
+      const { token } = keys.One!;
+      const principal = { type: "service_account" as const, serviceAccountId: accountId };
+      const grant = async () => {
+        await sql.begin(async (tx) => {
+          const known = (await tx<{ id: string }[]>`SELECT model_id AS id FROM ai.model_access_resources WHERE model_id <> ${model}`).map(
+            (row) => row.id,
+          );
+          const models = [...known, model].map((modelId) => ({ id: modelId, restricted: false }));
+          await aiModelAccess.syncModels(models, [], tx);
+          const expectedRevision = (await aiModelAccess.listForAdmin(tx))[model]!.revision;
+          await aiModelAccess.syncModels(models, [{ modelId: model, expectedRevision, entries: [{ principal }] }], tx);
+        });
+        await aiSkills.admin.grantAccess(skill.id, { principal, permission: "read" });
+      };
+      const works = async () => ({
+        model: (await aiModelAccess.filterModels([{ id: model, modelId: model }], (await authorityOf(token)).accessSubject)).length === 1,
+        skill: await readsSkill(token, skill.id),
+      });
+      await grant();
+      await startLibrary();
+      expect(await works()).toEqual({ model: false, skill: false });
+
+      await grant();
+      expect(await works()).toEqual({ model: true, skill: true });
+      const before = await snapshot();
+      await startLibrary();
+      expect(await snapshot()).toEqual(before);
+      expect(await works()).toEqual({ model: true, skill: true });
     });
 
     test("an account that people created since then keeps all its access, also under the same name of the type", async () => {
@@ -1607,7 +1681,7 @@ suiteFor(
     test("people change and delete accounts, and objects end, while a package is open", async () => {
       const managed = await addShelf();
       const accounts: Made[] = [];
-      for (let n = 0; n < 2; n++)
+      for (let n = 0; n < 3; n++)
         accounts.push(await addShelfAccount(managed, { grant: "write", keys: { Import: { scopes: ["write"] } } }));
       await startLibrary();
       const send = await letPersonManage(managed);
@@ -1630,9 +1704,9 @@ suiteFor(
       };
       hooks.before = during;
       await startLibrary(withoutIdleLimit(shelvesBefore));
-      // Also after the grant that it writes for the new account.
-      expect(seen).toEqual(["objects", "write"]);
-      expect(statuses).toEqual([200, 200, 200, 200]);
+      // Also after the grants that it writes for the old account and for the new one.
+      expect(seen).toEqual(["objects", "write", "write"]);
+      expect(statuses).toEqual([200, 200, 200, 200, 200, 200]);
       hooks.before = undefined;
       await startMeters();
     }, 30_000);
