@@ -11,10 +11,25 @@ cld service-accounts ls contacts.book 42
 cld service-accounts ls https://cloud.example.org/app/contacts/42 --json
 ```
 
-Only a person who manages the object can do this. With a personal API key you can
-list accounts, change a name or a level, and create an account without a key
-(`--no-key`). Creating, replacing and deleting a key and deleting an account need the
-person's own sign-in with `cld login`.
+Only a person who manages the object can do this.
+
+## Sign in
+
+Every command needs a sign-in with the scope `admin`, also `ls`. `cld login` does
+not ask for this scope by itself:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A sign-in without the scope is refused, and the message names this command with
+the profile in use. The scope gives nobody more rights than they have in the browser.
+On a machine without a browser add `--device`. A sign-in with `--user` cannot have
+this scope.
+
+With a personal API key you can list accounts, change a name or a level, and create
+an account without a key (`--no-key`). To create, replace or delete a key, or to
+delete an account, use the sign-in above.
 
 ## Create an account with a key
 
@@ -46,6 +61,10 @@ cld service-accounts rm contacts.book 42 <account-id> --yes
 otherwise. An account without a key gets its first one. `rm` deletes the account
 with its key and all its access. Both ask for `--yes`.
 
+If `rm` finds the account, but the deletion then does not, the account is gone
+already. The command says so and ends without an error. With `--json` that sentence is
+on standard error.
+
 `ls` shows accounts that a Code project or the app itself takes care of, with the
 type of that thing under "KEPT BY". They cannot be changed here. For an account of
 Code, "LAST USED" is the last run of the Code.
@@ -56,7 +75,9 @@ Code, "LAST USED" is the last run of the Code.
 | --- | --- |
 | No running application has the type | Check the type, and whether you may use that app |
 | Objects of the type cannot have service accounts | The app does not offer them for this type |
+| This sign-in cannot manage service accounts … | Sign in with the command in the message |
 | Only people who manage this object … | Ask somebody who manages the object |
 | The application does not answer | Try again when the app runs |
 | "…" is not the ID of a service account | Take the ID from `ls`; a name does not work |
+| The service account is gone already … | Nothing. Either this command deleted it and the answer got lost, or somebody else deleted it at the same time |
 | No answer arrived … | The change may have been made. Look with `ls` before you try again, and use `replace-key` for a key that nobody has seen |
