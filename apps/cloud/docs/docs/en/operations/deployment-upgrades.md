@@ -92,9 +92,7 @@ only do so for objects that are there. The accounts of all other objects go on w
 their keys and OAuth clients stay refused until the object is there again. An object in the
 trash counts as gone.
 
-Some of these keys work today, because until now not every application deleted the keys
-together with the object. Such a key opens nothing at its own object, but it can still read
-what is public and use whatever else was shared with its account.
+A program that still uses such a key stops working with the update.
 
 This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
 application that never ran in your installation, remove the line that begins with `UNION ALL`
