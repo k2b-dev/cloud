@@ -109,8 +109,7 @@ may read it.
 
 `GET /conversations/:id/sources` accepts `kind` (comma-separated `result`,
 `web`, `activity`, `resource`, `file`) and `observed=true`, which leaves out
-resources that no tool call read, such as the references of a former Project,
-and returns `total` next to the page. Each source carries `sourceMessageSeq`, the chat position of
+resources that no tool call read, and returns `total` next to the page. Each source carries `sourceMessageSeq`, the chat position of
 the message that holds its call, for a `?message=` link. Each web search query
 is its own `activity` entry with the key `web_search:<normalized query>`.
 
@@ -564,9 +563,8 @@ release stored stays off, because those releases also stored "off" for people
 who never chose; see
 [Deprecations](/en/docs/reference/deprecations-and-migrations#assistant-learns-from-private-chats-by-default).
 
-Learning considers turns from the user's own chats, also from chats of a former Project,
-that finish while it is on, each once. A turn that finishes while learning is
-off is never learned from, also not after learning is turned on again, and
+Learning considers turns from the user's own chats that finish while it is on,
+each once. A turn that finishes while learning is off is never learned from, also not after learning is turned on again, and
 workflow receipts are recorded only while it is on. Turning learning off stops
 it right away: the background run reads the setting again just before it sends
 a turn or workflow pattern to the model and before it saves any change. Learning still needs a working
@@ -580,8 +578,7 @@ the model after you archive or delete the chat or turn learning off; Cloud
 discards that result and saves nothing from it.
 
 Automatic learning requires an assigned decision model. It first reviews
-the person's own words and whether the chat came from a former Project. This also
-applies to recurring workflow examples. A negative decision marks the
+the person's own words. This also applies to recurring workflow examples. A negative decision marks the
 candidate as reviewed without creating a learning run. A positive decision
 starts a review with Balanced if the person still allows learning and the
 budget covers the review. Missing or unavailable decision models leave
@@ -599,13 +596,9 @@ The learning instructions apply the same limits: they keep only information
 about the user, never facts, opinions, or health, relationship, or behavior
 details about other people; a named person may appear only inside a working
 rule the user stated. They skip the special categories listed above unless the
-user explicitly asks to remember exactly that information. The learning input
-states whether the chat came from a former Project. From such a chat, learning
-leaves out the facts, decisions, and people of the Project and keeps only what
-the user states about themselves beyond it. The workflow-pattern instructions
-name the recurring category without details about other people or special
-categories, and return a workflow from examples of such chats only when it
-clearly applies beyond that Project. These limits are instructions to
+user explicitly asks to remember exactly that information. The workflow-pattern
+instructions name the recurring category without details about other people or
+special categories. These limits are instructions to
 the background model, not a content filter; review learned entries in
 **Assistant settings > Personalization**.
 

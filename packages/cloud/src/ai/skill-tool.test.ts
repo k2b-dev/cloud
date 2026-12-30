@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
-import { userResourceContext } from "./projects.test-fixture";
+import { userResourceContext } from "./resource-context.test-fixture";
 import {
   CloudAiLoadSkillInputSchema,
   CloudAiLoadSkillOutputSchema,

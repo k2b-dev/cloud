@@ -19,7 +19,7 @@ presentations are no longer available. The `assistant.app` search type,
 report that the resource is unavailable; they never resolve to a Code ID.
 
 Chat `code_run`, `code_inspect`, `code_stop`, `code_export`, `code_secret`,
-approvals, chat and Project files, signed file links and native views remain.
+approvals, chat files, signed file links and native views remain.
 For a new lasting program, ask Gustav to build Code and review it before
 activation. This does not recover a Studio app or its data.
 

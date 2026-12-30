@@ -5,7 +5,7 @@ section: AI
 order: 1030
 description: Create personal conversations, save composer drafts, and stream agent work.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2026-12-30
 ---
 
 # Chat runtime and streaming
@@ -760,13 +760,11 @@ Do not maintain a second client-side chat state machine.
 Core serves AI live updates on the shared
 [live layer](/en/docs/automation/live-updates) at `/api/ai/live`, with one
 channel, `user`, and an empty scope. Its data is an `AiInvalidation` from
-`@k2b/cloud/ai/live-events`: which of the nine `AI_INVALIDATION_DOMAINS`
-changed, and for which conversation or Project. Database triggers on the AI
+`@k2b/cloud/ai/live-events`: which of the six `AI_INVALIDATION_DOMAINS`
+changed, and for which conversation. Database triggers on the AI
 tables write each update in the transaction of the change, keyed
-`u:<user ID>`, so a rolled-back write publishes nothing. A Project change is
-written for every user who can read the Project at that moment, including
-nested groups and grants to all signed-in people; a grant change reaches the
-readers before and after it. A conversation change reaches only its owner.
+`u:<user ID>`, so a rolled-back write publishes nothing. A conversation change
+reaches only its owner, also when the conversation came from a former Project.
 A Cloud administrator's decision on a submitted Code version writes
 `code-versions` for the person who submitted it, in the decision's
 transaction, so the version card in the chat shows the decision without

@@ -15,6 +15,7 @@ import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { listAiPendingWorkflowPatterns, listAiTurnWorkflowEvidence, recordAiMemoryWorkflowEvidence } from "./memory-workflow-evidence";
 import { migrateCloudAi } from "./migrate";
 import { aiUserPrefs } from "./prefs";
+import { insertFormerProject } from "./projects.test-fixture";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 import type { RunAiStructuredInput, RunAiStructuredResult } from "./structured";
@@ -96,7 +97,6 @@ const insertLearningTurn = async (userId: string, existingConversationId?: strin
     userId,
     conversationId,
     turnId: turn!.id,
-    projectChat: false,
     completedAsOf: completed!.completed_as_of,
     failCount: 0,
     locale: "en",
@@ -319,49 +319,86 @@ databaseSuite()("AI memory learning (integration)", () => {
     }
   });
 
-  test("marks Project chats for learning and keeps a working rule naming a person", async () => {
-    const userId = await insertLearningUser();
+  test("a chat from a Project is learned from like any other chat, and each of its turns once", async () => {
+    const people: string[] = [];
     let projectId: string | undefined;
-    try {
+    /** Everything that learning reads about one person's three finished turns and everything that it keeps. */
+    const learnedFrom = async (project: string | null) => {
+      const userId = await insertLearningUser();
+      people.push(userId);
       await aiUserPrefs.update(userId, { memoryLearningEnabled: true });
-      const outsideProject = await insertLearningTurn(userId);
-      const [project] = await sql<{ id: string }[]>`
-        INSERT INTO ai.projects (short_id, name)
-        VALUES (${createAiShortId()}, 'Memory learning Project') RETURNING id
-      `;
-      projectId = project!.id;
-      const [conversation] = await sql<{ id: string }[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, title, project_id)
-        VALUES (${createAiShortId()}, ${userId}::uuid, 'Project memory learning test', ${projectId}::uuid) RETURNING id
-      `;
-      const [turn] = await sql<{ id: string }[]>`
-        INSERT INTO ai.turns (short_id, conversation_id, status, run_config, completed_at)
-        VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 'completed', ${JSON.stringify({ kind: "chat", input: [] })}::jsonb, now())
-        RETURNING id
-      `;
+      const turnIds: string[] = [];
+      for (let index = 0; index < 3; index++) {
+        const { conversationId, turnId } = await insertLearningTurn(userId);
+        await sql`UPDATE ai.conversations SET project_id=${project}::uuid WHERE id=${conversationId}::uuid`;
+        turnIds.push(turnId);
+      }
+      const asked: unknown[] = [];
+      const own = async () => (await listAiMemoryLearningCandidates(100, 1_000_000)).filter((candidate) => candidate.userId === userId);
+      const candidates = await own();
+      expect(candidates.map((candidate) => candidate.turnId).sort()).toEqual(turnIds.sort());
+      const run = () =>
+        learnAiMemoriesFromPrivateChats({
+          deps: {
+            ...learningDeps(),
+            listCandidates: own,
+            listWorkflowPatterns: async (limit) => (await listAiPendingWorkflowPatterns(limit)).filter((item) => item.userId === userId),
+            decide: async (candidate, words) => {
+              asked.push({ fields: Object.keys(candidate).sort(), words });
+              return true;
+            },
+            structured: async (request) => {
+              asked.push({ task: request.task, systemPrompt: request.systemPrompt, input: request.input });
+              return proposeLearning()(request);
+            },
+          },
+        });
+      const first = await run();
+      const answers = asked.length;
+      expect(await own()).toEqual([]);
+      expect(await run()).toMatchObject({ scanned: 0, learned: 0, failed: 0 });
+      expect(asked).toHaveLength(answers);
+      const kept = (await aiMemories.list({ userId })).map(({ kind, content, source, resourceRef }) => ({
+        kind,
+        content,
+        source,
+        resourceRef,
+      }));
+      // Memories have random short ids, and the later turns show the earlier ones.
+      return { first, asked: JSON.stringify(asked).replace(/- [0-9A-Za-z]{6} \|/g, "- <id> |"), kept };
+    };
+    try {
+      projectId = (await insertFormerProject()).id;
+      const ordinary = await learnedFrom(null);
+      const former = await learnedFrom(projectId);
+      expect(former).toEqual(ordinary);
+      expect(former.first).toMatchObject({ scanned: 3, failed: 0 });
+      expect(former.asked).toContain("memory-learn-turn");
+      expect(former.asked).toContain("memory-learn-workflow");
+      expect(former.asked).toContain("Always use Accounting for invoice mail.");
+      expect(former.asked).not.toMatch(/project/i);
+      expect(former.kept.map((memory) => memory.kind).sort()).toEqual(["preference", "workflow"]);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE created_by_user_id::text = ANY(${`{${people.join(",")}}`}::text[])`;
+      if (projectId) await sql`DELETE FROM ai.projects WHERE id = ${projectId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id::text = ANY(${`{${people.join(",")}}`}::text[])`;
+    }
+  });
+
+  test("keeps a working rule naming a person", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
       const userText =
         "Anna ist bis März in Elternzeit. Tom ist schwierig. Ich bin katholisch. Our launch is on 3 March. Send invoices to Anna.";
-      await sql`
-        INSERT INTO ai.messages (short_id, conversation_id, seq, role, message, loop_id)
-        VALUES (${createAiShortId()}, ${conversation!.id}::uuid, 1, 'user',
-          ${JSON.stringify({ role: "user", content: [{ type: "text", text: userText }] })}::jsonb, ${turn!.id}::uuid)
-      `;
-
-      const candidates = (await listAiMemoryLearningCandidates(100, 1_000_000)).filter((candidate) => candidate.userId === userId);
-      const candidate = candidates.find((item) => item.turnId === turn!.id);
-      expect(candidate).toMatchObject({ projectChat: true });
-      expect(candidates.find((item) => item.turnId === outsideProject.turnId)).toMatchObject({ projectChat: false });
-      if (!candidate) throw new Error("Project turn must be a learning candidate");
-
-      let systemPrompt = "";
-      let input = "";
+      await sql`UPDATE ai.messages SET message=${JSON.stringify({ role: "user", content: [{ type: "text", text: userText }] })}::text::jsonb
+        WHERE conversation_id=${candidate.conversationId}::uuid`;
+      let input: unknown;
       const summary = await learnAiMemoriesFromPrivateChats({
         deps: {
           ...learningDeps(),
           listCandidates: async () => [candidate],
           structured: async (request) => {
-            systemPrompt = request.systemPrompt ?? "";
-            if (typeof request.input !== "string") throw new Error("Expected a text learning input");
             input = request.input;
             return {
               output: request.output.parse({
@@ -373,21 +410,10 @@ databaseSuite()("AI memory learning (integration)", () => {
           },
         },
       });
-
       expect(summary).toMatchObject({ scanned: 1, learned: 1, failed: 0 });
-      expect(input.startsWith(`CHAT: Project chat\n\nNEW USER TEXT:\n${userText}\n\nSUCCESSFUL ACTIONS:`)).toBe(true);
-      expect(systemPrompt).toContain("Store information about the user only");
-      expect(systemPrompt).toContain("Never store facts, opinions, or health, relationship, or behavior details about other people");
-      expect(systemPrompt).toContain(
-        "Exclude health, religion or beliefs, political opinions, sexual orientation or sex life, racial or ethnic origin, trade union membership, and genetic or biometric data unless the user explicitly asks to remember that exact information",
-      );
-      expect(systemPrompt).toContain("In a Project chat, the Project owns its facts, decisions, and people");
-      expect(systemPrompt).toContain("Learn only what the user states about themselves beyond that Project");
+      expect(String(input).startsWith(`NEW USER TEXT:\n${userText}\n\nSUCCESSFUL ACTIONS:`)).toBe(true);
       expect(await aiMemories.list({ userId })).toMatchObject([{ kind: "preference", content: "Send invoices to Anna." }]);
     } finally {
-      await sql`DELETE FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid`;
-      await sql`DELETE FROM ai.conversations WHERE created_by_user_id = ${userId}::uuid`;
-      if (projectId) await sql`DELETE FROM ai.projects WHERE id = ${projectId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
@@ -437,7 +463,6 @@ databaseSuite()("AI memory learning (integration)", () => {
               turnId: turn!.id,
               userId: user!.id,
               completedAsOf: turn!.completed_as_of,
-              projectChat: false,
               failCount: 0,
             },
           ],
@@ -567,7 +592,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         structured: async (request: { task: string; input: unknown }) => {
           modelCalls += 1;
           expect(request.task).toBe("memory-learn-workflow");
-          expect(String(request.input).match(/^Chat: chat outside Projects$/gm)).toHaveLength(3);
+          expect(String(request.input).match(/^EXAMPLE \d\nUser: /gm)).toHaveLength(3);
           return {
             output: { workflow: { content: "Use Accounting for invoice mail searches.", memoryIds: [] } },
             model: { id: "test-model" },
@@ -648,7 +673,6 @@ databaseSuite()("AI memory learning (integration)", () => {
               turnId: turn!.id,
               userId: user!.id,
               completedAsOf: turn!.completed_as_of,
-              projectChat: false,
               failCount: 0,
             },
           ],
@@ -730,7 +754,7 @@ databaseSuite()("AI memory learning (integration)", () => {
         deps: {
           resolveModel: async () => learningTestModel,
           decide: async () => true,
-          listCandidates: async () => [{ ...chose, projectChat: false, failCount: 0 }],
+          listCandidates: async () => [{ ...chose, failCount: 0 }],
           listWorkflowPatterns: async () => [],
           monthlyTokenBudget: 1_000_000,
           readMonthlyAccountedTokens: async () => 0,

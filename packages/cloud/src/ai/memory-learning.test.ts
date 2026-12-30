@@ -69,10 +69,9 @@ describe("AI memory learning", () => {
     expect(MEMORY_LEARNING_PROMPT).toContain("unless the user explicitly asks to remember that exact information");
   });
 
-  test("leaves Project knowledge in Projects", () => {
-    expect(MEMORY_LEARNING_PROMPT).toContain("facts already owned by Projects");
-    expect(MEMORY_LEARNING_PROMPT).toContain("In a Project chat, the Project owns its facts, decisions, and people");
-    expect(MEMORY_LEARNING_PROMPT).toContain("Learn only what the user states about themselves beyond that Project");
+  test("leaves facts with the app that owns them, and no prompt speaks of Projects", () => {
+    expect(MEMORY_LEARNING_PROMPT).toContain("facts already owned by Contacts, Spaces, Notebooks, or another Cloud resource");
+    for (const prompt of [MEMORY_LEARNING_PROMPT, WORKFLOW_PATTERN_PROMPT]) expect(prompt).not.toMatch(/project/i);
   });
 
   test("allows a named person inside the user's stated working rule", () => {
@@ -80,13 +79,10 @@ describe("AI memory learning", () => {
     expect(MEMORY_LEARNING_PROMPT).toContain("'Send invoices to Anna' adds a preference");
   });
 
-  test("keeps workflow patterns neutral and Project defaults in the Project", () => {
+  test("keeps workflow patterns neutral", () => {
     expect(WORKFLOW_PATTERN_PROMPT).toContain("Name the recurring category neutrally");
     expect(WORKFLOW_PATTERN_PROMPT).toContain("never put details about other people");
     expect(WORKFLOW_PATTERN_PROMPT).toContain("health, religion or beliefs, political opinions");
-    expect(WORKFLOW_PATTERN_PROMPT).toContain(
-      "When examples come from Project chats, return a workflow only if it clearly applies beyond that Project",
-    );
   });
 
   test("accepts bounded create and replacement candidates", () => {
