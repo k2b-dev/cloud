@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import type { SQL } from "bun";
 
 /**
@@ -57,10 +57,13 @@ const OWN_ACCOUNT_OF_PERSON = `account_access IS NOT DISTINCT FROM 'own'
 const MANAGED_ACCOUNT_OF_PERSON = `account_access IS NOT DISTINCT FROM 'owner' AND managed_by_app IS NOT DISTINCT FROM 'core'
   AND num_nonnulls(managed_for_type, managed_for_id) = 2`;
 
+/** An empty text names nothing for which an account could be managed. */
+const NAMED_REASON = "(managed_for_type <> '' AND managed_for_id <> '') IS NOT FALSE";
+
 /** Both descriptions of an account agree. */
 const factsCheck = () => {
   const row = factsOf("");
-  return `CASE WHEN kind IS NULL THEN owned_by_user_id IS NOT NULL AND ${NOTHING_FROM_BEFORE}
+  return `${NAMED_REASON} AND CASE WHEN kind IS NULL THEN owned_by_user_id IS NOT NULL AND ${NOTHING_FROM_BEFORE}
       AND ((${OWN_ACCOUNT_OF_PERSON}) OR (${MANAGED_ACCOUNT_OF_PERSON})) ELSE
     owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
     AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
@@ -80,7 +83,7 @@ const installFactsCheck = (tx: SQL) =>
       SELECT pg_get_constraintdef(oid) INTO installed FROM pg_constraint
         WHERE conrelid = 'auth.service_accounts'::regclass AND conname = 'service_accounts_facts_check';
       IF installed LIKE '%kind IS NULL%' AND installed LIKE '%owned_by_type <> %'
-        AND installed LIKE '%managed_by_app IS DISTINCT FROM ''core''%' THEN RETURN; END IF;
+        AND installed LIKE '%managed_by_app IS DISTINCT FROM ''core''%' AND installed LIKE '%managed_for_id <> ''''%' THEN RETURN; END IF;
       IF installed IS NOT NULL THEN ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check; END IF;
       ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
         ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()});
@@ -163,6 +166,9 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     const [installed] = await tx`SELECT 1 FROM pg_attribute
       WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'account_access' AND NOT attisdropped`;
     if (!installed) await addFacts(tx);
+    if ((await addColumns(tx, "auth.service_accounts", { taken_over_at: "TIMESTAMPTZ" })).length)
+      await tx`COMMENT ON COLUMN auth.service_accounts.taken_over_at IS
+        'When the app of the object took the account over. From then on it has the public type and id of the object.'`.simple();
     await installFactsCheck(tx);
 
     const row = factsOf("NEW.");

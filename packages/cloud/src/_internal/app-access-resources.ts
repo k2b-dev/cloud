@@ -92,7 +92,8 @@ export const probeAuthority = (authority: RequestAuthority): InvocationAuthority
     ...(actor.kind === "service_account" && actor.credentialId ? { credential_id: actor.credentialId } : {}),
     ...(provenance.oauthClientId ? { oauth_client_id: provenance.oauthClientId } : {}),
     ...(provenance.credentialExpiresAt ? { credential_expires_at: provenance.credentialExpiresAt } : {}),
-    scopes: signedInScopes(authority),
+    // Only a key can be signed without scopes. A mandate has an empty list, and its policy is the limit.
+    scopes: provenance.credentialKind === "mandate" ? [] : signedInScopes(authority),
     ...(provenance.signInLimit ? { sign_in_limit: provenance.signInLimit } : {}),
     ...(provenance.mandateId
       ? {

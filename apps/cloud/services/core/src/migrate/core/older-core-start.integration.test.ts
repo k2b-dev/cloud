@@ -4,6 +4,7 @@ import { createAccess, getEffectivePermission } from "@k2b/cloud/server";
 import { serviceAccounts } from "@k2b/cloud/services";
 import { prepareAgents } from "../../../../../../../scripts/fixtures/agents";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { brokenRules } from "../../../test/service-account-rules.test-fixture";
 
 /**
  * A Core of the release before can start after this one has migrated: a replica that restarts during the update, or a step
@@ -175,7 +176,7 @@ databaseSuite()("an older Core that starts after the migration", () => {
   beforeAll(async () => {
     database = await useMigratedDatabase("older_core_start");
     for (const text of olderTexts()) await text.simple();
-  });
+  }, 60_000);
   afterAll(async () => {
     await database?.drop();
   });
@@ -272,6 +273,36 @@ databaseSuite()("an older Core that starts after the migration", () => {
     await sql.unsafe(withNewAccount(addKey(crypto.randomUUID(), "NULL")));
   });
 
+  test("a mandate for an account with all rights of its person still pauses with the person and the account", async () => {
+    const person = await addPerson();
+    const account = idOf(
+      await sql`INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
+        VALUES ('Personal', 'user_delegated', ${person}::uuid) RETURNING id`,
+    );
+    const mandate = idOf(
+      await sql`INSERT INTO auth.mandates
+        (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+        VALUES ('service_account', ${account}::uuid, 'inventory', 'inventory.job', ${`older-core-${++count}`}, '{"version": 1}'::jsonb,
+          ${person}::uuid) RETURNING id`,
+    );
+    const state = async () => (await sql<{ state: string }[]>`SELECT state FROM auth.mandates WHERE id = ${mandate}::uuid`)[0]?.state;
+    const resume = () => sql`UPDATE auth.mandates SET state = 'active' WHERE id = ${mandate}::uuid`.execute();
+    const changes = {
+      users: ["locked", person],
+      service_accounts: ["disabled", account],
+    } as const;
+    for (const [table, [status, id]] of Object.entries(changes)) {
+      expect(await state()).toBe("active");
+      const set = (value: string) => sql`UPDATE auth.${sql(table)} SET status = ${value} WHERE id = ${id}::uuid`.execute();
+      await set(status);
+      expect(await state()).toBe("paused");
+      await expect(resume()).rejects.toMatchObject({ errno: "23514" });
+      await set("active");
+      expect(await state()).toBe("paused");
+      await resume();
+    }
+  });
+
   test("an account that an app looks after still gets no key and no Manage, however it became one", async () => {
     const add = async (managed: boolean) =>
       idOf(
@@ -305,6 +336,48 @@ databaseSuite()("an older Core that starts after the migration", () => {
     await expect(manage(withKey).execute()).rejects.toMatchObject(refused);
     await expect(manage(withManage).execute()).rejects.toMatchObject(refused);
     await manage(plain);
+  });
+
+  test("the rules for service accounts still hold when one statement adds the account and its key or permission", async () => {
+    const person = await addPerson();
+    const addKey = (kind: "api_token" | "app_key") =>
+      kind === "app_key"
+        ? `INSERT INTO auth.service_account_credentials (service_account_id, name, kind, public_key, fingerprint)
+            SELECT id, 'Example', 'app_key', '${"A".repeat(43)}', '${"a".repeat(32)}' FROM source RETURNING service_account_id AS id`
+        : `INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash)
+            SELECT id, 'Example', 'older-core-${++count}', 'hash' FROM source RETURNING service_account_id AS id`;
+    const addAccess = (permission: string) =>
+      `INSERT INTO auth.access (service_account_id, permission) SELECT id, '${permission}' FROM source RETURNING service_account_id AS id`;
+    const accounts = {
+      own: `(id, name, kind, owned_by_user_id, account_access) SELECT id, 'Own', NULL, '${person}'::uuid, 'own'`,
+      managed: `(id, name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app,
+        managed_for_type, managed_for_id) SELECT id, 'Rule', 'resource_bound', 'inventory', 'item', 'item-1', 'inventory.item',
+        'item-1', 'own', 'inventory', 'inventory.rule', 'rule-${++count}'`,
+      // As the older Core writes them.
+      code: `(id, name, kind) SELECT id, 'code:inventory.item:older-${++count}', 'code'`,
+      app: `(id, name, kind, app_id, resource_type, resource_id) SELECT id, 'App', 'resource_bound', 'older', 'cloud.app', 'older'`,
+      organization: `(id, name, kind) SELECT id, 'Organization ${++count}', 'agent'`,
+    };
+    const write = (first: string, account: keyof typeof accounts) =>
+      sql
+        .unsafe(
+          `WITH source AS (SELECT gen_random_uuid() AS id), first AS (${first})
+            INSERT INTO auth.service_accounts ${accounts[account]} FROM first`,
+        )
+        .execute();
+    for (const [first, account] of [
+      [addAccess("read"), "own"],
+      [addAccess("admin"), "own"],
+      [addKey("api_token"), "managed"],
+      [addAccess("admin"), "managed"],
+      [addKey("api_token"), "code"],
+      [addKey("app_key"), "organization"],
+    ] as const)
+      await expect(write(first, account), `${account}: ${first}`).rejects.toMatchObject({ errno: "23514" });
+    await write(addKey("app_key"), "app");
+    await write(addKey("api_token"), "organization");
+    await write(addAccess("write"), "code");
+    expect(await brokenRules()).toEqual([]);
   });
 
   test("a new account of Code is still tied to its Code", async () => {
@@ -343,7 +416,12 @@ databaseSuite()("an older Core that starts after the migration", () => {
     const agents = prepareAgents();
     const refused = { errno: "23514" };
     const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
-    const personal = await agents.addPersonal(anna, { isDefault: true });
+    const personal = await agents.addPersonal(anna);
+    const deleted = await agents.addPersonal(anna);
+    await sql`DELETE FROM ai.agents WHERE id = ${deleted.id}::uuid`;
+    const group = idOf(
+      await sql`INSERT INTO auth.groups (cn, name, provider) VALUES ('older-agents', 'older-agents', 'local') RETURNING id`,
+    );
     const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: ben }, level: "read" }] });
     const grant = idOf(await sql`SELECT access_id AS id FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`);
     const spare = idOf(await sql`INSERT INTO auth.access (user_id, permission) VALUES (${ben}::uuid, 'read') RETURNING id`);
@@ -353,6 +431,14 @@ databaseSuite()("an older Core that starts after the migration", () => {
       sql`INSERT INTO ai.agent_access (agent_id, access_id, short_id) VALUES (${personal.id}::uuid, ${spare}::uuid, 'spare')`,
       sql`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${team.accountId}::uuid`,
       sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${team.accountId}::uuid, 'admin')`,
+      // The default agent stays, a deleted one does not come back, and the account of a personal agent is added to nothing.
+      sql`UPDATE ai.agents SET is_default = false WHERE id = ${personal.id}::uuid`,
+      sql`DELETE FROM ai.agents WHERE id = ${personal.id}::uuid`,
+      sql`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${deleted.accountId}::uuid`,
+      sql`DELETE FROM auth.service_accounts WHERE id = ${deleted.accountId}::uuid`,
+      sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${personal.accountId}::uuid, 'read')`,
+      sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${personal.accountId}::uuid, ${group}::uuid)`,
+      sql`INSERT INTO auth.group_manager_service_accounts (service_account_id, group_id) VALUES (${personal.accountId}::uuid, ${group}::uuid)`,
     ])
       await expect(statement.execute()).rejects.toMatchObject(refused);
     await expect(sql`DELETE FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`.execute()).rejects.toMatchObject({
@@ -362,7 +448,8 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect(await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid RETURNING id`).toHaveLength(1);
     const left = await sql<{ id: string }[]>`SELECT id FROM ai.agents`;
     expect(left.map((agent) => agent.id)).toEqual([team.id]);
-    expect(await sql`SELECT id FROM auth.service_accounts WHERE id = ${personal.accountId}::uuid`).toHaveLength(0);
+    expect(await sql`SELECT id FROM auth.service_accounts WHERE owned_by_user_id = ${anna}::uuid`).toHaveLength(0);
+    await sql`DELETE FROM auth.groups WHERE id = ${group}::uuid`;
     await agents.cleanUp();
   });
 

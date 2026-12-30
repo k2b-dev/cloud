@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { SQL } from "bun";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
-import { AGENT_CHANGEOVER_STEPS, type AgentChangeoverStep, migrate } from "./agent-changeover";
+import { type AgentChangeoverStep, migrate } from "./agent-changeover";
 
 databaseSuite()("the one conversion of old data to agents", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -155,9 +155,8 @@ databaseSuite()("the one conversion of old data to agents", () => {
     expect(await data()).toEqual([["chats", 3]]);
   });
 
-  test("this release converts nothing yet and still records the conversion", async () => {
-    expect(AGENT_CHANGEOVER_STEPS).toEqual([]);
-    expect(await logged(() => migrate())).toEqual([]);
+  test("an installation without any old data records the conversion too", async () => {
+    expect(await logged(() => migrate())).toEqual(["  ✓ agents: default agents, created 0"]);
     expect(await mark()).toHaveLength(1);
   });
 });

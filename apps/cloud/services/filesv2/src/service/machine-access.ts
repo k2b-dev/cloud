@@ -22,12 +22,14 @@ import {
   actsForPersonId,
   audit,
   isServiceAccountOAuthAuthorityCurrent,
+  mandates,
   secrets,
   serviceAccountCredentials,
   serviceAccounts,
   toPgTextArray,
   toPgUuidArray,
 } from "@k2b/cloud/services";
+import { invocationAuthorityFromMandate, resolveInvocationAuthority } from "@k2b/cloud/services/identity";
 import { z } from "zod";
 import type { Binding } from "../data/bases";
 import { machineStorage } from "../data/machine-storage";
@@ -465,6 +467,27 @@ type Ticket = {
   payload: string;
   expires_at: Date;
 };
+const LinkMandate = z.object({ mandateId: z.uuid(), mandateRevision: z.number().int().positive() });
+/**
+ * A mandate for an account with all rights of its person has no key that could say later that it sets no limit. So the
+ * link names the mandate itself.
+ */
+const linkMandate = (actor: RequestActor) =>
+  "unscoped" in actor && actor.unscoped && actor.delegation?.credentialKind === "mandate" ? LinkMandate.parse(actor.delegation) : undefined;
+/** The caller of such a link as of now: the account, its person and this revision of the mandate all have to be current. */
+async function currentMandateActor({ mandateId, mandateRevision }: z.infer<typeof LinkMandate>): Promise<RequestActor> {
+  const mandate = await mandates.get(mandateId);
+  const authority =
+    mandate &&
+    (await resolveInvocationAuthority({
+      ...invocationAuthorityFromMandate({ ...mandate, mandateId, mandateRevision }),
+      act: { sub: "app:filesv2" },
+      jti: crypto.randomUUID(),
+      exp: Math.floor(Date.now() / 1_000) + 60,
+    }));
+  if (!authority) throw new FilesError("forbidden", 403);
+  return authority.actor;
+}
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 export async function transferTicket(
   actor: RequestActor,
@@ -477,7 +500,7 @@ export async function transferTicket(
   const target = await checkStorage(actor, binding, path, payload.kind === "upload" ? "write" : "read");
   const token = randomBytes(32).toString("base64url");
   await sql`DELETE FROM filesv2.transfer_tickets WHERE digest IN (SELECT digest FROM filesv2.transfer_tickets WHERE expires_at<=now() LIMIT 100)`;
-  const encrypted = await secrets.encrypt(payload);
+  const encrypted = await secrets.encrypt({ ...payload, mandate: linkMandate(actor) });
   await sql`INSERT INTO filesv2.transfer_tickets(digest,base_id,principal_id,principal_kind,delegated_user_id,credential_id,oauth_client_id,credential_expires_at,scopes,path,permission,share_id,payload,expires_at)
     VALUES(${digest(token)},${target.baseId}::uuid,${actor.kind === "user" ? actor.user.id : actor.serviceAccount.id}::uuid,${actor.kind},${actor.kind === "service_account" ? (actor.delegatedUser?.id ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.credentialId ?? null) : null}::uuid,${actor.kind === "service_account" ? (actor.oauthClientId ?? null) : null},${actor.kind === "service_account" ? (actor.credentialExpiresAt ?? null) : null}::timestamptz,${toPgTextArray(actor.kind === "service_account" ? actor.scopes : [])}::text[],${target.path},${payload.kind === "upload" ? "write" : "read"},${shareId ?? null}::uuid,${encrypted},${expires}::timestamptz)`;
   return `/share/filesv2/transfer/${token}`;
@@ -486,8 +509,21 @@ export async function readTransferTicket(token: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new FilesError("not_found", 404);
   const [ticket] = await sql<Ticket[]>`SELECT * FROM filesv2.transfer_tickets WHERE digest=${digest(token)} AND expires_at>now()`;
   if (!ticket) throw new FilesError("transfer_expired", 410);
+  const stored: unknown = await secrets.decrypt(ticket.payload);
+  // Encrypted, application-generated values only; never accept a caller-selected upstream URL.
+  const { mandate, ...payload } = z
+    .object({
+      url: z.string().url(),
+      kind: z.enum(["download", "upload", "archive"]),
+      manifest: z.string().optional(),
+      paths: z.array(z.string()).max(100).optional(),
+      mandate: LinkMandate.optional(),
+    })
+    .parse(stored);
   let actor: RequestActor;
-  if (ticket.principal_kind === "user") {
+  if (mandate) {
+    actor = await currentMandateActor(mandate);
+  } else if (ticket.principal_kind === "user") {
     const user = await accounts.users.get({ id: ticket.principal_id });
     if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now())) throw new FilesError("forbidden", 403);
     actor = { kind: "user", user };
@@ -510,15 +546,5 @@ export async function readTransferTicket(token: string) {
       credentialExpiresAt: ticket.credential_expires_at?.toISOString() ?? null,
     });
   }
-  const payload: unknown = await secrets.decrypt(ticket.payload);
-  // Encrypted, application-generated values only; never accept a caller-selected upstream URL.
-  const parsed = z
-    .object({
-      url: z.string().url(),
-      kind: z.enum(["download", "upload", "archive"]),
-      manifest: z.string().optional(),
-      paths: z.array(z.string()).max(100).optional(),
-    })
-    .parse(payload);
-  return { ticket, actor, payload: parsed };
+  return { ticket, actor, payload };
 }

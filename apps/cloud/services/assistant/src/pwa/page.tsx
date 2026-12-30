@@ -1,5 +1,6 @@
 import { aiConversations, assistantAiSettingsState, getLiveDictationStatus, loadAiStreamState } from "@k2b/cloud/ai";
 import { aiLive } from "@k2b/cloud/ai/live";
+import { giveAgentOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { getLocalizedRuntimeContext, PwaLayout } from "@k2b/cloud/ssr";
@@ -28,6 +29,13 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
   const user = expectUserBackedActor(c);
   const identity = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const part = presentation(c);
+  const caller = {
+    cookie: c.req.header("cookie"),
+    authorization: c.req.header("authorization"),
+    locale,
+    signal: c.req.raw.signal,
+    requestId: c.req.header("x-request-id"),
+  };
   // The live cursor comes before every read of the first view (`aiLive`), so no event between them is lost.
   const initialLiveCursor = await aiLive.cursor();
   const [settings, liveDictation, sidebar, total] = await Promise.all([
@@ -39,6 +47,8 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
       .listConversationsPage({ ownerUserId: user.id, page: 1, perPage: 1 })
       .then((page) => page.total)
       .catch(() => null),
+    // Somebody who opens the Assistant for the first time gets their agent. The view shows nothing of it.
+    giveAgentOnOpen(user.id, caller),
   ]);
   // A chat that does not exist and one of another person read the same: the address names no chat.
   const record =
@@ -74,14 +84,7 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
                 .catch(() => null),
         ]).then(([page, archived]) => ({ query: address.query, page, archived }))
       : null;
-  const invokeCode: CodeQueryInvoke = (invocation, schema) =>
-    invokeCapabilityWithDataSchema(invocation, schema, {
-      cookie: c.req.header("cookie"),
-      authorization: c.req.header("authorization"),
-      locale,
-      signal: c.req.raw.signal,
-      requestId: c.req.header("x-request-id"),
-    });
+  const invokeCode: CodeQueryInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema, caller);
   const [initialCodeVersionCards, initialSecretTitles] = detail
     ? await Promise.all([
         loadCodeVersionCards(invokeCode, chatCodeVersionRefs(detail.messages, detail.activeTurn)),

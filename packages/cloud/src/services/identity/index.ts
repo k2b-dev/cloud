@@ -17,6 +17,7 @@ export {
   matchesInvocationSubject,
   withSignInLimit,
 } from "./invocation-authority";
+export { invocationAuthorityFromMandate } from "./invocation-mandate";
 export { capabilityInvocationOperation, searchInvocationOperation, widgetInvocationOperation } from "./invocation-operations";
 export {
   type CloudInvocationClaims,

@@ -2,8 +2,11 @@ import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, S
 
 /**
  * What the rules for access ask about a service account: who owns it, whose rights it uses, and which app looks after
- * it. Every account that Cloud loads has these facts. For an account that code built without them, the older `kind`
- * gives the same answers.
+ * it. Every account that Cloud loads has these facts.
+ *
+ * An account that code built without them has at most the older `kind`, which knows less. It is empty for two accounts of a
+ * person: the one that the person gave rights of its own, and the one that Core keeps for an agent of the person, which has
+ * all rights of the person. So an empty kind says nothing about the rights of an account.
  */
 type AccountFacts = {
   kind?: ServiceAccountKind | null;
@@ -19,7 +22,10 @@ type AccountFacts = {
 export const isCodeAccount = (account: AccountFacts): boolean =>
   account.kind === "code" || (account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.code");
 
-/** The account has no rights of its own and uses all current rights of the person who owns it. */
+/**
+ * The account has no rights of its own and uses all current rights of the person who owns it, such as the account of a
+ * personal key or of a personal agent.
+ */
 export const usesOwnerRights = (account: AccountFacts): boolean =>
   account.access === undefined ? account.kind === "user_delegated" : account.access === "owner";
 

@@ -594,21 +594,20 @@ suiteFor(
     for (const key of [old, laptop, server, models])
       expect((await authenticateApiToken(key.token))?.delegatedUser?.id, key.credential.name).toBe(user.id);
 
-    // Ending a key ends its account, but nothing of the other keys. The name stays for old entries.
+    // Ending a key keeps its account and touches none of the other keys. Whoever ends it, the account can get a new one.
     valueOf(await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: laptop.credential.id, user }));
     valueOf(await serviceAccountCredentials.revoke({ credentialId: models.credential.id, actor: await person(true) }));
-    expect(await serviceAccounts.get({ id: accounts[0]! })).toMatchObject({ name: "Laptop", status: "disabled" });
-    expect(await statusOf(accounts[2]!)).toBe("disabled");
+    expect(await serviceAccounts.get({ id: accounts[0]! })).toMatchObject({ name: "Laptop", status: "active" });
+    expect(await statusOf(accounts[2]!)).toBe("active");
     expect(await names()).toEqual(["Old", "Older", "Server"]);
     expect(await own(accounts[1]!)).toEqual(together);
     for (const key of [old, older, server]) expect(await authenticateApiToken(key.token), key.credential.name).not.toBeNull();
     for (const key of [laptop, models]) expect(await authenticateApiToken(key.token), key.credential.name).toBeNull();
 
-    // The shared account from before ends with the last of its keys, also when both end at the same time.
+    // The shared account from before outlives its keys as well.
     valueOf(await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: old.credential.id, user }));
-    expect(await statusOf(shared.id)).toBe("active");
     valueOf(await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: older.credential.id, user }));
-    expect(await statusOf(shared.id)).toBe("disabled");
+    expect(await statusOf(shared.id)).toBe("active");
     expect(await names()).toEqual(["Server"]);
   });
 

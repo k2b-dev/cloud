@@ -44,6 +44,8 @@ export type ViewHandle = {
   rollAt: (at: Point | undefined, frame: { time: number; ms: number }) => boolean;
   /** Moves as little as possible until a place is in the picture, such as the day the keyboard went to. */
   reveal: (spot: Spot) => void;
+  /** The keyboard goes to this time of the chosen day, which was clicked. Only the hours have times. */
+  stand?: (minute: number) => void;
   /**
    * Brings a change of height to its end at once, so that a click in the middle of it counts for the final picture. A
    * glide to another page goes on: `show` takes it over from where it is. With `there` it ends as well, and the picture

@@ -33,6 +33,7 @@ import baselineSchema from "./schema.sql" with { type: "text" };
 import { MAIL_ACTIVITY_FEED_ACTIONS } from "./service/activity-feed";
 import { migrateAttachmentFiles } from "./service/attachment-file-index";
 import { addMailBlobStorage, OBJECT_STORAGE_NAME, OBJECT_STORAGE_VERSION } from "./service/blob-storage-schema";
+import { addCompactSources } from "./service/compact-source-migrate";
 import {
   INTERNAL_NOTES_NAME,
   INTERNAL_NOTES_VERSION,
@@ -980,6 +981,8 @@ export const migrate = async (): Promise<ReplyDraftMigrationResult> => {
         await migrateWorkspacePreferences(tx);
         await migrateWorkflowAi(tx);
       });
+      // On its own: the transaction above can hold its locks for long, and this one stops everybody who stores a message.
+      await addCompactSources(sql);
       // Keep Core's settings lock out of Mail's DDL waits, but retire the override before settings load.
       await sql.begin(async (tx) => {
         await tx`SET LOCAL lock_timeout = '10s'`;

@@ -13,6 +13,7 @@ import type { SQL } from "bun";
 import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { toReleaseSchema } from "../../../test/service-account-release.test-fixture";
+import { brokenRules } from "../../../test/service-account-rules.test-fixture";
 import { migrate as migrateAuth } from "./auth";
 import { CHANGEOVER_STEPS, migrate } from "./service-account-changeover";
 
@@ -283,6 +284,10 @@ const fill = async () => {
   await sql`INSERT INTO auth.groups(id, cn, name, provider) VALUES (${GROUP}::uuid, 'example-group', 'Example group', 'local')`;
   for (const name of ["ada", "fay", "backup", "spaces", "contacts"] as const)
     await sql`INSERT INTO auth.access(service_account_id, permission) VALUES (${account(name)}::uuid, 'write')`;
+  // An account of the organization can manage something, and an app signs in with the key of an app.
+  await sql`INSERT INTO auth.access(service_account_id, permission) VALUES (${account("helper")}::uuid, 'admin')`;
+  await sql`INSERT INTO auth.service_account_credentials(service_account_id, name, kind, public_key, fingerprint)
+    VALUES (${account("inventory")}::uuid, 'Example', 'app_key', ${"A".repeat(43)}, ${"a".repeat(32)})`;
   await sql`INSERT INTO auth.service_account_groups(service_account_id, group_id) VALUES (${account("backup")}::uuid, ${GROUP}::uuid)`;
   await sql`INSERT INTO auth.group_manager_service_accounts(service_account_id, group_id) VALUES (${account("backup")}::uuid, ${GROUP}::uuid)`;
   await sql`INSERT INTO auth.directory_shares(recipient_id, user_id) VALUES (${account("backup")}::uuid, ${user("ada")}::uuid)`;
@@ -503,6 +508,10 @@ databaseSuite()("the changeover to one account for each API key", () => {
       for (const { hash, token } of keys)
         for (const secret of [hash, token.split("_")[1]!, token.split("_")[2]!]) expect(entry).not.toContain(secret);
     }
+  });
+
+  test("after the changeover, every key, grant and mandate follows the rules for its account", async () => {
+    expect(await brokenRules()).toEqual([]);
   });
 
   test("the forecast of the command equals the result", async () => {
@@ -781,6 +790,7 @@ databaseSuite()("the changeover to one account for each API key", () => {
 
     await migrate();
     expect(await rows()).toEqual(before);
+    expect(await brokenRules()).toEqual([]);
     expect(
       await sql`SELECT 1 FROM auth.changeover_disabled_accounts WHERE service_account_id IN (${account}::uuid, ${unused}::uuid)`,
     ).toHaveLength(0);

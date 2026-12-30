@@ -16,6 +16,16 @@ type Shared = Prepared & {
   places?: { type: string; id: string; title: string; level: AgentPlaceLevel }[];
 };
 
+/** An account with all rights of its person acts only under a mandate that is active now. This writes one and returns its id. */
+export const addMandate = async (accountId: string, personId: string): Promise<string> => {
+  const [mandate] = await sql<{ id: string }[]>`
+    INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+    VALUES ('service_account', ${accountId}::uuid, 'core', 'example', ${crypto.randomUUID()}, '{"version": 1}'::jsonb, ${personId}::uuid)
+    RETURNING id`;
+  if (!mandate) throw new Error("The prepared mandate is missing");
+  return mandate.id;
+};
+
 /**
  * Agents with real accounts and people for integration tests, written with plain SQL. Needs a migrated database.
  *
@@ -24,12 +34,14 @@ type Shared = Prepared & {
  * afterAll(() => agents.cleanUp());
  *
  * const anna = await agents.addPerson("Anna Example");
- * const gustav = await agents.addPersonal(anna, { isDefault: true, rules: { "mail.send": "ask" } });
+ * const gustav = await agents.addPersonal(anna, { rules: { "mail.send": "ask" } });
  * const invoices = await agents.addTeam({ grants: [{ principal: { type: "user", userId: anna }, level: "admin" }] });
  * const support = await agents.addPrivateChats();
  * ```
  *
  * A test of an application imports it from `scripts/fixtures/agents`.
+ *
+ * The first agent of a person is the default one, as everywhere in Cloud.
  *
  * `cleanUp()` removes the people and agents from here, with every grant, rule, place and account that they have by then.
  */
@@ -46,7 +58,7 @@ export const prepareAgents = () => {
     return person.id;
   };
 
-  const add = async (kind: AgentKind, ownerUserId: string | null, isDefault: boolean, input: Shared): Promise<Agent> => {
+  const add = async (kind: AgentKind, ownerUserId: string | null, input: Shared): Promise<Agent> => {
     const shortId = createAiShortId();
     const { name = "Example agent", rules = {}, grants = [], places = [] } = input;
     const { privateChats, accountAccess } = AGENT_KINDS[kind];
@@ -60,7 +72,8 @@ export const prepareAgents = () => {
             VALUES (${name}, 'resource_bound', 'core', 'agent', ${shortId}, ${AGENT_RESOURCE_TYPE}, ${shortId}, ${accountAccess},
               'core', ${AGENT_RESOURCE_TYPE}, ${shortId}) RETURNING id`;
       const [row] = await tx<Agent[]>`INSERT INTO ai.agents (short_id, owner_user_id, private_chats, is_default, account_id, name)
-        VALUES (${shortId}, ${ownerUserId}::uuid, ${privateChats}, ${isDefault}, ${account?.id ?? null}::uuid, ${name})
+        VALUES (${shortId}, ${ownerUserId}::uuid, ${privateChats},
+          ${ownerUserId}::uuid IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ai.agents WHERE owner_user_id = ${ownerUserId}::uuid), ${account?.id ?? null}::uuid, ${name})
         RETURNING id, short_id AS "shortId", owner_user_id AS "ownerUserId", private_chats AS "privateChats", is_default AS "isDefault",
           account_id AS "accountId", name, avatar, summary, instructions, model, revision, created_at AS "createdAt",
           updated_at AS "updatedAt"`;
@@ -83,16 +96,16 @@ export const prepareAgents = () => {
 
   return {
     addPerson,
-    addPersonal: (ownerUserId: string, { isDefault = false, ...input }: Prepared & { isDefault?: boolean } = {}) =>
-      add("personal", ownerUserId, isDefault, input),
-    addTeam: (input: Shared = {}) => add("team", null, false, input),
-    addPrivateChats: (input: Shared = {}) => add("private_chats", null, false, input),
+    addPersonal: (ownerUserId: string, input: Prepared = {}) => add("personal", ownerUserId, input),
+    addTeam: (input: Shared = {}) => add("team", null, input),
+    addPrivateChats: (input: Shared = {}) => add("private_chats", null, input),
     cleanUp: async (): Promise<void> => {
       const [agentIds, personIds] = [toPgUuidArray(agents.splice(0)), toPgUuidArray(people.splice(0))];
       await sql.begin(async (tx) => {
         await tx`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM ai.agent_access WHERE agent_id = ANY(${agentIds}::uuid[]))`;
-        await tx`DELETE FROM ai.agents WHERE id = ANY(${agentIds}::uuid[])`;
+        // The people first: the last agent of a person goes only with the person, and so does an account that stayed.
         await tx`DELETE FROM auth.users WHERE id = ANY(${personIds}::uuid[])`;
+        await tx`DELETE FROM ai.agents WHERE id = ANY(${agentIds}::uuid[])`;
       });
     },
   };

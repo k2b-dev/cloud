@@ -9,6 +9,7 @@ import oauthRoutes from "../../../apps/cloud/services/oauth/src/oauth";
 import * as clients from "../../../apps/cloud/services/oauth/src/service/clients";
 import * as refreshTokens from "../../../apps/cloud/services/oauth/src/service/refresh-tokens";
 import { inBrowser, passedOn } from "../../../packages/cloud/src/ai/agents/chat-access.test-fixture";
+import { createPersonalAgent, deletePersonalAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { createObjectServiceAccountAccessRoutes } from "../../../packages/cloud/src/api/object-service-account-access";
 import { createObjectServiceAccountRoutes, objectServiceAccountsPath } from "../../../packages/cloud/src/api/object-service-accounts";
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
@@ -398,6 +399,11 @@ suiteFor(
     const all = (answer: string) => ({ read: answer, write: answer, admin: answer });
     const upTo = (admin: string) => ({ read: "read", write: "write", admin });
     const foreign = async () => accountOfBed(await bed());
+    const personalAgent = async (userId: string) => {
+      const agent = await createPersonalAgent({ userId, name: "Helper" });
+      if (!agent.ok) throw new Error(agent.error.message);
+      return agent.data;
+    };
     const withStatus = async (status: string) => {
       const id = await organizationAccount();
       await sql`UPDATE auth.service_accounts SET status = ${status} WHERE id = ${id}::uuid`;
@@ -430,6 +436,20 @@ suiteFor(
           const made = await serviceAccounts.createUserDelegated({ name: "Laptop", delegatedUserId: await person() });
           if (!made.ok) throw new Error(made.error.message);
           return made.data.id;
+        },
+        answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
+      },
+      "the account of a personal agent": {
+        account: async () => (await personalAgent(await person())).accountId,
+        answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
+      },
+      "the account of a personal agent that was deleted": {
+        account: async () => {
+          const userId = await person();
+          await personalAgent(userId);
+          const { accountId, shortId } = await personalAgent(userId);
+          expect((await deletePersonalAgent({ userId, shortId })).ok).toBe(true);
+          return accountId;
         },
         answers: all("400 SERVICE_ACCOUNT_USES_OWNER_RIGHTS"),
       },

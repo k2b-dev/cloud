@@ -4,6 +4,10 @@ import type { AiModelRequest } from "../../shared/ai-models";
 /** How a reference names an agent, and what its service account is managed for. The id is the `shortId`. */
 export const AGENT_RESOURCE_TYPE = "core.agent";
 
+/** The refusals of the database that a person can run into and that code turns into an answer. */
+export const DEFAULT_AGENT_CONSTRAINT = "ai_agents_keeps_default";
+export const AGENT_ACCOUNT_ENDED_CONSTRAINT = "service_account_agent_ended";
+
 /** The levels of a grant at a shared agent: "Use" and "Manage". The database refuses every other level. */
 export const AGENT_ACCESS_LEVELS = ["read", "admin"] as const;
 export type AgentAccessLevel = (typeof AGENT_ACCESS_LEVELS)[number];
@@ -24,7 +28,7 @@ export type Agent = {
   ownerUserId: string | null;
   privateChats: boolean;
   isDefault: boolean;
-  /** Its one service account. It ends with the agent. */
+  /** Its one service account. That of a shared agent is deleted with it; that of a personal one stays, disabled. */
   accountId: string;
   name: string;
   avatar: AvatarConfig | null;

@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { getProcessApplicationId } from "../_internal/process-identity";
 import { withTransaction } from "../_internal/sql-transaction";
 import { isCodeAccount } from "../access/service-account-facts";
+import { AGENT_ACCOUNT_ENDED_CONSTRAINT } from "../ai/agents/contracts";
 import type { AdminServiceAccount, AdminServiceAccountOwner } from "../contracts/admin-service-accounts";
 import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -12,7 +13,7 @@ import { decodeAccountCategoryEnabled } from "./account-category-policy";
 import { isAccountExpired } from "./account-model";
 import { organizationAccountSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid } from "./accounts/identity";
-import { isUniqueViolation } from "./postgres";
+import { isUniqueViolation, violatedConstraint } from "./postgres";
 import { isLockConflict, isObjectEndedError } from "./resource-end";
 
 export type ServiceAccountKind = "user_delegated" | "resource_bound" | "standalone" | "agent" | "code";
@@ -35,8 +36,8 @@ export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind | null): ki
 /** Whether this account may hold a credential of any kind. Code accounts never do,
  * including API tokens, OAuth clients and app keys. Each credential also checks
  * its own binding (app keys belong only to resource-bound cloud.app accounts).
- * An account without a kind is one of a person with rights of its own: it holds API keys only, and only the functions
- * for API keys accept it.
+ * An account without a kind belongs to a person. One with rights of its own holds API keys only, and only the functions
+ * for API keys accept it. One that Core keeps for an agent of the person holds none.
  */
 export const serviceAccountMayHoldCredentials = (kind: string | null): kind is Exclude<ServiceAccountKind, "code"> =>
   kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
@@ -53,7 +54,7 @@ export type ServiceAccount = {
   /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
   title?: string | null;
   avatarHash?: string | null;
-  /** The older description. Null for an account of a person with rights of its own, which fits none of the kinds. */
+  /** The older description. Null for an account of a person with rights of its own or for a personal agent: neither fits a kind. */
   kind: ServiceAccountKind | null;
   status: ServiceAccountStatus;
   delegatedUserId: string | null;
@@ -176,7 +177,7 @@ export type StoredActor = { kind: string; id: string };
 
 /**
  * A subquery `(kind, id)` with everyone whose entries belong to this caller. Whose something is follows whose rights apply:
- * a person and all accounts that act with all rights of this person are one, also after an account has ended. Everybody
+ * a person and all accounts that act with all rights of this person are one, also after an account was deleted. Everybody
  * else has only the own entries. New entries still store who acted.
  *
  * This never answers whether the caller may read or change an entry. Check that as well.
@@ -188,14 +189,18 @@ export const ownActorsSql = ({ kind, id }: StoredActor) => {
     kind === "user"
       ? self
       : sql`SELECT 'user'::text AS kind, acting.owned_by_user_id AS id FROM auth.service_accounts acting
-          WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'`;
+          WHERE acting.id = ${id}::uuid AND acting.account_access = 'owner'
+          UNION ALL SELECT 'user', gone.person_id FROM auth.deleted_service_accounts gone
+          WHERE gone.id = ${id}::uuid AND gone.access = 'owner' AND gone.person_id IS NOT NULL`;
   return sql`(${self} UNION ${person} UNION SELECT 'service_account', own.id FROM (${person}) person
-    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id)`;
+    JOIN auth.service_accounts own ON own.account_access = 'owner' AND own.owned_by_user_id = person.id
+    UNION SELECT 'service_account', gone.id FROM (${person}) person
+    JOIN auth.deleted_service_accounts gone ON gone.access = 'owner' AND gone.person_id = person.id)`;
 };
 
 /**
  * {@link ownActorsSql} as a list. The first one stays the same for all of them, so it can stand for them in a key: the
- * person, or the caller where no rights of a person apply. The accounts follow, the oldest first.
+ * person, or the caller where no rights of a person apply. The accounts follow, the oldest first, and the deleted ones last.
  */
 export const ownActors = async (actor: StoredActor, db: SQL = sql): Promise<[StoredActor, ...StoredActor[]]> => {
   const [first, ...rest] = await db<StoredActor[]>`
@@ -253,6 +258,8 @@ const MAX_NAME_LENGTH = 120;
  * The account of an app, which is the one that it looks after, or the oldest account at an object that no app keeps for
  * it. An account at an object from before the changeover does not count until its app has taken it over: a key there would
  * open nothing. One that an administrator disabled counts, so that nobody gets around the block with a second account.
+ * After the app has taken it over, the account belongs to one key and never counts: whoever asks for an account that
+ * several keys share would raise the access of this key.
  */
 export const getByResource = async (params: {
   appId: string;
@@ -269,6 +276,7 @@ export const getByResource = async (params: {
       AND (sa.resource_type <> 'cloud.app' OR sa.managed_by_app = sa.app_id)
       AND (sa.managed_by_app IS NULL OR sa.owned_by_type = 'cloud.app')
       AND sa.status <> 'waiting'
+      AND sa.taken_over_at IS NULL
       AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()})
     ORDER BY sa.created_at ASC, sa.id ASC
     LIMIT 1
@@ -304,12 +312,11 @@ export const isActive = async (params: { id: string }, db: SQL = sql): Promise<b
  * browser. A call in another application is a mistake in its code. This stops the mistake, not somebody who writes to the
  * tables.
  */
-export const requireCoreForPerson = (): void => {
+export const requireCoreForPerson = (
+  refusal = "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
+): void => {
   const appId = getProcessApplicationId();
-  if (appId !== undefined && appId !== "core")
-    throw new Error(
-      "The functions that create an account of a person or an API key for one work only in Core: the person does this in the browser. For work of the application, use ensureManagedServiceAccount().",
-    );
+  if (appId !== undefined && appId !== "core") throw new Error(refusal);
 };
 
 /** An account that acts with all rights of its person. A person can have any number of them, one for each API key. */
@@ -365,7 +372,7 @@ export const createOwnOfPerson = async (
 };
 
 /** The changeover to one account for each key disabled the account `sa`, and nobody has enabled it since. */
-const disabledByChangeoverSql = () => sql`EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts changeover
+export const disabledByChangeoverSql = () => sql`EXISTS (SELECT 1 FROM auth.changeover_disabled_accounts changeover
   WHERE changeover.service_account_id = sa.id AND changeover.enabled_at IS NULL)`;
 
 type ResourceBoundInput = { name: string; appId: string; resourceType: string; resourceId: string; createdBy?: string | null };
@@ -556,9 +563,18 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
  */
 export const setStatus = async (params: { id: string; status: "active" | "disabled" }): Promise<Result<ServiceAccountStatus>> => {
   const change = async (tx: SQL): Promise<Result<ServiceAccountStatus>> => {
-    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean }[]>`
-      SELECT status, awaits_app FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
+    const [seen] = await tx<{ taken_over: boolean }[]>`
+      SELECT taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid`;
+    const [account] = await tx<{ status: ServiceAccountStatus; awaits_app: boolean; taken_over: boolean }[]>`
+      SELECT status, awaits_app, taken_over_at IS NOT NULL AS taken_over FROM auth.service_accounts WHERE id = ${params.id}::uuid FOR UPDATE`;
     if (!account) return fail(err.notFound("Service account"));
+    // While this waited, its app gave the other keys accounts of their own. A block here would not reach them.
+    if (account.taken_over && !seen?.taken_over)
+      return fail(
+        err.conflict(
+          "The app of this account has just taken it over, and each of its keys now has its own account. Check them and try again.",
+        ),
+      );
     if (params.status === "active" && account.status === "waiting")
       return fail({
         code: "SERVICE_ACCOUNT_WAITING",
@@ -573,20 +589,27 @@ export const setStatus = async (params: { id: string; status: "active" | "disabl
     return ok(status);
   };
   const changed = await sql.begin(change).catch((error): Result<ServiceAccountStatus> => {
-    if (!isObjectEndedError(error)) throw error;
-    return fail({
-      code: "SERVICE_ACCOUNT_OBJECT_ENDED",
-      status: 409,
-      message: "The object of this account no longer exists, so the account stays disabled.",
-    });
+    if (isObjectEndedError(error))
+      return fail({
+        code: "SERVICE_ACCOUNT_OBJECT_ENDED",
+        status: 409,
+        message: "The object of this account no longer exists, so the account stays disabled.",
+      });
+    if (violatedConstraint(error) === AGENT_ACCOUNT_ENDED_CONSTRAINT)
+      return fail({
+        code: "SERVICE_ACCOUNT_AGENT_ENDED",
+        status: 409,
+        message: "The agent of this account was deleted, so the account stays disabled.",
+      });
+    throw error;
   });
   if (changed.ok) wakeIdentityAccessChanged();
   return changed;
 };
 
 /**
- * Deletes an account with rights of its own. One that acts with all rights of a person stays until the person goes, even
- * after its key has ended: a history shows its name, and what the keys of the person share can be stored under its id.
+ * Deletes an account with rights of its own. One that acts with all rights of a person is not found: only this person
+ * deletes it, with `personServiceAccounts.remove()`, which keeps a record of who did it.
  */
 export const delete_ = async (params: { id: string }): Promise<Result<void>> => {
   const result = await sql`

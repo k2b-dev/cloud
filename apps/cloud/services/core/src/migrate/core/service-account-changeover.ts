@@ -319,17 +319,61 @@ export const CHANGEOVER_STEPS: Step[] = [
 const converted = async (db: SQL) => (await db`SELECT 1 FROM auth.service_account_changeover`).length > 0;
 
 /**
+ * Whether the conversion finds anything: without it a new installation would warn about minutes that it does not take.
+ * The steps run and are recorded all the same. The setup itself writes one entry into the empty log of a new installation.
+ */
+const anythingToConvert = async (db: SQL) => {
+  const [found] = await db<{ any: boolean }[]>`SELECT EXISTS (SELECT 1 FROM auth.service_accounts)
+    OR EXISTS (SELECT 1 FROM audit.events WHERE target_type IS DISTINCT FROM 'account_source')
+    OR EXISTS (SELECT 1 FROM outgoing_mail.messages) AS any`;
+  return found!.any;
+};
+
+/** For the operator who watches the first start. Only fixed texts and durations, never a value from the database. */
+const say = (text: string) => console.log(`[setup] service-account-changeover: ${text}`);
+const since = (startedAt: number) => `${((performance.now() - startedAt) / 1000).toFixed(1)} s`;
+
+/**
  * Converts the accounts and keys from before, once: one account for each key, and scopes no longer limit a key of a
  * person or of the organization. One transaction holds everything, so a stop halfway leaves the database as it was. The
  * record decides whether it runs, never the rows: apps that have not moved yet still create keys the old way afterwards.
  */
 export const migrate = async (db: SQL = sql, steps: readonly Step[] = CHANGEOVER_STEPS): Promise<void> => {
   if (await converted(db)) return;
-  await withTableLock(db, ["auth.service_accounts", "auth.service_account_credentials"], async (tx) => {
-    await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.changeover', 0))`;
-    // Another Core was faster.
-    if (await converted(tx)) return;
-    await tx`LOCK TABLE auth.service_accounts, auth.service_account_credentials IN SHARE ROW EXCLUSIVE MODE`.simple();
-    for (const step of steps) await step.run(tx);
-  });
+  const report = (await anythingToConvert(db)) ? say : () => {};
+  let startedAt: number | undefined;
+  let committing = false;
+  try {
+    await withTableLock(db, ["auth.service_accounts", "auth.service_account_credentials"], async (tx) => {
+      // It can run again after a deadlock.
+      startedAt = undefined;
+      committing = false;
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.changeover', 0))`;
+      // Another Core was faster.
+      if (await converted(tx)) return;
+      await tx`LOCK TABLE auth.service_accounts, auth.service_account_credentials IN SHARE ROW EXCLUSIVE MODE`.simple();
+      startedAt = performance.now();
+      report(
+        "Core converts the service accounts and API keys from before. This runs only once and can take several minutes. " +
+          "Do not stop or restart Core meanwhile: the next start would begin again.",
+      );
+      for (const [index, step] of steps.entries()) {
+        const place = `step ${index + 1} of ${steps.length}, ${step.name}`;
+        const stepStartedAt = performance.now();
+        report(`${place}: begins`);
+        try {
+          await step.run(tx);
+        } catch (error) {
+          report(`${place}: failed after ${since(stepStartedAt)}. The database is as it was before the conversion.`);
+          throw error;
+        }
+        report(`${place}: done after ${since(stepStartedAt)}`);
+      }
+      committing = true;
+    });
+  } catch (error) {
+    if (committing) report("The conversion could not be saved. The next start of Core converts again if nothing was saved.");
+    throw error;
+  }
+  if (startedAt !== undefined) report(`The conversion is done and saved after ${since(startedAt)}.`);
 };

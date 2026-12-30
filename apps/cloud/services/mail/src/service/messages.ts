@@ -6,6 +6,7 @@ import { convert } from "html-to-text";
 import { z } from "zod";
 import type { ConversationView, ConversationWorkStatus, FolderDisplay, MailSearchExpression } from "../contracts";
 import { FILING_FOLDER_ROLES, isAggregatedListing, mailListingOpenOnly, mailSearchOpenWorkTerms } from "../folder-display-rules";
+import { messageHasSource } from "../message-repair-indexes";
 import type { MailSecurityAssessment } from "../security-contracts";
 import {
   admitConversations,
@@ -41,6 +42,7 @@ import {
 import { FOLLOW_UP_VIEWS, isFollowUpConversation, isOpenConversation } from "./follow-up-scope";
 import { listParticipantsQuery, mapListParticipants } from "./list-participants";
 import { mailingListMetadata } from "./mailing-list-metadata";
+import type { OpenRange } from "./message-blobs";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
 import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
@@ -1210,15 +1212,15 @@ const messageDetailSelect = () => sql`
   mc.sanitized_html,
   mc.hydration_error_code,
   ${missingMessageTextSql()} AS text_repair_needed,
-  (
-    mc.source_blob_id IS NOT NULL
-    AND EXISTS (
+  CASE WHEN mc.source_blob_id IS NOT NULL
+    THEN EXISTS (
       SELECT 1
       FROM mail.message_part_blobs source_blob
       WHERE source_blob.id = mc.source_blob_id
         AND source_blob.complete = true
     )
-  ) AS source_available,
+    ELSE ${sql.unsafe(messageHasSource)}
+  END AS source_available,
   COALESCE(reply_to_rows.addresses, '[]'::jsonb) AS reply_to_addresses,
   COALESCE(cc_rows.addresses, '[]'::jsonb) AS cc_addresses,
   mc.selected_headers,
@@ -1452,6 +1454,8 @@ export const getMessage = async ({
 
 export type AttachmentDownload = {
   object?: MailObject;
+  /** Set when the bytes are built while they are sent. */
+  open?: OpenRange;
   blobId: string;
   total: number;
   chunkSize: number;

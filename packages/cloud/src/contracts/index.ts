@@ -56,6 +56,7 @@ export * from "./outgoing-mail";
 export * from "./panel-context";
 export * from "./people";
 export * from "./person-record";
+export * from "./person-service-accounts";
 export * from "./posix";
 export * from "./profile";
 export * from "./pwa";

@@ -625,8 +625,8 @@ databaseSuite()("jobs of agents", () => {
         (name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
       VALUES ('Example', ${anna}::uuid, 'owner', 'core', ${AGENT_RESOURCE_TYPE}, 'takes-id')`;
     await sql`WITH away AS (DELETE FROM ai.agents WHERE id = ${job.agentId}::uuid RETURNING id)
-      INSERT INTO ai.agents (id, short_id, owner_user_id, account_id, name)
-      SELECT away.id, 'takes-id', ${anna}::uuid, account.id, 'Example agent' FROM away, auth.service_accounts account
+      INSERT INTO ai.agents (id, short_id, owner_user_id, is_default, account_id, name)
+      SELECT away.id, 'takes-id', ${anna}::uuid, true, account.id, 'Example agent' FROM away, auth.service_accounts account
       WHERE account.managed_for_id = 'takes-id'`;
     expect(await sql`SELECT short_id FROM ai.agents WHERE id = ${job.agentId}::uuid`.values()).toEqual([["takes-id"]]);
     expect(await read(job.id)).toBeNull();

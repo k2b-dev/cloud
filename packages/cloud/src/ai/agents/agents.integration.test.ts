@@ -3,6 +3,7 @@ import type { SQL } from "bun";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import { createAccess, getEffectivePermission } from "../../server/services/access";
+import { serviceAccounts } from "../../services/service-accounts";
 import { prepareAgents } from "./agents.test-fixture";
 import { migrateCloudAgents } from "./agents-migrate";
 import type { Agent } from "./contracts";
@@ -16,12 +17,18 @@ const answer = (statement: Statement) =>
     (error: { errno?: string; constraint?: string; message: string }) => `${error.errno} ${error.constraint ?? error.message}`,
   );
 const IDENTITY = "23514 An agent keeps its id, its kind, its person and its account";
-const FOREIGN_ACCOUNT = "23514 The account of an agent must be made for exactly this agent";
+const FOREIGN_ACCOUNT = "23514 The account of an agent must be a new one, made for exactly this agent";
 const ACCOUNT_KEPT = "23514 The account of an agent keeps its owner, its access and its agent";
 const ACCOUNT_ID_KEPT = "23514 The ID of a service account never changes. Create a new account instead.";
 const ONLY_SHARED = "23514 Only a shared agent can have grants and places";
 const LEVELS = "23514 An agent has only the levels Use (read) and Manage (admin)";
 const ONE_DEFAULT = "23505 uniq_ai_agents_default";
+const NO_DEFAULT = "23514 ai_agents_keeps_default";
+const ACCOUNT_STAYS = "23514 The account of a personal agent stays until its person is removed";
+const PERSONAL_ACCOUNT_KEPT = "23514 The account of a personal agent keeps its person, its access and its agent";
+const ACCOUNT_ENDED = "23514 service_account_agent_ended";
+const NOTHING_SHARED =
+  "23514 The account of a personal agent acts with the rights of its person, so nothing is shared with it and no group has it";
 
 databaseSuite()("agents in the database", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -67,6 +74,8 @@ databaseSuite()("agents in the database", () => {
 
   test("the kind, the person and the account of an agent never change, everything else can", async () => {
     const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    await agents.addPersonal(anna);
+    // Not the default one, which would keep its person for another reason, too.
     const personal = await agents.addPersonal(anna);
     const team = await agents.addTeam();
     const support = await agents.addPrivateChats();
@@ -96,35 +105,72 @@ databaseSuite()("agents in the database", () => {
     ).toBe("23514 ai_agents_kind_check");
   });
 
-  test("a person has one default agent at most, and only a personal agent can be one", async () => {
-    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
-    const first = await agents.addPersonal(anna, { isDefault: true });
-    const second = await agents.addPersonal(anna);
-    const makeDefault = (agent: Agent) => answer(sql`UPDATE ai.agents SET is_default = true WHERE id = ${agent.id}::uuid`);
+  const makeDefault = (agent: Agent, db: SQL = sql) => db`UPDATE ai.agents SET is_default = true WHERE id = ${agent.id}::uuid`;
+  const takeDefault = (agent: Agent, db: SQL = sql) => db`UPDATE ai.agents SET is_default = false WHERE id = ${agent.id}::uuid`;
+  const deleteAgent = (agent: Agent, db: SQL = sql) => db`DELETE FROM ai.agents WHERE id = ${agent.id}::uuid`;
+  /** What the database says to several statements in one transaction, at the latest at the commit. */
+  const together = (...steps: ((db: SQL) => PromiseLike<unknown>)[]) =>
+    answer({
+      execute: () =>
+        sql.begin(async (tx) => {
+          for (const step of steps) await step(tx);
+        }),
+    });
+  const defaultsOf = async (person: string) =>
+    (await sql<{ id: string }[]>`SELECT id FROM ai.agents WHERE owner_user_id = ${person}::uuid AND is_default`).map((agent) => agent.id);
 
-    expect(await makeDefault(second)).toBe(ONE_DEFAULT);
-    await expect(agents.addPersonal(anna, { isDefault: true })).rejects.toMatchObject({ constraint: "uniq_ai_agents_default" });
-    // Somebody else has a default of their own, and Anna can change hers.
-    await agents.addPersonal(ben, { isDefault: true });
-    await sql`UPDATE ai.agents SET is_default = false WHERE id = ${first.id}::uuid`;
-    expect(await makeDefault(second)).toBe("accepted");
+  test("a person who has agents has exactly one default agent, and only a personal agent can be one", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    const [first, second] = [await agents.addPersonal(anna), await agents.addPersonal(anna)];
+    const ofBen = await agents.addPersonal(ben);
+    expect([first, second, ofBen].map((agent) => agent.isDefault)).toEqual([true, false, true]);
+
+    expect(await answer(makeDefault(second))).toBe(ONE_DEFAULT);
+    expect(await answer(takeDefault(first))).toBe(NO_DEFAULT);
+    expect(await answer(deleteAgent(first))).toBe(NO_DEFAULT);
+    expect(await answer(sql`DELETE FROM ai.agents WHERE owner_user_id = ${anna}::uuid`)).toBe(NO_DEFAULT);
+    // The last agent of a person cannot be deleted at all.
+    expect(await answer(deleteAgent(ofBen))).toBe(NO_DEFAULT);
+    expect(await defaultsOf(anna)).toEqual([first.id]);
+
+    // Another one takes the place, and the order in the transaction does not matter for the rule at its end.
+    expect(
+      await together(
+        (tx) => takeDefault(first, tx),
+        (tx) => makeDefault(second, tx),
+      ),
+    ).toBe("accepted");
+    expect(await defaultsOf(anna)).toEqual([second.id]);
+    expect(
+      await together(
+        (tx) => deleteAgent(second, tx),
+        (tx) => makeDefault(first, tx),
+      ),
+    ).toBe("accepted");
+    expect(await defaultsOf(anna)).toEqual([first.id]);
 
     for (const shared of [await agents.addTeam(), await agents.addPrivateChats()])
-      expect(await makeDefault(shared)).toBe("23514 ai_agents_default_check");
+      expect(await answer(makeDefault(shared))).toBe("23514 ai_agents_default_check");
+  });
+
+  test("nobody gets a first agent that is not the default", async () => {
+    const anna = await agents.addPerson();
+    expect(await answer(addAgent("first", anna, await addAccount("first", anna)))).toBe(NO_DEFAULT);
+    expect(await sql`SELECT 1 FROM ai.agents WHERE owner_user_id = ${anna}::uuid`).toHaveLength(0);
   });
 
   test("two transactions that choose another default at the same moment leave exactly one", async () => {
     const anna = await agents.addPerson();
-    const [first, second] = [await agents.addPersonal(anna), await agents.addPersonal(anna)];
+    const [before, first, second] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addPersonal(anna)];
     const one = await sql.reserve();
     const other = await sql.reserve();
     try {
-      const makeDefault = (db: SQL, agent: Agent) => db`UPDATE ai.agents SET is_default = true WHERE id = ${agent.id}::uuid`;
       const [waiting] = await other<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       await one`BEGIN`;
       await other`BEGIN`;
-      await makeDefault(one, first);
-      const late = answer(makeDefault(other, second));
+      await takeDefault(before, one);
+      await makeDefault(first, one);
+      const late = answer(makeDefault(second, other));
       // The second one stands at the lock of the first before that one ends.
       while (!(await sql`SELECT 1 FROM pg_locks WHERE pid = ${waiting!.pid} AND NOT granted`).length);
       await one`COMMIT`;
@@ -134,7 +180,7 @@ databaseSuite()("agents in the database", () => {
       one.release();
       other.release();
     }
-    expect(await sql`SELECT id FROM ai.agents WHERE owner_user_id = ${anna}::uuid AND is_default`.values()).toEqual([[first.id]]);
+    expect(await defaultsOf(anna)).toEqual([first.id]);
   });
 
   test("a shared agent has the levels Use and Manage, and no way leads to Edit", async () => {
@@ -182,6 +228,7 @@ databaseSuite()("agents in the database", () => {
     const place = { type: "mail.mailbox", id: "invoices", title: "Invoices", level: "read" } as const;
     const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: anna }, level: "read" }], places: [place] });
     const accountId = await addAccount("replaces", anna);
+    await agents.addPersonal(anna);
     await sql`WITH away AS (DELETE FROM ai.agents WHERE id = ${team.id}::uuid RETURNING id)
       INSERT INTO ai.agents (id, short_id, owner_user_id, account_id, name)
       SELECT id, 'replaces', ${anna}::uuid, ${accountId}::uuid, 'Example agent' FROM away`;
@@ -303,11 +350,22 @@ databaseSuite()("agents in the database", () => {
       answer(sql.unsafe(`UPDATE auth.service_accounts SET ${values} WHERE id = '${agent.accountId}'`));
     for (const agent of [personal, team]) expect(await change(agent, "managed_for_id = 'other'")).toBe(ACCOUNT_KEPT);
     expect(await change(personal, `owned_by_user_id = '${ben}'`)).toBe(ACCOUNT_KEPT);
+    expect(await change(personal, "account_access = 'own', managed_by_app = NULL, managed_for_type = NULL, managed_for_id = NULL")).toBe(
+      ACCOUNT_KEPT,
+    );
+    // Nor does another account become the one of a personal agent.
+    const [byHand] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, owned_by_user_id, account_access)
+      VALUES ('Example', ${anna}::uuid, 'own') RETURNING id`;
+    expect(
+      await answer(sql`UPDATE auth.service_accounts SET account_access = 'owner', managed_by_app = 'core', managed_for_type = 'core.agent',
+        managed_for_id = 'byhand' WHERE id = ${byHand!.id}::uuid`),
+    ).toBe(PERSONAL_ACCOUNT_KEPT);
     expect(await change(personal, "managed_for_type = 'core.code'")).toBe(ACCOUNT_KEPT);
     expect(await change(team, "resource_id = 'other', owned_by_id = 'other'")).toBe(ACCOUNT_KEPT);
     for (const agent of [personal, team]) expect(await change(agent, "name = 'New name', status = 'disabled'")).toBe("accepted");
 
-    await sql`DELETE FROM auth.service_accounts WHERE managed_for_type = 'core.agent' AND id NOT IN (SELECT account_id FROM ai.agents)`;
+    await sql`DELETE FROM auth.service_accounts WHERE managed_for_type = 'core.agent' AND account_access = 'own'
+      AND id NOT IN (SELECT account_id FROM ai.agents)`;
     await sql`DELETE FROM auth.service_accounts WHERE kind = 'standalone'`;
   });
 
@@ -320,7 +378,8 @@ databaseSuite()("agents in the database", () => {
       return row!.id;
     };
     const taken = await foreign("1");
-    for (const { accountId } of [await agents.addPersonal(anna), await agents.addTeam()]) {
+    const [personal, team] = [await agents.addPersonal(anna), await agents.addTeam()];
+    for (const { accountId } of [personal, team]) {
       const away = {
         moved: sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${accountId}::uuid RETURNING 1`,
         deleted: sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid RETURNING 1`,
@@ -337,7 +396,7 @@ databaseSuite()("agents in the database", () => {
               (id, name, owned_by_user_id, account_access, managed_by_app, managed_for_type, managed_for_id)
             SELECT ${accountId}::uuid, 'Example', ${ben}::uuid, 'owner', 'core', 'example.thing', '2' FROM away`),
           `${how}, then a new account`,
-        ).toBe(how === "moved" ? ACCOUNT_ID_KEPT : ACCOUNT_KEPT);
+        ).toBe(how === "moved" ? ACCOUNT_ID_KEPT : accountId === personal.accountId ? ACCOUNT_STAYS : ACCOUNT_KEPT);
       }
       expect(await answer(sql`UPDATE auth.service_accounts SET id = gen_random_uuid() WHERE id = ${accountId}::uuid`)).toBe(
         ACCOUNT_ID_KEPT,
@@ -388,7 +447,11 @@ databaseSuite()("agents in the database", () => {
   test("the table of kinds in the code says what the database accepts", async () => {
     const anna = await agents.addPerson();
     const added: Record<AgentKind, () => Promise<Agent>> = {
-      personal: () => agents.addPersonal(anna),
+      // A later one, which is not the default yet.
+      personal: async () => {
+        await agents.addPersonal(anna);
+        return agents.addPersonal(anna);
+      },
       team: () => agents.addTeam(),
       private_chats: () => agents.addPrivateChats(),
     };
@@ -402,9 +465,11 @@ databaseSuite()("agents in the database", () => {
       });
       expect(await accepts(attach(agent, await addAccess(anna, "read"))), `${kind} grant`).toBe(facts.shareable);
       expect(await accepts(addPlace(agent)), `${kind} place`).toBe(facts.shareable);
-      expect(await accepts(sql`UPDATE ai.agents SET is_default = true WHERE id = ${agent.id}::uuid`), `${kind} default`).toBe(
-        facts.canBeDefault,
+      const chosen = await together(
+        (tx) => tx`UPDATE ai.agents SET is_default = false WHERE owner_user_id = ${agent.ownerUserId}::uuid`,
+        (tx) => makeDefault(agent, tx),
       );
+      expect(chosen === "accepted", `${kind} default`).toBe(facts.canBeDefault);
       const [account] = await sql<
         { access: string }[]
       >`SELECT account_access AS access FROM auth.service_accounts WHERE id = ${agent.accountId}::uuid`;
@@ -412,22 +477,169 @@ databaseSuite()("agents in the database", () => {
     }
   });
 
-  test("an account ends with its agent, and cannot be deleted before", async () => {
-    const personal = await agents.addPersonal(await agents.addPerson());
-    const team = await agents.addTeam();
-    const both = [personal.accountId, team.accountId].sort();
-    for (const { accountId } of [personal, team])
-      expect(await answer(sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`)).toBe("23503 agents_account_id_fkey");
-    expect(await accountsLeft(both)).toEqual(both);
-    for (const { id } of [personal, team]) await sql`DELETE FROM ai.agents WHERE id = ${id}::uuid`;
-    expect(await accountsLeft(both)).toEqual([]);
+  const statusOf = async ({ accountId }: Agent) => {
+    const [account] = await sql<{ status: string }[]>`SELECT status FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+    return account?.status ?? "gone";
+  };
+  const deleteAccount = ({ accountId }: Agent) => sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+  const enable = ({ accountId }: Agent, db: SQL = sql) =>
+    db`UPDATE auth.service_accounts SET status = 'active' WHERE id = ${accountId}::uuid`;
+
+  test("the account of a shared agent ends with it, that of a personal one is disabled and stays, and neither goes before", async () => {
+    const anna = await agents.addPerson();
+    await agents.addPersonal(anna);
+    const [personal, team] = [await agents.addPersonal(anna), await agents.addTeam()];
+    for (const agent of [personal, team]) expect(await answer(deleteAccount(agent))).toBe("23503 agents_account_id_fkey");
+    // An administrator can stop the account of an agent and start it again as long as the agent exists.
+    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${personal.accountId}::uuid`;
+    expect(await answer(enable(personal))).toBe("accepted");
+
+    for (const agent of [personal, team]) await deleteAgent(agent);
+    expect([await statusOf(personal), await statusOf(team)]).toEqual(["disabled", "gone"]);
+    expect(await answer(deleteAccount(personal))).toBe(ACCOUNT_STAYS);
+    expect(await answer(enable(personal))).toBe(ACCOUNT_ENDED);
+    // It still says for whom and for what it was made, and changes neither.
+    for (const change of ["managed_for_id = 'other'", "managed_for_type = 'core.code'", `owned_by_user_id = '${await agents.addPerson()}'`])
+      expect(await answer(sql.unsafe(`UPDATE auth.service_accounts SET ${change} WHERE id = '${personal.accountId}'`)), change).toBe(
+        PERSONAL_ACCOUNT_KEPT,
+      );
+    expect(await answer(sql`UPDATE auth.service_accounts SET name = 'New name' WHERE id = ${personal.accountId}::uuid`)).toBe("accepted");
+    expect(await statusOf(personal)).toBe("disabled");
+  });
+
+  test("the id of a personal agent is never given twice, also not after the agent is gone", async () => {
+    const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
+    for (const person of [anna, ben]) await agents.addPersonal(person);
+    const gone = await agents.addPersonal(anna);
+    const { shortId, accountId } = gone;
+    expect(await answer({ execute: () => addAccount(shortId, ben) })).toBe("23505 uniq_service_accounts_agent");
+    await deleteAgent(gone);
+    // For the same person, for somebody else, for a shared agent, or with the account that was left behind.
+    expect(await answer({ execute: () => addAccount(shortId, anna) })).toStartWith("23505 uniq_service_accounts_");
+    for (const owner of [ben, null])
+      expect(await answer({ execute: () => addAccount(shortId, owner) })).toBe("23505 uniq_service_accounts_agent");
+    expect(await answer(addAgent(shortId, anna, accountId))).toBe(FOREIGN_ACCOUNT);
+
+    const again = await agents.addPersonal(anna);
+    expect(
+      await answer(sql`WITH away AS (DELETE FROM ai.agents WHERE id = ${again.id}::uuid RETURNING *)
+        INSERT INTO ai.agents (short_id, owner_user_id, account_id, name) SELECT short_id, owner_user_id, account_id, name FROM away`),
+    ).toBe(FOREIGN_ACCOUNT);
+  });
+
+  test("the account of a personal agent gets no grant and no key, and no group has it, also after the agent is gone", async () => {
+    const anna = await agents.addPerson();
+    await agents.addPersonal(anna);
+    const [kept, gone, team] = [await agents.addPersonal(anna), await agents.addPersonal(anna), await agents.addTeam()];
+    await deleteAgent(gone);
+    const [group] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.groups (cn, name, provider) VALUES ('example', 'example', 'local') RETURNING id`;
+    const places = {
+      member: (accountId: string) =>
+        sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${accountId}::uuid, ${group!.id}::uuid)`,
+      manager: (accountId: string) =>
+        sql`INSERT INTO auth.group_manager_service_accounts (service_account_id, group_id) VALUES (${accountId}::uuid, ${group!.id}::uuid)`,
+      grant: (accountId: string) => sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'read')`,
+    };
+    try {
+      const { data: free } = (await serviceAccounts.createStandalone({ name: "Example" })) as { data: { id: string } };
+      for (const [place, add] of Object.entries(places)) expect(await answer(add(free.id)), place).toBe("accepted");
+      for (const { accountId } of [kept, gone]) {
+        for (const [place, add] of Object.entries(places)) expect(await answer(add(accountId)), place).toBe(NOTHING_SHARED);
+        for (const permission of ["none", "write"])
+          expect(
+            await answer(sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, ${permission})`),
+          ).toBe(NOTHING_SHARED);
+        expect(
+          await answer(sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'admin')`),
+        ).toStartWith("23514 ");
+        // Nor does it take the place of an account that has one.
+        for (const table of ["access", "service_account_groups", "group_manager_service_accounts"])
+          expect(
+            await answer(
+              sql.unsafe(`UPDATE auth.${table} SET service_account_id = '${accountId}' WHERE service_account_id = '${free.id}'`),
+            ),
+            table,
+          ).toBe(NOTHING_SHARED);
+        expect(
+          await answer(sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash)
+            VALUES (${accountId}::uuid, 'Example', 'api_token', ${accountId.slice(0, 24)}, 'hash')`),
+        ).toBe("23514 An app manages this account, so it cannot hold credentials");
+        // The function says it in words for the person who shares, at every level and also at a shared agent.
+        for (const permission of ["read", "write", "admin"] as const)
+          expect(await createAccess({ principal: { type: "service_account", serviceAccountId: accountId }, permission })).toMatchObject(
+            accountId === gone.accountId
+              ? { ok: false, error: { status: 404 } }
+              : { ok: false, error: { status: 400, message: expect.stringContaining("share with the person instead") } },
+          );
+      }
+      await expect(
+        agents.addTeam({ grants: [{ principal: { type: "service_account", serviceAccountId: kept.accountId }, level: "read" }] }),
+      ).rejects.toThrow("share with the person instead");
+      // A shared agent has rights of its own, so all three are open to it.
+      for (const [place, add] of Object.entries(places)) expect(await answer(add(team.accountId)), place).toBe("accepted");
+      await serviceAccounts.delete({ id: free.id });
+    } finally {
+      await sql`DELETE FROM auth.groups WHERE id = ${group!.id}::uuid`;
+    }
+  });
+
+  test("an account that is enabled while its agent is deleted ends disabled, whoever comes first", async () => {
+    const anna = await agents.addPerson();
+    await agents.addPersonal(anna);
+    const stopped = async () => {
+      const agent = await agents.addPersonal(anna);
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${agent.accountId}::uuid`;
+      return agent;
+    };
+    for (const isolation of ["READ COMMITTED", "REPEATABLE READ"]) {
+      // With an older view of the data nobody enables such an account, so there only the deletion can come first.
+      for (const deleteFirst of isolation === "READ COMMITTED" ? [true, false] : [true]) {
+        const agent = await stopped();
+        const one = await sql.reserve();
+        const other = await sql.reserve();
+        const label = `${isolation}, ${deleteFirst ? "deleted" : "enabled"} first`;
+        try {
+          const [waiting] = await other<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+          for (const db of [one, other]) {
+            await db.unsafe(`BEGIN ISOLATION LEVEL ${isolation}`);
+            await db`SELECT 1 FROM ai.agents LIMIT 1`;
+          }
+          const steps = [(db: SQL) => deleteAgent(agent, db), (db: SQL) => enable(agent, db)];
+          if (!deleteFirst) steps.reverse();
+          await steps[0]!(one);
+          const late = answer(steps[1]!(other));
+          while (!(await sql`SELECT 1 FROM pg_locks WHERE pid = ${waiting!.pid} AND NOT granted`).length);
+          await one`COMMIT`;
+          const said = await late;
+          if (isolation === "REPEATABLE READ") expect(said, label).toStartWith("40001 ");
+          else expect(said, label).toBe(deleteFirst ? ACCOUNT_ENDED : "accepted");
+          await other.unsafe(said === "accepted" ? "COMMIT" : "ROLLBACK");
+        } finally {
+          one.release();
+          other.release();
+        }
+        expect(await sql`SELECT 1 FROM ai.agents WHERE id = ${agent.id}::uuid`, label).toHaveLength(0);
+        expect(await statusOf(agent), label).toBe("disabled");
+      }
+    }
+    const agent = await stopped();
+    const enabling = sql.begin("ISOLATION LEVEL REPEATABLE READ", async (db) => {
+      await enable(agent, db);
+    });
+    await expect(enabling).rejects.toMatchObject({ errno: "25000" });
+    expect(await statusOf(agent)).toBe("disabled");
   });
 
   test("a deleted person takes the personal agents and their accounts along, and a shared agent stays", async () => {
     const [anna, ben] = [await agents.addPerson(), await agents.addPerson()];
     const principal = { type: "user", userId: anna } as const;
-    const gustav = await agents.addPersonal(anna, { isDefault: true, rules: { "mail.send": "ask" } });
+    const gustav = await agents.addPersonal(anna, { rules: { "mail.send": "ask" } });
     const second = await agents.addPersonal(anna);
+    const deleted = await agents.addPersonal(anna);
+    await deleteAgent(deleted);
+    expect(await statusOf(deleted)).toBe("disabled");
     const ofBen = await agents.addPersonal(ben);
     const place = { type: "mail.mailbox", id: "invoices", title: "Invoices", level: "read" } as const;
     const team = await agents.addTeam({ grants: [{ principal, level: "admin" }], rules: { "mail.send": "never" }, places: [place] });
@@ -437,7 +649,7 @@ databaseSuite()("agents in the database", () => {
     expect(await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid RETURNING id`).toHaveLength(1);
     const left = await sql<{ id: string }[]>`SELECT id FROM ai.agents`;
     expect(left.map((agent) => agent.id).sort()).toEqual([ofBen.id, team.id].sort());
-    expect(await accountsLeft([gustav, second, ofBen, team].map((agent) => agent.accountId))).toEqual(
+    expect(await accountsLeft([gustav, second, deleted, ofBen, team].map((agent) => agent.accountId))).toEqual(
       [ofBen.accountId, team.accountId].sort(),
     );
     // Only the grant of the person is gone. What the person set for the team stays without the name.
@@ -477,17 +689,14 @@ databaseSuite()("agents in the database", () => {
   });
 
   test("the account of a team agent is stopped as every managed account is: no key and no Manage", async () => {
-    const team = await agents.addTeam();
-    const personal = await agents.addPersonal(await agents.addPerson());
-    for (const { accountId } of [team, personal]) {
-      expect(
-        await answer(sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash)
-          VALUES (${accountId}::uuid, 'Example', 'api_token', ${accountId.slice(0, 24)}, 'hash')`),
-      ).toBe("23514 An app manages this account, so it cannot hold credentials");
-      expect(await answer(sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'admin')`)).toStartWith(
-        "23514 ",
-      );
-    }
+    const { accountId } = await agents.addTeam();
+    expect(
+      await answer(sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash)
+        VALUES (${accountId}::uuid, 'Example', 'api_token', ${accountId.slice(0, 24)}, 'hash')`),
+    ).toBe("23514 An app manages this account, so it cannot hold credentials");
+    expect(await answer(sql`INSERT INTO auth.access (service_account_id, permission) VALUES (${accountId}::uuid, 'admin')`)).toStartWith(
+      "23514 ",
+    );
   });
 
   test("a second start changes nothing, and the prepared agents leave nothing behind", async () => {
@@ -512,7 +721,7 @@ databaseSuite()("agents in the database", () => {
     const mine = prepareAgents();
     const anna = await mine.addPerson();
     const grants = [{ principal: { type: "user", userId: anna }, level: "read" }] as const;
-    await mine.addPersonal(anna, { isDefault: true });
+    await mine.addPersonal(anna);
     await mine.addTeam({ grants: [...grants] });
     await mine.addPrivateChats({ grants: [...grants] });
     expect(await count()).toMatchObject({ agents: Number(empty.agents) + 3, accounts: Number(empty.accounts) + 3 });

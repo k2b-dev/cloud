@@ -107,8 +107,8 @@ Four things can surprise people:
 
 ## Tables for agents
 
-Core creates the tables of agents when it starts. Cloud does not write to them yet, and
-people notice nothing.
+Core creates the tables of agents when it starts. Every person gets a personal agent
+called Gustav. Nothing uses the agent yet, and people notice nothing.
 
 | Table in the schema `ai` | What it holds |
 | --- | --- |
@@ -124,12 +124,28 @@ with plain SQL:
 
 - a change of the kind, the person or the account of an agent
 - a second default agent of one person, or a shared agent as the default
+- a person who has agents and no default agent. So nobody can delete the default agent
+  before another agent is the default, and the last agent goes only with the person
 - a grant or a place at a personal agent
 - the level "Edit" (`write`) at any agent, also when a grant that exists is changed
 - an account that was not made for exactly this agent
 
-An account ends with its agent. A personal agent ends with its person. You cannot delete
-the row of an account that still has an agent.
+What happens to the account of an agent depends on the kind of the agent:
+
+| Event | Personal agent | Shared agent |
+| --- | --- | --- |
+| Somebody deletes the agent | The database disables the account in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account |
+| The person is removed | Their agents and all accounts of those agents go too, also the disabled ones | The agent continues |
+
+The database also protects the account of a personal agent when somebody writes with
+plain SQL:
+
+- Nobody can delete the account while its person exists.
+- Nobody can enable the account of a deleted agent.
+- Nobody can give it access to an object, put it into a group or make it the manager of
+  a group.
+- It gets no API key.
+- No other agent gets the ID of a deleted personal agent.
 
 The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
 until a later release:
@@ -166,13 +182,45 @@ the person or the service account that gave it is deleted, and keeps only their 
 turn until a later release, and it can only name a job of the same chat. Core adds both
 columns without reading the tables, and builds no index for them yet.
 
-Only Core uses these tables. An application with a database role of its own needs no
-rights on them.
+Only Core writes to these tables. The Assistant reads two columns of `ai.agents` when its page
+opens. If it has a database role of its own,
+[grant it this right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+No other application needs rights on these tables.
+
+### When a person gets their agent
+
+A person who opens the Assistant and has no agent gets one from Core. This also applies to
+the Assistant in the Cloud app on a phone, and to the panel that shows the Assistant in other
+applications. If Core refuses or does not answer
+within two seconds, the page opens without an agent and the next opening tries again. The log
+of the Assistant then has one line: "The Assistant could not find or create the agent of a
+person." The error in this line says why. `permission denied for table agents` means that the
+database role of the Assistant lacks the right to read `ai.agents`.
+
+### The conversion of old data
 
 As the last step of its start, Core converts old data to agents. The conversion runs once,
 in one transaction. If a step fails, all data stays as it was, Core does not start, and the
-log names the step. In this release the conversion has no steps, and Core only records that
-it ran.
+log names the step.
+
+| Step | What it does |
+| --- | --- |
+| `default agents` | Gives a default agent called Gustav to every person who has no agent and has old data |
+
+Old data is a chat, also an archived one, a wake-up, something that Gustav has learned, a
+learning run, or Code that the person owns. People who are locked or have expired get an
+agent too, because their data stays. A chat without a person gets none.
+
+The log of Core then has the line `✓ agents: default agents, created <number>`. To list the
+people with an agent and their accounts:
+
+```sql
+SELECT person.uid, agent.name, agent.is_default, account.status
+FROM ai.agents agent
+JOIN auth.users person ON person.id = agent.owner_user_id
+JOIN auth.service_accounts account ON account.id = agent.account_id
+ORDER BY person.uid, agent.name;
+```
 
 ## Code downloads come from the checker, not the route's name
 
