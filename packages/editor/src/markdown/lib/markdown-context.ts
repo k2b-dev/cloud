@@ -1,5 +1,5 @@
-import { findMarkdownInfoBlocks, type MarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
-import { Lexer, Tokenizer } from "marked";
+import { findMarkdownInfoBlocks, type MarkdownInfoBlock, markdownTokenizer, scanMarkdownInfoBlock } from "@k2b/ui";
+import { Lexer, type Tokenizer } from "marked";
 import { isIndentedCodeLine, openingCodeFence } from "./markdown-fences";
 
 export const NOTEBOOK_DIRECTIVE_START = /^ {0,3}:::/;
@@ -10,7 +10,7 @@ const lineEnd = (source: string, from: number): number => {
   return end < 0 ? source.length : end;
 };
 const blockTokenizer = () => {
-  const tokenizer = new Tokenizer({ gfm: true });
+  const tokenizer = markdownTokenizer();
   // Wire the public tokenizer to its lexer without parsing ordinary paragraphs.
   new Lexer({ gfm: true, tokenizer }).blockTokens("");
   return tokenizer;

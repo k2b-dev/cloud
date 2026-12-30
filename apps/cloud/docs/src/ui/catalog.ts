@@ -659,6 +659,7 @@ export const documentedOnlyUiCatalogExports = {
   markdownReferenceIcon: "Documented reference-pill icon helper for renderers that build pills themselves.",
   markdownReferenceType: "Documented reference-pill type helper for renderers that build pills themselves.",
   markdownReferenceTypeLabel: "Documented reference-pill accessible type name for renderers that build pills themselves.",
+  markdownTokenizer: "Documented MarkdownView tokenizer for renderers with their own marked instance and without info blocks.",
   markStandaloneLinks: "Documented MarkdownView standalone-link marker for renderers with their own marked instance.",
   normalizeAppWorkspaceLayoutState: "Documented AppWorkspace persisted-state helper.",
   isPanesItemVisible: "Documented Panes visibility helper.",

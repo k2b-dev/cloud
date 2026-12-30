@@ -449,7 +449,7 @@ describe("Markdown blank lines", () => {
 
   test("preserves trailing code newlines in a quote with an unclosed fence", () => {
     const result = content("> a\n>\n>\n> ```\n> code\n>\n>\n>");
-    expect(result.html).toMatch(/<pre\b[^>]*>code\n\n<\/pre>/);
+    expect(result.html).toMatch(/<pre\b[^>]*>code\n\n\n<\/pre>/);
     expect(spacers(result.html)).toHaveLength(1);
   });
 

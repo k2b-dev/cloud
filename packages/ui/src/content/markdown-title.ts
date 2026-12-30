@@ -1,4 +1,7 @@
-import { marked, type Token } from "marked";
+import { Marked, type Token } from "marked";
+import { markdownTokenizer } from "./markdown-signs";
+
+const marked = new Marked().setOptions({ tokenizer: markdownTokenizer() });
 
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 

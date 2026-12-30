@@ -52,6 +52,26 @@ test("blocks start and end where marked itself starts and ends them", () => {
   expect(lazy).toBeGreaterThan(500);
 });
 
+test.each([
+  "> [!note] Box\n> - Item\nmore\n\nText",
+  "> [!note] Box\n> - # Heading\nText",
+  "> [!note] Box\n> - > Quote\n> more\nmore\n\nText",
+  "> [!note] Box\n> - > # Heading\nText",
+  "> [!note] Box\n> - > - Item\n>   > more\n> more\nmore\n\nText",
+  "> [!note] Box\n> - > - # Heading\nText",
+  "> [!note] Box\n> - > - Item\n> - # Heading\nText",
+])("a box goes as far as its last list: %j", (source) => {
+  const [quote] = new Lexer({ gfm: true }).lex(source);
+  const [box, ...more] = findMarkdownInfoBlocks(source);
+  expect(more).toEqual([]);
+  expect(source.slice(0, box!.length).trimEnd()).toBe(quote!.raw.trimEnd());
+});
+
+test("a list that ends with a heading ends its quote, and the box below is found", () => {
+  const source = "> - # Heading\n  Text\n> [!note] Box\n> Text";
+  expect(findMarkdownInfoBlocks(source).map(({ from }) => from)).toEqual([source.indexOf("> [!note]")]);
+});
+
 test("the finder finds the boxes that a page draws", () => {
   const page = new Marked(markdownInfoBlocks());
   let drawn = 0;

@@ -1,0 +1,18 @@
+---
+"@k2b/ui": patch
+"@k2b/editor": patch
+"@k2b/cloud": patch
+"@k2b/cloud-product": patch
+---
+
+Cloud and its packages read Markdown with `marked` 18.4.4, and a few texts look different:
+
+- A table directly under a list item, quote or box needs a blank line above it, in the editor and everywhere else. Without one, its lines show as text of the list item, quote or box. The text itself does not change, and links stay links.
+- In a list item, a further line that starts with a number other than 1, such as `2. Item` or `404.`, stays text, and so does a line that holds only `1.` or `*`. Before, it started a list inside the item. Leave an empty line above it to start one.
+- A code block keeps the empty lines at its end.
+- An address that directly follows a letter, such as `seehttps://example.org`, is no longer a link.
+- A line that holds only a no-break space is text, not an empty line, and `#` needs an ordinary space after it to start a heading. The editor reads both that way already.
+- A line directly below a list item belongs to that item also when four spaces follow its sign, or when the line above it is indented four spaces more than the text of the item. The editor shows it that way already. Leave an empty line to end the list.
+- In a list item, a paragraph that is indented four spaces more than the text of the item is shown as code, as in the editor, also when a line of the paragraph above it is indented that far.
+- A line without a sign below a list that ends with an empty item, code, a heading or a table no longer belongs to the quote or list above it.
+- In a quote inside a quote or a list item, a new paragraph or list that starts with `> ` and a tab can be shown as code, or as text of the line above it, for example after `> > `, `- > ` or `1. > `.

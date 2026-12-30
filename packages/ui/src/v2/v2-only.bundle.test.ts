@@ -19,6 +19,7 @@ const allowed: Record<string, number> = {
   "content/markdown-info-blocks.ts": 7_200,
   "content/markdown-links.ts": 3_600,
   "content/markdown-reference-messages.ts": 700,
+  "content/markdown-signs.ts": 2_200, // 2,197 B, our own rule for the signs of lists and quotes, measured 1.1.2027
   "inputs/date-input.ts": 6_600, // formatDateInput, parseDateInput
   "inputs/date-picker.ts": 450, // dateKey, isCalendarDay, isDateKey
   "inputs/emoji/emoji-index.ts": 2_600, // every-export island imports standalone `EmojiPicker` directly; Reactions loads it lazily; the data loads on first open (2,050 B, 01.12.2026)

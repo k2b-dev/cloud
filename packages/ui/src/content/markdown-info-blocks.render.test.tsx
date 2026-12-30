@@ -392,6 +392,15 @@ describe("Info blocks in the form of a quote", () => {
     }
   });
 
+  test("a line without a sign that looks like an underline or a part of a table goes on with the text of the block", () => {
+    for (const line of ["===", "---|---"]) {
+      const bodyHtml = `<p>First words\n${line}\nlast line</p>\n`;
+      expect(renderSafeMarkdown(`> [!note]\n> First words\n${line}\nlast line`), line).toBe(
+        renderMarkdownInfoBlock({ type: "note", word: "note", bodyHtml }),
+      );
+    }
+  });
+
   test("a word or a title adds no HTML, whatever it holds", () => {
     const hostile = [
       '"><img src=x onerror=alert(1)>',

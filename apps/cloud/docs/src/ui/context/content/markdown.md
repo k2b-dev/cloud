@@ -22,6 +22,7 @@ import {
   findMarkdownInfoBlocks,
   MARKDOWN_CALLOUT_CLASSES,
   markdownInfoBlocks,
+  markdownTokenizer,
   renderMarkdownInfoBlock,
   scanMarkdownInfoBlock,
 } from "@k2b/ui";
@@ -130,6 +131,11 @@ This grammar and markup are one implementation: `MarkdownView` and every
 renderer built on the exports below produce the same blocks. A renderer may be
 stricter about one case and mark a block without its closing line as invalid,
 so the author sees what to fix.
+
+Our own rule for the signs of lists and quotes reads the same text as the one
+in the new version. It is part of `markdownInfoBlocks`; a renderer without info
+blocks calls `marked.setOptions({ tokenizer: markdownTokenizer() })` on its own
+instance.
 
 A renderer with its own `marked` instance adds `markdownInfoBlocks({ locale })`;
 its body still runs through that instance's renderer and sanitizer. Locales

@@ -1,4 +1,5 @@
-import { Lexer, type Token, Tokenizer, type Tokens } from "marked";
+import { Lexer, type Token, Tokenizer, type Tokens, type TokensList } from "marked";
+import { withSigns } from "./markdown-signs";
 
 /** End of the line that starts at `from`, without its line break. */
 const lineEnd = (source: string, from: number): number => {
@@ -20,9 +21,8 @@ const paragraphLength = (source: string, rule: RegExp): number => {
   return end;
 };
 
-/** The heading with a line of `=` or `-` below it that starts `source`, as marked's rule reads it. */
-const underlinedHeading = (source: string): string[] | null => {
-  const rule = Lexer.rules.block.gfm.lheading;
+/** The heading with a line of `=` or `-` below it that starts `source`, as marked's `rule` reads it. */
+const underlinedHeading = (source: string, rule: RegExp): string[] | null => {
   const underline = /\n {0,3}(=+|-+)[ \t]*(?:\n+|$)/y;
   let end = lineEnd(source, 0);
   if (!rule.test(`${source.slice(0, end)}\n=`)) return null;
@@ -48,33 +48,60 @@ class LineRule extends RegExp {
   }
 }
 
-export const PARAGRAPH_BY_LINE = new LineRule((source) => {
-  const raw = source.slice(0, paragraphLength(source, Lexer.rules.block.gfm.paragraph));
-  return [raw, raw];
-});
+const paragraphByLine = (ruleFor: (source: string) => RegExp) =>
+  new LineRule((source) => {
+    const raw = source.slice(0, paragraphLength(source, ruleFor(source)));
+    return [raw, raw];
+  });
 
-const LINE_RULES = {
-  lheading: new LineRule(underlinedHeading),
-  paragraph: PARAGRAPH_BY_LINE,
+const { gfm, normal } = Lexer.rules.block;
+
+export const PARAGRAPH_BY_LINE = paragraphByLine(() => gfm.paragraph);
+
+/** Whether `source` starts like a table. Once marked reads a paragraph there, no table follows in it. */
+const startsLikeTable = (source: string): boolean => {
+  const lines = `x\n${source.slice(0, lineEnd(source, lineEnd(source, 0) + 1) + 1)}`;
+  return gfm.paragraph.exec(lines)?.[0] === "x" && normal.paragraph.exec(lines)?.[0] !== "x";
 };
 
-/** Stands in for the lexer of a list, whose lines alone tell where it ends. */
-const unread = Object.assign(new Lexer({ gfm: true }), { blockTokens: () => [] });
+const LINE_RULES = {
+  // `blockquote()` below finds the lines of a quote itself. This rule is for a source that holds one quote and nothing else.
+  blockquote: new LineRule((source) => [source]),
+  lheading: new LineRule((source) => underlinedHeading(source, gfm.lheading)),
+  lheadingAfterDef: new LineRule((source) => underlinedHeading(source, gfm.lheadingAfterDef)),
+  paragraph: paragraphByLine((source) => (startsLikeTable(source) ? normal : gfm).paragraph),
+};
 
-/** The spaces up to the next tab stops in place of the tabs of `whitespace`, which starts at `column`. */
-const expandTabs = (whitespace: string, column: number): string => {
+/** Signs of quotes and lists at the start of a line, with the space around them. */
+const SIGNS = /^(?:[ \t>]|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))*/;
+
+/** Spaces up to the next tab stop in place of each tab among the signs of `line`. */
+const expandTabs = (line: string): string => {
+  if (!line.includes("\t")) return line;
+  const signs = SIGNS.exec(line)![0];
   let expanded = "";
-  for (const char of whitespace) expanded += char === "\t" ? " ".repeat(4 - ((column + expanded.length) % 4)) : char;
-  return expanded;
+  for (const char of signs) expanded += char === "\t" ? " ".repeat(4 - (expanded.length % 4)) : char;
+  return expanded + line.slice(signs.length);
 };
 
 const QUOTE_LINE = /^ {0,3}>/;
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 
 /** No text nests its quotes deeper on purpose; below that depth, every line that may continue a quote does. */
 const MAX_DEPTH = 100;
 
 /** Blocks that a line without `>` below them cannot continue. */
 const ENDS_QUOTE = new Set(["code", "heading", "hr", "html", "table"]);
+
+/**
+ * Lists in quotes rarely hold more text than this, counted anew on every level; beyond that, a line without a sign goes on
+ * with the list.
+ */
+const LIST_TEXT = 20_000;
+const EACH_TEXT = 100;
+
+/** Stands for text that nobody reads: a line without a sign can continue it. */
+const UNREAD: Token = { type: "text", raw: "x", text: "x" };
 
 /** Line `index` of a text, or undefined below its end. */
 type LineAt = (index: number) => string | undefined;
@@ -114,9 +141,11 @@ class QuoteLines {
   /** A line without `>` can only continue a paragraph. */
   private readSign(line: string | undefined): void {
     const sign = line === undefined ? null : QUOTE_LINE.exec(line);
-    // Only spaces and tabs leave a line empty in Markdown; a no-break space is a word.
-    if (sign) this.paragraph = /[^ \t]/.test(line!.slice(sign[0].length));
-    else if (line === undefined || !this.paragraph) this.ended = true;
+    if (sign) {
+      const text = line!.slice(sign[0].length);
+      // Only spaces and tabs leave a line empty in Markdown; a no-break space is a word. Code in the first line is no paragraph.
+      this.paragraph = /[^ \t]/.test(text) && (this.signs.length > 0 || !text.startsWith("     "));
+    } else if (line === undefined || !this.paragraph) this.ended = true;
     else {
       const lineBreak = this.lineAt(this.signs.length + 1) === undefined ? "" : "\n";
       this.ended = Lexer.rules.block.gfm.blockquote.exec(`> x\n${line}${lineBreak}`)![0].length === 4;
@@ -150,6 +179,15 @@ class QuoteLines {
 export class BlockTokenizer extends Tokenizer {
   private depth = 0;
 
+  /** Whether the text is inside a list whose last block decides about the lines below it. */
+  private listed = false;
+
+  /** Whether a line without a sign can continue a list in a quote. */
+  private readonly goesOn = new WeakMap<Token, () => boolean>();
+
+  /** How much of that text is left. */
+  private left = LIST_TEXT;
+
   /** The lines below the text that is read inside a quote. A quote at the end of that text goes on with them. */
   private below: LineAt | undefined;
 
@@ -157,79 +195,134 @@ export class BlockTokenizer extends Tokenizer {
   private taken = 0;
 
   override list(source: string): Tokens.List | undefined {
-    const lexer = this.lexer;
-    this.lexer = unread;
+    const { depth, lexer } = this;
+    const { state } = lexer;
+    let item = "";
+    let start = {};
+    const blockTokens = (text: string): TokensList => {
+      item = text;
+      start = { lineColumn: state.lineColumn, lastToken: state.lastToken, top: false };
+      return Object.assign([], { links: {} });
+    };
+    this.lexer = Object.assign<Lexer, Pick<Lexer, "blockTokens">>(Object.create(lexer), { blockTokens });
     const list = super.list(source);
     this.lexer = lexer;
+    if (!list || !state.inBlockquote || depth >= MAX_DEPTH) return list;
+    let known: boolean | undefined;
+    const read = (): boolean => {
+      if (!this.mayRead(item)) return true;
+      const { below, listed, depth: asked } = this;
+      const before = { ...state };
+      Object.assign(this, { below: undefined, listed: true, depth: depth + 1 });
+      Object.assign(state, start);
+      const ends = this.endsInParagraph(lexer.blockTokens(item, []));
+      Object.assign(this, { below, listed, depth: asked });
+      Object.assign(state, before);
+      return ends;
+    };
+    this.goesOn.set(list, () => (known ??= read()));
     return list;
+  }
+
+  private mayRead(text: string): boolean {
+    const size = text.length + EACH_TEXT;
+    if (size > this.left) return false;
+    this.left -= size;
+    return true;
+  }
+
+  /** Whether a line without a sign can continue the last of these blocks, also inside lists and quotes. */
+  private endsInParagraph(tokens: Token[] = []): boolean {
+    const last = tokens.findLast((token) => token.type !== "space" || token.raw.includes("\n"));
+    if (!last || last.type === "space" || last.raw.endsWith("\n")) return false;
+    if (last.type === "list") return this.goesOn.get(last)?.() ?? true;
+    if (last.type === "blockquote") return this.endsInParagraph(last.tokens);
+    return ["paragraph", "text", "def"].includes(last.type);
   }
 
   override blockquote(source: string): Tokens.Blockquote | undefined {
     if (!QUOTE_LINE.test(source)) return undefined;
     const { below, depth } = this;
     const { state } = this.lexer;
-    const { top } = state;
+    const { top, inBlockquote, lastToken } = state;
     const quote = new QuoteLines(source, below);
     const { lines } = quote;
-    const texts: string[] = [];
+    const inside: LineAt = (index) => {
+      if (!quote.has(index)) return undefined;
+      return quote.signed(index) ? expandTabs(lines[index]!).replace(/^ {0,3}> ?/, "") : lines[index];
+    };
     const tokens: Token[] = [];
     let at = 0;
+    state.inBlockquote = true;
+    this.depth++;
     while (quote.has(at)) {
       // As marked reads a quote: the lines without `>`, then those with one, up to the next line without one.
-      const start = at;
-      while (quote.has(at) && !quote.signed(at)) at++;
-      while (quote.signed(at)) at++;
-      const text = this.withoutSigns(lines.slice(start, at).join("\n"));
-      texts.push(text);
-      if (!quote.has(at)) break;
+      const chunk: string[] = [];
+      for (; quote.has(at) && !quote.signed(at); at++) {
+        const line = lines[at]!;
+        if (chunk.length && this.rules.other.tableDelimiterRow.test(line)) break;
+        chunk.push(chunk.length && UNDERLINE.test(line) ? `    ${line.trimStart()}` : line);
+      }
+      for (; quote.signed(at); at++) chunk.push(inside(at)!);
+      const text = chunk.join("\n");
+      if (!depth) this.left += text.length + EACH_TEXT;
+      // Only a list around this quote asks how it ends.
+      const asked = this.listed && depth < MAX_DEPTH && this.mayRead(text);
+      if (!quote.has(at) && !asked) {
+        tokens.push(UNREAD);
+        break;
+      }
       const next = at;
-      const inside: LineAt = (index) =>
-        quote.has(index) ? lines[index]!.replace(this.rules.other.blockquoteSetextReplace2, "") : undefined;
       this.below = depth < MAX_DEPTH ? (index) => inside(next + index) : undefined;
-      this.depth++;
       state.top = true;
+      state.lastToken = lastToken;
       this.lexer.blockTokens(text, tokens, true);
-      state.top = top;
-      this.depth--;
-      const last = tokens.at(-1);
+      if (!quote.has(at)) break;
+      const index = tokens.findLastIndex(({ type }) => type !== "space");
+      const last = tokens[index];
       if (last && ENDS_QUOTE.has(last.type)) break;
       if (last?.type === "blockquote") {
         const end = at + (this.below ? this.taken : Number.POSITIVE_INFINITY);
-        for (; at < end && quote.has(at); at++) texts.push(inside(at)!);
+        while (at < end && quote.has(at)) at++;
         // marked leaves out an empty line at the very end.
         if (inside(at) === "" && !quote.has(at + 1)) at++;
-        if (quote.has(at) && !quote.signed(at)) break;
       } else if (last?.type === "list") {
-        at += this.continued(last as Tokens.List, quote, at);
-        if (at > next) texts.push(lines.slice(next, at).join("\n"));
-      } else if (last?.type === "paragraph") {
+        if (!this.endsInParagraph([last])) break;
+        const blank = tokens
+          .splice(index)
+          .slice(1)
+          .map(({ raw }) => raw)
+          .join("");
+        state.top = top;
+        state.lastToken = tokens.at(-1);
+        const { list, taken } = this.continued(last.raw + blank, (index) => inside(next + index));
+        tokens.push(list);
+        at += taken;
+      } else {
         // The next lines go on with this paragraph, and nobody reads its words.
-        last.raw = last.text = "x";
+        if (last?.type === "paragraph") last.raw = last.text = "x";
+        continue;
       }
+      if (!quote.signed(at)) break;
     }
+    this.depth--;
     this.below = below;
     this.taken = quote.borrowed(at);
-    return { type: "blockquote", raw: lines.slice(0, at).join("\n"), tokens, text: texts.join("\n") };
+    Object.assign(state, { top, inBlockquote, lastToken });
+    return { type: "blockquote", raw: lines.slice(0, at).join("\n"), tokens, text: "" };
   }
 
-  private withoutSigns(text: string): string {
-    const { blockquoteMarkerWhitespace, blockquoteSetextReplace, blockquoteSetextReplace2 } = this.rules.other;
-    return text
-      .replace(blockquoteMarkerWhitespace, (_, marker: string, whitespace: string) => marker + expandTabs(whitespace, marker.length))
-      .replace(blockquoteSetextReplace, "\n    $1")
-      .replace(blockquoteSetextReplace2, "");
-  }
-
-  /** How many lines from `at` on continue the `list` above them. */
-  private continued(list: Tokens.List, quote: QuoteLines, at: number): number {
+  /** The list with the text `above` again, with those of the lines `below` that continue it. */
+  private continued(above: string, below: LineAt): { list: Tokens.List; taken: number } {
     // A list that ends within the lines read so far does not depend on the next ones.
-    for (let size = 8; ; size *= 2) {
-      let end = at;
-      while (end < at + size && quote.has(end)) end++;
-      const source = `${list.raw}\n${quote.lines.slice(at, end).join("\n")}`;
-      const more = source.slice(list.raw.length + 1, this.list(source)!.raw.length);
-      const taken = more ? more.split("\n").length : 0;
-      if (taken < end - at - 2 || end < at + size) return taken;
+    for (let size = 8; ; size *= 4) {
+      const next: string[] = [];
+      for (let line = below(0); line !== undefined && next.length < size; line = below(next.length)) {
+        next.push(this.rules.other.tableDelimiterRow.test(line) ? line.trimStart() : line);
+      }
+      const list = this.list(`${above}\n${next.join("\n")}`)!;
+      const taken = list.raw.slice(above.length).split("\n").length - 1;
+      if (taken < next.length - 2 || next.length < size) return { list, taken };
     }
   }
 }
@@ -237,7 +330,8 @@ export class BlockTokenizer extends Tokenizer {
 /** Connects `tokenizer`, which `options` may have wrapped, to a lexer with the rules above. */
 export const blockLexer = (tokenizer: Tokenizer, options: Lexer["options"] = { gfm: true }): Lexer => {
   const lexer = new Lexer({ ...options, tokenizer });
-  tokenizer.rules = { ...tokenizer.rules, block: { ...tokenizer.rules.block, ...LINE_RULES } };
+  const rules = withSigns(tokenizer.rules);
+  tokenizer.rules = { ...rules, block: { ...rules.block, ...LINE_RULES } };
   return lexer;
 };
 

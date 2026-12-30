@@ -1,5 +1,5 @@
 import { highlight, text } from "@k2b/stdlib";
-import { prepareChartSnapshot } from "@k2b/ui";
+import { markdownTokenizer, prepareChartSnapshot } from "@k2b/ui";
 import { barChartLayout, calendarLayout, calendarViewportHeight, hbarLayout } from "@k2b/ui/charts";
 import { balanceFlowHeight, chartSvgWithUiPalette, paretoLayout, renderBalanceFlowHtml, sankeyFrame } from "@k2b/ui/charts/core";
 import { Lexer, type Tokens } from "marked";
@@ -73,7 +73,9 @@ const namedSource = (
   const source = markdown.slice(block.blockStart, block.blockEnd);
   const cell = (value: string | number) => scalarCell(value, options.locale);
   if (block.type === "table") {
-    const table = Lexer.lex(source, { gfm: true }).find((token): token is Tokens.Table => token.type === "table");
+    const table = Lexer.lex(source, { gfm: true, tokenizer: markdownTokenizer() }).find(
+      (token): token is Tokens.Table => token.type === "table",
+    );
     if (!table || table.type !== "table") return null;
     const columns = table.header.map((cell) => cell.text);
     const data = { headers: columns, rows: table.rows.map((row) => row.map((cell) => cell.text)) };
@@ -90,7 +92,9 @@ const namedSource = (
     return { columns, rows, implicit: false };
   }
   if (block.type === "list") {
-    const list = Lexer.lex(source, { gfm: true }).find((token): token is Tokens.List => token.type === "list");
+    const list = Lexer.lex(source, { gfm: true, tokenizer: markdownTokenizer() }).find(
+      (token): token is Tokens.List => token.type === "list",
+    );
     if (!list || list.type !== "list") return null;
     const rows = list.items.slice(0, options.maxValues + 1).map((item) => {
       // The last colon followed by a space ends the label, so times like 10:30 stay in it.

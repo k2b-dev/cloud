@@ -1,3 +1,4 @@
+import { markdownTokenizer } from "@k2b/ui";
 import { Marked, type Token, type Tokens } from "marked";
 import { chatMessages } from "./messages";
 import type { AttachmentView, SystemMessage } from "./service/contracts";
@@ -55,7 +56,7 @@ export const renderSystemMessage = (system: SystemMessage, authorName: string, l
 };
 
 // The same Markdown the message renders with, so the preview reads what the message shows.
-const markdown = new Marked({ gfm: true, breaks: true });
+const markdown = new Marked({ gfm: true, breaks: true }).setOptions({ tokenizer: markdownTokenizer() });
 const NAMED_ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 /**
  * Turns character references in Markdown text into the characters a reader sees. This small one knows the six common

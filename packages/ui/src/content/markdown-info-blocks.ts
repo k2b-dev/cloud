@@ -2,6 +2,8 @@ import { Lexer, Marked, type MarkedExtension, Tokenizer, type TokenizerAndRender
 import { NOTICE_CARD_CLASSES } from "../surfaces/notice-card-classes";
 import { BlockTokenizer, blockLexer, createBlockTokenizer, PARAGRAPH_BY_LINE } from "./markdown-block-tokenizer";
 import { type MarkdownInfoBlockMessages, resolveMarkdownInfoBlockMessages } from "./markdown-info-block-messages";
+import { escapeHtml } from "./markdown-links";
+import { markdownTokenizer, readQuote, withSigns } from "./markdown-signs";
 
 /**
  * Markdown info blocks: one grammar and one look for every Markdown surface.
@@ -146,9 +148,6 @@ const quoteHead = (line: string): Pick<MarkdownInfoBlock, "type" | "word" | "tit
 type ContainerKind = "code" | "fences" | "list" | "blockquote" | "html";
 type ContainerToken = NonNullable<ReturnType<Tokenizer[ContainerKind]>>;
 
-const escapeHtml = (value: string): string =>
-  value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-
 const lineEnd = (source: string, from: number): number => {
   const end = source.indexOf("\n", from);
   return end < 0 ? source.length : end;
@@ -158,8 +157,8 @@ const closes = (line: string, indent: number): boolean => (CLOSING.exec(line)?.[
 
 /** Column where a list item's text starts, as CommonMark counts it. */
 const itemTextIndent = (raw: string): number => {
-  const [, bullet = "", gap = ""] = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))( *)/.exec(raw) ?? [];
-  return bullet.length + (gap.length >= 1 && gap.length <= 4 && raw[bullet.length + gap.length] !== "\n" ? gap.length : 1);
+  const [, bullet = "", gap = " "] = /^( {0,3}(?:[-+*]|\d{1,9}[.)]))( {1,4}(?![ \n]))?/.exec(raw) ?? [];
+  return bullet.length + gap.length;
 };
 
 /**
@@ -204,19 +203,16 @@ const closingLineIn = (token: ContainerToken, indent: number): number => {
 /** Whether `line` starts a block of its own after a paragraph line instead of continuing the paragraph, as marked decides. */
 const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.paragraph.exec(`x\n${line}\n`)?.[0] === "x";
 
-const markedTokenizer = (): Tokenizer => {
-  const tokenizer = new Tokenizer({ gfm: true });
-  new Lexer({ gfm: true, tokenizer });
-  let depth = 0;
-  // When a quote inside a quote goes on, marked cuts it out of the text around it by the length of its own text. Only
-  // with its signs is that as long as the lines are.
-  tokenizer.blockquote = (source) => {
-    depth++;
-    const quote = Tokenizer.prototype.blockquote.call(tokenizer, source);
-    if (--depth && quote) quote.text = quote.raw;
-    return quote;
-  };
-  return tokenizer;
+/** A line without `>` that could underline a heading or stand below the head of a table. */
+const RULED = /\n {0,3}(?=[-=:|][-=:| \t]*(?:\n|$))/g;
+
+/**
+ * The Markdown inside a quote. marked takes the signs off, but does not read the lines: it would put those of a quote
+ * inside together differently. A line without `>` only goes on with the paragraph above it, so it stands far right.
+ */
+const insideQuote = (raw: string, tokenizer: Tokenizer): string => {
+  tokenizer.lexer.blockTokens = () => tokenizer.lexer.tokens;
+  return readQuote(tokenizer, raw.replace(RULED, `\n${" ".repeat(40)}`))!.text;
 };
 
 /**
@@ -228,7 +224,7 @@ const markedTokenizer = (): Tokenizer => {
  * passed ends the same way; `outcomes` remembers that, which keeps reading
  * many openers of one document linear.
  */
-const infoBlockReader = (source: string, createTokenizer = markedTokenizer) => {
+const infoBlockReader = (source: string, createTokenizer = markdownTokenizer) => {
   const outcomes = new Map<number, number>();
   let tokenizer: Tokenizer | undefined;
   // One tokenizer per document: its lexer queues inline work that nothing drains.
@@ -283,7 +279,7 @@ const infoBlockReader = (source: string, createTokenizer = markedTokenizer) => {
       }
       // A blank line ends a paragraph; any other line continues or starts one.
       paragraph = line.trim() !== "";
-      offset = Math.min(end + 1, source.length);
+      offset = end + 1;
     }
     for (const key of passed) outcomes.set(key, result);
     return result;
@@ -293,11 +289,12 @@ const infoBlockReader = (source: string, createTokenizer = markedTokenizer) => {
   const quoteBlock = (offset: number): MarkdownInfoBlock | null => {
     const quote = blocks().blockquote(source.slice(offset));
     if (!quote) return null;
-    const end = lineEnd(quote.text, 0);
-    const head = quoteHead(quote.text.slice(0, end));
+    const text = insideQuote(quote.raw, createTokenizer());
+    const end = lineEnd(text, 0);
+    const head = quoteHead(text.slice(0, end));
     if (!head) return null;
     const length = Math.min(quote.raw.length + 1, source.length - offset);
-    return { ...head, body: quote.text.slice(end + 1), length, closed: true };
+    return { ...head, body: text.slice(end + 1), length, closed: true };
   };
 
   return (offset: number): MarkdownInfoBlock | null => {
@@ -308,11 +305,13 @@ const infoBlockReader = (source: string, createTokenizer = markedTokenizer) => {
     const indent = opener[1]!.length;
     const type = opener[2]!.toLowerCase() as MarkdownInfoBlockType;
     const title = opener[3]?.trim() || undefined;
-    const bodyStart = Math.min(firstEnd + 1, source.length);
+    const bodyStart = firstEnd + 1;
     const closing = closingLine(bodyStart, indent);
-    if (closing < 0) return { type, title, body: source.slice(bodyStart), length: source.length - offset, closed: false };
-    const body = source.slice(bodyStart, closing).replace(/\n$/, "");
-    return { type, title, body, length: Math.min(lineEnd(source, closing) + 1, source.length) - offset, closed: true };
+    const closed = closing >= 0;
+    const bodyEnd = closed ? closing : source.length;
+    const body = source.slice(bodyStart, bodyEnd);
+    const length = Math.min(lineEnd(source, bodyEnd) + 1, source.length) - offset;
+    return { type, title, body: closed ? body.replace(/\n$/, "") : body, length, closed };
   };
 };
 
@@ -362,8 +361,8 @@ export const renderMarkdownInfoBlock = (input: MarkdownInfoBlockRenderInput): st
 /**
  * What one `marked` lexer run knows about its document: the rule for its
  * paragraphs, the opening lines, the blocks read so far, the length of the
- * last top-level source, and the extent of the last top-level paragraph
- * `start` measured. The openers are those of the `:::` form; a quote ends a
+ * last top-level source, which only gets shorter, and the end of the last
+ * top-level paragraph `start` measured. The openers are those of the `:::` form; a quote ends a
  * paragraph by itself.
  */
 type DocumentState = {
@@ -373,7 +372,7 @@ type DocumentState = {
   openers: number[];
   blocks: Map<number, MarkdownInfoBlock | null>;
   top: number;
-  paragraph: { start: number; end: number };
+  paragraphEnd: number;
 };
 
 const documents = new WeakMap<object, DocumentState>();
@@ -386,7 +385,7 @@ const openDocument = (lexer: Lexer, source: string, rule: RegExp, createTokenize
     openers: Array.from(source.matchAll(OPENERS), (opener) => opener.index),
     blocks: new Map(),
     top: source.length,
-    paragraph: { start: -1, end: -1 },
+    paragraphEnd: 0,
   };
   documents.set(lexer, document);
   return document;
@@ -416,26 +415,46 @@ const firstAtOrAfter = (offsets: readonly number[], from: number): number => {
 };
 
 /**
- * The first closed block after the top-level `position` inside the paragraph
- * that would start there. Openers further away cannot end that paragraph, and
- * a paragraph that starts inside the last measured one ends where it ends.
+ * Distance to the first closed block inside the paragraph that would start at
+ * the last top-level source. Openers further away cannot end that paragraph,
+ * and a paragraph that starts inside the last measured one ends where it ends.
  */
-const nextBlockStart = (document: DocumentState, position: number): number | undefined => {
-  if (position < document.paragraph.start || position >= document.paragraph.end) {
-    const extent = document.rule.exec(document.source.slice(position))?.[0].length ?? 0;
-    document.paragraph = { start: position, end: position + extent };
+const nextBlockStart = (document: DocumentState): number | undefined => {
+  const position = document.source.length - document.top;
+  if (position >= document.paragraphEnd) {
+    document.paragraphEnd = position + (document.rule.exec(document.source.slice(position))?.[0].length ?? 0);
   }
   for (let index = firstAtOrAfter(document.openers, position + 1); index < document.openers.length; index++) {
     const offset = document.openers[index]!;
-    if (offset >= document.paragraph.end) return undefined;
-    if (closedBlockAt(document, offset)) return offset;
+    if (offset >= document.paragraphEnd) return undefined;
+    if (closedBlockAt(document, offset)) return offset - position;
   }
   return undefined;
 };
 
-/** The paragraph rule of the lexer's own flavour. */
-const paragraphRule = (lexer: Lexer): RegExp =>
-  Lexer.rules.block[lexer.options.pedantic ? "pedantic" : lexer.options.gfm ? "gfm" : "normal"].paragraph;
+/** The line below the text of a heading. */
+const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
+
+/** The source in which no heading with an underline starts before the last `rest` characters. */
+const withoutUnderline = new WeakMap<object, { source: string; rest: number }>();
+
+/** Whether marked has to look for a heading with an underline at the start of `source`. */
+const mayBeUnderlined = (lexer: Lexer, source: string): boolean => {
+  const known = withoutUnderline.get(lexer);
+  if (known && source.length > known.rest && known.source.endsWith(source)) return false;
+  const { lheading } = Lexer.rules.block.gfm;
+  let start = lineEnd(source, 0) + 1;
+  while (start < source.length) {
+    const end = lineEnd(source, start);
+    const line = source.slice(start, end);
+    if (UNDERLINE.test(line)) return true;
+    // A line that starts a block of its own ends the text above it.
+    if (!lheading.test(`x\n${line}\n=`)) break;
+    start = end + 1;
+  }
+  withoutUnderline.set(lexer, { source, rest: source.length - start });
+  return false;
+};
 
 /** Without `messages` the extension only finds the blocks and leaves their bodies unread. */
 const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension => {
@@ -450,9 +469,8 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
       const document = documents.get(this.lexer);
       // marked asks right after the tokenizer below ran at the same top-level position.
       if (!document || source.length + 1 !== document.top) return undefined;
-      const position = document.source.length - source.length - 1;
-      const next = nextBlockStart(document, position);
-      return next === undefined ? undefined : next - position - 1;
+      const next = nextBlockStart(document);
+      return next && next - 1;
     },
     tokenizer(source, tokens) {
       let document = documents.get(this.lexer);
@@ -462,7 +480,7 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
         return undefined;
       }
       // The first top-level call sees the whole document; later ones see what is left of it.
-      document ??= openDocument(this.lexer, source, paragraphRule(this.lexer));
+      document ??= openDocument(this.lexer, source, this.lexer.options.tokenizer!.rules.block.paragraph);
       document.top = source.length;
       if (!START.test(source)) return undefined;
       const from = document.source.length - source.length;
@@ -484,14 +502,22 @@ const createExtension = (messages?: MarkdownInfoBlockMessages): MarkedExtension 
   return {
     extensions: [extension],
     tokenizer: {
+      // marked asks for blank lines before it asks for a list.
+      space() {
+        this.rules = withSigns(this.rules);
+        return false;
+      },
+      // The finder reads quotes its own way.
+      blockquote(source) {
+        return messages ? readQuote(this, source) : false;
+      },
       // A setext heading's text is a paragraph, so it ends before a block as
       // well; marked does not clip it at `start` itself.
       lheading(source) {
         const document = documents.get(this.lexer);
-        if (!document || source.length !== document.top) return false;
-        const position = document.source.length - source.length;
-        const next = nextBlockStart(document, position);
-        return next === undefined ? false : Tokenizer.prototype.lheading.call(this, source.slice(0, next - position));
+        const next = document && source.length === document.top ? nextBlockStart(document) : undefined;
+        const text = source.slice(0, next);
+        return mayBeUnderlined(this.lexer, text) ? Tokenizer.prototype.lheading.call(this, text) : undefined;
       },
     },
   };
@@ -513,6 +539,14 @@ export const markdownInfoBlocks = (options: { locale?: string } = {}): MarkedExt
   return extension;
 };
 
+/** The tokenizer that reads line by line, also for a heading with an underline. */
+const lineTokenizer = (): Tokenizer => {
+  const tokenizer = createBlockTokenizer();
+  const { lheading } = tokenizer;
+  tokenizer.lheading = (source) => (mayBeUnderlined(tokenizer.lexer, source) ? lheading.call(tokenizer, source) : undefined);
+  return tokenizer;
+};
+
 /**
  * Where the info blocks of a whole document start, as `MarkdownView` draws
  * them, with what `scanMarkdownInfoBlock` says about each. A quote is a block
@@ -527,7 +561,7 @@ export const findMarkdownInfoBlocks = (source: string): (MarkdownInfoBlock & { f
   marked.use(createExtension());
   const lexer = blockLexer(marked.defaults.tokenizer, marked.defaults);
   // The finder reads line by line; the views leave that to marked, which draws the same text for them anyway.
-  openDocument(lexer, normalized, PARAGRAPH_BY_LINE, createBlockTokenizer);
+  openDocument(lexer, normalized, PARAGRAPH_BY_LINE, lineTokenizer);
   // The blocks alone: nothing drains the inline work.
   lexer.blockTokens(normalized, lexer.tokens);
   const found = lexer.tokens.flatMap((token) =>
