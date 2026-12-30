@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SignJWT } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import accountCommands from "../cli/account";
+import type { CloudCliContext } from "../cli/index";
 import {
   ChangedPersonServiceAccountKeySchema,
   CreatePersonServiceAccountResponseSchema,
@@ -371,6 +373,13 @@ suiteFor(
     expect(await serviceAccountCredentials.authenticateApiToken(token)).toBeNull();
     const [listed] = await list(anna.token);
     expect(listed).toEqual({ ...account, key: { ...account.key!, state: "expired", expiresAt: row!.expires_at.toISOString() } });
+    // An account from before can have an expired key beside its valid one. Removing the valid one does not bring it back.
+    const [valid] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_account_credentials (service_account_id, name, token_prefix, secret_hash, scopes)
+      VALUES (${account.id}::uuid, 'Later', ${crypto.randomUUID().slice(0, 12)}, ${`unscoped:sha256:${"0".repeat(64)}`}, NULL) RETURNING id`;
+    expect((await list(anna.token))[0]?.key).toMatchObject({ id: valid!.id, state: "active" });
+    const removed = await send("DELETE", `${PATH}/${account.id}/keys/${valid!.id}`, anna.token);
+    expect([removed.status, await removed.json()]).toEqual([200, { ...account, key: null }]);
   });
 
   test("an account comes with either access, with and without a key, and with a picture, in one step", async () => {
@@ -443,6 +452,10 @@ suiteFor(
     }
     expect(await written(old.user.id)).toEqual(before);
     expect(await stored(replaceable.id)).toMatchObject({ valid: 1 });
+    // The phone ends nothing either: whoever holds it must not take away what other programs use.
+    for (const path of [`${PATH}/${key.account.id}`, `${PATH}/${key.account.id}/keys/${key.key.id}`])
+      expect((await send("DELETE", path, phone.token)).status, path).toBe(403);
+    expect(await signsIn(key.key.token)).toBe(true);
 
     for (const access of ["own", "owner"])
       for (const body of [{ access }, { access, key: null }]) {
@@ -733,6 +746,53 @@ suiteFor(
         expect(await stored(account.id)).toBeNull();
         if (replaced.status === 201) expect(await signsIn((await replaced.json()).key.token)).toBe(false);
       }
+  });
+
+  test("cld lists the accounts, removes a key and deletes an account over these routes", async () => {
+    const anna = await person();
+    const { account, key } = await created(anna.token, { access: "owner", name: "Night backup" });
+    const cld = async (token: string, args: string[], yes = false) => {
+      const lines: string[] = [];
+      const print = (value: unknown = "") => void lines.push(typeof value === "string" ? value : JSON.stringify(value));
+      const ctx: CloudCliContext = {
+        args: ["service-accounts", ...args],
+        flags: yes ? { yes } : {},
+        options: { profile: "test", server: "https://cloud.example.test", token, output: "text", locale: "en" },
+        getDefault: async () => undefined,
+        setDefault: async () => undefined,
+        createApiClient: () => {
+          throw new Error("unused");
+        },
+        fetch: async (path, init) => send(init?.method ?? "GET", String(path).replace("/api/me", ""), token),
+        readJson: async (response) => response.json(),
+        print,
+        write: async (value) => print(value),
+        error: print,
+        json: print,
+        jsonLine: print,
+        table: (rows, columns) => {
+          for (const row of rows) print(columns.map(({ key, value }) => (value ? value(row) : row[String(key)])).join(" | "));
+        },
+      };
+      await Promise.resolve(accountCommands.run(ctx)).catch((error: unknown) => print(error instanceof Error ? error.message : error));
+      return lines;
+    };
+    const page = "https://cloud.example.test/me/security?view=keys";
+    expect((await cld(anna.token, ["list"]))[0]).toBe(
+      `Night backup | everything you may do | never | Active | ${(await list(anna.token))[0]!.key!.lastUsedAt ?? "—"} | Active | ${account.id}`,
+    );
+    expect((await cld(key.token, ["list"]))[0]).toStartWith("Only you can see and change your service accounts.");
+    expect((await serviceAccounts.setStatus({ id: account.id, status: "disabled" })).ok).toBe(true);
+    expect((await cld(anna.token, ["list"])).join("\n")).toContain("an administrator disabled this account");
+    expect((await serviceAccounts.setStatus({ id: account.id, status: "active" })).ok).toBe(true);
+    expect(await cld(anna.token, ["remove-key", account.id], true)).toEqual([
+      'API key of "Night backup" removed. The service account keeps its access.',
+      `Create a new key on this page: ${page}`,
+    ]);
+    expect(await signsIn(key.token)).toBe(false);
+    expect(await stored(account.id)).toMatchObject({ status: "active", valid: 0 });
+    expect(await cld(anna.token, ["delete", account.id], true)).toEqual(['Service account "Night backup" deleted.']);
+    expect(await stored(account.id)).toBeNull();
   });
 
   test("a list of 200 accounts costs as many statements as a list with one", async () => {
