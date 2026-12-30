@@ -788,7 +788,7 @@ export async function reviewCodeVersionRevocation(
       slots: { code: codeReviewSlot(code), version: { kind: "text", value: String(decision.number) } },
       sentence: { action: t.revokeAction, running: t.revokeRunning, done: t.revokeDone, confirm: t.revokeConfirm, decline: t.cancel },
       ask: "changes_access",
-      consequences: [{ text: t.revokeEffect }],
+      consequences: [{ text: t.revokeEffect }, { text: t.revokeFinal }],
       view: {
         version: 1,
         blocks: [

@@ -27,7 +27,8 @@ export const codeVersionMessages = i18n.define({
       revokeAlreadyRevoked: "Already revoked",
       revokeApproved: "Approved by an administrator",
       revokeEffect:
-        "Runs, tests and activations of this version are cancelled. If it is active, Code is paused and its event subscriptions are cancelled. Its pages become unavailable. This version cannot run again. Submit a new version for approval.",
+        "Runs, tests and activations of this version are cancelled. If it is active, Code is paused and its event subscriptions are cancelled. Its pages become unavailable.",
+      revokeFinal: "This version cannot run again. Submit a new version for approval.",
       submitEffect:
         "The active version keeps running. A successful submission cancels older pending version requests and asks for any required admin approval.",
       pauseAction: "Pause automations of {code}",
@@ -104,7 +105,8 @@ export const codeVersionMessages = i18n.define({
       revokeAlreadyRevoked: "Bereits widerrufen",
       revokeApproved: "Von einem Administrator freigegeben",
       revokeEffect:
-        "Ausführungen, Tests und Aktivierungen dieser Version werden abgebrochen. Ist sie aktiv, wird Code pausiert und seine Ereignisabonnements werden beendet. Ihre Seiten sind nicht mehr erreichbar. Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
+        "Ausführungen, Tests und Aktivierungen dieser Version werden abgebrochen. Ist sie aktiv, wird Code pausiert und seine Ereignisabonnements werden beendet. Ihre Seiten sind nicht mehr erreichbar.",
+      revokeFinal: "Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
       submitEffect:
         "Die aktive Version läuft weiter. Eine erfolgreiche Einreichung beendet ältere offene Versionsanfragen und fragt nötige Admin-Freigaben an.",
       pauseAction: "Automationen von {code} pausieren",

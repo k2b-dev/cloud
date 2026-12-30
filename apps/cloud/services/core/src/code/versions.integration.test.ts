@@ -1538,6 +1538,9 @@ databaseSuite()("C8 immutable versions, comparisons and platform decisions", () 
       VALUES(${jobId}::uuid,'simulate',${authorId}::uuid,'running','{}',2,1024,clock_timestamp()+interval '1 minute',clock_timestamp()+interval '1 minute',${leaseHash},${version.version.id}::uuid)`;
     const args = { codeId: code.id, versionId: version.version.id };
     const before = await sql`SELECT action FROM audit.events WHERE target_id=${code.id}`;
+    // Cloud refuses a question whose texts are too long, in either language.
+    for (const locale of ["de", "en"])
+      CapabilityActionCallReviewSchema.parse(await reviewCodeVersionRevocation(args, { ...reviewer, locale }));
     expect(await reviewCodeVersionRevocation(args, reviewer)).toMatchObject({
       locale: "de",
       ask: "changes_access",
