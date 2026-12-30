@@ -85,7 +85,21 @@ const held = () => {
   });
   return { gate: () => opened, release };
 };
-const unavailable = () => Promise.resolve(Response.json({ message: "Spaces is unavailable" }, { status: 503 }));
+/**
+ * Refuses reads. The notice about a change stands before its read reaches the server, so a test waits for `asked`
+ * before it lets the next read through. Otherwise this read already names the new text, and Retry replaces it.
+ */
+const unavailable = () => {
+  let arrived = () => {};
+  const asked = new Promise<void>((done) => {
+    arrived = done;
+  });
+  const gate = async () => {
+    arrived();
+    return Response.json({ message: "Spaces is unavailable" }, { status: 503 });
+  };
+  return { gate, asked };
+};
 /** The page reads the open item again, as after a live change, and shows it. */
 const refresh = async (tab: Page) => {
   await tab.evaluate(async () => {
@@ -369,21 +383,25 @@ test("a title refused as changed says so while the item cannot be read, and Retr
   const retry = said(tab).getByRole("button", { name: "Retry" });
   const start = { title: "Count stock on Monday", expectedTitle: "Count stock on shelf B" };
   try {
-    read.gate = unavailable;
+    const first = unavailable();
+    read.gate = first.gate;
     detail.item = { ...detail.item, title: "Count stock at night" };
     await rename(tab, "Count stock on Monday");
     await says(said(tab), TITLE_CHANGED);
+    await first.asked;
     // An answer from before the change arrives late: it does not take the notice away.
     const before = { ...detail, item: { ...detail.item, title: "Count stock on shelf B" } };
     read.gate = () => Promise.resolve(Response.json(before));
     await refresh(tab);
     await says(said(tab), TITLE_CHANGED);
-    read.gate = unavailable;
+    const second = unavailable();
+    read.gate = second.gate;
     // Nobody has read the new title yet, so Retry asks again and replaces nothing.
     await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), retry.click()]);
     await settled(tab);
     await says(said(tab), TITLE_CHANGED);
     expect(detail.item.title).toBe("Count stock at night");
+    await second.asked;
     read.gate = undefined;
     await retry.click();
     await says(said(tab), titleNamed("Count stock at night"));
@@ -684,10 +702,12 @@ for (const view of [wide, phone])
 
       // It changes once more, and the item cannot be read: Retry replaces only the text the notice named.
       detail.item = { ...detail.item, description: "Changed once more" };
-      read.gate = unavailable;
+      const refused = unavailable();
+      read.gate = refused.gate;
       await retry.click();
       await says(notice, unread);
       expect(detail.item.description).toBe("Changed once more");
+      await refused.asked;
       read.gate = undefined;
       await retry.click();
       await says(notice, "Someone changed the description to “Changed once more”. Retry replaces it with yours.");
@@ -750,9 +770,11 @@ for (const view of [wide, phone])
         expect(edges.text).toBeLessThan(edges.dialog);
         // A second change, unread at first, is named as well before it is replaced.
         detail.item = { ...detail.item, [text]: "Count stock at noon" };
-        read.gate = unavailable;
+        const refused = unavailable();
+        read.gate = refused.gate;
         await dialog.getByRole("button", { name: "Retry" }).click();
         await says(status, unread);
+        await refused.asked;
         read.gate = undefined;
         await dialog.getByRole("button", { name: "Retry" }).click();
         await says(status, named("Count stock at noon"));
