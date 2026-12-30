@@ -364,7 +364,8 @@ databaseSuite()("live updates after Projects", () => {
     let written = 0;
     let writing: Promise<void> = Promise.resolve();
     await sql.begin(async (tx) => {
-      await permission(tx, "write");
+      // Locks the table as every write does. The same value fires no trigger, so nothing of the Projects is read yet.
+      await permission(tx, "read");
       migration = migrateCloudAi().finally(() => {
         migrated = true;
       });
@@ -388,7 +389,8 @@ databaseSuite()("live updates after Projects", () => {
         if (migrated) throw new Error("The update did not wait for the open write");
         await Bun.sleep(10);
       }
-      await permission(tx, "read");
+      // The update waits for this transaction, and the transaction still calls the old functions.
+      await permission(tx, "write");
     });
     await migration;
     await writing;

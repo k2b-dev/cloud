@@ -690,7 +690,8 @@ suiteFor(
     const [question] = await aiConversations.listPendingActionRecords({ conversationId: chat.id, turnId: turn.id });
     await answer(turn.shortId, question!.callId, { type: "tool_result", result: { submitted: true, answers: { size: "b" } } });
     seen.push(await settle(chat, "waiting"));
-    expectClean(PROJECT_MODEL, "Frag mich nach der Breite.", "size");
+    // The turns above ran with this model, and a chat goes on with the model of its last turn.
+    expectClean(MODEL, "Frag mich nach der Breite.", "size");
     return seen;
   };
 
