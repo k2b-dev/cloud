@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { LookupItem } from "./list-query";
 
 /**
@@ -29,6 +29,8 @@ export const useLookupSearch = (options: {
   minChars: () => number;
   /** Every list a search brings, before it shows. */
   onItems?: (items: readonly LookupItem[]) => void;
+  /** A press is on a row (`watchRows`): what the list shows waits until it is over. Without it nothing waits. */
+  held?: () => boolean;
 }) => {
   const [query, setQuery] = createSignal("");
   const [phase, setPhase] = createSignal<LookupPhase>("idle");
@@ -61,21 +63,25 @@ export const useLookupSearch = (options: {
         (result) => {
           if (controller.signal.aborted) return;
           clearTimeout(slowTimer);
-          setSlow(false);
           const list = result.items.slice(0, options.limit());
           options.onItems?.(list);
-          setItems(list);
-          setCounts(result.counts ?? {});
-          setLoadedFor(text);
-          setAnswered(true);
-          setPhase("done");
+          batch(() => {
+            setSlow(false);
+            setItems(list);
+            setCounts(result.counts ?? {});
+            setLoadedFor(text);
+            setAnswered(true);
+            setPhase("done");
+          });
         },
         () => {
           if (controller.signal.aborted) return;
           clearTimeout(slowTimer);
-          setSlow(false);
-          setLoadedFor(text);
-          setPhase("error");
+          batch(() => {
+            setSlow(false);
+            setLoadedFor(text);
+            setPhase("error");
+          });
         },
       );
   };
@@ -99,7 +105,24 @@ export const useLookupSearch = (options: {
     setItems([]);
     setPhase("idle");
   };
-  return { query, phase, slow, items, counts, loadedFor, answered, run, search, stop, reset };
+  const { held } = options;
+  if (!held) return { query, phase, slow, items, counts, loadedFor, answered, run, search, stop, reset };
+  const now = () => ({ phase: phase(), slow: slow(), items: items(), counts: counts(), loadedFor: loadedFor(), answered: answered() });
+  const seen = createMemo((before: ReturnType<typeof now>) => (held() ? before : now()), untrack(now));
+  return {
+    query,
+    /** What the list shows. */
+    phase: () => seen().phase,
+    slow: () => seen().slow,
+    items: () => seen().items,
+    counts: () => seen().counts,
+    loadedFor: () => seen().loadedFor,
+    answered: () => seen().answered,
+    run,
+    search,
+    stop,
+    reset,
+  };
 };
 
 /**

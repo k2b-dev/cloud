@@ -248,7 +248,7 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   cell: (group) => (
                     <Inline>
                       <Mark icon={markOf(group).icon} color={markOf(group).color} />
-                      <Text weight="strong">{group.name}</Text>
+                      <Text>{group.name}</Text>
                     </Inline>
                   ),
                 },

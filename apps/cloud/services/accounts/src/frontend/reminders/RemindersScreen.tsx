@@ -246,7 +246,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
                   cell: (row) => (
                     <Inline>
                       <Avatar name={name(row)} image={row.image} decorative />
-                      <Text weight="strong">{name(row)}</Text>
+                      <Text>{name(row)}</Text>
                     </Inline>
                   ),
                 },

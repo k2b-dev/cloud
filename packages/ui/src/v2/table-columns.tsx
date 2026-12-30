@@ -29,7 +29,6 @@ export function createTableColumns<T>(layout: Accessor<TableLayout<T> | undefine
     const model = layout();
     const pairs = new Map<number, Pair>();
     const after = new Set<number>();
-    let count = 0;
     let previous = -1;
     const list = columns();
     if (model)
@@ -55,9 +54,8 @@ export function createTableColumns<T>(layout: Accessor<TableLayout<T> | undefine
           if (draggable(right.width)) after.add(index);
         }
         previous = index;
-        count++;
       });
-    return { pairs, after, count };
+    return { pairs, after };
   });
   return {
     columns,
@@ -65,7 +63,6 @@ export function createTableColumns<T>(layout: Accessor<TableLayout<T> | undefine
     rules,
     pair: (i: number) => pairs().pairs.get(i),
     after: (i: number) => pairs().after.has(i),
-    count: () => pairs().count,
   };
 }
 
