@@ -85,6 +85,53 @@ it does, the account of this key needs **Edit** at the object that it changes, b
 write only with a permission of its own. Give it to the account of a new key right after the
 update, or to the account of the old key once its application has taken it over.
 
+### Find the keys of objects that are gone or in the trash
+
+An application that [takes over its accounts](#when-an-application-takes-over-its-accounts) can
+only do so for objects that are there. The accounts of all other objects go on waiting, and
+their keys and OAuth clients stay refused until the object is there again. An object in the
+trash counts as gone.
+
+Some of these keys work today, because until now not every application deleted the keys
+together with the object. Such a key opens nothing at its own object, but it can still read
+what is public and use whatever else was shared with its account.
+
+This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
+application that never ran in your installation, remove the line that begins with `UNION ALL`
+and has its name:
+
+```sql
+SELECT account.app_id AS application, account.resource_type AS type, account.resource_id AS object, account.id AS account_id,
+  account.name, count(key.id)::int AS valid_keys, max(key.last_used_at) AS last_used
+FROM auth.service_accounts account
+LEFT JOIN auth.service_account_credentials key ON key.service_account_id = account.id
+  AND key.status = 'active' AND (key.expires_at IS NULL OR key.expires_at > now())
+LEFT JOIN (
+  SELECT NULL::text AS app, NULL::text AS id WHERE false
+  UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
+  UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
+  UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
+) object ON object.app = account.app_id AND object.id = account.resource_id
+WHERE account.kind = 'resource_bound' AND object.id IS NULL
+  AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
+    ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
+GROUP BY account.id
+ORDER BY account.app_id, account.resource_type, account.resource_id, account.id;
+```
+
+The query knows only the applications that Cloud ships. For an application from elsewhere,
+ask its author. The names can contain the titles of deleted objects, so only administrators
+may see the result.
+
+If a program still needs such a key, restore the object from the trash. If the object is
+deleted, create a key at the object that the program really uses. To find the OAuth clients,
+compare `account_id` with `serviceAccountId` in `cld oauth clients list --json`, and link such
+a client to [another account](#link-oauth-clients-of-objects-to-another-account).
+
 ### Find the scheduled mails that may not go out
 
 After the update, Mail refuses scheduled mails that somebody planned with an API key:
@@ -425,16 +472,21 @@ Two more things are different from before:
 An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
 The application starts all the same. If you need such a key, restore the object and start the
 application again. If a program uses the key of a deleted object for another object, create a
-new key there.
+new key there. You can [find these
+accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update.
+
+As soon as the application is ready, a warning in its log says how many accounts of a type wait
+for this reason (`accounts`). If this number cannot be right, look for the cause. A table of the
+application can be empty, for example, because its data is not restored yet. If one of its
+takeovers failed and the application started all the same, the log says why there is no number.
 
 The application is not ready until it has taken over all its accounts. In our measurements
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
 it is. Its last line says how long it took, how many permissions it removed
-(`removedGrants`), and how many accounts still wait because their object is missing
-(`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
-long as such accounts are there.
+(`removedGrants`), and for how many accounts it found no object (`objectMissing`). These lines
+come at every start as long as such accounts are there.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
