@@ -574,6 +574,8 @@ type Harness = {
   elsewhere: (chat: string, text: string) => void;
   /** What the server holds as the person's text. */
   stored: (chat: string) => string;
+  /** The keys of the messages that the server took, also before a reload. */
+  sent: () => string[];
 };
 const pending: Array<() => void> = [];
 const harness: Harness = {
@@ -585,6 +587,7 @@ const harness: Harness = {
     draftOf(chat)
       .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join(""),
+  sent: () => JSON.parse(sessionStorage.getItem("harness-sent") ?? "[]"),
   release: () => {
     for (const resume of pending.splice(0)) resume();
   },
@@ -616,8 +619,9 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   for (const entry of harness.fail) {
     const [pattern, status] = entry.split(":");
     if (!pattern || !key.includes(pattern)) continue;
-    // `pattern:net` stands for an answer that never comes back.
+    // `pattern:net` stands for a request that never arrives, `/turns:lost` for a message whose answer never comes back.
     if (status === "net") throw new TypeError("Failed to fetch");
+    if (status === "lost") continue;
     return json({ message: "Invented failure" }, Number(status ?? 500));
   }
   if (url.pathname.endsWith("/stream")) return quietStream();
@@ -858,9 +862,12 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
       if (body.draftRevision !== draftOf(own[1]!).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
       storeDraft(own[1]!, []);
     }
+    if (!harness.sent().includes(body.key)) sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), body.key]));
+    if (harness.fail.has("/turns:lost")) throw new TypeError("Failed to fetch");
     return json({ turn: { id: "turn-new", status: "queued" }, message: null });
   }
-  if (/\/sends\/[^/]+$/.test(url.pathname)) return json({ sent: null });
+  const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
+  if (asked) return json({ sent: harness.sent().includes(asked[1]!) ? { turn: null, message: null } : null });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };

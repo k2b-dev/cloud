@@ -122,18 +122,24 @@ export type AssistantPwaProps = {
 };
 
 type List = { conversations: AssistantSidebarChat[]; questions: AiOpenQuestions };
-/** The texts of messages that did not reach their chat, as this device keeps them. */
-const KeptTextsSchema = z.string().pipe(
-  z.preprocess((kept) => {
-    try {
-      return JSON.parse(String(kept));
-    } catch {
-      return [];
-    }
-  }, z.array(z.string())),
+/** The messages that did not reach their chat, as this device keeps them. */
+const KeptMessagesSchema = z.string().pipe(
+  z.preprocess(
+    (kept) => {
+      try {
+        return JSON.parse(String(kept));
+      } catch {
+        return [];
+      }
+    },
+    z.array(z.object({ key: z.uuid(), text: z.string() })),
+  ),
 );
-/** A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. */
-type FailedSend = { id: string; conversationId: string; input: ChatSubmitInput; quotes: AiQuoteDraft[] };
+/**
+ * A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. Every attempt
+ * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing.
+ */
+type FailedSend = { key: string; conversationId: string; input: ChatSubmitInput; quotes: AiQuoteDraft[]; open?: boolean };
 
 /**
  * The Assistant in the Cloud app. The start lists recent chats and what waits for the person, with a field to ask
@@ -359,35 +365,48 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const [sending, setSending] = createSignal(false);
   const answering = () => chat.runStatus() === "streaming" && !sending();
   const [failed, setFailed] = createSignal<readonly FailedSend[]>([]);
-  const dropFailed = (id: string) => setFailed((current) => current.filter((entry) => entry.id !== id));
   /** Kept on this device as well, because the text is nowhere else any more: a reload shows them again. */
   const failedId = (conversationId: string) => `assistant.unsent:${conversationId}`;
   const keepFailed = (conversationId: string) => {
-    const kept = failed().flatMap((entry) => (entry.conversationId === conversationId && entry.input.text ? [entry.input.text] : []));
+    const kept = failed().flatMap(({ key, input, ...entry }) =>
+      entry.conversationId === conversationId && input.text ? [{ key, text: input.text }] : [],
+    );
     if (kept.length) pwaDrafts.write(props.userId, failedId(conversationId), JSON.stringify(kept));
     else pwaDrafts.remove(props.userId, failedId(conversationId));
   };
-  const addFailed = (entry: Omit<FailedSend, "id">) => {
-    setFailed((current) => [...current, { ...entry, id: crypto.randomUUID() }]);
+  /** Its place is at the end: a new failure stands in the chat as its own entry. */
+  const putFailed = (entry: FailedSend) => {
+    setFailed((current) => [...current.filter((other) => other.key !== entry.key), entry]);
     keepFailed(entry.conversationId);
+  };
+  const dropFailed = ({ key, conversationId }: FailedSend) => {
+    setFailed((current) => current.filter((entry) => entry.key !== key));
+    keepFailed(conversationId);
   };
   const restoreFailed = (conversationId: string) => {
     const kept = pwaDrafts.read(props.userId, failedId(conversationId));
     if (!kept || failed().some((entry) => entry.conversationId === conversationId)) return;
-    const texts = KeptTextsSchema.safeParse(kept).data ?? [];
-    setFailed((current) => [
-      ...current,
-      ...texts.map((text) => ({
-        id: crypto.randomUUID(),
-        conversationId,
-        input: { intent: "send" as const, text, attachments: [] },
-        quotes: [],
-      })),
-    ]);
+    const messages = (KeptMessagesSchema.safeParse(kept).data ?? []).map(({ key, text }) => ({
+      key,
+      conversationId,
+      input: { intent: "send" as const, text, attachments: [] },
+      quotes: [],
+      open: true,
+    }));
+    setFailed((current) => [...current, ...messages]);
+    // The app may have ended before the answer to the last attempt came.
+    for (const message of messages)
+      void chat
+        .hasArrived(conversationId, message.key)
+        .then((arrived) =>
+          arrived
+            ? dropFailed(message)
+            : setFailed((all) => all.map((entry) => (entry.key === message.key ? { ...entry, open: false } : entry))),
+        );
   };
   onMount(() => createEffect(on(draftKey, (key) => key !== NEW_DRAFT && restoreFailed(key))));
   /** The message whose answer was lost, for each chat. */
-  const unconfirmedSends = new Map<string, Omit<FailedSend, "id">>();
+  const unconfirmedSends = new Map<string, FailedSend>();
   /** The open chat when its last message was sent without a confirmation; trying again sends the same submission. */
   const unconfirmed = () => {
     const id = chat.activeConversationId();
@@ -401,17 +420,18 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     chat.setError(null);
     const message = unconfirmedSends.get(target);
     unconfirmedSends.delete(target);
+    if (!message) return;
     // Another device changed the text since, so this message was never sent: it waits in the chat with "Send again".
-    if (result === "refused" && message) addFailed(message);
-    else keepFailed(target);
+    if (result === "refused") putFailed({ ...message, open: false });
+    else dropFailed(message);
   };
   const [creating, setCreating] = createSignal(false);
 
   /**
    * Sends to the open chat, or starts a chat first. False keeps the text in the field. A message that is not the text in
-   * the field, such as one sent again from the timeline, names its quotes; the field and its draft stay as they are.
+   * the field, such as one sent again from the timeline, names its quotes, and its key if it was tried before; the field and its draft stay as they are.
    */
-  const send = async (input: ChatSubmitInput, besideField?: { quotes: AiQuoteDraft[] }): Promise<boolean> => {
+  const send = async (input: ChatSubmitInput, besideField?: { key?: string; quotes: AiQuoteDraft[] }): Promise<boolean> => {
     if (!online() || !canUseComposer() || recorder.busy()) return false;
     // A recording that finishes later no longer lands in a field that was sent meanwhile.
     recorder.invalidateAutomatic();
@@ -437,19 +457,23 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     setSending(true);
     const conversationId = target;
     if (!besideField) draft.edit(conversationId, { quotes: [] }, false);
+    const attempt: FailedSend = { key: besideField?.key ?? crypto.randomUUID(), conversationId, input, quotes };
+    // The text of the field is stored as a draft. This one is nowhere else, so the device keeps it until the server answers.
+    if (besideField) putFailed({ ...attempt, open: true });
     const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model: selectedModel() };
-    const submit = (origin: { besideDraft: true } | { expectedDraftRevision: number }) =>
+    const submit = (origin: { besideDraft: { key: string } } | { expectedDraftRevision: number }) =>
       input.intent === "queue" || chat.running() ? chat.queueMessage({ ...message, ...origin }) : chat.send({ ...message, ...origin });
     const sent = await (besideField
-      ? submit({ besideDraft: true })
+      ? submit({ besideDraft: { key: attempt.key } })
       : draft.sending(conversationId, (base) => submit({ expectedDraftRevision: base }))
     ).finally(() => setSending(false));
     // The message stands in the timeline either way: one without a confirmation tries the same submission again from
     // the hint line, one that never arrived waits there with "Send again".
     const unknown = !sent && chat.uncertainSubmissions()[conversationId] !== undefined;
     if (!sent) chat.setError(null);
-    if (unknown) unconfirmedSends.set(conversationId, { conversationId, input, quotes });
-    else if (!sent) addFailed({ conversationId, input, quotes });
+    if (unknown) unconfirmedSends.set(conversationId, attempt);
+    else if (!sent) putFailed(attempt);
+    else dropFailed(attempt);
     if (!besideField) draft.taken(conversationId, sent || unknown);
     if (sent) void reloadList(true).catch(() => undefined);
     return true;
@@ -936,10 +960,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
 
   const failedItems = (): ChatTimelineItem[] =>
     failed()
-      .filter((pending) => pending.conversationId === chat.activeConversationId())
+      .filter((pending) => pending.conversationId === chat.activeConversationId() && !pending.open)
       .map((pending) => ({
         kind: "message" as const,
-        id: `assistant-pwa-failed-send:${pending.id}`,
+        id: `assistant-pwa-failed-send:${pending.key}`,
         role: "user" as const,
         content: pending.input.text,
         attachments: pending.input.attachments,
@@ -950,12 +974,13 @@ export default function AssistantPwa(props: AssistantPwaProps) {
             id: "resend",
             label: t().resend,
             icon: "ti ti-reload",
-            // Sending again takes this message's place: a new failure stands in the chat as its own entry.
+            // Until the server has answered, this device keeps the message with its key.
             onSelect: async () => {
-              dropFailed(pending.id);
-              if (!(await send(pending.input, { quotes: pending.quotes }))) setFailed((current) => [...current, pending]);
-              // While its answer is missing, this device keeps it.
-              if (unconfirmed() !== pending.conversationId) keepFailed(pending.conversationId);
+              putFailed({ ...pending, open: true });
+              if (await chat.hasArrived(pending.conversationId, pending.key)) {
+                dropFailed(pending);
+                await chat.refreshActiveConversation();
+              } else if (!(await send(pending.input, pending).catch(() => false))) putFailed(pending);
             },
           },
         ],

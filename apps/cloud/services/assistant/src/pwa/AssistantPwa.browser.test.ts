@@ -393,6 +393,41 @@ describe("The Assistant part on a phone", () => {
     }
   }, 30_000);
 
+  // The answer to "Send again" is lost, and the app ends before anybody tries once more.
+  for (const [name, query] of [
+    ["the server says so", ""],
+    ["nobody can ask, and the person sends it again", "&fail=/sends/:net"],
+  ] as const)
+    test(`a message whose answer was lost before the app ended arrives once: ${name}`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+      const inHarness = <T>(read: (harness: { fail: Set<string>; sent: () => string[] }) => T) =>
+        page.evaluate(`(${read.toString()})(window.harness)`) as Promise<T>;
+      try {
+        await field(page).fill("Bestell bitte zwei Rollen Leinen.");
+        await page.click("button.k2b-chat-composer__send:visible");
+        const failed = page.locator(".k2b-chat-message[data-status='error']", { hasText: "Bestell bitte zwei Rollen Leinen." });
+        await failed.waitFor();
+        await inHarness((harness) => {
+          harness.fail.clear();
+          harness.fail.add("/turns:lost");
+        });
+        await failed.getByRole("button", { name: "Erneut senden" }).click();
+        await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
+        expect(await inHarness((harness) => harness.sent().length)).toBe(1);
+
+        await page.goto(`${harness.url}?screen=chat-x&chat=pflege${query}`);
+        await page.waitForSelector("body[data-ready]", { state: "attached" });
+        if (query) await failed.getByRole("button", { name: "Erneut senden" }).click();
+        await waitInPage(page, "the device keeps the message no longer", () =>
+          Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")),
+        );
+        await failed.waitFor({ state: "detached" });
+        expect(await inHarness((harness) => harness.sent().length)).toBe(1);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
   test("a new chat starts from the start's field on its own address", async () => {
     // The server holds the turn, so the message stands in the chat as it waits.
     const page = await open("screen=start&hold=/turns");

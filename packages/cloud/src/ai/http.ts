@@ -101,12 +101,6 @@ export const AiCreateConversationInputSchema = z
   })
   .superRefine((input, ctx) => {
     if (!input.place) return;
-    if (input.draft)
-      ctx.addIssue({
-        code: "custom",
-        path: ["draft"],
-        message: "Create the place chat, then send its first message. A page from before an update of Cloud needs a reload.",
-      });
     for (const key of ["title", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
       if (input[key] !== undefined)
         ctx.addIssue({

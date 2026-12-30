@@ -445,11 +445,7 @@ export const takeBackQueuedMessage = async (input: {
     if (!(await cancelQueuedMessage(tx, input.conversationId, input.id))) return null;
     const returned = await returnIntoMessageDraft(tx, { ...input, content, problem: aiDraftContentProblem });
     if ("problem" in returned) throw new AiQueuedMessageTooLarge(returned.problem);
-    const missing = new Set(returned.missingFiles);
-    return {
-      ...returned,
-      content: content.filter((part) => part.type !== "file" || !missing.has(part.path.split("/").at(-1) || part.path)),
-    };
+    return { draft: returned.draft, content: returned.returned, missingFiles: returned.missingFiles };
   });
 
 /** An edit that would break the bounds of one message; the person hears why and the queued message stays as it was. */

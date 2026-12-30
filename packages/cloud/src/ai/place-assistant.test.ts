@@ -163,10 +163,8 @@ test("removing the assistant declaration retains only the existing chat", async 
   expect(deps.provider).not.toHaveBeenCalled();
 });
 
-test("a place chat is created without a text, which follows as its first message", () => {
+test("a place chat is created without settings of its own", () => {
   expect(AiCreateConversationInputSchema.safeParse({ place: ref }).success).toBe(true);
-  expect(AiCreateConversationInputSchema.safeParse({ place: ref, draft: { content: [{ type: "text", text: "Help here" }] } }).success).toBe(
-    false,
-  );
+  expect(AiCreateConversationInputSchema.safeParse({ place: ref, title: "Own title" }).success).toBe(false);
   expect(AiCreateConversationInputSchema.safeParse({ title: "Normal empty chat" }).success).toBe(true);
 });

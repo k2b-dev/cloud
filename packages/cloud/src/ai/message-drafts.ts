@@ -125,7 +125,8 @@ export const takeMessageDraft = async (
 
 /**
  * Puts a text behind what the person has written meanwhile, as `restoreIntoDraft` does it in the field. The caller has
- * locked the chat. A file that changed or was deleted since then stays out, and its name comes back.
+ * locked the chat. A file that changed or was deleted since then stays out of `returned`, and `missingFiles` names it: with
+ * its folder when another file here has the same name.
  */
 export const returnIntoMessageDraft = async (
   tx: SQL,
@@ -136,14 +137,17 @@ export const returnIntoMessageDraft = async (
     /** Why the joined text would break the bounds of one message, or null. */
     problem: (content: readonly AiDraftContentPart[]) => string | null;
   },
-): Promise<{ draft: AiConversationDraft; missingFiles: string[] } | { problem: string }> => {
+): Promise<{ draft: AiConversationDraft; returned: AiDraftContentPart[]; missingFiles: string[] } | { problem: string }> => {
   const userId = await draftPerson(input.authority, input.conversationId, tx);
   const stored = await lockDraft(tx, input.conversationId, userId);
   const returned: AiDraftContentPart[] = [];
   const missingFiles: string[] = [];
+  const nameOf = (path: string) => path.split("/").at(-1) || path;
+  const paths = new Set([...stored.content, ...input.content].flatMap((part) => (part.type === "file" ? [part.path] : [])));
+  const isAlone = (path: string) => [...paths].filter((other) => nameOf(other) === nameOf(path)).length === 1;
   for (const part of input.content) {
     if (part.type !== "file" || (await fileIsCurrent(tx, input.conversationId, part))) returned.push(part);
-    else missingFiles.push(part.path.split("/").at(-1) || part.path);
+    else missingFiles.push(isAlone(part.path) ? nameOf(part.path) : part.path);
   }
   const written = (parts: readonly AiDraftContentPart[]) => parts.some((part) => part.type === "text" && part.text);
   const gap = written(stored.content) && written(returned) ? [{ type: "text" as const, text: "\n\n" }] : [];
@@ -152,7 +156,7 @@ export const returnIntoMessageDraft = async (
   if (problem) return { problem };
   const draft = await storeDraft(tx, input.conversationId, userId, content, stored.revision);
   if (!draft) throw new Error("The chat was not locked while a text returned into its draft");
-  return { draft, missingFiles };
+  return { draft, returned, missingFiles };
 };
 
 /** The first text of a chat that the person creates in this transaction. */

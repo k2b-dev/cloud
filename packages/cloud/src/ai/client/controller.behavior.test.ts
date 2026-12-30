@@ -582,6 +582,51 @@ describe("AI controller draft submission", () => {
     }
   });
 
+  // The page kept the message with its key, and nobody could say whether the first attempt had arrived.
+  for (const [what, answer] of [
+    ["waits in the queue", { queued: true, id: "queued1" }],
+    ["was answered", { turn: { id: "turn1", completedAt: "2026-01-01T00:00:00Z" }, message: { id: "saved" } }],
+    ["has left the chat", { turn: { id: "turn1", completedAt: null }, message: null }],
+  ] as const)
+    test.skipIf(isServer)(`a repeated key whose first message ${what} counts as sent and shows the chat as it is`, async () => {
+      const current = conversation("repeated-chat");
+      const keys: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          const path = String(request);
+          if (path.endsWith("/turns")) {
+            keys.push(JSON.parse(String(init?.body)).key);
+            return Response.json(answer);
+          }
+          if (path.endsWith("/repeated-chat"))
+            return Response.json({ conversation: { ...current, title: "As the server has it" }, messages: [], activeTurn: null });
+          return Response.json([]);
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      let dispose!: () => void;
+      const controller = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: current.id,
+          initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
+          streamTransport: { subscribe: () => ({ close() {} }) },
+        });
+      });
+      try {
+        const key = crypto.randomUUID();
+        expect(await controller.send({ content: [{ type: "text", text: "Once" }], besideDraft: { key } })).toBe(true);
+        expect(keys).toEqual([key]);
+        expect(controller.uncertainSubmissions()).toEqual({});
+        expect(controller.conversation()?.title).toBe("As the server has it");
+        expect([controller.messages(), controller.running(), controller.error()]).toEqual([[], false, null]);
+      } finally {
+        dispose();
+      }
+    });
+
   test("submits a Cloud resource without leaking the draft discriminator into its marker", async () => {
     let savedContent: AiConversationDraft["content"] = [];
     globalThis.fetch = Object.assign(

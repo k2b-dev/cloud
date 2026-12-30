@@ -10,6 +10,6 @@
 - `cld assistant` sends while a text waits in the input of the chat, and leaves that text alone. If the chat is busy, the message joins the queue and `cld` says so.
 - A message that the phone could not send stays on the phone after a restart of the app, with "Send again".
 
-Update the commands of the Assistant for `cld` with `cld plugins update assistant`. Older ones no longer send a message; they say what to do and change nothing. A page of the Assistant that stays open during the update keeps its text and asks for a reload when you send.
+Update the commands of the Assistant for `cld` with `cld plugins update assistant`. Older ones no longer send a message; they say what to do and change nothing. A page of the Assistant or the app on your phone that stays open during the update goes on working.
 
 When Core starts for the first time, it gives each stored text to the person to whom the chat belongs.

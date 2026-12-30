@@ -54,9 +54,9 @@ type ComposerDraftInput = {
   expectedDraftRevision?: number;
   /**
    * This message is not the text in the input, such as "Continue" after a failed turn. It brings its content along, and
-   * the draft stays as it is.
+   * the draft stays as it is. A caller that keeps the message for another attempt names its key each time.
    */
-  besideDraft?: true;
+  besideDraft?: true | { key: string };
   message?: string;
   content?: AiUserContentPart[];
   files?: File[];
@@ -93,6 +93,8 @@ type AiConversationDetail = {
 
 type AiMessagesPage = { messages: AiStoredMessage[]; hasMore: boolean };
 type SubmitTurnResult = { turn: AiTurn; message: AiStoredMessage };
+/** A repeated key gets what its first attempt became: it can wait in the queue, be answered, or have lost its message. */
+type SendMessageResult = SubmitTurnResult | { turn: AiTurn; message: null } | { queued: true };
 type AiStreamSession = { conversationId: string; generation: number };
 
 const detailToProjection = (detail: AiConversationDetail): AiChatProjection => ({
@@ -945,7 +947,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** What a send is made of: the text in the input, saved first and named by its version, or content that it brings along. */
   const prepareSend = async (input: ComposerDraftInput, conversationId: string) => {
-    const key = crypto.randomUUID();
+    const key = typeof input.besideDraft === "object" ? input.besideDraft.key : crypto.randomUUID();
     if (!input.besideDraft) {
       const saved = await persistComposerDraft(input, conversationId);
       return saved && { key, content: saved.content, revision: saved.revision, body: { key, draftRevision: saved.revision } };
@@ -1124,7 +1126,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         });
         submissionBodies.set(conversationId, submissionBody);
         submittedRevisions.set(conversationId, revision);
-        const result = await request<SubmitTurnResult>(
+        const result = await request<SendMessageResult>(
           `/conversations/${conversationId}/turns`,
           {
             method: "POST",
@@ -1134,13 +1136,22 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         );
         submissionBodies.delete(conversationId);
         if (revision !== undefined) knowSent(conversationId, revision);
+        if ("queued" in result || !result.message || result.turn.completedAt) {
+          // An earlier attempt arrived, so the chat itself shows where the message is.
+          clearPendingSend(conversationId);
+          if (invalidateInactiveCache(conversationId)) return true;
+          setRunStatusRaw(null);
+          await refreshActiveConversation();
+          return true;
+        }
+        const { message } = result;
         const alreadyFinished = completedDuringSend.get(conversationId) === result.turn.id;
         completedDuringSend.delete(conversationId);
         if (alreadyFinished) clearPendingSend(conversationId);
-        else setPendingSends((current) => ({ ...current, [conversationId]: result.message }));
+        else setPendingSends((current) => ({ ...current, [conversationId]: message }));
         if (invalidateInactiveCache(conversationId)) return true;
         // Replace the optimistic message with the persisted one.
-        setState("messages", (prev) => [...prev.filter((message) => message.id !== result.message.id), result.message]);
+        setState("messages", (prev) => [...prev.filter((other) => other.id !== message.id), message]);
         setState(
           "activeTurn",
           (current) =>
@@ -1224,6 +1235,17 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     if (isActiveConversation(conversationId)) setGlobalError(null);
     return "accepted";
   };
+
+  /** Whether the server has the message with this key. False can also mean that nobody could ask. */
+  const hasArrived = (conversationId: string, key: string): Promise<boolean> =>
+    request<{ sent: unknown }>(
+      `/conversations/${conversationId}/sends/${key}`,
+      { signal: AbortSignal.timeout(10_000) },
+      "Failed to check message status",
+    ).then(
+      ({ sent }) => Boolean(sent),
+      () => false,
+    );
 
   /** Read only: a missing message in a history window never proves non-acceptance. */
   const reconcileSubmission = async (conversationId: string): Promise<"accepted" | "unknown" | "none"> => {
@@ -1811,6 +1833,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     /** HTTP status for the reported creation failure; null also covers an unknown network outcome. */
     creationErrorStatus,
     uncertainSubmissions,
+    hasArrived,
     reconcileSubmission,
     retrySubmission,
     /** The person's text in the input of the open chat, as far as this page has seen it; null until it was read. */

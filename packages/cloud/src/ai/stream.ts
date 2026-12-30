@@ -29,7 +29,7 @@ import {
 import { publicAiToolBlock, publicAiToolEvent } from "./public-tool-input";
 import { capabilityResultView } from "./result-view";
 import { aiConversations } from "./store";
-import type { AiConversation } from "./types";
+import type { AiConversation, AiConversationDraft } from "./types";
 
 const log = logger("ai:stream");
 
@@ -497,6 +497,8 @@ export const createAiConversationStreamResponse = (input: {
   conversation: AiConversation;
   viewerUserId?: string | null;
   originViewer: AiOriginViewer & { locale: string };
+  /** The `draft` that a page from before an update reads at the chat, for each state that goes out. */
+  formerDraft?: () => Promise<AiConversationDraft>;
   signal?: AbortSignal;
   heartbeatMs?: number;
   /** Checked at admission and on access events, never by the heartbeat. */
@@ -605,7 +607,11 @@ export const createAiConversationStreamResponse = (input: {
             originViewer: input.originViewer,
             signal: liveAbort.signal,
           })) {
-            if (!(await accessCurrent()) || !enqueue(encodeSseEvent(event))) return;
+            const sent =
+              event.type === "state" && input.formerDraft
+                ? { ...event, conversation: Object.assign({}, event.conversation, { draft: await input.formerDraft() }) }
+                : event;
+            if (!(await accessCurrent()) || !enqueue(encodeSseEvent(sent))) return;
           }
         } catch (error) {
           if (!liveAbort.signal.aborted) {

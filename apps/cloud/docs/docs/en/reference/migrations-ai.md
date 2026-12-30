@@ -116,12 +116,12 @@ each message and never touches the text of the person.
 
 | Removed or changed | Use instead |
 | --- | --- |
-| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API, or create or copy one, the answer still has an empty `draft` with revision `0`, so that an older `cld` reaches the message that tells it to update. Do not read it. |
+| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API or its stream, or create or copy one, the answer still has a `draft` for clients from before the update. A person who acts themselves gets their own one. Everybody else gets an empty one with revision `0`, for every chat. Do not read it. |
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
 | `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
 | `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
-| `draft` in `POST /api/ai/conversations` together with `place`, or from a program | Create the chat, then send its first message with `content` |
+| `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
 | `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
 | `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
 | `draft` in the input of `aiConversations.createConversation` | `{ authority, content }` with the authority of the person who creates the chat |
@@ -131,8 +131,12 @@ each message and never touches the text of the person.
 | `conversation()?.draft` of `createAiChatController()` | `draft()`, `draftOf(id)`, and `loadDraft(id)` |
 | `uncertainSubmissions()` of the controller has the version of the draft | It has the key of the message |
 
-A page that is open during the update keeps its text. It still saves, and when the person sends,
-it says that they have to reload. After the reload, the text stands in the input.
+A page that is open during the update goes on working, on the computer and in the app on the
+phone. It saves its text with the version that it read, and it sends without a key. The server
+then finds a repeated message by the version of the draft. Such a page does not hear when the
+text changes on another device. If that happens, its next save is refused, and the text of the
+other device stays. On the computer, the page shows both texts. The app on the phone shows its
+message as failed; it can send the message after the person opens the chat again.
 
 ### Update the command line
 

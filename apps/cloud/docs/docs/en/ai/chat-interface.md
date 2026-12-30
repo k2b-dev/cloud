@@ -145,7 +145,10 @@ The controller holds the text in the input of the person who looks at the page:
 - `loadDraft(id)` reads it again, for example after an update on the `draft` channel.
 - `knowDraft(id, draft)` takes over a draft that another request answered.
 - `send` and `queueMessage` with `besideDraft: true` send a message that is not the text in
-  the input, such as **Continue**. The draft stays as it is.
+  the input, such as **Continue**. The draft stays as it is. If you keep a message for another
+  attempt, for example over a reload, store a key with it before you send, and pass
+  `besideDraft: { key }` each time. Then it arrives once.
+- `hasArrived(id, key)` asks the server for that key. `false` can also mean that nobody could ask.
 
 The text belongs to this person alone; see
 [the draft belongs to the person who writes it](/en/docs/ai/chat-runtime-and-streaming#the-draft-belongs-to-the-person-who-writes-it).

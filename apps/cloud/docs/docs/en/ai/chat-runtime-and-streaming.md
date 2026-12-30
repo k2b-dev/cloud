@@ -100,6 +100,7 @@ The key belongs to the chat and to the account that sends.
 If an answer is lost, send the same request again. To look without sending, ask
 `GET /api/ai/conversations/:id/sends/:key`. It answers `{ sent }` with the first answer, or
 `{ sent: null }`. Null does not prove a refusal, because the first request may still be running.
+If the message arrived and its turn is gone by now, `sent` is `{ turn: null, message: null }`.
 
 These codes of a refusal say why a message did not start: `turn_running` while an answer runs,
 `queue_waiting` while other messages wait, and `queue_held` after a **Stop**. A person's client
@@ -113,7 +114,8 @@ its attachments. A draft that the person writes later is independent of it.
 `POST /api/ai/conversations/:id/queue/:messageId/take-back` takes the person's own waiting
 message back into their draft. In one transaction, the message leaves the queue and its text
 goes behind what the person has written meanwhile. The answer is
-`{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone. If the
+`{ draft, content, missingFiles }`. `missingFiles` names files that changed or are gone, with the
+folder when another file in the text has the same name. If the
 joined text is too long for one message, the answer is `400` and the message keeps waiting.
 A program that signs in with an API key cannot join this queue; it gets the code
 `queue_person_only`.

@@ -33,6 +33,13 @@ export const findMessageSend = async (
   return { inputHash: row.input_hash, result };
 };
 
+/** The key under which a message with this input was sent, or a new one: for a page that names no key. */
+export const messageSendKeyOf = async (input: { conversationId: string; senderId: string; inputHash: string }): Promise<string> => {
+  const [row] = await sql<{ send_key: string }[]>`SELECT send_key FROM ai.message_sends
+    WHERE conversation_id = ${input.conversationId}::uuid AND sender_id = ${input.senderId}::uuid AND input_hash = ${input.inputHash}`;
+  return row?.send_key ?? crypto.randomUUID();
+};
+
 /** Throws `AiMessageAlreadySent` when the key is known. In a transaction, the caller has locked the chat before. */
 export const assertNewMessageSend = async (conversationId: string, send: AiMessageSend, db: SQL = sql): Promise<void> => {
   const known = await findMessageSend({ conversationId, key: send.key, senderId: send.senderId }, db);

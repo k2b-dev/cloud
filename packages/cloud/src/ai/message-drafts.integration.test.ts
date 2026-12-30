@@ -270,6 +270,20 @@ suiteFor(
       if (!inPerson) {
         expect(draft.text).not.toContain(SECRET);
         expect(await stored(chat.id)).toEqual(before);
+        if (refused) return;
+        // The person sends it. Then every version and every key gets the same words, also the ones that the message has.
+        const key = crypto.randomUUID();
+        const own = await ask("browser", "POST", path, { key, draftRevision: 1 });
+        expect(own.status, own.text).toBe(201);
+        for (const used of [key, crypto.randomUUID()])
+          for (const draftRevision of [1, 2, 3]) {
+            const answer = await ask(way, "POST", path, { key: used, draftRevision });
+            expect([answer.status, answer.text]).toEqual([403, draft.text]);
+          }
+        const former = [1, 2, 3].map((draftRevision) => ask(way, "POST", path, { draftRevision }));
+        const words = new Set((await Promise.all(former)).map((answer) => `${answer.status} ${answer.text}`));
+        expect(words.size).toBe(1);
+        expect([...words][0]).toMatch(/^409 .*client_outdated/);
         return;
       }
       expect(await stored(chat.id)).toMatchObject([{ user_id: anna, revision: 2, content: [] }]);
@@ -278,7 +292,7 @@ suiteFor(
     });
   }
 
-  /** Every `draft` in an answer. Only a constant that an older client needs may stand there. */
+  /** Every `draft` in an answer. Only at a single chat may one stand: the person's own, and a constant for everybody else. */
   const draftsIn = (value: unknown): unknown[] => {
     if (typeof value !== "object" || value === null) return [];
     return Object.entries(value).flatMap(([key, part]) => [...(key === "draft" ? [part] : []), ...draftsIn(part)]);
@@ -293,7 +307,7 @@ suiteFor(
     await reader.cancel();
     return new TextDecoder().decode(value);
   };
-  test("no answer that contains a chat contains its draft, for nobody", async () => {
+  test("no answer that contains a chat contains its draft, except the person's own at a single chat", async () => {
     const reads = [...new Set(aiRoutes.routes.filter((route) => route.method === "GET").map((route) => route.path))].filter(
       (path) => !path.includes("*") && !path.endsWith("/draft"),
     );
@@ -310,10 +324,21 @@ suiteFor(
           signal: AbortSignal.timeout(10_000),
         });
         const text = await start(response);
+        const type = response.headers.get("content-type");
+        const drafts = type?.includes("event-stream")
+          ? draftsIn(text.split("\n").flatMap((line) => (line.startsWith("data: ") ? [JSON.parse(line.slice(6))] : [])))
+          : type?.includes("json") && text
+            ? draftsIn(JSON.parse(text))
+            : [];
+        if (WAYS[way].inPerson && ["/conversations/:conversationId", "/conversations/:conversationId/stream"].includes(label)) {
+          // For a page that is open since before the update.
+          expect(drafts, `${way}: ${label}`).toMatchObject([{ content: [{ type: "text", text: SECRET }], revision: 1 }]);
+          named.push(label);
+          return;
+        }
         expect(text, `${way}: ${label}`).not.toContain("walnut");
         expect(text, `${way}: ${label}`).not.toContain("draftRevision");
-        if (response.headers.get("content-type")?.includes("json") && text)
-          for (const draft of draftsIn(JSON.parse(text))) expect(draft, `${way}: ${label}`).toEqual(EMPTY);
+        for (const draft of drafts) expect(draft, `${way}: ${label}`).toEqual(EMPTY);
         if (text.includes(chat.shortId)) named.push(label);
       };
       for (const path of reads) {
@@ -471,7 +496,7 @@ suiteFor(
     const body = { title: "From an app", draft: { content: [{ type: "text", text: SECRET }] } };
     const started = await ask("browser", "POST", "/conversations", body);
     expect(started.status).toBe(201);
-    expect(started.text).not.toContain("walnut");
+    expect(started.json().draft).toMatchObject({ content: body.draft.content, revision: 1 });
     const draft = await ask("browser", "GET", `/conversations/${started.json().id}/draft`);
     expect(draft.json()).toMatchObject({ content: body.draft.content, revision: 1 });
     expect((await ask("cld and other OAuth programs", "POST", "/conversations", body)).status).toBe(403);
@@ -487,8 +512,9 @@ suiteFor(
     const [message] = await aiConversations.listMessages({ conversationId: chat.id });
     const copy = async (way: Way) => {
       const answer = await ask(way, "POST", `/conversations/${chat.shortId}/messages/${message!.shortId}/fork`, {});
-      expect(answer.text).not.toContain("walnut");
-      const { id } = answer.json().conversation;
+      const { id, draft } = answer.json().conversation;
+      if (WAYS[way].inPerson) expect(draft).toMatchObject({ content: [{ type: "text", text: SECRET }], revision: 1 });
+      else expect(draft).toEqual(EMPTY);
       return stored((await aiConversations.getConversationByShortId({ shortId: id, ownerUserId: anna }))!.id);
     };
     expect(await copy("browser")).toMatchObject([{ user_id: anna, revision: 1, content: [{ type: "text", text: SECRET }] }]);

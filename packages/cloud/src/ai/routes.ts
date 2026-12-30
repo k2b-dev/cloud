@@ -7,6 +7,7 @@ import { getApp, listCapabilities } from "../_internal/registry";
 import { ErrorResponseSchema } from "../contracts";
 import { APPROVAL_CLIENT_HEADER } from "../contracts/approvals";
 import { capabilityActionPolicy } from "../contracts/capabilities";
+import { sql } from "../runtime/clients";
 import {
   type AuthContext,
   auth,
@@ -84,7 +85,7 @@ import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createCloudAiMemoryTool } from "./memory-tool";
 import { messageDraftMessages } from "./message-draft-messages";
 import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
-import { AiMessageDraftError, readMessageDraft } from "./message-drafts";
+import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
 import {
   AiMessageQueueConflict,
@@ -96,7 +97,14 @@ import {
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
-import { AiMessageAlreadySent, type AiMessageSendResult, assertNewMessageSend, findMessageSend, messageSendHash } from "./message-sends";
+import {
+  AiMessageAlreadySent,
+  type AiMessageSendResult,
+  assertNewMessageSend,
+  findMessageSend,
+  messageSendHash,
+  messageSendKeyOf,
+} from "./message-sends";
 import { dismissAiNextMessage } from "./next-message-store";
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
@@ -143,7 +151,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiTurn } from "./types";
+import type { AiConversation, AiConversationDraft, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -315,12 +323,18 @@ const fileNotFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("
 
 const publicConversation = (conversation: AiConversation): AiConversation => ({ ...conversation, id: conversation.shortId });
 /**
- * What a `cld` and a page from before an update still read at a chat before they save their text. It is the same for every
- * chat and every caller, so it says nothing about a draft, and the save that follows tells them what to do.
+ * A page and a `cld` from before an update read the draft at the chat before they save. A person who acts themselves gets
+ * their own one, so that such a page goes on. Everybody else gets the same empty one for every chat: it says nothing about
+ * a draft, and the save that follows tells `cld` what to do.
  */
-const withFormerDraft = (conversation: AiConversation) => ({
+const formerDraft = (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> =>
+  readMessageDraft({ authority: auth.getAuthority(c), conversationId }).catch((error: unknown) => {
+    if (error instanceof AiMessageDraftError) return { content: [], revision: 0, updatedAt: null };
+    throw error;
+  });
+const withFormerDraft = async (c: Context<AuthContext>, conversation: AiConversation) => ({
   ...publicConversation(conversation),
-  draft: { content: [], revision: 0, updatedAt: null },
+  draft: await formerDraft(c, conversation.id),
 });
 const publicMemories = async (userId: string, memories: Awaited<ReturnType<typeof aiMemories.list>>) => {
   const sourceIds = memories.flatMap((memory) => (memory.sourceConversationId ? [memory.sourceConversationId] : []));
@@ -342,16 +356,18 @@ const rememberLastUsedModel = (actor: RequestActor, model: import("../shared/ai-
 };
 
 const conversationDetail = async (
+  c: Context<AuthContext>,
   conversation: AiConversation,
   subject: AiResourceContext,
   originViewer: AiOriginViewer & { locale: string },
 ) => {
-  const [state, timeline] = await Promise.all([
+  const [state, timeline, withDraft] = await Promise.all([
     loadAiStreamState(conversation, subject.actor?.kind === "user" ? subject.actor.user.id : null, originViewer),
     aiConversations.listConversationTimeline({ conversationId: conversation.id }),
+    withFormerDraft(c, conversation),
   ]);
   return {
-    conversation: withFormerDraft(conversation),
+    conversation: withDraft,
     messages: state.messages.map((message) => ({ ...message, id: message.shortId })),
     hasMoreMessages: state.hasMoreMessages ?? false,
     activeTurn: state.activeTurn,
@@ -374,12 +390,19 @@ const sentMessage = async (conversation: AiConversation, result: AiMessageSendRe
   return { turn: publicTurn(turn, conversation.shortId), message: message ?? null };
 };
 
-/** A page or a `cld` from before an update sends without a key: it gets words that it can show instead of a schema error. */
-const formerSendGuard: MiddlewareHandler<AuthContext> = async (c, next) => {
-  const body: unknown = await c.req.json().catch(() => null);
-  if (typeof body !== "object" || body === null || "key" in body || !("draftRevision" in body)) return next();
-  return formerMessageClient(c, "sends") ?? next();
-};
+const isFormerSend = (body: unknown): body is { draftRevision: unknown; queueId?: unknown } =>
+  typeof body === "object" && body !== null && !("key" in body) && "draftRevision" in body;
+/** A `cld` from before an update sends without a key: it gets words that it can show instead of a schema error. */
+const formerSendGuard: MiddlewareHandler<AuthContext> = async (c, next) =>
+  (isFormerSend(await c.req.json().catch(() => null)) && formerMessageClient(c)) || next();
+/** Stands for "no key" until the handler looks for the send of this version. */
+const FORMER_PAGE_KEY = "00000000-0000-4000-8000-000000000000";
+/** A page that is open since before an update names only the version of the draft, or the entry of the queue that it wants. */
+const SendMessageBodySchema = z.preprocess((body) => {
+  if (!isFormerSend(body)) return body;
+  const { queueId, ...input } = body;
+  return { ...input, ...(queueId === undefined ? { key: FORMER_PAGE_KEY } : { key: queueId, queue: true }) };
+}, AiSendMessageInputSchema);
 
 const publicTurn = (turn: AiTurn, conversationId: string): AiTurn => ({ ...turn, id: turn.shortId, conversationId });
 const publicEnrichmentRun = (run: Awaited<ReturnType<typeof aiConversations.listEnrichmentRuns>>[number], conversationId: string) => ({
@@ -823,6 +846,7 @@ export const aiRoutes = (() => {
         if (ctx instanceof Response) return ctx;
         const body = c.req.valid("json");
         if (body.place) {
+          if (body.draft && !isInPerson(auth.getAuthority(c))) return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
           const place = await loadPlaceAssistant(c, body.place);
           if (place.state === "consent_required") return respond(c, fail(err.forbidden("Allow Assistant to see the current place first.")));
           if (place.state !== "available") return respond(c, fail(err.notFound("Place")));
@@ -832,8 +856,21 @@ export const aiRoutes = (() => {
               ownerUserId: ctx.ownerUserId,
               place: { ref: body.place, title: place.title },
             });
-            return respond(c, ok(withFormerDraft(conversation)), 201);
+            const { draft } = body;
+            // The chat of the place may exist already, with another text in it. That one stays, and the page shows the chat.
+            if (draft) {
+              const first = {
+                authority: auth.getAuthority(c),
+                conversationId: conversation.id,
+                expectedRevision: 0,
+                content: draft.content,
+              };
+              await sql.begin((tx) => saveMessageDraft(tx, first));
+            }
+            return respond(c, ok(await withFormerDraft(c, conversation)), 201);
           } catch (error) {
+            const refused = messageDraftRefusal(c, error);
+            if (refused) return refused;
             if (error instanceof AiConversationCreationError) {
               return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
             }
@@ -893,7 +930,7 @@ export const aiRoutes = (() => {
             allowedTools: body.allowedTools,
             launchedByAppId: body.launchedByAppId,
           });
-          return respond(c, ok(withFormerDraft(conversation)), 201);
+          return respond(c, ok(await withFormerDraft(c, conversation)), 201);
         } catch (error) {
           if (error instanceof AiConversationCreationError) {
             return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
@@ -909,7 +946,7 @@ export const aiRoutes = (() => {
         return respond(
           c,
           ok(
-            await conversationDetail(conversation, resourceContext(c), {
+            await conversationDetail(c, conversation, resourceContext(c), {
               userId: ctx.ownerUserId,
               authority: appAccessAuthority(c),
               locale: getLocale(c),
@@ -930,8 +967,9 @@ export const aiRoutes = (() => {
             key: c.req.valid("param").key,
             senderId: senderId(ctx.actor),
           });
-          // Null is deliberately not a claim that the request was rejected.
-          return respond(c, ok({ sent: known?.result ? await sentMessage(conversation, known.result) : null }));
+          // Null is deliberately not a claim that the request was rejected. A message that is gone by now did arrive.
+          const sent = known?.result && (await sentMessage(conversation, known.result));
+          return respond(c, ok({ sent: sent ?? (known ? { turn: null, message: null } : null) }));
         },
       )
       .get("/conversations/:conversationId/messages", v("query", MessagesPageQuerySchema), async (c) => {
@@ -1292,18 +1330,20 @@ export const aiRoutes = (() => {
         const receipt = await queuedMessageReceipt(conversation.id, id);
         return receipt ? respond(c, ok(receipt)) : notFound(c);
       })
-      .post("/conversations/:conversationId/turns", formerSendGuard, v("json", AiSendMessageInputSchema), async (c) => {
+      .post("/conversations/:conversationId/turns", formerSendGuard, v("json", SendMessageBodySchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
         if (!conversation) return notFound(c);
         const body = c.req.valid("json");
         const authority = auth.getAuthority(c);
-        const sendKey = {
-          key: body.key,
-          senderId: senderId(ctx.actor),
-          inputHash: messageSendHash(body.content ? { content: body.content } : { draftRevision: body.draftRevision! }),
-        };
+        // Before anything else: neither the key nor the version may tell a program something about the draft.
+        if (body.draftRevision !== undefined && !isInPerson(authority))
+          return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
+        const inputHash = messageSendHash(body.content ? { content: body.content } : { draftRevision: body.draftRevision! });
+        const sender = { conversationId: conversation.id, senderId: senderId(ctx.actor) };
+        const key = body.key === FORMER_PAGE_KEY ? await messageSendKeyOf({ ...sender, inputHash }) : body.key;
+        const sendKey = { key, senderId: sender.senderId, inputHash };
         try {
           // The key comes before everything else: the draft can be empty by now, and the queue full.
           await assertNewMessageSend(conversation.id, sendKey);
@@ -1555,7 +1595,7 @@ export const aiRoutes = (() => {
         return respond(
           c,
           ok(
-            await conversationDetail(forked, resourceContext(c), {
+            await conversationDetail(c, forked, resourceContext(c), {
               userId: ctx.ownerUserId,
               authority: appAccessAuthority(c),
               locale: getLocale(c),
@@ -1827,6 +1867,7 @@ export const aiRoutes = (() => {
           originViewer: { userId: ctx.ownerUserId, authority: appAccessAuthority(c), locale: getLocale(c) },
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
+          formerDraft: () => formerDraft(c, conversation.id),
           signal: c.req.raw.signal,
           subscribeAccess: (changed, close) => {
             const stopAccess = subscribeAiConversationAccess({

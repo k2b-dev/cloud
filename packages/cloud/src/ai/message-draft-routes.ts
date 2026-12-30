@@ -23,14 +23,11 @@ export const messageDraftRefusal = (c: Context<AuthContext>, error: unknown) => 
 };
 
 /**
- * A client from before every person had a draft of their own. It gets an answer that it can show, and nothing of its
- * message happens: `cld` saves its text into the draft before it sends, and a page sends without a key.
+ * A `cld` from before every person had a draft of their own saves its text into the draft before it sends. It gets an
+ * answer that it can show, and nothing of its message happens. Null for a person who acts themselves.
  */
-export const formerMessageClient = (c: Context<AuthContext>, client: "saves" | "sends") => {
-  const t = messageDraftMessages(getLocale(c));
-  if (!isInPerson(auth.getAuthority(c))) return refuse(c, 409, "client_outdated", t.programOutdated);
-  return client === "sends" ? refuse(c, 409, "client_outdated", t.pageOutdated) : null;
-};
+export const formerMessageClient = (c: Context<AuthContext>) =>
+  isInPerson(auth.getAuthority(c)) ? null : refuse(c, 409, "client_outdated", messageDraftMessages(getLocale(c)).programOutdated);
 
 /** The internal ID of a chat. It tells nothing: every caller asks for the right to the chat before it answers. */
 const chatId = async (shortId: string): Promise<string> => {
@@ -56,7 +53,7 @@ export const aiMessageDraftRoutes = new Hono<AuthContext>()
     return respond(c, ok(await readMessageDraft({ authority, conversationId: await chatId(c.req.valid("param").conversationId) })));
   })
   .put("/:conversationId/draft", v("param", chatParams), v("json", AiSaveConversationDraftInputSchema), async (c) => {
-    const outdated = formerMessageClient(c, "saves");
+    const outdated = formerMessageClient(c);
     if (outdated) return outdated;
     const conversationId = await chatId(c.req.valid("param").conversationId);
     try {

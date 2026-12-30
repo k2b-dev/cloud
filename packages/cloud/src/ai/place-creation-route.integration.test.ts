@@ -58,8 +58,15 @@ suiteFor("database", "valkey")("place chat creation route", () => {
       expect(chat.title).toBe("T".repeat(120));
       expect((await (await post(body)).json()).id).toBe(chat.id);
       expect((await (await post(body, ben)).json()).id).not.toBe(chat.id);
-      // A page from before an update still sends its first text along. It is told so, and its text stays in its field.
-      expect((await post({ ...body, draft: { content: [{ type: "text", text: "Shorten the reply." }] } })).status).toBe(400);
+      // A page from before an update sends its first text along. It becomes the draft, and never replaces another one.
+      const withText = (text: string) => post({ ...body, draft: { content: [{ type: "text", text }] } });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const answer = await withText("Shorten the reply.");
+        expect(answer.status).toBe(201);
+        expect(await answer.json()).toMatchObject({ id: chat.id, draft: { content: [{ text: "Shorten the reply." }], revision: 1 } });
+      }
+      const other = await withText("Other words");
+      expect([other.status, (await other.json()).code]).toEqual([409, "draft_conflict"]);
       const archived = await aiRoutes.request(`/conversations/${chat.id}/archive`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },

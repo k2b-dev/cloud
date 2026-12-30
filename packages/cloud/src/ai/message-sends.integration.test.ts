@@ -15,6 +15,7 @@ import { AI_MESSAGE_QUEUE_LIMIT } from "./queue-contracts";
 import { aiRoutes } from "./routes";
 import * as aiSettings from "./settings";
 import { aiConversations } from "./store";
+import type { AiConversationDraft } from "./types";
 import { tickAiWakeups } from "./wakeup-tick";
 import { aiWakeups } from "./wakeups";
 
@@ -39,6 +40,9 @@ type Answer = {
     turn: { id: string };
     content?: unknown;
     sent: Partial<Answer["body"]>;
+    queued?: true;
+    conversation?: { draft: AiConversationDraft };
+    missingFiles?: string[];
   };
 };
 
@@ -150,6 +154,13 @@ suiteFor(
     expect(await send(second)).toMatchObject({ body: waiting.body });
     expect(await times("Never mind")).toBe(0);
   });
+  test("a message whose turn is gone by now still counts as arrived", async () => {
+    const body = { key: crypto.randomUUID(), content: text("Edited later") };
+    expect((await anna("GET", `/sends/${body.key}`)).body.sent).toBeNull();
+    expect((await send(body)).status).toBe(201);
+    await sql`DELETE FROM ai.turns WHERE conversation_id = ${chat.id}::uuid`;
+    expect((await anna("GET", `/sends/${body.key}`)).body.sent).toEqual({ turn: null, message: null } as never);
+  });
   test("two attempts at the same moment make one message, from the input and with content", async () => {
     await save("Quote for linen", 0);
     for (const [words, message] of [
@@ -229,14 +240,67 @@ suiteFor(
     expect(await stored()).toMatchObject({ content: text("Same words"), revision: 1 });
   });
 
-  // ---- a client from before the update
-  test("a page from before the update keeps its text in the draft and hears what to do", async () => {
-    // It saves first and sends the version without a key.
-    expect((await save("Written before the update", 0)).status).toBe(200);
-    const refused = await send({ key: undefined, draftRevision: 1 });
-    expect(refused).toMatchObject({ status: 409, body: { code: "client_outdated" } });
-    expect(refused.body.message).toMatch(/[Rr]eload/);
-    expect(await stored()).toMatchObject({ content: text("Written before the update") });
+  // ---- a page that is open since before the update
+  /** The requests of the page of 0.102.0: it reads the draft at the chat, saves with that version, and sends without a key. */
+  const formerPage = {
+    /** The page takes the chat from this answer, and again from each state on the live connection. */
+    read: async () => {
+      const { draft } = (await anna("GET", "")).body.conversation!;
+      const live = await aiRoutes.request(`/conversations/${chat.shortId}/stream`, {
+        headers: { Authorization: `Bearer ${people.anna.token}` },
+      });
+      const reader = live.body!.getReader();
+      const { value } = await reader.read();
+      await reader.cancel();
+      const state = JSON.parse(new TextDecoder().decode(value).split("data: ")[1]!);
+      expect(state).toMatchObject({ type: "state", conversation: { id: chat.shortId, draft } });
+      return draft;
+    },
+    save: async (words: string) => {
+      const { revision } = await formerPage.read();
+      return anna("PUT", "/draft", { expectedRevision: revision, content: text(words) });
+    },
+    send: (draftRevision: number, queueId?: string) => anna("POST", "/turns", { draftRevision, queueId, clientToolIds: [] }),
+  };
+  for (const [state, prepare] of [
+    ["never had a text", async () => {}],
+    ["holds a text", async () => void (await save("Stored on the computer", 0))],
+    [
+      "has an empty draft with a version",
+      async () => {
+        await save("Sent long ago", 0);
+        await save("", 1);
+      },
+    ],
+  ] as const)
+    test(`a page from before the update goes on in a chat that ${state}`, async () => {
+      await prepare();
+      const { content, revision, updatedAt } = await stored();
+      expect(await formerPage.read()).toEqual({ content, revision, updatedAt });
+      const saved = await formerPage.save("Written on the old page");
+      expect(saved).toMatchObject({ status: 200, body: { content: text("Written on the old page"), revision: revision + 1 } });
+      // The answer is lost: the page asks for its version, finds that address gone, and sends the same once more.
+      const first = await formerPage.send(revision + 1);
+      expect(first.status).toBe(201);
+      const headers = { Authorization: `Bearer ${people.anna.token}` };
+      expect((await aiRoutes.request(`/conversations/${chat.shortId}/submission/${revision + 1}`, { headers })).status).toBe(404);
+      const again = await formerPage.send(revision + 1);
+      expect([again.status, again.body.turn.id]).toEqual([200, first.body.turn.id]);
+      expect(await times("Written on the old page")).toBe(1);
+      // It takes the message for sent when it reads a newer version than the one it sent.
+      expect(await formerPage.read()).toMatchObject({ content: [], revision: revision + 2 });
+
+      await formerPage.save("For the queue");
+      const queueId = crypto.randomUUID();
+      for (let attempt = 0; attempt < 2; attempt++) expect((await formerPage.send(revision + 3, queueId)).body.queued).toBe(true);
+      expect(await times("For the queue")).toBe(1);
+      expect(await formerPage.read()).toMatchObject({ content: [], revision: revision + 4 });
+    });
+  test("a page from before the update never sends a text that it did not show", async () => {
+    await save("On the old page", 0);
+    await save("On the new phone", 1);
+    expect(await formerPage.send(1)).toMatchObject({ status: 409, body: { code: "draft_conflict" } });
+    expect(await stored()).toMatchObject({ content: text("On the new phone"), revision: 2 });
     expect(await sentTexts()).toEqual([]);
   });
 
@@ -281,6 +345,29 @@ suiteFor(
     // A second time there is nothing to take back, and the text does not appear twice.
     expect((await anna("POST", `/queue/${waiting.body.id}/take-back`)).status).toBe(404);
     expect(await stored()).toMatchObject({ revision: 2 });
+  });
+  test("of two files with the same name only the deleted one stays out, and its folder tells which one it was", async () => {
+    const add = async (directory: string, name: string) => {
+      const form = new FormData();
+      form.set("file", new File(["Example"], name, { type: "text/plain" }));
+      form.set("directory", directory);
+      const uploaded = await aiRoutes.request(`/conversations/${chat.shortId}/files`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${people.anna.token}` },
+        body: form,
+      });
+      const { file } = (await uploaded.json()) as { file: { path: string; mediaType: string; size: number; version: number } };
+      return { type: "file" as const, path: file.path, mediaType: file.mediaType, size: file.size, version: file.version };
+    };
+    await busy();
+    const [gone, kept, single] = [await add("/a", "note.txt"), await add("/b", "note.txt"), await add("/", "plan.txt")];
+    expect([gone.path, kept.path, single.path]).toEqual(["/a/note.txt", "/b/note.txt", "/plan.txt"]);
+    const waiting = await send({ content: [...text("Compare"), gone, kept, single], queue: true });
+    expect(waiting.status).toBe(200);
+    await sql`DELETE FROM ai.files WHERE conversation_id = ${chat.id}::uuid AND path IN (${gone.path}, ${single.path})`;
+    const back = await anna("POST", `/queue/${waiting.body.id}/take-back`);
+    expect(back.body).toMatchObject({ content: [...text("Compare"), kept], missingFiles: ["/a/note.txt", "plan.txt"] });
+    expect((await stored()).content).toEqual([...text("Compare"), kept]);
   });
   test("a message that would not fit behind the newer text stays in the queue", async () => {
     await busy();
