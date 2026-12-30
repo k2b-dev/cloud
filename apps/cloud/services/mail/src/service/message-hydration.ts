@@ -957,8 +957,12 @@ const readMessageParts = async (params: {
   let parsePipeline: Promise<void> | null = null;
   const addText = async (contentType: "text/plain" | "text/html", content: string, fallbackPath: string): Promise<void> => {
     const blob = await storeReadableBlob(readableFromText(content), Buffer.byteLength(content), params.signal);
+    // The server names the part of the text and the parser those of the files. When they divide the
+    // message differently, both can mean the same path, and a path names one part.
+    const announced = findPartPath(params.mimeStructure, contentType);
+    const taken = parts.some(({ partPath }) => partPath === announced);
     parts.push({
-      partPath: findPartPath(params.mimeStructure, contentType) ?? fallbackPath,
+      partPath: announced === null || taken ? fallbackPath : announced,
       contentType,
       charset: "utf-8",
       transferEncoding: null,

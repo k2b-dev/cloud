@@ -53,13 +53,15 @@ suiteFor("database")("text before attachments", () => {
       for (const message of [divided, divideByPrefix(source)]) {
         const first = await firstText(message);
         expect(first === null).toBe(doubt === "if divided there" ? message !== divided : doubt);
-        if (!first) continue;
         const whole = await readMessageText({
           source: Readable.from([source]),
           mimeStructure: message.structure,
           signal: new AbortController().signal,
         });
-        expect(comparable(first)).toEqual(comparable(whole));
+        // Mail can store the whole message, also when the server names other parts than the parser.
+        const paths = whole.parts.map((part) => part.partPath);
+        expect(new Set(paths).size).toBe(paths.length);
+        if (first) expect(comparable(first)).toEqual(comparable(whole));
       }
     });
   }
