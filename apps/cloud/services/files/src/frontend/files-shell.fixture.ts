@@ -193,7 +193,15 @@ export const openFiles = async (
     width = 1440,
     locale = "de",
     wait = true,
-  }: { path?: string; width?: number; locale?: string; wait?: boolean } = {},
+    before,
+  }: {
+    path?: string;
+    width?: number;
+    locale?: string;
+    wait?: boolean;
+    /** Prepares the tab before the page loads in it. */
+    before?: (tab: Page) => Promise<void>;
+  } = {},
 ): Promise<OpenFiles> => {
   const { harness, assets } = await prepareShell();
   origin ??= startServer();
@@ -281,6 +289,7 @@ export const openFiles = async (
   tab.on("download", (download) => void downloads.push(download.url().split("/").at(-2) ?? ""));
   const traces: string[] = [];
   tab.on("pageerror", (error) => void traces.push(error.stack ?? error.message));
+  await before?.(tab);
   await tab.goto(`${origin}${path}`);
   await tab.waitForSelector("body[data-ready]", { state: "attached" }).catch(async (error: unknown) => {
     const shown = (await tab.content()).replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, "").slice(0, 2_000);
