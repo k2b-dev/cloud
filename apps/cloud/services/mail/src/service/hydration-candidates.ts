@@ -157,7 +157,7 @@ export const imapHydrationCandidatesQuery = (
         WHERE mc.id = ${params.targetId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid`
       }
     )
-    SELECT mc.id, rmr.uid, rmr.uid_validity, mc.size_bytes, (
+    SELECT mc.id, rmr.uid, rmr.uid_validity, mc.size_bytes, CASE WHEN mc.size_bytes > ${LARGE_MESSAGE_BYTES} THEN (
       SELECT jsonb_build_object('mimeStructure', large.mime_structure, 'knownCopy', EXISTS (
         SELECT 1 FROM mail.message_contents known
         WHERE known.mailbox_id = large.mailbox_id AND known.id <> large.id AND known.message_id IS NOT NULL
@@ -165,8 +165,8 @@ export const imapHydrationCandidatesQuery = (
           AND ${isMessageTextStored(db`known`)}
       ))
       FROM mail.message_contents large
-      WHERE large.id = mc.id AND large.size_bytes > ${LARGE_MESSAGE_BYTES} AND ${awaitsFirstText(db`large`)}
-    ) AS first_text
+      WHERE large.id = mc.id AND ${awaitsFirstText(db`large`)}
+    ) END AS first_text
     FROM candidates mc
     JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id
       AND rmr.folder_id = ${params.folderId}::uuid AND rmr.stale_at IS NULL
