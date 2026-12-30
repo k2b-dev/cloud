@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import type { ImapFlow, MailboxObject } from "imapflow";
+import type { Socket } from "bun";
+import { ImapFlow, type MailboxObject } from "imapflow";
 import { BoundedAsyncQueue, openImapChangeListener } from "./imap-listener";
+import { listenOnImapSession, trackImapSession } from "./imap-smtp";
 
 class FakeImapClient extends EventEmitter {
   readonly capabilities = new Map<string, boolean>();
@@ -152,5 +154,140 @@ describe("IMAP push listener", () => {
     expect(client.errorHandlersDuringLogout).toBe(1);
     expect(client.listenerCount("error")).toBe(0);
     expect(client.listenerCount("close")).toBe(0);
+  });
+});
+
+/** A server that opens INBOX with `opening` and then says what the test tells it to, as text over a real socket. */
+const talkingServer = ({ qresync = true, opening = ["* 8 EXISTS"] }: { qresync?: boolean; opening?: string[] } = {}) => {
+  const extensions = `IDLE${qresync ? " ENABLE CONDSTORE QRESYNC" : ""}`;
+  const idling = Promise.withResolvers<Socket<{ received: string }>>();
+  let idleTag = "";
+  const server = Bun.listen<{ received: string }>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open: (socket) => {
+        socket.data = { received: "" };
+        socket.write(`* OK [CAPABILITY IMAP4rev1 ${extensions}] ready\r\n`);
+      },
+      data: (socket, chunk) => {
+        const lines = (socket.data.received + chunk.toString()).split("\r\n");
+        socket.data.received = lines.pop()!;
+        for (const line of lines) {
+          const [tag, command] = line.split(" ");
+          if (tag === "DONE") {
+            socket.write(`${idleTag} OK done\r\n`);
+            continue;
+          }
+          if (command === "IDLE") {
+            idleTag = tag!;
+            socket.write("+ idling\r\n");
+            idling.resolve(socket);
+            continue;
+          }
+          const answers: Record<string, string[]> = {
+            CAPABILITY: [`* CAPABILITY IMAP4rev1 ${extensions}`],
+            ENABLE: ["* ENABLED CONDSTORE QRESYNC"],
+            LIST: ['* LIST () "/" INBOX'],
+            EXAMINE: ["* FLAGS (\\Seen)", "* OK [UIDVALIDITY 7] ok", "* OK [UIDNEXT 12] ok", "* OK [HIGHESTMODSEQ 42] ok", ...opening],
+          };
+          socket.write([...(answers[command!] ?? []), `${tag} OK done`, ""].join("\r\n"));
+        }
+      },
+    },
+  });
+  const connect = () =>
+    listenOnImapSession(
+      trackImapSession(
+        new ImapFlow({
+          host: "127.0.0.1",
+          port: server.port,
+          secure: false,
+          doSTARTTLS: false,
+          auth: { user: "fixture", pass: "fixture" },
+          logger: false,
+          disableAutoIdle: true,
+          qresync: true,
+        }),
+      ),
+      request,
+    );
+  /** One packet with these lines. The server hangs up after a BYE. */
+  const say = async (...lines: string[]) => {
+    const socket = await idling.promise;
+    socket.write(lines.map((line) => `${line}\r\n`).join(""));
+    if (lines.some((line) => line.startsWith("* BYE"))) socket.end();
+  };
+  return { connect, say, stop: () => server.stop(true) };
+};
+
+describe("IMAP push listener on what a server says", () => {
+  // The flag change ends each conversation: what the listener has not reported before it, it never reports.
+  const END = "* 1 FETCH (UID 1 FLAGS (\\Seen))";
+  const causesOf = async (server: ReturnType<typeof talkingServer>, packets: string[][]): Promise<string[]> => {
+    const listener = await server.connect();
+    try {
+      for (const packet of packets) await server.say(...packet);
+      await server.say(END);
+      const causes: string[] = [];
+      for await (const hint of listener.hints) {
+        const cause = hint.type === "folder_changed" ? hint.cause : hint.type;
+        if (cause === "flags") break;
+        causes.push(cause);
+      }
+      return causes;
+    } finally {
+      await listener.close();
+      server.stop();
+    }
+  };
+
+  // The folder holds 8 messages when the listener opens it.
+  test.each<[name: string, says: string[], reports: string[]]>([
+    ["one leaves, one arrives", ["* VANISHED 9", "* 8 EXISTS"], ["vanished", "exists"]],
+    ["one arrives, one leaves, one arrives", ["* 9 EXISTS", "* VANISHED 9", "* 9 EXISTS"], ["exists", "vanished", "exists"]],
+    [
+      "a list with a range leaves, as many arrive",
+      ["* VANISHED 3,5:7", "* 8 EXISTS"],
+      ["vanished", "vanished", "vanished", "vanished", "exists"],
+    ],
+    ["each message of a range counts once", ["* VANISHED 5:7", "* 5 EXISTS", "* 6 EXISTS"], ["vanished", "vanished", "vanished", "exists"]],
+    [
+      "messages that left earlier do not count",
+      ["* VANISHED (EARLIER) 1:3", "* 8 EXISTS", "* 9 EXISTS"],
+      ["vanished", "vanished", "vanished", "exists"],
+    ],
+    ["one message never counted reports once too often, not again", ["* VANISHED 99", "* 8 EXISTS", "* 8 EXISTS"], ["vanished", "exists"]],
+    ["the last message leaves, one arrives", ["* 1 EXISTS", "* VANISHED 9", "* 0 EXISTS", "* 1 EXISTS"], ["exists", "vanished", "exists"]],
+    [
+      "the number stays at zero",
+      ["* 1 EXISTS", "* VANISHED 7:9", "* 0 EXISTS", "* 1 EXISTS"],
+      ["exists", "vanished", "vanished", "vanished", "exists"],
+    ],
+    ["the server closes the folder", ["* VANISHED 9", "* BYE mailbox was replaced"], ["vanished", "disconnected"]],
+  ])("%s", async (_name, says, reports) => {
+    // The same answers in one packet and each in a packet of its own.
+    expect(await causesOf(talkingServer(), [says])).toEqual(reports);
+    expect(
+      await causesOf(
+        talkingServer(),
+        says.map((line) => [line]),
+      ),
+    ).toEqual(reports);
+  });
+
+  test("what left before the folder was opened does not lower its number", async () => {
+    const opening = ["* 8 EXISTS", "* VANISHED (EARLIER) 1:3"];
+    expect(await causesOf(talkingServer({ opening }), [["* 8 EXISTS", "* 9 EXISTS"]])).toEqual([
+      "vanished",
+      "vanished",
+      "vanished",
+      "exists",
+    ]);
+  });
+
+  test("a server without QRESYNC counts each message once", async () => {
+    const says = ["* 3 EXPUNGE", "* 7 EXISTS", "* 8 EXISTS"];
+    expect(await causesOf(talkingServer({ qresync: false }), [says])).toEqual(["vanished", "exists"]);
   });
 });
