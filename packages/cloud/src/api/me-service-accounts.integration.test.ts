@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SignJWT } from "jose";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
@@ -19,6 +19,7 @@ import { serviceAccountCredentials } from "../services/service-account-credentia
 import { serviceAccounts } from "../services/service-accounts";
 import { session } from "../services/session";
 import { createTestAppSession, createTestSession } from "../services/session/session.test-fixture";
+import * as settings from "../services/settings";
 import me from "./me";
 
 if (testInfra.database && testInfra.valkey && testInfra.nats) {
@@ -113,6 +114,9 @@ suiteFor(
   "valkey",
   "nats",
 )("the service accounts of a person", () => {
+  // A test asks far more in one second than a person does.
+  beforeAll(() => settings.set("security.rate_limit_per_second", 100_000));
+
   test("the route creates one only for a browser that the person has just confirmed", async () => {
     const anna = await person();
     const personal = await serviceAccountCredentials.createUserApiToken({ ...anna, name: "Personal key" });
