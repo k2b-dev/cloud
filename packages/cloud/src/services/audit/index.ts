@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import type { UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { requestAccount } from "../../runtime/request-sql";
+import { requestAccount, sentRequestId } from "../../runtime/request-sql";
 import { err, fail, type PageParams, type Paginated, paginate, type Result, type ServiceError } from "../../server/services";
 import { logger } from "../logging";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
@@ -273,7 +273,7 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
       reason: sanitizeAuditText(entry.reason),
       error_code: asString(entry.error?.code ?? null),
       error_message: sanitizeAuditText(entry.error?.message ?? null),
-      request_id: asString(entry.requestId),
+      request_id: entry.requestId ? asString(sentRequestId(entry.requestId)) : null,
       metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
     }));
   // Nobody who asks who calls learns the owner of an account with rights of its own, so the application cannot pass them.

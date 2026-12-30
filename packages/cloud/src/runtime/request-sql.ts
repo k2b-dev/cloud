@@ -78,6 +78,18 @@ export const runningServiceAccount = (requestId: string | undefined): string | n
   return requests.getStore()?.ownRequestId === requestId ? account.id : null;
 };
 
+/**
+ * The ID as the caller sent it, for what Cloud keeps and sends on: events, the audit log, the history of capabilities.
+ * An application may have cut the ID that it saw, so it is found in the running request by its beginning.
+ */
+export const sentRequestId = (requestId: string): string => {
+  const seen = requests.getStore()?.headers.get(REQUEST_ID_HEADER);
+  return withoutAccountMark(seen?.startsWith(requestId) ? seen : requestId).slice(0, requestId.length) || requestId;
+};
+
+/** Whether this is the ID that the running request came with, so it is passed on and not new. */
+export const isRunningRequestId = (requestId: string): boolean => requests.getStore()?.headers.get(REQUEST_ID_HEADER) === requestId;
+
 /** Registered before application dispatch; rendering must need no SQL. */
 export const renderRequestPoolBusy = (render: () => Promise<Response>): void => {
   const scope = requests.getStore();

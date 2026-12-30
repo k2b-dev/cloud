@@ -81,7 +81,8 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
-import { REQUEST_ID_HEADER, REQUEST_ID_ISSUED_HEADER } from "../runtime/request-id";
+import { REQUEST_ID_HEADER, REQUEST_ID_ISSUED_HEADER, withoutAccountMark } from "../runtime/request-id";
+import { isRunningRequestId } from "../runtime/request-sql";
 import { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope, signInLimitAllows } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
@@ -1337,11 +1338,10 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
   deadline.signal.addEventListener("abort", onAbort, { once: true });
   try {
     const sentRequestId = normalizeInvocationRequestId(params.request.headers.get(REQUEST_ID_HEADER));
-    const requestId = sentRequestId ?? crypto.randomUUID();
-    // The Assistant makes a new ID for each of its calls, and what it passes on from a request has the mark of the
-    // account already. The application then keeps the ID as it is, so the call, its execution and what the application
-    // records share one.
-    observed.requestIdIssued = sentRequestId === undefined || params.origin === "assistant" || params.origin === "choice";
+    const requestId = (sentRequestId && withoutAccountMark(sentRequestId)) || crypto.randomUUID();
+    // The Assistant makes a new ID for each of its calls. An ID that it passes on from a request was chosen by the caller.
+    observed.requestIdIssued =
+      sentRequestId === undefined || ((params.origin === "assistant" || params.origin === "choice") && !isRunningRequestId(sentRequestId));
     const startedAt = new Date();
     let outcome: CapabilityDispatchOutcome;
     try {
