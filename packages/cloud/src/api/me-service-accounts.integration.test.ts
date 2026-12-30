@@ -693,7 +693,7 @@ suiteFor(
 
   test("of two requests at the same moment one wins, and never are two keys valid", async () => {
     const anna = await person();
-    const statuses = async (...requests: Promise<Response>[]) => (await Promise.all(requests)).map(({ status }) => status).sort();
+    const statuses = async (...requests: (Response | Promise<Response>)[]) => (await Promise.all(requests)).map(({ status }) => status).sort();
     for (const access of ["own", "owner"])
       for (let round = 0; round < 5; round++) {
         const { account, key } = await created(anna.token, { access });
