@@ -1816,23 +1816,24 @@ For mutation outcomes follow [Changes](data.md#changes).
   that array. Each press toggles one entry and keeps the list open. Use
   `options` for a local list or the same `load`, `known`, `resolve` and
   `limit` as a searching Select. Opening calls `load` with an empty query.
-- How a press chooses in `Select` with a search, `Picker`, `Combobox` and
-  `TagsInput`; a page adds nothing to it. The mouse shows which row it is
-  on. Typing and the arrow keys mark a row with a ring, and Enter takes
-  only that one. A press takes the row it began on: the list keeps its
-  rows while the button or a finger is down. For half a second a press in
-  the same place belongs to the row just taken, or to the chip just
+- How a press chooses in `Select` with a search, `Picker`, `Lookup`,
+  `Combobox` and `TagsInput`; a page adds nothing to it. The mouse shows
+  which row it is on. Typing and the arrow keys mark a row with a ring, and
+  Enter takes only that one. A press takes the row it began on: the list
+  keeps its rows while the button or a finger is down. For half a second a
+  press in the same place belongs to the row just taken, or to the chip just
   removed, so a double click counts once; a press on another row counts at
   once, however near it is. Only a row that came to its place less than
-  200 ms ago takes no press, because nobody can have seen it there. After
-  a press no row has the ring, so Enter changes nothing, and the arrow
-  keys go on from the pressed row. Where the list starts over (after a
-  search, and in `TagsInput` after every choice), the arrow keys start at
-  its top. Only a long `Select` without `search` marks the row that a
-  search found, and goes on from it. After a choice the old rows stay
-  until the next answer is there. So `onChange` can bring a value of an
-  earlier answer: a `load` that keeps more than the value, such as a whole
-  person, adds to what it kept and never replaces it.
+  200 ms ago takes no press, because nobody can have seen it there.
+  After a press no row has the ring, so Enter changes nothing, and the arrow
+  keys go on from the pressed row. In `Lookup` that row has the focus. Where
+  the list starts over (after a search, and in `TagsInput` after every
+  choice), the arrow keys start at its top. Only a long `Select` without
+  `search` marks the row that a search found, and goes on from it.
+  After a choice the old rows stay until the next answer is there.
+  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  more than the value, such as a whole person, adds to what it kept and
+  never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -2513,7 +2514,11 @@ Give the visible search field a useful placeholder.
   search field and every entry, such as while its form sends. While it is
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
-  A touch workspace keeps matches in place as you choose several. Use
+  A choice moves no row: it gets its tick where it stands, and the chosen
+  ones stand first after the next search. The keys pass over a row that is
+  `unavailable`. After the last row that can be chosen the arrow down starts
+  over with the first free one, unless the last one is free itself, so Enter
+  never takes out the person just chosen. In a touch workspace, use
   “Selected” to review or remove the chosen values, even during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.

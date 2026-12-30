@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 
 // The permission editor on v2: a level change applies at once, a removal asks first, the last manager keeps Manage, a
 // failed change says so in its row and tries again, a group shows its members. Invented people only.
@@ -200,6 +200,153 @@ describe("the permission editor on v2", () => {
       await panel.getByRole("option", { name: /Noah Becker/ }).click();
       await tab.waitForFunction(() => (window as unknown as { picked: string[] }).picked.length === 2, undefined, { timeout: 1500 });
       expect(await tab.evaluate(() => (window as unknown as { picked: string[] }).picked)).toEqual(["Ada Draft", "Noah Becker"]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The chosen people stay in the list during the next search, and a person taken out there keeps the row.
+  test("a picker chooses a person of an earlier search again after they were taken out", async () => {
+    const { context, tab, errors } = await open(views[0]!);
+    try {
+      const chat = tab.getByRole("region", { name: "New chat" });
+      await chat.getByRole("button", { name: /Add/ }).click();
+      const panel = tab.getByRole("dialog", { name: "People" });
+      const person = panel.getByRole("option", { name: /Ada Quarz/ });
+      const holds = (names: string[]) =>
+        tab.waitForFunction((all) => (window as unknown as { picked: string[] }).picked.join() === all, names.join());
+      await panel.getByRole("searchbox").fill("quarz");
+      await person.click();
+      await holds(["Ada Quarz"]);
+      await panel.getByRole("searchbox").fill("quitte");
+      await panel.getByRole("option", { name: /Ben Quitte/ }).waitFor();
+      await person.click();
+      await holds([]);
+      // a second press within half a second is a double click
+      await tab.waitForTimeout(600);
+      await person.click();
+      await holds(["Ada Quarz"]);
+      await chat.getByRole("button", { name: "Remove Ada Quarz" }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // The page has no other field that searches: the code that hears a second press comes with the picker itself.
+  for (const view of [views[0]!, views[2]!])
+    test(`${view.name} px: a double click on the cross of a chip in a picker removes one person`, async () => {
+      const { context, tab, errors } = await open(view);
+      try {
+        const chat = tab.getByRole("region", { name: "New chat" });
+        await chat.getByRole("button", { name: /Add/ }).click();
+        const panel = tab.getByRole("dialog", { name: "People" });
+        await panel.getByRole("searchbox").fill("falk");
+        const all = ["Ada Falk", "Ben Falk", "Clara Falk", "Dario Falk", "Edda Falk", "Finn Falk"];
+        for (const name of all) await panel.getByRole("option", { name }).click();
+        const picked = () => tab.evaluate(() => [...(window as unknown as { picked: string[] }).picked]);
+        expect(await picked()).toEqual(all);
+        await tab.keyboard.press("Escape");
+        await panel.waitFor({ state: "hidden" });
+        await settled(tab);
+        const press = ({ x, y }: { x: number; y: number }) => (view.touch ? tab.touchscreen.tap(x, y) : tab.mouse.click(x, y));
+        for (const [turn, pause] of [0, 80, 150, 300].entries()) {
+          const { x, y, width, height } = (await chat.locator(".k2-chip-x").first().boundingBox())!;
+          const at = { x: x + width / 2, y: y + height / 2 };
+          await press(at);
+          await tab.waitForTimeout(pause);
+          await press(at);
+          // longer than a second press can belong to the first one
+          await tab.waitForTimeout(560);
+          expect({ pause, picked: await picked() }).toEqual({ pause, picked: all.slice(turn + 1) });
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  // The same table as for the other lists with a search (second-press.browser.test.ts in packages/ui). The changes of five
+  // times the arrow down, the arrow up, Home and End, each with Enter, by the first letter of the name.
+  for (const [scene, changes] of [
+    ["the second row", "+C +D +E +F +G -F +A +H"],
+    ["the second row twice", "+C +D +E +F +G -F +A +H"],
+    ["the last row", "+A +B +C +D +E -D -A -H"],
+  ] as const)
+    for (const hand of browserName === "chromium" ? ["mouse", "finger", "pen"] : ["mouse", "finger"])
+      test(`after a press on ${scene} with a ${hand} the keys go on from there in a picker`, async () => {
+        const { context, tab, errors } = await open({ ...views[0]!, touch: hand === "finger" });
+        try {
+          await tab.getByRole("region", { name: "New chat" }).getByRole("button", { name: /Add/ }).click();
+          const panel = tab.getByRole("dialog", { name: "People" });
+          await panel.getByRole("searchbox").fill("falk");
+          await panel.getByRole("option", { name: /Henri Falk/ }).waitFor();
+          await settled(tab);
+          const picked = () => tab.evaluate(() => [...(window as unknown as { picked: string[] }).picked]);
+          const pen = hand === "pen" ? await context.newCDPSession(tab) : undefined;
+          const press = async (name: string) => {
+            const row = panel.getByRole("option", { name });
+            await row.scrollIntoViewIfNeeded();
+            await settled(tab);
+            const { x, y, width, height } = (await row.boundingBox())!;
+            const at = { x: x + width / 2, y: y + height / 2 };
+            if (hand === "finger") return tab.touchscreen.tap(at.x, at.y);
+            if (!pen) return tab.mouse.click(at.x, at.y);
+            for (const type of ["mousePressed", "mouseReleased"] as const)
+              await pen.send("Input.dispatchMouseEvent", { ...at, type, pointerType: "pen", button: "left", clickCount: 1 });
+          };
+          const name = scene === "the last row" ? "Henri Falk" : "Ben Falk";
+          await press(name);
+          await settled(tab);
+          if (scene === "the second row twice") {
+            // a second press within half a second is a double click
+            await tab.waitForTimeout(600);
+            await press(name);
+            await settled(tab);
+          }
+          let before = await picked();
+          expect(before).toEqual(scene === "the second row twice" ? [] : [name]);
+          const seen: string[] = [];
+          for (const key of [...Array<string>(5).fill("ArrowDown"), "ArrowUp", "Home", "End"]) {
+            await tab.keyboard.press(key);
+            await settled(tab);
+            await tab.keyboard.press("Enter");
+            await settled(tab);
+            const after = await picked();
+            const added = after.filter((each) => !before.includes(each)).map((each) => `+${each[0]}`);
+            seen.push([...added, ...before.filter((each) => !after.includes(each)).map((each) => `-${each[0]}`)].join("") || ".");
+            before = after;
+          }
+          expect(seen.join(" ")).toBe(changes);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      });
+
+  // The picker shows who is taken already, here the last two, and nobody can choose them: the list ends before them.
+  test("after the last person who can be chosen the arrow down starts over with the first who is not chosen yet", async () => {
+    const { context, tab, errors } = await open(views[0]!, "?taken");
+    try {
+      await tab.getByRole("region", { name: "New chat" }).getByRole("button", { name: /Add/ }).click();
+      const panel = tab.getByRole("dialog", { name: "People" });
+      await panel.getByRole("searchbox").fill("falk");
+      const last = panel.getByRole("option", { name: /Henri Falk/ });
+      await last.waitFor();
+      await settled(tab);
+      expect(await last.getAttribute("aria-disabled")).toBe("true");
+      expect(await last.textContent()).toContain("Already in the chat");
+      await panel.getByRole("option", { name: /Finn Falk/ }).focus();
+      for (const key of ["Enter", "ArrowDown", "Enter", "ArrowDown", "Enter"]) {
+        await tab.keyboard.press(key);
+        await settled(tab);
+      }
+      expect(await tab.evaluate(() => [...(window as unknown as { picked: string[] }).picked])).toEqual([
+        "Finn Falk",
+        "Ada Falk",
+        "Ben Falk",
+      ]);
+      expect(errors).toEqual([]);
     } finally {
       await context.close();
     }

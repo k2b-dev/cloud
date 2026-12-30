@@ -1,7 +1,8 @@
-import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
+import { createComputed, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show } from "solid-js";
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
+import { watchRows } from "./behavior/press-rows";
 import { Button } from "./button";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
@@ -49,7 +50,9 @@ export type LookupProps = {
  * that takes longer than 150 ms shows three placeholder rows; empty and failed take the same height, so nothing jumps.
  * Its height never shrinks while it is open: a narrower search keeps the room the longer list took, so a sheet or a
  * dialog stays where it is while the person types. The hint about the limit shows only when a search filled it.
- * Selected values appear first. In a touch workspace, use Selected to review them separately.
+ * The values selected before a search appear first, above what it found. A choice moves no row: a value selected now
+ * gets its tick where it stands, so a person can go on with the next row at once. In a touch workspace, use Selected to
+ * review them separately.
  * The list uses the UI SDK listbox (arrows, Home, End,
  * Space, typeahead); Arrow down in the field moves into it, Arrow up from its first entry back.
  */
@@ -66,7 +69,9 @@ export const Lookup = (incoming: LookupProps) => {
     resolve: () => props.resolve,
   });
 
+  const rows = watchRows();
   const { query, phase, slow, items, counts, loadedFor, answered, run, search } = useLookupSearch({
+    held: rows.held,
     load: () => props.load,
     limit,
     minChars: () => props.minChars ?? 0,
@@ -76,14 +81,27 @@ export const Lookup = (incoming: LookupProps) => {
     if ((props.minChars ?? 0) === 0) run("");
   });
 
-  const chosen = createMemo(() => props.value.map((value) => names().get(value) ?? { value, label: value }));
   const [touch, setTouch] = createSignal(false);
   const [review, setReview] = createSignal(false);
   // On touch, keep matches where they are while the person checks several.
   // A separate view makes the whole selection available even during a search.
   const multiple = () => touch() && !props.single;
-  const reviewing = () => multiple() && review() && chosen().length > 0;
-  const offered = createMemo(() => (multiple() ? items() : items().filter((item) => !props.value.includes(item.value))));
+  const reviewing = () => multiple() && review() && props.value.length > 0;
+  // Which values stand first: those chosen when the search was answered, and any chosen elsewhere since then.
+  let answer: readonly LookupItem[] | undefined;
+  const first = createMemo<readonly string[]>((before) => {
+    if (rows.held()) return before;
+    if (multiple()) return props.value;
+    if (answer !== items()) {
+      answer = items();
+      return props.value;
+    }
+    const more = props.value.filter((value) => !before.includes(value) && !items().some((item) => item.value === value));
+    return more.length ? [...before, ...more] : before;
+  }, []);
+  // By their values: a row that stays keeps its element, also when an answer brings it again.
+  const offered = createMemo(() => items().flatMap(({ value }) => (multiple() || !first().includes(value) ? [value] : [])));
+  createComputed(on([first, offered], () => rows.changing(), { defer: true }));
   // the last matches stay while the next search waits and loads, until its placeholders show (150 ms into the load)
   const showList = () => phase() === "done" || ((phase() === "loading" || phase() === "waiting") && !slow() && answered());
 
@@ -106,9 +124,9 @@ export const Lookup = (incoming: LookupProps) => {
   const [listId, setListId] = createSignal<string>();
   // a listbox is there only while it holds options; the matches' head stays in sight in every state
   const offeredShown = () => !reviewing() && showList() && offered().length > 0;
-  const hasChosen = () => chosen().length > 0 && (!multiple() || reviewing());
-  const hasOptions = () => hasChosen() || offeredShown();
-  const allChosen = () => phase() === "done" && items().length > 0 && offered().length === 0;
+  const hasFirst = () => first().length > 0 && (!multiple() || reviewing());
+  const hasOptions = () => hasFirst() || offeredShown();
+  const allFirst = () => phase() === "done" && items().length > 0 && offered().length === 0;
   const pending = () => phase() === "loading" || phase() === "waiting" || phase() === "idle";
   const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
@@ -116,9 +134,47 @@ export const Lookup = (incoming: LookupProps) => {
   const offeredGroup = createUniqueId();
   let field: HTMLInputElement | undefined;
   let box: HTMLDivElement | undefined;
+  /** The rows that the keys can reach, from the top. They pass over a row that nobody can choose, so it is never the first, last or next one. */
+  const reachable = () => [...(box?.querySelectorAll<HTMLElement>('[role="option"]:not([aria-disabled="true"])') ?? [])];
+  const isFree = (row: HTMLElement) => row.ariaSelected === "false";
   const focusList = () => {
-    const target = box?.querySelector<HTMLElement>('[role="option"][tabindex="0"]') ?? box?.querySelector<HTMLElement>('[role="option"]');
-    target?.focus();
+    const rows = reachable();
+    // the row that had the focus last is the tab stop
+    (rows.find((row) => row.tabIndex === 0) ?? rows[0])?.focus();
+  };
+  /**
+   * What an arrow does where the list ends, before the listbox hears of the key; everywhere else the listbox moves by one row.
+   * - Up goes back to the search, where typing goes on. With Shift it first chooses a free row and stays there.
+   * - Down stays on a free row, because the next Enter chooses it. A chosen row keeps its place, so the next Enter would
+   *   take that one out again: from there the arrow starts over with the first free one. With Shift it stays, because the
+   *   range ends with the list. A key held down stays too, and it does not run past the last free row onto chosen ones.
+   */
+  const arrow = (event: KeyboardEvent) => {
+    const down = event.key === "ArrowDown";
+    const from = event.target;
+    if (!(down || event.key === "ArrowUp") || !(from instanceof HTMLElement) || !from.matches('[role="option"]')) return;
+    // the listbox does nothing with Alt
+    if (down && event.altKey) return;
+    // a single choice has no range, so there Shift changes nothing
+    const extend = event.shiftKey && !props.single;
+    const rows = reachable();
+    // the focus can be on a row that nobody can choose: after a press on it, or once it was taken out
+    const open = rows.includes(from);
+    const free = open && isFree(from);
+    const side = down ? Node.DOCUMENT_POSITION_FOLLOWING : Node.DOCUMENT_POSITION_PRECEDING;
+    const ahead = rows.filter((row) => from.compareDocumentPosition(row) & side);
+    const heldOnLastFree = down && event.repeat && !extend && free && !ahead.some(isFree);
+    if (ahead.length && !heldOnLastFree) return;
+    // the listbox extends the range to the row itself
+    if (extend && open && (down || free)) return;
+    event.preventDefault();
+    if (!(extend && open)) event.stopPropagation();
+    if (!down) return field?.focus();
+    const next = free || extend || event.repeat ? undefined : rows.find(isFree);
+    if (!next) return;
+    // a range from the last row up to here would hold the whole list
+    list.forgetRange();
+    next.focus();
   };
   // the limit is reached, so more may match than the list shows
   const full = () => phase() !== "error" && items().length >= limit();
@@ -127,6 +183,7 @@ export const Lookup = (incoming: LookupProps) => {
   const [floor, setFloor] = createSignal(0);
   onMount(() => {
     setTouch(!!root?.closest(".k2-ws[data-k2-touch]"));
+    if (box) rows.watch(box);
     if (!root || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       const height = root?.getBoundingClientRect().height ?? 0;
@@ -136,58 +193,61 @@ export const Lookup = (incoming: LookupProps) => {
     onCleanup(() => observer.disconnect());
   });
   const announcement = () => {
-    if (reviewing() || allChosen()) return t().selected({ count: chosen().length });
+    if (reviewing() || allFirst()) return t().selected({ count: props.value.length });
     if (phase() === "loading" && slow()) return shared().loading;
     if (phase() !== "done") return "";
     return offered().length ? said().listResults({ count: offered().length }) : said().listEmpty;
   };
 
-  const Option = (item: LookupItem) => (
-    <list.Item
-      class="k2-opt"
-      value={item.value}
-      label={item.label}
-      disabled={noMemo(() => props.disabled || (item.unavailable !== undefined && !props.value.includes(item.value)))}
-      data-face={item.face ? "" : undefined}
-    >
-      <Show when={!props.single}>
-        <span class="k2-check" data-checked={props.value.includes(item.value) ? "" : undefined} aria-hidden="true">
-          <Show when={props.value.includes(item.value)}>
-            <Icon name="check" />
-          </Show>
+  const Option = (value: string) => {
+    const item = createMemo<LookupItem>(() => names().get(value) ?? { value, label: value });
+    return (
+      <list.Item
+        class="k2-opt"
+        value={value}
+        label={item().label}
+        disabled={noMemo(() => props.disabled || (item().unavailable !== undefined && !props.value.includes(value)))}
+        data-face={item().face ? "" : undefined}
+      >
+        <Show when={!props.single}>
+          <span class="k2-check" data-checked={props.value.includes(value) ? "" : undefined} aria-hidden="true">
+            <Show when={props.value.includes(value)}>
+              <Icon name="check" />
+            </Show>
+          </span>
+        </Show>
+        <Show when={item().face}>
+          {(face) =>
+            "avatar" in face() ? (
+              <Avatar {...(face() as { avatar: Person }).avatar} decorative />
+            ) : (
+              <Mark {...(face() as { mark: MarkProps }).mark} />
+            )
+          }
+        </Show>
+        <span class="k2-opt-label">
+          {item().label}
+          <Show when={item().unavailable ?? item().meta}>{(meta) => <span class="k2-opt-meta">{meta()}</span>}</Show>
         </span>
-      </Show>
-      <Show when={item.face}>
-        {(face) =>
-          "avatar" in face() ? (
-            <Avatar {...(face() as { avatar: Person }).avatar} decorative />
-          ) : (
-            <Mark {...(face() as { mark: MarkProps }).mark} />
-          )
-        }
-      </Show>
-      <span class="k2-opt-label">
-        {item.label}
-        <Show when={item.unavailable ?? item.meta}>{(meta) => <span class="k2-opt-meta">{meta()}</span>}</Show>
-      </span>
-      <Show when={missing().has(item.value)}>
-        <span class="k2-opt-warn" data-k2-tip={tipText(t().unknownValue)}>
-          <Icon name="alert-triangle" label={t().unknownValue} />
-        </span>
-      </Show>
-      <Show when={counts()[item.value] !== undefined}>
-        <span class="k2-opt-count">{counts()[item.value]}</span>
-      </Show>
-      {/* a single choice's tick stands at the end of its row, as in a menu's choice */}
-      <Show when={props.single}>
-        <span class="k2-opt-tick" aria-hidden="true">
-          <Show when={props.value.includes(item.value)}>
-            <Icon name="check" />
-          </Show>
-        </span>
-      </Show>
-    </list.Item>
-  );
+        <Show when={missing().has(value)}>
+          <span class="k2-opt-warn" data-k2-tip={tipText(t().unknownValue)}>
+            <Icon name="alert-triangle" label={t().unknownValue} />
+          </span>
+        </Show>
+        <Show when={counts()[value] !== undefined}>
+          <span class="k2-opt-count">{counts()[value]}</span>
+        </Show>
+        {/* a single choice's tick stands at the end of its row, as in a menu's choice */}
+        <Show when={props.single}>
+          <span class="k2-opt-tick" aria-hidden="true">
+            <Show when={props.value.includes(value)}>
+              <Icon name="check" />
+            </Show>
+          </span>
+        </Show>
+      </list.Item>
+    );
+  };
 
   return (
     <div ref={root} class="k2-lookup" data-k2-part="Lookup" style={custom({ "--k2-lookup-floor": floor() ? `${floor()}px` : undefined })}>
@@ -215,27 +275,12 @@ export const Lookup = (incoming: LookupProps) => {
           }}
         />
       </div>
-      <Show when={multiple() && chosen().length > 0}>
+      <Show when={multiple() && props.value.length > 0}>
         <Button pressed={reviewing()} disabled={props.disabled} onClick={() => setReview(!reviewing())}>
-          {t().selected({ count: chosen().length })}
+          {t().selected({ count: props.value.length })}
         </Button>
       </Show>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys come up from the listbox's options; the box takes no focus. */}
-      <div
-        ref={box}
-        class="k2-lookup-body"
-        onKeyDown={(event) => {
-          // Arrow up from the first entry goes back to the search, where typing goes on
-          if (event.key !== "ArrowUp") return;
-          // the listbox moves the focus before the key reaches this box, so the option the key was pressed on is
-          // the event's target, not the focused element
-          const options = [...(box?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-          if (options[0] && event.target === options[0]) {
-            event.preventDefault();
-            field?.focus();
-          }
-        }}
-      >
+      <div ref={box} class="k2-lookup-body" on:keydown={{ handleEvent: arrow, capture: true }}>
         {/* A list holds options: while they load its head stands alone, in the same place. Without a match and after a
             failure there is no head, only the state's line under the field. */}
         <Show
@@ -256,12 +301,12 @@ export const Lookup = (incoming: LookupProps) => {
             aria-label={props.label}
             aria-busy={phase() === "loading" ? "true" : undefined}
           >
-            <Show when={hasChosen()}>
+            <Show when={hasFirst()}>
               <list.Group class="k2-opt-group" id={chosenGroup}>
                 <list.GroupLabel class="k2-opt-head" id={chosenGroup} group={chosenGroup}>
                   {t().chosen}
                 </list.GroupLabel>
-                <For each={chosen()}>{Option}</For>
+                <For each={first()}>{Option}</For>
               </list.Group>
             </Show>
             <Show
@@ -283,7 +328,7 @@ export const Lookup = (incoming: LookupProps) => {
             </Show>
           </list.Root>
         </Show>
-        <Show when={!offeredShown() && !reviewing() && !allChosen()}>
+        <Show when={!offeredShown() && !reviewing() && !allFirst()}>
           <div class="k2-lookup-state">
             <Show when={phase() === "error"}>
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />
