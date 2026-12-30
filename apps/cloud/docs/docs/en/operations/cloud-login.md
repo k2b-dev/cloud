@@ -5,7 +5,7 @@ section: Accounts & sign-in
 order: 1090
 description: Build and host the standalone authenticator for multiple Cloud installations.
 tags: [authentication, pwa, deployment]
-updated: 2026-10-26
+updated: 2026-12-30
 ---
 
 # Run Cloud Login
@@ -361,7 +361,7 @@ requesting app and its chat, and the app's details. The sentence, reason, chat
 title and details are the application's text; they are displayed as text, without HTML
 or links. Read them before choosing **Approve** or **Deny**. Shortened requests
 carry a note to see everything under **My account → Activity → Open approvals** in Cloud.
-**Asks every time** marks an Action that always needs confirmation. The sheet
+**Asks every time** marks a request whose approval Cloud cannot remember. The sheet
 shows its remaining lifetime. Both buttons become available half a second
 after the sheet opens.
 

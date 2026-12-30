@@ -4,13 +4,14 @@ import { z } from "zod";
 import { EXAMPLE_APP_VERSIONS, exampleApp } from "./definition";
 
 /** The process of the example app. `startExampleApp()` runs it; it starts like every other app. */
-const { id, version, port } = z
-  .object({ id: z.string(), version: z.enum(EXAMPLE_APP_VERSIONS), port: z.number() })
+const { id, version, meaning, port } = z
+  .object({ id: z.string(), version: z.enum(EXAMPLE_APP_VERSIONS), meaning: z.number(), port: z.number() })
   .parse(JSON.parse(process.argv[2] ?? "{}"));
 
 await initializePlatform({ appId: id, source: "env" });
 const example = exampleApp(version, {
   id,
+  meaning,
   transaction: async (write) => {
     await sql.begin(write);
   },

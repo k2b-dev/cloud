@@ -167,7 +167,7 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         "record.finalize": {
           title: "Grids-Datensatz finalisieren",
           description:
-            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus record.next-number übergeben. Fragt immer nach.",
+            "Einen Entwurf bei seiner Revision finalisieren: Er erhält die nächste Nummer der Tabelle und wird endgültig gesperrt; eine Korrektur ist danach ein Storno. expectNumber aus record.next-number übergeben. Fragt im Chat immer nach.",
           input: {
             table: "Name der Tabelle in der Base, wie ihre Adresse ihn hat.",
             record: "ID des Datensatzes.",

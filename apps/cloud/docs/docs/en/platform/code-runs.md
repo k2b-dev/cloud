@@ -5,7 +5,7 @@ section: Platform services
 order: 965
 description: Start Code, understand retry and schedule outcomes, and read the recorded calls.
 tags: [code, runs, schedules, runner]
-updated: 2026-12-12
+updated: 2026-12-30
 ---
 
 # Code runs
@@ -64,7 +64,7 @@ with `entrypoint`, optional JSON
 `input`, and the normal capability idempotency key. It returns `runId` and
 `duplicate`. Code itself cannot invoke this Action. CLI, chat, and resource
 pages share the same permission-aware service. The Action presents a localized
-review of the Code and entrypoint before execution; it always asks for this start.
+review of the Code and entrypoint before execution. In a chat, it always asks for this start.
 
 Core's internal service `startCodeRun(request, context)` uses keys per Code;
 its callers supply their own namespace. It accepts

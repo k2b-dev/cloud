@@ -147,12 +147,13 @@ export const pulseCapabilityPresentation: CapabilityPresentationCatalog = {
         "base.clear_data": {
           title: "Pulse-Messdaten leeren",
           description:
-            "Alle Messdaten löschen; Quellen und Einstellungen bleiben. Braucht Admin-Zugriff, unveränderten Änderungsstand und jedes Mal Freigabe.",
+            "Alle Messdaten löschen; Quellen und Einstellungen bleiben. Braucht Admin-Zugriff, unveränderten Änderungsstand und im Chat jedes Mal Freigabe.",
           input: { expectedUpdatedAt: "Exakter updatedAt-Wert aus einem frischen base.read." },
         },
         "base.delete": {
           title: "Pulse-Base löschen",
-          description: "Base, Quellen und Messdaten löschen. Braucht Admin-Zugriff, unveränderten Änderungsstand und jedes Mal Freigabe.",
+          description:
+            "Base, Quellen und Messdaten löschen. Braucht Admin-Zugriff, unveränderten Änderungsstand und im Chat jedes Mal Freigabe.",
           input: { expectedUpdatedAt: "Exakter updatedAt-Wert aus einem frischen base.read." },
         },
         "ingest.write": {
@@ -222,7 +223,7 @@ export const pulseCapabilityPresentation: CapabilityPresentationCatalog = {
         },
         "alert.delete": {
           title: "Pulse-Alarmregel löschen",
-          description: "Eine Alarmregel bei unveränderter Revision löschen. Fragt immer nach Freigabe; Messdaten bleiben erhalten.",
+          description: "Eine Alarmregel bei unveränderter Revision löschen. Fragt im Chat immer nach Freigabe; Messdaten bleiben erhalten.",
           input: {
             ruleId: "ID aus alert.list.",
             expectedRevision: "Aktuelle Revision; vor dem Löschen lesen.",
@@ -231,7 +232,7 @@ export const pulseCapabilityPresentation: CapabilityPresentationCatalog = {
         "source.create": {
           title: "Pulse-Quelle anlegen",
           description:
-            "Eine Abruf- oder HTTP-Sendequelle nach Freigabe anlegen. Erstellt und zeigt keine Tokens. Die Netzwerkrichtlinie gilt für Abrufe.",
+            "Eine Abruf- oder HTTP-Sendequelle anlegen. Fragt im Chat immer nach Freigabe. Erstellt und zeigt keine Tokens. Die Netzwerkrichtlinie gilt für Abrufe.",
           input: {
             kind: "HTTP-Sendequelle oder Metrik-Abrufquelle.",
             name: "Name der Quelle.",
@@ -245,7 +246,7 @@ export const pulseCapabilityPresentation: CapabilityPresentationCatalog = {
         "source.update": {
           title: "Pulse-Quelle ändern",
           description:
-            "Eine Quelle nach Freigabe bei unveränderter Revision ändern. Kann eine Sendeerwartung setzen; liest und setzt keine Tokens.",
+            "Eine Quelle bei unveränderter Revision ändern. Fragt im Chat immer nach Freigabe. Kann eine Sendeerwartung setzen; liest und setzt keine Tokens.",
           input: {
             sourceId: "ID aus source.list.",
             expectedRevision: "Aktuelle Konfigurationsrevision aus source.read.",

@@ -248,6 +248,10 @@ export const CapabilityActionReviewSchema = z
 /** @deprecated the next major release replaces this shape; return CapabilityActionCallReview. */
 export type CapabilityActionReview = z.infer<typeof CapabilityActionReviewSchema>;
 
+/**
+ * Why a call asks. If several reasons apply to one call, `review()` names `changes_access`: it is the only reason that no
+ * setting of an agent replaces. A person may allow an agent to do everything else here alone, also to send and to delete.
+ */
 export const CAPABILITY_ASK_REASONS = [
   "sends",
   "deletes",
