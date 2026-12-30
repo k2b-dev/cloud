@@ -207,6 +207,40 @@ const answersBack = (element: HTMLElement, back: () => void) => {
   };
 };
 
+/** Scrolls there, unless the content is there already: writing the same place would end a scroll of the person. */
+const scrollTo = (scroller: HTMLElement, place: number) => {
+  if (scroller.scrollTop !== place) scroller.scrollTop = place;
+};
+
+/** Whether what is done at `target` scrolls `scroller`, and not something that scrolls inside it, such as a list. */
+const reaches = (scroller: HTMLElement, target: EventTarget | null) => {
+  if (!(target instanceof Element) || !scroller.contains(target)) return false;
+  for (let element: Element | null = target; element && element !== scroller; element = element.parentElement)
+    if (element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY)) return false;
+  return true;
+};
+
+/**
+ * Calls `answer` as a person scrolls: with the wheel, a finger, the scroll bar or a key, and also with Tab, which scrolls
+ * to the next control. It comes before the scroll itself, so what `answer` changes is where that starts. Returns what
+ * ends it.
+ */
+const whenScrolled = (scroller: HTMLElement, answer: (event: Event) => void) => {
+  const listening = new AbortController();
+  const { signal } = listening;
+  const heard = (event: Event) => {
+    if (reaches(scroller, event.target)) answer(event);
+  };
+  // not passive, or the browser would scroll before the answer
+  scroller.addEventListener("wheel", (event) => !event.ctrlKey && event.deltaY !== 0 && heard(event), { passive: false, signal });
+  scroller.addEventListener("touchmove", heard, { passive: true, signal });
+  scroller.addEventListener("pointerdown", (event) => event.target === scroller && answer(event), { signal });
+  // on the window, after the controls: a key that one of them has taken does not scroll
+  const keys = /^(Tab|Home|End|Page(Up|Down)|Arrow(Up|Down))$/;
+  window.addEventListener("keydown", (event) => !event.defaultPrevented && keys.test(event.key) && heard(event), { signal });
+  return () => listening.abort();
+};
+
 const stepIn = new WeakMap<Element, HTMLElement>();
 /** Where the content of a panel that glides back from a step is scrolled to: the glide itself may cut that short. */
 const comingBack = new WeakMap<Element, number>();
@@ -249,14 +283,29 @@ export const showStep = (surface: HTMLElement, step: HTMLElement, from: HTMLElem
     const parts = shownIn(surface);
     const moving = glide(surface, height, parts);
     slide(parts, surface, -SLIDE);
+    let quit: (() => void) | undefined;
     const end = () => {
+      quit?.();
       if (stepIn.has(surface)) return;
       comingBack.delete(surface);
       held.get(surface)?.release();
-      surface.scrollTop = scrolled;
+      scrollTo(surface, scrolled);
+      // a person may have gone to another control meanwhile
+      const now = document.activeElement;
+      if (now instanceof HTMLElement && now !== from && now !== surface && surface.contains(now)) show(surface, now);
     };
-    if (moving) moving.finished.then(end, end);
-    else end();
+    if (moving) {
+      // a person who scrolls does not wait for the height, and scrolls on from where the content was
+      quit = whenScrolled(surface, (event) => {
+        settle(surface);
+        end();
+        // as high as the step was, the panel had nothing to scroll, so the browser would drop this turn of the wheel
+        if (!(event instanceof WheelEvent) || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL) return;
+        event.preventDefault();
+        surface.scrollTop += event.deltaY;
+      });
+      moving.finished.then(end, () => quit?.());
+    } else end();
     if (inside) keepFocus(surface);
   };
 };
@@ -275,20 +324,42 @@ type Trip = {
   /** Where the pickers have scrolled the content to. Anywhere else, the person has scrolled. */
   along: number;
   /** `need` is how far the content scrolls for a picker; one that folds needs `folds` for each px it still has. */
-  stops: Map<HTMLElement, { from: HTMLElement; need: number; folds?: number }>;
+  stops: Map<HTMLElement, { from: HTMLElement; need: number; folds?: number; hurry?: () => void }>;
+  /** Ends the listening to the person. */
+  quit: () => void;
 };
 const trips = new WeakMap<Element, Trip>();
 const endTrip = (scroller: HTMLElement) => {
+  trips.get(scroller)?.quit();
   trips.delete(scroller);
   scroller.style.overflowAnchor = "";
 };
 
-/** The trip that still goes on: a person who has scrolled since stays where they are. Content that got shorter is no scroll. */
+/**
+ * Starts at `start`. A person who scrolls while a picker glides has the content to themselves: one that folds is gone at
+ * once (`hurry`), so the scroll starts from where they were before it, and one that unfolds takes the content no further.
+ */
+const startTrip = (scroller: HTMLElement, start: number) => {
+  const stops: Trip["stops"] = new Map();
+  const quit = whenScrolled(scroller, (event) => {
+    const gliding = [...stops].filter(([panel]) => glides.has(panel));
+    // Tab goes on to the next control of the picker itself
+    if (event instanceof KeyboardEvent && event.key === "Tab" && gliding.some(([panel]) => panel.contains(document.activeElement))) return;
+    for (const [, { hurry }] of gliding) hurry?.();
+    if (gliding.some(([, { hurry }]) => !hurry)) endTrip(scroller);
+  });
+  const trip: Trip = { start, along: start, stops, quit };
+  trips.set(scroller, trip);
+  // Chromium keeps in mind a place that folding has cut short, and would scroll there as the next picker comes
+  scroller.style.overflowAnchor = "none";
+  return trip;
+};
+
+/** The trip that still goes on: a person who has scrolled since stays where they are. */
 const tripOf = (scroller: HTMLElement | undefined) => {
   const trip = scroller && trips.get(scroller);
   if (!trip) return;
-  const by = scroller.scrollTop - trip.along;
-  if (Math.abs(by) < 1 || (by < 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1)) return trip;
+  if (Math.abs(scroller.scrollTop - trip.along) < 1) return trip;
   endTrip(scroller);
 };
 
@@ -313,7 +384,7 @@ const travel = (scroller: HTMLElement) => {
     else stop.need = glides.has(panel) ? Math.max(stop.need, need) : need;
     place += stop.need;
   }
-  scroller.scrollTop = place;
+  scrollTo(scroller, place);
   trip.along = scroller.scrollTop;
 };
 
@@ -323,6 +394,19 @@ const show = (scroller: HTMLElement, from: HTMLElement) => {
   const { top, bottom } = from.getBoundingClientRect();
   const below = bottom - shown.top - scroller.clientHeight;
   scroller.scrollTop += below > 0 ? Math.min(below, top - shown.top) : Math.min(0, top - shown.top);
+};
+
+/** The control outside the pickers a person has gone to: it stays in sight while they come and go. */
+const goneTo = (scroller: HTMLElement) => {
+  const now = document.activeElement;
+  const picks = [...(trips.get(scroller)?.stops.values() ?? [])].some(({ from }) => from === now);
+  if (now instanceof HTMLElement && now !== scroller && scroller.contains(now) && !now.closest(".k2-below") && !picks) return now;
+};
+
+const inSight = (scroller: HTMLElement, control: HTMLElement) => {
+  const shown = scroller.getBoundingClientRect();
+  const { top, bottom } = control.getBoundingClientRect();
+  return bottom > shown.top && top < shown.top + scroller.clientHeight;
 };
 
 type Room = {
@@ -444,13 +528,8 @@ const rowOf = (panel: HTMLElement) => {
 export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLElement, first: HTMLElement, back: () => void) => {
   const scroller = scrollerOf(panel, surface);
   const at = scroller?.scrollTop ?? 0;
-  const trip = tripOf(scroller) ?? { start: at, along: at, stops: new Map() };
-  if (scroller) {
-    trips.set(scroller, trip);
-    // Chromium keeps in mind a place that folding has cut short, and would scroll there as the next picker comes
-    scroller.style.overflowAnchor = "none";
-  }
-  trip.stops.set(panel, { from, need: trip.stops.get(panel)?.need ?? 0 });
+  const trip = scroller && (tripOf(scroller) ?? startTrip(scroller, at));
+  trip?.stops.set(panel, { from, need: trip.stops.get(panel)?.need ?? 0 });
   const folding = glides.has(panel);
   const stood = folding ? settle(panel) : 0;
   panel.inert = false;
@@ -458,9 +537,19 @@ export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLEleme
   const row = rowOf(panel);
   row?.setAttribute("data-unfolded", "");
   const unfolding = glide(panel, stood, shownIn(panel));
+  let left = false;
+  /** The control the person has gone to and then scrolled away from. */
+  let leftAlone: HTMLElement | undefined;
+  const stay = () => {
+    const other = scroller && goneTo(scroller);
+    if (other && other !== leftAlone && other !== from) show(scroller, other);
+  };
   const follow = () => {
     opened.get(surface)?.grow();
-    if (scroller) travel(scroller);
+    // unfolding, a person who scrolls ends the trip
+    if (!scroller || !(left || trips.has(scroller))) return;
+    travel(scroller);
+    stay();
   };
   /** On every frame while the picker glides, either way. */
   const along = () => {
@@ -470,22 +559,23 @@ export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLEleme
   opened.get(surface)?.grow();
   first.focus({ preventScroll: true });
   // Chromium on a phone scrolls to it all the same, and past what `travel` allows
-  if (scroller) scroller.scrollTop = at;
+  if (scroller) scrollTo(scroller, at);
   // one that was folding has its frames already
   if (folding) follow();
   else along();
   unfolding?.finished.then(follow, () => undefined);
   const unanswer = answersBack(panel, back);
-  let left = false;
   return (gone?: () => void) => {
     if (left) return;
     left = true;
     unanswer();
     const stop = tripOf(scroller)?.stops.get(panel);
+    const other = scroller && goneTo(scroller);
+    if (other && !inSight(scroller, other)) leftAlone = other;
     if (panel.contains(document.activeElement)) {
       const place = scroller?.scrollTop ?? 0;
       focusIn(surface, from);
-      if (scroller) scroller.scrollTop = place;
+      if (scroller) scrollTo(scroller, place);
       keepFocus(surface);
     }
     const end = () => {
@@ -498,10 +588,11 @@ export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLEleme
       goes?.stops.delete(panel);
       const changed = drop(() => {
         if (!scroller) return;
-        scroller.scrollTop = place;
+        scrollTo(scroller, place);
         travel(scroller);
       });
       if (changed && scroller && goes) show(scroller, from);
+      stay();
       if (scroller && !goes?.stops.size) endTrip(scroller);
       gone?.();
     };
@@ -510,7 +601,13 @@ export const unfold = (surface: HTMLElement, panel: HTMLElement, from: HTMLEleme
     const height = settle(panel);
     const parts = shownIn(panel);
     panel.inert = true;
-    if (stop) stop.folds = stop.need / Math.max(1, height);
+    if (stop) {
+      stop.folds = stop.need / Math.max(1, height);
+      stop.hurry = () => {
+        settle(panel);
+        end();
+      };
+    }
     const away = move(panel, { height: [`${height}px`, "0px"], overflow: ["hidden", "hidden"] });
     if (!away) return end();
     for (const part of parts) part.style.flex = "none";

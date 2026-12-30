@@ -14,6 +14,7 @@ declare global {
     __k2Close?: () => void;
     __k2Built?: number;
     __k2Say?: (words: string | undefined) => void;
+    __k2Above?: (more: boolean) => void;
     __k2Under?: (words: { hint?: string; error?: string }) => void;
   }
 }
@@ -78,14 +79,16 @@ const Look = (props: { fill?: boolean }) => {
 };
 
 const App = () => {
-  const [dialog, setDialog] = createSignal<"label" | "stage" | "settings" | "rule">();
+  const [dialog, setDialog] = createSignal<"label" | "stage" | "settings" | "rule" | "pair">();
   const [corner, setCorner] = createSignal(false);
   const [more, setMore] = createSignal(false);
   const [status, setStatus] = createSignal<string>();
   const [under, setUnder] = createSignal<{ hint?: string; error?: string }>({});
   const [last, setLast] = createSignal(false);
   window.__k2Say = setStatus;
+  const [above, setAbove] = createSignal(false);
   window.__k2Under = setUnder;
+  window.__k2Above = setAbove;
   window.__k2Close = () => {
     setCorner(false);
     setDialog(undefined);
@@ -104,6 +107,7 @@ const App = () => {
         <Button onClick={() => setDialog("stage")}>Large</Button>
         <Button onClick={() => setDialog("settings")}>Settings</Button>
         <Button onClick={() => setDialog("rule")}>New rule</Button>
+        <Button onClick={() => setDialog("pair")}>Pairs</Button>
       </div>
       <div style={at({ top: "260px", left: "16px" })}>
         <Popover label="Look" title="Look" content={<Look />} />
@@ -156,6 +160,15 @@ const App = () => {
         status={status()}
         foot={<Button onClick={() => setDialog(undefined)}>Save</Button>}
       >
+        <Show when={above()}>
+          <For each={["Loaded one", "Loaded two", "Loaded three"]}>
+            {(name) => (
+              <Field label={name}>
+                <Input value="" />
+              </Field>
+            )}
+          </For>
+        </Show>
         <Field label="Name">
           <Input value="Weekly" />
         </Field>
@@ -201,6 +214,54 @@ const App = () => {
             )}
           </For>
         </Show>
+      </Dialog>
+      {/* the rows that share their lines: two pickers side by side, a row with an end, the one field of a Field.Swap */}
+      <Dialog title="Pairs" open={dialog() === "pair"} onOpenChange={(open) => setDialog(open ? "pair" : undefined)} foot={null}>
+        <Field.Row>
+          <Field label="Left icon" {...under()}>
+            <IconInput value="" onChange={pick} />
+          </Field>
+          <Field label="Right colour" {...under()}>
+            <ColorInput value="#2563eb" onChange={pick} />
+          </Field>
+        </Field.Row>
+        <Field.Row end={<Button>Add</Button>}>
+          <Field label="End icon" {...under()}>
+            <IconInput value="" onChange={pick} />
+          </Field>
+          <Field label="End name">
+            <Input value="" />
+          </Field>
+        </Field.Row>
+        <Field.Row>
+          <Field label="Swap name">
+            <Input value="" />
+          </Field>
+          <Field.Swap
+            shown="one"
+            versions={{
+              one: (
+                <Field label="Swap icon" {...under()}>
+                  <IconInput value="" onChange={pick} />
+                </Field>
+              ),
+            }}
+          />
+        </Field.Row>
+        {/* a narrow pane stacks its rows, and the first field of a row with an end still shares its lines */}
+        <div class="k2-pane" style={{ width: "340px" }}>
+          <Field.Row end={<Button>Add</Button>}>
+            <Field label="Pane icon" {...under()}>
+              <IconInput value="" onChange={pick} />
+            </Field>
+            <Field label="Pane colour" {...under()}>
+              <ColorInput value="#2563eb" onChange={pick} />
+            </Field>
+          </Field.Row>
+        </div>
+        <Field label="After them">
+          <Input value="" />
+        </Field>
       </Dialog>
       <Dialog title="Settings" open={dialog() === "settings"} onOpenChange={(open) => setDialog(open ? "settings" : undefined)} foot={null}>
         <Setting label="Accent" hint="On every page" name="accent">

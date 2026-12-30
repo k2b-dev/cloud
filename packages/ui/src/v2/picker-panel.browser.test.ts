@@ -490,6 +490,499 @@ for (const { width, height } of [...lowWindows, { width: 1440, height: 1100 }])
     }
   }, 120_000);
 
+/** Where the content stands once nothing scrolls it any more: a turn of the wheel may glide. */
+const rested = (page: Page) =>
+  page
+    .locator(".k2-dialog-body, .k2-pop:popover-open")
+    .first()
+    .evaluate(async (scroller) => {
+      let place = scroller.scrollTop;
+      for (let still = 0; still < 12; still++) {
+        await new Promise(requestAnimationFrame);
+        if (scroller.scrollTop !== place) still = 0;
+        place = scroller.scrollTop;
+      }
+      return place;
+    });
+/** The dialog with more fields than it has room for, in a low window, and a field of it in the middle or at an edge. */
+const longRule = async (page: Page, target: Locator, block: ScrollLogicalPosition) => {
+  const { dialog } = await rule(page, async () => {
+    await more(page);
+    await evenMore(page);
+  });
+  await target.evaluate((element, at) => element.scrollIntoView({ block: at }), block);
+  await target.focus();
+  await settled(page);
+  return dialog;
+};
+/** The furthest the content scrolls while no picker shows. */
+const endOf = (page: Page) => page.locator(".k2-dialog-body").evaluate((body) => body.scrollHeight - body.clientHeight);
+const wholeInSight = async (page: Page, target: Locator) => {
+  const [body, control] = [await box(page.locator(".k2-dialog-body")), await box(target)];
+  expect(control.y).toBeGreaterThanOrEqual(body.y - 1);
+  expect(control.y + control.height).toBeLessThanOrEqual(body.y + body.height + 1);
+};
+const unfoldNow = async (page: Page, target: Locator) => {
+  await pressNow(target);
+  await below(page).waitFor();
+  await settled(page);
+};
+
+for (const { width, height } of lowWindows)
+  test(`${width}x${height}: the field in use stays in sight at the edge of the content, whatever comes over its picker`, async () => {
+    for (const name of ["icon", "colour"])
+      await withPage({ width, height }, async (page) => {
+        const target = name === "icon" ? icon(page, "Rule icon") : colour(page, "Rule colour");
+        await longRule(page, target, "end");
+        const start = await scrolled(page);
+        await say(page, words);
+        const without = { scrolled: await scrolled(page), top: (await box(target)).y };
+        await wholeInSight(page, target);
+        await say(page, undefined);
+        await target.evaluate((element) => element.scrollIntoView({ block: "end" }));
+        expect(await scrolled(page)).toBe(start);
+        await unfoldNow(page, target);
+        await say(page, words);
+        await page.keyboard.press("Escape");
+        await folded(page);
+        expect({ scrolled: await scrolled(page), top: (await box(target)).y }).toEqual(without);
+        await say(page, undefined);
+        // fields that come above it move it down
+        await unfoldNow(page, target);
+        await page.evaluate(() => window.__k2Above?.(true));
+        await settled(page);
+        await page.keyboard.press("Escape");
+        await folded(page);
+        await wholeInSight(page, target);
+        await say(page, words);
+        await wholeInSight(page, target);
+      });
+  }, 60_000);
+
+/** The scroll place, how high the picker shows and what stands under its row, on every frame of `run`. */
+const onFrames = async (page: Page, run: () => Promise<void>, row = "Half icon") => {
+  await page.evaluate((name) => {
+    const seen: { scrolled: number; high: number; after: number }[] = [];
+    let watching = 0;
+    const read = () => {
+      const [body, picker] = [document.querySelector(".k2-dialog-body"), document.querySelector<HTMLElement>(".k2-below")];
+      const [from, after] = [name, "Rule icon"].map((words) =>
+        [...document.querySelectorAll(".k2-field-name")].find((line) => line.textContent === words)?.getBoundingClientRect(),
+      );
+      if (body && from && after)
+        seen.push({ scrolled: body.scrollTop, high: picker && !picker.hidden ? picker.offsetHeight : 0, after: after.top - from.top });
+      watching = requestAnimationFrame(read);
+    };
+    read();
+    Object.assign(window, {
+      __k2Seen: () => {
+        cancelAnimationFrame(watching);
+        return seen;
+      },
+    });
+  }, row);
+  await run();
+  return page.evaluate(() => (window as unknown as { __k2Seen: () => { scrolled: number; high: number; after: number }[] }).__k2Seen());
+};
+
+for (const width of [1440, 390])
+  test(`${width}: what stands under a row moves only as far as its picker is high, on every frame`, async () => {
+    await withPage({ width, height: 1100 }, async (page) => {
+      await rule(page, () => more(page));
+      for (const words of [{}, { hint: "Shown in the list." }])
+        for (const name of ["Half icon", "Half colour"]) {
+          await page.evaluate((under) => window.__k2Under?.(under), words);
+          await settled(page);
+          const [before] = await onFrames(page, async () => undefined, name);
+          const run = async () => {
+            await unfoldNow(page, name === "Half icon" ? icon(page, name) : colour(page, name));
+            await page.keyboard.press("Escape");
+            await folded(page);
+          };
+          const seen = await onFrames(page, run, name);
+          expect(seen.length).toBeGreaterThan(10);
+          const off = seen.filter(({ high, after }) => Math.abs(after - (before?.after ?? 0) - Math.max(0, high - 4)) > 1.5);
+          expect({ name, words, off }).toEqual({ name, words, off: [] });
+        }
+    });
+  }, 60_000);
+
+test("a picker that unfolds again on its way back scrolls the content on, never back first", async () => {
+  await withPage({ height: 640 }, async (page) => {
+    const target = icon(page, "Rule icon");
+    await longRule(page, target, "center");
+    const start = await scrolled(page);
+    for (const wait of [2, 4, 6]) {
+      await unfoldNow(page, target);
+      const share = ((await scrolled(page)) - start) / (await box(below(page))).height;
+      const seen = await onFrames(page, async () => {
+        await page.keyboard.press("Escape");
+        await frames(page, wait);
+        await pressNow(target);
+        await settled(page);
+      });
+      // folding, the content goes back with the height; from the lowest height on it only goes on
+      let least = Number.POSITIVE_INFINITY;
+      const back = seen.filter(({ scrolled, high }) => {
+        least = Math.min(least, high);
+        return scrolled - start < share * least - 3;
+      });
+      expect({ wait, back }).toEqual({ wait, back: [] });
+      await page.keyboard.press("Escape");
+      await folded(page);
+    }
+  });
+}, 60_000);
+
+test("a field at the end of the content comes back after quick presses, though folding cuts the scroll place short", async () => {
+  for (const { width, height } of lowWindows)
+    await withPage({ width, height }, async (page) => {
+      await rule(page, () => more(page));
+      const target = colour(page, "Rule colour");
+      await page.locator(".k2-dialog-body").evaluate((body) => {
+        body.scrollTop = body.scrollHeight - body.clientHeight - 12;
+      });
+      const before = { scrolled: await scrolled(page), top: (await box(target)).y };
+      for (const [open, back] of [
+        [6, 5],
+        [15, 8],
+      ] as const) {
+        for (let round = 0; round < 5; round++) {
+          await pressNow(target);
+          await frames(page, open);
+          await page.keyboard.press("Escape");
+          await frames(page, back);
+        }
+        await folded(page);
+        expect({ scrolled: await scrolled(page), top: (await box(target)).y }).toEqual(before);
+      }
+    });
+}, 90_000);
+
+test("a dialog stays in the window with a status and a picker, and gets no higher than the pickers that are left need", async () => {
+  for (const height of [640, 720, 800, 900])
+    for (const status of [undefined, words])
+      await withPage({ height }, async (page) => {
+        const { dialog } = await rule(page, () => say(page, status));
+        const [tall, low] = [icon(page, "Rule icon"), colour(page, "Rule colour")];
+        await unfoldNow(page, low);
+        const alone = await box(dialog);
+        await pressNow(tall);
+        await settled(page);
+        const both = await box(dialog);
+        expect(both.y).toBeGreaterThanOrEqual(31);
+        expect(both.y + both.height).toBeLessThanOrEqual(height - 31);
+        await pressNow(tall);
+        await expectSoon(page, async () => (await below(page).count()) === 1);
+        await settled(page);
+        expect({ height, status, dialog: await box(dialog) }).toEqual({ height, status, dialog: alone });
+      });
+}, 90_000);
+
+test("a window that changes over an open picker and fields that load over it leave the dialog as without one", async () => {
+  const seen = async (picks: boolean, status: string | undefined) => {
+    const found: Record<string, unknown> = {};
+    await withPage({ height: 640 }, async (page) => {
+      const { places } = await rule(page, async () => {
+        await more(page);
+        await say(page, status);
+      });
+      const target = icon(page, "Rule icon");
+      const changes: Record<string, () => Promise<unknown>> = {
+        "fields load": () => page.evaluate(() => window.__k2Above?.(true)),
+        "they go": () => page.evaluate(() => window.__k2Above?.(false)),
+        higher: () => page.setViewportSize({ width: 1440, height: 1000 }),
+        lower: () => page.setViewportSize({ width: 1440, height: 640 }),
+        "a status": () => say(page, status ? undefined : words),
+      };
+      for (const [name, change] of Object.entries(changes)) {
+        await target.focus();
+        if (picks) await unfoldNow(page, target);
+        await change();
+        await settled(page);
+        await frames(page, 4);
+        if (picks) {
+          await page.keyboard.press("Escape");
+          await folded(page);
+        }
+        await frames(page, 4);
+        await wholeInSight(page, target);
+        const { dialog, foot } = await places();
+        found[name] = { height: dialog.height, foot: foot.y - dialog.y };
+      }
+    });
+    return found;
+  };
+  for (const status of [undefined, words])
+    expect({ status, picker: await seen(true, status) }).toEqual({ status, picker: await seen(false, status) });
+}, 90_000);
+
+test("a dialog meets a status as ever after fields that came and went by themselves over a picker", async () => {
+  const seen = async (picks: boolean, status: string | undefined) => {
+    const found: unknown[] = [];
+    await withPage({ height: 1000 }, async (page) => {
+      const { places } = await rule(page, () => say(page, status));
+      const target = icon(page, "Rule icon");
+      await target.focus();
+      if (picks) {
+        await unfoldNow(page, target);
+        for (const more of [true, false]) {
+          await page.evaluate((above) => window.__k2Above?.(above), more);
+          await settled(page);
+          await frames(page, 3);
+        }
+        await page.keyboard.press("Escape");
+        await folded(page);
+      }
+      found.push(await places());
+      for (const next of status ? [undefined, words] : [words, undefined]) {
+        await say(page, next);
+        found.push(await places());
+      }
+    });
+    return found;
+  };
+  for (const status of [undefined, words])
+    expect({ status, picker: await seen(true, status) }).toEqual({ status, picker: await seen(false, status) });
+}, 60_000);
+
+test("a person who has scrolled or gone to another field while a picker shows is not brought back", async () => {
+  for (const name of ["icon", "colour"])
+    await withPage({ height: 640 }, async (page) => {
+      const target = name === "icon" ? icon(page, "Rule icon") : colour(page, "Rule colour");
+      const dialog = await longRule(page, target, "center");
+      const { x, y } = await box(dialog.locator(".k2-dialog-body"));
+      const end = await endOf(page);
+      for (const by of [100, -100]) {
+        await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+        await target.focus();
+        await unfoldNow(page, target);
+        const shown = await scrolled(page);
+        await page.mouse.move(x + 8, y + 8);
+        await page.mouse.wheel(0, by);
+        await expectSoon(page, async () => (await scrolled(page)) !== shown);
+        const place = await rested(page);
+        await page.keyboard.press("Escape");
+        await folded(page);
+        expect({ by, place: await rested(page) }).toEqual({ by, place: Math.min(place, end) });
+      }
+      await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await target.focus();
+      await unfoldNow(page, target);
+      const other = field(page, "Sixth").getByRole("textbox");
+      await other.focus();
+      await wholeInSight(page, other);
+      await pressNow(target);
+      await folded(page);
+      expect(await focused(other)).toBe(true);
+      await wholeInSight(page, other);
+      // unless they have scrolled away from it
+      await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await target.focus();
+      await unfoldNow(page, target);
+      await field(page, "Name").getByRole("textbox").focus();
+      await page.locator(".k2-dialog-body").evaluate((body) => {
+        body.scrollTop = 200;
+      });
+      await pressNow(target);
+      await folded(page);
+      expect(await scrolled(page)).toBe(200);
+      // also while the picker still folds
+      await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await target.focus();
+      await unfoldNow(page, target);
+      await page.keyboard.press("Escape");
+      await frames(page, 6);
+      await other.focus();
+      await folded(page);
+      expect(await focused(other)).toBe(true);
+      await wholeInSight(page, other);
+    });
+}, 60_000);
+
+for (const name of ["icon", "colour"])
+  test(`${name}: a person who scrolls while the picker unfolds or folds is not held back`, async () => {
+    await withPage({ height: 640 }, async (page) => {
+      const target = name === "icon" ? icon(page, "Rule icon") : colour(page, "Rule colour");
+      const dialog = await longRule(page, target, "center");
+      const { x, y } = await box(dialog.locator(".k2-dialog-body"));
+      await page.mouse.move(x + 8, y + 8);
+      const start = await scrolled(page);
+      const end = await endOf(page);
+      const again = async () => {
+        await target.focus();
+        await page.locator(".k2-dialog-body").evaluate((body, place) => {
+          body.scrollTop = place;
+        }, start);
+        // drawn before the person scrolls on, or the browser would let this place win
+        await frames(page, 2);
+      };
+      const wheel = (by: number) => page.mouse.wheel(0, by);
+      const gesture = async () => {
+        for (let step = 0; step < 12; step++) {
+          await wheel(5);
+          await frames(page, 2);
+        }
+      };
+      const ways: Record<string, () => Promise<void>> = {
+        down: () => wheel(60),
+        up: () => wheel(-60),
+        "many small steps": gesture,
+        "a key": () => page.keyboard.press("PageUp"),
+      };
+      for (const [way, scroll] of Object.entries(ways)) {
+        await again();
+        await scroll();
+        await expectSoon(page, async () => (await scrolled(page)) !== start);
+        const without = await rested(page);
+        for (const wait of [0, 4, 8]) {
+          await again();
+          await unfoldNow(page, target);
+          const needs = (await scrolled(page)) - start;
+          await page.keyboard.press("Escape");
+          await frames(page, wait);
+          await scroll();
+          await folded(page);
+          expect({ way, wait, place: await rested(page) }).toEqual({ way, wait, place: without });
+
+          if (way === "a key") continue;
+          // unfolding, it goes from where the picker has scrolled the content by then, and stays there
+          await again();
+          await pressNow(target);
+          await frames(page, wait);
+          await scroll();
+          await settled(page);
+          const place = await rested(page);
+          expect({ way, wait, from: place >= without - 1 && place <= without + needs + 1 }).toEqual({ way, wait, from: true });
+          await page.keyboard.press("Escape");
+          await folded(page);
+          expect({ way, wait, place: await rested(page) }).toEqual({ way, wait, place: Math.min(place, end) });
+        }
+      }
+    });
+  }, 120_000);
+
+test("what a person does inside a picker that unfolds does not keep it from coming into sight", async () => {
+  await withPage({ height: 640 }, async (page) => {
+    const target = icon(page, "Rule icon");
+    await longRule(page, target, "center");
+    const start = await scrolled(page);
+    const ways: Record<string, () => Promise<void>> = {
+      Tab: () => page.keyboard.press("Tab"),
+      "a wheel over the icons": async () => {
+        const { x, y } = await box(below(page).locator(".k2-icons-grid"));
+        await page.mouse.move(x + 20, y + 20);
+        await page.mouse.wheel(0, 60);
+      },
+    };
+    await unfoldNow(page, target);
+    const shown = await scrolled(page);
+    expect(shown).toBeGreaterThan(start);
+    await page.keyboard.press("Escape");
+    await folded(page);
+    for (const [way, act] of Object.entries(ways)) {
+      await target.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      await pressNow(target);
+      await frames(page, 4);
+      await act();
+      await settled(page);
+      expect({ way, place: await rested(page) }).toEqual({ way, place: shown });
+      await page.keyboard.press("Escape");
+      await folded(page);
+      expect({ way, place: await rested(page) }).toEqual({ way, place: start });
+    }
+  });
+}, 60_000);
+
+test("a person who scrolls as a panel comes back from a step is not held back", async () => {
+  await withPage({ height: 400 }, async (page) => {
+    await button(page, "Middle").click();
+    const panel = windows(page);
+    await panel.waitFor();
+    await settled(page);
+    const bottom = await panel.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+      return element.scrollTop;
+    });
+    // a field gone to meanwhile is in sight, also where the content comes back to another place
+    const title = field(page, "Title").getByRole("textbox");
+    await pressNow(icon(page, "Icon"));
+    await stepOf(page).waitFor();
+    await settled(page);
+    // the way back and the focus in one go, so the panel still glides
+    await stepOf(page)
+      .locator(".k2-panel-back")
+      .evaluate(async (way: HTMLElement) => {
+        way.click();
+        await new Promise(requestAnimationFrame);
+        const [name] = [...document.querySelectorAll(".k2-pop .k2-field-name")].filter((line) => line.textContent === "Title");
+        name?.closest(".k2-field")?.querySelector("input")?.focus();
+      });
+    expect(await focused(title)).toBe(true);
+    await settled(page);
+    expect((await box(title)).y).toBeGreaterThanOrEqual((await box(panel)).y);
+
+    const { x, y } = await box(panel);
+    await page.mouse.move(x + 4, y + 40);
+    for (const wait of [0, 4, 8]) {
+      await panel.evaluate((element, place) => {
+        element.scrollTop = place;
+      }, bottom);
+      await pressNow(icon(page, "Icon"));
+      await stepOf(page).waitFor();
+      await settled(page);
+      await page.keyboard.press("Escape");
+      await frames(page, wait);
+      await page.mouse.wheel(0, -40);
+      await settled(page);
+      expect({ wait, place: await rested(page) }).toEqual({ wait, place: bottom - 40 });
+    }
+  });
+}, 60_000);
+
+for (const width of [1440, 390])
+  test(`${width}: two pickers of one row, one in a row with an end and one in a Field.Swap keep 4 px off the words under them`, async () => {
+    await withPage({ width, height: 1100 }, async (page) => {
+      await press(page, button(page, "Pairs"));
+      await page.locator(".k2-dialog:visible").waitFor();
+      await page.evaluate(() => window.__k2Under?.({ hint: "Shown in the list." }));
+      await settled(page);
+      const control = (name: string) => (name.endsWith("colour") ? colour(page, name) : icon(page, name));
+      const keepsOff = async (name: string, alone = true) => {
+        const line = await box(field(page, name).locator(".k2-field-message"));
+        const end = await field(page, name)
+          .locator(".k2-below")
+          .evaluate((picker) => picker.lastElementChild?.getBoundingClientRect().bottom ?? 0);
+        const gap = Math.round(line.y - end);
+        // the messages of a row share a line, under the higher one of two pickers
+        expect({ name, gap: alone ? gap : Math.min(gap, 4) }).toEqual({ name, gap: 4 });
+      };
+      const after = field(page, "After them").locator(".k2-field-label");
+      const pairs = ["Left icon", "Right colour"];
+      for (const [first, second] of [pairs, [...pairs].reverse()] as [string, string][]) {
+        const before = await box(after);
+        for (const name of pairs) await pressNow(control(name));
+        await settled(page);
+        for (const name of pairs) await keepsOff(name, false);
+        await pressNow(control(first));
+        await expectSoon(page, async () => (await below(page).count()) === 1);
+        await settled(page);
+        await keepsOff(second);
+        await pressNow(control(second));
+        await folded(page);
+        expect(await box(after)).toEqual(before);
+      }
+      for (const name of ["End icon", "Swap icon", "Pane icon", "Pane colour"]) {
+        const before = await box(after);
+        await unfoldNow(page, control(name));
+        await keepsOff(name);
+        await page.keyboard.press("Escape");
+        await folded(page);
+        expect({ name, after: await box(after) }).toEqual({ name, after: before });
+      }
+    });
+  }, 60_000);
+
 for (const width of [1440, 390])
   test(`${width}: a hint and an error stand under the picker of their field, also in half of a row`, async () => {
     await withPage({ width, height: 1100 }, async (page) => {
