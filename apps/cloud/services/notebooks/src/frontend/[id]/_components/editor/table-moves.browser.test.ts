@@ -74,9 +74,9 @@ const field = (page: Page) =>
   });
 /** Waits until the note holds these rows, and says what it holds instead when it never does. */
 const holds = async (page: Page, rows: Rows, name = "") => {
-  const until = Date.now() + 4_000;
+  const until = performance.now() + 4_000;
   let now = read(await text(page));
-  while (!Bun.deepEquals(now, rows) && Date.now() < until) {
+  while (!Bun.deepEquals(now, rows) && performance.now() < until) {
     await page.waitForTimeout(25);
     now = read(await text(page));
   }
