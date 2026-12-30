@@ -11,7 +11,7 @@ export const OBJECT_ENDED_CONSTRAINT = "service_account_object_ended";
 /** One key for both sides: the end of the object and every new account at it. Arguments are SQL expressions of the code. */
 export const objectLockKeySql = (type: string, id: string) => `hashtextextended('auth.ended_resources:' || ${type} || ':' || ${id}, 0)`;
 
-const LOCK_WAIT_MS = 3_000;
+export const LOCK_WAIT_MS = 3_000;
 const sqlState = (error: unknown) => {
   const { errno, code } = (error ?? {}) as PgError;
   return typeof errno === "string" ? errno : code;
@@ -25,7 +25,11 @@ export const isObjectEndedError = (error: unknown): boolean => {
 /** Another transaction got in the way: nothing is wrong, the whole transaction can run again. */
 export const isLockConflict = (error: unknown): boolean => ["55P03", "40P01", "40001"].includes(sqlState(error) ?? "");
 
-/** Says "Try again" instead of passing on the error of the database when another transaction got in the way. */
+/**
+ * Throws `AccessMutationBusyError`, which answers 409 "Try again", when another transaction got in the way of `run`. Put it
+ * around a whole transaction that locks an object: a request that only waits for the object can be the one that PostgreSQL
+ * ends when others block each other. Nothing of the transaction is saved then.
+ */
 export const busyOnLockConflict = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
     return await run();
@@ -40,10 +44,14 @@ const ownObject = (ref: CloudResourceRef): CloudResourceRef => {
   return object;
 };
 
-const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void> => {
-  // Without it a statement would not see an account that was added while this one waited for the lock.
+/** An older view of the data does not show what somebody else added while this transaction waited for a lock. */
+export const requireReadCommitted = async (tx: SQL, what: string): Promise<void> => {
   const [transaction] = await tx<{ isolation: string }[]>`SELECT current_setting('transaction_isolation') AS isolation`;
-  if (transaction?.isolation !== "read committed") throw new Error("The end of an object needs a READ COMMITTED transaction");
+  if (transaction?.isolation !== "read committed") throw new Error(`${what} needs a READ COMMITTED transaction`);
+};
+
+const lockObject = async (tx: SQL, { type, id }: CloudResourceRef): Promise<void> => {
+  await requireReadCommitted(tx, "The end of an object");
   await busyOnLockConflict(() => tx.unsafe(`SELECT pg_advisory_xact_lock(${objectLockKeySql("$1::text", "$2::text")})`, [type, id]));
 };
 

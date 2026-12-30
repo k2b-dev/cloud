@@ -4,6 +4,7 @@ import { invocationAuthorityFromRequest } from "../../services/identity/invocati
 import { resolveIssuanceAuthority } from "../../services/identity/issue-invocation";
 import { loadCurrentUser } from "../../services/session/user";
 import { createAiShortId } from "../short-id";
+import { addMandate } from "./agents.test-fixture";
 
 const HOUR = 3_600_000;
 
@@ -56,7 +57,7 @@ export const asAccount = async (accountId: string, personId?: string): Promise<R
       ...(personId ? { delegated_user_id: personId } : {}),
       credential_kind: "mandate",
       scopes: [],
-      mandate_id: crypto.randomUUID(),
+      mandate_id: personId ? await addMandate(accountId, personId) : crypto.randomUUID(),
       mandate_revision: 1,
       workload_type: "example",
       workload_id: "example",

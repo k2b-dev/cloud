@@ -6,6 +6,7 @@
 
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { createMiddleware } from "hono/factory";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -16,22 +17,35 @@ import {
   BrowserNotificationConfigurationSchema,
   BrowserNotificationEndpointSchema,
   BrowserPushSubscriptionSchema,
+  ChangedPersonServiceAccountKeySchema,
   ChangePasswordSchema,
   CreateAccountRequestSchema,
+  CreatePersonServiceAccountResponseSchema,
+  CreatePersonServiceAccountSchema,
   CreateUserApiKeyResponseSchema,
   CreateUserApiKeySchema,
   CreateWebAuthnPasskeySchema,
+  createPagination,
   ErrorResponseSchema,
+  ListPersonServiceAccountsResponseSchema,
   ListWebAuthnPasskeysResponseSchema,
+  MAX_AVATAR_DATA_URL_LENGTH,
   MessageResponseSchema,
+  NewPersonServiceAccountKeySchema,
   NotificationDeliveryStatusSchema,
   NotificationQuietSettingsSchema,
+  PaginationQuerySchema,
+  PersonServiceAccountSchema,
+  parsePagination,
   RegisterBrowserNotificationEndpointSchema,
+  ReplacePersonServiceAccountKeySchema,
   SaveAvatarResponseSchema,
   SaveAvatarSchema,
+  SaveServiceAccountAvatarSchema,
   ServiceAccountCredentialSchema,
   SignOutOthersResponseSchema,
   UpdateNotificationQuietSettingsSchema,
+  UpdatePersonServiceAccountSchema,
   UpdateProfileSchema,
   UpdateUserNotificationPreferenceSchema,
   UserNotificationHistoryResponseSchema,
@@ -45,6 +59,7 @@ import { sql } from "../runtime/clients";
 import { type AuthContext, auth, getLocale, getTimeZone, jsonResponse, rateLimit, requiresAuth, respond, v } from "../server";
 import { APP_SESSION_FORBIDDEN } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";
+import { AccessMutationBusyError } from "../server/services/access";
 import { resolveHistoryActors } from "../server/services/history-actors";
 import {
   accountLifecycle,
@@ -59,6 +74,7 @@ import {
 } from "../services";
 import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
+import { personServiceAccounts } from "../services/person-service-accounts";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
 import { historyActorLabel } from "../shared/history-actor";
@@ -127,6 +143,18 @@ const requireBrowserSignIn = createMiddleware<AuthContext>(async (c, next) => {
   return next();
 });
 
+/**
+ * Only a signed-in person uses these routes, never a service account. That includes a personal key: whoever got hold of one
+ * must not find or end the other accounts of this person.
+ */
+const requirePersonForServiceAccounts = createMiddleware<AuthContext>(async (c, next) => {
+  if (c.get("actor")?.kind === "user") return next();
+  const { t } = lastingAccessApiMessages.resolve([getLocale(c)]);
+  if (c.req.method === "POST") return c.json({ code: "BROWSER_SIGN_IN_REQUIRED", message: t.browserSignInRequired }, 403);
+  const endsKeyWithKey = c.req.method === "DELETE" && c.get("credentialKind") === "api_key";
+  return c.json({ code: endsKeyWithKey ? "API_KEY_CANNOT_CHANGE_KEYS" : "FORBIDDEN", message: t.serviceAccountsForPerson }, 403);
+});
+
 const lastingAccessMessage = (c: Context<AuthContext>, code: "REAUTHENTICATE" | "FORBIDDEN") => {
   const { t } = lastingAccessApiMessages.resolve([getLocale(c)]);
   return code === "REAUTHENTICATE" ? t.reauthenticate : t.forbidden;
@@ -193,6 +221,70 @@ const AccountRequestResponseSchema = z.object({
 const ListApiKeysResponseSchema = z.object({
   items: z.array(ServiceAccountCredentialSchema),
 });
+
+const SERVICE_ACCOUNT_BODY_MAX_BYTES = 4096;
+const SERVICE_ACCOUNT_PICTURE_MAX_BYTES = MAX_AVATAR_DATA_URL_LENGTH + SERVICE_ACCOUNT_BODY_MAX_BYTES;
+const ServiceAccountParams = z.object({ id: z.uuid().toLowerCase() });
+const ServiceAccountKeyParams = ServiceAccountParams.extend({ keyId: z.uuid().toLowerCase() });
+const ServiceAccountDeletedSchema = z.object({ deleted: z.literal(true) });
+
+/** What every route for one service account can answer. */
+const serviceAccountErrors = {
+  400: jsonResponse(ErrorResponseSchema, "Invalid input"),
+  401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+  403: jsonResponse(ErrorResponseSchema, "Not permitted for API keys, service accounts, or a sign-in that may only read"),
+  404: jsonResponse(ErrorResponseSchema, "The person has no such account, or it has no such key"),
+};
+const serviceAccountChangeErrors = {
+  ...serviceAccountErrors,
+  409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
+};
+const serviceAccountKeyErrors = {
+  ...serviceAccountErrors,
+  400: jsonResponse(
+    ErrorResponseSchema,
+    "Invalid input, the end of the key is in the past (API_KEY_END_IN_PAST), or an administrator disabled the account (SERVICE_ACCOUNT_NOT_ACTIVE)",
+  ),
+  403: jsonResponse(
+    ErrorResponseSchema,
+    "Confirmed browser sign-in required (BROWSER_SIGN_IN_REQUIRED or REAUTHENTICATE), or not available for the emergency account (SIGN_IN_METHOD_UNAVAILABLE)",
+  ),
+};
+
+/** Waits for `answer` and says a refusal in the language of the person, with what they can do about it. */
+const serviceAccountResult = async <T>(
+  c: Context<AuthContext>,
+  answer: Promise<Result<T>>,
+  conflict?: "hasKey" | "keyChanged",
+): Promise<Result<T>> => {
+  const { t } = lastingAccessApiMessages.resolve([getLocale(c)]);
+  let result: Result<T>;
+  try {
+    result = await answer;
+  } catch (error) {
+    if (!(error instanceof AccessMutationBusyError)) throw error;
+    return fail({ code: error.code, status: 409, message: t.serviceAccountBusy });
+  }
+  if (result.ok) return result;
+  const { code } = result.error;
+  const words: Record<string, string | undefined> = {
+    SIGN_IN_METHOD_UNAVAILABLE: t.emergencyServiceAccount,
+    SERVICE_ACCOUNT_NOT_ACTIVE: t.serviceAccountDisabled,
+    API_KEY_END_IN_PAST: t.apiKeyEndInPast,
+    NOT_FOUND: result.error.message.startsWith("API key") ? t.serviceAccountKeyMissing : t.serviceAccountMissing,
+    CONFLICT: conflict && { hasKey: t.serviceAccountHasKey, keyChanged: t.serviceAccountKeyChanged }[conflict],
+  };
+  const message = words[code];
+  return message ? fail({ ...result.error, message }) : localizeLastingAccessResult(c, result);
+};
+
+const serviceAccountCaller = (c: Context<AuthContext>) => ({ user: c.get("user"), requestId: c.req.header("x-request-id") });
+/** Only behind `requireBrowserSignIn`. */
+const confirmedServiceAccountCaller = async (c: Context<AuthContext>) => {
+  const browserSignIn = await auth.browserSignIn(c);
+  if (!browserSignIn) throw new Error("Browser sign-in gate was not applied");
+  return { ...serviceAccountCaller(c), browserSignIn };
+};
 
 const AccountActivityQuerySchema = z.object({
   days: z.coerce
@@ -287,6 +379,8 @@ const app = new Hono<AuthContext>()
   .use("/notifications/history/*", noTransform())
   .use(rateLimit())
   .use(auth.requireRole("authenticated"))
+  // Before the check for a person, whose answer does not say what to do instead.
+  .use("/service-accounts/*", requirePersonForServiceAccounts)
   .use(auth.requireUser())
   .route("/", mandateRoutes)
   .route("/", createMeRailRoutes())
@@ -818,7 +912,8 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Me"],
       summary: "List current user API keys",
-      description: "List active user-bound API keys owned by the authenticated account.",
+      description:
+        "List the active personal API keys of the authenticated person. The keys of service accounts with rights of their own are not part of this list.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(ListApiKeysResponseSchema, "API keys"),
@@ -838,7 +933,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Me"],
       summary: "Revoke current user API key",
-      description: "Revoke an API key owned by the authenticated account.",
+      description: "Revoke a personal API key of the authenticated person.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(MessageResponseSchema, "API key revoked"),
@@ -856,6 +951,220 @@ const app = new Hono<AuthContext>()
         if (!result.ok) return result;
         return ok({ message: "API key revoked." });
       }),
+  )
+
+  .post(
+    "/service-accounts",
+    requireBrowserSignIn,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Create current user service account",
+      description:
+        "Create a service account of the authenticated person and, if `key` is set, its API key. With `access: own` it starts without any access, and with `access: owner` it may do everything the person may do. `key.token` is the API key itself, and no later answer contains it.",
+      ...requiresAuth,
+      responses: {
+        201: jsonResponse(CreatePersonServiceAccountResponseSchema, "Service account created"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid input, or the end of the key is in the past (API_KEY_END_IN_PAST)"),
+        401: serviceAccountKeyErrors[401],
+        403: serviceAccountKeyErrors[403],
+        409: jsonResponse(ErrorResponseSchema, "Something changed at the same time. Try again"),
+      },
+    }),
+    bodyLimit({ maxSize: SERVICE_ACCOUNT_PICTURE_MAX_BYTES }),
+    v("json", CreatePersonServiceAccountSchema),
+    async (c) =>
+      respond(
+        c,
+        async () => {
+          const caller = await confirmedServiceAccountCaller(c);
+          return serviceAccountResult(c, personServiceAccounts.create(caller, c.req.valid("json")));
+        },
+        201,
+      ),
+  )
+
+  .get(
+    "/service-accounts",
+    describeRoute({
+      tags: ["Me"],
+      summary: "List current user service accounts",
+      description:
+        "List the service accounts that the authenticated person created, oldest first. Never a key itself. Accounts that Cloud or an application looks after are not part of this list, and neither are those that the changeover to one account for each API key disabled.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(ListPersonServiceAccountsResponseSchema, "Service accounts of the person"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+        403: jsonResponse(ErrorResponseSchema, "Not permitted for API keys or service accounts"),
+      },
+    }),
+    v("query", PaginationQuerySchema),
+    async (c) =>
+      respond(c, async () => {
+        const page = parsePagination(c.req.valid("query"));
+        const { items, total } = await personServiceAccounts.list({ userId: c.get("user").id, page });
+        return ok({ items, pagination: createPagination(page, total) });
+      }),
+  )
+
+  .patch(
+    "/service-accounts/:id",
+    describeRoute({
+      tags: ["Me"],
+      summary: "Rename current user service account",
+      description: "Change the name of a service account of the authenticated person. What it has access to never changes this way.",
+      ...requiresAuth,
+      responses: { ...serviceAccountChangeErrors, 200: jsonResponse(PersonServiceAccountSchema, "Service account changed") },
+    }),
+    bodyLimit({ maxSize: SERVICE_ACCOUNT_BODY_MAX_BYTES }),
+    v("param", ServiceAccountParams),
+    v("json", UpdatePersonServiceAccountSchema),
+    async (c) =>
+      respond(c, () =>
+        serviceAccountResult(c, personServiceAccounts.rename(serviceAccountCaller(c), c.req.valid("param").id, c.req.valid("json").name)),
+      ),
+  )
+
+  .delete(
+    "/service-accounts/:id",
+    auth.rejectAppSession,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Delete current user service account",
+      description:
+        "Delete a service account of the authenticated person with its API key and all its access, also one that an administrator disabled. The mandates of this account are deleted. An email that was scheduled with it is not sent. When it is due, it goes back to the drafts. Histories keep the name of the account.",
+      ...requiresAuth,
+      responses: { ...serviceAccountChangeErrors, 200: jsonResponse(ServiceAccountDeletedSchema, "Service account deleted") },
+    }),
+    v("param", ServiceAccountParams),
+    async (c) =>
+      respond(c, async () => {
+        const removed = await serviceAccountResult(c, personServiceAccounts.remove(serviceAccountCaller(c), c.req.valid("param").id));
+        return removed.ok ? ok({ deleted: true as const }) : removed;
+      }),
+  )
+
+  .get(
+    "/service-accounts/:id/avatar",
+    describeRoute({
+      tags: ["Me"],
+      summary: "Read the picture of current user service account",
+      description: "Its robot or its photo.",
+      ...requiresAuth,
+      responses: { ...serviceAccountErrors, 200: jsonResponse(AvatarStateSchema, "Picture") },
+    }),
+    v("param", ServiceAccountParams),
+    async (c) => respond(c, () => serviceAccountResult(c, personServiceAccounts.pictureOf(c.get("user").id, c.req.valid("param").id))),
+  )
+
+  .put(
+    "/service-accounts/:id/avatar",
+    describeRoute({
+      tags: ["Me"],
+      summary: "Change the picture of current user service account",
+      description: "Store a photo or a customised robot, or choose which of them shows.",
+      ...requiresAuth,
+      responses: { ...serviceAccountChangeErrors, 200: jsonResponse(AvatarStateSchema, "Picture changed") },
+    }),
+    bodyLimit({ maxSize: SERVICE_ACCOUNT_PICTURE_MAX_BYTES }),
+    v("param", ServiceAccountParams),
+    v("json", SaveServiceAccountAvatarSchema),
+    async (c) =>
+      respond(c, () =>
+        serviceAccountResult(c, personServiceAccounts.changePicture(serviceAccountCaller(c), c.req.valid("param").id, c.req.valid("json"))),
+      ),
+  )
+
+  .delete(
+    "/service-accounts/:id/avatar",
+    describeRoute({
+      tags: ["Me"],
+      summary: "Delete the photo of current user service account",
+      description: "Its robot shows again.",
+      ...requiresAuth,
+      responses: { ...serviceAccountChangeErrors, 200: jsonResponse(AvatarStateSchema, "Photo deleted") },
+    }),
+    v("param", ServiceAccountParams),
+    async (c) =>
+      respond(c, () =>
+        serviceAccountResult(c, personServiceAccounts.changePicture(serviceAccountCaller(c), c.req.valid("param").id, "clear")),
+      ),
+  )
+
+  .post(
+    "/service-accounts/:id/keys",
+    requireBrowserSignIn,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Create the API key of current user service account",
+      description: "Give a service account of the authenticated person that has no valid API key a new one. Each account has at most one.",
+      ...requiresAuth,
+      responses: {
+        ...serviceAccountKeyErrors,
+        201: jsonResponse(ChangedPersonServiceAccountKeySchema, "API key created"),
+        409: jsonResponse(ErrorResponseSchema, "The account already has a valid key, or something changed at the same time"),
+      },
+    }),
+    bodyLimit({ maxSize: SERVICE_ACCOUNT_BODY_MAX_BYTES }),
+    v("param", ServiceAccountParams),
+    v("json", NewPersonServiceAccountKeySchema),
+    async (c) =>
+      respond(
+        c,
+        async () => {
+          const caller = await confirmedServiceAccountCaller(c);
+          return serviceAccountResult(c, personServiceAccounts.addKey(caller, c.req.valid("param").id, c.req.valid("json")), "hasKey");
+        },
+        201,
+      ),
+  )
+
+  .post(
+    "/service-accounts/:id/keys/:keyId/replace",
+    requireBrowserSignIn,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Replace the API key of current user service account",
+      description:
+        "The old key ends at once, and the account keeps all its access. Its mandates go on, because they do not use the key. An email that was scheduled with the old key is not sent. When it is due, it goes back to the drafts. Of two replacements at the same time one is refused.",
+      ...requiresAuth,
+      responses: {
+        ...serviceAccountKeyErrors,
+        201: jsonResponse(ChangedPersonServiceAccountKeySchema, "API key replaced"),
+        409: jsonResponse(ErrorResponseSchema, "The key was already replaced or removed, or something changed at the same time"),
+      },
+    }),
+    bodyLimit({ maxSize: SERVICE_ACCOUNT_BODY_MAX_BYTES }),
+    v("param", ServiceAccountKeyParams),
+    v("json", ReplacePersonServiceAccountKeySchema),
+    async (c) =>
+      respond(
+        c,
+        async () => {
+          const { id, keyId } = c.req.valid("param");
+          const caller = await confirmedServiceAccountCaller(c);
+          const input = { expiresAt: c.req.valid("json").expiresAt, replaces: keyId };
+          return serviceAccountResult(c, personServiceAccounts.addKey(caller, id, input), "keyChanged");
+        },
+        201,
+      ),
+  )
+
+  .delete(
+    "/service-accounts/:id/keys/:keyId",
+    auth.rejectAppSession,
+    describeRoute({
+      tags: ["Me"],
+      summary: "Remove the API key of current user service account",
+      description:
+        "End the API key of a service account of the authenticated person. The account and its access stay, and it can get a new key later. Its mandates go on, because they do not use the key. An email that was scheduled with this key is not sent. When it is due, it goes back to the drafts.",
+      ...requiresAuth,
+      responses: { ...serviceAccountChangeErrors, 200: jsonResponse(PersonServiceAccountSchema, "API key removed") },
+    }),
+    v("param", ServiceAccountKeyParams),
+    async (c) => {
+      const { id, keyId } = c.req.valid("param");
+      return respond(c, () => serviceAccountResult(c, personServiceAccounts.removeKey(serviceAccountCaller(c), id, keyId)));
+    },
   )
 
   .post(

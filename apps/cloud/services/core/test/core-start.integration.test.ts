@@ -16,9 +16,9 @@ import { toReleaseSchema } from "./service-account-release.test-fixture";
 type Report = { event: string; at: number; message?: string };
 
 /** A Core process of its own; `log` holds everything that it prints. */
-const startCore = (url: string, namespace: string) => {
+const startCore = (url: string, namespace: string, fixture = "./core-start.test-fixture.ts") => {
   const child = Bun.spawn({
-    cmd: [process.execPath, "--no-env-file", new URL("./core-start.test-fixture.ts", import.meta.url).pathname],
+    cmd: [process.execPath, "--no-env-file", new URL(fixture, import.meta.url).pathname],
     env: {
       ...process.env,
       NODE_ENV: "production",
@@ -76,6 +76,12 @@ suiteFor(
     for (const step of cleanup.splice(0).reverse()) await step();
   });
 
+  /** What each of them says about the conversion of the service accounts. */
+  const conversionLines = (cores: { log: string[] }[]) =>
+    cores
+      .map((core) => core.log.filter((line) => line.startsWith("[setup] service-account-changeover: ")))
+      .sort((a, b) => a.length - b.length);
+
   /** Both run the whole setup, one after the other, and both are ready afterwards. */
   const startTogether = async (url: string) => {
     const namespace = testSyncNamespace("core-start");
@@ -91,12 +97,14 @@ suiteFor(
     for (const core of cores) expect(core.log.join("\n")).not.toMatch(/tuple concurrently updated|duplicate key value/);
     for (const core of cores) core.next();
     expect(await Promise.all(cores.map((core) => core.child.exited))).toEqual([0, 0]);
+    return cores;
   };
 
   test("an empty database gets its tables once", async () => {
     const database = await createDisposableDatabase("core_start_empty");
     cleanup.push(database.drop);
-    await startTogether(database.url);
+    const cores = await startTogether(database.url);
+    expect(conversionLines(cores)).toEqual([[], []]);
     const db = new SQL(database.url);
     cleanup.push(() => db.close());
     const [row] = await db<{ ran: number; entries: number }[]>`SELECT (SELECT count(*)::int FROM auth.service_account_changeover) AS ran,
@@ -127,8 +135,34 @@ suiteFor(
 
   test("a database of the newest release is converted once", async () => {
     const { url, state } = await releaseDatabase();
-    await startTogether(url);
+    const [silent, converting] = conversionLines(await startTogether(url));
     expect(await state()).toEqual({ accounts: 3, unlimited: 3, created: 2 });
+    // The second one, which waited for the first, finds nothing to do.
+    expect(silent).toEqual([]);
+    expect(converting!.at(0)).toContain("can take several minutes");
+    expect(converting!.at(-1)).toContain("done and saved");
+  }, 120_000);
+
+  // Docker and Compose see a failed setup only when the process ends.
+  test("a Core whose conversion fails ends its process, and says at which step without a value from the database", async () => {
+    const { url, state } = await releaseDatabase();
+    await sql`CREATE FUNCTION public.refuse_changeover() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'refused %', NEW.target_label; END $$`.simple();
+    await sql`CREATE TRIGGER refuse_changeover BEFORE INSERT ON audit.events FOR EACH ROW
+      WHEN (NEW.metadata->>'changeover' = 'true') EXECUTE FUNCTION public.refuse_changeover()`.simple();
+    const core = startCore(url, testSyncNamespace("core-start"), "./core-start-production.test-fixture.ts");
+    cleanup.push(core.end);
+    const code = await Promise.race([core.child.exited, Bun.sleep(60_000).then(() => "still running")]);
+    await core.end();
+    expect({ code, failed: conversionLines([core])[0]!.at(-1) }).toEqual({
+      code: 1,
+      failed: expect.stringMatching(
+        /^\[setup\] service-account-changeover: step 4 of \d+, one account for each key of a person: failed after \d+\.\d s\. The database is as it was before the conversion\.$/,
+      ),
+    });
+    expect(core.log.join("\n")).not.toContain("refused");
+    expect(core.log.join("\n")).not.toMatch(/Key [123]\b/);
+    expect(await state()).toEqual({ accounts: 1, unlimited: 0, created: 0 });
   }, 120_000);
 
   test("a Core that is killed in the middle of the conversion changes nothing, and the next start converts", async () => {

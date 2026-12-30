@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import { type AccessSubject, buildAccessPrincipalCondition } from "../server/services/access";
+import { type AccessSubject, buildAccessPrincipalTierConditions } from "../server/services/access";
 import { unlistedAccountOfPersonSql } from "../services/accounts/group-sql";
 import { hasBillableAiPricing } from "../shared/ai-costs";
 import { type AiQuotaConfig, AiQuotaConfigSchema, type AiQuotaIdentity, type AiQuotaSnapshot } from "../shared/ai-quotas";
@@ -55,21 +55,24 @@ export const aiQuotas = {
     const pricedModels = new Set(
       (context?.state ?? (await readAiSettingsState())).profiles.filter((p) => hasBillableAiPricing(p.pricing)).map((p) => p.modelId),
     );
-    const matches = () =>
-      buildAccessPrincipalCondition({
+    // A limit is an entry of the settings and no grant, so it needs no basis: it limits an account whoever owns it. That is why
+    // the account is compared here, and only with the settings. The settings refuse a public limit.
+    const serviceAccountId = sql`NULLIF(g->'principal'->>'serviceAccountId','')::uuid`;
+    const matches = () => {
+      const { user, group, authenticated } = buildAccessPrincipalTierConditions({
         subject,
         columns: {
           userId: sql`NULLIF(g->'principal'->>'userId','')::uuid`,
           groupId: sql`NULLIF(g->'principal'->>'groupId','')::uuid`,
-          serviceAccountId: sql`NULLIF(g->'principal'->>'serviceAccountId','')::uuid`,
+          serviceAccountId,
           authenticatedOnly: sql`(g->'principal'->>'type'='authenticated')`,
-          // A limit of the administration, not a row of auth.access.
           basisId: sql`NULL::uuid`,
           basisInherited: sql`false`,
-          // The settings refuse a public limit.
           permission: null,
         },
       });
+      return sql`(${serviceAccountId} = ${identity.service}::uuid OR ${user} OR ${group} OR ${authenticated})`;
+    };
     const balances: AiQuotaSnapshot["balances"] = [];
     for (const rule of config.rules.filter((r) => !model || r.scope === "*" || r.scope === model)) {
       const grants = await db<

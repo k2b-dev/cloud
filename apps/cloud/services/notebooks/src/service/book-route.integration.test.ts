@@ -14,11 +14,11 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
 /**
  * What moving to another page in Book costs (Book port review 29.11.): the statements of one switch snapshot for a
  * reader, measured on 29.11. and pinned. Access (1), the notebook, its page count and tags, then the note with its cached grant, its open comments and its people.
- * What stands under the title adds the activity and the version from before yesterday (2). The depth of the page and the
- * size of the notebook add none. Back / Next come from the levels Book's navigation already holds in the browser:
+ * What stands under the title adds the links in both directions (a page that names no note is not asked for the notes it links to), the activity and the version from before yesterday (4). The
+ * depth of the page and the size of the notebook add none. Back / Next come from the levels Book's navigation already holds in the browser:
  * reading the navigation here cost 7 more for a page two levels down, one more for every level deeper.
  */
-const BOOK_SWITCH_STATEMENTS = 9;
+const BOOK_SWITCH_STATEMENTS = 11;
 
 suite("Book's switch route", () => {
   test("a page opened in place costs a fixed number of statements, whatever its depth", async () => {
@@ -42,7 +42,7 @@ suite("Book's switch route", () => {
       for (const note of notes)
         await sql`INSERT INTO notebooks.notes (id, short_id, notebook_id, parent_id, title, content_md, created_at, updated_at)
           VALUES (${note.id}::uuid, ${note.shortId}, ${notebook.id}::uuid, ${note.parent}::uuid, ${note.title},
-            ${`# ${note.title}`}, ${timestamp}::timestamptz, ${timestamp}::timestamptz)`;
+            ${`# ${note.title}\n\nWeiter in [${chapter.title}](note://${chapter.shortId}).`}, ${timestamp}::timestamptz, ${timestamp}::timestamptz)`;
       await sql`INSERT INTO auth.access (id, user_id, permission) VALUES (${accessId}::uuid, ${userId}::uuid, 'read')`;
       await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${notebook.id}::uuid, ${accessId}::uuid)`;
       const params = {

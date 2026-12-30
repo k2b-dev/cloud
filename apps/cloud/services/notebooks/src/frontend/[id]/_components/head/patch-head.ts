@@ -11,8 +11,11 @@ const patchAttributes = (now: Element, next: Element) => {
   for (const { name } of [...now.attributes]) if (!next.hasAttribute(name)) now.removeAttribute(name);
 };
 
-/** A heading keeps its element when another one comes or goes before it, and when its own words change (`keepKeys`). */
-const keyOf = (node: Node) => (node instanceof Element ? node.getAttribute("data-nb-key") : null);
+/**
+ * A heading keeps its element when another one comes or goes before it, and when its own words change (`keepKeys`), and so
+ * does a part of the line.
+ */
+const keyOf = (node: Node) => (node instanceof Element ? (node.getAttribute("data-nb-key") ?? node.getAttribute("data-nb-part")) : null);
 
 const patchChildren = (now: Element, next: Element) => {
   const keyed = new Map([...now.childNodes].flatMap((node) => (keyOf(node) === null ? [] : [[keyOf(node), node] as const])));

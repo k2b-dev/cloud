@@ -13,10 +13,9 @@ COPY tsconfig.base.json ./
 
 # --ignore-scripts: skip postinstall hooks. The base image already
 # ships bun, but `bun-plugin-tailwind` declares `bun >=1.0.0` as a peer dep, so
-# Bun's installer pulls the npm `bun` package into the lockfile. Its postinstall
-# tries to extract the platform-specific binary (@oven/bun-linux-*) and fails
-# inside the build sandbox. We don't need any postinstalls here — services that
-# need native deps (filegate → sharp/libvips) run in their own pre-built images.
+# the lockfile holds the npm `bun` package. Its postinstall only unpacks a second
+# copy of Bun, which nothing starts. We don't need any postinstalls here — services
+# that need native deps (filegate → sharp/libvips) run in their own pre-built images.
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 
 # 2. Source comes after install. Volume mounts in compose.dev.yml overlay

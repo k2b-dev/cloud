@@ -54,9 +54,9 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
   const addMandate = (subject: { account: string } | { user: string }, db: SQL = sql) =>
     db<
       { id: string }[]
-    >`INSERT INTO auth.mandates (subject_kind, subject_user_id, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
+    >`INSERT INTO auth.mandates (subject_kind, subject_user_id, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
       VALUES (${"user" in subject ? "user" : "service_account"}, ${"user" in subject ? subject.user : null}::uuid,
-        ${"account" in subject ? subject.account : null}::uuid, 'inventory', 'inventory.job', ${`job-${++count}`}, '{"version": 1}'::jsonb) RETURNING id`.execute();
+        ${"account" in subject ? subject.account : null}::uuid, 'inventory', 'inventory.job', ${`job-${++count}`}, '{"version": 1}'::jsonb, ${person}::uuid) RETURNING id`.execute();
   const toOwn = (account: string, db: SQL = sql) =>
     db`UPDATE auth.service_accounts SET kind = NULL, delegated_user_id = NULL, owned_by_user_id = ${person}::uuid, account_access = 'own'
       WHERE id = ${account}::uuid`.execute();
@@ -196,8 +196,8 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
       `INSERT INTO auth.service_account_credentials (service_account_id, name, kind, public_key, fingerprint)
         SELECT id, 'Example', 'app_key', '${"A".repeat(43)}', '${"a".repeat(32)}' FROM ${source} RETURNING service_account_id AS id`,
     "a new mandate": async () => (source) =>
-      `INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
-        SELECT 'service_account', id, 'inventory', 'inventory.job', 'job-${++count}', '{"version": 1}' FROM ${source}
+      `INSERT INTO auth.mandates (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy, created_by_user_id)
+        SELECT 'service_account', id, 'inventory', 'inventory.job', 'job-${++count}', '{"version": 1}', '${person}'::uuid FROM ${source}
         RETURNING subject_service_account_id AS id`,
     "a key with scopes of another account": async () => {
       const key = idOf(await addKey(await others["of the organization"]!(), "'{read}'"));
@@ -505,7 +505,7 @@ databaseSuite()("an account of a person with rights of its own has only keys wit
       sql`SELECT oid::text, tgname, pg_get_triggerdef(oid) AS definition FROM pg_trigger
         WHERE starts_with(tgname, 'own_account_') OR tgname = 'service_account_id_kept' ORDER BY tgname`;
     const installed = await triggers();
-    expect(installed).toHaveLength(4);
+    expect(installed).toHaveLength(5);
     await migrate();
     expect(await triggers()).toEqual(installed);
     expect(await sql`SELECT id FROM auth.mandates WHERE id = ${before}::uuid`).toHaveLength(1);
