@@ -924,6 +924,7 @@ const attachmentDownloadResponse = async (
       chunkCount,
       total,
       object: result.data.object,
+      open: result.data.open,
       signal: c.req.raw.signal,
       start: selectedRange.start,
       endExclusive: selectedRange.endExclusive,

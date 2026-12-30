@@ -249,7 +249,7 @@ suite("Mail multipart source to authorized reader", () => {
       const eligibilityPlan = JSON.stringify(
         await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_eligible('${mailbox.data.id}')`),
       );
-      expect(eligibilityPlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(eligibilityPlan).toContain("message_contents_missing_text_idx");
       expect(eligibilityPlan).toContain("message_contents_hydration_repair_idx");
       expect(eligibilityPlan).toContain("$1");
       expect(eligibilityPlan).not.toContain('"Node Type":"Seq Scan"');
@@ -257,13 +257,13 @@ suite("Mail multipart source to authorized reader", () => {
       const lastPlan = JSON.stringify(
         await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_last('${mailbox.data.id}')`),
       );
-      expect(lastPlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(lastPlan).toContain("message_contents_missing_text_idx");
       expect(lastPlan).toContain("$1");
       const pagePlan = JSON.stringify(
         await db.unsafe(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) EXECUTE mail_repair_page('${mailbox.data.id}',
           '00000000-0000-0000-0000-000000000000', 'ffffffff-ffff-ffff-ffff-ffffffffffff', now())`),
       );
-      expect(pagePlan).toContain("message_contents_text_repair_prefix_idx");
+      expect(pagePlan).toContain("message_contents_missing_text_idx");
       expect(pagePlan).toContain("$1");
       const plans = await db<{ generic_plans: number; custom_plans: number }[]>`SELECT generic_plans::int, custom_plans::int
         FROM pg_prepared_statements WHERE name IN ('mail_repair_eligible', 'mail_repair_last', 'mail_repair_page')`;
