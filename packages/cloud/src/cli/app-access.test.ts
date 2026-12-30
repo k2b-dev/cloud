@@ -100,7 +100,7 @@ test("the list says when an entry does not count now", async () => {
   };
   const listed = async (entries: AccessEntry[]) => {
     const { ctx, output } = context(["access", "list"], {}, () => Response.json({ ...snapshot, entries }));
-    ctx.options.output = "table";
+    ctx.options.output = "text";
     await mod().run(ctx);
     return output;
   };

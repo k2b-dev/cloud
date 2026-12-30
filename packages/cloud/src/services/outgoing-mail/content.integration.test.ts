@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
-import { migrate as migrateAudit } from "../../../../../apps/cloud/services/core/src/migrate/core/audit";
-import { migrate } from "../../../../../apps/cloud/services/core/src/migrate/core/outgoing-mail";
-import { databaseSuite, useFreshDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { bindProcessApplicationId, clearProcessApplicationId } from "../../_internal/process-identity";
 import * as registry from "../../_internal/registry";
 import type { MailContentContext, PlatformPermission } from "../../contracts/outgoing-mail";
@@ -11,6 +9,12 @@ import { buildProjectedUser } from "../session/user";
 import { mail } from "./index";
 import { retainOutgoingMailBatch } from "./retention";
 import { mailAppIdSha256, outgoingMailStore } from "./store";
+
+// Naming who sent a mail and who read it takes the accounts of Cloud, so the suite has the whole schema.
+if (testInfra.database) {
+  const database = await useMigratedDatabase("mail_content");
+  afterAll(() => database.drop());
+}
 
 const user = buildProjectedUser({ id: "14180000-0000-4000-8000-000000000001", uid: "reader-user", provider: "local", profile: "user" });
 const context: MailContentContext = { actor: { kind: "user", user }, requestId: "mail-content-1418" };
@@ -68,14 +72,8 @@ const readEvents = () => sql<
   SELECT actor_user_id, actor_account_kind, actor_account_id, request_id, metadata FROM audit.events WHERE action = 'outgoing_mail.message.read' ORDER BY id`;
 
 databaseSuite()("audited application mail content", () => {
-  let fresh: Awaited<ReturnType<typeof useFreshDatabase>>;
   let registered: ReturnType<typeof spyOn<typeof registry, "listApps">>;
-  beforeAll(async () => {
-    fresh = await useFreshDatabase("mail_content");
-    await sql`CREATE SCHEMA settings`.simple();
-    await sql`CREATE TABLE settings.entries(key TEXT PRIMARY KEY, value TEXT NOT NULL)`.simple();
-    await migrate();
-    await migrateAudit();
+  beforeAll(() => {
     registered = spyOn(registry, "listApps").mockResolvedValue([]);
   });
   beforeEach(async () => {
@@ -86,8 +84,6 @@ databaseSuite()("audited application mail content", () => {
   afterAll(async () => {
     registered?.mockRestore();
     clearProcessApplicationId();
-    await sql.close();
-    await fresh?.drop();
   });
   test("metadata defaults, old-client downgrade, own bodies and exact source grants", async () => {
     const id = await insert();

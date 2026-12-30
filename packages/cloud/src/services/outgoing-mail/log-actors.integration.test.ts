@@ -1,5 +1,6 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import * as registry from "../../_internal/registry";
 import type { RequestActor } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { historyActorLabel } from "../../shared/history-actor";
@@ -78,6 +79,12 @@ const label = async (id: string) => {
 };
 
 databaseSuite()("the log of outgoing mails names who sent a mail", () => {
+  let registered: ReturnType<typeof spyOn<typeof registry, "listApps">>;
+  beforeAll(() => {
+    registered = spyOn(registry, "listApps").mockResolvedValue([]);
+  });
+  afterAll(() => registered.mockRestore());
+
   test("a person, their accounts, and an account of an object, as the shared display shows them", async () => {
     const anna = await addPerson("Anna Example");
     const script = await addAccount("name, kind, delegated_user_id", `'Backup script', 'user_delegated', '${anna.id}'`);
@@ -95,7 +102,7 @@ databaseSuite()("the log of outgoing mails names who sent a mail", () => {
     expect(await label(mails.viaScript)).toBe("Anna Example via Backup script");
     expect(await label(mails.ofObject)).toBe("Invoices");
     expect(await label(mails.ofApp)).toBeNull();
-    const list = await outgoingMailLog.list({ appId: APP }, {}, "de");
+    const list = await outgoingMailLog.list({ app: APP }, {}, "de");
     expect(list.items.find((item) => item.id === mails.viaScript)?.sentBy).toMatchObject({
       person: { id: anna.id, name: "Anna Example" },
       account: { id: script.id, name: "Backup script" },
