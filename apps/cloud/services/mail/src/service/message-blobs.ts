@@ -53,17 +53,20 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
   return storedBlob(blob);
 };
 
-/** The stored attachments of one message by content. It never finds the file of another message, whatever hash is asked for. */
+/**
+ * The readable attachments of one message by content. It never finds the file of another message, whatever hash is asked for,
+ * and leaves out a file that Mail marked as damaged, so nobody begins to read what cannot be completed.
+ */
 export const messageAttachmentFiles = async (messageId: string): Promise<StoredFiles> => {
   const rows = await sql<StoredBlobRow[]>`
     SELECT id, content_hash, byte_length, chunk_size, chunk_count, object_id, object_bucket, copy_error
     FROM mail.message_part_blobs
     WHERE id IN (SELECT blob_id FROM mail.attachments WHERE message_id = ${messageId}::uuid) AND complete = true
+      AND NOT (object_id IS NOT NULL AND copy_error IS NOT DISTINCT FROM 'integrity')
   `;
   return new Map(
     rows.map((row) => [
       row.content_hash,
-      // A file in quarantine fails when it is read, as every other read of it does.
       { size: Number(row.byte_length), read: () => createBlobReadable(storedBlob(row)) as AsyncIterable<Uint8Array> },
     ]),
   );

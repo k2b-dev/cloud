@@ -481,34 +481,23 @@ export type MessageSourceDownload = AttachmentDownload & {
   messageId: string;
 };
 
-/** The checks for the original, without reading it: a download repeats them before every block. */
-const admitMessageSource = async (params: {
+export const openMessageSource = async (params: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
+  /** Whether to check the message's policy (default); a stream's re-check between its first and last chunk skips it. */
   assess?: boolean;
-}): Promise<Result<{ message: InspectorMessageRow; sourceId: string }>> => {
+}): Promise<Result<MessageSourceDownload>> => {
   const loaded = await requireMessageRead(params.context, params.mailboxId, params.messageId);
   if (!loaded.ok) return loaded;
-  const sourceId = messageSourceId(loaded.data);
-  if (!sourceId) return fail(err.notFound("Exact message source"));
+  const message = loaded.data;
+  if (!messageSourceId(message)) return fail(err.notFound("Exact message source"));
   // as the preview: the exact source of a message whose links a policy turns off stays closed
   if (params.assess !== false) {
     const blocked = await messageLinksDisabled(params.mailboxId, params.messageId);
     if (!blocked.ok) return blocked;
     if (blocked.data) return attachmentsBlocked();
   }
-  return ok({ message: loaded.data, sourceId });
-};
-
-export const openMessageSource = async (params: {
-  context: MailRequestContext;
-  mailboxId: string;
-  messageId: string;
-}): Promise<Result<MessageSourceDownload>> => {
-  const admitted = await admitMessageSource(params);
-  if (!admitted.ok) return admitted;
-  const { message } = admitted.data;
   try {
     const source = await openMessageSourceBytes(message.id);
     if (!source) return fail(err.notFound("Exact message source"));
@@ -546,8 +535,9 @@ export const recheckMessageSource = async (
   expectedBlobId: string,
   last: boolean,
 ) => {
-  const current = await admitMessageSource({ ...params, context: withOneAccessRead(params.context), assess: last });
-  if (!current.ok || current.data.sourceId !== expectedBlobId) {
+  // Opening it again also finds a file that Mail marked as damaged or lost since the download began.
+  const current = await openMessageSource({ ...params, context: withOneAccessRead(params.context), assess: last });
+  if (!current.ok || current.data.blobId !== expectedBlobId) {
     throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });
   }
 };
