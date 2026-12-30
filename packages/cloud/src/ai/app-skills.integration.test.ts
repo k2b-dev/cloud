@@ -11,8 +11,7 @@ import { buildProjectedUser } from "../services/session/user";
 import { aiAppSkills, reconcileAppSkills as applyAppSkills } from "./app-skill-store";
 import { type AppSkillDefinition, appSkillManifestHash, registerAppSkills, skill } from "./app-skills";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
-import { userResourceContext } from "./projects.test-fixture";
+import { insertFormerProject, userResourceContext } from "./projects.test-fixture";
 import { AiSkillAppForbiddenError, AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
 import { aiConversations } from "./store";
 
@@ -585,7 +584,7 @@ databaseSuite()("app skills (integration)", () => {
       accessSubject: { ...guest, delegatedByServiceAccountId: delegation!.id },
     };
     let entry = app([source], { href: "/app/inventory", section: "primary", requiresRoles: ["user"] });
-    const project = await aiProjects.create({ subject: userResourceContext(member), name: "Project audience" });
+    const project = await insertFormerProject({ [member.userId]: "admin", [guest.userId]: "read" });
     try {
       entry = await publish(entry, [source]);
       const installed = (await aiSkills.getByName(name, userResourceContext(member)))!;
@@ -597,14 +596,9 @@ databaseSuite()("app skills (integration)", () => {
         (await aiSkills.list(userResourceContext(guest, ["guest", "local", "local/guest"]))).some((row) => row.id === installed.id),
       ).toBe(false);
       await aiSkills.admin.grantAccess(installed.id, { principal: { type: "user", userId: member.userId }, permission: "admin" });
-      await aiProjects.grantAccess(project.id, userResourceContext(member), {
-        principal: { type: "user", userId: guest.userId },
-        permission: "read",
-      });
-      await aiSkills.linkProject(installed.id, project.id, true, userResourceContext(member));
+      await sql`INSERT INTO ai.project_skills(project_id,skill_id) VALUES(${project.id}::uuid,${installed.id}::uuid)`;
       expect(await aiSkills.get(installed.id, userResourceContext(guest, ["guest", "local", "local/guest"]))).toBeNull();
       expect(await aiSkills.get(installed.id, delegatedGuest)).toBeNull();
-      expect((await aiSkills.projectSkills(project.id, userResourceContext(guest, ["guest", "local", "local/guest"])))?.items).toEqual([]);
       await aiSkills.admin.grantAccess(installed.id, { principal: { type: "user", userId: guest.userId }, permission: "read" });
       await aiSkills.admin.grantAccess(installed.id, { principal: standalone, permission: "read" });
       expect(await aiSkills.get(installed.id, userResourceContext(guest, ["guest", "local", "local/guest"]))).not.toBeNull();
@@ -617,7 +611,7 @@ databaseSuite()("app skills (integration)", () => {
       await publish({ ...entry, nav: { ...entry.nav!, requiresRoles: [] } }, [source]);
       expect(await aiSkills.get(installed.id, userResourceContext(member))).not.toBeNull(); // explicit direct administrator
     } finally {
-      await aiProjects.admin.delete(project.id);
+      await sql`DELETE FROM ai.projects WHERE id=${project.id}::uuid`;
       await cleanup([entry.id]);
       await sql`DELETE FROM auth.service_accounts WHERE id=${standalone.serviceAccountId}::uuid`;
       await sql`DELETE FROM auth.users WHERE id IN (${member.userId}::uuid, ${guest.userId}::uuid)`;

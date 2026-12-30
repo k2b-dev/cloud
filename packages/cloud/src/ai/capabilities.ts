@@ -907,7 +907,7 @@ export const createAiResourceReaderTool = (input: {
   defineAiTool({
     name: "read_cloud_resource",
     description:
-      "Read a Cloud resource from its structured reference using the resource type's current canonical reader. Pass refs returned by search, Projects, or other capabilities unchanged; never substitute an id from another resource type.",
+      "Read a Cloud resource from its structured reference using the resource type's current canonical reader. Pass refs returned by search or other capabilities unchanged; never substitute an id from another resource type.",
     inputSchema: LinkedCloudResourceReferenceSchema,
     outputSchema: z.unknown(),
     approval: "never",

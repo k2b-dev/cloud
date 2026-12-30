@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { aiConversations, aiProjects, createAiProvider } from "@k2b/cloud/ai";
+import { aiConversations, createAiProvider } from "@k2b/cloud/ai";
 import * as runtime from "@k2b/cloud/ai/runtime";
 import { dispatchCapability } from "@k2b/cloud/api";
 import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
@@ -121,7 +121,6 @@ suiteFor(
       title: "Weekly briefing",
       titleSource: "user",
       createdByUserId: owner,
-      projectId: null,
       draft: { content: [] },
     });
     expect(await aiConversations.getLatestTurn({ conversationId: chat!.id })).toBeNull();
@@ -146,7 +145,6 @@ suiteFor(
       userMessage: input.userMessage,
       truncateFromSeq: input.truncateFromSeq,
       expectedDraftRevision: input.expectedDraftRevision,
-      expectedProjectId: input.expectedProjectId,
       resources: input.resources,
       retrySourceTurnId: input.retrySourceTurnId,
       runConfig: {
@@ -386,19 +384,6 @@ suiteFor(
     const chat = await aiConversations.getConversationByShortId({ shortId: body.data!.chat!.id!, ownerUserId: owner });
     expect(chat).toMatchObject({ title: "Gustav briefing", createdByUserId: owner });
   });
-  test("Project creation checks current owner grants and keeps the selected Project", async () => {
-    const context = { ...person(), idempotencyKey: "project-chat" };
-    const project = await aiProjects.create({ subject: context, name: "Briefing project" });
-    const input = { title: "Project briefing", project: { type: "core.ai.project" as const, id: project.shortId } };
-    const response = await aiChatCreateAction.run(input, context);
-    expect(response.ok).toBe(true);
-    if (!response.ok) throw new Error(response.error.message);
-    const chat = await aiConversations.getConversationByShortId({ shortId: response.data.data.chat.id, ownerUserId: owner });
-    expect(chat?.projectId).toBe(project.id);
-    await sql`DELETE FROM ai.project_access WHERE project_id=${project.id}::uuid`;
-    expect(await aiChatCreateAction.run(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-  });
-
   test("app sessions and service-account subjects cannot create personal chats", async () => {
     expect(await invoke({ ...person(), actor: { kind: "user", user, sessionKind: "app" } })).toMatchObject({
       ok: false,

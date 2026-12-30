@@ -1,7 +1,7 @@
 import { AI_MODEL_SLOTS, type AiModelSlot } from "@k2b/cloud/shared";
 
 /** The AI area's sections. Each one is a row in the first column. */
-export const AI_AREA_SECTIONS = ["classes", "providers", "general", "budgets", "jobs", "tools", "skills", "projects", "usage"] as const;
+export const AI_AREA_SECTIONS = ["classes", "providers", "general", "budgets", "jobs", "tools", "skills", "usage"] as const;
 export type AiAreaSection = (typeof AI_AREA_SECTIONS)[number];
 
 /** The selection the URL holds, so reload, back, and links return to the same place. */
@@ -70,7 +70,8 @@ export const AI_SETTINGS_TAB_SECTIONS: Record<string, AiAreaSection> = {
   "ai-quotas": "budgets",
   "ai-usage": "usage",
   "ai-skills": "skills",
-  "ai-projects": "projects",
+  // Projects are gone; their old address leads to the start of the area.
+  "ai-projects": "classes",
   "ai-jobs": "jobs",
 };
 

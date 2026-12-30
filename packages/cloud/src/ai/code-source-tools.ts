@@ -113,7 +113,7 @@ export function createCodeSourceTool(name: CodeSourceToolName) {
   });
 }
 
-/** Chat discovery exposes only authorized chat/Project files. */
+/** Chat discovery exposes only authorized chat files. */
 export const createCodeSourceTools = () => [
   createCodeSourceTool("code_files"),
   createCodeSourceTool("code_file_stat"),

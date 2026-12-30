@@ -47,8 +47,7 @@ export const capabilityTargetGaps = (manifest: CapabilityManifest): string[] => 
     .filter((action) => action.target === undefined)
     .flatMap((action) => {
       const operation = `${manifest.appId}.${action.localId}`;
-      const exempt =
-        operation === "core.ai.chat.create" ? ["project.id"] : action.code === false ? (reviewedInputIds[operation] ?? []) : [];
+      const exempt = action.code === false ? (reviewedInputIds[operation] ?? []) : [];
       const fields = [...new Set(idPaths(action.inputSchema, "", action.inputSchema, new Set()))].filter(
         (field) => !exempt.includes(field),
       );

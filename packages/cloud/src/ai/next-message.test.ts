@@ -82,23 +82,6 @@ describe("next message validation", () => {
 describe("next message tool scope", () => {
   test("requires the enabled preference and a person's interactive default chat", () => {
     expect(aiNextMessageEnabled(config, prefs)).toBe(true);
-    expect(
-      aiNextMessageEnabled(
-        {
-          ...config,
-          project: {
-            id: "fixture",
-            name: "Fixture",
-            revision: 1,
-            instructions: "",
-            context: "",
-            references: [],
-            defaultModel: null,
-          },
-        },
-        prefs,
-      ),
-    ).toBe(true);
     const excluded: Partial<AiChatTurnRunConfig>[] = [
       { signedInSession: undefined },
       { actor: undefined },

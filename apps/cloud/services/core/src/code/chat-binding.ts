@@ -1,5 +1,4 @@
 import { sql } from "@k2b/cloud";
-import { aiProjects } from "@k2b/cloud/ai";
 import { CODE_BOUND_CHAT_ID } from "@k2b/cloud/code";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { audit } from "@k2b/cloud/services";
@@ -41,7 +40,6 @@ export const CodeChatBindingSchema = z.strictObject({
         state: z.literal("available"),
         id: z.string(),
         title: z.string(),
-        project: z.strictObject({ id: z.string(), title: z.string() }).nullable(),
         href: z.string(),
       }),
       z.strictObject({
@@ -96,14 +94,14 @@ export async function codeChatMissing(codeId: string, db: SQL = sql): Promise<bo
   const [row] = await db<{ missing: boolean }[]>`SELECT ${condition} AS missing FROM code.codes c WHERE c.id=${codeId}`;
   return row?.missing === true;
 }
-type BindingChat = { short_id: string; title: string; project_id: string | null; archived_at: Date | null };
+type BindingChat = { short_id: string; title: string; archived_at: Date | null };
 async function readBindingChat(
   row: Pick<BindingRow, "chat_conversation_id" | "owner_user_id">,
   chatSchemaAvailable: boolean,
   db: SQL,
 ): Promise<BindingChat | null> {
   if (!row.chat_conversation_id || !chatSchemaAvailable) return null;
-  const [chat] = await db<BindingChat[]>`SELECT short_id,title,project_id,archived_at FROM ai.conversations
+  const [chat] = await db<BindingChat[]>`SELECT short_id,title,archived_at FROM ai.conversations
     WHERE id=${row.chat_conversation_id}::uuid AND created_by_user_id=${row.owner_user_id}::uuid`;
   return chat ?? null;
 }
@@ -177,16 +175,12 @@ async function presentBinding(row: BindingRow, context: CodeContext, db: SQL, lo
   const chat = loadedChat === undefined ? await readBindingChat(row, true, db) : loadedChat;
   if (!chat) return { ...base, chat: { state: "unavailable", reason: "deleted" } };
   if (chat.archived_at) return { ...base, chat: { state: "unavailable", reason: "archived", id: chat.short_id, title: chat.title } };
-  const project = chat.project_id
-    ? await aiProjects.get(chat.project_id, { actor: context.authority.actor, accessSubject: context.authority.accessSubject })
-    : null;
   return {
     ...base,
     chat: {
       state: "available",
       id: chat.short_id,
       title: chat.title,
-      project: project ? { id: project.shortId, title: project.name } : null,
       href: `/app/assistant?conversation=${encodeURIComponent(chat.short_id)}`,
     },
   };

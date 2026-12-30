@@ -606,7 +606,7 @@ when a Skill loads. Existing absolute links keep working.
 
 Update installed CLI plugins with `cld plugins update` to get
 `cld assistant skills list`, `push`, and `pull`. See
-[Reuse shared Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+[Reuse shared Skills](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 
 ### Run Assistant in editors
 

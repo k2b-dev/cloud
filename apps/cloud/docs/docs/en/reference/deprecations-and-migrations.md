@@ -1240,20 +1240,20 @@ See [Outgoing mail sender profiles](/en/docs/reference/migrations-applications#o
 
 See [AI model classes](/en/docs/reference/migrations-ai#ai-model-classes).
 
-## Project and Skill service authorization context
+## Skill service authorization context
 
-Project and Skill services and their AI tool factories now require
+The Skill service and its AI tool factories now require
 `AiResourceContext` from `@k2b/cloud/ai`. Replace bare `AccessSubject` arguments
 with `{ actor, accessSubject }` from the authenticated request or capability
 context. Pass that same context as `subject` when creating a resource. Keep the
 original machine actor, including its scopes; do not construct a user actor to
 represent a machine credential. Keep the resolved `RequestAuthority` argument
-or list option on Skill calls so app-entry checks retain the credential's scope
+or list option so app-entry checks retain the credential's scope
 and effective roles. Anonymous read paths may pass `null`.
 
 Credentials of the organization use their own grants within their credential
-scopes. Resource-bound credentials are unsupported for Projects and Skills.
-See [Projects and Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+scopes. Resource-bound credentials are unsupported for user-owned Skills.
+See [Reuse shared Skills](/en/docs/ai/files-skills-and-personalization#reuse-shared-skills).
 
 ## Code account name lookup
 

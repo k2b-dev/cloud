@@ -1,6 +1,5 @@
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import type { AiChatTurnRunConfig } from "./types";
 import {
@@ -36,14 +35,12 @@ export async function requireOwnedAiWakeupChat(chatId: string, subject: AiWakeup
     accessSubject.userId !== actor.user.id
   )
     throw new AiWakeupError("forbidden", "Alarms require the chat owner's unrestricted access.");
-  const [chat] = await db<{ id: string; project_id: string | null; archived_at: Date | null; allowed_tools: string[] | null }[]>`
-    SELECT id,project_id,archived_at,allowed_tools FROM ai.conversations
+  const [chat] = await db<{ id: string; archived_at: Date | null; allowed_tools: string[] | null }[]>`
+    SELECT id,archived_at,allowed_tools FROM ai.conversations
     WHERE short_id=${chatId} AND created_by_user_id=${actor.user.id}::uuid ${write ? db`FOR UPDATE` : db``}`;
   if (!chat) throw new AiWakeupError("not_found", "Chat not found.");
   if (chat.allowed_tools !== null || (write && chat.archived_at))
     throw new AiWakeupError("forbidden", "This chat cannot schedule messages.");
-  if (chat.project_id && !(await aiProjects.get(chat.project_id, subject, "read", db)))
-    throw new AiWakeupError("forbidden", "Project access is unavailable.");
   let trigger: AiChatTurnRunConfig["turnTrigger"];
   if (subject.turnId) {
     const [turn] = await db<{ run_config: AiChatTurnRunConfig }[]>`SELECT run_config FROM ai.turns

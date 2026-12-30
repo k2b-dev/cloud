@@ -32,7 +32,6 @@ const conversation = (overrides: Partial<AiEnrichmentCandidate> = {}): AiEnrichm
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: null,
   createdAt: "2026-07-09T10:00:00.000Z",

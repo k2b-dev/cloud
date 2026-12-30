@@ -14,6 +14,7 @@ import { appendAiChatDone, appendAiQueuedChatDone } from "./chat-done";
 import { AiChoiceConflict, resolveAiChoice } from "./choices";
 import { aiCodeDecisionContext } from "./code-review-turn";
 import { conversationCreationOwnerFilter, conversationOwner, conversationOwnerFilter, conversationOwnerIds } from "./conversation-owner";
+import { readAiDraftContent, type StoredAiDraftContentPart } from "./draft-content";
 import { AiFormConflict, resolveAiForm } from "./forms";
 import { AiMapSchema } from "./map-contracts";
 import { assertInteractiveChatTurn } from "./retired-routines";
@@ -239,7 +240,6 @@ type ConversationRow = {
   latest_turn_completed_at?: Date | string | null;
   latest_turn_short_id?: string | null;
   enrich_fail_count: number | null;
-  project_id: string | null;
   draft_content: unknown;
   draft_revision: number | string;
   draft_updated_at: Date | string | null;
@@ -679,9 +679,8 @@ const rowToConversation = (row: ConversationRow): AiConversation => ({
     (row.latest_turn_status === "completed" &&
       Boolean(row.latest_turn_completed_at) &&
       (!row.last_viewed_at || new Date(row.latest_turn_completed_at!).getTime() > new Date(row.last_viewed_at).getTime())),
-  projectId: row.project_id,
   draft: {
-    content: parseJsonValue<AiConversationDraft["content"]>(row.draft_content ?? []),
+    content: readAiDraftContent(parseJsonValue<StoredAiDraftContentPart[]>(row.draft_content ?? [])),
     revision: Number(row.draft_revision ?? 0),
     updatedAt: row.draft_updated_at ? iso(row.draft_updated_at) : null,
   },
@@ -1443,13 +1442,11 @@ export const saveAiDraftInTransaction = async (
 };
 
 export class AiConversationCreationError extends Error {
-  constructor(readonly reason: "conflict" | "unavailable" | "project_unavailable") {
+  constructor(readonly reason: "conflict" | "unavailable") {
     super(
       reason === "conflict"
         ? "This creation request was already used with different input."
-        : reason === "project_unavailable"
-          ? "The Project is no longer available."
-          : "The conversation from this request is no longer available.",
+        : "The conversation from this request is no longer available.",
     );
   }
 }
@@ -1493,7 +1490,6 @@ export const aiConversations: AiConversationService = {
     const normalized = {
       title: input.title?.trim() || input.defaultTitle?.trim() || "New chat",
       description: input.description?.trim() ?? "",
-      projectId: input.projectId ?? null,
       draft: input.draft ?? [],
       preloadTools: input.preloadTools ?? [],
       allowedTools: input.allowedTools ?? null,
@@ -1509,7 +1505,6 @@ export const aiConversations: AiConversationService = {
         title,
         title_source,
         description,
-        project_id,
         draft_content,
         draft_revision,
         loaded_tools,
@@ -1519,12 +1514,11 @@ export const aiConversations: AiConversationService = {
         launched_by_app_id,
         allowed_tools
       )
-      SELECT
+      VALUES (
         ${shortId},
         ${normalized.title},
         ${input.title?.trim() ? "user" : "default"},
         ${normalized.description},
-        ${input.projectId ?? null}::uuid,
         ${JSON.stringify(input.draft ?? [])}::text::jsonb,
         ${input.draft?.length ? 1 : 0},
         ${toPgTextArray(input.preloadTools ?? [])}::text[],
@@ -1533,17 +1527,16 @@ export const aiConversations: AiConversationService = {
         ${conversationOwnerIds(input).accountId}::uuid,
         ${input.launchedByAppId?.trim() || null},
         ${input.allowedTools === undefined ? null : toPgTextArray(input.allowedTools)}::text[]
-      WHERE ${input.projectId ?? null}::uuid IS NULL
-         OR EXISTS (SELECT 1 FROM ai.projects project WHERE project.id = ${input.projectId ?? null}::uuid)
+      )
       RETURNING *
       `,
       );
-      if (!rows[0]) throw new AiConversationCreationError("project_unavailable");
-      return rowToConversation(rows[0]);
+      return rowToConversation(rows[0]!);
     };
     if (!input.requestId) return insert(sql);
     // The replay identity is what the caller asked for; a default title follows the request's locale and may differ.
-    const hash = capabilityRequestHash({ ...normalized, title: input.title?.trim() || "New chat" });
+    // Requests hashed before Projects went away carry `projectId: null`: a repeated key must still find its chat.
+    const hash = capabilityRequestHash({ ...normalized, projectId: null, title: input.title?.trim() || "New chat" });
     return sql.begin(async (tx) => {
       const reserved = await tx<{ request_id: string }[]>`
         INSERT INTO ai.conversation_creations (owner_user_id, owner_service_account_id, request_id, input_hash)
@@ -1648,10 +1641,10 @@ export const aiConversations: AiConversationService = {
         "idx_ai_conversations_short_id",
         (attempt, shortId) => attempt<ConversationRow[]>`
           INSERT INTO ai.conversations (
-            short_id, title, description, project_id, created_by_user_id, created_by_service_account_id, allowed_tools
+            short_id, title, description, created_by_user_id, created_by_service_account_id, allowed_tools
           )
           SELECT
-            ${shortId}, ${input.title?.trim() || source[0]!.title}, description, project_id, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, allowed_tools
+            ${shortId}, ${input.title?.trim() || source[0]!.title}, description, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, allowed_tools
           FROM ai.conversations WHERE id = ${input.sourceConversationId}::uuid
           RETURNING *
         `,
@@ -1729,8 +1722,6 @@ export const aiConversations: AiConversationService = {
         AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
-        AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
-        AND (NOT ${Boolean(input.unassigned)}::boolean OR conversation.project_id IS NULL)
         AND (${refs.length === 0}::boolean OR NOT EXISTS (
           SELECT 1
           FROM jsonb_to_recordset((${JSON.stringify(refs)}::text)::jsonb) requested(type text, id text)
@@ -1836,8 +1827,6 @@ export const aiConversations: AiConversationService = {
         AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
-        AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
-        AND (NOT ${Boolean(input.unassigned)}::boolean OR conversation.project_id IS NULL)
         AND (${pattern}::text IS NULL
           OR LOWER(conversation.title) LIKE ${pattern}
           OR LOWER(conversation.description) LIKE ${pattern}
@@ -1876,8 +1865,6 @@ export const aiConversations: AiConversationService = {
         AND ${conversationOwnerFilter(input, "conversation")}
         AND (${archived}::boolean = (conversation.archived_at IS NOT NULL))
         AND (${input.done ?? null}::boolean IS NULL OR ${input.done ?? null}::boolean = ${effectiveDone()})
-        AND (${input.projectId ?? null}::uuid IS NULL OR conversation.project_id = ${input.projectId ?? null}::uuid)
-        AND (NOT ${Boolean(input.unassigned)}::boolean OR conversation.project_id IS NULL)
         AND (${pattern}::text IS NULL
           OR LOWER(conversation.title) LIKE ${pattern}
           OR LOWER(conversation.description) LIKE ${pattern}
@@ -2012,8 +1999,8 @@ export const aiConversations: AiConversationService = {
             status = COALESCE(EXCLUDED.status, ai.conversation_resource_refs.status),
             icon = COALESCE(EXCLUDED.icon, ai.conversation_resource_refs.icon),
             href = COALESCE(EXCLUDED.href, ai.conversation_resource_refs.href),
-            -- Project context is indexed on every turn without a call. It must not move a resource a tool call
-            -- read to the latest turn, or the chat would show it as read just now.
+            -- A resource indexed without a call must not move one a tool call read to the latest turn, or the chat
+            -- would show it as read just now.
             source_turn_id = CASE
               WHEN EXCLUDED.source_call_id IS NULL AND ai.conversation_resource_refs.source_call_id IS NOT NULL
                 THEN ai.conversation_resource_refs.source_turn_id
@@ -2235,45 +2222,6 @@ export const aiConversations: AiConversationService = {
       RETURNING id
     `;
     return rows[0] ? loadConversationSummary(input) : null;
-  },
-
-  setConversationProject: async (input) => {
-    return sql.begin(async (tx) => {
-      const conversations = await tx<ConversationRow[]>`
-        SELECT *
-        FROM ai.conversations
-        WHERE id = ${input.conversationId}::uuid
-          AND ${conversationOwnerFilter(input, "", true)}
-          AND archived_at IS NULL
-        FOR UPDATE
-      `;
-      if (!conversations[0]) return { ok: false as const, reason: "not_found" as const };
-
-      if (input.onlyUnassigned && conversations[0].project_id) return { ok: false as const, reason: "already_assigned" as const };
-
-      const [activity] = await tx<{ exists: boolean }[]>`
-        SELECT EXISTS (
-          SELECT 1 FROM ai.turns
-          WHERE conversation_id = ${input.conversationId}::uuid
-            AND status IN ('queued', 'running', 'waiting_for_action')
-        ) OR (${Boolean(input.onlyUnassigned)}::boolean AND EXISTS (
-          SELECT 1 FROM ai.queued_messages WHERE conversation_id = ${input.conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
-        )) AS exists
-      `;
-      if (activity?.exists) return { ok: false as const, reason: "active_turn" as const };
-
-      const updated = await tx<ConversationRow[]>`
-        UPDATE ai.conversations
-        SET project_id = ${input.projectId}::uuid,
-            updated_at = CASE WHEN project_id IS DISTINCT FROM ${input.projectId}::uuid THEN now() ELSE updated_at END
-        WHERE id = ${input.conversationId}::uuid
-          AND (${input.projectId}::uuid IS NULL OR EXISTS (SELECT 1 FROM ai.projects WHERE id = ${input.projectId}::uuid))
-        RETURNING *
-      `;
-      return updated[0]
-        ? { ok: true as const, conversation: rowToConversation(updated[0]) }
-        : { ok: false as const, reason: "not_found" as const };
-    });
   },
 
   setConversationPinned: async (input) => {
@@ -3149,13 +3097,12 @@ export const aiConversations: AiConversationService = {
       const [conversation] = await tx<
         {
           draft_revision: number | string;
-          project_id: string | null;
           created_by_user_id: string | null;
           archived_at: unknown;
           queue_held_at: Date | string | null;
         }[]
       >`
-        SELECT draft_revision, project_id, created_by_user_id, archived_at, queue_held_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE
+        SELECT draft_revision, created_by_user_id, archived_at, queue_held_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE
       `;
       if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
       // The dispatcher's snapshot can predate archiving; an archived chat starts no queued turn.
@@ -3287,9 +3234,6 @@ export const aiConversations: AiConversationService = {
       }
       if (input.expectedDraftRevision !== undefined && Number(conversation.draft_revision) !== input.expectedDraftRevision) {
         throw new Error("Conversation draft changed before the turn was submitted.");
-      }
-      if (input.expectedProjectId !== undefined && conversation.project_id !== input.expectedProjectId) {
-        throw new Error("Conversation Project changed before the turn was submitted.");
       }
       if (typeof input.truncateFromSeq === "number" && input.truncateFromSeq > 0) {
         await tx`

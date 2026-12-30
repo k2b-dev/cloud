@@ -566,7 +566,6 @@ databaseSuite()("durable Code decisions and once-only automatic revisions", () =
         userMessage: input.userMessage,
         truncateFromSeq: undefined,
         expectedDraftRevision: undefined,
-        expectedProjectId: undefined,
         resources: undefined,
         retrySourceTurnId: undefined,
       }));

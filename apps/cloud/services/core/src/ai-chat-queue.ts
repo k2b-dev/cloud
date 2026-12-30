@@ -1,7 +1,6 @@
 import { sql } from "@k2b/cloud";
 import {
   AiWakeupBudgetError,
-  aiProjects,
   isAiSettingsError,
   personalAiModelPolicy,
   readAiSettingsState,
@@ -35,17 +34,11 @@ export const validateQueuedChatStart: ValidateQueuedChatStart = async (input, db
     config.actor.delegation
   )
     throw new AiQueuedChatStartError("source_restricted");
-  const [chat] = await db<{ project_id: string | null }[]>`SELECT project_id FROM ai.conversations WHERE id=${input.conversationId}::uuid
+  const [chat] = await db<{ id: string }[]>`SELECT id FROM ai.conversations WHERE id=${input.conversationId}::uuid
     AND created_by_user_id=${owner}::uuid AND archived_at IS NULL`;
   if (!chat) throw new AiQueuedChatStartError("chat_unavailable");
-  if (chat.project_id !== input.expectedProjectId) throw new AiQueuedChatStartError("chat_changed");
   const user = await accounts.users.get({ id: owner }, { db });
   if (!user || isAccountExpired(user.accountExpires)) throw new AiQueuedChatStartError("source_restricted");
-  if (
-    chat.project_id &&
-    !(await aiProjects.get(chat.project_id, { actor: { kind: "user", user }, accessSubject: { type: "user", userId: owner } }, "read", db))
-  )
-    throw new AiQueuedChatStartError("source_restricted");
   if (origin.kind === "person" && origin.id !== owner) throw new AiQueuedChatStartError("source_restricted");
   if (origin.kind === "chat") {
     const [source] = await db<

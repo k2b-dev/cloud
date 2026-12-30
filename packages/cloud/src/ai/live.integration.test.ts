@@ -1,12 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { databaseSuite, testInfra, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
-import { serviceAccounts } from "../services/service-accounts";
 import { aiFileStore } from "./files-store";
 import { AiInvalidationSchema } from "./live-events";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
-import { userResourceContext } from "./projects.test-fixture";
+import { insertFormerProject, insertFormerProjectGrant } from "./projects.test-fixture";
 import { aiConversations } from "./store";
 
 const suite = databaseSuite();
@@ -56,6 +54,9 @@ const updatesFor = async (userId: string) => {
     return AiInvalidationSchema.parse(row.payload.d);
   });
 };
+
+const renameProject = (id: string, name: string) => sql`UPDATE ai.projects SET name=${name} WHERE id=${id}::uuid`;
+const revoke = (accessId: string) => sql`DELETE FROM auth.access WHERE id=${accessId}::uuid`;
 
 /** Users with a pending update about the Project. */
 const recipientsOf = async (projectShortId: string): Promise<string[]> => {
@@ -141,32 +142,29 @@ suite("AI live updates in the platform outbox", () => {
     const ownerId = await insertUser("project-owner");
     const memberId = await insertUser("project-member");
     const strangerId = await insertUser("project-stranger");
-    const owner = { type: "user" as const, userId: ownerId };
-    const project = await aiProjects.create({ subject: userResourceContext(owner), name: "Realtime Project" });
+    const project = await insertFormerProject({ [ownerId]: "admin" });
     await clearUpdates();
 
-    const grant = await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-      principal: { type: "user", userId: memberId },
-      permission: "read",
-    });
+    const grant = await insertFormerProjectGrant(project.id, { userId: memberId }, "read");
     expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
 
     await clearUpdates();
-    await aiProjects.updateAccess(project.id, grant!.id, userResourceContext(owner), "write");
+    await sql`UPDATE auth.access SET permission='write' WHERE id=${grant}::uuid`;
     expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
 
     // The member who loses access still learns that the Project left their list.
     await clearUpdates();
-    await aiProjects.revokeAccess(project.id, grant!.id, userResourceContext(owner));
+    await revoke(grant);
     expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
     expect((await updatesFor(memberId)).flatMap((update) => update.domains)).toContain("project-list");
 
     await clearUpdates();
-    await aiProjects.update(project.id, userResourceContext(owner), { name: "Renamed Project" });
+    await renameProject(project.id, "Renamed Project");
     expect(await recipientsOf(project.shortId)).toEqual([ownerId]);
 
     await clearUpdates();
-    const chat = await aiConversations.createConversation({ ownerUserId: ownerId, projectId: project.id });
+    const chat = await aiConversations.createConversation({ ownerUserId: ownerId });
+    await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${chat.id}::uuid`;
     expect((await updatesFor(ownerId)).map((update) => update.conversationId)).toContain(chat.shortId);
     expect(await updatesFor(memberId)).toEqual([]);
     expect(await updatesFor(strangerId)).toEqual([]);
@@ -177,7 +175,6 @@ suite("AI live updates in the platform outbox", () => {
     const memberId = await insertUser("nested-member");
     const anyoneId = await insertUser("any-user");
     const serviceAccountId = await insertServiceAccount("only");
-    const owner = { type: "user" as const, userId: ownerId };
     const suffix = crypto.randomUUID();
     const [parent, child] = await sql<{ id: string }[]>`
       INSERT INTO auth.groups (cn, provider, name, description)
@@ -185,11 +182,8 @@ suite("AI live updates in the platform outbox", () => {
              (${`ai-live-child-${suffix}`}, 'local', 'Live child', 'Live child')
       RETURNING id
     `;
-    const project = await aiProjects.create({ subject: userResourceContext(owner), name: "Group Project" });
-    await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-      principal: { type: "group", groupId: parent!.id },
-      permission: "read",
-    });
+    const project = await insertFormerProject({ [ownerId]: "admin" });
+    await insertFormerProjectGrant(project.id, { groupId: parent!.id }, "read");
     await sql`INSERT INTO auth.group_groups_v2 (parent_group_id, child_group_id) VALUES (${parent!.id}::uuid, ${child!.id}::uuid)`;
 
     // Joining and leaving a nested group changes the member's Project list at once.
@@ -197,7 +191,7 @@ suite("AI live updates in the platform outbox", () => {
     await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${memberId}::uuid, ${child!.id}::uuid)`;
     expect(await recipientsOf(project.shortId)).toContain(memberId);
     await clearUpdates();
-    await aiProjects.update(project.id, userResourceContext(owner), { name: "Group Project, renamed" });
+    await renameProject(project.id, "Group Project, renamed");
     expect(await recipientsOf(project.shortId)).toEqual([memberId, ownerId].sort());
     await clearUpdates();
     await sql`DELETE FROM auth.user_groups_v2 WHERE user_id = ${memberId}::uuid AND group_id = ${child!.id}::uuid`;
@@ -205,36 +199,24 @@ suite("AI live updates in the platform outbox", () => {
 
     // A grant to every signed-in person reaches every user of the installation.
     await clearUpdates();
-    const everyone = await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-      principal: { type: "authenticated" },
-      permission: "read",
-    });
+    const everyone = await insertFormerProjectGrant(project.id, {}, "read");
     const [users] = await sql<{ ids: string[] }[]>`SELECT array_agg(id::text ORDER BY id::text) AS ids FROM auth.users`;
     expect(await recipientsOf(project.shortId)).toEqual(users!.ids.sort());
     expect(await recipientsOf(project.shortId)).toContain(anyoneId);
-    await aiProjects.revokeAccess(project.id, everyone!.id, userResourceContext(owner));
+    await revoke(everyone);
 
     await clearUpdates();
-    const serviceAccount = await serviceAccounts.get({ id: serviceAccountId });
-    if (!serviceAccount) throw new Error("Missing service account fixture");
-    const service = {
-      actor: { kind: "service_account" as const, serviceAccount, delegatedUser: null, scopes: ["write"] },
-      accessSubject: { type: "service_account" as const, serviceAccountId },
-    };
-    const serviceProject = await aiProjects.create({ subject: service, name: "Service Project" });
+    const serviceProject = await insertFormerProject();
+    await insertFormerProjectGrant(serviceProject.id, { serviceAccountId }, "admin");
     expect(await recipientsOf(serviceProject.shortId)).toEqual([]);
   });
 
   test("deleting a user who reads a Project neither fails nor stops updates for the other readers", async () => {
     const ownerId = await insertUser("delete-owner");
     const leavingId = await insertUser("delete-member");
-    const owner = { type: "user" as const, userId: ownerId };
-    const project = await aiProjects.create({ subject: userResourceContext(owner), name: "Shared before deletion" });
-    await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-      principal: { type: "user", userId: leavingId },
-      permission: "read",
-    });
-    await aiConversations.createConversation({ ownerUserId: leavingId, projectId: project.id });
+    const project = await insertFormerProject({ [ownerId]: "admin", [leavingId]: "read" });
+    const chat = await aiConversations.createConversation({ ownerUserId: leavingId });
+    await sql`UPDATE ai.conversations SET project_id=${project.id}::uuid WHERE id=${chat.id}::uuid`;
 
     await clearUpdates();
     await sql`DELETE FROM auth.users WHERE id = ${leavingId}::uuid`;

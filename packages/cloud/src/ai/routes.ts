@@ -53,7 +53,6 @@ import { enqueueAiDictation } from "./dictation-runtime";
 import { AiDictationConflict, AiDictationListSchema, AiDictationStartSchema, aiDictations } from "./dictations";
 import { aiDraftQuotes, aiDraftTurnContent } from "./draft-content";
 import { normalizeAiUploadMediaType } from "./file-media-type";
-import { aiProjectFilePathFromMount } from "./file-mount";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
 import { createAiFormRoutes } from "./form-routes";
 import { AiFormConflict } from "./forms";
@@ -98,7 +97,6 @@ import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
 import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
-import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
@@ -151,27 +149,20 @@ const retryInstruction = (mode: "retry" | "details" | "concise"): string | null 
   return null;
 };
 
-const ConversationListQuerySchema = z
-  .object({
-    q: z.string().trim().max(200).optional(),
-    place: AiConversationPlaceFilterSchema.optional(),
-    limit: z.coerce.number().int().min(1).max(50).optional(),
-    archived: z
-      .enum(["true", "false"])
-      .transform((value) => value === "true")
-      .optional(),
-    done: z
-      .enum(["true", "false"])
-      .transform((value) => value === "true")
-      .optional(),
-    status: z.enum(["running", "needs_attention", "failed", "unread"]).optional(),
-    projectId: z.string().regex(AI_SHORT_ID_PATTERN).optional(),
-    unassigned: z
-      .enum(["true", "false"])
-      .transform((value) => value === "true")
-      .optional(),
-  })
-  .refine((input) => !(input.projectId && input.unassigned), "Choose a Project or unassigned chats, not both.");
+const ConversationListQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  place: AiConversationPlaceFilterSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+  archived: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  done: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+  status: z.enum(["running", "needs_attention", "failed", "unread"]).optional(),
+});
 
 const ConversationPageQuerySchema = ConversationListQuerySchema.extend({
   page: z.coerce.number().int().min(1).optional(),
@@ -182,11 +173,6 @@ const ConversationMetadataInputSchema = z.object({
   title: z.string().trim().min(1).max(120),
   description: z.string().trim().max(500).optional(),
   pinned: z.boolean().optional(),
-});
-
-const ConversationProjectInputSchema = z.object({
-  onlyUnassigned: z.boolean().optional(),
-  projectId: z.string().regex(AI_SHORT_ID_PATTERN).nullable(),
 });
 
 const MessagesPageQuerySchema = z.object({
@@ -322,20 +308,7 @@ const resourceContext = (c: Context<AuthContext>): AiResourceContext => ({ actor
 const notFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("Conversation")));
 const fileNotFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("File")));
 
-const publicConversation = (conversation: AiConversation, projectId: string | null = null) => ({
-  ...conversation,
-  id: conversation.shortId,
-  projectId: conversation.projectId ? projectId : null,
-});
-const publicConversations = async (conversations: AiConversation[], subject: AiResourceContext) => {
-  const projectIds = conversations.flatMap((conversation) => (conversation.projectId ? [conversation.projectId] : []));
-  const shortIds = await aiProjects.resolveShortIds(projectIds, subject);
-  return conversations.map((conversation) =>
-    publicConversation(conversation, conversation.projectId ? (shortIds.get(conversation.projectId) ?? null) : null),
-  );
-};
-const publicConversationFor = async (conversation: AiConversation, subject: AiResourceContext) =>
-  (await publicConversations([conversation], subject))[0]!;
+const publicConversation = (conversation: AiConversation): AiConversation => ({ ...conversation, id: conversation.shortId });
 const publicMemories = async (userId: string, memories: Awaited<ReturnType<typeof aiMemories.list>>) => {
   const sourceIds = memories.flatMap((memory) => (memory.sourceConversationId ? [memory.sourceConversationId] : []));
   const sourceShortIds = await aiMemories.resolveSourceConversationShortIds(userId, sourceIds);
@@ -360,13 +333,12 @@ const conversationDetail = async (
   subject: AiResourceContext,
   originViewer: AiOriginViewer & { locale: string },
 ) => {
-  const [state, timeline, publicView] = await Promise.all([
+  const [state, timeline] = await Promise.all([
     loadAiStreamState(conversation, subject.actor?.kind === "user" ? subject.actor.user.id : null, originViewer),
     aiConversations.listConversationTimeline({ conversationId: conversation.id }),
-    publicConversationFor(conversation, subject),
   ]);
   return {
-    conversation: publicView,
+    conversation: publicConversation(conversation),
     messages: state.messages.map((message) => ({ ...message, id: message.shortId })),
     hasMoreMessages: state.hasMoreMessages ?? false,
     activeTurn: state.activeTurn,
@@ -455,8 +427,6 @@ export const aiRoutes = (() => {
             if (!conversation) return c.json({ status: "expired" });
             const source = await loadTurn(conversation, target.turnId);
             if (!source) throw new AiFormConflict("form_closed");
-            const project = conversation.projectId ? await aiProjects.snapshot(conversation.projectId, resourceContext(c)) : null;
-            if (conversation.projectId && !project) return c.json({ status: "expired" });
             const prepared = await prepareAiChatTurn({
               assistantChat: true,
               signedInSession: true,
@@ -471,8 +441,6 @@ export const aiRoutes = (() => {
               theme: readThemeFromCookieHeader(c.req.header("cookie")),
               timeZone: getTimeZone(c),
               modelPolicy: ctx.modelPolicy,
-              project: project ?? undefined,
-              expectedProjectId: conversation.projectId,
               toolSource: { kind: "default", appTools: true },
               toolApprovalContext: ctx.toolApprovalContext,
             });
@@ -494,8 +462,6 @@ export const aiRoutes = (() => {
             const source = await loadTurn(conversation, target.turnId);
             if (!source) throw new AiChoiceConflict("choice_closed");
             const previous = await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: source.id });
-            const project = conversation.projectId ? await aiProjects.snapshot(conversation.projectId, resourceContext(c)) : null;
-            if (conversation.projectId && !project) return respond(c, fail(err.notFound("Project")));
             // Prepare model, quota, and file snapshot before taking the conversation lock. The store replaces this
             // placeholder with the text and provenance derived from the raw result while holding that lock.
             const prepared = await prepareAiChatTurn({
@@ -512,8 +478,6 @@ export const aiRoutes = (() => {
               theme: readThemeFromCookieHeader(c.req.header("cookie")),
               timeZone: getTimeZone(c),
               modelPolicy: ctx.modelPolicy,
-              project: project ?? undefined,
-              expectedProjectId: conversation.projectId,
               toolSource: { kind: "default", appTools: true },
               toolApprovalContext: ctx.toolApprovalContext,
             });
@@ -779,12 +743,10 @@ export const aiRoutes = (() => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const query = c.req.valid("query");
-        const project = query.projectId ? await aiProjects.getByShortId(query.projectId, resourceContext(c), "read") : null;
-        if (query.projectId && !project) return respond(c, fail(err.notFound("Project")));
         return respond(
           c,
           ok(
-            await publicConversations(
+            (
               await aiConversations.listConversations({
                 ownerUserId: ctx.ownerUserId,
                 search: query.q,
@@ -792,12 +754,9 @@ export const aiRoutes = (() => {
                 archived: query.archived,
                 done: query.done,
                 status: query.status,
-                projectId: project?.id,
-                unassigned: query.unassigned,
                 limit: query.limit,
-              }),
-              resourceContext(c),
-            ),
+              })
+            ).map(publicConversation),
           ),
         );
       })
@@ -805,8 +764,6 @@ export const aiRoutes = (() => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const query = c.req.valid("query");
-        const project = query.projectId ? await aiProjects.getByShortId(query.projectId, resourceContext(c), "read") : null;
-        if (query.projectId && !project) return respond(c, fail(err.notFound("Project")));
         const page = await aiConversations.listConversationsPage({
           ownerUserId: ctx.ownerUserId,
           search: query.q,
@@ -814,12 +771,10 @@ export const aiRoutes = (() => {
           archived: query.archived,
           done: query.done,
           status: query.status,
-          projectId: project?.id,
-          unassigned: query.unassigned,
           page: query.page ?? 1,
           perPage: query.perPage ?? 20,
         });
-        return respond(c, ok({ ...page, items: await publicConversations(page.items, resourceContext(c)) }));
+        return respond(c, ok({ ...page, items: page.items.map(publicConversation) }));
       })
       .get("/conversations/counts", async (c) => {
         const ctx = await resolveContext(c);
@@ -841,9 +796,7 @@ export const aiRoutes = (() => {
               place: { ref: body.place, title: place.title },
               draft: body.draft!.content,
             });
-            const project = conversation.projectId ? await aiProjects.get(conversation.projectId, resourceContext(c), "read") : null;
-            if (conversation.projectId && !project) return respond(c, fail(err.notFound("Project")));
-            return respond(c, ok(publicConversation(conversation, project?.shortId ?? null)), 201);
+            return respond(c, ok(publicConversation(conversation)), 201);
           } catch (error) {
             if (error instanceof AiConversationCreationError) {
               return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
@@ -851,8 +804,6 @@ export const aiRoutes = (() => {
             throw error;
           }
         }
-        const project = body.projectId ? await aiProjects.getByShortId(body.projectId, resourceContext(c), "read") : null;
-        if (body.projectId && !project) return respond(c, fail(err.notFound("Project")));
         const draft = await prepareLaunchDraft(body, resourceContext(c), appAccessAuthority(c));
         if (!draft.ok) return respond(c, draft);
         const requestedCapabilityTools = (body.preloadTools ?? []).filter(
@@ -899,26 +850,15 @@ export const aiRoutes = (() => {
             title: body.title,
             // An untitled chat, such as one from `cld assistant chats create`, is named in the caller's language.
             defaultTitle: aiChatMessages(getLocale(c)).newChat,
-            projectId: project?.id,
             draft: draft.data.content,
             preloadTools: preloadTools.map((name) => name!),
             allowedTools: body.allowedTools,
             launchedByAppId: body.launchedByAppId,
           });
-          // A replay may return a conversation assigned to a Project since creation.
-          const currentProject = conversation.projectId ? await aiProjects.get(conversation.projectId, resourceContext(c), "read") : null;
-          if (conversation.projectId && !currentProject) return respond(c, fail(err.notFound("Project")));
-          return respond(c, ok(publicConversation(conversation, currentProject?.shortId ?? null)), 201);
+          return respond(c, ok(publicConversation(conversation)), 201);
         } catch (error) {
           if (error instanceof AiConversationCreationError) {
-            return respond(
-              c,
-              fail(
-                error.reason === "conflict"
-                  ? err.conflict(error.message)
-                  : err.notFound(error.reason === "project_unavailable" ? "Project" : "Conversation"),
-              ),
-            );
+            return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
           }
           throw error;
         }
@@ -947,7 +887,6 @@ export const aiRoutes = (() => {
           if (ctx instanceof Response) return ctx;
           const conversation = await loadConversation(c, ctx);
           if (!conversation) return notFound(c);
-          if (conversation.projectId && !(await aiProjects.get(conversation.projectId, resourceContext(c), "read"))) return notFound(c);
           const submission = await aiConversations.getDraftSubmission({
             conversationId: conversation.id,
             ownerUserId: ctx.ownerUserId,
@@ -1108,30 +1047,7 @@ export const aiRoutes = (() => {
           pinned: body.pinned,
         });
         if (!updated) return notFound(c);
-        return respond(c, ok(await publicConversationFor(updated, resourceContext(c))));
-      })
-      .put("/conversations/:conversationId/project", v("json", ConversationProjectInputSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        const body = c.req.valid("json");
-        const project = body.projectId ? await aiProjects.getByShortId(body.projectId, resourceContext(c), "read") : null;
-        if (body.projectId && !project) return respond(c, fail(err.notFound("Project")));
-        const result = await aiConversations.setConversationProject({
-          conversationId: conversation.id,
-          ownerUserId: ctx.ownerUserId,
-          projectId: project?.id ?? null,
-          onlyUnassigned: body.onlyUnassigned,
-        });
-        if (!result.ok) {
-          if (result.reason === "already_assigned") return respond(c, fail(err.conflict("This chat already belongs to a Project.")));
-          if (result.reason === "active_turn") {
-            return respond(c, fail(err.conflict("Wait for the active turn before changing the Project.")));
-          }
-          return notFound(c);
-        }
-        return respond(c, ok(await publicConversationFor(result.conversation, resourceContext(c))));
+        return respond(c, ok(publicConversation(updated)));
       })
       .post("/conversations/:conversationId/pin", async (c) => {
         const ctx = await resolveContext(c);
@@ -1143,7 +1059,7 @@ export const aiRoutes = (() => {
           ownerUserId: ctx.ownerUserId,
           pinned: true,
         });
-        return updated ? respond(c, ok(await publicConversationFor(updated, resourceContext(c)))) : notFound(c);
+        return updated ? respond(c, ok(publicConversation(updated))) : notFound(c);
       })
       .delete("/conversations/:conversationId/pin", async (c) => {
         const ctx = await resolveContext(c);
@@ -1155,7 +1071,7 @@ export const aiRoutes = (() => {
           ownerUserId: ctx.ownerUserId,
           pinned: false,
         });
-        return updated ? respond(c, ok(await publicConversationFor(updated, resourceContext(c)))) : notFound(c);
+        return updated ? respond(c, ok(publicConversation(updated))) : notFound(c);
       })
       .put("/conversations/:conversationId/done", v("json", z.object({ done: z.boolean().nullable() })), async (c) => {
         const ctx = await resolveContext(c);
@@ -1171,7 +1087,7 @@ export const aiRoutes = (() => {
           return result.reason === "active_turn"
             ? respond(c, fail(err.conflict("Stop the current response before marking this chat done.")))
             : notFound(c);
-        return respond(c, ok(await publicConversationFor(result.conversation, resourceContext(c))));
+        return respond(c, ok(publicConversation(result.conversation)));
       })
       .post(
         "/conversations/:conversationId/archive",
@@ -1237,7 +1153,7 @@ export const aiRoutes = (() => {
             conversationId: conversation.id,
             ownerUserId: ctx.ownerUserId,
           });
-          return restored ? respond(c, ok(await publicConversationFor(restored, resourceContext(c)))) : notFound(c);
+          return restored ? respond(c, ok(publicConversation(restored))) : notFound(c);
         } catch (error) {
           if (error instanceof AiConversationRestoreConflict) return respond(c, fail(err.conflict(error.message)));
           throw error;
@@ -1389,8 +1305,6 @@ export const aiRoutes = (() => {
         }
         const turnContent = aiDraftTurnContent(conversation.draft.content, quotes);
         const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
-        const project = conversation.projectId ? await aiProjects.snapshot(conversation.projectId, resourceContext(c)) : null;
-        if (conversation.projectId && !project) return respond(c, fail(err.notFound("Project")));
         try {
           const submission = {
             assistantChat: true as const,
@@ -1406,9 +1320,8 @@ export const aiRoutes = (() => {
             locale: getLocale(c),
             theme: readThemeFromCookieHeader(c.req.header("cookie")),
             timeZone: getTimeZone(c),
-            model: body.model ?? project?.defaultModel ?? undefined,
+            model: body.model,
             modelPolicy: ctx.modelPolicy,
-            project: project ?? undefined,
             clientToolIds: body.clientToolIds,
             client: body.client,
             localContext: body.localContext,
@@ -1416,7 +1329,6 @@ export const aiRoutes = (() => {
             toolSource: { kind: "default" as const, appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
             expectedDraftRevision: body.draftRevision,
-            expectedProjectId: conversation.projectId,
             ...(quotes.length ? { quotes } : {}),
             resources: resourceParts.map((part) => ({ ref: part.ref, title: part.title, icon: part.icon, href: part.href })),
             expectedFiles: conversation.draft.content.flatMap((part) =>
@@ -1513,16 +1425,9 @@ export const aiRoutes = (() => {
         const originalRunConfig = target.loopId
           ? await aiConversations.getTurnRunConfig({ conversationId: conversation.id, turnId: target.loopId })
           : null;
-        const originalProject = originalRunConfig?.kind !== "compact" ? originalRunConfig?.project : undefined;
-        const currentProject = originalProject?.id ? await aiProjects.getByShortId(originalProject.id, resourceContext(c)) : null;
-        if (originalProject && !currentProject) return respond(c, fail(err.notFound("Project")));
 
         try {
-          const model = await selectAssistantAiModel(
-            c.get("accessSubject"),
-            body.model ?? originalProject?.defaultModel ?? undefined,
-            ctx.modelPolicy,
-          );
+          const model = await selectAssistantAiModel(c.get("accessSubject"), body.model, ctx.modelPolicy);
           if ((await prepareConversationForMessageRetry(conversation.id, ctx.actor)) === "busy") {
             return respond(c, fail(err.conflict("Stop the active response before trying a message again.")));
           }
@@ -1548,7 +1453,6 @@ export const aiRoutes = (() => {
             model,
             modelPolicy: ctx.modelPolicy,
             systemPrompt,
-            project: originalProject,
             toolSource: { kind: "default", appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
             truncateFromSeq: target.seq,
@@ -1605,9 +1509,6 @@ export const aiRoutes = (() => {
         }
 
         const body = c.req.valid("json");
-        if (conversation.projectId && !(await aiProjects.get(conversation.projectId, resourceContext(c), "read"))) {
-          return respond(c, fail(err.notFound("Project")));
-        }
         const forked = await aiConversations.forkConversation({
           sourceConversationId: conversation.id,
           throughSeq: target.seq,
@@ -2080,7 +1981,6 @@ export const aiRoutes = (() => {
         if (typeof directory !== "string") return respond(c, fail(err.badInput("Invalid directory")));
         const path = normalizeAiFilePath(`${directory.replace(/\/$/, "")}/${name}`);
         if (!path) return respond(c, fail(err.badInput("Invalid file name")));
-        if (aiProjectFilePathFromMount(path) !== null) return respond(c, fail(err.badInput("The /project namespace is reserved.")));
 
         try {
           const stat = await aiFileStore.createUserUpload({
@@ -2148,7 +2048,6 @@ export const aiRoutes = (() => {
         const body = c.req.valid("json");
         const path = normalizeAiFilePath(body.path);
         if (!path) return respond(c, fail(err.badInput("Use an absolute conversation file path.")));
-        if (aiProjectFilePathFromMount(path) !== null) return respond(c, fail(err.badInput("The /project namespace is reserved.")));
         const existing = await aiFileStore.stat({ conversationId: conversation.id, path });
         try {
           await aiFileStore.write({
@@ -2175,7 +2074,6 @@ export const aiRoutes = (() => {
         const from = normalizeAiFilePath(body.from);
         const to = normalizeAiFilePath(body.to);
         if (!from || !to) return respond(c, fail(err.badInput("Use absolute conversation file paths.")));
-        if (aiProjectFilePathFromMount(to) !== null) return respond(c, fail(err.badInput("The /project namespace is reserved.")));
         const renamed = await aiFileStore.rename({ conversationId: conversation.id, from, to });
         if (renamed === "not_found") return notFound(c);
         if (renamed === "conflict") return respond(c, fail(err.conflict(`File "${to}" already exists`)));

@@ -44,7 +44,6 @@ suiteFor(
   const submission = (conversationId: string, text: string, source?: string): QueuedChatSubmission => ({
     conversationId,
     modelId: "fixture",
-    expectedProjectId: null,
     userMessage: { role: "user", content: [{ type: "text", text }] },
     runConfig: {
       kind: "chat",

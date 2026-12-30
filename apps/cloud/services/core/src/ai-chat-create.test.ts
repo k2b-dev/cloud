@@ -1,5 +1,5 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { aiConversations, aiProjects } from "@k2b/cloud/ai";
+import { aiConversations } from "@k2b/cloud/ai";
 import { AiConversationCreationError } from "@k2b/cloud/ai/runtime";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { CapabilityActionCallReviewSchema, type CapabilityExecutionContext, type User } from "@k2b/cloud/contracts";
@@ -55,7 +55,6 @@ const chat: Awaited<ReturnType<typeof aiConversations.createConversation>> = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-11-15T09:00:00Z",
@@ -104,17 +103,19 @@ test("run uses the shared creation receipt with a stable account-and-operation k
   await aiChatCreateAction.run({ title: "Weekly briefing" }, { ...context, idempotencyKey: "another chat" });
   expect(create.mock.calls[2]?.[0].requestId).not.toBe(request?.requestId);
 });
-test("restricted authority and an inaccessible Project produce no chat", async () => {
+test("restricted authority produces no chat, and a Project in the input is refused", async () => {
   const create = spyOn(aiConversations, "createConversation").mockResolvedValue(chat);
   expect(await aiChatCreateAction.run({ title: "Hi" }, { ...context, actor: { kind: "user", user, sessionKind: "app" } })).toMatchObject({
     ok: false,
     error: { code: "source_restricted" },
   });
   spyOn(accounts.users, "get").mockResolvedValue(user);
-  spyOn(aiProjects, "getByShortId").mockResolvedValue(null);
-  expect(await aiChatCreateAction.run({ title: "Hi", project: { type: "core.ai.project", id: "Prj234" } }, context)).toMatchObject({
+  // Code written while Projects existed may still send one. It learns that instead of getting a chat without it.
+  const former: Record<string, unknown> = { title: "Hi", project: { type: "core.ai.project", id: "Prj234" } };
+  expect(aiChatCreateInput.safeParse(former).success).toBe(false);
+  expect(await Reflect.apply(aiChatCreateAction.run, aiChatCreateAction, [former, context])).toMatchObject({
     ok: false,
-    error: { code: "NOT_FOUND" },
+    error: { code: "BAD_INPUT" },
   });
   expect(create).not.toHaveBeenCalled();
 });
@@ -160,17 +161,4 @@ test.each(["de", "en"])("invisible-only titles fail clearly in %s before creatin
 test("120 characters fit the shared title editor limit", () => {
   expect(aiChatCreateInput.safeParse({ title: "x".repeat(120) }).success).toBe(true);
   expect(aiChatCreateInput.safeParse({ title: "x".repeat(150) }).success).toBe(false);
-});
-test("a Project removed during creation returns not found", async () => {
-  spyOn(accounts.users, "get").mockResolvedValue(user);
-  spyOn(aiConversations, "createConversation").mockRejectedValue(new AiConversationCreationError("project_unavailable"));
-  expect(await aiChatCreateAction.run({ title: "New chat" }, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-});
-
-test("replay checks the current Project after the original chat was moved", async () => {
-  spyOn(accounts.users, "get").mockResolvedValue(user);
-  spyOn(aiConversations, "createConversation").mockResolvedValue({ ...chat, projectId: "4f000000-0000-4000-8000-000000000009" });
-  const read = spyOn(aiProjects, "get").mockResolvedValue(null);
-  expect(await aiChatCreateAction.run({ title: "New chat" }, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
-  expect(read).toHaveBeenCalledWith("4f000000-0000-4000-8000-000000000009", context, "read");
 });

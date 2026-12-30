@@ -166,7 +166,6 @@ describe("html_to_pdf", () => {
       },
     });
 
-    await expect(tool.run({ path: "/project/offer.html" }, context() as never)).rejects.toThrow("converts only conversation files");
     await expect(tool.run({ path: "/skills/brand/letter.html" }, context() as never)).rejects.toThrow("converts only conversation files");
     await expect(tool.run({ path: "/notes.md" }, context() as never)).rejects.toThrow("requires a .html file");
     await expect(tool.run({ path: "/upload.html" }, context() as never)).rejects.toThrow("assistant-owned HTML file");
@@ -186,7 +185,7 @@ describe("html_to_pdf", () => {
       },
     });
 
-    await expect(tool.run({ path: "/offer.html", assets: ["/project/logo.png"] }, context() as never)).rejects.toThrow(
+    await expect(tool.run({ path: "/offer.html", assets: ["/skills/brand/logo.png"] }, context() as never)).rejects.toThrow(
       "only files of this conversation",
     );
     await expect(tool.run({ path: "/offer.html", cssPath: "/skills/brand/brand.css" }, context() as never)).rejects.toThrow(

@@ -58,9 +58,9 @@ resumed turns. Print mode sends no local context.
 `local_read` returns numbered text pages; PDFs, images, office documents, and
 spreadsheets are uploaded so Cloud tools can read them. `local_upload` copies
 selected files into the chat, retaining local parent folders by default.
-A local folder named `project` or `skills` lands below `/local/`, because
-Cloud reserves those chat folders: `project/Rechnung.pdf` goes to
-`/local/project/`.
+A local folder named `skills` lands below `/local/`, because
+Cloud reserves that chat folder: `skills/Rechnung.pdf` goes to
+`/local/skills/`.
 Uploads remain there until the chat is deleted. `local_download` saves a chat
 file, and `local_write` creates, appends, or replaces text. New files appear at
 their chosen path only after the write finishes. A failed download leaves no

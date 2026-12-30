@@ -332,7 +332,6 @@ export async function startCodeReviewRevision(versionId: string) {
       const submitted = await aiConversations.submitChatTurn(
         {
           ...prepared,
-          expectedProjectId: conversation.projectId,
           runConfig: { ...prepared.runConfig, codeReview: { codeId: work.code_id, versionId } },
         },
         tx,

@@ -153,7 +153,6 @@ export type SubmitAiChatTurnInput = {
   model?: AiModelRequest;
   /** Optional instructions that apply only to this turn. */
   systemPrompt?: string;
-  project?: AiChatTurnRunConfig["project"];
   clientToolIds?: AiClientToolId[];
   client?: AiLocalClient;
   currentView?: AiChatTurnRunConfig["currentView"];
@@ -164,7 +163,6 @@ export type SubmitAiChatTurnInput = {
   /** Retry-in-place: drop active messages with seq >= this before creating the turn. */
   truncateFromSeq?: number;
   expectedDraftRevision?: number;
-  expectedProjectId?: string | null;
   resources?: AiConversationResourceObservation[];
   /** Quotes the server checked against their messages; the user message keeps them as `meta.quotes`. */
   quotes?: AiMessageQuote[];
@@ -262,7 +260,6 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     modelLabel,
     ...(previousLabel ? { modelReplacement: { kind: "model_replaced", previousLabel, nextLabel: modelLabel } } : {}),
     systemPrompt: input.systemPrompt,
-    project: input.project,
     files,
     canInspectAttachedImages,
     clientToolIds: input.clientToolIds,
@@ -281,7 +278,6 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     userMessage,
     truncateFromSeq: input.truncateFromSeq,
     expectedDraftRevision: input.expectedDraftRevision,
-    expectedProjectId: input.expectedProjectId,
     resources: input.resources,
     retrySourceTurnId: input.retrySourceTurnId,
     ...(input.retryEdited ? { retryEdited: true as const } : {}),

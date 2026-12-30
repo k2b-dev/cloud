@@ -320,7 +320,7 @@ while preserving other rules added in the meantime.
 
 Inspect `/api/admin/core/ai/models/:id/usage` before deleting a model. Delete
 requests supply replacements for every affected slot, including explicit
-`null` choices, and decide whether to retarget projects, workflows and their
+`null` choices, and decide whether to retarget workflows and their
 scheduled tasks. A replacement must preserve the model kind and required
 capabilities and keep the same or a stricter data boundary. Private models
 cannot be replaced by hosted models, and no reference can be replaced by a

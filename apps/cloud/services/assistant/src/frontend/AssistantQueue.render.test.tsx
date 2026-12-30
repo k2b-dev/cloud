@@ -11,7 +11,11 @@ const root = mkdtempSync(resolve(tmpdir(), "assistant-queue-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-const [{ default: AssistantQueue }, { LocaleProvider }] = await Promise.all([import("./AssistantQueue"), import("@k2b/ui")]);
+const [{ default: AssistantQueue }, { default: AssistantQueueBoxV2 }, { LocaleProvider }] = await Promise.all([
+  import("./AssistantQueue"),
+  import("./v2/AssistantQueueBoxV2"),
+  import("@k2b/ui"),
+]);
 
 const ENTRIES: AssistantQueueEntry[] = [
   {
@@ -37,12 +41,12 @@ const ENTRIES: AssistantQueueEntry[] = [
   },
 ];
 
-const html = (props: Partial<AssistantQueueProps> = {}, locale = "de") =>
+const html = (props: Partial<AssistantQueueProps> = {}, locale = "de", view: "line" | "box" = "line") =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
       get children() {
-        return createComponent(AssistantQueue, {
+        return createComponent(view === "box" ? AssistantQueueBoxV2 : AssistantQueue, {
           entries: ENTRIES,
           layout: "line",
           sendingId: null,
@@ -108,6 +112,17 @@ describe("queued messages", () => {
     expect(visibleText(markup)).toContain("Could not start. Please retry or remove.");
     expect(places(markup)[0]).toEqual(["Edit", "Remove", "Send again"]);
     expect(visibleText(markup)).not.toContain("Retrying shortly");
+  });
+
+  test.each([
+    ["de", "line", "Nicht gesendet: Sie nennt eine Datei aus einem Projekt, und Projekte gibt es nicht mehr. Bearbeite die Nachricht"],
+    ["en", "line", "Not sent: it refers to a file of a Project, and Projects no longer exist. Edit the message"],
+    ["de", "box", "Nicht gesendet: Sie nennt eine Datei aus einem Projekt, und Projekte gibt es nicht mehr. Bearbeite die Nachricht"],
+    ["en", "box", "Not sent: it refers to a file of a Project, and Projects no longer exist. Edit the message"],
+  ] as const)("a message with a file of a former Project keeps its text and says why and what to do (%s, %s)", (locale, view, reason) => {
+    const markup = html({ entries: [{ ...ENTRIES[0]!, state: "failed", error: "project_file_gone" }] }, locale, view);
+    expect(visibleText(markup)).toContain(reason);
+    expect(visibleText(markup)).toContain(ENTRIES[0]!.text);
   });
 
   test("rows keep the order of arrival with three sign buttons in fixed places", () => {

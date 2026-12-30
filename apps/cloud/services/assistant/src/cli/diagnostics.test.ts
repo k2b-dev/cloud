@@ -24,10 +24,9 @@ const conversation = {
   id: "chat-1",
   title: "Diagnose me",
   runStatus: "idle",
-  projectId: null,
   createdAt: "2026-08-20T10:00:00.000Z",
   updatedAt: "2026-08-20T10:00:04.000Z",
-} satisfies Pick<AiConversation, "id" | "title" | "runStatus" | "projectId" | "createdAt" | "updatedAt">;
+} satisfies Pick<AiConversation, "id" | "title" | "runStatus" | "createdAt" | "updatedAt">;
 
 describe("Assistant chat diagnostics", () => {
   test("pairs tool calls and results while keeping surrounding assistant text in order", () => {

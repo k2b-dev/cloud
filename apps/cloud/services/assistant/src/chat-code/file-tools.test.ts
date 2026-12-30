@@ -10,14 +10,12 @@ useUnitClients();
 afterEach(() => mock.restore());
 const identity = testIdentity("11111111-1111-4111-8111-111111111111");
 const chatId = "22222222-2222-4222-8222-222222222222";
-const projectId = "33333333-3333-4333-8333-333333333333";
 function fixture() {
   const conversation = spyOn(ai.aiConversations, "getConversation").mockResolvedValue({
     id: chatId,
     createdByUserId: identity.user.id,
     title: "Source",
     archivedAt: null,
-    projectId: null,
   } as Awaited<ReturnType<typeof ai.aiConversations.getConversation>>);
   for (const name of ["code_files", "code_file_stat", "code_file_copy"]) {
     const invocation = chatCodeToolRoutes.routes.filter((route) => route.path === `/${name}`)[1];
@@ -80,7 +78,7 @@ test("chat file copy checks the exact source version, and a Project is no place 
     ok: false,
     error: { code: "CONFLICT" },
   });
-  const project = { scope: "project", id: projectId, path: "copy.csv" };
+  const project = { scope: "project", id: "33333333-3333-4333-8333-333333333333", path: "copy.csv" };
   for (const refused of [
     { ...input, destination: project },
     { ...input, source: { ...project, version: source.version } },

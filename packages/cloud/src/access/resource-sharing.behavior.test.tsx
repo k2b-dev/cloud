@@ -59,7 +59,6 @@ const entries = [
   ["Venue", "venue/src/frontend/screens/VenueSettingsScreen.tsx", "venue.venue", {}],
   ["Files", "filesv2/src/frontend/admin-v2/Templates.tsx", "filesv2.template", {}],
   ["AI skill", "core/src/pages/admin/ai/content-access.tsx", "core.ai.skill", { skill: { shortId: "Targ01" } }],
-  ["AI project", "core/src/pages/admin/ai/content-access.tsx", "core.ai.project", { project: { shortId: "Targ01" } }],
   ["Assistant skill", "assistant/src/frontend/v2/assistant-skill-editor.port.tsx", "core.ai.skill", {}],
 ] as const;
 /** Both the dialog and the embedded editor use the platform share flow. */
@@ -97,45 +96,19 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     ts.forEachChild(node, visit);
   };
   visit(tree);
-  // A file with share entries for several resource types (AI skills and projects) names each type literally.
-  const typed = targets.find(
-    (expression) =>
-      ts.isObjectLiteralExpression(expression) &&
-      expression.properties.some(
-        (property) =>
-          ts.isPropertyAssignment(property) &&
-          property.name.getText(tree) === "type" &&
-          ts.isStringLiteral(property.initializer) &&
-          property.initializer.text === type,
-      ),
-  );
-  const target = typed ?? targets[0];
+  const target = targets[0];
   if (!target) throw new Error(`${file}: the real share entry must supply its target`);
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function(
-    "props",
-    "options",
-    "currentVenue",
-    "bookId",
-    "template",
-    "skill",
-    "project",
-    "s",
-    "id",
-    "mailboxId",
-    "book",
-    expression,
-  )(
+  return new Function("props", "options", "currentVenue", "bookId", "template", "skill", "s", "id", "mailboxId", "book", expression)(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
     () => "Targ01",
     { id: "10000000-0000-4000-8000-000000000001" },
-    // a share entry that takes the skill or project as its argument gets the one of the table's row
+    // a share entry that takes the skill as its argument gets the one of the table's row
     "skill" in props ? props.skill : { id: "Targ01" },
-    "project" in props ? props.project : { id: "Targ01" },
     // the Skill a v2 editor shows, read as `s`
     { id: "Targ01" },
     // the ID a share entry reads from its own input, as a Grids base's does

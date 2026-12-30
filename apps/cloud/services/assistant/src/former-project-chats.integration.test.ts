@@ -171,6 +171,12 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     if (!found) throw new Error(`no island with ${String(key)}`);
     return found.props as T;
   };
+  /** The grant that a former Project still stores for this person. No code of the product asks for it any more. */
+  const mayOpenProject = async (projectId: string, as: typeof identity) =>
+    (
+      await sql`SELECT 1 FROM ai.project_access JOIN auth.access ON access.id = project_access.access_id
+        WHERE project_access.project_id = ${projectId}::uuid AND access.user_id = ${as.user.id}::uuid`
+    ).length > 0;
   const ids = (...keys: (keyof typeof chats)[]) => keys.map((key) => chats[key].shortId);
   const context = { ...identity, signal: new AbortController().signal };
 
@@ -239,7 +245,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     ["a stranger", stranger],
   ] as const)
     test(`gives ${who} nothing: no page, no preview, no file, no run and no secret`, async () => {
-      expect(Boolean(await ai.aiProjects.get(projects.readable, as, "read"))).toBe(as === member);
+      expect(await mayOpenProject(projects.readable, as)).toBe(as === member);
       const preview = assistantCapabilities.queries["chat.read"];
       for (const chat of [chats.mine, chats.lost]) {
         for (const href of [`/app/assistant?conversation=${chat.shortId}`, `/pwa/assistant/c/${chat.shortId}`]) {
@@ -260,7 +266,7 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
     test(`gives its owner the chat and its own files, but nothing of the Project, ${access}`, async () => {
       const chat = chats[key];
       const projectId = projects[key === "mine" ? "readable" : "closed"];
-      expect(Boolean(await ai.aiProjects.get(projectId, identity, "read"))).toBe(key === "mine");
+      expect(await mayOpenProject(projectId, identity)).toBe(key === "mine");
       const plan = { scope: "chat" as const, id: chat.shortId, path: "/plan.txt" };
       expect((await requireToolChat(chat.shortId, identity, "code_run")).id).toBe(chat.id);
       expect((await chatFiles.list(plan, identity)).items.map((file) => file.path)).toEqual(["/plan.txt"]);
@@ -270,9 +276,9 @@ suiteFor("database", "valkey")("a chat that was started in a Project", () => {
       await httpService.save({ conversationId: chat.shortId }, secret, identity);
       expect((await httpService.list({ conversationId: chat.shortId }, identity)).map((entry) => entry.name)).toEqual(["crm"]);
 
-      // A chat that only points to a file of the Project reaches nothing.
-      // Paths in a Project have no slash at their start; with one, every path is refused for its form alone.
-      const stored = { scope: "project" as const, id: projectId, path: "vertrag.txt" };
+      // A stored address of a file in the Project reaches nothing. Paths in a Project had no slash at their start; with
+      // one, every path is refused for its form alone.
+      const stored = JSON.parse(JSON.stringify({ scope: "project", id: projectId, path: "vertrag.txt" }));
       await expect(chatFiles.list(stored, identity)).rejects.toMatchObject({ code: "INVALID_INPUT" });
       await expect(chatFiles.read(stored, identity)).rejects.toMatchObject({ code: "INVALID_INPUT" });
       await expect(

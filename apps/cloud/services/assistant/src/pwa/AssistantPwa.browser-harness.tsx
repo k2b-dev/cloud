@@ -36,7 +36,6 @@ const chat = (id: string, title: string, minutes: number, extra: Partial<AiConve
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "robin",
   createdAt: ago(minutes + 30),
@@ -59,7 +58,7 @@ const CHATS: AiConversation[] = [
     description: "Hier sind fünf Anbieter mit Mindestmenge und Lieferzeit.",
   }),
   // Started in a Project, which no screen shows any more.
-  chat("messe", "Messe Köln: Standplan", 60 * 50, { projectId: "Prj01", description: "Der Plan passt auf 24 m² mit zwei Sitzinseln." }),
+  chat("messe", "Messe Köln: Standplan", 60 * 50, { description: "Der Plan passt auf 24 m² mit zwei Sitzinseln." }),
   chat("pflege", "Pflegehinweise für Samt", 60 * 74, { description: "Kurz gesagt: nur trocken bürsten, nie reiben." }),
 ];
 

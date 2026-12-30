@@ -5,7 +5,6 @@ import AiStateScreen from "./AiStateScreen";
 import BudgetsScreen from "./BudgetsScreen";
 import ClassesScreen from "./ClassesScreen";
 import PeopleScreen from "./PeopleScreen";
-import ProjectsScreen from "./ProjectsScreen";
 import ProvidersScreen from "./ProvidersScreen";
 import SettingsScreen from "./SettingsScreen";
 import SkillsScreen from "./SkillsScreen";
@@ -19,7 +18,6 @@ const screens: Record<string, (text: string) => JSX.Element> = {
   people: (text) => createComponent(PeopleScreen, JSON.parse(text)),
   settings: (text) => createComponent(SettingsScreen, JSON.parse(text)),
   skills: (text) => createComponent(SkillsScreen, JSON.parse(text)),
-  projects: (text) => createComponent(ProjectsScreen, JSON.parse(text)),
   usage: (text) => createComponent(UsageScreen, JSON.parse(text)),
   state: (text) => createComponent(AiStateScreen, JSON.parse(text)),
 };

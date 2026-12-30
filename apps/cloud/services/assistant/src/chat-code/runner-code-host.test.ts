@@ -564,7 +564,6 @@ test("signed chat code_run route resolves chat authority and executes through th
     id: "11111111-1111-4111-8111-111111111111",
     createdByUserId: identity.user.id,
     archivedAt: null,
-    projectId: null,
   } as Awaited<ReturnType<typeof codeExecution.aiConversations.getConversation>>);
   const invocation = chatCodeToolRoutes.routes.filter((route) => route.path === "/code_run")[1];
   if (!invocation) throw new Error("Missing signed invocation middleware");

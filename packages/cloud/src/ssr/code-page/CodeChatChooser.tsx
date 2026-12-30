@@ -18,7 +18,7 @@ type Listed = { query: string; chats: Chat[] };
 
 /**
  * The owner picks the chat their personal Code writes to. Only their own active chats are listed; the hint says the
- * chosen chat's project, model and files shape Gustav's answer. No new version, no approval: Core records the change
+ * chosen chat's model and files shape Gustav's answer. No new version, no approval: Core records the change
  * with its revision, and messages already waiting keep their chat.
  */
 export async function openCodeChatChooser(params: { codeId: string; binding: CodeChatBinding; text: PageText }) {

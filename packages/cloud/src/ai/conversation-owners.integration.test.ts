@@ -100,10 +100,6 @@ databaseSuite()("typed conversation ownership", () => {
         }),
       ).toMatchObject({ ok: true });
       expect(await aiConversations.updateConversationMetadata({ owner: otherOwner, conversationId: chat.id, title: "Foreign" })).toBeNull();
-      expect(await aiConversations.setConversationProject({ owner: otherOwner, conversationId: chat.id, projectId: null })).toEqual({
-        ok: false,
-        reason: "not_found",
-      });
       expect(await aiConversations.setConversationPinned({ owner: otherOwner, conversationId: chat.id, pinned: true })).toBeNull();
       expect(await aiConversations.setConversationDone({ owner: otherOwner, conversationId: chat.id, done: true })).toEqual({
         ok: false,

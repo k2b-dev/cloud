@@ -80,6 +80,9 @@ export default function AssistantQueueConnected(props: {
         reload: host().reload,
       });
       markFailed(entry.id, outcome === "not-sent");
+      // Sending again cannot help here, and a touch screen shows no tooltip: the chat's status line says what does.
+      if (outcome === "not-sent" && props.entries.find((queued) => queued.id === entry.id)?.error === "project_file_gone")
+        host().fail(texts().projectFileGone);
     } finally {
       host().setSendingId(null);
     }

@@ -1,6 +1,6 @@
-/** Invented skills and projects for the AI area's browser fixture (Skills, Projects). Neutral names, example.org. */
-import type { AiAppSkillIssue, AiProjectAdminListItem, AiSkillAdminListItem } from "@k2b/cloud/ai";
-import type { AiProjectsData, AiSkillsData } from "./content-data";
+/** Invented skills for the AI area's browser fixture. Neutral names, example.org. */
+import type { AiAppSkillIssue, AiSkillAdminListItem } from "@k2b/cloud/ai";
+import type { AiSkillsData } from "./content-data";
 import type { AiFixtureApi, AiFixtureInput } from "./fixture-types";
 
 const PER_PAGE = 100;
@@ -123,83 +123,6 @@ export const skillsFixture = (input: AiFixtureInput): AiSkillsData => {
   };
 };
 
-const project = (index: number, extra: Partial<AiProjectAdminListItem> & Pick<AiProjectAdminListItem, "name">): AiProjectAdminListItem => ({
-  id: `bbbbbbbb-0000-4000-8000-${String(index).padStart(12, "0")}`,
-  shortId: `pj${String(index).padStart(4, "0")}`,
-  description: "",
-  icon: "ti ti-folders",
-  accessCount: 6,
-  adminCount: 1,
-  createdAt: day(index + 40),
-  updatedAt: day(index),
-  ...extra,
-});
-
-const normalProjects = (): AiProjectAdminListItem[] => [
-  project(1, {
-    name: "Website-Relaunch",
-    icon: "ti ti-world",
-    description: "Texte, Struktur und Bildsprache der neuen Website.",
-    accessCount: 14,
-    adminCount: 2,
-  }),
-  project(2, { name: "Jahresabschluss 2026", icon: "ti ti-calculator", accessCount: 5, adminCount: 1 }),
-  project(3, { name: "Kundenservice", icon: "ti ti-headset", accessCount: 31, adminCount: 3 }),
-  project(4, { name: "Altes Intranet", icon: "ti ti-archive", accessCount: 2, adminCount: 0 }),
-  project(5, { name: "Messe Frühjahr", icon: "ti ti-presentation", accessCount: 9, adminCount: 1 }),
-  project(6, { name: "Forschungsantrag", icon: "ti ti-flask", accessCount: 4, adminCount: 2 }),
-  project(7, { name: "Onboarding", icon: "ti ti-user-plus", accessCount: 58, adminCount: 1 }),
-  project(8, { name: "Ausschreibung Fuhrpark", icon: "", accessCount: 3, adminCount: 0 }),
-  project(9, { name: "Vertrieb Süd", icon: "ti ti-chart-line", accessCount: 12, adminCount: 1 }),
-  project(10, { name: "Datenschutz", icon: "ti ti-shield-lock", accessCount: 7, adminCount: 2 }),
-];
-
-const worstProjects = (): AiProjectAdminListItem[] =>
-  Array.from({ length: PER_PAGE }, (_, index) =>
-    project(index + 1, {
-      name: [
-        "Gemeinsames Projekt der Arbeitsgruppen für Forschung, Lehre und Verwaltung mit einem sehr langen Namen",
-        "projekt-ohne-leerzeichen-mit-einem-sehr-langen-namen-der-nirgends-umbrechen-kann-0123456789",
-        "Z",
-        "研究プロジェクト東京",
-        "🎉 Sommerfest",
-      ][index % 5]!,
-      icon: index % 2 ? "ti ti-folders" : "",
-      accessCount: index % 4 === 0 ? 987_654 : index,
-      adminCount: index % 3 === 0 ? 0 : 12_345,
-    }),
-  );
-
-export const projectsFixture = (input: AiFixtureInput): AiProjectsData => {
-  const projects = input.state === "empty" ? [] : input.state === "worst" ? worstProjects() : normalProjects();
-  const search = (input.params.get("search") ?? "").trim();
-  const archive = search === "Archiv";
-  const shown = archive
-    ? Array.from({ length: 101 }, (_, index) => project(index + 1, { name: `Archiv ${index + 1}` }))
-    : search
-      ? projects.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase()))
-      : projects;
-  const total = input.state === "worst" ? 12_345 : shown.length;
-  const requested = Number.parseInt(input.params.get("page") ?? "1", 10);
-  const open = input.params.get("project");
-  const batch = archive ? shown.slice((requested - 1) * PER_PAGE, requested * PER_PAGE) : shown;
-  const rows = batch.map((entry) => ({ ...entry, updated: word(entry.updatedAt), created: word(entry.createdAt) }));
-  return {
-    projects: rows,
-    summary: {
-      total,
-      unmanaged: input.state === "worst" ? 4_115 : shown.filter((entry) => entry.adminCount === 0).length,
-      totalAccess: input.state === "worst" ? 98_765_432 : shown.reduce((sum, entry) => sum + entry.accessCount, 0),
-    },
-    total,
-    page: Number.isFinite(requested) && requested > 0 ? requested : 1,
-    timeZone: "Europe/Berlin",
-    perPage: PER_PAGE,
-    search,
-    open: rows.some((entry) => entry.shortId === open) ? open : null,
-  };
-};
-
 const access = [
   {
     id: "00000000-0000-4000-8000-000000000001",
@@ -217,26 +140,23 @@ const access = [
   },
 ];
 
-/** Skills and Projects API: deletes, app Skill deeds and the app version answer; `state=failwrite` refuses writes. */
+/** Skills API: deletes, app Skill deeds and the app version answer; `state=failwrite` refuses writes. */
 export const contentApi: AiFixtureApi = (request, url, state) => {
   const path = url.pathname;
-  if (!path.startsWith("/api/admin/core/ai-skills") && !path.startsWith("/api/admin/core/ai-projects")) return undefined;
-  if (request.method === "GET" && /\/ai-(projects|skills)$/.test(path)) {
-    const input = { state, params: url.searchParams, locale: "de" } as const;
-    const data = path.endsWith("skills") ? skillsFixture(input) : projectsFixture(input);
-    const rows = "skills" in data ? data.skills : data.projects;
+  if (!path.startsWith("/api/admin/core/ai-skills")) return undefined;
+  if (request.method === "GET" && /\/ai-skills$/.test(path)) {
+    const data = skillsFixture({ state, params: url.searchParams, locale: "de" });
     return Response.json({
       page: data.page,
       perPage: data.perPage,
       total: data.total,
-      items: rows.map(({ updated, created, ...row }) => ({ ...row, id: row.shortId })),
+      items: data.skills.map(({ updated, created, ...row }) => ({ ...row, id: row.shortId })),
       summary: data.summary,
     });
   }
   if (state === "failwrite" && request.method !== "GET")
     return Response.json({ message: "Synthetic fixture: the change was refused." }, { status: 409 });
   if (request.method === "GET" && /\/access$/.test(path)) return Response.json({ access });
-  if (request.method === "GET" && /\/projects$/.test(path)) return Response.json({ projects: [{ id: "p1", name: "Website-Relaunch" }] });
   if (request.method === "GET" && /\/app-version$/.test(path))
     return Response.json({
       appVersion: "d".repeat(64),

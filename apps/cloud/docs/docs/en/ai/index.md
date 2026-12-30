@@ -13,7 +13,7 @@ updated: 2026-08-18
 Cloud provides a shared runtime for model-backed features.
 
 Cloud owns one personal conversation model for every user. Core supplies the
-global `/api/ai` runtime, storage, streaming, approvals, files, Projects,
+global `/api/ai` runtime, storage, streaming, approvals, files,
 Skills, personalization, and recovery. Assistant is the standard GUI for those chats;
 applications attach Cloud resources and publish Capabilities instead of owning
 another chat silo.
@@ -37,7 +37,7 @@ knows which domain data may be disclosed and which operation is allowed now.
 | One validated background result | [`runAiStructured()`](/en/docs/ai/structured-and-background-ai) |
 | A reusable application query or action | [Capabilities](/en/docs/platform/capabilities) |
 | A local runtime-only model tool | [`defineAiTool()`](/en/docs/ai/tools-and-approvals) |
-| Conversation files, Projects, Skills, or user memory | [Files, Projects, Skills, and personalization](/en/docs/ai/files-projects-and-personalization) |
+| Conversation files, Skills, or user memory | [Files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization) |
 | Use Assistant in an editor | [Assistant in editors](/en/docs/ai/editors) |
 | Stream speech into a draft | [Live dictation](/en/docs/ai/live-dictation) |
 | Shared chat components | [Chat interface](/en/docs/ai/chat-interface) |

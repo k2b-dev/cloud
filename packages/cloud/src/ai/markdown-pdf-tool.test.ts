@@ -96,7 +96,6 @@ describe("markdown_to_pdf", () => {
     });
     if (tool.location !== "server") throw new Error("Expected server tool");
 
-    await expect(tool.run({ path: "/project/report.md" }, context as never)).rejects.toThrow("Project files are read-only");
     await expect(tool.run({ path: "/report.txt" }, context as never)).rejects.toThrow("requires a .md file");
     await expect(tool.run({ path: "/upload.md" }, context as never)).rejects.toThrow("write_file");
     await expect(tool.run({ path: "/upload.md" }, { ...context, conversationId: undefined } as never)).rejects.toThrow(

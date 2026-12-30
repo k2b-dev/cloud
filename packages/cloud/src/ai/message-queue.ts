@@ -11,14 +11,20 @@ import { isUnknownActionOutcome } from "./action-review";
 import { aiChatAccessSubject } from "./assistant-models";
 import { appendAiQueuedChatDone } from "./chat-done";
 import { assertPersonalChatWriter } from "./chat-writer";
-import { aiDraftTurnContent, editAiDraftText } from "./draft-content";
+import {
+  aiDraftTurnContent,
+  editAiDraftText,
+  hasFormerProjectFile,
+  readAiDraftContent,
+  type StoredAiDraftContentPart,
+} from "./draft-content";
 import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contracts";
-import { AI_MESSAGE_QUEUE_LIMIT, type AiStoredMessageOrigin } from "./queue-contracts";
+import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
 import { aiQueueInterruptionContext, type InterruptedStep } from "./queue-interruption-context";
 import { AI_QUEUE_RETRYABLE_ERRORS, AI_QUEUE_SWEEP_INTERVAL_MS, AI_QUEUED_START_TIMEOUT_MS, isAiQueueRetryableError } from "./queue-waits";
 import { AiQuotaError, aiQuotas } from "./quotas";
@@ -190,7 +196,7 @@ export const listQueuedMessages = async (
   const rows = await sql<
     {
       id: string;
-      content: AiDraftContentPart[];
+      content: StoredAiDraftContentPart[];
       error: string | null;
       status: string;
       origin: AiStoredMessageOrigin;
@@ -205,18 +211,21 @@ export const listQueuedMessages = async (
     rows.map((row) => row.origin),
     viewer,
   );
-  return rows.map((row, index) => ({
-    id: row.id,
-    content: row.content,
-    text: queuedText(row),
-    origin: origins[index]!,
-    state: row.send_requested_at ? "sending" : row.error ? "failed" : "pending",
-    createdAt: new Date(row.created_at).toISOString(),
-    authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
-    failed: Boolean(row.error),
-    error: row.error,
-    retrying: row.status === "pending" && row.error === "dispatch_failed",
-  }));
+  return rows.map((row, index) => {
+    const content = readAiDraftContent(row.content);
+    return {
+      id: row.id,
+      content,
+      text: queuedText({ content, origin: row.origin }),
+      origin: origins[index]!,
+      state: row.send_requested_at ? "sending" : row.error ? "failed" : "pending",
+      createdAt: new Date(row.created_at).toISOString(),
+      authorIsViewer: Boolean(viewer.userId && row.author_user_id === viewer.userId),
+      failed: Boolean(row.error),
+      error: row.error,
+      retrying: row.status === "pending" && row.error === "dispatch_failed",
+    };
+  });
 };
 
 /** What a queued entry says; one an automation or another chat wrote shows its instruction without its source data. */
@@ -250,10 +259,17 @@ export const requestQueuedMessageSendNow = async (conversationId: string, id: st
     const [conversation] =
       await tx`SELECT id FROM ai.conversations WHERE id=${conversationId}::uuid AND archived_at IS NULL FOR NO KEY UPDATE`;
     if (!conversation) return null;
-    const [entry] = await tx<{ status: string; send_requested_at: Date | null; automation_source: string | null }[]>`
-    SELECT status,send_requested_at,automation_source FROM ai.queued_messages WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
+    const [entry] = await tx<
+      { status: string; send_requested_at: Date | null; automation_source: string | null; content: StoredAiDraftContentPart[] }[]
+    >`
+    SELECT status,send_requested_at,automation_source,content FROM ai.queued_messages WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
     if (!entry || entry.status === "cancelled" || (entry.status === "failed" && entry.automation_source !== null)) return null;
     if (entry.status === "submitted" || entry.send_requested_at) return { interrupt: null };
+    // It cannot start, so it must not stop the answer that runs now either.
+    if (hasFormerProjectFile(entry.content)) {
+      await tx`UPDATE ai.queued_messages SET status='failed',error=${AI_QUEUE_PROJECT_FILE_GONE} WHERE id=${id}::uuid`;
+      return { interrupt: null };
+    }
     const [other] = await tx`SELECT id FROM ai.queued_messages WHERE conversation_id=${conversationId}::uuid
     AND status IN ('pending','failed') AND send_requested_at IS NOT NULL`;
     if (other) throw new AiMessageQueueConflict("Another queued message is being sent.");
@@ -317,8 +333,8 @@ export const enqueueAutomationChatMessage = (id: string, input: Submission, cont
 
 export const enqueueChatMessage = async (id: string, input: Submission, content: AiDraftContentPart[], db?: SQL) => {
   const enqueue = async (tx: SQL) => {
-    const [conversation] = await tx<{ draft_revision: number; project_id: string | null; created_by_user_id: string | null }[]>`
-    SELECT draft_revision, project_id, created_by_user_id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+    const [conversation] = await tx<{ draft_revision: number; created_by_user_id: string | null }[]>`
+    SELECT draft_revision, created_by_user_id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
     const subject = input.runConfig.accessSubject ?? aiChatAccessSubject(input.runConfig.actor);
     if (subject) assertPersonalChatWriter(subject, conversation.created_by_user_id);
@@ -327,8 +343,6 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
     if (existing) return;
     if (input.expectedDraftRevision !== undefined && Number(conversation.draft_revision) !== input.expectedDraftRevision)
       throw new AiMessageQueueConflict("Conversation draft changed before the message was queued.");
-    if (input.expectedProjectId !== undefined && conversation.project_id !== input.expectedProjectId)
-      throw new AiMessageQueueConflict("Conversation Project changed before the message was queued.");
     const origin = input.runConfig.writerOrigin ?? originForQueueActor(input.runConfig.actor, conversation);
     const source = automationSource(origin);
     const [count] = await tx<{ count: number; same_source: number }[]>`
@@ -423,7 +437,9 @@ export const editQueuedMessage = async (
 ): Promise<"edited" | "not_found" | "forbidden"> =>
   sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
-    const [row] = await tx<{ submission: Submission; content: AiDraftContentPart[] }[]>`SELECT submission, content FROM ai.queued_messages
+    const [row] = await tx<
+      { submission: Submission; content: StoredAiDraftContentPart[] }[]
+    >`SELECT submission, content FROM ai.queued_messages
     WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND status IN ('pending','failed')
       AND author_user_id=${source.author.user.id}::uuid
       AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed')) FOR UPDATE`;
@@ -431,7 +447,7 @@ export const editQueuedMessage = async (
     if (row.submission.runConfig.writerOrigin && row.submission.runConfig.writerOrigin.kind !== "person") return "not_found";
     if (!mayWriteIntoAiTurn(source.author, row.submission.runConfig.actor)) return "forbidden";
     // Typed text never passes for a quote; the edited message keeps the bounds of any message, quotes included.
-    const content = editAiDraftText(row.content, aiNeutralizeQuoteMarkers(text));
+    const content = editAiDraftText(readAiDraftContent(row.content), aiNeutralizeQuoteMarkers(text));
     const problem = aiDraftContentProblem(content);
     if (problem) throw new AiQueuedMessageTooLarge(problem);
     // The quotes stay as the server checked them when the message was queued.
@@ -452,7 +468,10 @@ export const editQueuedMessage = async (
       },
     };
     await tx`UPDATE ai.queued_messages SET submission = (${JSON.stringify(submission)}::text)::jsonb,
-    content = (${JSON.stringify(content)}::text)::jsonb, revision=revision+1 WHERE id = ${id}::uuid`;
+    content = (${JSON.stringify(content)}::text)::jsonb, revision=revision+1,
+    -- The edited text names the file of a former Project only as words, so the message waits like any other again.
+    status = CASE WHEN error=${AI_QUEUE_PROJECT_FILE_GONE} THEN 'pending' ELSE status END,
+    error = NULLIF(error, ${AI_QUEUE_PROJECT_FILE_GONE}) WHERE id = ${id}::uuid`;
     return "edited";
   });
 
@@ -644,6 +663,7 @@ export const drainQueuedMessages = async (
             {
               id: string;
               submission: Submission;
+              content: StoredAiDraftContentPart[];
               revision: string;
               send_requested_at: Date | string | null;
               status: string;
@@ -656,7 +676,7 @@ export const drainQueuedMessages = async (
               interruption_steps: InterruptedStep[] | null;
             }[]
           >`
-          SELECT id,submission,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages
+          SELECT id,submission,content,revision::text,send_requested_at,status,error,automation_source,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages
           WHERE conversation_id=${chat.conversation_id}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
           ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE`;
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
@@ -681,6 +701,8 @@ export const drainQueuedMessages = async (
           try {
             // Reuse the queued-turn deadline; composer entries otherwise have no expiry.
             if (dispatchExpired) throw new AiQueuedChatStartError("dispatch_failed");
+            // Its file is gone with the Project. The entry stays with its text until the person changes or removes it.
+            if (hasFormerProjectFile(row.content)) throw new AiQueuedChatStartError(AI_QUEUE_PROJECT_FILE_GONE);
             // Savepoint prevents a failed submission from committing partial turn/message writes.
             const result = await tx.savepoint(async (attempt) => {
               let input = row.submission;

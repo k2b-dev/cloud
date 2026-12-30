@@ -824,7 +824,6 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
           pinnedAt: null,
           runStatus: "idle",
           unreadCompletion: false,
-          projectId: null,
         },
       });
     }

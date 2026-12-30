@@ -1242,7 +1242,6 @@ export const codePageFixture = (state: CodePageFixtureState, locale = "de", owne
                     state: "available",
                     id: "Wk7chat",
                     title: L("Wochenbericht", "Weekly report"),
-                    project: null,
                     href: "/app/assistant?conversation=Wk7chat",
                   },
             },

@@ -5,6 +5,7 @@ import {
   AiCreateConversationInputSchema,
   AiMessageFeedbackInputSchema,
   AiMessageRetryInputSchema,
+  AiSaveConversationDraftInputSchema,
   AiSteerInputSchema,
   AiSubmitConversationDraftInputSchema,
   AiTurnInputSchema,
@@ -79,10 +80,14 @@ describe("AI HTTP input helpers", () => {
     ).toThrow(`A turn can attach at most ${AI_TURN_ATTACHMENT_MAX_ITEMS} files`);
   });
 
-  test("accepts a project only when creating a conversation", () => {
-    expect(AiCreateConversationInputSchema.parse({ projectId: "pRk234" }).projectId).toBe("pRk234");
-    expect(() => AiCreateConversationInputSchema.parse({ projectId: "11111111-1111-4111-8111-111111111111" })).toThrow();
-    expect(() => AiCreateConversationInputSchema.parse({ projectId: "meeting-summary" })).toThrow();
+  test("a client from before that still names a Project gets a chat without one, and no Project file in a draft", () => {
+    expect(AiCreateConversationInputSchema.parse({ title: "Notes", projectId: "pRk234" })).toEqual({ title: "Notes" });
+    expect(
+      AiSaveConversationDraftInputSchema.safeParse({
+        expectedRevision: 1,
+        content: [{ type: "project-file", inline: true, path: "/project/rules.md" }],
+      }).success,
+    ).toBe(false);
   });
 
   test("accepts a bounded structured launch draft and exact capability refs", () => {

@@ -197,7 +197,6 @@ suiteFor(
       userMessage: input.userMessage,
       truncateFromSeq: undefined,
       expectedDraftRevision: undefined,
-      expectedProjectId: input.expectedProjectId,
       resources: undefined,
       retrySourceTurnId: undefined,
       runConfig: {
@@ -910,19 +909,18 @@ suiteFor(
     expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toBeNull();
   });
 
-  test("a Project change during preparation refuses the stale snapshot before admission", async () => {
-    const { prepare, prepareTurn } = await setup();
+  test("a chat that came from a Project takes the message, although nobody may read that Project any more", async () => {
+    const { prepare } = await setup();
     const projectId = "4f000000-0000-4000-8000-000000000008";
-    await sql`INSERT INTO ai.projects(id,short_id,name) VALUES(${projectId}::uuid,'Proj4f','Changed Project')`;
-    prepare.mockImplementationOnce(async (input) => {
-      const prepared = await prepareTurn(input);
-      await sql`UPDATE ai.conversations SET project_id=${projectId}::uuid WHERE id=${chat.id}::uuid`;
-      return prepared;
-    });
-    expect(await invoke()).toMatchObject({ ok: false, error: { code: "chat_changed", status: 409 } });
-    expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toBeNull();
-    const [run] = await sql<{ cost: string }[]>`SELECT ai_reference_cost::text AS cost FROM code.runs WHERE id=${runId}::uuid`;
-    expect(Number(run?.cost)).toBe(0);
+    await sql`INSERT INTO ai.projects(id,short_id,name,instructions,default_model)
+      VALUES(${projectId}::uuid,'Proj4f','Former Project','Answer in rhymes.','{"id":"model-of-the-project"}') ON CONFLICT (id) DO NOTHING`;
+    await sql`UPDATE ai.conversations SET project_id=${projectId}::uuid WHERE id=${chat.id}::uuid`;
+    expect(await invoke()).toMatchObject({ ok: true, data: { data: { status: "queued" } } });
+    // Neither the model nor the instructions of the Project reach the turn.
+    expect(prepare.mock.calls[0]?.[0].model).toBeUndefined();
+    expect(JSON.stringify(prepare.mock.calls[0]?.[0])).not.toMatch(/rhymes|model-of-the-project|project/i);
+    await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
+    expect(await aiConversations.getLatestTurn({ conversationId: chat.id })).toMatchObject({ status: "queued" });
   });
 
   test.each(["pending", "failed"] as const)("a %s queued message stays ahead of the accepted send", async (status) => {
@@ -1535,15 +1533,13 @@ suiteFor(
     const sent = await invoke();
     if (!sent.ok) throw new Error(sent.error.message);
     const id = dataSchema.parse(sent.data.data).id;
-    // The chat changes its Project while the Code message waits: the start fails for good.
-    const projectId = "4f000000-0000-4000-8000-0000000004a1";
-    await sql`INSERT INTO ai.projects(id,short_id,name) VALUES(${projectId}::uuid,'Proj4g','Moved Project') ON CONFLICT (id) DO NOTHING`;
-    await sql`UPDATE ai.conversations SET project_id=${projectId}::uuid WHERE id=${chat.id}::uuid`;
+    // The chat goes to the archive while the Code message waits: the start fails for good.
+    await sql`UPDATE ai.conversations SET archived_at=now() WHERE id=${chat.id}::uuid`;
     await drainQueuedMessages(async () => {}, chat.id, validateQueuedChatStart);
-    expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "chat_changed" } } } });
+    expect(await read(id)).toMatchObject({ ok: true, data: { data: { message: { status: "failed", reason: "chat_unavailable" } } } });
     // Refused, it no longer holds the person's other chats.
     const elsewhere = await aiConversations.createConversation({ ownerUserId: owner });
-    expect((await invoke(elsewhere.shortId, ctx("after-move"))).ok).toBeTrue();
+    expect((await invoke(elsewhere.shortId, ctx("after-archive"))).ok).toBeTrue();
     // A Code message whose run is gone is withdrawn with its own reason.
     await setup();
     const gone = await invoke();

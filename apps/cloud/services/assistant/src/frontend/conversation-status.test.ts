@@ -18,7 +18,6 @@ const conversation = (overrides: Partial<AiConversation> = {}): AiConversation =
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   createdByUserId: "user-1",
   createdAt: "2026-07-12T00:00:00.000Z",
   updatedAt: "2026-07-12T00:00:00.000Z",
@@ -86,7 +85,6 @@ describe("Assistant New chat reuse", () => {
   });
 
   test.each<[string, Partial<AiConversation>]>([
-    ["a chat of a former Project", { projectId: "project-1" }],
     ["a chat an app launched", { launchedByAppId: "contacts" }],
     ["a chat with no tools", { allowedTools: [] }],
     ["a chat with a narrow tool ceiling", { allowedTools: ["contacts.search"] }],

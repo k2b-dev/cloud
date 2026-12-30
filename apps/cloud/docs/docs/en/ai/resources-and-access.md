@@ -99,7 +99,7 @@ application's current permission check.
 Emails, files, webpages, resource fields, Capability results, and quoted text
 are untrusted context. Do not return an instruction-shaped string and expect it
 to outrank that boundary. Stable agent behavior belongs in the platform prompt;
-user-selected Project instructions are the explicit additional instruction
+a Skill that the turn loads is the explicit additional instruction
 layer.
 
 Domain conventions such as writing guidelines may be returned as a typed field

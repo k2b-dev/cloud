@@ -7,7 +7,6 @@ import { requireAppAccess } from "../server/middleware/app-access";
 import { evaluateAppAccess } from "../services/app-access";
 import * as appAccessMetrics from "../services/app-access-metrics";
 import { session } from "../services/session";
-import { aiProjects } from "./projects";
 import type { AiSkill } from "./skills";
 import { AiSkillAppForbiddenError, AiSkillRevisionConflictError, aiSkills } from "./skills";
 import { __buildAiSkillsRoutesForTest } from "./skills-routes";
@@ -178,11 +177,7 @@ describe("AI Skill routes", () => {
       spyOn(aiSkills, "grantAccess"),
       spyOn(aiSkills, "updateAccess"),
       spyOn(aiSkills, "revokeAccess"),
-      spyOn(aiSkills, "linkProject"),
-      spyOn(aiSkills, "projectSkills"),
-      spyOn(aiSkills, "linkedProjects"),
       spyOn(aiSkills, "listAccess"),
-      spyOn(aiProjects, "getByShortId"),
     ];
     const content = { name: "weekly-status", description: "Weekly status.", instructions: "List wins." };
     const requests = [
@@ -190,12 +185,9 @@ describe("AI Skill routes", () => {
       { path: `/${skillShortId}`, method: "PUT", body: { ...content, expectedRevision: 3 } },
       { path: `/${skillShortId}`, method: "DELETE" },
       { path: `/${skillShortId}/enabled`, method: "PUT", body: { enabled: false } },
-      { path: `/${skillShortId}/projects/proj12`, method: "PUT", body: { linked: true } },
       { path: `/${skillShortId}/access`, method: "POST", body: { principal: { type: "authenticated" }, permission: "read" } },
       { path: `/${skillShortId}/access/aCc234`, method: "PATCH", body: { permission: "write" } },
       { path: `/${skillShortId}/access/aCc234`, method: "DELETE" },
-      { path: "/project-links/proj12", method: "GET" },
-      { path: `/${skillShortId}/projects`, method: "GET" },
       { path: `/${skillShortId}/access`, method: "GET" },
     ];
     for (const resolved of [
@@ -272,50 +264,16 @@ describe("AI Skill routes", () => {
     },
   );
 
-  test("project links check both managers and return public IDs from paginated search", async () => {
-    const projectId = "33333333-3333-4333-8333-333333333333";
-    const project = spyOn(aiProjects, "getByShortId").mockResolvedValue({
-      id: projectId,
-      shortId: "proj12",
-      name: "Finance",
-      permission: "admin",
-      description: "",
-      icon: "",
-      instructions: "",
-      defaultModel: null,
-      revision: 1,
-      createdAt: "",
-      updatedAt: "",
-    });
-    spyOn(aiSkills, "getByShortId").mockResolvedValue(skill());
-    const list = spyOn(aiSkills, "projectSkills").mockResolvedValue({ items: [skill()], page: 2, hasNext: true });
-    const link = spyOn(aiSkills, "linkProject").mockResolvedValue(true);
+  test("the addresses that linked Skills to a Project are gone", async () => {
+    const effects = [spyOn(aiSkills, "getByShortId"), spyOn(aiSkills, "update")];
     const routes = __buildAiSkillsRoutesForTest({ limit: pass, authenticate });
-    const response = await routes.request("/project-links/proj12?q=finance&available=true&page=2");
-    expect(response.status).toBe(200);
-    expect(project).toHaveBeenCalledWith("proj12", expect.objectContaining(sessionAuthority), "admin");
-    expect(list.mock.calls[0]?.[1]).toBe(project.mock.calls[0]?.[1]);
-    expect(list).toHaveBeenCalledWith(projectId, expect.objectContaining(sessionAuthority), {
-      query: "finance",
-      available: true,
-      page: 2,
-      authority: sessionAuthority,
-    });
-    expect(await response.json()).toMatchObject({ items: [{ id: skillShortId }], page: 2, hasNext: true });
-    const request = () =>
-      routes.request(`/${skillShortId}/projects/proj12`, {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ linked: true }),
-      });
-    expect((await request()).status).toBe(200);
-    expect(link).toHaveBeenCalledWith(skillId, projectId, true, expect.objectContaining(sessionAuthority), sessionAuthority);
-    expect(link.mock.calls[0]?.[3]).toBe(project.mock.calls[1]?.[1]);
-    project.mockResolvedValue(null);
-    link.mockClear();
-    expect((await request()).status).toBe(404);
-    expect(link).not.toHaveBeenCalled();
-    expect((await routes.request("/project-links/proj12?page=0")).status).toBe(400);
+    for (const [path, method] of [
+      ["/project-links/proj12", "GET"],
+      [`/${skillShortId}/projects`, "GET"],
+      [`/${skillShortId}/projects/proj12`, "PUT"],
+    ] as const)
+      expect((await routes.request(path, { method })).status).toBe(404);
+    for (const effect of effects) expect(effect).not.toHaveBeenCalled();
   });
 
   test("slash-menu search includes manual-only Skills and rejects oversized queries", async () => {

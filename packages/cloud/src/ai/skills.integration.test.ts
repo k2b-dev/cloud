@@ -1,11 +1,14 @@
-import { beforeAll, expect, test } from "bun:test";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import * as registry from "../_internal/registry";
+import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
+import type { RequestAuthority } from "../server";
 import { accessRevision } from "../server/services/access-revision";
 import { migrateCloudAi } from "./migrate";
-import { aiProjects } from "./projects";
-import { userResourceContext } from "./projects.test-fixture";
-import { AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
+import { insertFormerProject, insertFormerProjectGrant, userResourceContext } from "./projects.test-fixture";
+import { createAiShortId } from "./short-id";
+import { AiSkillAppForbiddenError, AiSkillInputError, AiSkillRevisionConflictError, aiSkills } from "./skills";
 import { aiConversations } from "./store";
 
 const insertUser = async (label: string): Promise<string> => {
@@ -99,28 +102,17 @@ databaseSuite()("aiSkills (integration)", () => {
       description: "Private skill.",
       instructions: "Private instructions.",
     });
-    const project = await aiProjects.create({ subject: userResourceContext(owner), name: "Authenticated project" });
+    // The migration still closes the stored grants of a former Project the same way.
+    const project = await insertFormerProject({ [userId]: "admin" });
     const grants = await sql<
       { id: string }[]
     >`INSERT INTO auth.access (permission, authenticated_only) VALUES ('read', false), ('write', false), ('read', false) RETURNING id`;
     try {
       await sql`INSERT INTO ai.skill_access(skill_id, access_id, short_id) VALUES (${skill.id}::uuid, ${grants[0]!.id}::uuid, 'Aut234')`;
       await sql`INSERT INTO ai.project_access(project_id, access_id, short_id) VALUES (${project.id}::uuid, ${grants[1]!.id}::uuid, 'Aut234')`;
-      await aiProjects.createKnowledge(project.id, userResourceContext(owner), { title: "Private", content: "Private knowledge" });
-      await aiProjects.writeFile(project.id, userResourceContext(owner), {
-        path: "private.txt",
-        mediaType: "text/plain",
-        bytes: new TextEncoder().encode("Private file"),
-      });
       expect(await aiSkills.get(skill.id, null)).toBeNull();
       expect(await aiSkills.list(null)).toEqual([]);
       expect((await aiSkills.search(null, "private")).skills).toEqual([]);
-      expect(await aiProjects.get(project.id, null)).toBeNull();
-      expect(await aiProjects.list(null)).toEqual([]);
-      expect(await aiProjects.listKnowledge(project.id, null)).toEqual([]);
-      expect(await aiProjects.listFiles(project.id, null)).toEqual([]);
-      expect(await aiProjects.readFileByPath(project.id, "private.txt", null)).toBeNull();
-      expect(await aiProjects.createKnowledge(project.id, null, { title: "Bad", content: "Anonymous" })).toBeNull();
       await expect(
         aiSkills.grantAccess(skill.id, userResourceContext(owner), { principal: { type: "public" }, permission: "read" }),
       ).rejects.toThrow();
@@ -139,118 +131,155 @@ databaseSuite()("aiSkills (integration)", () => {
       ).toEqual({
         type: "authenticated",
       });
-      expect(
-        (await aiProjects.listAccess(project.id, userResourceContext(owner)))?.find((entry) => entry.shortId === "Aut234")?.principal,
-      ).toEqual({
-        type: "authenticated",
-      });
       expect(await aiSkills.get(skill.id, null)).toBeNull();
-      expect(await aiProjects.get(project.id, null)).toBeNull();
     } finally {
       await aiSkills.admin.delete(skill.id);
-      await aiProjects.admin.delete(project.id);
+      await sql`DELETE FROM ai.projects WHERE id = ${project.id}::uuid`;
       await sql`DELETE FROM auth.access WHERE id = ${grants[2]!.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
 
-  test("Project links grant read/use and survive their creator losing access", async () => {
-    const ownerId = await insertUser("project-owner"),
-      memberId = await insertUser("project-member"),
-      successorId = await insertUser("successor");
-    const owner = { type: "user" as const, userId: ownerId },
-      member = { type: "user" as const, userId: memberId },
-      successor = { type: "user" as const, userId: successorId };
+  type Way = { way: string; own?: true; grant?: "person" | "group" | "everyone"; app?: true; offered?: false };
+  /** Every way a person reaches a Skill, and the one that ended with the Projects. */
+  const ways: Way[] = [
+    { way: "made by the person", own: true },
+    { way: "shared with the person", grant: "person" },
+    { way: "shared with a group of the person", grant: "group" },
+    { way: "shared with everyone signed in", grant: "everyone" },
+    { way: "installed by an app", app: true },
+    { way: "nobody shared", offered: false },
+  ];
+  for (const { way, own = false, grant, app: fromApp, offered = true } of ways)
+    for (const beside of [false, true])
+      test(`a Skill ${way}${beside ? ", with a Project that links it," : ""} is offered ${offered ? "everywhere" : "nowhere"}`, async () => {
+        const suffix = crypto.randomUUID();
+        const ownerId = await insertUser("way-owner"),
+          memberId = await insertUser("way-member");
+        const subject = userResourceContext({ type: "user", userId: memberId });
+        const authority: RequestAuthority = { ...subject, credentialKind: "session", scopes: [] };
+        const app: AppRegistryEntry = {
+          id: `way-${suffix}`,
+          name: "Inventory",
+          description: "Fixture",
+          icon: "ti ti-box",
+          routes: [],
+          baseUrl: "http://inventory.invalid",
+          access: { kind: "signedIn" },
+        };
+        const apps = spyOn(registry, "listApps").mockResolvedValue([app]);
+        const skill = await aiSkills.create({
+          subject: own ? subject : userResourceContext({ type: "user", userId: ownerId }),
+          name: `way-${suffix}`,
+          description: "Counts the boxes.",
+          instructions: "Count every box twice.",
+        });
+        const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,provider,name,description)
+          VALUES(${`way-${suffix}`},'local','Way','Way') RETURNING id`;
+        await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${memberId}::uuid,${group!.id}::uuid)`;
+        const conversation = await aiConversations.createConversation({ ownerUserId: memberId });
+        const [earlier, turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns(short_id,conversation_id,status,created_at)
+          VALUES(${`before-${suffix}`},${conversation.id}::uuid,'completed','2026-11-01T00:00:00Z'),
+            (${`now-${suffix}`},${conversation.id}::uuid,'queued','2026-11-02T00:00:00Z') RETURNING id`;
+        const project = beside ? await insertFormerProject({ [ownerId]: "admin", [memberId]: "write" }) : null;
+        try {
+          if (grant) {
+            const person = grant === "person" ? memberId : null;
+            const groupId = grant === "group" ? group!.id : null;
+            const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,group_id,authenticated_only,permission)
+              VALUES(${person}::uuid,${groupId}::uuid,${!person && !groupId},'read') RETURNING id`;
+            await sql`INSERT INTO ai.skill_access(skill_id,access_id,short_id) VALUES(${skill.id}::uuid,${row!.id}::uuid,${createAiShortId()})`;
+          }
+          if (fromApp) {
+            // An app installs its Skill together with a grant for everyone who is signed in.
+            await aiSkills.admin.grantAccess(skill.id, { principal: { type: "authenticated" }, permission: "read" });
+            await sql`INSERT INTO ai.app_skills(key,app_id,app_name,name,skill_id,available)
+              VALUES(${`app:${app.id}/${skill.name}`},${app.id},${app.name},${skill.name},${skill.id}::uuid,true)`;
+          }
+          if (project) {
+            await sql`INSERT INTO ai.project_skills(project_id,skill_id) VALUES(${project.id}::uuid,${skill.id}::uuid)`;
+            await insertFormerProjectGrant(project.id, {}, "read");
+          }
+          // An earlier turn of this chat loaded the Skill, while the Project still gave it.
+          await sql`INSERT INTO ai.turn_skill_snapshots(turn_id,skill_id,skill_name,description,revision,instructions,files)
+            SELECT ${earlier!.id}::uuid,id,name,description,revision,instructions,
+              jsonb_build_array(jsonb_build_object('path',name||'/SKILL.md','content','Count every box twice.')) FROM ai.skills WHERE id=${skill.id}::uuid`;
+
+          const found = (entries: { id: string }[]) => entries.some((entry) => entry.id === skill.id);
+          expect({
+            open: Boolean(await aiSkills.getByShortId(skill.shortId, subject, "read", authority)),
+            named: Boolean(await aiSkills.getByName(skill.name, subject, "read", authority)),
+            list: found(await aiSkills.list(subject, { authority })),
+            // The menu behind "/" asks the same search.
+            search: found((await aiSkills.search(subject, skill.name, 30, { authority })).skills),
+            tool: Boolean(await aiSkills.loadForTurn(turn!.id, skill.name, subject, authority)),
+            selected: Boolean(await aiSkills.loadForTurn(turn!.id, { id: skill.shortId }, subject, authority)),
+            files: (await aiSkills.listTurnFiles(earlier!.id, subject, authority)).length > 0,
+            file: Boolean(await aiSkills.readTurnFile(earlier!.id, `${skill.name}/SKILL.md`, subject, authority)),
+          }).toEqual({
+            open: offered,
+            named: offered,
+            list: offered,
+            search: offered,
+            tool: offered,
+            selected: offered,
+            files: offered,
+            file: offered,
+          });
+          // The Project gives nobody more than the grant itself does.
+          const toEdit = aiSkills.getByShortId(skill.shortId, subject, "write", authority);
+          if (fromApp) await expect(toEdit).rejects.toBeInstanceOf(AiSkillAppForbiddenError);
+          else expect(Boolean(await toEdit)).toBe(own);
+        } finally {
+          apps.mockRestore();
+          await sql`DELETE FROM ai.app_skills WHERE app_id=${app.id}`;
+          await aiSkills.admin.delete(skill.id);
+          if (project) await sql`DELETE FROM ai.projects WHERE id=${project.id}::uuid`;
+          await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
+          await sql`DELETE FROM auth.groups WHERE id=${group!.id}::uuid`;
+          await sql`DELETE FROM auth.users WHERE id IN (${ownerId}::uuid,${memberId}::uuid)`;
+        }
+      });
+
+  test("a shared Skill gives read and use only, and a person can switch it off for themselves", async () => {
+    const ownerId = await insertUser("share-owner"),
+      memberId = await insertUser("share-member");
+    const owner = userResourceContext({ type: "user", userId: ownerId }),
+      member = userResourceContext({ type: "user", userId: memberId });
     const skill = await aiSkills.create({
-      subject: userResourceContext(owner),
-      name: `project-skill-${crypto.randomUUID()}`,
+      subject: owner,
+      name: `shared-skill-${crypto.randomUUID()}`,
       description: "A reconciliation workflow.",
       instructions: "Reconcile statements.",
     });
-    const project = await aiProjects.create({ subject: userResourceContext(owner), name: "Linked skills" });
     const conversation = await aiConversations.createConversation({ ownerUserId: memberId });
     const [turn] = await sql<
       { id: string }[]
     >`INSERT INTO ai.turns(short_id,conversation_id,status) VALUES(${`skill-${crypto.randomUUID()}`},${conversation.id}::uuid,'queued') RETURNING id`;
+    const file = `${skill.name}/SKILL.md`;
+    const found = async () => (await aiSkills.search(member, "reconciliation")).skills.some((item) => item.id === skill.id);
     try {
-      await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-        principal: { type: "user", userId: memberId },
-        permission: "read",
-      });
-      expect(await aiSkills.linkProject(skill.id, project.id, true, userResourceContext(member))).toBe(false);
-      expect(
-        (await aiSkills.projectSkills(project.id, userResourceContext(owner), { available: true, query: "reconciliation" }))?.items.map(
-          (item) => item.id,
-        ),
-      ).toContain(skill.id);
-      expect(await aiSkills.projectSkills(project.id, userResourceContext(member), { available: true })).toBeNull();
-      expect(await aiSkills.linkProject(skill.id, project.id, true, userResourceContext(owner))).toBe(true);
-      expect((await aiSkills.projectSkills(project.id, userResourceContext(owner), { available: true }))?.items).toEqual([]);
-      expect((await aiSkills.projectSkills(project.id, userResourceContext(member)))?.items).toMatchObject([
-        { id: skill.id, permission: "read" },
-      ]);
-      expect((await aiSkills.get(skill.id, userResourceContext(member)))?.permission).toBe("read");
-      expect(await aiSkills.get(skill.id, userResourceContext(member), "write")).toBeNull();
-      expect(await aiSkills.listAccess(skill.id, userResourceContext(member))).toBeNull();
-      expect((await aiSkills.search(userResourceContext(member), "reconciliation")).skills.map((item) => item.id)).toContain(skill.id);
+      const grant = await aiSkills.grantAccess(skill.id, owner, { principal: { type: "user", userId: memberId }, permission: "read" });
+      expect((await aiSkills.get(skill.id, member))?.permission).toBe("read");
+      expect(await aiSkills.get(skill.id, member, "write")).toBeNull();
+      expect(await aiSkills.listAccess(skill.id, member)).toBeNull();
+      expect(await found()).toBe(true);
       expect(await aiSkills.get(skill.id, null)).toBeNull();
-      expect(await aiSkills.loadForTurn(turn!.id, skill.name, userResourceContext(member))).toMatchObject({
-        instructions: "Reconcile statements.",
-      });
-      expect(await aiSkills.listTurnFiles(turn!.id, userResourceContext(member))).toHaveLength(1);
-      await aiSkills.setEnabled(skill.id, userResourceContext(member), false);
-      expect((await aiSkills.search(userResourceContext(member), "reconciliation")).skills.map((item) => item.id)).not.toContain(skill.id);
-      expect(await aiSkills.readTurnFile(turn!.id, `${skill.name}/SKILL.md`, userResourceContext(member))).toBeNull();
-      await aiSkills.setEnabled(skill.id, userResourceContext(member), true);
-      expect(await aiSkills.readTurnFile(turn!.id, `${skill.name}/SKILL.md`, userResourceContext(member))).not.toBeNull();
-      // A link has no dependency on its creator's later grants or membership.
-      await aiSkills.grantAccess(skill.id, userResourceContext(owner), {
-        principal: { type: "user", userId: successorId },
-        permission: "admin",
-      });
-      const ownSkillGrant = (await aiSkills.listAccess(skill.id, userResourceContext(owner)))!.find(
-        (entry) => entry.principal.type === "user" && entry.principal.userId === ownerId,
-      )!;
-      await aiSkills.revokeAccess(skill.id, ownSkillGrant.id, userResourceContext(successor));
-      expect((await aiSkills.get(skill.id, userResourceContext(member)))?.permission).toBe("read");
-      expect(await aiSkills.linkedProjects(skill.id, userResourceContext(successor))).toEqual([
-        { projectId: project.id, shortId: null, name: null },
-      ]);
-      await aiProjects.grantAccess(project.id, userResourceContext(owner), {
-        principal: { type: "user", userId: successorId },
-        permission: "admin",
-      });
-      const ownProjectGrant = (await aiProjects.listAccess(project.id, userResourceContext(owner)))!.find(
-        (entry) => entry.principal.type === "user" && entry.principal.userId === ownerId,
-      )!;
-      await aiProjects.revokeAccess(project.id, ownProjectGrant.id, userResourceContext(successor));
-      expect(await aiSkills.get(skill.id, userResourceContext(owner))).toBeNull();
-      expect((await aiSkills.get(skill.id, userResourceContext(member)))?.permission).toBe("read");
-      const memberGrant = (await aiProjects.listAccess(project.id, userResourceContext(successor)))!.find(
-        (entry) => entry.principal.type === "user" && entry.principal.userId === memberId,
-      )!;
-      await aiProjects.revokeAccess(project.id, memberGrant.id, userResourceContext(successor));
-      expect(await aiSkills.get(skill.id, userResourceContext(member))).toBeNull();
-      expect(await aiSkills.listTurnFiles(turn!.id, userResourceContext(member))).toEqual([]);
-      expect(await aiSkills.readTurnFile(turn!.id, `${skill.name}/SKILL.md`, userResourceContext(member))).toBeNull();
-      await aiProjects.grantAccess(project.id, userResourceContext(successor), {
-        principal: { type: "user", userId: memberId },
-        permission: "read",
-      });
-      await aiSkills.linkProject(skill.id, project.id, false, userResourceContext(successor));
-      expect(await aiSkills.get(skill.id, userResourceContext(member))).toBeNull();
-      await aiSkills.grantAccess(skill.id, userResourceContext(successor), {
-        principal: { type: "user", userId: memberId },
-        permission: "read",
-      });
-      await aiSkills.linkProject(skill.id, project.id, true, userResourceContext(successor));
-      await aiSkills.linkProject(skill.id, project.id, false, userResourceContext(successor));
-      expect((await aiSkills.get(skill.id, userResourceContext(member)))?.permission).toBe("read");
+      expect(await aiSkills.loadForTurn(turn!.id, skill.name, member)).toMatchObject({ instructions: "Reconcile statements." });
+      expect(await aiSkills.listTurnFiles(turn!.id, member)).toHaveLength(1);
+      await aiSkills.setEnabled(skill.id, member, false);
+      expect(await found()).toBe(false);
+      expect(await aiSkills.readTurnFile(turn!.id, file, member)).toBeNull();
+      await aiSkills.setEnabled(skill.id, member, true);
+      expect(await aiSkills.readTurnFile(turn!.id, file, member)).not.toBeNull();
+      await aiSkills.revokeAccess(skill.id, grant!.id, owner);
+      expect(await aiSkills.get(skill.id, member)).toBeNull();
+      expect(await aiSkills.listTurnFiles(turn!.id, member)).toEqual([]);
+      expect(await aiSkills.readTurnFile(turn!.id, file, member)).toBeNull();
     } finally {
       await aiSkills.admin.delete(skill.id);
-      await aiProjects.admin.delete(project.id);
       await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id IN (${ownerId}::uuid,${memberId}::uuid,${successorId}::uuid)`;
+      await sql`DELETE FROM auth.users WHERE id IN (${ownerId}::uuid,${memberId}::uuid)`;
     }
   });
 

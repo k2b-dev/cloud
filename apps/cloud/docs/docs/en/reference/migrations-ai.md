@@ -5,31 +5,71 @@ section: Reference
 order: 1254
 description: Apply the ai and code migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # AI and Code migrations
 
 Continue from [Deprecations and migrations](/en/docs/reference/deprecations-and-migrations).
 
-## Projects are gone from the Assistant and the CLI
+## Projects are gone
 
-**Breaking:** No page of the Assistant and no command of `cld` shows a Project any more. Chats
-that were started in a Project stay in the chat list of their owner. Remove these from your
-scripts and applications:
+**Breaking:** Cloud has no Projects any more. Chats that were started in a Project stay in the
+chat list of their owner and answer without it: a new answer contains no instructions, knowledge,
+files, references, or default model of the Project. The owner can go on also when they had lost
+their access to the Project. Nobody else gets access to the chat.
+
+The stored Projects, their knowledge, files, links and grants, and the Project of a chat stay in the
+database. Nothing in Cloud shows or changes them. You need no migration.
+
+Remove these from your scripts and applications:
 
 | Removed | What to do |
 | --- | --- |
-| `cld assistant projects …` | Remove the call. There is no other command for it. |
+| `cld assistant projects …`, `cld admin ai projects …` | Remove the call. There is no other command for it. |
 | `--project` of `cld assistant` and `cld assistant chats create` | Remove the option. Put instructions that you reuse into a Skill. |
 | `/project` in an interactive chat and in `cld acp` | Nothing to do. |
 | Query `assistant.project.search` and search tag `assistant-project` | Remove the call or the search context. |
-| Type `assistant.project` | Remove it as a scope of `assistant.chat.search` and `openGlobalSearch`. A stored reference shows as not available. |
+| Types `assistant.project` and `core.ai.project` | Remove them as a scope of `assistant.chat.search` and `openGlobalSearch`, and as the target of an account lookup. A stored reference shows as not available. |
 | `project` in the answer of `assistant.chat.read`, `projectId` in the JSON of `cld assistant chats diagnose` | Do not read the field. |
-| `GET /api/assistant/workspace/projects/<id>/context` | Remove the call. |
-| `scope: "project"` in `code_files`, `code_file_stat`, and `code_file_copy` | Use `scope: "chat"`. |
+| `scope: "project"` in `code_files`, `code_file_stat`, `code_file_copy`, and `AiFileLocationSchema` | Use `scope: "chat"`. |
+| Tools `search_project` and `read_project_knowledge`, folder `/project` of the file tools | Attach the file to the chat, or put the text into a Skill. |
+| `project` in the input of `core.ai.chat.create` | Leave it out. With `project` the call fails with `BAD_INPUT`. |
+| `chat.project` in the answer of `core.code.chat_binding.read` | Do not read the field. |
+| Error code `chat_changed` | No call returns it any more. |
 
-The stored Projects stay in the database, and `/api/ai/projects` and `aiProjects` still work.
+These HTTP routes and fields are gone:
+
+| Removed | What to do |
+| --- | --- |
+| `/api/ai/projects` and everything below it | Remove the call. |
+| `/api/admin/core/ai-projects` and everything below it | Remove the call. |
+| `PUT /api/ai/conversations/<id>/project` | Remove the call. |
+| `GET /api/ai/skills/<id>/projects`, `PUT /api/ai/skills/<id>/projects/<id>`, `GET /api/ai/skills/project-links/<id>` | Share the Skill directly. |
+| `GET /api/assistant/workspace/projects/<id>/context` | Remove the call. |
+| `projectId` when you create a chat | Leave it out. Cloud ignores the field and creates an ordinary chat. |
+| `projectId` and `unassigned` when you list chats | Leave them out. |
+| `projectId` of a conversation | Do not read the field. |
+| Draft part `project-file` | Leave it out. A request with it gets `400`. |
+
+And these exports of `@k2b/cloud`:
+
+| Entry | Removed |
+| --- | --- |
+| `@k2b/cloud/ai` | `aiProjects`, `aiProjectsRoutes`, `AiProjectsRoutes`, `AiProject`, `AiProjectAccess`, `AiProjectAdminListItem`, `AiProjectAdminSummary`, `AiProjectFile`, `AiProjectKnowledge`, `AiProjectPermission`, `AiProjectReference`, `AiProjectPromptSnapshot`, and the constants `AI_PROJECT_…_MAX_CHARS` and `AI_PROJECT_FILE_MAX_BYTES` |
+| `@k2b/cloud/ai` | `aiSkills.projectSkills`, `aiSkills.linkProject`, `aiSkills.linkedProjects`, `aiSkills.admin.linkedProjects`, `aiConversations.setConversationProject`, and `projects` in the answer of `loadPublicAiSkill` |
+| `@k2b/cloud/ai/browser` | `AI_PROJECT_FILE_MOUNT` |
+| `@k2b/cloud/ai/runtime` | `project` and `expectedProjectId` in the input of `prepareAiChatTurn`, and the reason `project_unavailable` of `AiConversationCreationError` |
+| `@k2b/cloud/ai/tools` | `projectFiles` in the input of the tool factories |
+
+Three things can surprise people:
+
+- **A waiting message with a file of a Project** is not sent. It keeps its text and says why. The
+  person edits it and sends it again. In the API, its `error` is `project_file_gone`.
+- **A Skill that a person could use only through a Project** is no longer offered to them, also not in
+  a chat that loaded it before. That chat still answers. To give the Skill back, share it directly.
+- **A key of `core.ai.chat.create` that was used with a Project** does not find its chat again. The
+  call fails with `IDEMPOTENCY_CONFLICT`. Use a new key.
 
 ## Tables for agents
 
@@ -331,7 +371,7 @@ the Cloud items used in them; it holds only Assistant data, not which apps
 have data for the user. Suggestion limits, organization instructions, and a
 user's request for no suggestions still take precedence, and the instruction
 repeats them. No setting changes; scheduled task runs are unaffected. See
-[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+[Turn recurring work into a Skill](/en/docs/ai/files-skills-and-personalization#turn-recurring-work-into-a-skill).
 
 ## AI provider behavior with Nessi 0.17
 
@@ -376,9 +416,9 @@ unmodified copy that is already linked to its template updates at the next
 start; a customized one shows **Update available** under **Admin > AI >
 Skills**. An older copy without a template link stays unchanged until an
 administrator selects **Link to template**, as described in
-[Update and override app Skills](/en/docs/ai/files-projects-and-personalization#update-and-override-app-skills).
+[Update and override app Skills](/en/docs/ai/files-skills-and-personalization#update-and-override-app-skills).
 No setting changes. See
-[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+[Turn recurring work into a Skill](/en/docs/ai/files-skills-and-personalization#turn-recurring-work-into-a-skill).
 
 ## Assistant may end a reply with one offer
 
@@ -389,7 +429,7 @@ Scheduled task runs do not get these sections. Organization instructions that
 ask for no suggestions, or for a different closing, take precedence; review
 existing organization instructions that mention offers or follow-up questions.
 The model also keeps intermediate files below the chat folder `/temp/`. See
-[Files, Projects, Skills, and personalization](/en/docs/ai/files-projects-and-personalization#what-the-model-knows-about-the-chat).
+[Files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization#what-the-model-knows-about-the-chat).
 
 ## Failed Assistant turns say why and how to go on
 
@@ -431,7 +471,7 @@ moves to version 3. An unmodified installation updates at the next start. A
 customized copy keeps its content and shows **Update available** under
 **Admin > AI > Skills** until an administrator resets it. No setting changes.
 Scheduled chat routines are now retired. See
-[Turn recurring work into a Skill](/en/docs/ai/files-projects-and-personalization#turn-recurring-work-into-a-skill).
+[Turn recurring work into a Skill](/en/docs/ai/files-skills-and-personalization#turn-recurring-work-into-a-skill).
 
 ## Assistant offers code tools in every turn and says why a tool is missing
 
@@ -575,7 +615,7 @@ and they can turn learning off at any time. Saving **Use personalization** alone
 no longer records a learning choice. Learning needs AI and a usable background
 model, reads only private chats, and stays within the monthly budget described
 in
-[Personalization](/en/docs/ai/files-projects-and-personalization#use-personalization-for-durable-user-context).
+[Personalization](/en/docs/ai/files-skills-and-personalization#use-personalization-for-durable-user-context).
 
 Learning now considers only private-chat turns that finish while it is on.
 When Core first starts this release, it marks every earlier turn and workflow
@@ -654,7 +694,7 @@ owner.
 Core now serves AI live updates on the shared live layer, at the same path
 `/api/ai/live`, with one channel, `user`. Database triggers on the AI tables
 write them to the platform outbox in the transaction of each change; who
-receives a Project change is still decided when it is written. The visible
+receives a change is decided when it is written. The visible
 conversation streams over SSE in the browser too, from
 `/api/ai/conversations/:id/stream`, as in the CLI. A returning tab replays the
 updates it missed instead of reloading every Assistant view. See
@@ -766,6 +806,5 @@ Replace `requestedModelId` and `modelProfileId` request fields with
 `model: { class: "balanced" }` or `model: { id: "variant-id" }`.
 Structured results expose `model: AiResolvedModelRef`. Public history and
 accounting fields use `modelId`; historical SQL columns keep their names.
-Project defaults are `defaultModel: AiModelRequest | null`, and personal
-selection is `selection: AiModelRequest | null`. Old pricing/settings CLI
+Personal selection is `selection: AiModelRequest | null`. Old pricing/settings CLI
 commands are replaced by `admin ai models update` and `admin ai variants update`.

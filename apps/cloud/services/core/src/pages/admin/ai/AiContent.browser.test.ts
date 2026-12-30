@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../../../../packages/ui/test/browser";
 import { aiAreaBrowserFixture, visibleLoaders } from "./AiArea.browser-fixture";
 
-// AI › Skills and Projects on v2: the lists keep the layout rules at every width (also with the worst data), an entry
+// AI › Skills on v2: the list keeps the layout rules at every width (also with the worst data), an entry
 // opens beside the list by its address, and every deed (delete, compare and reset, bring back an app Skill, search,
 // pages) reaches its API only after the person agrees.
 setDefaultTimeout(20_000);
@@ -36,16 +36,14 @@ afterAll(async () => {
   fixture?.close();
 });
 
-test("Skills and Projects keep the v2 rules at every width, with no loader in the first picture", async () => {
+test("Skills keep the v2 rules at every width, with no loader in the first picture", async () => {
   const paths = [
     "sec=skills",
     "sec=skills&skill=sk0004",
     "sec=skills&state=empty",
     "sec=skills&state=worst",
     "sec=skills&state=worst&skill=sk0002",
-    "sec=projects",
-    "sec=projects&project=pj0004",
-    "sec=projects&state=worst&page=3",
+    "sec=skills&state=worst&page=3",
   ];
   for (const path of paths)
     for (const width of [1440, 1024, 390]) {
@@ -149,17 +147,12 @@ test("the search sends its words in the address and Escape shows all Skills agai
   expect(errors).toEqual([]);
 });
 
-test("a Project opens beside the list and is deleted after one question", async () => {
-  await goto("sec=projects");
-  await main().getByRole("link", { name: "Altes Intranet" }).click();
-  await page.waitForURL(/project=pj0004/);
-  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
-  expect(await main().getByText("Niemand kann ändern, wer in diesem Projekt arbeitet.", { exact: false }).isVisible()).toBe(true);
-  await main().getByRole("button", { name: "Aktionen für Altes Intranet" }).click();
-  await page.getByRole("menuitem", { name: "Projekt löschen" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Löschen", exact: true }).click();
-  await page.waitForURL((url) => !url.search.includes("project="));
-  expect(sent("DELETE", "/api/admin/core/ai-projects/pj0004")).toHaveLength(1);
+test("an old address of the Projects leads to the start of the AI administration", async () => {
+  await goto("sec=projects&project=pj0004");
+  const former = await main().innerText();
+  await goto("");
+  expect(former).toBe(await main().innerText());
+  expect(former).not.toContain("pj0004");
   expect(errors).toEqual([]);
 });
 
@@ -184,36 +177,31 @@ const scrollContent = () =>
       element.scrollTop = element.scrollHeight;
     });
 
-for (const [section, key, id] of [
-  ["skills", "skill", "sk0101"],
-  ["projects", "project", "pj0101"],
-] as const)
-  for (const width of [1440, 390])
-    test(`content continuation for ${section} preserves the search, link and selection at ${width}px`, async () => {
-      const calls: string[] = [];
-      const path = `/api/admin/core/ai-${section}`;
-      page.on("request", (request) => {
-        const url = new URL(request.url());
-        if (url.pathname === path) calls.push(url.search);
-      });
-      await goto(`sec=${section}&search=Archiv`, width);
-      expect(calls).toEqual([]);
-      await scrollContent();
-      const last = main().locator(`a[href*="${key}=${id}"]:visible`).first();
-      await last.waitFor({ timeout: 5000 });
-      expect(calls).toHaveLength(1);
-      expect(Object.fromEntries(new URLSearchParams(calls[0]))).toEqual({ search: "Archiv", page: "2", perPage: "100" });
-      expect(await last.getAttribute("href")).toBe(`/admin/ai?sec=${section}&search=Archiv&page=2&${key}=${id}`);
-      await last.click();
-      await page.waitForURL((url) => url.searchParams.get(key) === id);
-      await main().getByText(id, { exact: true }).first().waitFor();
-      expect(errors).toEqual([]);
-    }, 60000);
+for (const width of [1440, 390])
+  test(`content continuation preserves the search, link and selection at ${width}px`, async () => {
+    const calls: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/admin/core/ai-skills") calls.push(url.search);
+    });
+    await goto("sec=skills&search=Archiv", width);
+    expect(calls).toEqual([]);
+    await scrollContent();
+    const last = main().locator('a[href*="skill=sk0101"]:visible').first();
+    await last.waitFor({ timeout: 5000 });
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(new URLSearchParams(calls[0]))).toEqual({ search: "Archiv", page: "2", perPage: "100" });
+    expect(await last.getAttribute("href")).toBe("/admin/ai?sec=skills&search=Archiv&page=2&skill=sk0101");
+    await last.click();
+    await page.waitForURL((url) => url.searchParams.get("skill") === "sk0101");
+    await main().getByText("sk0101", { exact: true }).first().waitFor();
+    expect(errors).toEqual([]);
+  }, 60000);
 
-test("content continuation clears the open Project on access loss", async () => {
-  await page.route("**/api/admin/core/ai-projects?*", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }));
-  await goto("sec=projects&search=Archiv&project=pj0001");
-  const detail = main().getByText("pj0001", { exact: true }).first();
+test("content continuation clears the open Skill on access loss", async () => {
+  await page.route("**/api/admin/core/ai-skills?*", (route) => route.fulfill({ status: 403, json: { message: "Forbidden" } }));
+  await goto("sec=skills&search=Archiv&skill=sk0001");
+  const detail = main().getByText("sk0001", { exact: true }).first();
   await detail.waitFor();
   await scrollContent();
   await main()

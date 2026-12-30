@@ -732,13 +732,13 @@ as app access. Guests no longer see the Skills of apps that require a full accou
 such as Mail, Contacts, Spaces, and Weather. See
 [Ship Assistant Skills](/en/docs/platform/assistant-skills#who-can-use-an-app-skill).
 
-### Update Project and Skill service callers
+### Update Skill service callers
 
-Rebuild Core, Assistant, and custom applications that call Project or Skill
-services against the same Cloud package before deploying their images. Service
+Rebuild Core, Assistant, and custom applications that call the Skill
+service against the same Cloud package before deploying their images. Service
 calls now pass `AiResourceContext` with both `actor` and `accessSubject`; HTTP
 request shapes stay the same. This change requires no database migration.
-See the [service migration](/en/docs/reference/deprecations-and-migrations#project-and-skill-service-authorization-context).
+See the [service migration](/en/docs/reference/deprecations-and-migrations#skill-service-authorization-context).
 
 ## Enable panel providers
 

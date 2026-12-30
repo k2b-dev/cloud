@@ -46,7 +46,7 @@ Gustav sends or shares anything.
 Use [Automation](/en/apps/assistant/automation) for CLI examples and app
 integrations. The [Assistant HTTP reference](/en/apps/assistant/api) covers
 the workspace. Core owns the shared [chat runtime and streaming](/en/docs/ai/chat-runtime-and-streaming),
-[files, Projects, and personalization](/en/docs/ai/files-projects-and-personalization),
+[files, Skills, and personalization](/en/docs/ai/files-skills-and-personalization),
 and [tools and approvals](/en/docs/ai/tools-and-approvals).
 
 ## Deployment requirements

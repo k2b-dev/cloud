@@ -1,16 +1,12 @@
 import type { Result, ServiceError } from "@k2b/stdlib";
-import type { SQL } from "bun";
 import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { hasPermission, type PermissionLevel } from "../server/services/access";
-import { createPermissionContext, freezeSnapshot, type PermissionContext } from "../server/services/permission-context";
 
 /** Resource operations retain the actor's credential alongside the grant subject. */
-const entry = Symbol("AI resource entry");
 export type AiResourceContext = {
   actor: RequestActor;
   accessSubject: AccessSubject;
-  [entry]?: { permissions: PermissionContext; signal?: AbortSignal };
 };
 
 /** Direct callers can supply the original actor and subject without HTTP metadata. */
@@ -38,27 +34,13 @@ export const authorityFor = (subject: AiResourceContext): RequestAuthority => {
 const isAuthority = (subject: AiResourceContext | RequestAuthority): subject is RequestAuthority =>
   "credentialKind" in subject && "scopes" in subject;
 
-// Core hosts the Project and Skill APIs for people. Independent machines use global
+// Core hosts the Skill API for people. Independent machines use global
 // resource scopes or the installed Skill broker, which checks its owning app separately.
 export const aiResourceApp = (subject: AiResourceContext) => (subject.accessSubject?.type === "user" ? "core" : undefined);
 
-/** Keep decisions on this entry only. Copying an identity for a new subject must never copy the cache. */
-export function aiResourceEntry(subject: AiResourceContext, signal?: AbortSignal): RequestAuthority {
-  const authority = authorityFor(subject);
-  const snapshot = structuredClone(authority);
-  Object.defineProperty(snapshot, entry, {
-    value: { permissions: createPermissionContext(authority, { signal, app: aiResourceApp(authority) }), signal },
-  });
-  return freezeSnapshot(snapshot);
-}
-
-export const aiPermissions = (subject: AiResourceContext, db?: SQL) =>
-  (!db && subject[entry]?.permissions) ||
-  createPermissionContext(authorityFor(subject), { db, signal: subject[entry]?.signal, app: aiResourceApp(subject) });
-
 export const aiResourceAccessSubject = (subject: AiResourceContext | null): AccessSubject | null => subject?.accessSubject ?? null;
 
-/** Projects and Skills have no supported resource-bound credential contract. */
+/** Skills have no supported resource-bound credential contract. */
 export const aiResourcePermissionCap = (subject: AiResourceContext | null): PermissionLevel => {
   if (!subject?.actor || !subject.accessSubject) return "none";
   const { actor, accessSubject } = subject;
@@ -91,7 +73,7 @@ export const capAiResourcePermission = (granted: PermissionLevel, subject: AiRes
 
 export class AiResourceCredentialError extends Error {
   constructor() {
-    super("The credential does not permit creating Projects or Skills.");
+    super("The credential does not permit creating Skills.");
     this.name = "AiResourceCredentialError";
   }
 }

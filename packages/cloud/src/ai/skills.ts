@@ -20,7 +20,6 @@ import { evaluateAppAccess, usableAppIds } from "../services/app-access";
 import { logger } from "../services/logging";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
 import { mountAiSkillFilePath } from "./file-mount";
-import { authorizeProject, lockProject, projectAccessMatch, projectIdFor } from "./projects";
 import {
   AiAccessRefusedError,
   type AiResourceContext,
@@ -326,18 +325,13 @@ const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | nul
       JOIN ai.app_skills app ON app.skill_id=link.skill_id
       WHERE link.skill_id=${skillId} AND access.authenticated_only AND access.permission <> 'none'
         AND ${aiResourceAccessSubject(subject)?.type === "service_account"}
-    UNION ALL
-    SELECT 'read'::auth.permission_level, false AS direct FROM ai.project_skills link
-      JOIN ai.project_access project_access ON project_access.project_id=link.project_id
-      JOIN auth.access access ON access.id=project_access.access_id
-      WHERE link.skill_id=${skillId} AND access.permission <> 'none' AND ${accessMatch(subject, roles)}
   ) grants WHERE NOT EXISTS (
     SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}
       AND (NOT app.available OR NOT(app.app_id = ANY(${toPgTextArray([...roles.usableAppIds])}::text[])) OR (NOT (app.app_id = ANY(${toPgTextArray([...roles.declaredAppIds])}::text[])) AND NOT grants.direct AND app.required_roles IS NOT NULL AND NOT(app.required_roles && ${toPgTextArray([...roles.roles])}::text[])))
   ) ORDER BY CASE permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC LIMIT 1
 `;
 
-// Keep the app audience, direct grants and project inheritance identical to the list predicate.
+// Keep the app audience and direct grants identical to the list predicate.
 const skillGrants = defineFactLoader<string, PermissionLevel, SkillAudience>({
   name: "ai.skill",
   canonicalize: (id) => (/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id) ? id.toLowerCase() : null),
@@ -636,14 +630,7 @@ type SkillListOptions = {
   modelInvocableOnly?: boolean;
   limit?: number;
 };
-async function listSkillSummaries(
-  subject: AiResourceContext | null,
-  options: SkillListOptions & {
-    project?: { id: string; linked: boolean };
-    manageOnly?: boolean;
-    offset?: number;
-  } = {},
-): Promise<AiSkillSummary[]> {
+async function listSkillSummaries(subject: AiResourceContext | null, options: SkillListOptions = {}): Promise<AiSkillSummary[]> {
   const roles = await subjectRoles(subject, options.authority);
   const userId = aiResourceUserId(subject);
   const query = (options.query ?? "").trim().slice(0, 200);
@@ -667,13 +654,11 @@ async function listSkillSummaries(
       AND (NOT ${roles.guest} OR skill.name <> 'code-authoring')
       AND ${options.name === undefined ? sql`true` : sql`skill.name = ${options.name}`}
       AND ${options.shortIds === undefined ? sql`true` : sql`skill.short_id = ANY(${toPgTextArray([...options.shortIds])}::text[])`}
-      AND (${!options.manageOnly} OR access.permission='admin')
-      AND ${options.project ? sql`EXISTS(SELECT 1 FROM ai.project_skills link WHERE link.skill_id=skill.id AND link.project_id=${options.project.id}::uuid) = ${options.project.linked}` : sql`true`}
       AND (${!options.modelInvocableOnly} OR NOT manual_only)
       AND (${!options.enabledOnly} OR disabled.user_id IS NULL) AND ${search.matches}
     GROUP BY skill.id, app_skill.key, disabled.user_id, access.permission, manual_only
     ORDER BY ${search.rank} DESC, ${search.textRank} DESC, skill.name, skill.id
-    LIMIT ${limit} OFFSET ${options.offset ?? 0}
+    LIMIT ${limit}
   `;
   });
   return rows.map((row) => ({
@@ -691,18 +676,6 @@ async function listSkillSummaries(
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
   }));
-}
-
-async function linkedSkillProjects(skillId: string, subject: AiResourceContext | null) {
-  const match = projectAccessMatch(subject);
-  return sql<{ projectId: string; shortId: string | null; name: string | null }[]>`
-    SELECT link.project_id AS "projectId", project.short_id AS "shortId",project.name
-    FROM ai.project_skills link
-    LEFT JOIN ai.projects project ON project.id=link.project_id AND EXISTS (
-      SELECT 1 FROM ai.project_access grants JOIN auth.access access ON access.id=grants.access_id
-      WHERE grants.project_id=project.id AND access.permission <> 'none' AND ${match}
-    )
-    WHERE link.skill_id=${skillId}::uuid ORDER BY link.project_id`;
 }
 
 export type AiConversationSkillUse = { name: string; description: string; turns: number; lastLoadedAt: string };
@@ -799,54 +772,6 @@ export const aiSkills = {
 
   async list(subject: AiResourceContext | null, options: SkillListOptions = {}): Promise<AiSkillSummary[]> {
     return listSkillSummaries(subject, options);
-  },
-
-  async projectSkills(
-    projectId: string,
-    subject: AiResourceContext | null,
-    options: { query?: string; page?: number; available?: boolean; authority?: RequestAuthority | null } = {},
-  ) {
-    const minimum = options.available ? "admin" : "read";
-    const access = await authorizeProject(projectId, subject, minimum);
-    if (!access) return null;
-    const page = Math.max(1, Math.min(100000, Math.trunc(options.page ?? 1)));
-    const skills = await listSkillSummaries(subject, {
-      query: options.query,
-      authority: options.authority,
-      limit: 31,
-      offset: (page - 1) * 30,
-      project: { id: projectIdFor(access.proof, minimum), linked: !options.available },
-      manageOnly: options.available,
-    });
-    return { items: skills.slice(0, 30), hasNext: skills.length > 30, page };
-  },
-
-  async linkProject(
-    skillId: string,
-    projectId: string,
-    linked: boolean,
-    subject: AiResourceContext | null,
-    authority: RequestAuthority | null = null,
-  ): Promise<boolean> {
-    if (!(await authorizeProject(projectId, subject, "admin"))) return false;
-    const roles = await subjectRoles(subject, authority);
-    return sql.begin(async (tx) => {
-      const access = await lockProject(tx, projectId, subject, "admin");
-      if (!access) return false;
-      const target = projectIdFor(access.proof, "admin");
-      const [row] = await tx`SELECT id FROM ai.skills WHERE id=${skillId}::uuid FOR UPDATE`;
-      const skill = row && (await authorizeSkill(skillId, subject, "admin", tx, roles));
-      if (!row || !skill) return false;
-      if (linked)
-        await tx`INSERT INTO ai.project_skills(project_id,skill_id) VALUES(${target}::uuid,${skill.id}::uuid) ON CONFLICT DO NOTHING`;
-      else await tx`DELETE FROM ai.project_skills WHERE project_id=${target}::uuid AND skill_id=${skill.id}::uuid`;
-      return true;
-    });
-  },
-
-  async linkedProjects(skillId: string, subject: AiResourceContext | null, authority: RequestAuthority | null = null) {
-    const skill = await authorizeSkill(skillId, subject, "admin", sql, await subjectRoles(subject, authority));
-    return skill ? linkedSkillProjects(skill.id, subject) : null;
   },
 
   async search(
@@ -1035,7 +960,6 @@ export const aiSkills = {
   },
 
   admin: {
-    linkedProjects: linkedSkillProjects,
     // Platform-owned recovery API: callers must enforce platform-admin authorization.
     async list(params: {
       search?: string;

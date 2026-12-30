@@ -30,7 +30,6 @@ const chat = (owner: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: owner,
   createdAt: at,
@@ -65,7 +64,6 @@ const fixture = () => {
       ownerUserId === PLACE_FIXTURE_PEOPLE.lea ? chat(ownerUserId) : null,
     ),
     skills: mock(async () => []),
-    projectIds: mock(async () => new Map<string, string>()),
   };
   const load = createPlaceAssistantLoader(deps);
   const server = (person = PLACE_FIXTURE_PEOPLE.lea, scope: CloudResourceRef | null = ref) =>

@@ -186,9 +186,9 @@ Trusted Skill folders and the session folder can be read freely; they grant no
 free write or upload access outside the workspace.
 
 Uploaded files stay as chat files until the chat is deleted. Outside files go
-to the chat root by default. A local folder named `project` or `skills` lands
-below `/local/`, because Cloud reserves those chat folders: `project/Rechnung.pdf`
-uploads to `/local/project/`. Use the returned chat path: Cloud may change a
+to the chat root by default. A local folder named `skills` lands
+below `/local/`, because Cloud reserves that chat folder: `skills/Rechnung.pdf`
+uploads to `/local/skills/`. Use the returned chat path: Cloud may change a
 filename to avoid a collision. CSV remains text; other binary files need
 `local_upload` when a Cloud tool can read them.
 

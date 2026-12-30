@@ -1,13 +1,11 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
-import { createCloudAiReadProjectKnowledgeTool } from "./project-tool";
-import { aiProjects } from "./projects";
 import type { AiResourceContext } from "./projects-authorization";
 import { createCloudAiLoadSkillTool, createCloudAiSearchSkillsTool, loadSelectedAiSkills } from "./skill-tool";
 import { aiSkills } from "./skills";
 
 afterEach(() => mock.restore());
 for (const kind of ["standalone", "agent"] as const) {
-  test(`${kind} Project/Skill tools retain the original credential and recheck revoked access`, async () => {
+  test(`${kind} Skill tools retain the original credential and recheck revoked access`, async () => {
     const context: AiResourceContext = {
       actor: {
         kind: "service_account",
@@ -37,18 +35,6 @@ for (const kind of ["standalone", "agent"] as const) {
         throw new Error("Unexpected client tool");
       },
     };
-    const read = spyOn(aiProjects, "get").mockResolvedValue(null);
-    const projectTool = createCloudAiReadProjectKnowledgeTool("project", context);
-    if (projectTool.location !== "server") throw new Error("Expected server tool");
-    await expect(projectTool.run({ id: "Kn2345" }, execution)).rejects.toThrow();
-    await expect(projectTool.run({ id: "Kn2345" }, execution)).rejects.toThrow("no longer available");
-    expect(read).toHaveBeenCalledTimes(2);
-    for (const [id, entry, level] of read.mock.calls) {
-      expect(id).toBe("project");
-      expect(level).toBe("read");
-      expect(entry).toMatchObject({ ...context, credentialKind: "oauth", scopes: ["read"] });
-    }
-    expect(read.mock.calls[0]?.[1]).not.toBe(read.mock.calls[1]?.[1]);
     const search = spyOn(aiSkills, "search").mockResolvedValue({ skills: [], more: false });
     const searchTool = createCloudAiSearchSkillsTool(context);
     if (searchTool.location !== "server") throw new Error("Expected server tool");

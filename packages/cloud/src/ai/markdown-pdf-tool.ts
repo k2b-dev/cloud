@@ -8,7 +8,6 @@ import {
   renderMarkdownToPdf,
 } from "../services/pdf";
 import { aiMissingChatFileError } from "./file-error";
-import { aiProjectFilePathFromMount } from "./file-mount";
 import { type AiFileContent, aiFileStore, normalizeAiFilePath } from "./files-store";
 import { withAiPdfConversionSlot } from "./pdf-conversions";
 import { defineAiTool } from "./tools";
@@ -38,9 +37,6 @@ const conversationPath = (value: string): string => {
   const candidate = value.startsWith("/") ? value : `/${value}`;
   const path = normalizeAiFilePath(candidate);
   if (!path) throw new Error("Use an absolute conversation Markdown file path.");
-  if (aiProjectFilePathFromMount(path) !== null) {
-    throw new Error("Project files are read-only. Create a conversation Markdown file with write_file first.");
-  }
   if (!path.toLowerCase().endsWith(".md")) throw new Error("markdown_to_pdf requires a .md file written with write_file.");
   return path;
 };

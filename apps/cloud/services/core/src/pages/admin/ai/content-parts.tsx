@@ -33,15 +33,15 @@ export function createContentTable<T extends { shortId: string; updatedAt: strin
   );
 }
 
-/** Where a list of the AI area's shared content stands: its section, search, page and the open entry. */
-export type ContentAddress = { sec: "skills" | "projects"; search: string; page: number; open?: string | null };
+/** Where the list of shared Skills stands: its search, page and the open Skill. */
+export type ContentAddress = { search: string; page: number; open?: string | null };
 
-/** The address of a list place; the open entry's key is `skill` or `project`, page 1 and an empty search stay out. */
+/** The address of a list place; page 1 and an empty search stay out. */
 export const contentHref = (address: ContentAddress): string => {
-  const params = new URLSearchParams({ sec: address.sec });
+  const params = new URLSearchParams({ sec: "skills" });
   if (address.search) params.set("search", address.search);
   if (address.page > 1) params.set("page", String(address.page));
-  if (address.open) params.set(address.sec === "skills" ? "skill" : "project", address.open);
+  if (address.open) params.set("skill", address.open);
   return `${AI_AREA_PATH}?${params}`;
 };
 
@@ -50,7 +50,7 @@ export const contentHref = (address: ContentAddress): string => {
  * island runs it loads the first page of the matches. Escape in a filled field shows everything again.
  */
 export const ContentSearch = (props: { address: ContentAddress; label: string; placeholder: string }) => {
-  const search = (text: string) => void swapPage(contentHref({ sec: props.address.sec, search: text.trim(), page: 1 }), { replace: true });
+  const search = (text: string) => void swapPage(contentHref({ search: text.trim(), page: 1 }), { replace: true });
   return (
     <Input
       type="search"
@@ -59,7 +59,7 @@ export const ContentSearch = (props: { address: ContentAddress; label: string; p
       label={props.label}
       placeholder={props.placeholder}
       value={props.address.search}
-      send={{ action: AI_AREA_PATH, params: [["sec", props.address.sec]], onSearch: search }}
+      send={{ action: AI_AREA_PATH, params: [["sec", "skills"]], onSearch: search }}
       onKeyDown={(event) => {
         if (event.isComposing) return;
         const input = event.currentTarget as HTMLInputElement;

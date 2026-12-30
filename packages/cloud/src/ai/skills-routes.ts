@@ -9,7 +9,6 @@ import { noTransform } from "../server/middleware/no-transform";
 import { appAccessAuthority, canUseApp } from "../services/app-access";
 import { recordAppAccessDenied } from "../services/app-access-metrics";
 import { localizedAppName, registeredApp } from "../ssr/runtime";
-import { aiProjects } from "./projects";
 import { AiAccessRefusedError, AiResourceCredentialError } from "./projects-authorization";
 import {
   AI_SKILL_DESCRIPTION_MAX_CHARS,
@@ -74,26 +73,16 @@ export const listPublicAiSkills = async <E extends AuthContext>(c: Context<E>): 
   );
 
 /**
- * One Skill as `GET /api/ai/skills/:skillId` answers it, and for a person who manages it its grants and its Projects
- * as `/access` and `/projects` answer them: for a page's first picture. Null when the person may not read it.
+ * One Skill as `GET /api/ai/skills/:skillId` answers it, and for a person who manages it its grants as `/access`
+ * answers them: for a page's first picture. Null when the person may not read it.
  */
 export const loadPublicAiSkill = async <E extends AuthContext>(c: Context<E>, shortId: string) => {
   const subject = { actor: c.get("actor"), accessSubject: c.get("accessSubject") };
   const authority = appAccessAuthority(c);
   const skill = await aiSkills.getByShortId(shortId, subject, "read", authority);
   if (!skill) return null;
-  const manages = skill.permission === "admin";
-  const [access, projects] = manages
-    ? await Promise.all([
-        aiSkills.listAccess(skill.id, subject, authority, getLocale(c)),
-        aiSkills.linkedProjects(skill.id, subject, authority),
-      ])
-    : [null, null];
-  return {
-    skill: publicSkill(c, skill),
-    access,
-    projects: projects ? projects.map((project) => ({ id: project.shortId, name: project.name })) : null,
-  };
+  const access = skill.permission === "admin" ? await aiSkills.listAccess(skill.id, subject, authority, getLocale(c)) : null;
+  return { skill: publicSkill(c, skill), access };
 };
 
 type AiSkillsRouteDependencies = {
@@ -154,52 +143,6 @@ const buildAiSkillsRoutes = (dependencies: AiSkillsRouteDependencies = {}) =>
     })
     .use("*", requireCoreAccess)
     .use("*", auth.requireUser())
-    .get(
-      "/project-links/:projectId",
-      v(
-        "query",
-        z.object({
-          q: z.string().max(200).default(""),
-          page: z.coerce.number().int().min(1).max(100000).default(1),
-          available: z.enum(["true", "false"]).default("false"),
-        }),
-      ),
-      async (c) => {
-        const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal),
-          query = c.req.valid("query");
-        const project = await aiProjects.getByShortId(c.req.param("projectId")!, subject, query.available === "true" ? "admin" : "read");
-        const result = project
-          ? await aiSkills.projectSkills(project.id, subject, {
-              query: query.q,
-              page: query.page,
-              available: query.available === "true",
-              authority: appAccessAuthority(c),
-            })
-          : null;
-        return result
-          ? respond(c, ok({ ...result, items: result.items.map(publicSummary(c)) }))
-          : respond(c, fail(err.notFound("Project")));
-      },
-    )
-    .get("/:skillId/projects", async (c) => {
-      const subject = resourceSubject(c);
-      const skill = await aiSkills.getByShortId(c.req.param("skillId")!, subject, "admin", appAccessAuthority(c));
-      const projects = skill ? await aiSkills.linkedProjects(skill.id, subject, appAccessAuthority(c)) : null;
-      return projects
-        ? respond(c, ok({ projects: projects.map((project) => ({ id: project.shortId, name: project.name })) }))
-        : respond(c, fail(err.notFound("Skill")));
-    })
-    .put("/:skillId/projects/:projectId", v("json", z.object({ linked: z.boolean() }).strict()), async (c) => {
-      const subject = aiProjects.context(auth.getAuthority(c), c.req.raw.signal);
-      const [skill, project] = await Promise.all([
-        aiSkills.getByShortId(c.req.param("skillId")!, subject, "admin", appAccessAuthority(c)),
-        aiProjects.getByShortId(c.req.param("projectId")!, subject, "admin"),
-      ]);
-      const linked = c.req.valid("json").linked;
-      return skill && project && (await aiSkills.linkProject(skill.id, project.id, linked, subject, appAccessAuthority(c)))
-        ? respond(c, ok({ linked }))
-        : respond(c, fail(err.notFound("Skill or Project")));
-    })
     .post("/", dependencies.authenticate ?? auth.requireRole("authenticated"), v("json", SkillFieldsSchema), async (c) => {
       const subject = resourceSubject(c);
       if (!subject) return respond(c, fail(err.forbidden("Skills require an authenticated access subject.")));

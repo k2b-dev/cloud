@@ -12,7 +12,7 @@ updated: 2026-12-08
 
 New JPEG, PNG, WebP, and GIF images uploaded to Notebooks attachments, Spaces task
 attachments, Chat message attachments,
-Assistant conversation, Project and App files, Venue logos, banners, and menu images, profile avatars,
+Assistant conversation files, Venue logos, banners, and menu images, profile avatars,
 and inline image settings such as the installation logo and model profile logos
 lose location and device metadata before storage. This includes GPS, camera
 make and model, serial numbers, XMP, IPTC, comments, maker notes, and embedded
@@ -95,7 +95,7 @@ block.
 
 The error message is English API text. Applications show their own localized
 message for the stable code `MALFORMED_IMAGE`; Notebooks, Spaces,
-Venue, and Assistant conversation and Project uploads return one in the
+Venue, and Assistant conversation uploads return one in the
 request locale.
 
 The allow-list retains JPEG JFIF headers without thumbnails, ICC profile

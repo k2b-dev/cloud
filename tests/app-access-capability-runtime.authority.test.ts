@@ -111,7 +111,6 @@ function setup() {
       runStatus: "idle",
       runError: null,
       unreadCompletion: false,
-      projectId: null,
       draft: { content: [], revision: 1, updatedAt: null },
       createdByUserId: identity.user.id,
       createdAt: at,

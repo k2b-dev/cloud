@@ -9,8 +9,7 @@ import { aiModelCatalog, readAiModelProfiles } from "./model-catalog";
 import { deleteAiCatalogEntry } from "./model-delete";
 import { aiSettingsFixture } from "./model-fixture";
 import { personalAiModelPolicy } from "./personal-agent";
-import { aiProjects } from "./projects";
-import { userResourceContext } from "./projects.test-fixture";
+import { insertFormerProject } from "./projects.test-fixture";
 import { getAiRequestHeaders, setAiRequestHeaders } from "./request-headers";
 import { selectAiModelProfile } from "./settings";
 import type { AiModelPolicy } from "./types";
@@ -109,7 +108,7 @@ suite("AI model catalog migration and revisions", () => {
       await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;
     }
   });
-  test("deleting a mixed provider retargets chat references, records notices and requires each slot", async () => {
+  test("deleting a mixed provider requires each slot and leaves the stored Projects as they are", async () => {
     const suffix = crypto.randomUUID();
     const sourceId = `source-${suffix}`;
     const targetId = `target-${suffix}`;
@@ -117,10 +116,10 @@ suite("AI model catalog migration and revisions", () => {
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
       VALUES(${suffix},'local','user','Model replacement owner') RETURNING id`;
     if (!user) throw new Error("Missing replacement owner");
-    const subject = userResourceContext({ type: "user", userId: user.id });
     const before = (await aiModelCatalog.assignments()).find((row) => row.slot === "fast");
     if (!before) throw new Error("Missing fast assignment");
-    const project = await aiProjects.create({ subject, name: "Retarget fixture", defaultModel: { id: sourceId } });
+    const project = await insertFormerProject({ [user.id]: "admin" });
+    await sql`UPDATE ai.projects SET default_model=jsonb_build_object('id',${sourceId}::text) WHERE id=${project.id}::uuid`;
     try {
       const provider = await aiModelCatalog.createProvider(
         { id: sourceId, type: "openai-compatible", label: "Source", baseUrl: "http://localhost:1/v1", dataBoundary: "private" },
@@ -164,15 +163,12 @@ suite("AI model catalog migration and revisions", () => {
         ),
       ).toEqual({ deleted: true });
       const [stored] = await sql<{ default_model: { id: string } }[]>`SELECT default_model FROM ai.projects WHERE id=${project.id}::uuid`;
-      expect(stored?.default_model).toEqual({ id: targetId });
+      expect(stored?.default_model).toEqual({ id: sourceId });
       expect((await aiModelCatalog.assignments()).find((row) => row.slot === "fast")?.variantId).toBe(targetId);
-      const notices = await sql<
-        { name: string; retargeted: boolean }[]
-      >`SELECT name,retargeted FROM ai.model_change_notices WHERE user_id=${user.id}::uuid`;
-      expect(notices).toEqual([{ name: "Retarget fixture", retargeted: true }]);
+      expect(await sql`SELECT name FROM ai.model_change_notices WHERE user_id=${user.id}::uuid`).toHaveLength(0);
     } finally {
       await sql`UPDATE ai.model_assignments SET variant_id=${before.variantId},revision=revision+1 WHERE slot='fast'`;
-      await aiProjects.delete(project.id, subject);
+      await sql`DELETE FROM ai.projects WHERE id=${project.id}::uuid`;
       await sql`DELETE FROM ai.providers WHERE id IN (${sourceId},${targetId})`;
       await sql`DELETE FROM ai.model_access_resources WHERE model_id IN (${sourceId},${targetId},${audioId})`;
       await sql`DELETE FROM auth.users WHERE id=${user.id}::uuid`;

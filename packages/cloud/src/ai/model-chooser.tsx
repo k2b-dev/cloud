@@ -633,7 +633,7 @@ export const aiModelFieldItems = (
 };
 
 /**
- * A model setting outside the composer, such as a Project's default: no default, one of the assigned classes, or a
+ * A model setting outside the composer, such as the default of an app: no default, one of the assigned classes, or a
  * model outside them, in the same words as the card. A class follows the administration's assignment.
  */
 export function AiModelField(props: {

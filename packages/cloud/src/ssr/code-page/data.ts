@@ -251,7 +251,6 @@ export const CodeChatBindingSchema = z.object({
         state: z.literal("available"),
         id: z.string(),
         title: z.string(),
-        project: z.object({ id: z.string(), title: z.string() }).nullable(),
         href: z.string(),
       }),
       z.object({

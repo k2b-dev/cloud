@@ -302,27 +302,7 @@ export {
   aiPrefsUserId,
   aiUserPrefs,
 } from "./prefs";
-export {
-  AI_PROJECT_DESCRIPTION_MAX_CHARS,
-  AI_PROJECT_FILE_MAX_BYTES,
-  AI_PROJECT_INSTRUCTIONS_MAX_CHARS,
-  AI_PROJECT_KNOWLEDGE_MAX_CHARS,
-  AI_PROJECT_NAME_MAX_CHARS,
-  type AiProject,
-  type AiProjectAccess,
-  type AiProjectAdminListItem,
-  type AiProjectAdminSummary,
-  type AiProjectFile,
-  type AiProjectKnowledge,
-  type AiProjectPermission,
-  type AiProjectReference,
-  aiProjects,
-} from "./projects";
 export { AiAccessRefusedError, type AiResourceContext, AiResourceCredentialError } from "./projects-authorization";
-export {
-  type AiProjectsRoutes,
-  aiProjectsRoutes,
-} from "./projects-routes";
 export {
   AI_WIRE_VERSION,
   type AiStreamEvent,
@@ -481,7 +461,6 @@ export type {
   AiModelPolicy,
   AiModelProfile,
   AiPendingTurnAction,
-  AiProjectPromptSnapshot,
   AiProviderId,
   AiRecentResource,
   AiResolvedModel,

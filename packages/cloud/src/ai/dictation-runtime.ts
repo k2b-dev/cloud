@@ -1,11 +1,9 @@
 import { lazySync } from "../_internal/process-sync";
 import { sql } from "../runtime/clients";
-import { get as getUser } from "../services/accounts/users";
 import { logger, trace } from "../services/logging";
 import { databaseFailure, errorText } from "../services/logging/database-error";
 import { startRuntimeInterval, superviseRuntimeTask } from "../services/runtime-lifecycle";
 import { aiModelAccess } from "./model-access";
-import { aiProjects } from "./projects";
 import { AiTranscriptionError, describeTranscriptionFailure, type RunAiTranscriptionInput, runAiTranscription } from "./transcription";
 
 const log = logger("ai:dictations");
@@ -82,17 +80,10 @@ export const processAiDictation = async (
   // runtime-timer: lease heartbeat of work already in flight; quiesce drains that work, so the lease must keep running.
   const timer = setInterval(() => void heartbeat(), 3_000);
   try {
-    const [conversation] = await sql<
-      { project_id: string | null }[]
-    >`SELECT project_id FROM ai.conversations WHERE id = ${task.conversation_id} AND created_by_user_id = ${task.user_id} AND archived_at IS NULL`;
+    const [conversation] =
+      await sql`SELECT id FROM ai.conversations WHERE id = ${task.conversation_id} AND created_by_user_id = ${task.user_id} AND archived_at IS NULL`;
     if (!conversation) throw new Error("Conversation unavailable.");
-    const subject = { type: "user" as const, userId: task.user_id };
-    await aiModelAccess.assertAllowed(task.model_profile_id, subject);
-    if (conversation.project_id) {
-      const user = await getUser({ id: task.user_id });
-      if (!user || !(await aiProjects.snapshot(conversation.project_id, { actor: { kind: "user", user }, accessSubject: subject })))
-        throw new Error("Project access unavailable.");
-    }
+    await aiModelAccess.assertAllowed(task.model_profile_id, { type: "user", userId: task.user_id });
     const result = await run({
       task: "dictation",
       traceParent: span,

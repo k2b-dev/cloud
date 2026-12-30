@@ -839,7 +839,6 @@ filters or pagination are needed.
 | UI area | CLI |
 | --- | --- |
 | Navigation/app bar | `admin rail show`, `rail set`, `rail cache-clear --yes` |
-| AI projects and access | `admin ai projects list`, `access list\|grant\|set\|revoke`, `projects delete` |
 | Geo provider and budget | `admin geo status\|usage`, `geo key set\|remove`, `geo budget set` |
 | Signing keys and mandates | `admin identity keys status`, `identity mandates list` |
 | Exact directory shares | `admin directory-shares list\|grant\|revoke` |

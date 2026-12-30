@@ -430,11 +430,10 @@ test("the attachment limit counts explicit attachments and @files together", asy
   }
 });
 
-const chat = (id: string, projectId: string | null = null) => ({
+const chat = (id: string) => ({
   id,
   shortId: id,
   title: `Chat ${id}`,
-  projectId,
   draft: { content: [], revision: 0 },
   runStatus: "idle",
   unreadCompletion: false,
@@ -856,7 +855,7 @@ test("/resume opens a chat of a former Project, a new chat belongs to none, and 
   let streams = 0;
   const session = interactiveSession(["/resume resumed", "/status", "/new", "hello", "/exit"], [], { noBash: true }, undefined, (path) => {
     if (path === "/api/ai/conversations/resumed")
-      return Response.json({ conversation: chat("resumed", "proj"), activeTurn: { turnId: "turn-1", status: "waiting_for_action" } });
+      return Response.json({ conversation: chat("resumed"), activeTurn: { turnId: "turn-1", status: "waiting_for_action" } });
     if (path === "/api/ai/conversations/resumed/stream") return ++streams === 1 ? pendingStream("resumed") : finishedStream("resumed");
     if (path === "/api/ai/conversations/resumed/pending-actions/turn-1")
       return Response.json([
@@ -1205,17 +1204,16 @@ test("home or above asks factually for every file and explains it at startup", a
   }
 });
 
-test("/status aligns escaped values and says nothing about a former Project", async () => {
+test("/status aligns escaped values", async () => {
   const session = interactiveSession(["/status", "/exit"], [], { conversationId: "old", model: "missing-model" }, undefined, (path) => {
     if (path === "/api/ai/conversations/old")
-      return Response.json({ conversation: { ...chat("old", "missing-project"), title: "Chat\u001b[2J" }, activeTurn: null });
+      return Response.json({ conversation: { ...chat("old"), title: "Chat\u001b[2J" }, activeTurn: null });
   });
   session.ctx.options.profile = "profile\u001b[2J";
   expect(await session.run()).toBe(0);
   expect(session.printed).toContain("Profile      profile\\u001b[2J · http://example.test");
   expect(session.printed).toContain("Chat         old · Chat\\u001b[2J");
   expect(session.printed).toContain("Model        missing-model");
-  expect(session.printed.join("\n").toLowerCase()).not.toContain("project");
 });
 
 test.each([403, 503])("/status prints its rows when Cloud Skills returns %s", async (status) => {

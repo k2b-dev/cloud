@@ -2,14 +2,37 @@ import { type AiMessageQuote, aiQuoteModelText } from "./quote-markers";
 import { aiResourceMarker } from "./resource-markers";
 import type { AiDraftContentPart } from "./types";
 
+/** A file of a Project in a draft or a queued message stored before Projects went away. Nothing writes this part any more. */
+type FormerProjectFilePart = { type: "project-file"; path: string; inline?: boolean };
+export type StoredAiDraftContentPart = AiDraftContentPart | FormerProjectFilePart;
+
+export const hasFormerProjectFile = (content: readonly StoredAiDraftContentPart[]): boolean =>
+  content.some((part) => part.type === "project-file");
+
+/** Stored content as it is used today: the file of a former Project is gone, its path stays as words of the person. */
+export const readAiDraftContent = (content: readonly StoredAiDraftContentPart[]): AiDraftContentPart[] => {
+  const read: AiDraftContentPart[] = [];
+  for (const part of content) {
+    const last = read.at(-1);
+    if (part.type !== "project-file") {
+      // The words behind the path belong to the same text: every part of its own would start a new line in the queue.
+      if (part.type === "text" && last?.type === "text" && hasFormerProjectFile(content)) last.text += part.text;
+      else read.push({ ...part });
+      continue;
+    }
+    const text = part.inline || !read.length ? part.path : `\n${part.path}`;
+    if (last?.type === "text") last.text += text;
+    else read.push({ type: "text", text });
+  }
+  return read;
+};
+
 export const aiDraftPartLabel = (part: AiDraftContentPart): string =>
   part.type === "text" || part.type === "quote"
     ? part.text
     : part.type === "resource"
       ? (part.title ?? part.ref.id)
-      : part.type === "project-file"
-        ? part.path
-        : part.path.split("/").at(-1) || part.path;
+      : part.path.split("/").at(-1) || part.path;
 
 export const aiDraftText = (content: readonly AiDraftContentPart[]) =>
   content.map((part) => (part.type === "text" || (part.type !== "quote" && part.inline) ? aiDraftPartLabel(part) : "")).join("");
@@ -50,15 +73,13 @@ export function editAiDraftText(content: readonly AiDraftContentPart[], text: st
   return result;
 }
 
-/** The text a draft part sends to the model, for the parts that travel as text: a project file or a Cloud item. */
-export const aiDraftPartTurnText = (part: Extract<AiDraftContentPart, { type: "resource" | "project-file" }>): string =>
-  part.type === "project-file"
-    ? `Project file: ${part.path}`
-    : aiResourceMarker({ ref: part.ref, title: part.title, icon: part.icon, href: part.href });
+/** The text a Cloud item in a draft sends to the model. */
+export const aiDraftPartTurnText = (part: Extract<AiDraftContentPart, { type: "resource" }>): string =>
+  aiResourceMarker({ ref: part.ref, title: part.title, icon: part.icon, href: part.href });
 
 /**
- * A draft's content as the parts a turn sends: text as typed, files as attachments, Cloud items and project files as
- * text, and each quote as the text Cloud writes for the checked quote at the same place, so the model reads it there.
+ * A draft's content as the parts a turn sends: text as typed, files as attachments, Cloud items as text, and
+ * each quote as the text Cloud writes for the checked quote at the same place, so the model reads it there.
  */
 export const aiDraftTurnContent = (content: readonly AiDraftContentPart[], quotes: readonly AiMessageQuote[]) => {
   let quote = 0;

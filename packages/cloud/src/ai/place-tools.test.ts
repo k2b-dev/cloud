@@ -63,7 +63,6 @@ const harness = () => {
     runStatus: "idle",
     runError: null,
     unreadCompletion: false,
-    projectId: null,
     draft: { content: [], revision: 0, updatedAt: null },
     createdByUserId: person.id,
     createdAt: "2026-11-08T00:00:00Z",

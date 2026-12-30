@@ -46,7 +46,6 @@ const chat = (atPlace: boolean): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  projectId: null,
   draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: PLACE_FIXTURE_PEOPLE.lea,
   createdAt: "2026-11-08T00:00:00Z",

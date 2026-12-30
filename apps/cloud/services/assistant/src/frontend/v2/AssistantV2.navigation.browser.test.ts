@@ -484,7 +484,7 @@ describe("Assistant on v2", () => {
       try {
         await page.locator('textarea:not([aria-hidden="true"])').first().waitFor();
         await settled(page);
-        await shoot(page, `${view.name}-former-project-start`);
+        await shoot(page, `${view.name}-no-project-start`);
         expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);
@@ -493,13 +493,12 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
-    test(`${view.name}: a chat from a former Project and its "/" menu show no Project`, async () => {
-      expect(fixtureConversations("usual").find((chat) => chat.id === FIXTURE_OPEN_ID)?.projectId).toBe("Prj03");
+    test(`${view.name}: an open chat and its "/" menu show no Project`, async () => {
       const { context, page, errors, unanswered } = await open(view, "/app/assistant");
       try {
         await page.locator(".k2b-chat-message").first().waitFor();
         await settled(page);
-        await shoot(page, `${view.name}-former-project-chat`);
+        await shoot(page, `${view.name}-no-project-chat`);
         expect(await page.locator("body").innerText()).not.toMatch(/proje[ck]t/i);
         expect(await layoutProblems(page)).toEqual([]);
 
@@ -507,7 +506,7 @@ describe("Assistant on v2", () => {
         await field.fill("/");
         await page.getByRole("option", { name: "wochenplan" }).first().waitFor();
         await settled(page);
-        await shoot(page, `${view.name}-former-project-slash`);
+        await shoot(page, `${view.name}-no-project-slash`);
         expect((await page.getByRole("option").allTextContents()).filter((label) => /proje[ck]t/i.test(label))).toEqual([]);
         await field.fill("/projekt");
         // Nothing fits, so only the search in Cloud for that word is left.

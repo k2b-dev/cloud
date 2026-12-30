@@ -51,7 +51,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const t = () => aiContentMessages.resolve([locale()]).t;
   const toast = useToast();
   const data = () => props.data;
-  const address = (): ContentAddress => ({ sec: "skills", search: data().search, page: data().page, open: data().open });
+  const address = (): ContentAddress => ({ search: data().search, page: data().page, open: data().open });
   const table = createContentTable(props.data, props.data.skills, async (query, signal) => {
     const response = await coreClient.admin.core["ai-skills"].$get({ query }, { init: { signal } });
     return response.ok ? response.json() : { status: response.status };
@@ -176,7 +176,7 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
             ? {
                 illustration: <Illustration name="search" />,
                 text: s().noSkillsMatch({ search: data().search }),
-                inlineAction: { label: t().showAll, href: contentHref({ sec: "skills", search: "", page: 1 }) },
+                inlineAction: { label: t().showAll, href: contentHref({ search: "", page: 1 }) },
               }
             : { illustration: <Illustration name="welcome" />, text: s().noSkills }
         }

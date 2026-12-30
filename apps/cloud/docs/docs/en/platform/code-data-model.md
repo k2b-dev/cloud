@@ -147,7 +147,7 @@ foreign or archived destination returns `NOT_FOUND`. Unreadable Code remains
 shape as the Query, with the revision increased by one.
 
 The change creates no version and needs no administrator decision. The target
-chat's Project, model and files determine the resulting turn. Already queued
+chat's model and files determine the resulting turn. Already queued
 messages keep their destination. Core records `core.code.chat_binding.changed`
 with the previous and next internal chat IDs and the new revision.
 
