@@ -992,6 +992,7 @@ const hide = (wrap: HTMLElement) => {
   delete fieldOf(wrap).dataset.state;
   delete wrap.dataset.activeR;
   delete wrap.dataset.activeC;
+  delete wrap.dataset.range;
   for (const name of ["aria-selected", "data-current"])
     wrap.querySelectorAll(`[${name}]`).forEach((element) => element.removeAttribute(name));
 };
@@ -1009,6 +1010,7 @@ const show = (view: EditorView, wrap: HTMLElement) => {
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cellAt(wrap, r, c)?.parentElement!.setAttribute("aria-selected", "true");
   wrap.dataset.activeR = String(a.r);
   wrap.dataset.activeC = String(a.c);
+  if (r0 !== r1 || c0 !== c1) wrap.dataset.range = "";
   wrap
     .querySelectorAll(`tr[data-r="${a.r}"] .k2b-ste-rowMenu, .k2b-ste-columnMenu[data-c="${a.c}"]`)
     .forEach((grip) => grip.setAttribute("data-current", ""));
