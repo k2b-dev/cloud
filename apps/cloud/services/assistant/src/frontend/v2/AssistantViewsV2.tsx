@@ -1,7 +1,7 @@
 import type { codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import { useLocale } from "@k2b/ui";
-import { type Action, Pane } from "@k2b/ui/v2";
-import { type ComponentProps, onCleanup, onMount } from "solid-js";
+import { type Action, Canvas, Pane } from "@k2b/ui/v2";
+import { type ComponentProps, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { AppsContent, CodeProjectContent, PrefsContent, ProjectContent } from "#assistant-views";
 import { assistantMessages } from "../messages";
 
@@ -40,12 +40,26 @@ export const AppsView = (
     back?: Action;
     /** Stands in front of the panel's tabs, which stay mounted behind it. */
     detail?: boolean;
+    /** The side panel's row of "New chat" and "All chats" under the view, as under the chat. */
+    end?: JSX.Element;
   },
 ) => {
   const locale = useLocale();
+  const label = () => assistantMessages.resolve([locale()]).t.myCode;
   return (
-    <Pane label={assistantMessages.resolve([locale()]).t.myCode} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
-      <AppsContent {...props} />
+    <Pane label={label()} detail={props.detail} back={props.back} wideBack={Boolean(props.back)}>
+      {/* Outside the drawing: a pane of the panel takes its height from the canvas right in it. */}
+      <Canvas label={label()} height="fill">
+        <AppsContent {...props} />
+      </Canvas>
+      <Show when={props.end} keyed>
+        {(end) => (
+          <Canvas label={label()}>
+            {/* Quiet buttons with a padding of their own: their symbols stand on the pane's text edge. */}
+            <div style={{ padding: "8px 0" }}>{end}</div>
+          </Canvas>
+        )}
+      </Show>
     </Pane>
   );
 };

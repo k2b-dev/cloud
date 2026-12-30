@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { Page } from "playwright";
-import { settled } from "../../../../../../../packages/ui/test/browser";
+import type { Locator, Page } from "playwright";
+import { browserName, settled } from "../../../../../../../packages/ui/test/browser";
 import { open, panelViews, phone, wide } from "./AssistantV2.browser.test-fixture";
 import { served, viewCode } from "./AssistantV2.served.test-fixture";
 
@@ -9,13 +9,18 @@ import { served, viewCode } from "./AssistantV2.served.test-fixture";
 // or cuts it off, on the page the server drew and the islands of a production build.
 
 const CODE = "/app/assistant/code/c_woche1";
-const addresses = [
+const views = [
   { name: "code project", address: CODE, view: "assistant-code-project" },
   { name: "runs of a Code", address: `${CODE}?tab=runs&run=1`, view: "assistant-code-project" },
   { name: "settings", address: "/app/assistant?prefs=personalization", view: "assistant-prefs" },
   { name: "list of Code", address: "/app/assistant?code=1", view: "assistant-apps" },
   { name: "Project", address: "/app/assistant?project=Prj03", view: "assistant-project" },
 ] as const;
+const PANEL = "/app/assistant/panel?code=1";
+const pictures = [
+  ...[wide, phone].flatMap((size) => views.map((entry) => ({ size, ...entry }))),
+  ...panelViews.map((size) => ({ size, name: "list of Code in the panel", address: PANEL, view: "assistant-apps" })),
+];
 
 const gate = () => {
   let release = () => {};
@@ -30,6 +35,12 @@ const alive = (page: Page) =>
     const islands = [...document.querySelectorAll("solid-island")];
     return islands.length > 0 && islands.every((island) => island.firstChild?.nodeType !== Node.COMMENT_NODE);
   });
+/**
+ * WebKit at times draws no frame while the page's first script still loads, and a press by Playwright waits for frames.
+ * So a press before that script goes to the element itself there.
+ */
+const press = (target: Locator, moment: "start" | "parts") =>
+  browserName === "webkit" && moment === "start" ? target.evaluate((element: HTMLElement) => element.click()) : target.click();
 const drawing = (page: Page, view: string) => page.locator(`[data-cloud-chart-key="${view}"]`);
 
 /** Every element of the picture with its words and its place, without the drawing's own wrapper and script. */
@@ -57,41 +68,42 @@ const moved = (first: string[], next: string[]) => [
 ];
 
 test("the server's picture of each view stands until its code is there, and nothing moves when it comes", async () => {
-  for (const size of [wide, phone])
-    for (const { name, address, view } of addresses) {
-      const start = gate();
-      const parts = gate();
-      const data = gate();
-      const h = await open(size, address, { served: served({ start: start.held, parts: parts.held }) });
-      try {
-        // The settings read their memories and Skills by themselves, as they always did; the picture is theirs until then.
-        await h.page.route(/\/api\/ai\/(memories|skills)(\?|$)/, async (route) => {
-          await data.held;
-          await route.fallback();
-        });
-        await drawing(h.page, view).waitFor({ state: "attached" });
-        const first = await picture(h.page);
-        start.release();
-        await alive(h.page);
-        const waiting = await picture(h.page);
-        expect(await drawing(h.page, view).count()).toBe(1);
-        parts.release();
-        await drawing(h.page, view).waitFor({ state: "detached" });
-        const after = await picture(h.page);
-        expect({ name, size: size.name, waiting: moved(first, waiting), after: moved(first, after) }).toEqual({
-          name,
-          size: size.name,
-          waiting: [],
-          after: [],
-        });
-        expect(h.errors).toEqual([]);
-      } finally {
-        start.release();
-        parts.release();
-        data.release();
-        await h.context.close();
-      }
+  for (const { size, name, address, view } of pictures) {
+    const start = gate();
+    const parts = gate();
+    const data = gate();
+    const h = await open(size, address, { served: served({ start: start.held, parts: parts.held }) });
+    try {
+      // The page reads the memories, the Skills and the usage limits by itself, as it always did; the picture is from before that.
+      await h.page.route(/\/api\/ai\/(memories|skills|quotas)(\?|$)/, async (route) => {
+        await data.held;
+        await route.fallback();
+      });
+      await drawing(h.page, view).waitFor({ state: "attached" });
+      // In WebKit the island runs first (see `press`); the drawing is the server's until the view's code is there.
+      if (browserName === "webkit") start.release();
+      const first = await picture(h.page);
+      start.release();
+      await alive(h.page);
+      const waiting = await picture(h.page);
+      expect(await drawing(h.page, view).count()).toBe(1);
+      parts.release();
+      await drawing(h.page, view).waitFor({ state: "detached" });
+      const after = await picture(h.page);
+      expect({ name, size: size.name, waiting: moved(first, waiting), after: moved(first, after) }).toEqual({
+        name,
+        size: size.name,
+        waiting: [],
+        after: [],
+      });
+      expect(h.errors).toEqual([]);
+    } finally {
+      start.release();
+      parts.release();
+      data.release();
+      await h.context.close();
     }
+  }
 }, 240_000);
 
 test("a press before a view's code is there takes effect when it comes, once", async () => {
@@ -108,8 +120,8 @@ test("a press before a view's code is there takes effect when it comes, once", a
           start.release();
           await alive(h.page);
         }
-        await context.click();
-        await context.click();
+        await press(context, moment);
+        await press(context, moment);
         expect(await context.getAttribute("aria-current")).toBeNull();
         start.release();
         parts.release();
@@ -140,7 +152,7 @@ test("what a person typed, chose and scrolled in the settings before their code 
           await alive(h.page);
         }
         const learned = await learning.isChecked();
-        await h.page.locator("main .k2-switch").last().click();
+        await press(h.page.locator("main .k2-switch").last(), moment);
         await name.fill("Mira S.");
         await role.fill("Steinmetzin aus Ulm");
         await role.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(5, 5));
@@ -271,7 +283,7 @@ test("Back to a view whose code is still missing shows its place and then the vi
 test("the panel's list of Code stands from the server and works when its code is there", async () => {
   for (const size of panelViews) {
     const parts = gate();
-    const h = await open(size, "/app/assistant/panel?code=1", { served: served({ parts: parts.held }) });
+    const h = await open(size, PANEL, { served: served({ parts: parts.held }) });
     try {
       await alive(h.page);
       const first = await picture(h.page);

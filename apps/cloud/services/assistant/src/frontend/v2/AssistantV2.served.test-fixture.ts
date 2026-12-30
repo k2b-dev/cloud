@@ -53,10 +53,10 @@ export type CodeGate = { start?: Promise<unknown>; parts?: Promise<unknown>; cut
 
 export const served = (gate: CodeGate = {}): ServedPage => ({
   document: async (props, url, head) => {
-    // As the server sends them to the island: as data.
     // Drawn at the instant the page's own clock starts from, so both say the same times.
     setSystemTime(new Date(FIXTURE_NOW));
     try {
+      // The props go to the island as data, as the server sends them.
       const response = await ssr.html(() => servedPage(JSON.parse(JSON.stringify(props)), url.pathname === "/app/assistant/panel"), head);
       return await response.text();
     } finally {
