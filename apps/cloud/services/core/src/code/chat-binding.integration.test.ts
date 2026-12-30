@@ -450,9 +450,7 @@ databaseSuite()("personal Code chat binding", () => {
       attention: attention.items.find((item) => item.codeId === codeId)?.reasons,
       listed: listed.items.some((item) => item.code.id === codeId && item.reasons.includes("chat_missing")),
       waiting: waiting.items.some((item) => item.id === `code-attention:${codeId}`),
-      chatReads: statements.filter((statement) =>
-        statement.startsWith("SELECT short_id,title,project_id,archived_at FROM ai.conversations"),
-      ),
+      chatReads: statements.filter((statement) => statement.startsWith("SELECT short_id,title,archived_at FROM ai.conversations")),
     }).toEqual({ missing: false, notice: false, attention: [], listed: false, waiting: false, chatReads: [] });
   });
 
