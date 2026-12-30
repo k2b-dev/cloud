@@ -5,7 +5,7 @@ section: Conventions
 order: 1285
 description: Look up internationalization and product text rules with their canonical owners and checks.
 tags: [conventions, i18n, text, audit]
-updated: 2026-10-16
+updated: 2026-12-29
 ---
 
 # Text conventions
@@ -29,6 +29,9 @@ for the complete contract.
 | I18N-09 | Keep English and German equivalent in facts, state, scope, permissions, uncertainty, and recovery, using idiomatic wording. | A translation does not change the product's meaning. | `bun scripts/check.ts localization` checks monorepo shipped EN/DE key completeness, not meaning; Manual: compare both versions in context for the same facts and consequences. | [Equivalent languages](/en/docs/build/product-language-and-tone#keep-english-and-german-equivalent) |
 | I18N-10 | Write complete translatable thoughts with semantic arguments instead of concatenated fragments or transformations of resolved text. | Each locale controls grammar, case, and agreement. | Manual: use `rg 'Before\|After\|Prefix\|Suffix\|toLowerCase\|toUpperCase' src` and inspect message composition, including assistive text. | [Translation-safe messages](/en/docs/build/product-language-and-tone#keep-messages-safe-to-translate) |
 | I18N-11 | Built-in apps: word every app in Cloud's Assistant and chat presentation through its own presentation, without branches on app IDs, names, or tool names. | Built-in and third-party apps read the same. | `bun scripts/check.ts app-neutral-assistant`; Manual: read Assistant and chat presentation code, capability-sentences, and tool-sentences for app identity comparisons or lookups that select wording. | [App-neutral presentation](/en/docs/platform/capabilities#localize-catalog-presentation) |
+
+For the wording of capability titles and descriptions, follow
+[Write titles and descriptions for people](/en/docs/platform/capability-presentation#write-titles-and-descriptions-for-people).
 
 ## Product text (DOC)
 

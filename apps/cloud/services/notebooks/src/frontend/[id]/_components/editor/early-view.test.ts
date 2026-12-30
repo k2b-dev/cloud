@@ -5,7 +5,7 @@ import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { staticAnnotations } from "../../../lib/editor/annotations";
 import { NOTE_BLOCKS, type NoteBlockKind } from "../../../lib/editor/note-blocks";
-import { EARLY_VIEW_BUDGET, earlyText } from "./early-view";
+import { EARLY_VIEW_BUDGET, earlyText } from "./early-text";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, KIND_SAMPLES } from "./every-kind.fixture";
 import { earlyViewHtml } from "./note-preview";

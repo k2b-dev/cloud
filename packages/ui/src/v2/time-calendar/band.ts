@@ -8,13 +8,13 @@ import type { Point } from "./zoom";
 
 /** Rows of the band, each a week. Only a few hold one; the others are there because the browser snaps only to real ones. */
 export const BAND_ROWS = 521;
-const MIDDLE = 260;
+export const MIDDLE_ROW = 260;
 /** Closer to an end than this the band moves its rows to the middle again, but only while it rests. */
 const LEAST_ROW = 40;
 const MOST_ROW = BAND_ROWS - 60;
 /** Rows that a glide of the browser may pass. */
 const NEAR = 8;
-/** After this long without scrolling, the next scroll is a new movement, the same time as in `rolls.ts`. */
+/** After this long without scrolling, the next scroll is a new movement of the band. */
 const PAUSE = 250;
 /** The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. */
 const REST = 140;
@@ -62,14 +62,14 @@ export const createBand = (options: BandOptions) => {
   let rest = 0;
   /** Stretching: the first row is worked out, because reading it back would lay out the page in every frame. */
   let free = false;
-  let top = MIDDLE;
-  let at = MIDDLE;
+  let top = MIDDLE_ROW;
+  let at = MIDDLE_ROW;
   /** The row the browser glides to. */
   let target: number | undefined;
   /** A row that was set and that the browser may not have taken yet: it does so in a frame that shows, and only with a size. */
   let held: number | undefined;
   /** The upper edge in rows, as the browser named it last. */
-  let last = MIDDLE;
+  let last = MIDDLE_ROW;
   /** Someone moves the band. What follows without a longer pause still belongs to it. */
   let rolling = false;
   let input = Number.NEGATIVE_INFINITY;
@@ -142,8 +142,8 @@ export const createBand = (options: BandOptions) => {
     rolled.stop();
     let row = (week - base) / 7;
     if (!Number.isInteger(row) || row < LEAST_ROW || row > MOST_ROW) {
-      base = week - 7 * MIDDLE;
-      row = MIDDLE;
+      base = week - 7 * MIDDLE_ROW;
+      row = MIDDLE_ROW;
       options.onBase(base);
     }
     target = undefined;
@@ -154,7 +154,8 @@ export const createBand = (options: BandOptions) => {
     cancelHeld = clock.frame(settleHeld);
   };
   /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
-  const isAway = () => held === undefined && Math.abs(position() - (target ?? topRow())) * height >= 1;
+  /** A whole px beside it counts. A number like 0.999… comes out for that, because the place is divided by the height first. */
+  const isAway = () => held === undefined && Math.abs(position() - (target ?? topRow())) * height > 0.99;
   const settle = () => {
     if (free || brake.finger() || rolled.running()) return;
     if (isAway()) {
@@ -176,6 +177,8 @@ export const createBand = (options: BandOptions) => {
     if (
       options.still() ||
       isHidden() ||
+      // Its rows were just set, maybe with another height, and nothing of that is drawn. Firefox breaks a glide from there off.
+      held !== undefined ||
       !Number.isInteger(row) ||
       row < NEAR ||
       row > BAND_ROWS - NEAR - size.weeks ||
@@ -248,8 +251,10 @@ export const createBand = (options: BandOptions) => {
     cancelFrame ??= clock.frame(() => {
       cancelFrame = undefined;
       if (free) return;
+      // Asked before the new weeks are drawn, because the browser would lay all of them out for the answer.
+      const row = topRow();
       draw();
-      options.arrive(weekOf(topRow()), false);
+      options.arrive(weekOf(row), false);
       options.onMoved(rolling);
     });
   };
@@ -396,10 +401,13 @@ export const createBand = (options: BandOptions) => {
       );
       return first;
     },
-    /** Something is held close to an edge: rolls a week on, faster after a while. A single week turns at its sides. */
-    rollAt(at: Point, time: number, left: number): -1 | 0 | 1 {
+    /**
+     * Something is held close to an edge: rolls a week on, faster after a while. A single week turns at its sides. Without
+     * a point the next edge begins anew.
+     */
+    rollAt(at: Point | undefined, time: number, left: number): -1 | 0 | 1 {
       const area = box();
-      const pull = size.weeks === 1 ? edgeOf(at.x, area.left + left, area.right, 18) : edgeOf(at.y, area.top, area.bottom, 26);
+      const pull = !at ? 0 : size.weeks === 1 ? edgeOf(at.x, area.left + left, area.right, 18) : edgeOf(at.y, area.top, area.bottom, 26);
       return edges.due(pull, time) ? pull : 0;
     },
     dispose() {

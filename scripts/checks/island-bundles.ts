@@ -28,7 +28,9 @@ const budgets = [
   // add 2,128 B: deleting and moving "this and the following ones" of a series (#6996) 977 B, and the dialogs with
   // picture cards (#7104) 1,151 B, for an input that keeps its height, a card with room for its other sentence and the
   // texts of the date cards. Three more KiB, 1,496 B headroom.
-  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1155 },
+  // Measured 2026-12-30 with `main` and `line/service-accounts` together: 1,183,541 B. Each fits alone: `main` with
+  // 1,182,411 B, the line with 1,181,124 B. Two more KiB, 1,227 B headroom.
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1157 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 

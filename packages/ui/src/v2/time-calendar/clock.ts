@@ -43,3 +43,30 @@ export const createPassed = (clock: Clock): ((anew?: boolean) => number) => {
     return way + slept + (anew ? 0 : asleep);
   };
 };
+
+/** The most that counts from one look at the page to the next, in ms. */
+const LOOK = 40;
+/**
+ * Runs once the page has been at work for `ms`. What happened while it hung reaches the page only afterwards, and a browser
+ * joins all of it into one event with the time of the last. So the times of events cannot tell a rest from a page that hung,
+ * and only a rest that the page has lived through is one. It looks once a frame, because a browser hands over what waits
+ * before it draws one. A page that is busy with one task after the other is at work as well: each look counts, and a hang is
+ * only one of them.
+ */
+export const afterAwake = (clock: Clock, ms: number, run: () => void): (() => void) => {
+  let left = ms;
+  let cancel = () => {};
+  const look = () => {
+    const from = clock.now();
+    cancel = clock.frame(() => {
+      // Whatever became due with the frame comes first.
+      cancel = clock.after(0, () => {
+        left -= Math.min(clock.now() - from, LOOK);
+        if (left > 0) look();
+        else run();
+      });
+    });
+  };
+  look();
+  return () => cancel();
+};

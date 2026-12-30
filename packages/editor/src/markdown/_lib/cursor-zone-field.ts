@@ -41,9 +41,9 @@
  */
 import { forceParsing, syntaxTree } from "@codemirror/language";
 import type { EditorSelection, EditorState, Extension, SelectionRange, Transaction } from "@codemirror/state";
-import { Prec, StateEffect, StateField } from "@codemirror/state";
+import { StateEffect, StateField } from "@codemirror/state";
 import type { DecorationSet } from "@codemirror/view";
-import { Decoration, EditorView, keymap, ViewPlugin } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
 
 export type CursorZoneRange = { from: number; to: number };
 
@@ -57,6 +57,11 @@ export type CursorZoneState = {
   /** Source-byte ranges where the cursor "activates" the source
    *  (i.e. hides the widget so the user can edit raw markdown). */
   ranges: CursorZoneRange[];
+  /** Incremental mode only: places outside `ranges` where an edit can change
+   *  what is drawn, such as the lines beside a block. */
+  watched?: CursorZoneRange[];
+  /** The blocks of `drawn-blocks.ts` in the note, drawn or open. */
+  sources?: CursorZoneRange[];
   /** Incremental mode only: `true` if the doc currently contains
    *  any relevant marker syntax. Lets the field skip the rebuild
    *  when both this AND the per-change predicate return falsy. */
@@ -99,7 +104,8 @@ export const pointerSelectionHoldEffect = StateEffect.define<boolean>();
  *  that cannot take focus, such as a read-only note. */
 export const placeMarkdownCaret = StateEffect.define<void>();
 
-const markdownBlurEffect = StateEffect.define<void>();
+/** The person stops editing in the text, so every source closes, as when the focus leaves. */
+export const leaveMarkdownSource = StateEffect.define<void>();
 
 const pressHeld = (tr: Transaction) => tr.state.field(pointerSelectionHeld, false) === true;
 
@@ -110,7 +116,7 @@ const personActs = (tr: Transaction) => ["select", "input", "delete", "undo", "r
 const actAwaitingRelease = StateField.define<boolean>({
   create: () => false,
   update(value, tr) {
-    if (tr.effects.some((effect) => effect.is(markdownBlurEffect) || effect.is(refreshMarkdownDecorationsEffect))) value = false;
+    if (tr.effects.some((effect) => effect.is(leaveMarkdownSource) || effect.is(refreshMarkdownDecorationsEffect))) value = false;
     return value || (personActs(tr) && pressHeld(tr));
   },
 });
@@ -144,7 +150,7 @@ const editTakesFocus = StateField.define<{ along: () => boolean }>({
 export const markdownEditorFocused: StateField<boolean> = StateField.define<boolean>({
   create: () => false,
   update(value, tr) {
-    if (tr.effects.some((effect) => effect.is(markdownBlurEffect))) return false;
+    if (tr.effects.some((effect) => effect.is(leaveMarkdownSource))) return false;
     if (tr.effects.some((effect) => effect.is(placeMarkdownCaret))) return true;
     if (tr.effects.some((effect) => effect.is(refreshMarkdownDecorationsEffect)) && tr.startState.field(actAwaitingRelease, false) === true)
       return true;
@@ -155,7 +161,7 @@ export const markdownEditorFocused: StateField<boolean> = StateField.define<bool
     editTakesFocus,
     EditorView.focusChangeEffect.of((state, focusing) =>
       !focusing && !state.field(editTakesFocus).along() && (state.field(field) || state.field(actAwaitingRelease))
-        ? markdownBlurEffect.of()
+        ? leaveMarkdownSource.of()
         : null,
     ),
   ],
@@ -256,78 +262,21 @@ export const pointerSelectionMarkdownRefreshExtension = (): Extension => [
   ),
 ];
 
-export const blockWidgetLineNavigationExtension = <T>(
-  field: StateField<T>,
-  getBlockDecorations: (value: T) => DecorationSet | undefined,
-): Extension => {
-  const findWidgetRange = (set: DecorationSet | undefined, from: number, to: number): CursorZoneRange | null => {
-    let found: CursorZoneRange | null = null;
-    set?.between(from, to, (decoFrom, decoTo) => {
-      found = { from: decoFrom, to: decoTo };
-      return false;
-    });
-    return found;
-  };
-
-  const navigateLine = (view: EditorView, dir: -1 | 1, extend: boolean): boolean => {
-    const value = view.state.field(field, false);
-    if (!value) return false;
-    const blockDecorations = getBlockDecorations(value);
-    if (!blockDecorations || blockDecorations === Decoration.none) return false;
-
-    const sel = view.state.selection.main;
-    const caretLine = view.state.doc.lineAt(sel.head);
-    const caretCol = sel.head - caretLine.from;
-    let targetLineNumber = caretLine.number + dir;
-    let skippedWidget = false;
-
-    while (targetLineNumber >= 1 && targetLineNumber <= view.state.doc.lines) {
-      const line = view.state.doc.line(targetLineNumber);
-      const widget = findWidgetRange(blockDecorations, line.from, line.to);
-      if (!widget) break;
-      skippedWidget = true;
-      const widgetStartLine = view.state.doc.lineAt(widget.from).number;
-      const widgetEndLine = view.state.doc.lineAt(widget.to).number;
-      targetLineNumber = dir < 0 ? widgetStartLine - 1 : widgetEndLine + 1;
-    }
-    if (!skippedWidget) return false;
-
-    const target =
-      targetLineNumber < 1
-        ? 0
-        : targetLineNumber > view.state.doc.lines
-          ? view.state.doc.length
-          : view.state.doc.line(targetLineNumber).from + Math.min(caretCol, view.state.doc.line(targetLineNumber).length);
-
-    view.dispatch({
-      selection: extend ? { anchor: sel.anchor, head: target } : { anchor: target },
-      scrollIntoView: true,
-      userEvent: "select",
-    });
-    return true;
-  };
-
-  return Prec.highest(
-    keymap.of([
-      { key: "ArrowUp", run: (view) => navigateLine(view, -1, false) },
-      { key: "Shift-ArrowUp", run: (view) => navigateLine(view, -1, true) },
-      { key: "ArrowDown", run: (view) => navigateLine(view, 1, false) },
-      { key: "Shift-ArrowDown", run: (view) => navigateLine(view, 1, true) },
-    ]),
-  );
-};
-
-/** Identity of the range the cursor currently sits inside, or
- *  `null` if it sits outside all ranges. A cursor-only transaction
- *  needs a rebuild only when this answer changes. */
-const cursorKey = (state: EditorState, ranges: CursorZoneRange[]): string | null => {
-  const cursor = revealedSelection(state)?.main;
-  if (ranges.length === 0 || !cursor) return null;
-  const hits: number[] = [];
-  for (const r of ranges) {
-    if (selectionIntersectsRange(cursor, r.from, r.to)) hits.push(r.from);
-  }
-  return hits.length > 0 ? hits.sort((a, b) => a - b).join(",") : null;
+/** Identity of the ranges the selection currently reaches into, or
+ *  `null` if it sits outside all ranges. A range without length is a
+ *  place, and counts when the selection begins or ends there. A
+ *  cursor-only transaction needs a rebuild only when this answer changes. */
+export const cursorKey = (state: EditorState, ranges: readonly CursorZoneRange[]): string | null => {
+  const carets = revealedSelection(state)?.ranges;
+  if (ranges.length === 0 || !carets) return null;
+  const hits = ranges.flatMap(({ from, to }, index) => {
+    const caret = carets.find((caret) =>
+      from === to ? caret.from === from || caret.to === from : selectionIntersectsRange(caret, from, to),
+    );
+    // From where a selection comes to a place decides whether the source there shows.
+    return caret ? [from === to ? `${index}:${from - caret.from}` : `${index}`] : [];
+  });
+  return hits.length > 0 ? hits.join(",") : null;
 };
 
 const intersectsAnyRange = (ranges: CursorZoneRange[], from: number, to: number): boolean =>
@@ -355,7 +304,7 @@ const mapRanges = (tr: Transaction, ranges: CursorZoneRange[]): CursorZoneRange[
       from: tr.changes.mapPos(r.from, 1),
       to: tr.changes.mapPos(r.to, -1),
     }))
-    .filter((r) => r.from < r.to);
+    .filter((r) => r.from <= r.to);
 
 /** True when a doc change also carried the syntax tree past the end of the previous,
  *  partial tree. CodeMirror parses up to the viewport while it applies an edit, so an
@@ -385,13 +334,17 @@ export const cursorZoneStateField = (
             return { decorations, atomicDecorations, ranges: [], hasSyntax: false };
           }
           // Have syntax, change misses the ranges AND introduces
-          // no new markers → keep current decorations, just remap
+          // no new markers AND leaves the cursor in the same ranges → keep current decorations, just remap
           // range positions through the change.
-          if (value.hasSyntax && !changesIntersectRanges(tr, value.ranges) && !mightAffect) {
+          const touched = changesIntersectRanges(tr, value.ranges) || changesIntersectRanges(tr, value.watched ?? []);
+          const ranges = mapRanges(tr, value.ranges);
+          if (value.hasSyntax && !touched && !mightAffect && cursorKey(tr.startState, value.ranges) === cursorKey(tr.state, ranges)) {
             return {
               decorations,
               atomicDecorations,
-              ranges: mapRanges(tr, value.ranges),
+              ranges,
+              watched: value.watched && mapRanges(tr, value.watched),
+              sources: value.sources && mapRanges(tr, value.sources),
               hasSyntax: true,
             };
           }
