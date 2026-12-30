@@ -31,6 +31,7 @@ import { parseMessageReceiptSource, recordMessageReceipt } from "./message-recei
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
+import { publishOwedReceivedEvent } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
 
@@ -108,6 +109,8 @@ type VerifiedConversationProjection = {
 type VerifiedDuplicateResult = {
   canonicalMessageId: string | null;
   duplicateFound: boolean;
+  /** The merged message had not started its `message.received` event yet. */
+  owedReceivedEvent?: boolean;
 };
 
 const incomingAllowedTags = [
@@ -323,7 +326,7 @@ const normalizeErrorCode = (error: unknown): string => {
 
 const readableFromText = (value: string): Readable => Readable.from([Buffer.from(value, "utf8")]);
 
-const storeMessageSource = async (messageId: string, source: Readable, expectedSize?: number | null, signal?: AbortSignal) => {
+const storeMessageSource = async (messageId: string | undefined, source: Readable, expectedSize?: number | null, signal?: AbortSignal) => {
   // Retain at most the header budget and its terminator. For a small message
   // the same bytes feed the MIME parser and receipt reader after S3 verification.
   const limit = MAX_MESSAGE_HEADER_BYTES + 4;
@@ -411,16 +414,21 @@ const claimMessage = async (messageId: string, claimId: string): Promise<Claimed
   return current.hydration_status === "complete" ? "complete" : null;
 };
 
+/**
+ * Lets one transaction at a time store a message with this source, so the second one finds the
+ * first and merges. A transaction that stores several messages passes their hashes in one call.
+ */
+export const lockMessageSource = async (db: typeof sql, mailboxId: string, ...sourceHashes: string[]): Promise<void> => {
+  for (const sourceHash of [...new Set(sourceHashes)].sort()) {
+    await db`SELECT pg_advisory_xact_lock(hashtextextended(${`${mailboxId}:${sourceHash}`}, 0))`;
+  }
+};
+
 const mergeVerifiedDuplicate = async (params: {
   db: typeof sql;
   messageId: string;
   sourceHash: string;
 }): Promise<VerifiedDuplicateResult> => {
-  await params.db`
-    SELECT pg_advisory_xact_lock(hashtextextended(message.mailbox_id::text || ':' || ${params.sourceHash}, 0))
-    FROM mail.message_contents message
-    WHERE message.id = ${params.messageId}::uuid
-  `;
   const canonicalIdentities = await params.db<{ id: string }[]>`
     SELECT candidate.id
     FROM mail.message_contents current_message
@@ -552,8 +560,10 @@ const mergeVerifiedDuplicate = async (params: {
     WHERE canonical_message.id = ${canonical.id}::uuid
       AND current_message.id = ${params.messageId}::uuid
   `;
-  await params.db`DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid`;
-  return { canonicalMessageId: canonical.id, duplicateFound: true };
+  const [merged] = await params.db<{ receipt_pending: boolean }[]>`
+    DELETE FROM mail.message_contents WHERE id = ${params.messageId}::uuid RETURNING receipt_pending
+  `;
+  return { canonicalMessageId: canonical.id, duplicateFound: true, owedReceivedEvent: merged?.receipt_pending === true };
 };
 
 /** Derives work state from a loaded message or a terminal failure's envelope. */
@@ -717,7 +727,7 @@ const applyVerifiedConversationTransition = async (params: { db: typeof sql; mes
 };
 
 // Locks the conversations of these messages in ID order, so batches of terminal failures cannot deadlock each other.
-const lockMessageConversations = async (db: typeof sql, messageIds: string[]): Promise<void> => {
+export const lockMessageConversations = async (db: typeof sql, messageIds: string[]): Promise<void> => {
   if (messageIds.length === 0) return;
   await db`
     SELECT id FROM mail.mailboxes
@@ -745,7 +755,11 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, mess
   const events: MailActivityChange[] = [];
   for (const messageId of [...messageIds].sort()) {
     try {
-      const event = await db.savepoint(async (sp) => applyVerifiedConversationTransition({ db: sp, messageId }));
+      const event = await db.savepoint(async (sp) => {
+        const change = await applyVerifiedConversationTransition({ db: sp, messageId });
+        await publishOwedReceivedEvent(sp, messageId);
+        return change;
+      });
       if (event) events.push(event);
     } catch (error) {
       // `cld mail repair hydration` retries the message and its transition.
@@ -872,6 +886,275 @@ export const hydrationHtmlBytes = (structure: unknown, sourceBytes: number): num
   return missing ? sourceBytes : total;
 };
 
+/** What Mail keeps of a message's source, read and converted before the transaction that stores it. */
+export type MessageTextContent = {
+  source: StoredBlob;
+  parts: HydratedPart[];
+  plainText: string;
+  sanitizedHtml: string | null;
+  remoteImages: ReturnType<typeof sanitizeIncomingMailHtmlWithRemoteImages>["remoteImages"];
+  selectedHeaders: ReturnType<typeof selectedHeaders>;
+  protocolFacts: ReturnType<typeof extractMessageProtocolFacts>;
+  receipt: ReturnType<typeof parseMessageReceiptSource>;
+};
+
+/**
+ * Stores a message's source and parts as blobs and derives its text. It writes nothing that a
+ * person sees: `storeMessageText` does, and blobs that no message takes are cleaned up later.
+ */
+export const readMessageText = async (params: {
+  source: Readable;
+  mimeStructure: Record<string, unknown>;
+  /** Only names the message in a log line; a message that is not stored yet has none. */
+  messageId?: string;
+  expectedSize?: number | null;
+  signal?: AbortSignal;
+  onSourceStored?: (source: StoredBlob) => Promise<void>;
+}): Promise<MessageTextContent> => {
+  const parser = new MailParser({
+    skipHtmlToText: false,
+    skipTextToHtml: true,
+    skipImageLinks: true,
+    maxHtmlLengthToParse: MAX_HYDRATION_HTML_LENGTH,
+    checksumAlgo: "sha256",
+  });
+  const parts: HydratedPart[] = [];
+  let plainText = "";
+  let originalHtml: string | null = null;
+  let attachmentIndex = 0;
+  let parseSource: Readable | null = null;
+  let parsePipeline: Promise<void> | null = null;
+  try {
+    const { blob: storedSource, prefix } = await storeMessageSource(params.messageId, params.source, params.expectedSize, params.signal);
+    await params.onSourceStored?.(storedSource);
+
+    const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
+    const complete = prefix?.length === storedSource.byteLength ? prefix : undefined;
+    parseSource = complete ? Readable.from([complete]) : createBlobReadable(storedSource);
+    parsePipeline = pipeline(parseSource, parser);
+    for await (const value of parser as AsyncIterable<AttachmentStream | MessageText>) {
+      if (value.type === "attachment") {
+        const attachment = value as AttachmentStream & { partId?: string };
+        attachmentIndex += 1;
+        try {
+          const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
+          parts.push({
+            partPath: optionalStorableText(attachment.partId) || `attachment-${attachmentIndex}`,
+            contentType: optionalStorableText(attachment.contentType) || "application/octet-stream",
+            charset: null,
+            transferEncoding: null,
+            disposition: optionalStorableText(attachment.contentDisposition) || "attachment",
+            contentId: optionalStorableText(attachment.contentId),
+            filename: optionalStorableText(attachment.filename),
+            blob,
+            attachment: true,
+          });
+        } finally {
+          attachment.release?.();
+        }
+      } else {
+        plainText = storableText(value.text ?? "");
+        originalHtml = typeof value.html === "string" ? storableText(value.html) : null;
+      }
+    }
+    await parsePipeline;
+
+    plainText = deriveMessageText(plainText, originalHtml);
+
+    if (plainText) {
+      const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText), params.signal);
+      parts.push({
+        partPath: findPartPath(params.mimeStructure, "text/plain") ?? "normalized-plain",
+        contentType: "text/plain",
+        charset: "utf-8",
+        transferEncoding: null,
+        disposition: "inline",
+        contentId: null,
+        filename: null,
+        blob,
+        attachment: false,
+      });
+    }
+    if (originalHtml) {
+      const blob = await storeReadableBlob(readableFromText(originalHtml), Buffer.byteLength(originalHtml), params.signal);
+      parts.push({
+        partPath: findPartPath(params.mimeStructure, "text/html") ?? "original-html",
+        contentType: "text/html",
+        charset: "utf-8",
+        transferEncoding: null,
+        disposition: "inline",
+        contentId: null,
+        filename: null,
+        blob,
+        attachment: false,
+      });
+    }
+
+    const protocolFacts = storableValue(extractMessageProtocolFacts((name) => headers.getFirst(name)));
+    const receiptSource =
+      protocolFacts.deliveryStatus || /(?:^|;)\s*report-type\s*=\s*["']?disposition-notification\b/iu.test(protocolFacts.contentType ?? "")
+        ? complete && complete.length <= 2 * 1024 * 1024
+          ? complete.toString("utf8")
+          : await readReceiptSource(storedSource)
+        : null;
+    const receipt = receiptSource ? storableValue(parseMessageReceiptSource(receiptSource)) : null;
+    const sanitized = originalHtml ? sanitizeIncomingMailHtmlWithRemoteImages(originalHtml) : null;
+    return {
+      source: storedSource,
+      parts,
+      plainText,
+      sanitizedHtml: sanitized?.html ?? null,
+      remoteImages: sanitized?.remoteImages ?? [],
+      selectedHeaders: storableValue(selectedHeaders(headers)),
+      protocolFacts,
+      receipt,
+    };
+  } finally {
+    // A caller's memory reservation lasts until a failed parser has stopped consuming its source.
+    parser.destroy();
+    parseSource?.destroy();
+    await parsePipeline?.catch(() => undefined);
+  }
+};
+
+/**
+ * Stores the text of a message in the caller's transaction, for a message that arrives with its
+ * text and for one whose text is loaded later. A message whose source Mail already holds is merged
+ * into that one, and `canonicalMessageId` names it.
+ *
+ * Every transaction that stores or gives up a text locks in this order, so none waits for another
+ * in a circle: remote resource, folder, mailbox, source hash, message, conversation (by ID), and
+ * then what hangs on them. The caller holds the locks through the mailbox and checked that nothing
+ * else stored this message's text.
+ */
+export const storeMessageText = async (
+  tx: TransactionSQL,
+  { messageId, mailboxId, text }: { messageId: string; mailboxId: string; text: MessageTextContent },
+): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean }> => {
+  const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: text.source.contentHash });
+  if (duplicate.canonicalMessageId) {
+    // Its first copy may have waited in All Mail for this one.
+    if (duplicate.owedReceivedEvent) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId);
+    return { canonicalMessageId: duplicate.canonicalMessageId, hasAttachments: false, activity: false };
+  }
+  const hasAttachments = text.parts.some((part) => part.attachment);
+  const replaceProjection = async (db: typeof sql): Promise<void> => {
+    const searchChunks = splitSearchText(text.plainText);
+    const incoming = text.parts.map((part) => ({
+      id: randomUUID(),
+      part_path: part.partPath,
+      content_type: part.contentType,
+      charset: part.charset,
+      transfer_encoding: part.transferEncoding,
+      disposition: part.disposition,
+      content_id: part.contentId,
+      filename: part.filename,
+      size_bytes: part.blob.byteLength,
+      blob_id: part.blob.id,
+      checksum: part.blob.contentHash,
+      short_id: part.attachment ? newShortId() : null,
+    }));
+    // Each projection is a set, not one round trip per MIME part, search chunk or image.
+    // Dependencies on DELETE RETURNING make replacement precede unique-key inserts;
+    // attachment FKs consume the inserted part IDs rather than rereading the snapshot.
+    await db`
+      WITH incoming AS (
+        SELECT * FROM jsonb_to_recordset(${incoming}::jsonb) AS part(
+          id uuid, part_path text, content_type text, charset text, transfer_encoding text,
+          disposition text, content_id text, filename text, size_bytes bigint, blob_id uuid,
+          checksum text, short_id text
+        )
+      ), removed_parts AS (
+        DELETE FROM mail.message_parts WHERE message_id = ${messageId}::uuid RETURNING id
+      ), inserted_parts AS (
+        INSERT INTO mail.message_parts (id, message_id, part_path, content_type, charset,
+          transfer_encoding, disposition, content_id, filename, size_bytes, blob_id, hydration_status)
+        SELECT part.id, ${messageId}::uuid, part.part_path, part.content_type, part.charset,
+          part.transfer_encoding, part.disposition, part.content_id, part.filename, part.size_bytes, part.blob_id, 'complete'
+        FROM incoming part CROSS JOIN (SELECT count(*) FROM removed_parts) removed
+        RETURNING id
+      ), attachments AS (
+        INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type,
+          disposition, content_id, checksum, size_bytes, blob_id)
+        SELECT part.short_id, ${messageId}::uuid, part.id, part.filename, part.content_type,
+          part.disposition, part.content_id, part.checksum, part.size_bytes, part.blob_id
+        FROM incoming part JOIN inserted_parts inserted ON inserted.id = part.id
+        WHERE part.short_id IS NOT NULL
+      ), removed_search AS (
+        DELETE FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid AND source_kind = 'body'
+        RETURNING id
+      ), search AS (
+        INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
+        SELECT ${messageId}::uuid, ${mailboxId}::uuid, chunk.ordinality - 1,
+          to_tsvector('simple'::regconfig, chunk.text)
+        FROM unnest(${toPgTextArray(searchChunks.slice(0, SEARCH_WRITE_BATCH_CHUNKS))}::text[]) WITH ORDINALITY AS chunk(text, ordinality)
+        CROSS JOIN (SELECT count(*) FROM removed_search) removed
+      ), removed_images AS (
+        DELETE FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid RETURNING id
+      )
+      INSERT INTO mail.message_remote_images (id, message_id, position, source_url, source_host)
+      SELECT image.id, ${messageId}::uuid, image.position, image."sourceUrl", image."sourceHost"
+      FROM jsonb_to_recordset(${text.remoteImages}::jsonb)
+        AS image(id uuid, position integer, "sourceUrl" text, "sourceHost" text)
+      CROSS JOIN (SELECT count(*) FROM removed_images) removed
+    `;
+    for (let offset = SEARCH_WRITE_BATCH_CHUNKS; offset < searchChunks.length; offset += SEARCH_WRITE_BATCH_CHUNKS) {
+      await db`
+        INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
+        SELECT ${messageId}::uuid, ${mailboxId}::uuid, ${offset} + chunk.ordinality - 1,
+          to_tsvector('simple'::regconfig, chunk.text)
+        FROM unnest(${toPgTextArray(searchChunks.slice(offset, offset + SEARCH_WRITE_BATCH_CHUNKS))}::text[])
+          WITH ORDINALITY AS chunk(text, ordinality)
+      `;
+    }
+  };
+  if (hasAttachments) {
+    await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
+  } else await replaceProjection(tx);
+  await tx`
+    UPDATE mail.message_contents
+    SET
+      -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
+      plain_text = ${text.plainText || (text.sanitizedHtml !== null ? "" : null)},
+      sanitized_html = ${text.sanitizedHtml},
+      selected_headers = selected_headers || ${text.selectedHeaders}::jsonb,
+      protocol_facts = ${text.protocolFacts}::jsonb,
+      source_hash = ${text.source.contentHash},
+      hydration_status = 'complete',
+      hydration_error_code = NULL,
+      hydration_claim_id = NULL,
+      hydration_claimed_at = NULL,
+      hydrated_at = now()
+    WHERE id = ${messageId}::uuid
+  `;
+  if (hasAttachments) {
+    // Which parts the stored body shows in place, by the reader's rule.
+    const shown = bodyReferencedContentIds(
+      text.sanitizedHtml,
+      text.parts.filter((part) => part.attachment).map((part) => part.contentId),
+    );
+    await indexMessageAttachments(tx, messageId, { contentIds: shown, linkDomains: messageLinkDomains(text.sanitizedHtml) });
+  }
+  if (duplicate.duplicateFound) {
+    // Mail already received this message in another conversation.
+    await tx`
+      UPDATE mail.message_contents message SET receipt_pending = false
+      WHERE message.id = ${messageId}::uuid AND message.receipt_pending AND EXISTS (
+        SELECT 1 FROM mail.message_contents known
+        WHERE known.mailbox_id = message.mailbox_id AND known.source_hash = message.source_hash AND known.id <> message.id
+          AND known.hydration_status = 'complete' AND NOT known.receipt_pending
+      )
+    `;
+  }
+  const workStateEvent = duplicate.duplicateFound ? null : await applyVerifiedConversationTransition({ db: tx, messageId });
+  const receiptEvent =
+    duplicate.duplicateFound || !text.receipt
+      ? null
+      : await recordMessageReceipt({ db: tx, mailboxId, reportMessageId: messageId, receipt: text.receipt });
+  await publishOwedReceivedEvent(tx, messageId);
+  return { canonicalMessageId: null, hasAttachments, activity: Boolean(workStateEvent || receiptEvent) };
+};
+
 export const hydrateMessageFromSource = async (params: {
   messageId: string;
   source: Readable;
@@ -938,255 +1221,50 @@ export const hydrateMessageFromSource = async (params: {
       },
       async () => {
         if (sourceError) throw sourceError;
-        const mimeStructure = parseMimeStructure(claimed.mime_structure);
-        const parser = new MailParser({
-          skipHtmlToText: false,
-          skipTextToHtml: true,
-          skipImageLinks: true,
-          maxHtmlLengthToParse: MAX_HYDRATION_HTML_LENGTH,
-          checksumAlgo: "sha256",
-        });
-        const parts: HydratedPart[] = [];
-        let plainText = "";
-        let originalHtml: string | null = null;
-        let attachmentIndex = 0;
-        let parseSource: Readable | null = null;
-        let parsePipeline: Promise<void> | null = null;
-        try {
-          const { blob: storedSource, prefix } = await storeMessageSource(
-            params.messageId,
-            params.source,
-            params.expectedSize,
-            params.signal,
-          );
-          processing.sourceBlob = storedSource;
-          await sql.begin(async (tx) => {
-            const [current] = await tx<{ id: string }[]>`
-              UPDATE mail.message_contents
-              SET source_blob_id = ${storedSource.id}::uuid, source_hash = ${storedSource.contentHash}
-              WHERE id = ${params.messageId}::uuid AND hydration_status = 'hydrating'
-                AND hydration_claim_id = ${claimId}::uuid
-              RETURNING id
-            `;
-            if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
-            if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
-          });
-
-          const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
-          const complete = prefix?.length === storedSource.byteLength ? prefix : undefined;
-          parseSource = complete ? Readable.from([complete]) : createBlobReadable(storedSource);
-          parsePipeline = pipeline(parseSource, parser);
-          for await (const value of parser as AsyncIterable<AttachmentStream | MessageText>) {
-            if (value.type === "attachment") {
-              const attachment = value as AttachmentStream & { partId?: string };
-              attachmentIndex += 1;
-              try {
-                const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
-                parts.push({
-                  partPath: optionalStorableText(attachment.partId) || `attachment-${attachmentIndex}`,
-                  contentType: optionalStorableText(attachment.contentType) || "application/octet-stream",
-                  charset: null,
-                  transferEncoding: null,
-                  disposition: optionalStorableText(attachment.contentDisposition) || "attachment",
-                  contentId: optionalStorableText(attachment.contentId),
-                  filename: optionalStorableText(attachment.filename),
-                  blob,
-                  attachment: true,
-                });
-              } finally {
-                attachment.release?.();
-              }
-            } else {
-              plainText = storableText(value.text ?? "");
-              originalHtml = typeof value.html === "string" ? storableText(value.html) : null;
-            }
-          }
-          await parsePipeline;
-
-          plainText = deriveMessageText(plainText, originalHtml);
-
-          if (plainText) {
-            const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText), params.signal);
-            parts.push({
-              partPath: findPartPath(mimeStructure, "text/plain") ?? "normalized-plain",
-              contentType: "text/plain",
-              charset: "utf-8",
-              transferEncoding: null,
-              disposition: "inline",
-              contentId: null,
-              filename: null,
-              blob,
-              attachment: false,
-            });
-          }
-          if (originalHtml) {
-            const blob = await storeReadableBlob(readableFromText(originalHtml), Buffer.byteLength(originalHtml), params.signal);
-            parts.push({
-              partPath: findPartPath(mimeStructure, "text/html") ?? "original-html",
-              contentType: "text/html",
-              charset: "utf-8",
-              transferEncoding: null,
-              disposition: "inline",
-              contentId: null,
-              filename: null,
-              blob,
-              attachment: false,
-            });
-          }
-
-          const sourceHash = storedSource.contentHash;
-          const protocolFacts = storableValue(extractMessageProtocolFacts((name) => headers.getFirst(name)));
-          const receiptSource =
-            protocolFacts.deliveryStatus ||
-            /(?:^|;)\s*report-type\s*=\s*["']?disposition-notification\b/iu.test(protocolFacts.contentType ?? "")
-              ? complete && complete.length <= 2 * 1024 * 1024
-                ? complete.toString("utf8")
-                : await readReceiptSource(storedSource)
-              : null;
-          const receipt = receiptSource ? storableValue(parseMessageReceiptSource(receiptSource)) : null;
-          const sanitized = originalHtml ? sanitizeIncomingMailHtmlWithRemoteImages(originalHtml) : null;
-          originalHtml = null;
-          const sanitizedHtml = sanitized?.html ?? null;
-          let canonicalMessageId: string | null = null;
-          let collaborationEvent: MailActivityChange | null = null;
-          let receiptEvent: MailActivityChange | null = null;
-          await sql.begin(async (tx) => {
-            const [current] = await tx<{ id: string }[]>`
-        SELECT id
-        FROM mail.message_contents
-        WHERE id = ${params.messageId}::uuid
-          AND hydration_status = 'hydrating'
-          AND hydration_claim_id = ${claimId}::uuid
-        FOR UPDATE
-      `;
-            if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
-            if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
-            const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId: params.messageId, sourceHash });
-            canonicalMessageId = duplicate.canonicalMessageId;
-            if (canonicalMessageId) return;
-            const replaceProjection = async (db: typeof sql): Promise<void> => {
-              const searchChunks = splitSearchText(plainText);
-              const incoming = parts.map((part) => ({
-                id: randomUUID(),
-                part_path: part.partPath,
-                content_type: part.contentType,
-                charset: part.charset,
-                transfer_encoding: part.transferEncoding,
-                disposition: part.disposition,
-                content_id: part.contentId,
-                filename: part.filename,
-                size_bytes: part.blob.byteLength,
-                blob_id: part.blob.id,
-                checksum: part.blob.contentHash,
-                short_id: part.attachment ? newShortId() : null,
-              }));
-              // Each projection is a set, not one round trip per MIME part, search chunk or image.
-              // Dependencies on DELETE RETURNING make replacement precede unique-key inserts;
-              // attachment FKs consume the inserted part IDs rather than rereading the snapshot.
-              await db`
-                WITH incoming AS (
-                  SELECT * FROM jsonb_to_recordset(${incoming}::jsonb) AS part(
-                    id uuid, part_path text, content_type text, charset text, transfer_encoding text,
-                    disposition text, content_id text, filename text, size_bytes bigint, blob_id uuid,
-                    checksum text, short_id text
-                  )
-                ), removed_parts AS (
-                  DELETE FROM mail.message_parts WHERE message_id = ${params.messageId}::uuid RETURNING id
-                ), inserted_parts AS (
-                  INSERT INTO mail.message_parts (id, message_id, part_path, content_type, charset,
-                    transfer_encoding, disposition, content_id, filename, size_bytes, blob_id, hydration_status)
-                  SELECT part.id, ${params.messageId}::uuid, part.part_path, part.content_type, part.charset,
-                    part.transfer_encoding, part.disposition, part.content_id, part.filename, part.size_bytes, part.blob_id, 'complete'
-                  FROM incoming part CROSS JOIN (SELECT count(*) FROM removed_parts) removed
-                  RETURNING id
-                ), attachments AS (
-                  INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type,
-                    disposition, content_id, checksum, size_bytes, blob_id)
-                  SELECT part.short_id, ${params.messageId}::uuid, part.id, part.filename, part.content_type,
-                    part.disposition, part.content_id, part.checksum, part.size_bytes, part.blob_id
-                  FROM incoming part JOIN inserted_parts inserted ON inserted.id = part.id
-                  WHERE part.short_id IS NOT NULL
-                ), removed_search AS (
-                  DELETE FROM mail.message_search_chunks WHERE message_id = ${params.messageId}::uuid AND source_kind = 'body'
-                  RETURNING id
-                ), search AS (
-                  INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
-                  SELECT ${params.messageId}::uuid, ${claimed.mailbox_id}::uuid, chunk.ordinality - 1,
-                    to_tsvector('simple'::regconfig, chunk.text)
-                  FROM unnest(${toPgTextArray(searchChunks.slice(0, SEARCH_WRITE_BATCH_CHUNKS))}::text[]) WITH ORDINALITY AS chunk(text, ordinality)
-                  CROSS JOIN (SELECT count(*) FROM removed_search) removed
-                ), removed_images AS (
-                  DELETE FROM mail.message_remote_images WHERE message_id = ${params.messageId}::uuid RETURNING id
-                )
-                INSERT INTO mail.message_remote_images (id, message_id, position, source_url, source_host)
-                SELECT image.id, ${params.messageId}::uuid, image.position, image."sourceUrl", image."sourceHost"
-                FROM jsonb_to_recordset(${sanitized?.remoteImages ?? []}::jsonb)
-                  AS image(id uuid, position integer, "sourceUrl" text, "sourceHost" text)
-                CROSS JOIN (SELECT count(*) FROM removed_images) removed
+        const text = await readMessageText({
+          messageId: params.messageId,
+          source: params.source,
+          mimeStructure: parseMimeStructure(claimed.mime_structure),
+          expectedSize: params.expectedSize,
+          signal: params.signal,
+          onSourceStored: async (storedSource) => {
+            processing.sourceBlob = storedSource;
+            await sql.begin(async (tx) => {
+              if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
+              const [current] = await tx<{ id: string }[]>`
+                UPDATE mail.message_contents
+                SET source_blob_id = ${storedSource.id}::uuid, source_hash = ${storedSource.contentHash}
+                WHERE id = ${params.messageId}::uuid AND hydration_status = 'hydrating'
+                  AND hydration_claim_id = ${claimId}::uuid
+                RETURNING id
               `;
-              for (let offset = SEARCH_WRITE_BATCH_CHUNKS; offset < searchChunks.length; offset += SEARCH_WRITE_BATCH_CHUNKS) {
-                await db`
-                  INSERT INTO mail.message_search_chunks (message_id, mailbox_id, position, search_document)
-                  SELECT ${params.messageId}::uuid, ${claimed.mailbox_id}::uuid, ${offset} + chunk.ordinality - 1,
-                    to_tsvector('simple'::regconfig, chunk.text)
-                  FROM unnest(${toPgTextArray(searchChunks.slice(offset, offset + SEARCH_WRITE_BATCH_CHUNKS))}::text[])
-                    WITH ORDINALITY AS chunk(text, ordinality)
-                `;
-              }
-            };
-            if (parts.some((part) => part.attachment)) {
-              await withShortIdRetry(["attachment"], () => tx.savepoint(replaceProjection));
-            } else await replaceProjection(tx);
-            await tx`
-        UPDATE mail.message_contents
-        SET
-          -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
-          plain_text = ${plainText || (sanitizedHtml !== null ? "" : null)},
-          sanitized_html = ${sanitizedHtml},
-          selected_headers = selected_headers || ${storableValue(selectedHeaders(headers))}::jsonb,
-          protocol_facts = ${protocolFacts}::jsonb,
-          source_hash = ${sourceHash},
-          hydration_status = 'complete',
-          hydration_error_code = NULL,
-          hydration_claim_id = NULL,
-          hydration_claimed_at = NULL,
-          hydrated_at = now()
-        WHERE id = ${params.messageId}::uuid AND hydration_claim_id = ${claimId}::uuid
-      `;
-            if (parts.some((part) => part.attachment)) {
-              // Which parts the stored body shows in place, by the reader's rule.
-              const shown = bodyReferencedContentIds(
-                sanitizedHtml,
-                parts.filter((part) => part.attachment).map((part) => part.contentId),
-              );
-              await indexMessageAttachments(tx, params.messageId, { contentIds: shown, linkDomains: messageLinkDomains(sanitizedHtml) });
-            }
-            if (!duplicate.duplicateFound) {
-              collaborationEvent = await applyVerifiedConversationTransition({ db: tx, messageId: params.messageId });
-              if (receipt) {
-                receiptEvent = await recordMessageReceipt({
-                  db: tx,
-                  mailboxId: claimed.mailbox_id,
-                  reportMessageId: params.messageId,
-                  receipt,
-                });
-              }
-            }
-          });
-          if (collaborationEvent || receiptEvent) mailLive.wake();
-          if (canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId };
-          if (parts.some((part) => part.attachment)) {
-            await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {
-              logAttachmentExtractionEnqueueFailure(params.messageId, error);
+              if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
             });
-          }
-          return { status: "hydrated", sourceHash };
-        } finally {
-          // Keep the reservation until a failed parser has stopped consuming its source.
-          parser.destroy();
-          parseSource?.destroy();
-          await parsePipeline?.catch(() => undefined);
+          },
+        });
+        const sourceHash = text.source.contentHash;
+        const stored = await sql.begin(async (tx) => {
+          if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
+          await lockMessageSource(tx, claimed.mailbox_id, sourceHash);
+          const [current] = await tx<{ id: string }[]>`
+            SELECT id
+            FROM mail.message_contents
+            WHERE id = ${params.messageId}::uuid
+              AND hydration_status = 'hydrating'
+              AND hydration_claim_id = ${claimId}::uuid
+            FOR UPDATE
+          `;
+          if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
+          return storeMessageText(tx, { messageId: params.messageId, mailboxId: claimed.mailbox_id, text });
+        });
+        if (stored.activity) mailLive.wake();
+        if (stored.canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId: stored.canonicalMessageId };
+        if (stored.hasAttachments) {
+          await enqueueAttachmentExtractionsForMessage(params.messageId).catch((error) => {
+            logAttachmentExtractionEnqueueFailure(params.messageId, error);
+          });
         }
+        return { status: "hydrated", sourceHash };
       },
     );
   } catch (error) {

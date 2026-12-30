@@ -13,11 +13,12 @@ import {
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, JobFailureDecision, Worker } from "@k2b/sync";
 import { z } from "zod";
-import { publishMessageReceived } from "../app-events";
 import { withShortIdDb } from "../lib/short-id";
 import { truncateUtf8 } from "../lib/utf8";
 import { buildRuntimeHistoryIndexes } from "../migrate";
 import { isStorableMessageAddress, normalizeEmailAddress } from "./address-normalization";
+import { ARRIVAL_TEXT_MESSAGES, type ArrivalTexts, loadArrivalTexts, storeArrivalTexts } from "./arrival-text";
+import { enqueueAttachmentExtractionsForMessage, logAttachmentExtractionEnqueueFailure } from "./attachment-extraction";
 import { cleanupPublicAttachmentLinks } from "./attachment-links";
 import { type BindingRediscoveryResult, rediscoverProviderBinding } from "./bindings";
 import { collectMailObjects, MAIL_STORAGE_UNAVAILABLE } from "./blob-objects";
@@ -44,7 +45,7 @@ import {
 } from "./draft-provider-projection";
 import { deleteAbandonedDraftAttachmentUploads } from "./draft-uploads";
 import { resolveMailExecution } from "./execution";
-import { isAllMailFolder, isInboxFolder, isSentFolder, isTrashOrJunkFolder } from "./follow-up-scope";
+import { isInboxFolder, isSentFolder } from "./follow-up-scope";
 import {
   advanceHydrationProbe,
   directHydrationPrefixQuery,
@@ -104,6 +105,7 @@ import {
   wakeParkedProviderWaiter,
 } from "./provider-operation-lock";
 import { waitForMailProviderSlot } from "./provider-pacer";
+import { dropReceivedEventForCopy, oweReceivedEvent, publishOwedReceivedEvent } from "./received-event";
 import { cleanupMailRuntimeHistory } from "./runtime-history-retention";
 import { reconcileMailStorageUsage } from "./storage-observability";
 import {
@@ -181,6 +183,8 @@ type SyncBatchResult = {
    */
   syncPending: boolean;
   imported: number;
+  /** Imported messages whose text the hydration job still loads. */
+  withoutText: number;
   uidValidityReset: boolean;
   draftImportsQueued: number;
   draftExportsQueued: number;
@@ -194,6 +198,7 @@ const emptyBatch = (): SyncBatchResult => ({
   hasMore: false,
   syncPending: false,
   imported: 0,
+  withoutText: 0,
   uidValidityReset: false,
   draftImportsQueued: 0,
   draftExportsQueued: 0,
@@ -922,6 +927,8 @@ type IngestEnvelopeParams = {
   folderId: string;
   message: ProjectionEnvelope;
   captureWorkflowTriggers?: boolean;
+  /** The caller stores the message's text in the same transaction and starts its event then. */
+  textFollows?: boolean;
 };
 
 type AddressRole = keyof ProjectionEnvelope["addresses"];
@@ -947,15 +954,6 @@ const storableEnvelope = (
   const messageIdShortened = messageId !== message.messageId;
   if (skipped.length === 0 && !messageIdShortened) return { message, skipped, messageIdShortened };
   return { message: { ...message, messageId, addresses }, skipped, messageIdShortened };
-};
-
-/**
- * Mail the provider delivers straight to Trash or Junk, such as spam its filter caught, is not
- * received mail for automations: an automatic reply would answer the spammer.
- */
-const isTrashOrJunkPlacement = async (db: typeof sql, folderId: string): Promise<boolean> => {
-  const [folder] = await db<{ excluded: boolean }[]>`SELECT ${isTrashOrJunkFolder(sql`${folderId}::uuid`)} AS excluded`;
-  return folder?.excluded === true;
 };
 
 /**
@@ -1297,32 +1295,29 @@ const finishEnvelopeProjection = async (
 
   if (!newlyInserted) await retireKeptCopyPlacements(params.db, [{ messageId: messageContentId, remoteRefId: remoteRef.id }]);
 
-  const emitMessageReceived = async (): Promise<void> => {
-    await publishMessageReceived(params.db, messageContentId, params.mailboxId, remoteRef.id);
-  };
   // An incoming message whose first copy is in All Mail waits for its first copy in another folder:
   // automations act on that copy, as an All Mail copy carries Gmail's labels instead of keywords.
   // That copy receives the message once, so a later move or new label does not receive it again.
   const receivePendingMessage = async (): Promise<void> => {
-    const [pending] = await params.db<{ id: string }[]>`
-      UPDATE mail.message_contents
-      SET receipt_pending = false
-      WHERE id = ${messageContentId}::uuid AND receipt_pending AND NOT ${isAllMailFolder(sql`${params.folderId}::uuid`)}
-      RETURNING id
-    `;
-    if (pending && params.captureWorkflowTriggers && !(await isTrashOrJunkPlacement(params.db, params.folderId)))
-      await emitMessageReceived();
+    await dropReceivedEventForCopy(params.db, {
+      messageId: messageContentId,
+      folderId: params.folderId,
+      remoteRefId: remoteRef.id,
+      captureWorkflowTriggers: params.captureWorkflowTriggers === true,
+    });
+    if (params.captureWorkflowTriggers && !params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId);
   };
 
   const [existingConversation] = newlyInserted
     ? []
-    : await params.db<{ conversation_id: string }[]>`
-    SELECT conversation_id
-    FROM mail.conversation_messages
-    WHERE message_id = ${messageContentId}::uuid
+    : await params.db<{ conversation_id: string; receipt_pending: boolean }[]>`
+    SELECT link.conversation_id, message.receipt_pending
+    FROM mail.conversation_messages link
+    JOIN mail.message_contents message ON message.id = link.message_id
+    WHERE link.message_id = ${messageContentId}::uuid
   `;
   if (existingConversation) {
-    await receivePendingMessage();
+    if (existingConversation.receipt_pending) await receivePendingMessage();
     return messageContentId;
   }
 
@@ -1464,13 +1459,8 @@ const finishEnvelopeProjection = async (
     return messageContentId;
   }
   if (params.captureWorkflowTriggers && !isOutbound) {
-    const [pending] = await params.db<{ id: string }[]>`
-      UPDATE mail.message_contents
-      SET receipt_pending = true
-      WHERE id = ${messageContentId}::uuid AND ${isAllMailFolder(sql`${params.folderId}::uuid`)}
-      RETURNING id
-    `;
-    if (!pending && !(await isTrashOrJunkPlacement(params.db, params.folderId))) await emitMessageReceived();
+    await oweReceivedEvent(params.db, messageContentId, params.folderId);
+    if (!params.textFollows) await publishOwedReceivedEvent(params.db, messageContentId);
   }
   return messageContentId;
 };
@@ -2381,14 +2371,21 @@ export const commitSyncBatch = async (params: {
   envelopeKind: "incremental" | "backfill" | null;
   flagChanges: FlagChange[];
   reconcileWindow: ReconcileWindow | null;
+  /** The texts that arrived with the new messages of `envelopeBatch`. */
+  arrivalTexts?: ArrivalTexts;
 }): Promise<{
   hydratedIds: string[];
+  /** The projected messages whose text the hydration job still loads. */
+  withoutText: string[];
   draftImportSnapshotIds: string[];
   draftExportSnapshotIds: string[];
   flagsUpdated: number;
   removed: number;
   liveInvalidated: boolean;
 }> => {
+  // Rows are locked in the order that `storeMessageText` names: the remote resource, the folder and
+  // the mailbox come before every message, placement and conversation. Commands, merges and bulk
+  // changes lock the mailbox first too, so none of them meets this transaction halfway.
   const result = await (params.db ?? sql).begin(async (tx) => {
     const [resource] = await tx<{ id: string; recovering: boolean }[]>`
       SELECT id, (last_error_code IS NOT NULL OR last_error_message IS NOT NULL) AS recovering
@@ -2405,7 +2402,7 @@ export const commitSyncBatch = async (params: {
             AND m.sync_enabled = true
             AND m.deleted_at IS NULL
         )
-      FOR UPDATE
+      FOR NO KEY UPDATE
     `;
     if (!resource) throw Object.assign(new Error("Stale mail sync fence"), { code: "STALE_SYNC_FENCE" });
     // The Drafts role is read again with the locked folder: an administrator may have moved it
@@ -2450,9 +2447,10 @@ export const commitSyncBatch = async (params: {
         ) AS is_drafts
       FROM mail.folders f
       WHERE f.id = ${params.folderId}::uuid
-      FOR UPDATE
+      FOR NO KEY UPDATE
     `;
     if (!lockedFolder) throw new Error("Folder disappeared during sync");
+    await tx`SELECT id FROM mail.mailboxes WHERE id = ${params.folder.mailbox_id}::uuid FOR NO KEY UPDATE`;
     // A reconcile request (push EXPUNGE, reconnect) may have rewound the stored
     // cursor while this batch ran; the batch result must not overwrite it.
     const storedReconcileLow = lockedFolder.reconcile_next_low == null ? null : Number(lockedFolder.reconcile_next_low);
@@ -2482,6 +2480,8 @@ export const commitSyncBatch = async (params: {
     }
 
     const hydratedIds: string[] = [];
+    let withoutText: string[] = [];
+    let withAttachments: string[] = [];
     let draftImportSnapshotIds: string[] = [];
     let draftExportSnapshotIds: string[] = [];
     let draftRemoved = 0;
@@ -2501,22 +2501,25 @@ export const commitSyncBatch = async (params: {
       draftExportSnapshotIds = projection.exportSnapshotIds;
       draftRemoved = projection.removed;
     } else {
+      const arrivals: Parameters<typeof storeArrivalTexts>[1]["messages"] = [];
       for (const message of params.envelopeBatch?.messages ?? []) {
         if (isProviderDraft(message)) {
           // The folder's message count includes it; see checkVanishedMessages.
           params.cursor.remoteUncounted = (params.cursor.remoteUncounted ?? 0) + 1;
           continue;
         }
-        hydratedIds.push(
-          await ingestEnvelope({
-            db: tx,
-            mailboxId: params.folder.mailbox_id,
-            remoteResourceId: params.folder.remote_resource_id,
-            folderId: params.folderId,
-            message,
-            captureWorkflowTriggers: params.envelopeKind === "incremental",
-          }),
-        );
+        const text = params.arrivalTexts?.get(String(message.remoteRef.uid));
+        const id = await ingestEnvelope({
+          db: tx,
+          mailboxId: params.folder.mailbox_id,
+          remoteResourceId: params.folder.remote_resource_id,
+          folderId: params.folderId,
+          message,
+          captureWorkflowTriggers: params.envelopeKind === "incremental",
+          textFollows: text !== undefined,
+        });
+        hydratedIds.push(id);
+        arrivals.push({ id, internalDate: message.internalDate, text });
       }
       for (const message of params.reconcileWindow?.imports ?? []) {
         if (isProviderDraft(message)) continue;
@@ -2531,6 +2534,10 @@ export const commitSyncBatch = async (params: {
           }),
         );
       }
+      if (params.arrivalTexts?.size) {
+        ({ withoutText, withAttachments } = await storeArrivalTexts(tx, { mailboxId: params.folder.mailbox_id, messages: arrivals }));
+        withoutText.push(...hydratedIds.slice(arrivals.length));
+      } else withoutText = hydratedIds;
     }
     const flagsUpdated = isDraftFolder
       ? 0
@@ -2680,7 +2687,6 @@ export const commitSyncBatch = async (params: {
           ELSE ${params.cursor.backfillComplete ? null : "Historical synchronization in progress"}
         END AS health_reason
         FROM mail.mailboxes WHERE id = ${params.folder.mailbox_id}::uuid
-        FOR NO KEY UPDATE
       )
       UPDATE mail.mailboxes mailbox
       SET health = desired.health, health_reason = desired.health_reason
@@ -2690,7 +2696,7 @@ export const commitSyncBatch = async (params: {
     `;
     // Persist the wake with the envelopes. A crash after commit cannot leave new mail waiting
     // for the minute scheduler; the hydration publisher reconciles outstanding generations.
-    if (hydratedIds.length > 0) {
+    if (withoutText.length > 0) {
       await requestMailboxHydration(tx, params.folder.mailbox_id, {
         // Finish the envelope/flag continuation before promoting its bodies. Historical
         // imports and later body batches must not acquire an arrival sync's priority.
@@ -2701,9 +2707,21 @@ export const commitSyncBatch = async (params: {
     if (liveInvalidated) {
       await enqueueMailInvalidation(tx, { mailboxId: params.folder.mailbox_id });
     }
-    return { hydratedIds, draftImportSnapshotIds, draftExportSnapshotIds, flagsUpdated, removed, liveInvalidated };
+    return {
+      hydratedIds,
+      withoutText,
+      withAttachments,
+      draftImportSnapshotIds,
+      draftExportSnapshotIds,
+      flagsUpdated,
+      removed,
+      liveInvalidated,
+    };
   });
   if (result.liveInvalidated) mailLive.wake();
+  for (const messageId of result.withAttachments) {
+    await enqueueAttachmentExtractionsForMessage(messageId).catch((error) => logAttachmentExtractionEnqueueFailure(messageId, error));
+  }
   return result;
 };
 
@@ -2840,6 +2858,7 @@ export const syncFolderBatch = async (
               signal,
             });
             const envelopeBatch = envelope.batch;
+            const knownSince = performance.now();
             if (envelopeBatch) await extendSyncLease(lock, "after envelope fetch");
             // Once this batch commits, Mail holds every UID this count covers; see checkVanishedMessages.
             cursor.countedMessages = cursor.backfillComplete && cursor.highestSeenUid === currentHighUid ? status.messages : null;
@@ -2874,6 +2893,24 @@ export const syncFolderBatch = async (
             });
             if (reconcileWindow) await extendSyncLease(lock, "after UID reconciliation");
 
+            // The last provider work of the turn: giving up on a text closes the connection.
+            const arrived = envelope.kind === "incremental" && !draftsFolder ? (envelopeBatch?.messages ?? []) : [];
+            const isWholeArrival = beforeCursor?.incrementalNextHigh == null && cursor.incrementalNextHigh == null;
+            const arrivalTexts =
+              isWholeArrival && arrived.length > 0 && arrived.length <= ARRIVAL_TEXT_MESSAGES
+                ? await loadArrivalTexts({
+                    runtime,
+                    remoteResourceId: folder.remote_resource_id,
+                    mailboxId: folder.mailbox_id,
+                    folderId,
+                    folderPath: folderExecution.path,
+                    uidValidity: status.uidValidity,
+                    messages: arrived.filter((message) => !isProviderDraft(message)),
+                    knownSince,
+                    signal,
+                  })
+                : undefined;
+
             await extendSyncLease(lock, "before commit");
             const result = await commitSyncBatch({
               folder,
@@ -2889,6 +2926,7 @@ export const syncFolderBatch = async (
               envelopeKind: envelope.kind,
               flagChanges,
               reconcileWindow,
+              arrivalTexts,
             });
 
             await enqueueDraftImports(result.draftImportSnapshotIds);
@@ -2907,6 +2945,7 @@ export const syncFolderBatch = async (
               hasMore,
               syncPending: newMailPending || cursor.flagNextLow != null,
               imported: result.hydratedIds.length,
+              withoutText: result.withoutText.length,
               uidValidityReset: uidValidityChanged,
               draftImportsQueued: result.draftImportSnapshotIds.length,
               draftExportsQueued: result.draftExportSnapshotIds.length,
@@ -2980,7 +3019,7 @@ export const syncFolderBatch = async (
   if (mailboxId) await recordProviderReachable(resource);
   // The immediate wake follows lease release; the recovery publisher can race this release,
   // in which case the hydration job resubmits through normal provider contention.
-  if (batch.imported > 0) {
+  if (batch.withoutText > 0) {
     const hydrated = mailboxId;
     if (hydrated) await (syncTasks.run(() => publishMailboxHydration(hydrated)) ?? Promise.resolve());
   }

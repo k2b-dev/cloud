@@ -337,6 +337,7 @@ suite("mail sync recovery", () => {
   test("a non-empty successful batch retains its completed history", async () => {
     const fixture = await createSyncedMailbox("changed-history");
     const status = spyOn(imapSmtpConnector, "getFolderStatus").mockResolvedValue({ ...EMPTY_INBOX, uidNext: 2, messages: 1 });
+    const texts = spyOn(imapSmtpConnector, "fetchSmallSources").mockResolvedValue(undefined);
     const envelopes = spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockResolvedValue({
       messages: [
         {
@@ -368,6 +369,7 @@ suite("mail sync recovery", () => {
     } finally {
       status.mockRestore();
       envelopes.mockRestore();
+      texts.mockRestore();
       window.mockRestore();
     }
   });
@@ -468,6 +470,7 @@ suite("mail sync recovery", () => {
         highestModseq: null,
         messages: 1,
       });
+      const texts = spyOn(imapSmtpConnector, "fetchSmallSources").mockResolvedValue(undefined);
       const envelopes = spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockResolvedValue({
         messages: [envelope(subject)],
         nextHighUid: null,
@@ -483,6 +486,7 @@ suite("mail sync recovery", () => {
       } finally {
         status.mockRestore();
         envelopes.mockRestore();
+        texts.mockRestore();
         window.mockRestore();
       }
       const [folder] = await sql<{ sync_status: string }[]>`SELECT sync_status FROM mail.folders WHERE id = ${fixture.folderId}::uuid`;

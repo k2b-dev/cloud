@@ -131,7 +131,7 @@ suite("Mail hydration of text Postgres cannot store", () => {
       expect(statements.filter((statement) => statement.startsWith("INSERT INTO mail.message_search_chunks"))).toHaveLength(
         Math.ceil(chunks.length / 16) - 1,
       );
-      expect(statements, "complete 2 MiB control-text hydration, including two extra search writes").toHaveLength(38);
+      expect(statements, "complete 2 MiB control-text hydration, including two extra search writes").toHaveLength(39);
       const stored = await sql<
         { position: number }[]
       >`SELECT position FROM mail.message_search_chunks WHERE message_id = ${messageId}::uuid ORDER BY position`;
@@ -201,9 +201,9 @@ suite("Mail hydration of text Postgres cannot store", () => {
         const statements = await meter.during(async () => {
           expect(await hydrateMessageFromSource({ messageId, source: Readable.from([source]) })).toMatchObject({ status: "hydrated" });
         });
-        // Whole-body cost, including blobs, claims, projection and attachment indexing.
+        // Whole-body cost, including blobs, claims, the lock of the source, projection and attachment indexing.
         // Search chunks and twenty remote images add no round trips of their own.
-        expect(statements, `projection with ${count} attachments, attempt ${attempt}`).toHaveLength(count === 0 ? 18 : 46);
+        expect(statements, `projection with ${count} attachments, attempt ${attempt}`).toHaveLength(count === 0 ? 19 : 47);
         expect(statements.filter((statement) => statement.startsWith("WITH incoming AS"))).toHaveLength(1);
         const [stored] = await sql<{ images: number; chunks: number; attachments: number; indexed: number }[]>`
           SELECT (SELECT count(*)::int FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid) AS images,
