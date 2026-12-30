@@ -1,7 +1,7 @@
 # Events
 
 Use `cld events ls` to read declared event types and subscribers. The table
-shows the place type (`—` for service events) and automation (localized yes/no).
+shows the place type (`—` for service events), the group type (`—` without one) and automation (localized yes/no).
 Use `--app <publisher-app>` and `--automation true|false` to filter declarations.
 `--json` and `--jsonl` retain the full filtered `{ events: [...] }`
 response, including schemas and subscribers.

@@ -11,7 +11,7 @@ import {
   AppEventEnvelopeSchema,
   appEventSubscriptionId,
 } from "../contracts/app-events";
-import { CapabilityAppIdSchema, type CapabilityDefinitions } from "../contracts/capabilities";
+import { CapabilityAppIdSchema, type CapabilityDefinitions, CloudResourceRefSchema } from "../contracts/capabilities";
 import { registerAppEventPublisher, wakeAppEventDelivery } from "./app-event-delivery";
 
 type EventBinding = { appId: string; compiled: CompiledCapabilities };
@@ -42,7 +42,8 @@ export type AppEventPublishInput<T extends CapabilityDefinitions, Key extends ke
   subject: string;
   data: z.input<EventDeclarations<T>[Key]["schema"]>;
   requestId?: string;
-} & (EventDeclarations<T>[Key] extends { place: string } ? { place: string } : { place?: never });
+} & (EventDeclarations<T>[Key] extends { place: string } ? { place: string } : { place?: never }) &
+  (EventDeclarations<T>[Key] extends { group: string } ? { group: string } : { group?: never });
 
 /** The same declaration, JSON and byte validation for publishers and producer fixtures. */
 export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key extends Extract<keyof EventDeclarations<T>, string>>(
@@ -57,6 +58,11 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
   if ((event.manifest.place !== undefined) !== (input.place !== undefined)) {
     throw new Error(`Event ${localId} place does not match its declaration`);
   }
+  const groupType = event.definition.group;
+  if (groupType === undefined && input.group !== undefined) throw new Error(`Event ${localId} was given a group, but declares none`);
+  if (groupType !== undefined && input.group === undefined) throw new Error(`Event ${localId} needs the ID of its group ${groupType}`);
+  if (groupType !== undefined && !CloudResourceRefSchema.shape.id.safeParse(input.group).success)
+    throw new Error(`Event ${localId} was given a group that is not an ID of ${groupType}`);
   const data = z.json().parse(input.data);
   if (!isDeepStrictEqual(input.data, JSON.parse(JSON.stringify(data)))) {
     throw new Error("Event data must round-trip through JSON without normalization");
@@ -70,6 +76,7 @@ export const buildAppEventEnvelope = <const T extends CapabilityDefinitions, Key
     source: binding.appId,
     subject: { type: `${binding.appId}.${event.manifest.subject}`, id: input.subject },
     ...(event.manifest.place !== undefined ? { place: { type: `${binding.appId}.${event.manifest.place}`, id: input.place } } : {}),
+    ...(groupType !== undefined ? { group: { type: `${binding.appId}.${groupType}`, id: input.group } } : {}),
     ...(input.requestId !== undefined ? { cause: { requestId: input.requestId } } : {}),
     data,
   });
@@ -139,7 +146,8 @@ export const deliverAppEvent = async (params: {
   if (
     !envelope.type.startsWith(`${envelope.source}.`) ||
     !envelope.subject.type.startsWith(`${envelope.source}.`) ||
-    (envelope.place && !envelope.place.type.startsWith(`${envelope.source}.`))
+    (envelope.place && !envelope.place.type.startsWith(`${envelope.source}.`)) ||
+    (envelope.group && !envelope.group.type.startsWith(`${envelope.source}.`))
   )
     throw new Error("App event source does not match its namespaced types");
   if (envelope.place) throw new Error("resource_events_unsupported");

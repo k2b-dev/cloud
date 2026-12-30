@@ -415,6 +415,7 @@ test.each(["json", "jsonl", "text"] as const)("catalog retains event and subscri
       description: "A user was created.",
       subject: "demo.user",
       place: null,
+      group: null,
       automation: true,
       dataSchema: manifest.events![0]!.dataSchema,
       subscribers: [{ appId: "consumer", subscriptionId: "consumer:demo.user.created@1", state: "active", reason: null }],

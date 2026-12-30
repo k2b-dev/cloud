@@ -5,7 +5,7 @@ section: Operations
 order: 585
 description: Inspect event subscriptions and deliveries, diagnose blocked handlers, and redeliver retained work.
 tags: [events, operations, retries, retention]
-updated: 2026-12-08
+updated: 2026-12-29
 ---
 
 # Operate app events
@@ -45,6 +45,70 @@ access no longer permits delivery; redelivery never bypasses those checks.
 Workload pause or revision replacement cancels pending deliveries with
 `workload_changed`. Resuming starts a fresh subscription cutoff.
 
+### Events that name a group
+
+An application can say which larger thing an event belongs to, its
+[group](/en/docs/platform/app-events#say-what-belongs-together). Releases from
+before this field do not know it. Update Core first, as always. An application
+may then be ahead of Core or behind it:
+
+- **The application is newer than Core.** An older Core would drop the group. The
+  application therefore keeps its events with a group in its outbox and sends
+  them after Core is updated. The log says "App events wait to be published",
+  and `last_error` of the row in `events.outbox` names the reason. Later events
+  about the same subject wait too, so their order stays. Other events
+  leave at once.
+- **A subscriber is older than Core.** It refuses a field that it does not know
+  before its handler runs. Core then sends the event once more without the group,
+  in the same attempt.
+- **The application adds or removes a group while events wait.** Each event keeps
+  what it was published with. Core accepts it with or without a group, whatever
+  the declaration says by now. Core refuses only a group of another application, with
+  `reference_mismatch`, and `cld events status` lists that.
+
+### Roll Core back while applications name groups
+
+A Core from before this field cannot read an event that is already stored with a
+group. After a rollback, it depends on where the event waits:
+
+| Where the event waits | What happens |
+| --- | --- |
+| For delivery to an application | An application that knows the field gets the event with its group. One from an earlier release refuses it, and the delivery fails at once with `schema_mismatch`. |
+| For delivery to Code | The older Core cannot start a run. After eight attempts, in just under two hours, the delivery fails with `attempts_exhausted`. |
+| In a Code run that has not started | The run fails with `code_event_undeclared`. |
+| In the outbox of its application | The application sends it, because the database stays as the newer Core left it. The event arrives without its group. If you roll the application back too, its older copy cannot read the event. The event then waits until a newer copy runs, and later events about the same subject wait behind it. |
+| Not yet accepted by Core | The older Core accepts it, and it arrives without its group. This also holds for every event published after the rollback. |
+
+Later events about the same subject wait behind a failed delivery. The same can
+happen while an older and a newer copy of Core run side by side.
+
+Before the rollback:
+
+1. Stop the event producers.
+2. Deliver failed deliveries again or accept that they stay, because events
+   behind them stay `pending`.
+3. Keep Core running until no Code run waits and both of these commands list
+   nothing else:
+
+   ```sh
+   cld events deliveries --state pending
+   cld events deliveries --state retrying
+   ```
+
+After the next update of Core:
+
+1. List the failed deliveries with `cld events deliveries --state failed`. The
+   newest comes first.
+2. Deliver each one again with `cld events redeliver <delivery-id> --yes`, and
+   start with the oldest. It then arrives as it was published: with its group, or without
+   it at an application that does not know the field. The events that waited
+   behind it follow. The limits in [Recover a delivery](#recover-a-delivery)
+   apply.
+3. Open each Code run that failed with `code_event_undeclared` and choose
+   **Run again**.
+
+An event that already arrived without its group stays without it.
+
 ## Inspect readiness and failures
 
 Open **Administration → Apps** (`/admin/apps`), select an app and open **Events**
@@ -53,7 +117,8 @@ notification definitions; the app page itself shows the requested platform permi
 subscriptions; the detail view makes them visible rather than asking for a
 second approval. Subscriptions first observed in the last seven days are marked
 **New**. Blocked subscriptions show their reason and failed deliveries offer
-**Deliver again** after the underlying problem is fixed.
+**Deliver again** after the underlying problem is fixed. A sent event names its
+group behind its subscribers if the application declares one.
 
 The same administrator read is available from the CLI:
 
@@ -91,7 +156,7 @@ cld events deliveries --app filesv2 --state failed --limit 50 --offset 0
 ```
 
 `ls` returns `{ events: [...] }`. Each event includes its full `type`, version,
-title, description, full subject Type ID, place Type ID or `null`, automation
+title, description, full subject Type ID, place Type ID or `null`, group Type ID or `null`, automation
 metadata, `dataSchema`, and subscribers, including their persisted state and
 `firstSeenAt`. Offline applications remain in this administrative catalog. `--app` selects the publisher.
 

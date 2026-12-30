@@ -794,6 +794,109 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     ]);
     expect((await claimCodeRuns(3, limits))[0]?.input).toEqual(z.json().parse(envelope));
   });
+  test("a Code version from before the group runs unchanged when its event gets one, and when the event loses it again", async () => {
+    // The stored version names event, version and place only. It is submitted and active before the application declares a group.
+    const [before] = await sql`SELECT * FROM code.versions WHERE id = ${versionId}::uuid`;
+    expect(JSON.stringify(before.manifest)).not.toContain("group");
+    const waiting = await publish(70, "item-a");
+    const { manifest } = declaration;
+    const group = { type: "fixture.collection", id: "collection-b" };
+    const grouped = { ...event(71, "item-b"), group };
+    const late = { ...event(73, "item-d"), group };
+    try {
+      declaration.manifest = { ...manifest, eventGroups: { changed: "collection" } };
+      await broker.work();
+      await broker.accept(grouped, ++sequence);
+      await broker.work();
+      // Published before the update of the application, accepted after it.
+      const ungrouped = await publish(72, "item-c");
+      declaration.manifest = manifest;
+      await broker.accept(late, ++sequence);
+      await broker.work();
+      expect((await runs()).map((run) => run.input)).toEqual([waiting, grouped, ungrouped, late]);
+      expect((await runs()).map((run) => run.version_id)).toEqual(Array(4).fill(versionId));
+    } finally {
+      declaration.manifest = manifest;
+    }
+    expect(Array.from(await sql`SELECT * FROM code.versions WHERE code_id = ${codeId}`)).toEqual([before]);
+    expect(Array.from(await sql`SELECT state, active_version_id FROM code.codes WHERE id = ${codeId}`)).toEqual([
+      { state: "active", active_version_id: versionId },
+    ]);
+    expect((await broker.subscriptions()).items).toEqual([]);
+    expect(Array.from(await sql`SELECT state FROM events.app_subscriptions WHERE id = ${subscriptionId}`)).toEqual([{ state: "active" }]);
+    // The handler gets the group; the order of the runs still goes by the place alone.
+    const [claimed] = await claimCodeRuns(1, limits);
+    expect(claimed?.input).toEqual(z.json().parse(waiting));
+    expect(Array.from(await sql`SELECT DISTINCT event_subject_key FROM code.runs`)).toEqual([
+      { event_subject_key: `${place.type}:${place.id}` },
+    ]);
+  });
+  test("an event with a group that an earlier Core failed for Code runs when it is delivered or started again", async () => {
+    const group = { type: "fixture.collection", id: "collection-b" };
+    const undelivered = { ...event(78, "item-a"), group };
+    const admitted = { ...event(79, "item-b"), group };
+    await broker.accept(undelivered, ++sequence);
+    // The earlier Core refuses the field it does not know in each of its eight attempts.
+    await sql`UPDATE events.app_deliveries SET state = 'failed', code = 'attempts_exhausted', attempts = 8,
+      last_error = 'Unrecognized key: "group"'`;
+    const [failed] = (await broker.deliveries({ state: "failed" })).items;
+    await broker.redeliver(String(failed!.id), { uid: "operator" });
+    await broker.work();
+    expect((await runs()).map((run) => run.input)).toEqual([undelivered]);
+    await sql`UPDATE code.runs SET state = 'succeeded', ended_at = clock_timestamp()`;
+    // A run that was already waiting fails there before it starts.
+    await broker.accept(admitted, ++sequence);
+    await broker.work();
+    const waiting = (await runs()).at(-1)!;
+    await sql`UPDATE code.runs SET state = 'failed', outcome = 'code_event_undeclared', ended_at = clock_timestamp() WHERE id = ${waiting.id}::uuid`;
+    await startCodeRun(
+      { codeId, entrypoint: "event:fixture.changed@1", input: admitted, rerunOf: waiting.id, idempotencyKey: "after-the-update" },
+      createCodeResourceContext(editor),
+    );
+    const [claimed] = await claimCodeRuns(1, limits);
+    expect(claimed?.input).toEqual(z.json().parse(admitted));
+  });
+  test("catch-up takes the group from the source and refuses one of another application", async () => {
+    const group = { type: "fixture.collection", id: "collection-b" };
+    const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
+      ok: true,
+      data: { appId: "fixture", appName: "Fixture", appIcon: "box", appDescription: "Fixture", manifest: declaration.manifest },
+    });
+    const resource = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    let stop: (() => Promise<void>) | undefined;
+    let historical: AppEventEnvelope<{ id: string }> = { ...event(75), group };
+    const source = spyOn(catalogProvider, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => ({
+      ok: true,
+      data: {
+        data: schema.parse(
+          invocation.capabilityId === "collection.read" ? { view: { title: "Fixture collection", permission: "admin" } } : historical,
+        ),
+      },
+    }));
+    try {
+      const context = createCodeResourceContext(editor);
+      const start = (n: number, sent: AppEventEnvelope<{ id: string }>) =>
+        startCodeEventCatchup(codeId, { operationId: id(n), versionId, events: [sent] }, context);
+      // The caller holds an event from before the group.
+      expect(await start(76, event(75))).toMatchObject({ total: 1 });
+      stop = await startCodeEventCatchupRuntime();
+      while ((await runs()).length === 0) await Bun.sleep(50);
+      expect((await runs()).map((run) => run.input)).toEqual([{ ...event(75), group }]);
+      historical = { ...event(77), group: { type: "other.collection", id: "x" } };
+      await expect((async () => start(78, event(77)))()).rejects.toMatchObject({
+        code: "BAD_INPUT",
+        message: "Historical source returned an incompatible occurrence.",
+      });
+    } finally {
+      await stop?.();
+      catalog.mockRestore();
+      resource.mockRestore();
+      source.mockRestore();
+    }
+  });
   test("manual pause refuses new catch-up and fences an already saved catch-up before admission", async () => {
     const catalog = spyOn(catalogProvider, "getCapabilityCatalogApp").mockResolvedValue({
       ok: true,

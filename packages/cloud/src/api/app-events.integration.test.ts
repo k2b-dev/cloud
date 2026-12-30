@@ -131,6 +131,17 @@ suiteFor("database")("app events administration API", () => {
     expect(await (await routes.request("/record/producer.changed?shapeOnly=true&limit=4")).text()).toBe(text);
     const limited = await (await routes.request("/record/producer.changed?shapeOnly=true&limit=2")).text();
     expect(limited.trim().split("\n")).toHaveLength(1);
+    expect(fixtures.every((fixture) => !("group" in fixture))).toBe(true);
+    // The fixture follows the declaration of today, also for an event from before the group.
+    entry.manifest = { ...compiled.manifest, eventGroups: { changed: "item" } };
+    try {
+      await broker.reconcileSubscriptions();
+      const [grouped] = (await (await routes.request("/record/producer.changed?shapeOnly=true&limit=1")).text()).trim().split("\n");
+      expect(JSON.parse(grouped!).group).toEqual({ type: "producer.item", id: id(1) });
+    } finally {
+      entry.manifest = compiled.manifest;
+      await broker.reconcileSubscriptions();
+    }
   });
   test("status exposes rejected-event metadata and no payload through the admin API", async () => {
     await broker.reconcileSubscriptions();

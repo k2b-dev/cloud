@@ -49,6 +49,30 @@ test("schema mismatch is permanent; removed subscription and resource delivery s
   expect((await send(make(true))).status).toBe(503);
 });
 
+test("the handler gets the group; one of another application is refused", async () => {
+  const seen: unknown[] = [];
+  const compiled = compileCapabilities(
+    "subscriber",
+    defineCapabilities({
+      protocolVersion: 2,
+      subscribes: {
+        "producer.changed": { version: 1, schema: z.object({ id: z.uuid() }), run: async (event) => void seen.push(event.group) },
+      },
+    }),
+  );
+  const routes = createAppEventDeliveryRoutes(compiled, async () => true);
+  const send = (group: unknown) =>
+    routes.request("/deliver", {
+      method: "POST",
+      headers: { authorization: "Bearer fixture", "content-type": "application/json" },
+      body: JSON.stringify({ envelope: { ...envelope, group }, subscriptionId: "subscriber:producer.changed@1", attempt: 1 }),
+    });
+  expect((await send({ type: "producer.collection", id: "one" })).status).toBe(200);
+  expect((await send(undefined)).status).toBe(200);
+  expect((await send({ type: "other.collection", id: "one" })).status).not.toBe(200);
+  expect(seen).toEqual([{ type: "producer.collection", id: "one" }, undefined]);
+});
+
 test("subscription handlers receive schema-inferred parsed data", async () => {
   let received = "";
   const schema = z.strictObject({ id: z.uuid(), label: z.string().max(40).optional() });
