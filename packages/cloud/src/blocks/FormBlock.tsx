@@ -534,17 +534,19 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         {(card) => {
           const Card = card();
           return (
-            <Card
-              review={review()!}
-              locale={props.locale}
-              timeZone={props.timeZone}
-              phase={phase() === "review" ? "open" : phase() === "done" ? "done" : "running"}
-              onConfirm={() => {
-                const current = review();
-                if (current && phase() === "review") void send(current.confirmation);
-              }}
-              onDecline={decline}
-            />
+            <div class="cloud-blocks__form-approval">
+              <Card
+                review={review()!}
+                locale={props.locale}
+                timeZone={props.timeZone}
+                phase={phase() === "review" ? "open" : phase() === "done" ? "done" : "running"}
+                onConfirm={() => {
+                  const current = review();
+                  if (current && phase() === "review") void send(current.confirmation);
+                }}
+                onDecline={decline}
+              />
+            </div>
           );
         }}
       </Show>
