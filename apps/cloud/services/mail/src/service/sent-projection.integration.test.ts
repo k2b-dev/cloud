@@ -284,6 +284,12 @@ const createProvider = (kind: ProviderKind) => {
         }))
         .sort((left, right) => left.uid - right.uid),
     ),
+    spyOn(imapSmtpConnector, "fetchSmallSources").mockImplementation(async (_config, path, request, deliver) => {
+      for (const { uid } of request.messages) {
+        const message = folder(path).entries.get(uid);
+        if (message) deliver(uid, message.source);
+      }
+    }),
     spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (_config, path, requests, consume) => {
       for (const request of requests) {
         const message = folder(path).entries.get(request.uid);

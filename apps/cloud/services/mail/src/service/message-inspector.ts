@@ -5,9 +5,10 @@ import { z } from "zod";
 import { type MessageInspector, type MessageSourcePreview, messageInspectorSchema, messageSourcePreviewSchema } from "../contracts";
 import { admitConversations, conversationRule, requireVisibleMessages, withOneAccessRead } from "./access";
 import type { MailRequestContext } from "./auth";
+import { isUnbuildableSource, MESSAGE_SOURCE_UNBUILDABLE } from "./compact-source";
 import { mailingListMetadata } from "./list-subscriptions";
-import { getStoredBlob, readStoredBlobPrefix } from "./message-blobs";
 import { parseMessageProtocolFacts } from "./message-protocol";
+import { type MessageSource, messageSourceId, openMessageSourceBytes } from "./message-source";
 import type { AttachmentDownload } from "./messages";
 import { decodeRemoteMessageAddress } from "./remote-message-ref";
 import { attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -47,6 +48,7 @@ type InspectorMessageRow = {
   content_hash: string;
   source_hash: string | null;
   source_blob_id: string | null;
+  compact_source: boolean;
   source_byte_length: string | number | null;
   source_content_hash: string | null;
   protocol_facts: Record<string, unknown> | string;
@@ -197,6 +199,9 @@ const loadMessage = async (mailboxId: string, messageId: string): Promise<Inspec
       message.content_hash,
       message.source_hash,
       message.source_blob_id,
+      EXISTS (
+        SELECT 1 FROM mail.message_compact_sources compact WHERE compact.message_id = message.id AND compact.position = 0
+      ) AS compact_source,
       source_blob.byte_length AS source_byte_length,
       source_blob.content_hash AS source_content_hash,
       message.protocol_facts
@@ -209,6 +214,14 @@ const loadMessage = async (mailboxId: string, messageId: string): Promise<Inspec
   `;
   return message ?? null;
 };
+
+/** Mail has the original in its compact form but cannot give it. This is not "there is none": the message keeps its text. */
+const unbuildableSource = () =>
+  fail({
+    code: MESSAGE_SOURCE_UNBUILDABLE,
+    status: 409 as const,
+    message: "The original of this message cannot be built, because an attachment or its stored data is missing or damaged.",
+  });
 
 const requireMessageRead = async (
   context: MailRequestContext,
@@ -304,13 +317,25 @@ export const inspectMessage = async ({
   if (attachments.length > MESSAGE_INSPECTOR_ATTACHMENT_LIMIT) {
     warnings.push(`Only the first ${MESSAGE_INSPECTOR_ATTACHMENT_LIMIT} attachments are shown.`);
   }
-  const sourceAvailable = message.source_blob_id !== null && message.source_byte_length !== null && message.source_content_hash !== null;
-  if (sourceAvailable && message.source_blob_id) {
+  let sourceAvailable = message.source_blob_id !== null && message.source_byte_length !== null && message.source_content_hash !== null;
+  let sourceSize = message.source_byte_length;
+  let sourceHash = message.source_content_hash;
+  let sourceUnbuildable = false;
+  if (sourceAvailable || (message.source_blob_id === null && message.compact_source)) {
     try {
-      const prefix = await readStoredBlobPrefix(message.source_blob_id, MESSAGE_HEADER_LIMIT_BYTES);
-      parsedHeaders = parseMessageHeaderBlock(prefix.bytes);
+      const source = await openMessageSourceBytes(message.id);
+      if (!source) throw new Error("It is gone.");
+      sourceSize = source.byteLength;
+      sourceHash = source.contentHash;
+      sourceUnbuildable = !source.buildable;
+      sourceAvailable = source.buildable;
+      parsedHeaders = parseMessageHeaderBlock((await source.prefix(MESSAGE_HEADER_LIMIT_BYTES, true)).bytes);
     } catch (error) {
-      warnings.push(error instanceof Error ? `Stored source could not be read: ${error.message}` : "Stored source could not be read.");
+      if (isUnbuildableSource(error)) {
+        sourceUnbuildable = true;
+        sourceAvailable = false;
+      } else
+        warnings.push(error instanceof Error ? `Stored source could not be read: ${error.message}` : "Stored source could not be read.");
     }
   } else {
     warnings.push("The exact original message source is unavailable.");
@@ -331,7 +356,7 @@ export const inspectMessage = async ({
       message.hydration_error_code ? `Message hydration failed (${message.hydration_error_code}).` : "Message hydration failed.",
     );
   }
-  if (message.source_hash && message.source_content_hash && message.source_hash !== message.source_content_hash) {
+  if (message.source_hash && sourceHash && message.source_hash !== sourceHash) {
     warnings.push("The stored source hash does not match the message source hash.");
   }
 
@@ -357,8 +382,10 @@ export const inspectMessage = async ({
     source: {
       available: sourceAvailable,
       exact: sourceAvailable,
-      byteLength: message.source_byte_length === null ? null : toSafeNonNegativeInteger(message.source_byte_length, "Message source size"),
-      contentHash: message.source_content_hash,
+      byteLength: sourceSize === null ? null : toSafeNonNegativeInteger(sourceSize, "Message source size"),
+      contentHash: sourceHash,
+      // The page and cld explain it in their own words, so there is no warning. Only when it is so: a page that an earlier release delivered refuses fields it does not know.
+      ...(sourceUnbuildable && { unbuildable: true }),
     },
     headers: parsedHeaders.headers,
     rawHeaders: parsedHeaders.rawHeaders,
@@ -421,17 +448,20 @@ export const previewMessageSource = async ({
 }): Promise<Result<MessageSourcePreview>> => {
   const loaded = await requireMessageRead(params.context, params.mailboxId, params.messageId);
   if (!loaded.ok) return loaded;
-  if (!loaded.data.source_blob_id) return fail(err.notFound("Exact message source"));
+  if (!messageSourceId(loaded.data)) return fail(err.notFound("Exact message source"));
   // The exact source carries the attachments: a message whose links a policy turns off keeps it closed as well.
   const blocked = await messageLinksDisabled(params.mailboxId, params.messageId);
   if (!blocked.ok) return blocked;
   if (blocked.data) return attachmentsBlocked();
 
-  let prefix: Awaited<ReturnType<typeof readStoredBlobPrefix>>;
+  let prefix: { source: MessageSource; bytes: Uint8Array; truncated: boolean };
   try {
-    prefix = await readStoredBlobPrefix(loaded.data.source_blob_id, MESSAGE_SOURCE_PREVIEW_LIMIT_BYTES);
-  } catch {
-    return fail(err.notFound("Exact message source"));
+    const source = await openMessageSourceBytes(loaded.data.id);
+    if (!source) return fail(err.notFound("Exact message source"));
+    if (!source.buildable) return unbuildableSource();
+    prefix = { source, ...(await source.prefix(MESSAGE_SOURCE_PREVIEW_LIMIT_BYTES)) };
+  } catch (error) {
+    return isUnbuildableSource(error) ? unbuildableSource() : fail(err.notFound("Exact message source"));
   }
   const currentAccess = await requireMessageRead(withOneAccessRead(params.context), params.mailboxId, params.messageId);
   if (!currentAccess.ok) return currentAccess;
@@ -440,7 +470,7 @@ export const previewMessageSource = async ({
     messageId: loaded.data.id,
     exact: true,
     text: new TextDecoder("utf-8", { fatal: false }).decode(prefix.bytes),
-    byteLength: prefix.blob.byteLength,
+    byteLength: prefix.source.byteLength,
     previewByteLength: prefix.bytes.byteLength,
     truncated: prefix.truncated,
   });
@@ -451,9 +481,7 @@ export type MessageSourceDownload = AttachmentDownload & {
   messageId: string;
 };
 
-export const openMessageSource = async ({
-  ...params
-}: {
+export const openMessageSource = async (params: {
   context: MailRequestContext;
   mailboxId: string;
   messageId: string;
@@ -462,7 +490,8 @@ export const openMessageSource = async ({
 }): Promise<Result<MessageSourceDownload>> => {
   const loaded = await requireMessageRead(params.context, params.mailboxId, params.messageId);
   if (!loaded.ok) return loaded;
-  if (!loaded.data.source_blob_id) return fail(err.notFound("Exact message source"));
+  const message = loaded.data;
+  if (!messageSourceId(message)) return fail(err.notFound("Exact message source"));
   // as the preview: the exact source of a message whose links a policy turns off stays closed
   if (params.assess !== false) {
     const blocked = await messageLinksDisabled(params.mailboxId, params.messageId);
@@ -470,31 +499,34 @@ export const openMessageSource = async ({
     if (blocked.data) return attachmentsBlocked();
   }
   try {
-    const blob = await getStoredBlob(loaded.data.source_blob_id);
+    const source = await openMessageSourceBytes(message.id);
+    if (!source) return fail(err.notFound("Exact message source"));
+    if (!source.buildable) return unbuildableSource();
     if (
-      !Number.isSafeInteger(blob.byteLength) ||
-      blob.byteLength < 0 ||
-      !Number.isSafeInteger(blob.chunkSize) ||
-      blob.chunkSize <= 0 ||
-      !Number.isSafeInteger(blob.chunkCount) ||
-      blob.chunkCount < 0 ||
-      (!blob.object && (blob.byteLength === 0 ? blob.chunkCount !== 0 : blob.chunkCount === 0))
+      !Number.isSafeInteger(source.byteLength) ||
+      source.byteLength < 0 ||
+      !Number.isSafeInteger(source.chunkSize) ||
+      source.chunkSize <= 0 ||
+      !Number.isSafeInteger(source.chunkCount) ||
+      source.chunkCount < 0 ||
+      (!source.object && (source.byteLength === 0 ? source.chunkCount !== 0 : source.chunkCount === 0))
     ) {
       return fail(err.internal("Message source metadata is invalid"));
     }
     return ok({
-      messageId: loaded.data.id,
-      blobId: blob.id,
-      total: blob.byteLength,
-      chunkSize: blob.chunkSize,
-      chunkCount: blob.chunkCount,
-      object: blob.object,
-      contentHash: blob.contentHash,
+      messageId: message.id,
+      blobId: source.id,
+      total: source.byteLength,
+      chunkSize: source.chunkSize,
+      chunkCount: source.chunkCount,
+      object: source.object,
+      open: source.open,
+      contentHash: source.contentHash,
       contentType: "message/rfc822",
-      filename: `${loaded.data.subject.trim() || "message"}.eml`,
+      filename: `${message.subject.trim() || "message"}.eml`,
     });
-  } catch {
-    return fail(err.notFound("Exact message source"));
+  } catch (error) {
+    return isUnbuildableSource(error) ? unbuildableSource() : fail(err.notFound("Exact message source"));
   }
 };
 
@@ -503,6 +535,7 @@ export const recheckMessageSource = async (
   expectedBlobId: string,
   last: boolean,
 ) => {
+  // Opening it again also finds a file that Mail marked as damaged or lost since the download began.
   const current = await openMessageSource({ ...params, context: withOneAccessRead(params.context), assess: last });
   if (!current.ok || current.data.blobId !== expectedBlobId) {
     throw Object.assign(new Error("Message source access was revoked during transfer"), { code: "ACCESS_REVOKED" });

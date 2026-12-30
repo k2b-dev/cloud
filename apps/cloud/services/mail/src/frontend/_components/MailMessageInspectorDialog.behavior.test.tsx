@@ -39,4 +39,40 @@ describe("message inspector protocol addresses", () => {
       }
     });
   }
+
+  for (const found of ["by the inspector", "while the preview was read"]) {
+    test(`says that an original cannot be built, found ${found}`, async () => {
+      const dom = createDomTestHarness();
+      const originalFetch = globalThis.fetch;
+      const known = found === "by the inspector";
+      const source = { byteLength: 2048, contentHash: "b".repeat(64) };
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL) =>
+          String(input instanceof Request ? input.url : input).includes("source-preview")
+            ? Response.json({ code: "MESSAGE_SOURCE_UNBUILDABLE", message: "It cannot be built." }, { status: 409 })
+            : Response.json({
+                ...inspector,
+                source: known
+                  ? { ...source, available: false, exact: false, unbuildable: true }
+                  : { ...source, available: true, exact: true },
+              }),
+        { preconnect: originalFetch.preconnect },
+      );
+      const { dialogCore } = await import("@k2b/ui");
+      const { openMailMessageInspector } = await import("./MailMessageInspectorDialog");
+      const result = openMailMessageInspector({ mailboxId: "Mbox01", messages: [], initialMessageId: inspector.id, initialTab: "source" });
+      try {
+        await Bun.sleep(100);
+        const content = dom.document.body.textContent;
+        expect(content).toContain("The original of this message cannot be built");
+        expect(content).not.toContain("was not kept");
+        expect(dom.document.querySelector("a[download]")).toBeNull();
+      } finally {
+        dialogCore.close();
+        await result;
+        globalThis.fetch = originalFetch;
+        dom.cleanup();
+      }
+    });
+  }
 });

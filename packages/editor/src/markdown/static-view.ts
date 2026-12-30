@@ -13,7 +13,7 @@ import { tableGridHtml, tablesIn } from "@k2b/ui/text-editor";
 import type { Table } from "@k2b/ui/text-editor/model";
 import { highlightTree, type Tag, tags } from "@lezer/highlight";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { SPECIAL_CHAR_REGEX } from "./_lib/inline-syntax";
 import { markdownExtension } from "./markdown";
 
@@ -38,7 +38,7 @@ const attributes = (spec: { class?: string; attributes?: Record<string, string> 
 /**
  * A state whose Markdown is read to its end, however slow the machine is. CodeMirror reads a new text for some
  * milliseconds only, and a state keeps the decorations it made from a half-read text. So the text is read first, and
- * `extensions` come to a state that knows the whole tree. `doc` must be short.
+ * `extensions` come to a state that knows the whole tree. Its time grows with `doc`: for a picture, pass only its beginning.
  */
 export const staticState = (doc: Text, extensions: Extension): EditorState => {
   const bare = EditorState.create({ doc, extensions: [markdownExtension(), EditorState.tabSize.of(2)] });
@@ -241,26 +241,36 @@ export const staticSpecialChars: Extension = EditorView.decorations.compute(["do
   ),
 );
 
+type StaticTables = {
+  /** The person may write in the text: the grid keeps the room of its controls. */
+  editable: boolean;
+  cellHtml: (raw: string, table: Table, row: number, column: number) => string;
+  /** The links and files its cells draw. */
+  drawn: (state: EditorState, table: Table) => DrawnPart[];
+  locale: string;
+};
+
 class StaticGrid extends HtmlWidget {
-  constructor(private readonly drawn: string) {
+  constructor(
+    private readonly table: Table,
+    private readonly options: StaticTables,
+  ) {
     super();
   }
   override html() {
-    return this.drawn;
+    return tableGridHtml(this.table, this.options);
+  }
+  override drawn(state: EditorState) {
+    return this.options.drawn(state, this.table);
   }
 }
 
 /** The shared table grid of a formatted text, as the editor draws it. */
-export const staticTables = (options: {
-  /** The person may write in the text: the grid keeps the room of its controls. */
-  editable: boolean;
-  cellHtml: (raw: string, table: Table, row: number, column: number) => string;
-  locale: string;
-}): Extension =>
+export const staticTables = (options: StaticTables): Extension =>
   EditorView.decorations.compute(["doc"], (state) =>
     Decoration.set(
       tablesIn(state).map((table) =>
-        Decoration.replace({ widget: new StaticGrid(tableGridHtml(table, options)), block: true }).range(table.from, table.to),
+        Decoration.replace({ widget: new StaticGrid(table, options), block: true }).range(table.from, table.to),
       ),
       true,
     ),
