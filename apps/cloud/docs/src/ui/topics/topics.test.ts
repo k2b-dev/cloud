@@ -282,6 +282,14 @@ describe("generated props", () => {
     expect(twin).toContain("| `label` (required in this variant) |");
   });
 
+  test("a variant that requires nothing is named by what tells it apart", () => {
+    const titles = (name: string) => v2Props[name]?.groups.map((group) => group.title);
+    expect(titles("Choice")).toEqual(["Without `multiple`", "Or with `multiple`"]);
+    expect(v2Props.Choice?.rows.map((row) => row.name)).toEqual(["name", "options", "id", "label", "disabled", "inline", "wide"]);
+    // both variants only offer something
+    expect(titles("ChoiceDetailedOption")).toEqual(["With `end`", "Or with `picture`"]);
+  });
+
   test("a tuple type has places, not props", () => {
     expect(v2Props.RowLines).toBeUndefined();
     expect(v2Props.TwoActions).toBeUndefined();
