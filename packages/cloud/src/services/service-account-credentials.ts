@@ -6,7 +6,12 @@ import type { AdminApiKey, AdminServiceAccountOwner, AdminServiceAccountOwnerKin
 import { AI_INFERENCE_SCOPE, type ApiKeyState, isModelsOnlyApiKey, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
-import { AccessMutationBusyError, type AccessSubject, lockAccessMutationAuthority } from "../server/services/access";
+import {
+  AccessMutationBusyError,
+  type AccessSubject,
+  lockAccessMutationAuthority,
+  lockAccountDeletionAuthority,
+} from "../server/services/access";
 import { accounts } from "./accounts";
 import { organizationAccountSql, ownAccountOfPersonSql } from "./accounts/group-sql";
 import { hasReservedEmergencyUid, reservedEmergencyIdentitySql } from "./accounts/identity";
@@ -446,11 +451,18 @@ const confirmBrowserSignIn = async (db: SQL, user: User, signIn: BrowserSignIn):
 
 /**
  * Locks accounts and people in the order that every change of access uses. Two changes of the same account follow each
- * other. The answer is whether the one who asks may still act.
+ * other. A transaction that deletes the account says so here, because it needs another lock from the start. The answer is
+ * whether the one who asks may still act.
  */
-export const lockAccountChange = async (db: TransactionSQL, subject: AccessSubject, serviceAccountId?: string): Promise<boolean> => {
+export const lockAccountChange = async (
+  db: TransactionSQL,
+  subject: AccessSubject,
+  serviceAccountId?: string,
+  { deletes = false }: { deletes?: boolean } = {},
+): Promise<boolean> => {
   if (serviceAccountId)
     await db`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.change:' || lower(${serviceAccountId}), 0))`;
+  if (deletes && serviceAccountId && subject.type === "user") return lockAccountDeletionAuthority({ subject, serviceAccountId }, db);
   return lockAccessMutationAuthority(
     { subject, ...(serviceAccountId ? { principal: { type: "service_account" as const, serviceAccountId } } : {}) },
     db,
@@ -458,10 +470,15 @@ export const lockAccountChange = async (db: TransactionSQL, subject: AccessSubje
 };
 
 /** Locks everything, an object last and by its app, then checks that the caller may give keys to accounts of this owner. */
-export const authorizeKeyOwner = async (db: TransactionSQL, owner: ServiceAccountKeyOwner, serviceAccountId?: string): Promise<void> => {
+export const authorizeKeyOwner = async (
+  db: TransactionSQL,
+  owner: ServiceAccountKeyOwner,
+  serviceAccountId?: string,
+  options?: { deletes?: boolean },
+): Promise<void> => {
   const subject: AccessSubject =
     owner.type === "resource" ? owner.accessSubject : { type: "user", userId: owner.type === "person" ? owner.user.id : owner.actor.id };
-  const active = await lockAccountChange(db, subject, serviceAccountId);
+  const active = await lockAccountChange(db, subject, serviceAccountId, options);
   if (owner.type === "person") await confirmBrowserSignIn(db, owner.user, owner.browserSignIn);
   if (!active) refuse(err.forbidden("This account cannot create new access."));
   if (owner.type === "resource") orRefuse(await owner.authorize(db));
