@@ -364,6 +364,10 @@
  .mail-write .mail-target {font-size:12px;gap:4px;padding-inline:0}
 }
 @container conversation (max-width:610px) {
+  /* Words for another reply: what they are stands above its two buttons, where it can be read. */
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] {flex-wrap:wrap;row-gap:0}
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] > span {flex-basis:calc(100% - 2rem);white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+  .mail-rp.thread .mail-reply-box-line[data-mail-reply-meanwhile] > span + button {margin-inline-start:auto}
   .mail-start {gap:4px}
   .mail-rp.thread .mail-start > button:not(:first-child,:last-child) {padding-inline:6px;gap:5px}
   .mail-rp.thread:not([data-chat]) .msg :is(.body,.att,.mnotes) {margin-inline-start:0}

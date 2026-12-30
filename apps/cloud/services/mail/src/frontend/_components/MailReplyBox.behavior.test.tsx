@@ -554,6 +554,76 @@ describe("MailReplyBox", () => {
     });
   });
 
+  describe("words that no draft has yet belong to one message and one way of answering it", () => {
+    const colleague = { ...message, id: "Msg000", from: [{ name: "Jan", address: "jan@example.test" }] };
+    const both = () => [colleague, message];
+    const key = (part: string) => `cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:${part}`;
+    const keep = (messageId: string, intent: string) =>
+      localStorage.setItem(key("pending"), JSON.stringify({ text: "Only for Jan", messageId, intent }));
+    const appended = () => (mounts.at(-1)!.controls.appendText as Mock<(text: string) => void>).mock.calls.flat();
+    const copies = () => JSON.parse(localStorage.getItem(key("meanwhile")) ?? "[]");
+    const seeded = () => [mounts.at(-1)!.initialSeed?.intent, mounts.at(-1)!.initialSeed?.sourceMessageId];
+
+    test("they bring their own reply back", async () => {
+      keep("Msg000", "reply_all");
+      await mount({ messages: both });
+      expect(seeded()).toEqual(["reply_all", "Msg000"]);
+      await waitFor(() => appended().length > 0);
+      expect(appended()).toEqual(["Only for Jan"]);
+      expect(copies()).toEqual([]);
+    });
+
+    test("any other reply opens without them, and they wait beside it", async () => {
+      for (const [mode, asked] of [
+        ["reply", message],
+        ["reply_all", colleague],
+        ["forward", colleague],
+      ] as const) {
+        keep("Msg000", "reply");
+        const cc = [{ name: null, address: "copy@example.test" }];
+        await mount({ messages: both, onRegister: (box) => queueMicrotask(() => box.open(mode, { message: { ...asked, cc } })) });
+        await waitFor(() => seeded().join() === [mode, asked.id].join());
+        // fixed wait: words that go in by themselves would do so once the editor is ready
+        await Bun.sleep(30);
+        expect({ mode, appended: appended(), copies: copies() }).toEqual({ mode, appended: [], copies: ["Only for Jan"] });
+        expect(dom.root.querySelector("[data-mail-reply-meanwhile]")?.textContent).toContain("You wrote this for another reply.");
+        dispose();
+        mounts = [];
+        localStorage.clear();
+      }
+    });
+
+    test("words of a forward, of a message that is gone, or of an earlier version wait beside the reply to the newest message", async () => {
+      for (const stored of [
+        () => keep("Msg000", "forward"),
+        () => keep("Msg999", "reply"),
+        () => localStorage.setItem(key("pending"), "Only for Jan"),
+      ]) {
+        stored();
+        await mount({ messages: both });
+        // fixed wait: words that go in by themselves would do so once the editor is ready
+        await Bun.sleep(30);
+        expect(seeded()).toEqual(["reply", "Msg001"]);
+        expect(appended()).toEqual([]);
+        expect(copies()).toEqual(["Only for Jan"]);
+        dispose();
+        mounts = [];
+        localStorage.clear();
+      }
+    });
+
+    test("words typed while an earlier send holds the place stay with their message when a newer one arrives", async () => {
+      await mount({ messages: () => [colleague] });
+      host().box!.buffer("Only for Jan");
+      dispose();
+      mounts = [];
+      await mount({ messages: both });
+      expect(seeded()).toEqual(["reply", "Msg000"]);
+      await waitFor(() => appended().length > 0);
+      expect(copies()).toEqual([]);
+    });
+  });
+
   test("an arrow used before a draft that is gone answers its message once the box fills again", async () => {
     holdDraft().resolve(Response.json({ message: "Draft not found" }, { status: 404 }));
     const [drafts, setDrafts] = createSignal([summary()]);

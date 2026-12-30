@@ -34,8 +34,10 @@ import {
   type MailReplyBoxPart,
   type MailReplyMailMode,
   type MailReplyMode,
+  type MailReplyWords,
   mailReplyBoxKey,
   readMailReplyNote,
+  readMailReplyWords,
   readMeanwhileCopies,
   replyBoxDelivery,
   writeMailReplyNote,
@@ -200,8 +202,8 @@ export default function MailReplyBox(props: {
     return id !== null && draftWindowOpen(id);
   };
   const [justSent, setJustSent] = createSignal(false);
-  // Texts written while an earlier reply waited to send, after Undo brought that reply back, newest first: each stays
-  // until it is restored or dropped.
+  // Texts written for another reply than the one that stands here now, newest first: each stays until it is restored or
+  // dropped.
   const [meanwhile, setMeanwhileSignal] = createSignal<string[]>(readMeanwhileCopies(storedText("meanwhile")));
   const setMeanwhile = (copies: string[]) => {
     setMeanwhileSignal(copies);
@@ -331,19 +333,54 @@ export default function MailReplyBox(props: {
         quote?: string;
         prepared?: MailDraftSeed;
       };
-  /** What could not be loaded last, for the next try. */
-  let failed: LoadTarget | undefined;
+  /** What was loaded last, for the next try and for the words typed before it stands. */
+  let asked: LoadTarget | undefined;
+  const keepWords = (text: string, { messageId, intent }: Omit<MailReplyWords, "text">) =>
+    storeText("pending", text && JSON.stringify({ text, messageId, intent } satisfies MailReplyWords));
+  /** The words that no editor holds yet, with the message and the way of answering they were written for. */
+  const waitingWords = (): MailReplyWords | null => {
+    const stored = readMailReplyWords(storedText("pending"));
+    if (stored) return stored;
+    const action = pending();
+    const current = mount();
+    if (action?.kind === "append")
+      return { text: action.text, messageId: mountedSourceId() ?? null, intent: current?.kind === "seed" ? mailMode() : null };
+    // Without storage only the field has them.
+    if (!firstField() || !first?.value.trim() || asked?.kind !== "seed") return null;
+    return { text: first.value, messageId: asked.message.id, intent: asked.intent };
+  };
   /** Mounts the composer for a draft or a fresh seed; a newer request replaces an older one still loading. */
-  const load = async (target: LoadTarget, options: { autofocus?: boolean; selection?: DraftTextSelection } = {}): Promise<boolean> => {
+  const load = async (
+    target: LoadTarget,
+    options: { autofocus?: boolean; selection?: DraftTextSelection; text?: string | null } = {},
+  ): Promise<boolean> => {
     const generation = ++loadGeneration;
     loading = true;
+    // Words go into a reply by themselves only if they were written for this message and this way of answering it. In
+    // every other case they wait beside it as a copy to restore, so they never reach other people unnoticed.
+    const reply = target.kind === "seed" ? { messageId: target.message.id, intent: target.intent } : null;
+    const words = reply && options.text ? { ...reply, text: options.text } : waitingWords();
+    const fits =
+      reply &&
+      words?.messageId === reply.messageId &&
+      words.intent === reply.intent &&
+      (firstField() || !("quote" in target && target.quote));
+    asked = target;
     batch(() => {
       setWaiting(false);
-      // A draft that exists is no place for these words: they wait as a copy to restore (below).
+      if (pending()?.kind === "append") setPending(null);
+      if (words && !fits) {
+        storeText("pending", "");
+        if (first) first.value = "";
+        keepMeanwhile(words.text.trim());
+      } else if (words) keepWords(words.text, words);
       if (target.kind === "draft") {
         if (firstField() && wantsToWrite()) options = { ...options, autofocus: true };
         setFirstField(false);
-      } else props.frame?.answers?.({ message: target.message, intent: target.intent });
+      } else {
+        setMailMode(target.intent);
+        props.frame?.answers?.({ message: target.message, intent: target.intent });
+      }
       setControls(null);
       setMount(null);
       setLoadError(null);
@@ -376,12 +413,6 @@ export default function MailReplyBox(props: {
             selection: options.selection,
           });
         });
-        // Text kept from a held place meets a draft now: it waits as a copy to restore, never mixed in by itself.
-        const buffered = storedText("pending");
-        if (buffered.trim()) {
-          storeText("pending", "");
-          keepMeanwhile(buffered.trim());
-        }
         return true;
       }
       const [parts, seed] = await Promise.all([
@@ -391,20 +422,17 @@ export default function MailReplyBox(props: {
       while (firstField() && performance.now() < wordUntil && !disposed && generation === loadGeneration)
         await new Promise((resolve) => setTimeout(resolve, 50));
       if (disposed || generation !== loadGeneration) return false;
-      // Read before the composer mounts: text typed while an earlier send held the place.
-      const buffered = firstField() ? "" : storedText("pending");
+      // The first field hands its words over itself.
+      const comesBack = words && fits && !firstField();
       batch(() => {
-        setMailMode(target.intent);
         setDraftId(null);
         setConsolidated(0);
         setMount({ key: ++mountKey, kind: "seed", seed, parts, autofocus: Boolean(options.autofocus) && !firstField() });
+        if (comesBack) setPending({ kind: "append", text: words.text });
       });
-      // Text typed while an earlier send held the place comes back into the fresh seed, also after navigation.
-      if (buffered.trim()) setPending({ kind: "append", text: buffered });
       return true;
     } catch (error) {
       if (disposed || generation !== loadGeneration) return false;
-      failed = target;
       if (error instanceof NoVerifiedSender) setNoSender(true);
       else setLoadError(error instanceof Error ? error.message : t().loadFailed);
       return false;
@@ -420,8 +448,13 @@ export default function MailReplyBox(props: {
     // After a reload the draft can stand in a window of this tab again: the box then offers to bring it back.
     if (existing && draftWindowOpen(existing)) return void holdForWindow(existing);
     if (existing && !gone.has(existing)) return void load({ kind: "draft", id: existing }, options);
-    const message = sourceMessage();
-    if (message) void load({ kind: "seed", intent: mailMode(), message, withText: false }, options);
+    // Words that wait bring their reply back. A forward starts with the text of its message, so its words wait beside it.
+    const words = waitingWords();
+    const written = words?.intent === "forward" ? undefined : props.messages.find(({ id }) => id === words?.messageId);
+    const intent = (written && words?.intent) || mailMode();
+    if (written && mode() !== "note") setMode(intent);
+    const message = written ?? sourceMessage();
+    if (message) void load({ kind: "seed", intent, message, withText: false }, options);
   };
 
   // The browser loads the box after hydration; the server renders its placeholder at the same height.
@@ -494,7 +527,7 @@ export default function MailReplyBox(props: {
     wordUntil = 0;
     setFirstField(true);
     if (!first) return;
-    first.value = storedText("pending");
+    first.value = waitingWords()?.text ?? "";
     first.setSelectionRange(first.value.length, first.value.length);
     first.focus({ preventScroll: true });
     const composing = (event: Event) => {
@@ -673,13 +706,8 @@ export default function MailReplyBox(props: {
         if (!(await settled())) return;
         if (!draftId()) {
           const typed = takeTypedText();
-          const loaded = await load(
-            { kind: "seed", intent: next, message, withText: Boolean(typed), prepared: seed },
-            { autofocus: focus },
-          );
-          // Without a mounted seed, the text waits in the box's buffer; the next seed brings it back.
-          if (typed && loaded) setPending({ kind: "append", text: typed });
-          else if (typed) storeText("pending", typed);
+          // The choice takes the text along. Without a mounted seed it waits in the box's buffer for the next try.
+          await load({ kind: "seed", intent: next, message, withText: Boolean(typed), prepared: seed }, { autofocus: focus, text: typed });
           return;
         }
       }
@@ -887,15 +915,17 @@ export default function MailReplyBox(props: {
       }
       if (options.window) setWindowIntent(intent);
       // The first field hands the caret over itself.
-      setPending(quote ? { kind: "quote", text: quote } : firstField() ? null : { kind: "focus" });
+      if (quote) setPending({ kind: "quote", text: quote });
+      // Words that come back take the caret along.
+      else if (pending()?.kind !== "append") setPending(firstField() ? null : { kind: "focus" });
       if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
   };
   /** Asks once more for what failed: the same message, answered the same way, not a reply to the newest one. */
   const tryAgain = () => {
-    if (failed?.kind !== "seed") return settle();
-    api.open(failed.intent, { message: failed.message, quote: failed.quote, window: windowIntent() !== undefined });
+    if (asked?.kind !== "seed") return settle();
+    api.open(asked.intent, { message: asked.message, quote: asked.quote, window: windowIntent() !== undefined });
   };
   createEffect(
     on(mount, (current) => {
@@ -1226,7 +1256,9 @@ export default function MailReplyBox(props: {
           props.conversationId,
           saved.then((draft) => draft?.id ?? null),
         ),
-      buffer: (text) => storeText("pending", text),
+      buffer: (text) => {
+        if (current.kind === "seed") keepWords(text, { messageId: current.seed.sourceMessageId, intent: untrack(mailMode) });
+      },
       detach: (id, large) => {
         if (current.key !== untrack(mount)?.key) return;
         holdForWindow(id);
@@ -1309,13 +1341,18 @@ export default function MailReplyBox(props: {
           <div data-mail-reply-box="first" hidden={mode() === "note"}>
             {/* Plain on purpose, like the editor package's own field while its editor loads: it never comes from the server. */}
             {props.frame?.afterText?.around(
-              <textarea
-                ref={first}
-                rows={1}
-                aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
-                placeholder={props.frame.placeholder()}
-                onInput={() => storeText("pending", first?.value ?? "")}
-              />,
+              <>
+                <Banner />
+                <textarea
+                  ref={first}
+                  rows={1}
+                  aria-label={mailComposerMessages.resolve([locale()]).t.messageBody}
+                  placeholder={props.frame.placeholder()}
+                  onInput={() => {
+                    if (asked?.kind === "seed") keepWords(first?.value ?? "", { messageId: asked.message.id, intent: asked.intent });
+                  }}
+                />
+              </>,
             )}
           </div>
         </Show>

@@ -66,7 +66,13 @@ const openPhone = async (
       answered.push(`${intent} ${sourceMessageId}`);
       await answer.promise;
       if (failures-- > 0) return route.fulfill({ status: 503, json: { message: "Bitte später noch einmal." } });
-      await route.fallback();
+      if (!options.path?.includes("forwarded=1")) return route.fallback();
+      // The page's server names the customer for every message. Here the newest one is from the team, as Mail decides it.
+      const response = await route.fetch();
+      const seed = await response.json();
+      const team = [{ name: "Team", address: "team@solberg-kramer.example" }];
+      const to = intent === "forward" ? [] : sourceMessageId === "DemoMsg3" ? team : seed.content.to;
+      await route.fulfill({ response, json: { ...seed, id: crypto.randomUUID(), content: { ...seed.content, to } } });
     });
   });
   if (!room) throw new Error("The draft's API was not set up");
@@ -184,7 +190,7 @@ describe("the reply editor of a phone comes after the text", () => {
   }, 60_000);
 
   test("words kept on this device come back at once", async () => {
-    const stored = { [KEPT]: "Noch nicht gespeichert" };
+    const stored = { [KEPT]: JSON.stringify({ text: "Noch nicht gespeichert", messageId: "DemoMsg3", intent: "reply" }) };
     const { page } = await openPhone({ text: "held", stored });
     try {
       await page.locator(EDITOR).first().waitFor();
@@ -571,6 +577,126 @@ describe("the first words of a reply on a phone", () => {
       await editorStands(page);
       expect(await written(page)).toBe("Guten Tag Herr Brandt");
       await untilStored(room, "Guten Tag Herr Brandt");
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 60_000);
+
+  // The newest message is from the team, the oldest from the customer: words for the one must never reach the other.
+  const TWO_PEOPLE = "?conversation=Demo01&forwarded=1";
+  const letter = (page: Page, id: string) => page.locator(`[data-letter="${id}"]`);
+  const replyTo = (page: Page, id: string) => letter(page, id).getByRole("button", { name: "Antworten", exact: true }).click();
+  const copies = (page: Page) => page.locator(".reply [data-mail-reply-meanwhile]");
+  const recipients = (room: Room) => room.content()?.to.map((to) => to.address);
+  const retryButton = (page: Page) => page.locator('.reply [data-mail-reply-box="pending"]').getByRole("button");
+
+  test("words for an older message come back with the reply to it, not with one to the newest message", async () => {
+    for (const way of ["closed and opened again", "reloaded", "failed and reloaded"] as const) {
+      const { page, room, seeds, release } = await openPhone({
+        path: way === "closed and opened again" ? "?forwarded=1" : TWO_PEOPLE,
+        hold: true,
+        fail: way === "failed and reloaded" ? 2 : 0,
+      });
+      try {
+        if (way === "closed and opened again") {
+          // The list's own request knows nothing of the address, so it gets the two people here.
+          const both = new URL("/api/mail/workspace-route", suite.server.url);
+          both.searchParams.set("href", `${MAIL_V2_PATH}${TWO_PEOPLE}`);
+          const { detailMessages } = await (await page.request.get(both.href)).json();
+          await page.route("**/workspace-detail/Demo01*", async (route) => {
+            const answer = await route.fetch();
+            await route.fulfill({ response: answer, json: { ...(await answer.json()), detailMessages } });
+          });
+          await rowLink(page, "Holzwerk Brandt").click();
+        }
+        while (seeds.length === 0) await Bun.sleep(25);
+        await replyTo(page, "DemoMsg1");
+        await page.keyboard.type("Nur für Brandt");
+        if (way === "closed and opened again") {
+          await page.goBack();
+          await page.locator(".mail-start").waitFor({ state: "detached" });
+          await rowLink(page, "Holzwerk Brandt").click();
+        } else {
+          if (way === "failed and reloaded") {
+            release();
+            await retryButton(page).waitFor();
+          }
+          await page.reload();
+        }
+        release();
+        await editorStands(page);
+        await untilStored(room, "Nur für Brandt");
+        expect({ way, to: recipients(room) }).toEqual({ way, to: ["einkauf@holzwerk-brandt.example"] });
+        expect(await page.locator(".reply .mail-target strong").innerText()).toBe("Holzwerk Brandt");
+        expect(await copies(page).count()).toBe(0);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        release();
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("Reply on another message starts empty, and the words for the first one wait beside it", async () => {
+    for (const reply of ["on its way", "failed"] as const) {
+      const { page, room, seeds, release } = await openPhone({ path: TWO_PEOPLE, hold: true, fail: reply === "failed" ? 2 : 0 });
+      try {
+        while (seeds.length === 0) await Bun.sleep(25);
+        await replyTo(page, "DemoMsg1");
+        await page.keyboard.type("Nur für Brandt");
+        if (reply === "failed") {
+          release();
+          await retryButton(page).waitFor();
+        }
+        await replyTo(page, "DemoMsg3");
+        if (reply === "on its way") {
+          expect(await page.locator(FIRST).inputValue()).toBe("");
+          expect(await copies(page).innerText()).toContain("Nur für Brandt");
+        }
+        await page.keyboard.type("Hallo Team");
+        release();
+        await editorStands(page);
+        await untilStored(room, "Hallo Team");
+        expect({ reply, to: recipients(room) }).toEqual({ reply, to: ["team@solberg-kramer.example"] });
+        expect(await copies(page).innerText()).toContain("Nur für Brandt");
+        const notice = await copies(page)
+          .locator("span")
+          .first()
+          .evaluate((text) => [text.clientWidth > 250, text.scrollHeight <= text.clientHeight]);
+        expect(notice).toEqual([true, true]);
+        // Only the person puts them into this reply.
+        await copies(page).getByRole("button", { name: "Änderungen wiederherstellen" }).click();
+        await copies(page).waitFor({ state: "detached" });
+        expect(await written(page)).toContain("Nur für Brandt");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        release();
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("Forward of another message does not take the words along", async () => {
+    const { page, room, seeds, release } = await openPhone({ path: TWO_PEOPLE, hold: true });
+    try {
+      while (seeds.length === 0) await Bun.sleep(25);
+      await replyTo(page, "DemoMsg1");
+      await page.keyboard.type("Nur für Brandt");
+      await letter(page, "DemoMsg3").getByRole("button", { name: "Nachrichtenaktionen" }).click();
+      await page.getByRole("menuitem", { name: "Weiterleiten", exact: true }).click();
+      release();
+      await page.locator("[data-mail-compose-window]").first().waitFor();
+      const deadline = performance.now() + 10_000;
+      while (performance.now() < deadline && !room.content()) await Bun.sleep(25);
+      expect(room.content()?.subject).toStartWith("Fwd:");
+      expect(room.content()?.body).not.toContain("Nur für Brandt");
+      expect(recipients(room)).toEqual([]);
+      expect(await page.locator("[data-mail-compose-window]").first().innerText()).not.toContain("Nur für Brandt");
+      expect(await page.evaluate((key) => localStorage.getItem(key), KEPT.replace(":pending", ":meanwhile"))).toBe(
+        JSON.stringify(["Nur für Brandt"]),
+      );
+      expect(errorsOf.get(page)).toEqual([]);
     } finally {
       release();
       await page.close();
