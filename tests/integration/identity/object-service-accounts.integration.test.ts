@@ -1735,6 +1735,27 @@ suiteFor(
     expect((await listOf(path)).length).toBe(4);
   });
 
+  test("the IDs of an account and of its key in capitals name the same ones, and the audit log has the stored spelling", async () => {
+    const id = await shelf();
+    const path = `${SHELF_ROUTES}/${id}`;
+    const { account, key } = await createWithKey(path);
+    const capitals = `${path}/${account.id.toUpperCase()}`;
+    const replaced = await answered(
+      CreatedSchema,
+      await send(managerSession, "POST", `${capitals}/key/${key.id.toUpperCase()}/replace`, {}),
+      201,
+    );
+    expect([await signsIn(key.token), await signsIn(replaced.key!.token)]).toEqual([false, true]);
+    expect((await send(managerSession, "PATCH", capitals, { level: "read" })).status).toBe(200);
+    expect((await send(managerSession, "DELETE", `${capitals}/key/${replaced.key!.id.toUpperCase()}`)).status).toBe(200);
+    expect((await send(managerSession, "DELETE", capitals)).status).toBe(200);
+    expect(await writtenAt(shelfRef(id))).toEqual({ accounts: 0, keys: 0 });
+    const logged = await sql<{ action: string }[]>`SELECT action FROM audit.events
+      WHERE target_id = ${account.id} AND outcome = 'allowed' AND action IN ('service_account.update', 'service_account.delete')
+      ORDER BY action`;
+    expect(logged.map(({ action }) => action)).toEqual(["service_account.delete", "service_account.update"]);
+  });
+
   // The role has every right on what was there before, and on new tables only what the notes for the update grant.
   test("an application with a database role of its own creates, ends and restores with the documented grants", async () => {
     const role = `shelves_${crypto.randomUUID().slice(0, 8)}`;

@@ -56,8 +56,8 @@ const ChangedKeySchema = z.object({ account: ObjectServiceAccountSchema, key: Ne
 const CreatedSchema = z.object({ account: ObjectServiceAccountSchema, key: NewServiceAccountKeySchema.nullable() });
 
 const ObjectParams = z.object({ objectId: z.string().min(1).max(CLOUD_RESOURCE_ID_MAX_LENGTH) });
-const AccountParams = ObjectParams.extend({ accountId: z.uuid() });
-const KeyParams = AccountParams.extend({ keyId: z.uuid() });
+const AccountParams = ObjectParams.extend({ accountId: z.uuid().toLowerCase() });
+const KeyParams = AccountParams.extend({ keyId: z.uuid().toLowerCase() });
 const NameSchema = z.string().trim().min(1).max(120);
 const ExpirySchema = z.iso.datetime().nullable();
 const KeyInput = z.object({ expiresAt: ExpirySchema.default(null) }).strict();

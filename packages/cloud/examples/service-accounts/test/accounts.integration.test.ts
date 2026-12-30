@@ -344,6 +344,28 @@ suiteFor(
       expect(await reach(token, id)).toEqual([401, 401]);
     });
 
+    test("an account ID in capitals changes, gets a new key and is deleted like the stored one", async () => {
+      const { id } = await board("Capitals");
+      const { account, key } = await create(id, "Website form", "read");
+      const capitals = account.id.toUpperCase();
+      expect(capitals).not.toBe(account.id);
+      expect((await cld(manager, ["set", TYPE, id, capitals], { level: "write" })).refused).toBeNull();
+      const replaced = await cld(manager, ["replace-key", TYPE, id, capitals], { yes: true });
+      expect(replaced.refused).toBeNull();
+      const next = Created.parse(replaced.printed[0]).key.token;
+      expect([await reach(key.token, id), await reach(next, id)]).toEqual([
+        [401, 401],
+        [200, 200],
+      ]);
+      expect(await cld(manager, ["rm", TYPE, id, capitals], { yes: true })).toEqual({
+        printed: [{ id: account.id, deleted: true }],
+        errors: [],
+        refused: null,
+      });
+      expect(await reach(next, id)).toEqual([401, 401]);
+      expect((await list(id)).map(({ name }) => name)).toEqual(["Board helper"]);
+    });
+
     test("a deletion whose answer is lost says that the account is gone, and never that there was none", async () => {
       const { id } = await board("Lost answer");
       for (const text of [true, false]) {

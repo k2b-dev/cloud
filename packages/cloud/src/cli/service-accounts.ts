@@ -215,7 +215,14 @@ const findObject = async (ctx: CloudCliContext, words: readonly string[], counte
   const { path, levels } = await (
     await accepted(ctx, object.type, offerClient(ctx).types[":type"]["service-accounts"].$get({ param: { type: object.type } }))
   ).json();
-  return { type: object.type, levels, objectId: idInPath(ctx, object.id), accountId, client: objectClient(ctx, path) };
+  return {
+    type: object.type,
+    levels,
+    objectId: idInPath(ctx, object.id),
+    // As the server stores it. The same ID in capitals is the same account.
+    accountId: accountId.toLowerCase(),
+    client: objectClient(ctx, path),
+  };
 };
 type Target = Awaited<ReturnType<typeof findObject>>;
 

@@ -435,6 +435,23 @@ describe("cld service-accounts", () => {
     expect([never.refused, changes(never.asked)]).toEqual([`This object has no service account with the ID "${ID}".`, []]);
   });
 
+  test("an account ID in capitals names the same account in every command", async () => {
+    const lettered = "abcdef00-0000-4000-8000-00000000000a";
+    const items = [{ ...account, id: lettered }];
+    const pagination = { page: 1, per_page: 100, total: 1, total_pages: 1, has_next: false };
+    const respond: Respond = ({ method, path }) =>
+      method === "GET" && path.startsWith(PATH) ? Response.json({ items, pagination }) : undefined;
+    for (const [command, flags, method, path] of [
+      ["set", { level: "read" }, "PATCH", lettered],
+      ["replace-key", { yes: true }, "POST", `${lettered}/key/${KEY}/replace`],
+      ["rm", { yes: true }, "DELETE", lettered],
+    ] as const) {
+      const { refused, asked } = await invoke([command, "shelves.shelf", "s 1", lettered.toUpperCase()], { ...flags }, { respond });
+      expect(refused).toBeNull();
+      expect(changes(asked)).toMatchObject([{ method, path: `${PATH}/s%201/${path}` }]);
+    }
+  });
+
   test("the sign-in command names the profile in use, quoted for a shell", async () => {
     const respond: Respond = ({ path }) =>
       path.startsWith(PATH) ? Response.json({ code: "ADMIN_SCOPE_REQUIRED", message: "x" }, { status: 403 }) : undefined;
