@@ -261,7 +261,8 @@ export const createInvoiceMailReader =
     // The account of an object stays at its object. A person has no service account, and Code reaches what was shared with it.
     if ("serviceAccount" in actor && !isCodeAccount(actor.serviceAccount)) {
       const { owner } = actor.serviceAccount;
-      if (owner?.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
+      if (!owner) return hidden();
+      if (owner.kind === "resource" && (owner.ref.type !== "backoffice.invoice" || owner.ref.id !== record.ref.id)) return hidden();
     }
     if (!(await mayReadInvoice(accessSubject, record.ref.id))) return hidden();
     return mail.content(record.id, { actor, requestId });
