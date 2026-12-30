@@ -254,6 +254,15 @@ test("a mount without a transport, a deferred effect and a reasoned client-only 
   expect(mounts(`${load}onMount(() => setTimeout(() => void load(), 10));`)).toEqual(["3:onMount"]);
 });
 
+test("a query with a reasoned client-only comment needs no server data; the marker alone is no reason", () => {
+  const screen = (comment: string) =>
+    `import { query } from "@k2b/stdlib/solid";\nexport function Section(props) {\n  ${comment}\n  const list = query.createInfinite({ source, loadPage });\n}`;
+  const lines = (comment: string) => dataPatternFindings("packages/cloud/src/Section.tsx", screen(comment)).map(({ line }) => line);
+  expect(lines("// client-only: a slow optional source that the page does without")).toEqual([]);
+  expect(lines("// client-only:")).toEqual([4]);
+  expect(lines("")).toEqual([4]);
+});
+
 test("createResource without initialValue is a first load in the browser; with it, it is seeded", () => {
   expect(mounts("const [items] = createResource(() => api.items());")).toEqual(["2:createResource"]);
   expect(mounts("const [items] = createResource(query, (q) => api.items(q));")).toEqual(["2:createResource"]);

@@ -74,11 +74,15 @@ export type AccessPrincipalColumns = {
    */
   resourceAccessIds?: SQLQuery;
   /**
-   * The level of the entry. With it the predicates also match public entries for Code and for an account of a person with
-   * rights of its own, which may only read them, whatever level they give. So read every level through
-   * `buildAccessPrincipalPermission()` and never from this column. Without it, these accounts match no public entry.
+   * The level of the entry, which says that public entries count for the accounts that may only read them: Code, an
+   * account of an object, and an account of a person with rights of its own. Two things belong together. Pass the column,
+   * and read the level only through `buildAccessPrincipalPermission()`: the predicates match a public entry whatever level
+   * it gives, so a query that compares, sorts by or returns this column itself gives such an account more than `read`.
+   *
+   * With `null`, these accounts get nothing through public entries, and the key of an object does not find what is public.
+   * Pass it only where no entry can be public, or where the query never meets such an account.
    */
-  permission?: SQLQuery;
+  permission: SQLQuery | null;
 };
 
 export type AccessPrincipalTierConditions = {
@@ -636,7 +640,9 @@ export type ResourceAccessAdapter<TResourceId = string> = {
   /**
    * Whether any resource in this adapter has an effective read/write/admin right.
    * Use an existence query, never enumerate resources. Preserve domain eligibility,
-   * principal semantics, resource binding and credential ceilings. Use db and signal.
+   * principal semantics, resource binding and credential ceilings. Use db and signal. With
+   * `buildAccessPrincipalCondition()` pass the level of the entry as `columns.permission`, because with `null` the key of a
+   * public object cannot enter. A query that needs more than `read` takes the level from `buildAccessPrincipalPermission()`.
    * The key of another app's object can ask too: its binding counts only when `appId` is this app.
    * Optional for existing adapters; required when selected by appAccess.resources().
    */
@@ -659,13 +665,15 @@ type PrincipalTierParams = {
 };
 
 /**
- * Code, and an account of a person with rights of its own: both may only read what is public. Read from the stored
- * account, never from a caller-provided fact or optional opt-in flag.
+ * Code, an account of an object, and an account of a person with rights of its own may only read what is public. The
+ * account that an app keeps for itself (`cloud.app`) and those of the organization get the level of the public entry. Read
+ * from the stored account, never from a caller-provided fact or optional opt-in flag.
  */
 const onlyReadsPublic = (serviceAccountId: string | SQLQuery) => sql`EXISTS (
     SELECT 1 FROM auth.service_accounts public_reader
     WHERE public_reader.id = ${serviceAccountId}::uuid AND (
       (public_reader.managed_by_app = 'core' AND public_reader.managed_for_type = 'core.code')
+      OR public_reader.owned_by_type <> 'cloud.app'
       OR (public_reader.owned_by_user_id IS NOT NULL AND public_reader.account_access = 'own')
     )
   )`;
@@ -730,9 +738,10 @@ const principalPermission = (
  * Resource binding, credential scopes, and permission precedence remain the
  * responsibility of the app using the predicate. An entry for an account of a
  * person with rights of its own counts only while its basis does, which
- * `columns.basisId` names. Pass `columns.permission` to let Code and such an
- * account read what is public, and read the level of an entry through
- * `buildAccessPrincipalPermission()` then.
+ * `columns.basisId` names. Pass the level of the entry as `columns.permission`
+ * to let Code, an account of an object, and such an account of a person read
+ * what is public, and read the level only through
+ * `buildAccessPrincipalPermission()`. With `null` they get nothing public.
  */
 export const buildAccessPrincipalTierConditions = (params: {
   subject: AccessSubject | null;
@@ -747,8 +756,8 @@ export const buildAccessPrincipalTierConditions = (params: {
 
 /**
  * The level that a matching entry gives the subject, as an `auth.permission_level`. It is the level of the entry, except
- * that Code and an account of a person with rights of its own only read what is public. Use it wherever a query with
- * `columns.permission` in its predicate returns, compares, or sorts by a level.
+ * that Code, an account of an object, and an account of a person with rights of its own only read what is public. Use it
+ * wherever a query with `columns.permission` in its predicate returns, compares, or sorts by a level.
  */
 export const buildAccessPrincipalPermission = (params: {
   subject: AccessSubject | null;
@@ -800,8 +809,9 @@ export const accessAtRest = (resource: Pick<AccessBasisColumns, "resourceAccessI
  * - Direct and nested group memberships for users and active accounts of the organization
  * - Authenticated access for people, including guests
  * - Public access for every subject, including anonymous callers
- * Code and an account of a person with rights of its own have direct entries only, and they read what is public, also
- * when the public entry allows more. The entry of such a person's account counts only while its basis does.
+ * Code, an account of an object, and an account of a person with rights of its own have direct entries only, and they only
+ * read what is public, also when the public entry allows more. The entry of such a person's account counts only while its
+ * basis does.
  *
  * Pass the transaction that locked the resource as `db` to authorize a change
  * against the grants it writes.

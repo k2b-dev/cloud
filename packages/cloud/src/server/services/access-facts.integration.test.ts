@@ -22,6 +22,7 @@ import {
   getEffectivePermission,
   getEffectivePermissions,
   getMemberPermission,
+  hasPermission,
   updateAccess,
 } from "./access";
 
@@ -124,9 +125,16 @@ const joinedLevels = async (subject: AccessSubject | null, accessIds: readonly s
   return new Map(rows.map((row) => [row.id, row.permission]));
 };
 
+/** A query that says with `null` that public entries do not count for the accounts that may only read them. */
+const matchedWithNull = async (subject: AccessSubject | null, accessIds: readonly string[]) => {
+  const rows = await sql<{ id: string }[]>`SELECT a.id FROM auth.access a
+    WHERE a.id = ANY(${toPgUuidArray([...accessIds])}::uuid[]) AND ${buildAccessPrincipalCondition({ subject, columns: { ...columns(), permission: null } })}`;
+  return new Set(rows.map((row) => row.id));
+};
+
 /**
  * The rule before accounts had an owner: copied from the version that decided by `kind`, where the entry of a public
- * share gave Code nothing. It stays here as it was, so that every difference to it is one that somebody named.
+ * share gave Code nothing, and the account of an object its full level. It stays here as it was, so that every difference to it is one that somebody named.
  */
 const levelsBefore = async (subject: AccessSubject | null, accessIds: readonly string[]) => {
   const userId = subject?.type === "user" ? subject.userId : null;
@@ -208,7 +216,7 @@ suite("access by the owner and the access of an account", () => {
     agent: { own: true, group: true, authenticated: false, public: true },
     // The person owns the account and is in none of its groups; everything else is the person's own right.
     user_delegated: { own: false, group: false, authenticated: true, public: true },
-    resource_bound: { own: true, group: false, authenticated: false, public: true },
+    resource_bound: { own: true, group: false, authenticated: false, public: "read" },
     app: { own: true, group: false, authenticated: false, public: true },
     code: { own: true, group: false, authenticated: false, public: "read" },
     disabled: { own: true, group: false, authenticated: false, public: true },
@@ -232,6 +240,10 @@ suite("access by the owner and the access of an account", () => {
       subject,
       cases.map((entry) => entry.accessId),
     );
+    const withNull = await matchedWithNull(
+      subject,
+      cases.map((entry) => entry.accessId),
+    );
     const batched = await getEffectivePermissions({ resources: cases.map((entry) => ({ subject, accessIds: [entry.accessId] })) });
     const readers = await resolveResourceReaders([{ type: "service_account", serviceAccountId: accounts[sort] }]);
     expect(readers.map((reader) => reader.subject)).toEqual(sort === "disabled" ? [] : [subject]);
@@ -240,6 +252,8 @@ suite("access by the owner and the access of an account", () => {
       expect(await getEffectivePermission({ accessIds: [accessId], subject }), name).toBe(expected);
       expect(batched[index], name).toBe(expected);
       expect(joined.get(accessId) ?? "none", name).toBe(expected);
+      // Nothing public instead of the full level of the entry.
+      expect(withNull.has(accessId), name).toBe(given[sort][tier] === true);
       if (readers[0])
         expect(await getEffectivePermissions({ accessIds: [accessId], subjects: [readers[0].subject] }), name).toEqual([expected]);
       // What is public makes nobody a member.
@@ -247,6 +261,16 @@ suite("access by the owner and the access of an account", () => {
     }
     const all = cases.map((entry) => entry.accessId);
     expect(await getEffectivePermission({ accessIds: all, subject })).toBe(highest(cases.map((entry) => entry.expected)));
+  });
+
+  test("a query says whether public entries count, or it does not compile", () => {
+    const { permission: _, ...withoutLevel } = columns();
+    const withNull = { ...withoutLevel, permission: null };
+    // @ts-expect-error The level of the entry or `null` is required.
+    expect(buildAccessPrincipalCondition({ subject: null, columns: withoutLevel })).toBeDefined();
+    expect(buildAccessPrincipalCondition({ subject: null, columns: withNull })).toBeDefined();
+    // @ts-expect-error Without the column there is no level to read.
+    expect(() => buildAccessPrincipalPermission({ subject: null, columns: withNull })).not.toThrow();
   });
 
   test("the readers of a resource keep the binding of a key", async () => {
@@ -269,7 +293,7 @@ suite("access by the owner and the access of an account", () => {
     });
   });
 
-  test("some thousand random combinations differ from the rule before only where Code reads what is public", async () => {
+  test("some thousand random combinations differ from the rule before only where Code or the account of an object only reads what is public", async () => {
     // A small generator with a fixed start, so that every run asks the same questions.
     let state = 6931;
     const random = (below: number) => {
@@ -333,13 +357,16 @@ suite("access by the owner and the access of an account", () => {
     }));
     // Someone who is not signed in gets exactly what is public.
     const publicShares = new Map([...(await levelsBefore(null, shares))].map(([id, row]) => [id, row.permission]));
-    const expected = requests.map(({ entry, accessIds }) => {
-      const old = highest(accessIds.map((id) => before.get(entry)?.get(id)?.permission ?? "none"));
-      if (entry.sort !== "code") return { old, now: old };
-      // The one change: what is public counts for Code as well, up to `read`.
-      const open = highest(accessIds.map((id) => publicShares.get(id) ?? "none"));
-      return { old, now: highest([old, rank(open) > rank("read") ? "read" : open]) };
-    });
+    // The one change: what is public counts for Code as well, and gives it and the account of an object `read` at most.
+    const nowAt = (entry: (typeof subjects)[number], id: string) => {
+      const open = publicShares.get(id);
+      if (open && (entry.sort === "code" || entry.sort === "resource_bound")) return rank(open) > rank("read") ? "read" : open;
+      return before.get(entry)?.get(id)?.permission;
+    };
+    const expected = requests.map(({ entry, accessIds }) => ({
+      old: highest(accessIds.map((id) => before.get(entry)?.get(id)?.permission ?? "none")),
+      now: highest(accessIds.map((id) => nowAt(entry, id) ?? "none")),
+    }));
     const actual: PermissionLevel[] = [];
     for (let start = 0; start < requests.length; start += 500)
       actual.push(
@@ -348,12 +375,17 @@ suite("access by the owner and the access of an account", () => {
         })),
       );
     expect(actual).toEqual(expected.map((entry) => entry.now));
-    const changed = requests.flatMap(({ entry }, index) =>
-      actual[index] === expected[index]?.old ? [] : [`${entry.sort}: ${expected[index]?.old} -> ${actual[index]}`],
-    );
-    // The comparison meets the change, and nobody but Code gets anything else.
-    expect(new Set(changed)).toEqual(new Set(["code: none -> read"]));
-    expect(changed.length).toBeGreaterThan(20);
+    const changed = requests.flatMap(({ entry }, index) => {
+      const { old, now } = expected[index]!;
+      return old === now ? [] : [{ sort: entry.sort, old, now }];
+    });
+    // The comparison meets both changes, and nobody else gets anything else. What an account of an object read, it still reads.
+    const changedFor = (sort: string) => changed.filter((entry) => entry.sort === sort);
+    expect(new Set(changed.map((entry) => entry.sort))).toEqual(new Set(["code", "resource_bound"]));
+    for (const sort of ["code", "resource_bound"]) expect(changedFor(sort).length, sort).toBeGreaterThan(20);
+    expect(new Set(changedFor("code").map(({ old, now }) => `${old} -> ${now}`))).toEqual(new Set(["none -> read"]));
+    for (const { old, now } of changedFor("resource_bound"))
+      expect([rank(now) < rank(old), hasPermission(now, "read")], `${old} -> ${now}`).toEqual([true, true]);
 
     for (const [index, { entry, accessIds }] of requests.slice(0, 800).entries())
       expect(await getEffectivePermission({ subject: entry.subject, accessIds })).toBe(expected[index]!.now);
@@ -361,9 +393,7 @@ suite("access by the owner and the access of an account", () => {
       const joined = await joinedLevels(entry.subject, shares);
       const old = before.get(entry);
       for (const id of shares) {
-        const open = publicShares.get(id);
-        const now = entry.sort === "code" && open ? (rank(open) > rank("read") ? "read" : open) : old?.get(id)?.permission;
-        expect(joined.get(id), `${entry.sort} at one share`).toBe(now);
+        expect(joined.get(id), `${entry.sort} at one share`).toBe(nowAt(entry, id));
       }
       const members = shares.filter((id) => !publicShares.has(id)).map((id) => old?.get(id)?.permission ?? "none");
       expect(await getMemberPermission({ subject: entry.subject, accessIds: shares }), `${entry.sort} as a member`).toBe(highest(members));

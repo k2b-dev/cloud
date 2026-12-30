@@ -247,6 +247,31 @@ databaseSuite()("an older Core that starts after the migration", () => {
     expect([await deadlineOf(account), await deadlineOf(later)]).toEqual([null, null]);
   });
 
+  test("an account of a person with rights of its own still gets only keys without scopes and no mandate", async () => {
+    const person = await addPerson();
+    const addKey = (accountId: string, scopes: "NULL" | "'{read}'") => `INSERT INTO auth.service_account_credentials
+      (service_account_id, name, token_prefix, secret_hash, scopes)
+      VALUES ('${accountId}', 'Example', 'older-core-${++count}', 'hash', ${scopes}) RETURNING service_account_id AS id`;
+    const addMandate = (accountId: string) => `INSERT INTO auth.mandates
+      (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
+      VALUES ('service_account', '${accountId}', 'inventory', 'inventory.job', 'older-core-${++count}', '{"version": 1}')
+      RETURNING subject_service_account_id AS id`;
+    const withNewAccount = (statement: string) => `WITH source AS (${statement})
+      INSERT INTO auth.service_accounts (id, name, kind, owned_by_user_id, account_access)
+      SELECT id, 'Own', NULL, '${person}', 'own' FROM source`;
+    const account = await addOwnAccount(person);
+    const refused = { errno: "23514", message: expect.stringContaining("rights of its own") };
+    for (const statement of [
+      addKey(account, "'{read}'"),
+      addMandate(account),
+      withNewAccount(addKey(crypto.randomUUID(), "'{read}'")),
+      withNewAccount(addMandate(crypto.randomUUID())),
+    ])
+      await expect(sql.unsafe(statement).execute()).rejects.toMatchObject(refused);
+    await sql.unsafe(addKey(account, "NULL"));
+    await sql.unsafe(withNewAccount(addKey(crypto.randomUUID(), "NULL")));
+  });
+
   test("an account that an app looks after still gets no key and no Manage, however it became one", async () => {
     const add = async (managed: boolean) =>
       idOf(

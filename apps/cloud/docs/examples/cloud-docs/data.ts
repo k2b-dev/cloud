@@ -135,6 +135,9 @@ export const listInventoryItems = async (input: {
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // Accounts without a person are refused above. A query that lets them in passes the level of the entry here, and reads
+      // it only with `buildAccessPrincipalPermission()`.
+      permission: null,
     },
   });
 

@@ -120,6 +120,27 @@ says what an administrator does.
   `serviceAccounts.getByResource()` returns only the managed account of an application,
   and leaves out accounts of objects that wait or that the changeover disabled.
 
+## Accounts and keys of a person are created in Core
+
+Only Core gives a person an account or an API key, because it asks the person to
+[confirm this in a browser](/en/docs/identity/authentication#confirm-new-access-in-a-browser).
+
+- **Your application creates a key or an account for a person.**
+  `serviceAccountCredentials.createUserApiToken()`,
+  `serviceAccounts.createUserDelegated()` and `serviceAccounts.createOwnOfPerson()` throw
+  an error in every application except Core. So do
+  `serviceAccountCredentials.createApiToken()` and
+  `serviceAccountCredentials.replaceApiKey()` for an account of a person. There is no
+  replacement. Send the person to the page **API keys** in their settings, or keep an
+  account at an object of your application with
+  [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
+- **Your application stores work for an account of a person with rights of its own.**
+  Cloud refuses a [mandate](/en/docs/identity/background-mandates) for such an account.
+  If the work needs one, do not store the work, and say why. You can store work that
+  your application checks and runs itself. Before it runs, check the permission again and
+  ask `serviceAccounts.isActive({ id })`. See
+  [Check it](/en/docs/identity/service-accounts#check-it).
+
 ## The end of an object is one call
 
 `codeOwnerDeleted()` from `@k2b/cloud` and `serviceAccounts.deleteForResource()` from
@@ -147,20 +168,40 @@ application before you use the ID of an object.
 Stop all applications for the update and start the new Core before the others. An
 application with a database role of its own also needs
 [new rights](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles),
-among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`. Without them,
-it cannot delete an object.
+among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`, and `SELECT` on
+four columns of `code.runs`. Without the first, it cannot delete an object. Without the second, it
+cannot show the service accounts of an object.
 
 ## A shared query names the basis of a grant
 
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,
-and `buildAccessPrincipalTierConditions()` now requires `basisId` and
-`basisInherited`. Pass the columns `basis_id` and `basis_inherited` of the same
-`auth.access` row:
+and `buildAccessPrincipalTierConditions()` now requires `basisId`, `basisInherited` and
+`permission`. Change each query in two steps that belong to one change, and never deploy
+after the first step alone. First, pass the columns `basis_id`, `basis_inherited` and
+`permission` of the same `auth.access` row:
 
 ```ts
 basisId: sql`a.basis_id`,
 basisInherited: sql`a.basis_inherited`,
+permission: sql`a.permission`,
 ```
+
+With `permission`, the key of an object and Code match a public entry, whatever level it
+gives, but they only read what is public. So the second step is the rest of the query:
+where it compares, sorts by, aggregates or returns `a.permission`, put
+`buildAccessPrincipalPermission()` with the same `subject` and `columns` instead:
+
+```ts
+// Before: with the new column, a public entry with `write` lets the key of an object write.
+sql`a.permission IN ('write', 'admin')`;
+// After
+sql`${buildAccessPrincipalPermission({ subject, columns })} IN ('write', 'admin')`;
+```
+
+Only `a.permission <> 'none'` and a list of all three levels can stay. Pass
+`permission: null` if no object of the query can be public, or if it never asks for such
+an account. They then match no public entry; see
+[Authenticated grants apply only to people](#authenticated-grants-apply-only-to-people).
 
 `ServiceAccount.kind` can be `null`. This is an account that a person owns and that
 has rights of its own. Code that asks for one of the kinds treats it as none of
@@ -388,9 +429,28 @@ See [AI providers use their OpenAI-compatible endpoints](/en/docs/reference/migr
 ## Authenticated grants apply only to people
 
 **Breaking:** “All signed-in people” (`authenticated`) now includes people
-and guests, with their delegated credentials, and excludes service
-accounts with rights of their own. Public grants keep their behavior. Give affected machines
-a direct or group grant before upgrading. Third-party apps using an older
+and guests, with their delegated credentials, and excludes service accounts
+with rights of their own. Public grants still match them, but give an account of an
+object [`read` at most](/en/docs/identity/public-and-anonymous-access#who-gets-a-public-grant).
+In a query of your own with `buildAccessPrincipalCondition()` or
+`buildAccessPrincipalTierConditions()`, a public grant matches the account of an object
+only if `columns` names the level of the entry:
+
+```ts
+permission: sql`a.permission`,
+```
+
+The type requires `permission`. With `null`, the key of an object does not find what is
+public. With the column, read the level only with `buildAccessPrincipalPermission()`, or
+a public grant with `write` lets the key write; see
+[A shared query names the basis of a grant](#a-shared-query-names-the-basis-of-a-grant).
+Pass the column also in `hasAnyRight()` if your application declares
+`appAccess.resources()`: the
+[example](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions)
+of earlier versions did not have it, and with `null` a key does not enter through a
+public grant.
+
+Give affected machines a direct or group grant before upgrading. Third-party apps using an older
 `@k2b/cloud` keep the previous behavior until their dependency is updated and
 they are redeployed. Run the read-only
 [pre-switch inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people)

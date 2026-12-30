@@ -105,6 +105,9 @@ export const principalCondition = (subject: AccessSubject, db: typeof sql = sql)
       authenticatedOnly: db`a.authenticated_only`,
       basisId: db`a.basis_id`,
       basisInherited: db`a.basis_inherited`,
+      // No conversation has a public entry: members are people, groups and accounts, and a channel is found by groups and
+      // signed-in people.
+      permission: null,
     },
   });
 

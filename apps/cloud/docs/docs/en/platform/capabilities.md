@@ -240,6 +240,10 @@ service still owns durable reads and writes, permission checks, and audit
 records. Retry safety is not an application concern: Cloud claims every
 `idempotency: "required"` Action for you.
 
+### Write titles and descriptions for people
+
+See [Write titles and descriptions for people](/en/docs/platform/capability-presentation#write-titles-and-descriptions-for-people).
+
 ### Localize catalog presentation
 
 See [Localize catalog presentation](/en/docs/platform/capability-presentation#localize-catalog-presentation).

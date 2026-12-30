@@ -12,6 +12,9 @@ declare global {
   interface Window {
     __k2Drop?: (which: 1 | 2) => void;
     __k2Ask?: () => void;
+    /** Asks with a signal, which `__k2Abort` aborts. */
+    __k2AskWithSignal?: () => void;
+    __k2Abort?: () => void;
     __k2Shorten?: () => void;
     /** Announces news to assistive technology, politely or at once. */
     __k2Announce?: (text: string, assertive?: boolean) => void;
@@ -24,10 +27,16 @@ export function Demo() {
   const [second, setSecond] = createSignal(document.documentElement.dataset.two !== undefined);
   window.__k2Drop = (which) => (which === 1 ? setFirst : setSecond)(false);
   window.__k2Announce = (text, assertive) => announce(text, { assertive });
-  window.__k2Ask = () =>
-    void Dialog.confirm({ title: "Weiter?", confirm: "Ja" }).then((answer) => {
+  const ask = (signal?: AbortSignal) =>
+    void Dialog.confirm({ title: "Weiter?", confirm: "Ja", signal }).then((answer) => {
       document.body.dataset.answer = String(answer);
     });
+  window.__k2Ask = () => ask();
+  window.__k2AskWithSignal = () => {
+    const controller = new AbortController();
+    window.__k2Abort = () => controller.abort();
+    ask(controller.signal);
+  };
   return (
     <>
       <Show when={first()}>
@@ -54,7 +63,7 @@ function Order() {
   const remove = async () =>
     setAnswer(
       (await Dialog.confirm({
-        title: "Auftrag löschen?",
+        title: document.documentElement.dataset.name ? `„${document.documentElement.dataset.name}“ löschen?` : "Auftrag löschen?",
         description: "Der Auftrag und seine Positionen werden gelöscht.",
         confirm: "Löschen",
         danger: true,
@@ -163,14 +172,17 @@ function Order() {
       </Dialog>
       {/* a secret shown once: a stray press outside must not lose it; title and foot change once it is made */}
       {/* `<html data-buttons-only>`: Escape does not close it either */}
+      {/* `<html data-name>`: its title and the question of "Löschen" name a thing, whose name can be long */}
       {/* `<html data-sign>`: the dialog is about one thing and carries its sign and one line of facts in its head */}
       <Dialog
         title={
           made()
             ? "Zugang erstellt"
-            : document.documentElement.dataset.sign === "long"
-              ? "Neuer Zugang für das Dienstkonto Code von Werkstatt Lindenstraße Nord und Ersatzteillager"
-              : "Neuer Zugang"
+            : document.documentElement.dataset.name
+              ? `${document.documentElement.dataset.name} ist bereit`
+              : document.documentElement.dataset.sign === "long"
+                ? "Neuer Zugang für das Dienstkonto Code von Werkstatt Lindenstraße Nord und Ersatzteillager"
+                : "Neuer Zugang"
         }
         mark={document.documentElement.dataset.sign !== undefined ? { icon: "key", color: "#c2410c" } : undefined}
         meta={document.documentElement.dataset.sign !== undefined ? "Werkstatt · Dienstkonto Code von Werkstatt" : undefined}

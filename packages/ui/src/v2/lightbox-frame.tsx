@@ -324,7 +324,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       setState("loading");
     }),
   );
-  const printable = () => state() === "ready" && (kind() === "image" || kind() === "text");
+  const printable = () => state() === "ready" && (kind() === "image" || kind() === "text") && item()?.print !== false;
   /** What the shown file says about itself once it is read. */
   const [measure, setMeasure] = createSignal<LightboxMeasure>({});
   /** The sheets or the settings of a table, for the panel, and the open sheet, for the bar. */
@@ -817,7 +817,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     pdf,
     pages,
     print: () => {
-      if (gallery()) return;
+      if (gallery() || item()?.print === false) return;
       if (paged(kind())) return { ready: Boolean(pdf()), run: () => pdf()?.print() };
       return kind() === "image" || kind() === "text" ? { ready: printable(), run: () => window.print() } : undefined;
     },
@@ -1480,6 +1480,7 @@ const LightboxStage = (props: {
                     component={View()}
                     data={data()}
                     title={props.shown.name}
+                    print={props.shown.print}
                     scale={props.zoom()}
                     gesture={props.gesture}
                     onGrab={props.onGrab}

@@ -37,7 +37,12 @@ const BLOCKS: Record<string, string> = {
   ...Object.fromEntries(NOTICES.map((type) => [type, `:::${type} Budget\nwords\n:::`])),
 };
 /** Blocks that stay drawn while the caret is in the line beside them; the others show their source then. */
-const DRAWN: Record<string, string[]> = { table: ["k2b-ste-table"], diagram: ["cm-mermaid-widget"] };
+const DRAWN: Record<string, string[]> = {
+  table: ["k2b-ste-table"],
+  formula: ["cm-katex-block"],
+  diagram: ["cm-mermaid-widget"],
+  data: ["cm-data-block-widget"],
+};
 
 const inNotice = (type: string, body: string) => `Start\n\n:::${type} Budget\nWords\n\n${body}\n:::\n\nLast line`;
 const PLACES: Record<string, (block: string) => string> = {
@@ -75,7 +80,10 @@ const shown = async (page: Page) => {
     return {
       text: window.noteHarness.editorText(),
       focus: focused?.matches(".k2b-ste-cell") ? "cell" : focused?.matches(".cm-content") ? "text" : "elsewhere",
-      drawn: [...document.querySelectorAll(".cm-content > :not(.cm-line, .cm-gap)")].map((block) => block.classList[0]),
+      // The edge stands for the line break beside a drawn block and has no height.
+      drawn: [...document.querySelectorAll(".cm-content > :not(.cm-line, .cm-gap, .cm-drawn-block-edge)")].map(
+        (block) => block.classList[0],
+      ),
     };
   });
 };
@@ -94,7 +102,8 @@ test.each(Object.keys(PLACES))(
             text: note.replace(CARET, keys),
             // A line below a table becomes its next row.
             focus: kind === "table" && place.includes("below") ? "cell" : "text",
-            drawn: DRAWN[kind] ?? [],
+            // A data block in a notice is text there.
+            drawn: kind === "data" && place.includes("notice") ? [] : (DRAWN[kind] ?? []),
           });
         }
       expect(errors).toEqual([]);

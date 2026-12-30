@@ -67,6 +67,8 @@ export type ProfilePictureDialogOptions = {
   load: () => Promise<ProfilePictureState>;
   save: (change: ProfilePictureChange) => Promise<ProfilePictureState>;
   deletePhoto: () => Promise<ProfilePictureState>;
+  /** Closes the dialog without a change when the account it is about leaves the screen. */
+  signal?: AbortSignal;
 };
 
 type Way = "photo" | "built" | "initials";
@@ -752,8 +754,14 @@ function ProfilePictureDialog(
  * Opens "Change profile picture": a person picks a photo, a built avatar, or initials; a service account has a photo or its
  * robot. Resolves with the new state when something changed on the server, or `undefined` when nothing did.
  */
-export const openProfilePictureDialog = (options: ProfilePictureDialogOptions): Promise<ProfilePictureState | undefined> =>
-  dialogCore.open<ProfilePictureState | undefined>(
-    (close, context) => <ProfilePictureDialog {...options} close={close} setDismissHandler={context.setDismissHandler} />,
+export const openProfilePictureDialog = (options: ProfilePictureDialogOptions): Promise<ProfilePictureState | undefined> => {
+  // The account can leave the screen while the caller still loads this dialog.
+  if (options.signal?.aborted) return Promise.resolve(undefined);
+  return dialogCore.open<ProfilePictureState | undefined>(
+    (close, context) => {
+      options.signal?.addEventListener("abort", () => close(undefined), { once: true });
+      return <ProfilePictureDialog {...options} close={close} setDismissHandler={context.setDismissHandler} />;
+    },
     { ...panelDialogWorkspaceOptions, panelClassName: `${panelDialogWorkspacePanelClass} cloud-profile-picture-dialog`, history: true },
   );
+};

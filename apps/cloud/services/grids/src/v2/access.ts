@@ -27,7 +27,7 @@ import {
 } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import { z } from "zod";
 import { gridsLive, gridsLiveKey } from "./live";
 
@@ -173,7 +173,7 @@ export const basePermissions = async (baseId: string, callers: readonly BaseIden
   return callers.map((caller, n) => (boundElsewhere(caller.actor, baseId) ? "none" : lower(granted[n] ?? "none", scopeCap(caller.actor))));
 };
 
-const accessRow = (): AccessPrincipalColumns & Required<Pick<AccessPrincipalColumns, "permission">> => ({
+const accessRow = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
   userId: sql`a.user_id`,
   groupId: sql`a.group_id`,
   serviceAccountId: sql`a.service_account_id`,

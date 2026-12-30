@@ -51,12 +51,13 @@ Use this skill for installed commands. Use `cloud-dev` to implement a module. Ea
 | Replace a file | `cld filesv2 reference`. Read `cld filesv2 stat REMOTE` and use `cld filesv2 put LOCAL REMOTE --replace --expected-revision REV`. |
 | Import CSV rows | `cld grids reference`. Convert each row to JSON for `cld grids records create BASE TABLE --body-file FILE`. |
 | Query Pulse measurements, configure alerts, or set up sources | `cld pulse reference`, then `cld pulse reference sql.md`, `cld pulse reference alerts.md`, or `cld pulse reference ingest.md` |
+| Give a program access to one object, such as a contact book, or replace its API key | `cld service-accounts reference`. Use `--out FILE` so the key never appears in the output. |
 | Configure Assistant Skills or memories | `cld assistant reference how-it-works.md` and `cld assistant reference` |
 
 ## 7. References
 
 - Read [Administrator operations](references/administration.md) before administration. Check the owning module's reference, including `accounts`, `oauth` or `ipa-hosts` where applicable.
-- Core declares `account`, `admin`, `apps`, `capabilities`, `code` and `events`. Use `capabilities` for generic Queries and Actions and `api-docs` for live API documentation where available.
+- Core declares `account`, `admin`, `apps`, `capabilities`, `code`, `events` and `service-accounts`. Use `capabilities` for generic Queries and Actions and `api-docs` for live API documentation where available.
 
 ## 8. Application access
 

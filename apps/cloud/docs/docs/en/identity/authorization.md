@@ -85,14 +85,16 @@ type Principal =
 | Group | Direct and nested members |
 | Service account | One machine identity: of the organization, of an object, of Code, or of a person with rights of its own |
 | Authenticated | Any signed-in person, including guests |
-| Public | Every caller, including anonymous requests; for Code accounts only up to `read` |
+| Public | Every caller, including anonymous requests; for accounts of an object and of Code only up to `read` |
 
 The authenticated tier means **All signed-in people**. It matches only
 `AccessSubject.type === "user"`, including guests. Sessions, personal API keys
 (`user_delegated`), a person's OAuth credentials, invocations, and mandates
 retain that person's access subject. Other service accounts need
 a direct or group grant: authenticating a machine does not make it a person.
-Public grants retain their existing behavior. Before upgrading, run the
+Public grants still match them;
+[Who gets a public grant](/en/docs/identity/public-and-anonymous-access#who-gets-a-public-grant)
+says at which level. Before upgrading, run the
 [people-only access inventory](/en/docs/operations/app-access-upgrade#all-signed-in-people).
 
 Public application reads can explicitly bypass the resource-grant resolver.
@@ -276,12 +278,11 @@ For a service account of the organization it includes:
 - direct and nested local group grants;
 - public grants.
 
-A resource-bound account matches direct and public grants,
-but has no independent group membership.
-
-A Code account matches direct grants, and public grants up to `read`. An account of
-a person with rights of its own does the same, but a direct grant counts only while
-its basis does. The table in
+An account of an object, such as an API key of a Space, and a Code account match
+direct grants, and public grants up to `read`. They have no group membership. The
+account that an application keeps for itself gets the full level of a public
+grant. An account of a person with rights of its own does the same as Code, but a
+direct grant counts only while its basis does. The table in
 [Which shares count](/en/docs/identity/service-accounts#which-shares-count)
 lists every account.
 
@@ -481,9 +482,10 @@ bound resource or rejected before a collection query.
 Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
 
-A matching row does not always give the level it names: Code gets at most `read`
-from a public row. Pass the column with the level as `permission`, and read the
-level with `buildAccessPrincipalPermission()`:
+A matching row does not always give the level it names: Code and an account of an
+object get at most `read` from a public row. Two things belong together: pass the
+column with the level as `permission`, and read the level only with
+`buildAccessPrincipalPermission()`:
 
 ```ts
 const subject = authority.accessSubject;
@@ -505,11 +507,21 @@ const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
 `;
 ```
 
-Without the `permission` column, a public row matches no Code account and no
-[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
-An existing query therefore cannot give them more than reading by mistake.
+With the column, a public row matches these accounts whatever level it gives. So never
+compare, sort by, aggregate, or return `a.permission` itself in such a query: a public
+row with `write` would let the key of an object write. Only `a.permission <> 'none'`
+and a list of all three levels are safe, because they ask for no more than `read`.
 
-`basisId` and `basisInherited` are required. An entry for an account of a person
+`permission` is required. With `null` instead of the column, a public row matches no
+Code account, no account of an object, and no
+[account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own):
+these accounts do not find what is public. So pass the column also in a query that
+needs no level, such as
+[`hasAnyRight()`](/en/docs/identity/app-access#derive-entry-from-existing-resource-permissions).
+Pass `null` only if its objects can never be public, or if it refuses these accounts
+before.
+
+`basisId` and `basisInherited` are required, too. An entry for an account of a person
 counts only while the entry it rests on does, and the condition checks both. If your
 objects inherit entries, such as those of a folder, also pass
 [`resourceAccessIds`](/en/docs/identity/service-accounts#if-objects-inherit-entries).

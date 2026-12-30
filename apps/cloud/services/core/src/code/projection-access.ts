@@ -20,6 +20,8 @@ export function codeProjectionGrants(context: CodeContext) {
       authenticatedOnly: sql`a.authenticated_only`,
       basisId: sql`a.basis_id`,
       basisInherited: sql`a.basis_inherited`,
+      // Code is shared with people and groups only, and access to an application is never public.
+      permission: null,
     },
   });
   return sql`SELECT COALESCE((SELECT a.permission FROM code.shares j JOIN auth.access a ON a.id=j.access_id
