@@ -85,14 +85,21 @@ export const attachmentsNotLoaded = (state: Exclude<MessageAttachmentsState, "co
     }[state],
   );
 
-/** Refuses work that needs every attachment of a message, such as a forward, until Mail has them. */
-export const requireLoadedAttachments = async (messageId: string, db: typeof sql = sql) => {
+/**
+ * Refuses work that needs every attachment of a message, such as a forward, until Mail has them. A
+ * message of another mailbox is not found.
+ */
+export const requireLoadedAttachments = async (
+  { mailboxId, messageId }: { mailboxId: string; messageId: string },
+  db: typeof sql = sql,
+) => {
   const [message] = await db<
     { attachments_stored: boolean; hydration_status: string; hydration_attempt: number; hydration_error_code: string | null }[]
   >`
     SELECT ${areAttachmentsStored(sql`message`)} AS attachments_stored, message.hydration_status, message.hydration_attempt,
       message.hydration_error_code
-    FROM mail.message_contents message WHERE message.id = ${messageId}::uuid
+    FROM mail.message_contents message
+    WHERE message.id = ${messageId}::uuid AND message.mailbox_id = ${mailboxId}::uuid
   `;
   if (!message) return fail(err.notFound("Mail message"));
   const state = messageAttachmentsState({

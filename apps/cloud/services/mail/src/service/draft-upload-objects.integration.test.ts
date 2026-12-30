@@ -225,7 +225,7 @@ suiteFor(
     const message = unwrap(await getMessage({ context, mailboxId, messageId: sent!.message_id }));
     expect(message).toMatchObject({ hydrationStatus: "body", attachmentsState: "complete", attachments: [{ filename: "draft.bin" }] });
     unwrap(await openAttachment({ context, mailboxId, messageId: message.id, attachmentId: message.attachments[0]!.id }));
-    unwrap(await requireLoadedAttachments(message.id));
+    unwrap(await requireLoadedAttachments({ mailboxId, messageId: message.id }));
   });
 
   test("a signature keeps its sanitized bytes and version without a database copy", async () => {

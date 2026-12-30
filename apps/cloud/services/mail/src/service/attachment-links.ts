@@ -346,7 +346,8 @@ export const createPublicAttachmentLink = async (params: {
   if (!allowed.ok) return allowed;
   const attachment = await sourceAttachment(params);
   if (!attachment) {
-    const loaded = params.sourceKind === "message" ? await requireLoadedAttachments(params.sourceId) : ok();
+    const loaded =
+      params.sourceKind === "message" ? await requireLoadedAttachments({ mailboxId: params.mailboxId, messageId: params.sourceId }) : ok();
     return loaded.ok ? fail(err.notFound("Attachment")) : loaded;
   }
   const blocked = await linkSourceBlocked({ kind: params.sourceKind, id: params.sourceId, mailboxId: params.mailboxId });

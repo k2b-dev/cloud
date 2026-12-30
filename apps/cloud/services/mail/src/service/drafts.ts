@@ -569,6 +569,7 @@ const insertActivity = async (params: {
 
 const copyForwardAttachments = async (params: {
   db: typeof sql;
+  mailboxId: string;
   draftId: string;
   sourceMessageId: string;
   forwarded: boolean;
@@ -577,7 +578,7 @@ const copyForwardAttachments = async (params: {
   const blocked = await sourceMessageLinksDisabled(params.sourceMessageId, params.db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok(0);
-  const loaded = await requireLoadedAttachments(params.sourceMessageId, params.db);
+  const loaded = await requireLoadedAttachments({ mailboxId: params.mailboxId, messageId: params.sourceMessageId }, params.db);
   if (!loaded.ok) return loaded;
   const [invalid] = await params.db<{ invalid: boolean }[]>`
     SELECT EXISTS (
@@ -633,7 +634,7 @@ const copyForwardAttachments = async (params: {
 /** The copies of a source message's attachments into a draft, for tests of what they leave out. */
 export const __test = {
   copyForwardAttachments: (params: Parameters<typeof copyForwardAttachments>[0]) => copyForwardAttachments(params),
-  prepareSourceAttachments: (db: typeof sql, sourceMessageId: string) => prepareSourceAttachments(db, sourceMessageId),
+  prepareSourceAttachments: (...params: Parameters<typeof prepareSourceAttachments>) => prepareSourceAttachments(...params),
   storeRecoveryCopy: (params: Parameters<typeof storeRecoveryCopy>[0]) => storeRecoveryCopy(params),
 };
 
@@ -746,13 +747,17 @@ export const draftAttachmentCapacity = (totals: { count: number; bytes: number }
   return ok();
 };
 
-const prepareSourceAttachments = async (db: typeof sql, sourceMessageId: string | null): Promise<Result<DraftAttachment[]>> => {
+const prepareSourceAttachments = async (
+  db: typeof sql,
+  mailboxId: string,
+  sourceMessageId: string | null,
+): Promise<Result<DraftAttachment[]>> => {
   if (!sourceMessageId) return ok([]);
   // as copyForwardAttachments: a source whose links a policy turns off brings no attachments
   const blocked = await sourceMessageLinksDisabled(sourceMessageId, db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok([]);
-  const loaded = await requireLoadedAttachments(sourceMessageId, db);
+  const loaded = await requireLoadedAttachments({ mailboxId, messageId: sourceMessageId }, db);
   if (!loaded.ok) return loaded;
   const [invalid] = await db<{ invalid: boolean }[]>`
     SELECT EXISTS (
@@ -885,7 +890,7 @@ const prepareComposeDraftInTransaction = async (params: {
   const attachments =
     parsed.data.includeSourceAttachments === true ||
     (draftContext.data.intent === "forward" && parsed.data.includeSourceAttachments !== false)
-      ? await prepareSourceAttachments(params.db, draftContext.data.sourceMessageId)
+      ? await prepareSourceAttachments(params.db, params.mailboxId, draftContext.data.sourceMessageId)
       : ok([]);
   if (!attachments.ok) return attachments;
   return ok({
@@ -1037,6 +1042,7 @@ const insertComposeDraftInTransaction = async (params: {
   if (params.prepared.attachments.length > 0 && params.prepared.sourceMessageId) {
     const copied = await copyForwardAttachments({
       db: params.db,
+      mailboxId: params.mailboxId,
       draftId: row.id,
       sourceMessageId: params.prepared.sourceMessageId,
       forwarded: params.prepared.intent === "forward",
@@ -1355,7 +1361,9 @@ const prepareDerivedDraftInTransaction = async (params: {
     requestReadReceipt: identity.data.defaultReadReceipt,
   });
   if (!content.success) return fail(err.badInput(content.error.issues[0]?.message ?? "Source message cannot be reused"));
-  const attachments = params.input.includeAttachments ? await prepareSourceAttachments(params.db, params.messageId) : ok([]);
+  const attachments = params.input.includeAttachments
+    ? await prepareSourceAttachments(params.db, params.mailboxId, params.messageId)
+    : ok([]);
   if (!attachments.ok) return attachments;
   return ok({
     messageId: params.messageId,
@@ -1414,6 +1422,7 @@ const insertDerivedDraftInTransaction = async (params: {
   if (params.prepared.attachments.length > 0) {
     const copied = await copyForwardAttachments({
       db: params.db,
+      mailboxId: params.mailboxId,
       draftId: created.id,
       sourceMessageId: params.prepared.messageId,
       forwarded: false,
@@ -2089,7 +2098,13 @@ export const switchDraftIntent = async (params: {
         doc_state = CASE WHEN edit_mode = 'shared' THEN ${state ? Buffer.from(state) : null} ELSE doc_state END
         WHERE id = ${row.id}::uuid`;
       if (params.intent === "forward") {
-        const copied = await copyForwardAttachments({ db: tx, draftId: row.id, sourceMessageId: row.source_message_id!, forwarded: true });
+        const copied = await copyForwardAttachments({
+          db: tx,
+          mailboxId: params.mailboxId,
+          draftId: row.id,
+          sourceMessageId: row.source_message_id!,
+          forwarded: true,
+        });
         if (!copied.ok) throw Object.assign(new Error(copied.error.message), copied.error);
       }
       await recordDraftDocumentRevision({ ...params, db: tx });

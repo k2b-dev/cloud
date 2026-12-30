@@ -53,8 +53,8 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
   return storedBlob(blob);
 };
 
-/** What the blob of an attachment is called while its bytes are not here yet. */
-const PENDING_ATTACHMENT_HASH = sha256Text("mail:attachment-not-loaded");
+/** Names the blob of an attachment while its bytes are not here yet. It is not a hash, so no content has this name. */
+export const PENDING_ATTACHMENT_NAME = "mail:attachment-not-loaded".padEnd(64, "-");
 
 /**
  * The one blob that every attachment without its bytes names until they are loaded. It never becomes
@@ -62,12 +62,14 @@ const PENDING_ATTACHMENT_HASH = sha256Text("mail:attachment-not-loaded");
  * also of an earlier version, from deleting it as an abandoned upload.
  */
 export const pendingAttachmentBlob = async (): Promise<string> => {
-  const find = () => sql<{ id: string }[]>`SELECT id FROM mail.message_part_blobs WHERE content_hash = ${PENDING_ATTACHMENT_HASH}`;
+  const find = () => sql<{ id: string }[]>`
+    SELECT id FROM mail.message_part_blobs WHERE content_hash = ${PENDING_ATTACHMENT_NAME} AND complete = false
+  `;
   const [found] = await find();
   if (found) return found.id;
   await sql`
     INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete, created_at, database_copy)
-    VALUES (${PENDING_ATTACHMENT_HASH}, 0, ${DEFAULT_CHUNK_SIZE}, 0, false, 'infinity', false)
+    VALUES (${PENDING_ATTACHMENT_NAME}, 0, ${DEFAULT_CHUNK_SIZE}, 0, false, 'infinity', false)
     ON CONFLICT (content_hash) DO NOTHING
   `;
   const [created] = await find();
