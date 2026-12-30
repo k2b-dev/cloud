@@ -244,7 +244,7 @@ databaseSuite()("who may use a chat", () => {
     for (const person of PEOPLE)
       for (const { way, signIn } of shown) {
         const { credential, relayedBy, mandate } = requestCaller(authorities.get(`${person} / ${way}`)!);
-        expect({ way, signIn: credential?.kind, relayedBy, mandate }).toEqual({ way, signIn, relayedBy: null, mandate: null });
+        expect<unknown>({ way, signIn: credential?.kind, relayedBy, mandate }).toEqual({ way, signIn, relayedBy: null, mandate: null });
       }
   });
 

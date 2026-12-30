@@ -191,7 +191,7 @@ suiteFor(
   for (const [kind, { title, signIn, expected }] of Object.entries(signIns))
     test(title, async () => {
       for (const authority of await signIn()) {
-        expect(requestCaller(authority).credential?.kind as string).toBe(kind);
+        expect<unknown>(requestCaller(authority).credential?.kind).toBe(kind);
         expect(await levels(authority)).toEqual(expected);
         // Once an application passes the call on, nobody is there themselves.
         expect(await levels(await passedOn(authority))).toEqual(forThem);
