@@ -748,7 +748,9 @@ export default app;
 
 The Mail reader is `mail.attachment.content.read`, bounded to Mail's existing
 100 MiB attachment limit. It resolves current attachment access on issuance and
-again while reading the immutable blob. `attachment.read` remains metadata-only;
+again while reading the immutable blob. `attachment.read` remains metadata-only,
+and its `state` says whether Mail has the file: `complete`, `loading`, `failed`,
+or `too_large`;
 `attachment.text.read` returns inline extracted Markdown pages in `data.markdown`,
 and `message.content.read` returns inline plain-text pages in `data.text`.
 Continue either text reader with `data.nextOffset`. The bytes never enter

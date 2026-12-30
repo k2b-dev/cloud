@@ -509,7 +509,11 @@ export const AttachmentExtractionMetadataSchema = z
     updatedAt: TimestampSchema.nullable(),
   })
   .strict();
-export const AttachmentReadDataSchema = AttachmentDataSchema.extend({ extraction: AttachmentExtractionMetadataSchema }).strict();
+const AttachmentsStateSchema = z.enum(["complete", "loading", "failed", "too_large"]);
+export const AttachmentReadDataSchema = AttachmentDataSchema.extend({
+  state: AttachmentsStateSchema.optional(),
+  extraction: AttachmentExtractionMetadataSchema,
+}).strict();
 export const AttachmentContentReadInputSchema = z
   .object({
     id: ResourceShortIdSchema.describe("Stable attachment ID."),
@@ -523,18 +527,20 @@ export const AttachmentContentReadInputSchema = z
       .describe("Maximum UTF-8 bytes to return."),
   })
   .strict();
-export const AttachmentContentReadDataSchema = AttachmentReadDataSchema.extend({
-  messageId: ResourceShortIdSchema,
-  markdown: z
-    .string()
-    .max(64 * 1024)
-    .nullable(),
-  offset: z.number().int().nonnegative(),
-  length: z.number().int().nonnegative(),
-  totalBytes: z.number().int().nonnegative().nullable(),
-  nextOffset: z.number().int().positive().nullable(),
-  trust: z.literal("untrusted"),
-}).strict();
+export const AttachmentContentReadDataSchema = AttachmentReadDataSchema.omit({ state: true })
+  .extend({
+    messageId: ResourceShortIdSchema,
+    markdown: z
+      .string()
+      .max(64 * 1024)
+      .nullable(),
+    offset: z.number().int().nonnegative(),
+    length: z.number().int().nonnegative(),
+    totalBytes: z.number().int().nonnegative().nullable(),
+    nextOffset: z.number().int().positive().nullable(),
+    trust: z.literal("untrusted"),
+  })
+  .strict();
 const HeaderDataSchema = z
   .object({
     name: z.string().min(1).max(128),
@@ -607,7 +613,7 @@ export const MessageDataSchema = MessageSummaryDataSchema.extend({
   bodyTruncated: z.boolean(),
   attachments: z.array(AttachmentDataSchema).max(50),
   attachmentsTruncated: z.boolean(),
-  attachmentsState: z.enum(["complete", "loading", "failed", "too_large"]).optional(),
+  attachmentsState: AttachmentsStateSchema.optional(),
   delivery: z
     .object({
       id: ResourceShortIdSchema,

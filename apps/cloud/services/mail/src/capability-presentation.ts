@@ -202,7 +202,7 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Nachrichtenanhang lesen",
           doneTitle: "Nachrichtenanhang gelesen",
           description:
-            "Metadaten für einen von message.read zurückgegebenen mail.attachment ref lesen, ohne Inhalte zu laden. state sagt, ob Mail die Datei schon hat. Verwenden Sie attachment.text.read nur, wenn extrahierter Text benötigt wird.",
+            "Metadaten für einen von message.read zurückgegebenen mail.attachment ref lesen, ohne Inhalte zu laden. state sagt, ob Mail die Datei hat: complete, loading (sie folgt von selbst), failed (eine Person muss sie erneut laden) oder too_large (Mail lädt sie nie). Verwenden Sie attachment.text.read nur, wenn extrahierter Text benötigt wird.",
           input: {
             id: "Genauer mail.attachment ID, der von den Metadaten des Nachrichtenanhangs oder einer typisierten Ressource ref zurückgegeben wird.",
           },
