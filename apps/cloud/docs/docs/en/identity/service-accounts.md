@@ -153,7 +153,8 @@ key. A key that has reached its end stays there with the `state` `expired`.
 - Everything else needs no confirmation, but the person has to be signed in. A
   program that signed in as the person with OAuth can read the accounts. With the scope
   `write` or `admin` it can change the name and the picture, remove a key and delete an
-  account. `cld` signs in this way. The Cloud app can only read them.
+  account. `cld` signs in this way. The Cloud app can read the accounts and change the name
+  and the picture, but it cannot remove a key or delete an account.
 - No API key can use these routes, also not one of the person.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
