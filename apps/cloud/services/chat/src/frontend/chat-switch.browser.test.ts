@@ -48,7 +48,7 @@ const addChats = (count: number, options: { messages?: number; unread?: number }
   });
 };
 
-const load = async (path: string, options: BrowserContextOptions = {}) => {
+const load = async (path: string, options: BrowserContextOptions = {}, locale: "en" | "de" = "en") => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "light", ...options });
   await context.addInitScript(pinPageClock, harness.now().getTime());
   const page = await context.newPage();
@@ -57,11 +57,11 @@ const load = async (path: string, options: BrowserContextOptions = {}) => {
   await page.goto(new URL(path, harness.url).href);
   const app = path.startsWith("/pwa/");
   await page.evaluate(
-    async ({ props, app }) => {
+    async ({ props, app, locale }) => {
       document.getElementById("root")!.replaceChildren();
-      await window.mountChat({ ...props, app }, "en", app ? undefined : "v2");
+      await window.mountChat({ ...props, app }, locale, app ? undefined : "v2");
     },
-    { props: propsFor(path), app },
+    { props: propsFor(path), app, locale },
   );
   return { page, errors, close: () => context.close() };
 };
@@ -86,6 +86,7 @@ const holdAnswers = async (page: Page) => {
     return waiting.splice(index(), 1)[0]!.route;
   };
   return {
+    asked: (chat: string) => until(() => waiting.some((entry) => entry.chat === chat), `the request for ${chat}`),
     answer: async (chat: string) => (await take(chat)).continue(),
     fail: async (chat: string, status = 503) => (await take(chat)).fulfill({ status, json: { message: "down" } }),
     release: () => page.unrouteAll({ behavior: "ignoreErrors" }),
@@ -649,7 +650,13 @@ const holdNewest = async (page: Page, chat: Chat) => {
     release: () => page.unroute(newest),
   };
 };
-const notSent = (page: Page) => page.getByText("Your message was not sent.", { exact: true }).first();
+const notices = (page: Page) => page.locator("[data-k2b-toast-container] .k2b-toast");
+/** Waits for the one notice about a message that failed while its reader was elsewhere, and reads its text. */
+const notSent = async (page: Page) => {
+  await notices(page).locator(".k2b-toast__description").waitFor();
+  expect(await visibleCount(notices(page))).toBe(1);
+  return [await notices(page).locator(".k2b-toast__title").innerText(), await notices(page).locator(".k2b-toast__description").innerText()];
+};
 
 for (const way of [
   "it goes out",
@@ -720,7 +727,7 @@ for (const way of [
         await page.waitForURL(`**/t/${thread}`);
       }
       await newest.fail();
-      await notSent(page).waitFor();
+      expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “All threads”."]);
       expect(await composer(page).inputValue()).toBe("for Harvest");
       expect(await visibleCount(chip(page, "notes.txt"))).toBe(0);
       expect(await visibleCount(chip(page, "News 2"))).toBe(0);
@@ -761,7 +768,7 @@ test("on a phone, a message that fails after its reader went back to the threads
   await page.getByRole("link", { name: "Back to the threads" }).click();
   await page.waitForURL(`**/c/${a.id}/threads`);
   await newest.fail();
-  await notSent(page).waitFor();
+  expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
   await newest.release();
   await page.locator(`a[href$="/chat/c/${a.id}"]:visible`).first().click();
   await page.waitForURL((url) => url.pathname === `/app/chat/c/${a.id}`);
@@ -772,6 +779,131 @@ test("on a phone, a message that fails after its reader went back to the threads
   await chip(page, "notes.txt").waitFor();
   expect(await composer(page).inputValue()).toBe("for Harvest only");
   expect(harness.discarded).toEqual([]);
+  await close();
+}, 60_000);
+
+const sizes = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+];
+for (const viewport of sizes)
+  test(`a message that fails when its reader is back in its thread shows in the field without a notice, ${viewport.width} px`, async () => {
+    harness.reset();
+    const [a] = addChats(1) as [Chat];
+    const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+    const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport });
+    await shown(page, a);
+    const away = async () => {
+      if (viewport.width > 390) {
+        await chooseThread(page, "Harvest", "All threads");
+        await page.waitForURL(`**/c/${a.id}`);
+      } else {
+        await page.getByRole("link", { name: "Back to the threads" }).click();
+        await composer(page).waitFor({ state: "hidden" });
+      }
+    };
+    const back = async () => {
+      if (viewport.width > 390) await chooseThread(page, "All threads", "Harvest");
+      else await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
+      await page.waitForURL(`**/t/${thread}`);
+      await shown(page, a);
+    };
+    const newest = await holdNewest(page, a);
+    await say(page, "for Harvest only");
+    await newest.asked();
+    await away();
+    await back();
+    expect(await composer(page).inputValue()).toBe("");
+    await newest.fail();
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value ===
+        "for Harvest only",
+    );
+    await settled(page);
+    expect(await visibleCount(notices(page))).toBe(0);
+    // Gone again before it fails: nothing on the screen shows the message, so the notice comes.
+    await composer(page).press("Enter");
+    await newest.asked();
+    await away();
+    await back();
+    await away();
+    await newest.fail();
+    expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
+    await close();
+  }, 60_000);
+
+for (const viewport of sizes)
+  test(`the notice names the discussion of a Cloud element in full, although the list no longer holds it, ${viewport.width} px`, async () => {
+    harness.reset();
+    const [a] = addChats(1) as [Chat];
+    harness.setSystem(a.id, { type: "spaces.space", id: "Space1" });
+    const name = "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen für den Festumzug am 24. Oktober";
+    const end = harness.now().getTime();
+    const thread = harness.addThread(a.id, { name, count: 120, unread: 100, end: new Date(end - 3_600_000) });
+    for (let index = 0; index < 5; index++) harness.addThread(a.id, { name: `Aufgabe ${index + 1}`, count: 1, end: new Date(end) });
+    const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport }, "de");
+    await shown(page, a);
+    const newest = await holdNewest(page, a);
+    await say(page, "Ich bringe sie mit");
+    await newest.asked();
+    await page.locator('a[href$="/t/general"]:visible').first().click();
+    await page.waitForURL("**/t/general");
+    await newest.fail();
+    expect(await notSent(page)).toEqual(["Nicht gesendet", `Deine Nachricht wartet in „${name}“.`]);
+    const text = notices(page).locator(".k2b-toast__description");
+    expect(
+      await text.evaluate((element) => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight]),
+    ).toEqual([0, 0]);
+    await close();
+  }, 60_000);
+
+test("a message that fails while its reader is on the way to the threads page gives its notice when that page opens", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`, { viewport: { width: 390, height: 844 } });
+  await shown(page, a);
+  const away = () => page.getByRole("link", { name: "Back to the threads" }).click();
+  // The first way back needs no answer, because the page still has this thread. The next one asks for the whole chat.
+  await away();
+  await page.locator(`a[href$="/t/${thread}"]:visible`).first().click();
+  await page.waitForURL(`**/t/${thread}`);
+  await shown(page, a);
+  const newest = await holdNewest(page, a);
+  await say(page, "for Harvest only");
+  await newest.asked();
+  const answers = await holdAnswers(page);
+  await away();
+  await answers.asked(a.id);
+  await newest.fail();
+  // The thread is still on the screen, so the message comes back into its field.
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLTextAreaElement>('.chat-conversation__composer textarea:not([aria-hidden="true"])')?.value ===
+      "for Harvest only",
+  );
+  expect(await visibleCount(notices(page))).toBe(0);
+  await answers.answer(a.id);
+  expect(await notSent(page)).toEqual(["Not sent", "Your message waits in “Harvest”."]);
+  expect(await composer(page).count()).toBe(0);
+  await close();
+}, 60_000);
+
+test("a message that fails in a chat its reader lost does not claim to wait there", async () => {
+  harness.reset();
+  const [a] = addChats(1) as [Chat];
+  const thread = harness.addThread(a.id, { name: "Harvest", count: 120, unread: 100 });
+  const { page, close } = await load(`/app/chat/c/${a.id}/t/${thread}`);
+  await shown(page, a);
+  const newest = await holdNewest(page, a);
+  await say(page, "too late");
+  await newest.asked();
+  harness.revoke(a.id);
+  const { noAccessDescription } = chatMessages.resolve(["en"]).t;
+  await page.getByText(noAccessDescription).first().waitFor();
+  await newest.fail();
+  expect(await notSent(page)).toEqual(["Not sent", noAccessDescription]);
   await close();
 }, 60_000);
 

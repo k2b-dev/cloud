@@ -1669,8 +1669,8 @@ export function ChatWorkspaceView(
       // Closing the chat supersedes a pending open, and an info toggle chosen during it.
       pendingOpen = 0;
       deferredPanel = undefined;
-      setBusy(false);
       batch(() => {
+        setBusy(false);
         live.closeConversation();
         applyRoute(next);
       });
@@ -2349,6 +2349,25 @@ export function ChatWorkspaceView(
   // A discard that fails leaves the file to the nightly cleanup of unsent uploads (24 hours).
   const discardFile = (id: string, attachment: string) => void uploads.discard(id, attachment).catch(() => {});
   const forYouApi = createForYouApi();
+  /** What the thread or chat whose draft shows is called; a chat without threads goes by its own name. */
+  const draftPlace = () => (threaded() && threadName(openChat()?.view ?? "all")) || (conversation()?.title ?? "");
+  // Messages that could not be sent, with where they wait. Only somebody who is elsewhere needs to hear that: in the thread
+  // itself they stand in the field, which a notice would cover on a phone. While something opens, that can still change.
+  const [unsent, setUnsent] = createSignal<readonly { chatId: string; draft: string | null; name: string }[]>([]);
+  createEffect(() => {
+    const waiting = unsent();
+    if (waiting.length === 0) return;
+    const chat = openChat()?.id;
+    const shown = threadsPageOpen() ? null : draftId(route());
+    const here = waiting.filter((message) => message.chatId === chat && message.draft === shown);
+    const kept = busy() ? here : [];
+    if (kept.length < waiting.length) setUnsent(kept);
+    for (const message of waiting)
+      if (!here.includes(message))
+        toast.error(message.chatId === chat ? t().messageWaits({ name: message.name }) : t().noAccessDescription, {
+          title: t().messageNotSentTitle,
+        });
+  });
   const send = async (
     text: string,
     refs: readonly CloudResourceRef[] = [],
@@ -2372,6 +2391,8 @@ export function ChatWorkspaceView(
       return false;
     // The composer has cleared its draft, but the outbox does not own it until history is ready.
     pendingSends++;
+    // Read now: later the list of threads may no longer hold this one.
+    const name = draftPlace();
     try {
       if (current.hasNewer) await store?.loadLatest();
       const target = (answered: ChatFeedItem | null, quoted: readonly DraftQuote[]) => ({
@@ -2403,6 +2424,9 @@ export function ChatWorkspaceView(
       changeQuotes(id, []);
       if (id === draftId(route())) feed?.scrollToEnd();
       return true;
+    } catch (error) {
+      setUnsent((before) => [...before, { chatId: current.id, draft: id, name }]);
+      throw error;
     } finally {
       pendingSends--;
     }
@@ -2414,7 +2438,6 @@ export function ChatWorkspaceView(
     if (!id) return;
     const typed = readDraft(id);
     changeDraft(typed ? `${text}\n${typed}` : text, id);
-    toast.error(t().messageNotSent, { title: t().messageNotSentTitle });
   };
 
   onMount(() => {
