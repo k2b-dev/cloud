@@ -62,6 +62,7 @@ describe("the days of a Space's calendar", () => {
         dateConfig: UTC,
         initial: { items, days: { from: "2026-10-01", to: "2026-11-01" }, omitted },
         load: (range, signal) => new Promise((resolve, reject) => requests.push({ range, signal, resolve, reject })),
+        read: (load) => load(),
         visible,
       });
     });

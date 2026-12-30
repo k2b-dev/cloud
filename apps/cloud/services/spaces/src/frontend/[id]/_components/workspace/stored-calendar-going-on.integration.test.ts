@@ -9,14 +9,17 @@ import { changedElsewhere } from "./space-calendar.browser-server";
 import {
   ALL,
   answer,
+  answered,
   DELETE,
   drop,
   FOLLOWING,
   focusEvent,
+  focused,
   gate,
   gone,
   grip,
   type InSeries,
+  inPairs,
   keyMenu,
   MOVE,
   movedInSeries,
@@ -29,7 +32,6 @@ import {
   shows,
   stored,
   thisWeek,
-  words,
 } from "./stored-calendar.test-fixture";
 import { at, createStoredSpaces, DAYS, TOAST } from "./stored-space.test-fixture";
 
@@ -219,18 +221,6 @@ suite("what a person is in the middle of, before the real server", () => {
       }
     });
 
-  /** Waits until the server has answered everything, also while something is held. */
-  const answered = async (tab: Page, control: { busy: number }) => {
-    for (let still = 0; still < 6; still++) {
-      if (control.busy > 0) still = -1;
-      await Bun.sleep(50); // real clock: the page sends the next request only after an answer
-    }
-    await tab.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  };
-  /** Each way has a space and a page of its own and mostly waits for the calendar, so two of them run side by side. */
-  const inPairs = async <Way>(ways: readonly Way[], run: (way: Way) => Promise<void>) => {
-    for (let at = 0; at < ways.length; at += 2) await Promise.all(ways.slice(at, at + 2).map(run));
-  };
   /** What a person can be in the middle of, and how it goes on. */
   const hands: {
     what: string;
@@ -476,18 +466,6 @@ suite("what a person is in the middle of, before the real server", () => {
     }
   });
 
-  /** Waits until the focus is on this event at the place where the calendar shows it. A glide ends in its own time. */
-  const focused = async (tab: Page, event: Shown) => {
-    const wanted = words([event])[0]!;
-    await tab.waitForFunction((wanted) => {
-      const entry = document.activeElement?.closest<HTMLElement>("[data-entry]");
-      const day = entry?.closest<HTMLElement>("[data-day]");
-      if (!entry || !day) return false;
-      const [box, own] = [day.getBoundingClientRect(), entry.getBoundingClientRect()];
-      const hour = Math.round(((own.y - box.y) / box.height) * 96) / 4;
-      return `${entry.querySelector(".k2-tcal-title")?.textContent} ${day.dataset.day} ${hour}` === wanted;
-    }, wanted);
-  };
   test("after every answer to the question the focus is on the event where it stands, and the next key moves it on", async () => {
     await inPairs([ONE, FOLLOWING, ALL, undefined], async (choice) => {
       const space = await spaces.createSpace();

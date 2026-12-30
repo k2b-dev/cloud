@@ -96,6 +96,7 @@ describe("Spaces unavailable-view reloads", () => {
               tray: null,
             },
             rangeFor: () => ({ from: "2026-07-27T00:00:00.000Z", to: "2026-09-07T00:00:00.000Z" }),
+            read: (load) => load(),
             onPlace: () => {},
             retryToast: () => {},
           });

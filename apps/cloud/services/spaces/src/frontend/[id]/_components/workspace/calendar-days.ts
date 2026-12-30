@@ -77,6 +77,8 @@ export const createCalendarDays = (params: {
   dateConfig?: DateContext;
   initial: Read & { omitted?: Record<string, number> };
   load: (range: CalendarRange, signal: AbortSignal) => Promise<CalendarItem[]>;
+  /** Runs a load, again when it was out of date before it was there. */
+  read: <T>(load: () => Promise<T>) => Promise<T>;
   /** The days in view, which are never let go. */
   visible: () => TimeCalendarRange;
 }) => {
@@ -115,8 +117,11 @@ export const createCalendarDays = (params: {
   /** Reads days until nothing changed meanwhile. */
   const readDays = async (range: TimeCalendarRange, signal: AbortSignal): Promise<CalendarItem[] | undefined> => {
     while (!signal.aborted && !disposed.signal.aborted) {
-      const started = version;
-      const read = await params.load(instants(range), signal);
+      let started = version;
+      const read = await params.read(() => {
+        started = version;
+        return params.load(instants(range), signal);
+      });
       if (started === version && !signal.aborted && !disposed.signal.aborted) return read;
     }
   };

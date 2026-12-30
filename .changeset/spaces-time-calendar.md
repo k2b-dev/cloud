@@ -8,4 +8,4 @@ In a Space, a moved event stays where you drop it while the server saves, and Un
 
 If the answer to a new event or task gets lost on the way, trying again no longer creates a second one. If you changed the title or something else before that, the entry that is already there stays as it is. A message says so and offers to open it in a new tab, and what you typed stays. That also counts for "More details" and for new entries in the lists and on the board. A copy that failed offers "Try again", and every other copy is one of its own.
 
-When a whole series moves, by you or by someone else, an event that you are dragging or reading stays with you. After a question or a window closes, the next key counts for the event where it stands now.
+When you move a series, an event that you are dragging or reading stays with you, and the next key counts for the event where it stands now. If someone else moves the series, or your move fails, the calendar does not guess which event is which: an event in your hand goes back and a message says why. If you move an event of a series several times quickly and the first move is refused, the others go back with it.

@@ -1,7 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarItem, SpaceItem } from "@/contracts";
 import { sameRecurrence } from "@/presentation/recurrence";
-import { parseRecurrenceRule, type SplitRecurringEvent, splitRecurringEvent } from "@/service/recurrence";
 
 /** How an item repeats, since when and without which dates. `null` is an item that does not repeat. */
 export type Repetition = { rrule: string; dtstart?: string | null; exdate?: readonly string[] } | null;
@@ -48,17 +47,18 @@ export const movedAlong = (time: string, from: string, to: Date, dateConfig?: Da
   return instantOf(wallOf(time, zone) + wallOf(to.getTime(), zone) - wallOf(from, zone), zone);
 };
 
-/** Whether the date of an event is taken out of its series. */
-const leavesOut = ({ exdate }: NonNullable<Repetition>, date: string): boolean =>
-  exdate?.some((other) => Date.parse(other) === Date.parse(date)) ?? false;
+const instantsOf = (dates: readonly string[] | undefined) => new Set(dates?.map((date) => Date.parse(date)));
 /**
- * Whether a series was moved since it was seen: it begins somewhere else, or its deleted first date is an event again,
- * because the first one that was left went there with all others.
+ * Whether a series was moved since it was seen. It begins somewhere else, or it begins there again with another event: the
+ * first ones were deleted, and the next one went to their place with all others. The deleted dates go along with it, so
+ * one of them now lies before the start, or the start is no deleted date any more.
  */
 const isMoved = (seen: Repetition, now: Repetition): boolean => {
   if (!seen?.dtstart || !now?.dtstart) return false;
-  const { dtstart } = seen;
-  return Date.parse(now.dtstart) !== Date.parse(dtstart) || (leavesOut(seen, dtstart) && !leavesOut(now, dtstart));
+  const start = Date.parse(seen.dtstart);
+  const [before, after] = [instantsOf(seen.exdate), instantsOf(now.exdate)];
+  if (Date.parse(now.dtstart) !== start || (before.has(start) && !after.has(start))) return true;
+  return [...after].some((date) => date < start && !before.has(date));
 };
 /** How an item that the server gave repeats. */
 export const repetitionOf = (item: Pick<SpaceItem, "recurrence" | "startsAt">): Repetition =>
@@ -116,26 +116,6 @@ export const movedWith = (entry: Current, from: string, to: Date, rrule: string,
   return { ...entry, recurrenceId: date, startsAt: move(entry.startsAt), endsAt: move(entry.endsAt) };
 };
 
-/** What a series and the later part of it are after the event of `from` went to `to` with the following ones, as the server cuts it. */
-const cutAt = (item: SpaceItem, from: string, to: string, dateConfig?: DateContext): SplitRecurringEvent | null => {
-  const { id, title, startsAt, endsAt, recurrence } = item;
-  if (!startsAt || !endsAt || !recurrence) return null;
-  const { rrule, exdate, dtstart } = recurrence;
-  const event = { id, title, start: startsAt, end: endsAt, recurrence: { rrule, exdate, dtstart: dtstart ?? startsAt } };
-  return splitRecurringEvent({ event, recurrenceId: from, nextStart: to, dateConfig });
-};
-
-/**
- * Whether the earlier part of a series ends right before the event of `from`. The server ends it by its number of events,
- * or by a time where the installation's zone and this person's do not have the same number before it.
- */
-const endsAtCut = (rrule: string, cut: SplitRecurringEvent, from: string): boolean => {
-  const { count, until } = parseRecurrenceRule(rrule);
-  if (count !== undefined) return count === parseRecurrenceRule(cut.previousRrule).count;
-  const before = until ? Date.parse(from) - until.getTime() : 0;
-  return before > 0 && before < DAY / 2;
-};
-
 /** How a series repeats, without the date it begins and ends at: moving it changes both. */
 const ruleOf = (repeats: Repetition | undefined) =>
   repeats && {
@@ -144,6 +124,14 @@ const ruleOf = (repeats: Repetition | undefined) =>
       .filter((part) => !/^(UNTIL|COUNT)=/iu.test(part))
       .join(";"),
   };
+/**
+ * Whether a series that was read after a cut is what the cut left of it: it ends earlier at most. Someone else can have
+ * moved it since, and then its dates are those of other events.
+ */
+export const isEarlierPart = (before: Repetition, now: Repetition, dateConfig?: DateContext): boolean => {
+  const [rule, ruleNow] = [ruleOf(before), ruleOf(now)];
+  return Boolean(rule && ruleNow) && sameRecurrence(rule ?? null, ruleNow ?? null, dateConfig) && !isMoved(before, now);
+};
 
 /** What the ids of the events of a series go by. */
 type Names = {
@@ -154,33 +142,15 @@ type Names = {
   origin: number;
   /** From this name on they are those of the later part, which was cut off. */
   end?: string;
-  /** The series as it was read last. */
-  title: string;
+  /** The series as it was read or saved last. */
   repeats: NonNullable<Repetition>;
 };
-/** A move of a series that this person sends. */
-type SeriesMove = {
-  seriesId: string;
-  /** What the events were called before it. */
-  names: Names;
-  /** The date of the first event that moves, and where it goes. */
-  from: string;
-  to: string;
-  /** What the server leaves when it cuts the series there. */
-  cut: SplitRecurringEvent | null;
-  /** The entries that a read brought with it before its answer. They stand where they are now. */
-  brought: WeakSet<CalendarItem>;
-  isRead: boolean;
-};
-
-/** What a read has brought: an entry of each series, and the events that were there before it. */
-type Read = { tellers: ReadonlyMap<string, CalendarItem>; gone: readonly CalendarItem[] };
-
 /**
  * The ids of the entries in the calendar. The server names the events of a series by their dates, so all of them have
  * other ids once the series moves, and a daily one that moves by a day even gives an id to another event. Here an event
- * keeps its id through the moves of this person, who sees it go: the page knows from where to where. After a move of
- * someone else nobody can tell which event is which, so all of them get ids that no event had before.
+ * keeps its id through a move of this person that the server confirmed: the page knows from where to where, and the answer
+ * names the series that came of it. When a read shows a series somewhere else without that, someone else moved it or an
+ * answer was lost. Then nobody can tell which event is which, so all of them get ids that no event had before.
  */
 const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContext) => {
   const zone = dateConfig?.timeZone ?? "UTC";
@@ -188,16 +158,14 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
   const series = new Map<string, Names>();
   /** What has an item of its own keeps the id it had first: an event that was changed alone, and what was a series once. */
   const own = new Map<string, string>();
-  /** What was sent and has no answer yet. A read can bring it before that. */
-  const moves = new Set<SeriesMove>();
   /** The entry that shows a change before the calendar reads again. */
   let changing: { itemId: string; id: string } | undefined;
   let seen: readonly CalendarItem[] = [];
   let others = 0;
 
-  const startsOf = (source: string, title: string, repeats: NonNullable<Repetition>): Names => {
+  const startsOf = (source: string, repeats: NonNullable<Repetition>): Names => {
     const first = repeats.dtstart ? new Date(repeats.dtstart).toISOString() : undefined;
-    return { source, first, origin: first ? wallOf(first, zone) : 0, title, repeats };
+    return { source, first, origin: first ? wallOf(first, zone) : 0, repeats };
   };
   /** The date that an event is named after, on the clock. */
   const originOf = ({ origin, repeats }: Names, date: string): number =>
@@ -213,32 +181,10 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
     if (end !== undefined && name >= end) return `${source}+:${name}`;
     return name === first ? source : `${source}:${name}`;
   };
-  /** The series that a move left at its new place has the names from before. */
-  const goAlong = ({ seriesId, names, from }: SeriesMove, id: string, repeats: NonNullable<Repetition>) => {
-    series.set(id, { ...names, origin: originOf(names, from), repeats });
-    const earlier = id === seriesId ? undefined : series.get(seriesId);
-    if (earlier?.source === names.source) series.set(seriesId, { ...earlier, end: dateOf(names, from) });
-  };
-  /**
-   * Whether a series is what a move without an answer has left. Someone else can have moved it to the same place from
-   * another event, so the place alone says nothing: the parts have to be those of a cut at this very event.
-   */
-  const isLeftBy = (move: SeriesMove, id: string, title: string, repeats: NonNullable<Repetition>, read: Read): boolean => {
-    const { seriesId, names, from, to, cut } = move;
-    if (!repeats.dtstart || Date.parse(repeats.dtstart) !== Date.parse(to)) return false;
-    if (id === seriesId) return isMoved(names.repeats, repeats) && leavesOut(repeats, to) === leavesOut(names.repeats, from);
-    if (series.has(id) || title !== names.title || !cut) return false;
-    if (!sameRecurrence({ rrule: cut.nextRrule, dtstart: to }, repeats, dateConfig)) return false;
-    const earlier = read.tellers.get(seriesId)?.recurrence;
-    if (earlier) return endsAtCut(earlier.rrule, cut, from);
-    // Nothing of the earlier part was read. Then none of its events that were in the calendar can be gone.
-    return read.gone.every((item) => rootOf(item) !== seriesId || !item.recurrenceId || Date.parse(item.recurrenceId) >= Date.parse(from));
-  };
   /** Names what a read has brought. */
   const follow = () => {
     const list = items();
     if (list === seen) return;
-    const before = seen;
     seen = list;
     const fresh = list.filter((item) => {
       if (ids.has(item)) return false;
@@ -247,20 +193,13 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
       return false;
     });
     const tellers = new Map(fresh.flatMap((item) => (item.isRecurringInstance ? [[rootOf(item), item] as const] : [])));
-    const listed = new Set(list);
-    const read = { tellers, gone: moves.size > 0 ? before.filter((item) => item.isRecurringInstance && !listed.has(item)) : [] };
-    for (const [id, { title, recurrence }] of tellers) {
+    for (const [id, { recurrence }] of tellers) {
       if (!recurrence) continue;
       const names = series.get(id);
-      const move = [...moves].find((move) => isLeftBy(move, id, title, recurrence, read));
-      if (move) {
-        goAlong(move, id, recurrence);
-        move.isRead = true;
-      } else if (!names) series.set(id, startsOf(id, title, recurrence));
-      else if (isMoved(names.repeats, recurrence)) series.set(id, startsOf(`${id}~${++others}`, title, recurrence));
-      else series.set(id, { ...names, title, repeats: recurrence });
+      if (!names) series.set(id, startsOf(id, recurrence));
+      else if (isMoved(names.repeats, recurrence)) series.set(id, startsOf(`${id}~${++others}`, recurrence));
+      else series.set(id, { ...names, repeats: recurrence });
     }
-    for (const { isRead, brought } of moves) if (isRead) for (const item of fresh) brought.add(item);
     const taken = new Set(list.flatMap((item) => ids.get(item) ?? []));
     const name = (item: CalendarItem, wanted: string) => {
       let id = wanted;
@@ -276,8 +215,10 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
     });
     for (const item of rest) {
       const [names, date] = [series.get(rootOf(item)), item.recurrenceId ?? item.startsAt];
-      if (names && date) name(item, nameOf(names, date));
-      else name(item, item.recurrenceId ? `${rootOf(item)}:${item.recurrenceId}` : item.id);
+      // An event on its own does not say whether its series was moved. Neither does an item that repeats no more.
+      const isKnown = tellers.has(rootOf(item)) || (!item.recurrenceId && names?.repeats.dtstart === item.startsAt);
+      if (names && date) name(item, isKnown ? nameOf(names, date) : `${item.id}~${++others}`);
+      else name(item, item.id);
     }
   };
   const idOf = (item: CalendarItem): string => {
@@ -299,33 +240,17 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
       const names = series.get(seriesId);
       return names && nameOf(names, date);
     },
-    move: () => {
-      let move: SeriesMove | undefined;
-      const brought = new WeakSet<CalendarItem>();
-      return {
-        brought,
-        /** Before it is sent: the event of the date `from` goes to `to`, and the later ones follow it. */
-        sends: (item: SpaceItem, from: string, to: string) => {
-          follow();
-          const repeats = repetitionOf(item);
-          const names = series.get(item.id) ?? (repeats && startsOf(item.id, item.title, repeats));
-          if (!names) return;
-          move = { seriesId: item.id, names, from, to, cut: cutAt(item, from, to, dateConfig), brought, isRead: false };
-          moves.add(move);
-        },
-        /** The server has taken it. `item` is the series that begins at the new place. */
-        saved: (item: SpaceItem) => {
-          follow();
-          const repeats = repetitionOf(item);
-          if (move && repeats) goAlong(move, item.id, repeats);
-        },
-        /** The last read that can bring it is in. */
-        ends: () => {
-          follow();
-          if (move) moves.delete(move);
-        },
-      };
+    /** The server has moved the event of the date `from` of a series with the following ones. `saved` is the series they are now. */
+    moved: (item: SpaceItem, from: string, saved: SpaceItem) => {
+      follow();
+      const [before, repeats] = [repetitionOf(item), repetitionOf(saved)];
+      const names = series.get(item.id) ?? (before && startsOf(item.id, before));
+      if (!names || !repeats) return;
+      if (saved.id !== item.id) series.set(item.id, { ...names, end: dateOf(names, from) });
+      series.set(saved.id, { ...names, origin: originOf(names, from), repeats });
     },
+    /** The server has given the event `id` an item of its own. */
+    alone: (itemId: string, id: string) => void own.set(itemId, id),
   };
 };
 /** What one save of this person changed about the entries that the calendar still shows as they were. */
@@ -333,8 +258,6 @@ type Save = {
   at: number;
   /** The items that were shown when it was saved. A read brings new ones, which already hold it. */
   shown: WeakSet<CalendarItem>;
-  /** What was read with it already, before its answer. */
-  brought: WeakSet<CalendarItem> | undefined;
   repeats: ReadonlyMap<string, Repetition>;
   apply: (entry: Current) => Current;
 };
@@ -348,8 +271,9 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
   let clock = 0;
   let last = { at: 0, items: items() };
   const saves: Save[] = [];
-  const { idOf, at, changing, move } = createIds(items, dateConfig);
-  const newerThan = ({ item, at }: Held) => saves.filter((save) => !save.brought?.has(item) && (save.at > at || save.shown.has(item)));
+  let doubt = { at: 0, shown: new WeakSet<CalendarItem>() };
+  const { idOf, at, changing, moved, alone } = createIds(items, dateConfig);
+  const newerThan = ({ item, at }: Held) => saves.filter((save) => save.at > at || save.shown.has(item));
   const repeatsIn = (item: CalendarItem, among: readonly CalendarItem[]): Repetition | undefined => {
     const series = seriesIdOf(item);
     const teller = item.recurrence || !series ? item : among.find((other) => seriesIdOf(other) === series && other.recurrence);
@@ -370,8 +294,8 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
 
   return {
     idOf,
-    /** What this person sends for a series, so that its events keep their ids. */
-    move,
+    moved,
+    alone,
     /** Something is pressed. What the calendar shows now is what the person sees. */
     take: () => {
       last = { at: ++clock, items: items() };
@@ -409,14 +333,14 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
       );
     },
     /** The server has taken a change. */
-    saved: (repeats: ReadonlyMap<string, Repetition>, apply: Save["apply"] = (entry) => entry, move?: MoveOfSeries) =>
-      void saves.push({
-        at: ++clock,
-        shown: new WeakSet(items().filter((item) => !move?.brought.has(item))),
-        brought: move?.brought,
-        repeats,
-        apply,
-      }),
+    saved: (repeats: ReadonlyMap<string, Repetition>, apply: Save["apply"] = (entry) => entry) =>
+      void saves.push({ at: ++clock, shown: new WeakSet(items()), repeats, apply }),
+    /** Nobody knows what became of a change of a series: it failed, or a read may have shown it before its answer. */
+    doubted: () => {
+      doubt = { at: ++clock, shown: new WeakSet(items()) };
+    },
+    /** Whether the entry is from before such a change, so that its date can be the one of another event now. */
+    isDoubtful: ({ item, at }: Held): boolean => doubt.at > at || doubt.shown.has(item),
     /** Changes what the calendar shows of an entry until it reads again. It stays the entry that it was. */
     show: (id: string, change: (itemId: string) => void) => {
       const before = items().find((item) => idOf(item) === id);
@@ -429,4 +353,3 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
   };
 };
 export type HeldEntries = ReturnType<typeof createHeld>;
-export type MoveOfSeries = ReturnType<ReturnType<typeof createIds>["move"]>;

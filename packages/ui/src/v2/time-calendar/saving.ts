@@ -24,8 +24,8 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
  */
 export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: string) => HTMLElement | undefined) => {
   const toast = useToast();
-  /** The last request for each entry, so that Undo and a quick second change do not overtake it. */
-  const waiting = new Map<string, Promise<unknown>>();
+  /** The last request for each entry, so that Undo and a quick second change do not overtake it. It says whether that failed. */
+  const waiting = new Map<string, Promise<boolean>>();
   let message: string | undefined;
   /**
    * How long an entry was meant to be on the clock where a change put it, the last change first. The application knows only
@@ -37,13 +37,20 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     // A copy got its own id from the application meanwhile.
     lengths.find((known) => known.from === from && known.to === to && calendar.entry(known.id)?.id === id)?.length ?? to - from;
 
-  const inTurn = (id: string, ask: () => TimeCalendarAnswer): TimeCalendarAnswer => {
+  const inTurn = ({ id, repeats }: TimeCalendarEvent, ask: () => TimeCalendarAnswer): TimeCalendarAnswer => {
     const before = waiting.get(id);
-    // Without anything to wait for the application is asked now, in the same frame.
-    const answer = before ? before.then(ask, ask) : ask();
+    let isDropped = false;
+    // Without anything to wait for the application is asked now, in the same frame. A failed change of a series takes along
+    // what was made on top of it, and has said why.
+    const answer = before
+      ? before.then((failed) => {
+          isDropped = failed && repeats === true;
+          return isDropped ? false : ask();
+        })
+      : ask();
     const mine = answer.then(
-      () => {},
-      () => {},
+      () => isDropped,
+      () => true,
     );
     waiting.set(id, mine);
     void mine.then(() => waiting.get(id) === mine && waiting.delete(id));
@@ -63,7 +70,7 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
     let left: DOMRect | undefined;
     const asked = async () => {
       try {
-        const answer = await inTurn(next.id, ask);
+        const answer = await inTurn(next, ask);
         if (answer === false) left = find(next.id)?.getBoundingClientRect();
         return answer;
       } catch (error) {

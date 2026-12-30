@@ -19,6 +19,7 @@ import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/c
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
+import { createAnswers } from "../calendar/answers";
 import CalendarToolbar from "../calendar/CalendarToolbar.port";
 import { createCalendarCommands } from "../calendar/commands";
 import { countCalendarEvents } from "../calendar/count";
@@ -103,6 +104,7 @@ export default function SpacesCalendarRoute(props: Props) {
   );
 
   /* ---- What it shows ---- */
+  const answers = createAnswers();
   /** The entries asked for last, for the days `range` or, without it, those the month of `day` loads by itself. */
   const read = async (href: string, day: string, range: CalendarRange, signal: AbortSignal) => {
     const url = new URL(href, "http://spaces.local");
@@ -117,6 +119,7 @@ export default function SpacesCalendarRoute(props: Props) {
     dateConfig: props.dateConfig,
     initial: { items: props.initialState.items, days: opened, omitted: picture?.omittedByDay },
     load: (range, signal) => read(navigation.loaded()?.source ?? props.baseUrl, place().date, range, signal),
+    read: answers.read,
     visible,
   });
   /** What the days held when the last refresh began. */
@@ -136,6 +139,7 @@ export default function SpacesCalendarRoute(props: Props) {
     },
     dateConfig: props.dateConfig,
     retryToast,
+    read: answers.read,
     rangeFor: () => {
       began = days.version();
       const { from, to } = refreshedDays(visible());
@@ -232,6 +236,7 @@ export default function SpacesCalendarRoute(props: Props) {
     toast,
     retryToast,
     held,
+    answers,
     askScope: () => askRecurringScope(locale()),
     settleRemovals: removals.flush,
     patch: days.patch,

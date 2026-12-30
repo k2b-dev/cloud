@@ -58,8 +58,10 @@ export const useSpacesCalendarQuery = (params: {
   initialSource: string;
   initialSnapshot: CalendarSnapshot;
   dateConfig?: Parameters<typeof parseCalendarRoute>[1];
-  /** The days a snapshot loads, so a refresh or another filter covers the picture. Called once as each one starts to load. */
+  /** The days a snapshot loads, so a refresh or another filter covers the picture. Called as each one starts to load. */
   rangeFor: () => CalendarRange;
+  /** Runs what loads a snapshot, again when it was out of date before it was there. */
+  read: <T>(load: () => Promise<T>) => Promise<T>;
   /** Moves the calendar to where an address of the history says. */
   onPlace: (href: string) => void;
   /** Tells the reader that a navigation failed and the calendar stayed where it was; Retry starts it again. */
@@ -90,7 +92,7 @@ export const useSpacesCalendarQuery = (params: {
     enabled: active.enabled,
     initial: { source: initialSource, data: { source: initialSource, snapshot: params.initialSnapshot } },
     load: async (href, { abortSignal }) => {
-      const snapshot = await loadSpacesViewSnapshot(href, abortSignal, locale(), untrack(params.rangeFor));
+      const snapshot = await params.read(() => loadSpacesViewSnapshot(href, abortSignal, locale(), untrack(params.rangeFor)));
       if (snapshot.kind !== "calendar") throw new SpacesViewUnavailableError(t.workspaceViewChanged);
       return { source: href, snapshot };
     },

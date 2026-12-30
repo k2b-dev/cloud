@@ -159,38 +159,29 @@ describe("the ids of the events of a series in the calendar", () => {
         items = next;
         return items.map(held.idOf);
       },
-      /** This person moves a series. The calendar reads it before the answer or after it, or the answer is lost. */
+      /** This person moves a series, and the calendar reads it after the answer, or the answer is lost. */
       move: (sent: { series: SpaceItem; from: string; saved: SpaceItem; next: CalendarItem[] }, order: Order) => {
-        const move = held.move();
-        move.sends(sent.series, sent.from, sent.saved.startsAt!);
-        const answer = () => {
-          move.saved(sent.saved);
-          held.saved(
-            new Map(),
-            (entry) =>
-              entry.seriesId === sent.series.id && Date.parse(entry.recurrenceId!) >= Date.parse(sent.from)
-                ? {
-                    ...movedWith(entry, sent.from, new Date(sent.saved.startsAt!), sent.series.recurrence!.rrule, BERLIN),
-                    seriesId: sent.saved.id,
-                  }
-                : entry,
-            move,
+        if (order === "answered") {
+          held.moved(sent.series, sent.from, sent.saved);
+          held.saved(new Map(), (entry) =>
+            entry.seriesId === sent.series.id && Date.parse(entry.recurrenceId!) >= Date.parse(sent.from)
+              ? {
+                  ...movedWith(entry, sent.from, new Date(sent.saved.startsAt!), sent.series.recurrence!.rrule, BERLIN),
+                  seriesId: sent.saved.id,
+                }
+              : entry,
           );
-        };
-        if (order === "answer first") answer();
+        }
         items = sent.next;
-        const ids = items.map(held.idOf);
-        if (order === "read first") answer();
-        move.ends();
-        return ids;
+        return items.map(held.idOf);
       },
     };
   };
-  const ORDERS = ["answer first", "read first", "answer lost"] as const;
+  const ORDERS = ["answered", "answer lost"] as const;
   type Order = (typeof ORDERS)[number];
 
   for (const order of ORDERS) {
-    test(`the first event was deleted, and the next one goes to its place: every event keeps its id (${order})`, () => {
+    test(`the first event was deleted, and the next one goes to its place: every event keeps its id only when the server has confirmed it (${order})`, () => {
       const [monday, sunday] = days(12, 11);
       const page = calendar(seriesOf("Series", days(13, 14, 15, 16), "FREQ=DAILY;COUNT=5", [monday!], monday));
       const before = page.ids();
@@ -203,9 +194,10 @@ describe("the ids of the events of a series in the calendar", () => {
         },
         order,
       );
-      expect(after).toEqual(before);
+      if (order === "answered") expect(after).toEqual(before);
+      else expect(after.filter((id) => before.includes(id))).toEqual([]);
       // The next read has the same names.
-      expect(page.read(seriesOf("Series", days(12, 13, 14, 15), DAILY, [sunday!]))).toEqual(before);
+      expect(page.read(seriesOf("Series", days(12, 13, 14, 15), DAILY, [sunday!]))).toEqual(after);
     });
 
     for (const [rrule, start] of [
@@ -215,7 +207,7 @@ describe("the ids of the events of a series in the calendar", () => {
       ["FREQ=WEEKLY;BYDAY=MO,WE,FR", "2026-08-05"],
     ] as const)
       for (const to of ["2026-10-14T06:45:00.000Z", "2026-10-14T07:15:00.000Z", "2026-10-12T07:00:00.000Z"])
-        test(`${rrule}: the one event that is loaded goes to ${to} with the following ones and keeps its id (${order})`, () => {
+        test(`${rrule}: the one event that is loaded goes to ${to} with the following ones and keeps its id only when the server has confirmed it (${order})`, () => {
           const from = nine("2026-10-14");
           const page = calendar(seriesOf("Series", [from], rrule, [], nine(start)));
           const { startsAt, endsAt, recurrence } = seriesItem("Series", nine(start), rrule);
@@ -231,7 +223,8 @@ describe("the ids of the events of a series in the calendar", () => {
             },
             order,
           );
-          expect(after).toEqual(before);
+          if (order === "answered") expect(after).toEqual(before);
+          else expect(before).not.toContain(after[0]!);
         });
   }
 
@@ -244,11 +237,11 @@ describe("the ids of the events of a series in the calendar", () => {
     const before = page.ids();
     const february = on("2027-02-03", "2027-03-03", "2027-04-03", "2027-05-03", "2027-06-03");
     const whole = { series: seriesItem("Series", january[0]!, rrule), from: january[0]!, saved: seriesItem("Series", february[0]!, rrule) };
-    expect(page.move({ ...whole, next: seriesOf("Series", february, rrule) }, "answer first")).toEqual(before);
+    expect(page.move({ ...whole, next: seriesOf("Series", february, rrule) }, "answered")).toEqual(before);
     const later = on("2027-04-01", "2027-05-01", "2027-06-01");
     const cut = [...seriesOf("Series", february.slice(0, 2), "FREQ=MONTHLY;COUNT=2"), ...seriesOf("Later", later, "FREQ=MONTHLY;COUNT=3")];
     const sent = { series: whole.saved, from: february[2]!, saved: seriesItem("Later", later[0]!, "FREQ=MONTHLY;COUNT=3") };
-    expect(page.move({ ...sent, next: cut }, "read first")).toEqual(before);
+    expect(page.move({ ...sent, next: cut }, "answered")).toEqual(before);
   });
 
   test("a series with named weekdays keeps them: the event that was moved keeps its id, and the others go as many days", () => {
@@ -265,7 +258,7 @@ describe("the ids of the events of a series in the calendar", () => {
           ...seriesOf("Later", days(13, 14, 15, 16), rrule),
         ],
       },
-      "answer first",
+      "answered",
     );
     expect(after.slice(0, 4)).toEqual([monday!, wednesday!, thursday!, friday!]);
     expect(new Set(after).size).toBe(5);
@@ -327,6 +320,22 @@ describe("the ids of the events of a series in the calendar", () => {
         "FREQ=DAILY",
       ),
       "a day earlier, without an end": cut("FREQ=DAILY", days(12), "FREQ=DAILY;COUNT=1", days(16, 17, 18, 19), "FREQ=DAILY"),
+      "as a whole, so that its first event stands there": {
+        shown: seriesOf("Series", days(12, 13, 14, 15, 16), "FREQ=DAILY"),
+        series: seriesItem("Series", monday!, "FREQ=DAILY"),
+        from: wednesday!,
+        to: nine("2026-10-15"),
+        next: seriesOf("Series", days(15, 16, 17), "FREQ=DAILY"),
+        stay: 0,
+      },
+      "from an earlier event that is not loaded": {
+        shown: seriesOf("Series", weekly("2026-10-14", "2026-10-21"), "FREQ=WEEKLY", [], first),
+        series: seriesItem("Series", first, "FREQ=WEEKLY"),
+        from: wednesday!,
+        to: nine("2026-10-16"),
+        next: seriesOf("Other", weekly("2026-10-16", "2026-10-23"), "FREQ=WEEKLY"),
+        stay: 0,
+      },
       "a week earlier, and what stays is not loaded": {
         shown: seriesOf("Series", weekly("2026-10-07", "2026-10-14", "2026-10-21"), "FREQ=WEEKLY", [], first),
         series: seriesItem("Series", first, "FREQ=WEEKLY"),
@@ -367,16 +376,33 @@ describe("the ids of the events of a series in the calendar", () => {
     expect(wrong).toEqual([]);
   });
 
-  test("the server ends the earlier part by a time, as for a person in another zone than the installation: every event keeps its id", () => {
-    const page = calendar(seriesOf("Series", days(26, 27, 28, 29), "FREQ=DAILY"));
-    const before = page.ids();
-    const sent = {
-      series: seriesItem("Series", nine("2026-10-26"), "FREQ=DAILY"),
-      from: nine("2026-10-28"),
-      saved: seriesItem("Later", nine("2026-10-29"), "FREQ=DAILY"),
-      next: [...seriesOf("Series", days(26, 27), "FREQ=DAILY;UNTIL=20261028T075959Z"), ...seriesOf("Later", days(29, 30), "FREQ=DAILY")],
-    };
-    expect(page.move(sent, "answer lost")).toEqual(before);
+  test("someone deletes the first event and moves the next one to its place between two reads: no event gets the id of another one", () => {
+    for (const rrule of ["FREQ=DAILY", "FREQ=DAILY;COUNT=4", "FREQ=DAILY;UNTIL=20261015T070000Z"]) {
+      const first = seriesOf("Series", days(12, 13, 14, 15), rrule);
+      const page = calendar(first);
+      const before = page.ids();
+      page.held.take();
+      const next = seriesOf("Series", days(12, 13, 14), rrule, days(11));
+      expect(page.read(next).filter((id) => before.includes(id))).toEqual([]);
+      const entry = page.held.find(before[1]!)!;
+      expect(entry.item).toBe(first[1]!);
+      const now = repetitionOf({ recurrence: next[0]!.recurrence, startsAt: null });
+      expect([page.held.isMoved(entry), sameRepetition(page.held.repeats(entry, "Series")!, now, BERLIN)]).toEqual([true, false]);
+    }
+  });
+
+  test("someone moves a rare series and changes the one event that is loaded: it does not get the id of the event that was there", () => {
+    const rrule = "FREQ=MONTHLY;INTERVAL=3";
+    const page = calendar(seriesOf("Series", days(14), rrule, [], nine("2026-07-14")));
+    const [id] = page.ids();
+    const date = nine("2026-10-14");
+    const other = { ...changed, startsAt: date, recurrenceId: date };
+    expect(page.read([other])).not.toContain(id!);
+    // An event that this person changed on its own stays the one it was.
+    const mine = calendar(seriesOf("Series", days(14), rrule, [], nine("2026-07-14")));
+    const [own] = mine.ids();
+    mine.held.alone("Own", own!);
+    expect(mine.read([other])).toEqual([own!]);
   });
 
   test("someone else deletes events or gives the series another title or end: every event keeps its id", () => {
@@ -424,7 +450,7 @@ describe("the ids of the events of a series in the calendar", () => {
       saved: seriesItem("Later", nine("2026-10-15"), "FREQ=DAILY;COUNT=2"),
       next: [...seriesOf("Series", days(12, 13), "FREQ=DAILY;COUNT=2"), ...later],
     };
-    expect(page.move(cut, "answer first")).toEqual(before);
+    expect(page.move(cut, "answered")).toEqual(before);
     const after = page.read([...seriesOf("Series", days(12, 13, 14, 15), DAILY), ...later]);
     expect([...after.slice(0, 2), ...after.slice(4)]).toEqual(before);
     expect(new Set(after).size).toBe(6);
@@ -453,7 +479,7 @@ describe("the ids of the events of a series in the calendar", () => {
     };
     const rules = Object.keys(nth);
     const places = [-48, -24, -2, 0, 0, 0, 1, 4, 24, 25, 48];
-    const seen = { returns: 0, cuts: 0, onDeleted: 0, alone: 0 };
+    const seen = { returns: 0, cuts: 0, onDeleted: 0, alone: 0, lost: 0 };
     for (let round = 0; round < 200; round++) {
       const rule = rules[random(rules.length)]!;
       const at = nth[rule]!;
@@ -497,7 +523,7 @@ describe("the ids of the events of a series in the calendar", () => {
           part.start += to - from;
           const saved = seriesItem(part.id, instant(part.start), ruleOf(part), excluded(part));
           page.held.take();
-          check(page.move({ series: old, from: instant(start), saved, next: read().map(([, entry]) => entry) }, ORDERS[random(3)]!));
+          send({ series: old, from: instant(start), saved }, part);
           continue;
         }
         const old = seriesItem(part.id, instant(part.start), ruleOf(part), excluded(part));
@@ -521,11 +547,23 @@ describe("the ids of the events of a series in the calendar", () => {
           saved = seriesItem(later.id, instant(to), ruleOf(later), excluded(later));
         }
         if (to < from) seen.returns++;
-        check(page.move({ series: old, from: instant(from), saved, next: read().map(([, entry]) => entry) }, ORDERS[random(3)]!));
+        send({ series: old, from: instant(from), saved }, partOf(index));
 
-        function check(ids: string[]) {
+        function send(sent: { series: SpaceItem; from: string; saved: SpaceItem }, moved: Part) {
+          const isLost = random(4) === 0;
+          const ids = page.move({ ...sent, next: read().map(([, entry]) => entry) }, isLost ? "answer lost" : "answered");
+          if (isLost) {
+            seen.lost++;
+            const known = [...names.values()];
+            for (const [at, [number]] of read().entries()) {
+              if (partOf(number) !== moved) continue;
+              expect(known).not.toContain(ids[at]!);
+              names.set(number, ids[at]!);
+            }
+          }
           const chain = JSON.stringify({ round, step, rule, parts, deleted: [...deleted] });
           expect([chain, ids]).toEqual([chain, read().map(([number]) => names.get(number)!)]);
+          if (isLost && partOf(inHand) === moved) return;
           const entry = page.held.find(names.get(inHand)!);
           const now = read().find(([number]) => number === inHand)![1];
           expect([chain, entry && page.held.current(entry).recurrenceId]).toEqual([chain, now.recurrenceId]);
@@ -541,7 +579,7 @@ describe("the ids of the events of a series in the calendar", () => {
     page.held.take();
     const saved = seriesItem("Series", nine("2026-10-13"), DAILY);
     const next = seriesOf("Series", days(13, 14, 15), DAILY);
-    page.move({ series: seriesItem("Series", nine("2026-10-12"), DAILY), from: nine("2026-10-12"), saved, next }, "answer first");
+    page.move({ series: seriesItem("Series", nine("2026-10-12"), DAILY), from: nine("2026-10-12"), saved, next }, "answered");
     const entry = page.held.find(id!)!;
     expect(page.held.current(entry).recurrenceId).toBe(nine("2026-10-14"));
     expect(page.held.repeats(entry, "Series")).toMatchObject({ rrule: DAILY, dtstart: nine("2026-10-13") });
@@ -552,9 +590,7 @@ describe("the ids of the events of a series in the calendar", () => {
     const held = createHeld(() => items, BERLIN);
     const [one, id] = items.map(held.idOf);
     // The whole series went a day further, and only the event in the hand shows it already.
-    const move = held.move();
-    move.sends(seriesItem("Series", nine("2026-10-12"), DAILY), nine("2026-10-12"), nine("2026-10-13"));
-    move.saved(seriesItem("Series", nine("2026-10-13"), DAILY));
+    held.moved(seriesItem("Series", nine("2026-10-12"), DAILY), nine("2026-10-12"), seriesItem("Series", nine("2026-10-13"), DAILY));
     held.saved(new Map());
     held.show(id!, (itemId) => {
       items = items.map((entry) => (entry.id === itemId ? { ...entry, startsAt: "2026-10-13T12:00:00.000Z" } : entry));

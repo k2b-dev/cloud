@@ -63,6 +63,7 @@ const openCalendar = async (href = BASE, initial = snapshot("all")) => {
       initialSource: href,
       initialSnapshot: initial,
       rangeFor: () => RANGE,
+      read: (load) => load(),
       onPlace: (place) => places.push(place),
       retryToast: (message, retry) => toasts.push({ message, retry }),
     });
