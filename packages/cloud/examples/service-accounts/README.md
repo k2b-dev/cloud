@@ -52,6 +52,11 @@ Connect the service to the PostgreSQL, Valkey and NATS of the installation with 
 `APP_SECRET`. Core must have finished its setup first. Pass secrets through the
 environment.
 
+The service reads Core's public keys at the public address of the Cloud. If it cannot reach
+that address, for example from a container beside a Cloud at `http://localhost`, set
+`CLOUD_CORE_INTERNAL_ORIGIN` to the private address of Core. Otherwise the pages answer
+every signed-in person with `401`.
+
 Set `baseUrl` in `src/config.ts` to the address where the gateway reaches this service.
 The example uses `http://notice-boards:3000` on the private network. Do not make this port
 public.
@@ -68,8 +73,7 @@ bun run start
 ```
 
 A production process needs a Cloud with an `https` address. If yours has an `http` address,
-such as `http://localhost`, use `bun run dev`. Otherwise the pages answer every signed-in
-person with `401`.
+use `bun run dev`. With `bun run start`, the pages then answer `401` as well.
 
 At its first start the application creates the schema `notice_boards`. Open
 `/app/notice-boards` through the gateway.
