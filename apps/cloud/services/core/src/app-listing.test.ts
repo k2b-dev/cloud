@@ -137,6 +137,13 @@ describe("offline app listing removal", () => {
     invoked.scopes = ["read"];
     invoked.actor.delegation = { kind: "invocation", callingAppId: "monitor", credentialKind: "oauth", invocationId: "test" };
     expect(await removeAppListing({ ...params(), authority: invoked }, service)).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    for (const kind of ["oauth", "api_key"] as const) {
+      const limited = adminAuthority();
+      limited.credentialKind = "invocation";
+      const signInLimit = { kind, scopes: ["read"] };
+      limited.actor.delegation = { kind: "invocation", callingAppId: "core", credentialKind: "mandate", invocationId: "test", signInLimit };
+      expect(await removeAppListing({ ...params(), authority: limited }, service)).toMatchObject({ status: 403, code: "FORBIDDEN" });
+    }
     expect(service.effects).toEqual([]);
     const route = new Hono<AuthContext>().route(
       "/api/admin/apps",

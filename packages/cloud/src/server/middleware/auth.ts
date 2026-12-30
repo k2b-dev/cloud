@@ -32,6 +32,12 @@ import type { AccessSubject } from "../services/access";
 // Types
 // ==========================
 
+/**
+ * How much a sign-in allows that is itself no longer part of the call: a program (`oauth`) or a key (`api_key`) gave an
+ * order that goes on later under a mandate. An empty list allows nothing. Every scope check of Cloud applies it.
+ */
+export type SignInLimit = { kind: "oauth" | "api_key"; scopes: string[] };
+
 export type InvocationProvenance = {
   kind: "invocation";
   callingAppId: string;
@@ -43,6 +49,8 @@ export type InvocationProvenance = {
   oauthClientId?: string;
   /** The end of the original sign-in, never that of this invocation. */
   credentialExpiresAt?: string;
+  /** The limit of the sign-in from which the order under this mandate came. Absent when it has none. */
+  signInLimit?: SignInLimit;
   mandateId?: string;
   mandateRevision?: number;
   workloadType?: string;
@@ -82,6 +90,8 @@ export type ServiceAccountRequestActor =
       oauthClientId?: string | null;
       credentialExpiresAt?: string | null;
       delegation?: InvocationProvenance;
+      /** `"app"` when the account acts beside the mobile app's session of its person. The same limits as for the person apply. */
+      sessionKind?: "app";
     }
   | {
       kind: "service_account";
@@ -98,6 +108,8 @@ export type ServiceAccountRequestActor =
       oauthClientId?: string | null;
       credentialExpiresAt?: string | null;
       delegation?: InvocationProvenance;
+      /** Never set: an account with rights of its own stands beside no session. */
+      sessionKind?: "app";
     };
 
 export type RequestActor = UserRequestActor | ServiceAccountRequestActor;
@@ -578,7 +590,8 @@ export const requireOAuthMutationScope = createMiddleware<AuthContext>(async (c,
   const actor = c.get("actor");
   if (
     c.get("credentialKind") === "api_key" ||
-    (c.get("credentialKind") === "invocation" && actor?.delegation?.credentialKind === "api_key")
+    (c.get("credentialKind") === "invocation" &&
+      (actor?.delegation?.credentialKind === "api_key" || actor?.delegation?.signInLimit?.kind === "api_key"))
   ) {
     return hasCredentialScope(getAuthority(c), connections().appId, required, "admin")
       ? next()

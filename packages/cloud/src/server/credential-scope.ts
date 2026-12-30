@@ -1,4 +1,4 @@
-import type { InvocationProvenance, RequestActor, RequestAuthority } from "./middleware/auth";
+import type { InvocationProvenance, RequestActor, RequestAuthority, SignInLimit } from "./middleware/auth";
 import { hasPermission, PERMISSION_LEVELS, type PermissionLevel } from "./services/access";
 
 /**
@@ -42,8 +42,19 @@ export const isUnlimitedApiKey = (authority: RequestAuthority): boolean => {
   return kind === "api_key" && signedInScopes(authority) === null;
 };
 
-/** Actors retain raw scopes for durable authorization; invocation provenance identifies their source. */
+/**
+ * Actors retain raw scopes for durable authorization; invocation provenance identifies their source. Under a mandate the
+ * limit of the sign-in that gave the order counts too, and the narrower one wins.
+ */
 export const actorCredentialScopeCeiling = (input: RequestActor | RequestAuthority, appId: string | null): PermissionLevel => {
+  const limit = ("actor" in input ? input.actor : input).delegation?.signInLimit;
+  const ceiling = ownScopeCeiling(input, appId);
+  if (!limit) return ceiling;
+  const limited = credentialScopeCeiling({ credentialKind: limit.kind, scopes: limit.scopes }, appId);
+  return hasPermission(ceiling, limited) ? limited : ceiling;
+};
+
+const ownScopeCeiling = (input: RequestActor | RequestAuthority, appId: string | null): PermissionLevel => {
   const actor = "actor" in input ? input.actor : input;
   if (actor.kind === "user") {
     const authority = "actor" in input ? input : undefined;
@@ -63,9 +74,22 @@ export const actorCredentialScopeCeiling = (input: RequestActor | RequestAuthori
 /** API key levels are ordered; OAuth scope names retain their exact membership semantics. */
 export const hasCredentialScope = (authority: RequestAuthority | undefined, appId: string, ...required: PermissionLevel[]): boolean => {
   if (!authority) return true;
-  const kind = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
-  if (kind === "oauth") return required.some((scope) => authority.scopes.includes(scope));
-  if (kind !== "api_key") return true;
-  const ceiling = credentialScopeCeiling({ credentialKind: kind, scopes: signedInScopes(authority) }, appId);
+  const { delegation } = authority.actor;
+  if (!signInLimitAllows(delegation?.signInLimit, appId, ...required)) return false;
+  const kind = authority.credentialKind === "invocation" ? delegation?.credentialKind : authority.credentialKind;
+  return (kind !== "oauth" && kind !== "api_key") || scopesInclude({ kind, scopes: signedInScopes(authority) }, appId, required);
+};
+
+/** Asks the limit of the sign-in from which an order came as `hasCredentialScope` would ask that sign-in. No limit allows everything. */
+export const signInLimitAllows = (limit: SignInLimit | undefined, appId: string, ...required: PermissionLevel[]): boolean =>
+  !limit || scopesInclude(limit, appId, required);
+
+const scopesInclude = (
+  signIn: { kind: SignInLimit["kind"]; scopes: readonly string[] | null },
+  appId: string,
+  required: readonly PermissionLevel[],
+): boolean => {
+  if (signIn.kind === "oauth") return required.some((scope) => signIn.scopes?.includes(scope));
+  const ceiling = credentialScopeCeiling({ credentialKind: signIn.kind, scopes: signIn.scopes }, appId);
   return required.some((scope) => hasPermission(ceiling, scope));
 };

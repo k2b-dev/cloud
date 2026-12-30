@@ -8,10 +8,11 @@ import {
   CodeCheckedVersionManifestSchema,
   type User,
 } from "@k2b/cloud/contracts";
+import type { RequestAuthority, SignInLimit } from "@k2b/cloud/server";
 import * as logging from "@k2b/cloud/services";
 import { z } from "zod";
 import { aiCapabilities } from "../capabilities";
-import { type CodeContext, CodeOwnerUnavailableError, codePerson, readCodeOwner } from "./access";
+import { type CodeContext, CodeOwnerUnavailableError, codeCredentialCeiling, codePerson, readCodeOwner } from "./access";
 import {
   CodeCallRefusalKindSchema,
   type CodeEventDeliverySchema,
@@ -203,6 +204,34 @@ describe("Core Code data contracts", () => {
     expect(() => codePerson({ authority: { ...authority, credentialKind: "oauth", scopes: ["mail:read"] } })).toThrow("Credential");
     expect(() => codePerson({ authority: { ...authority, credentialKind: "oauth", scopes: ["core:read"] } }, true)).toThrow("Credential");
     expect(codePerson({ authority: { ...authority, credentialKind: "oauth", scopes: ["core:read"] } }).id).toBe(user.id);
+  });
+  test("an order with the limit of a sign-in gets the level that the sign-in itself gets", () => {
+    const level = (scopes: RequestAuthority["scopes"], credentialKind: RequestAuthority["credentialKind"], signInLimit?: SignInLimit) =>
+      codeCredentialCeiling({
+        authority: {
+          ...authority,
+          credentialKind,
+          scopes,
+          actor: signInLimit
+            ? {
+                ...authority.actor,
+                delegation: { kind: "invocation", callingAppId: "core", credentialKind: "mandate", invocationId: "test", signInLimit },
+              }
+            : authority.actor,
+        },
+      });
+    for (const kind of ["oauth", "api_key"] as const)
+      for (const [scopes, expected] of [
+        [[], "none"],
+        [["mail:write"], "none"],
+        [["read"], "read"],
+        [["core:read"], "read"],
+        [["write"], "write"],
+        [["admin"], "write"],
+      ] as const) {
+        expect(level([...scopes], kind), `${kind} ${scopes}`).toBe(expected);
+        expect(level([], "invocation", { kind, scopes: [...scopes] }), `limit ${kind} ${scopes}`).toBe(expected);
+      }
   });
   test("catch-up progress requires editor credentials before reading operation state", async () => {
     const query = aiCapabilities.queries["code.event.catchup.read"];

@@ -69,7 +69,10 @@ export const capByCredentialScopes = (context: MailRequestContext, permission: P
 export const durableCredentialSnapshot = (context: MailRequestContext): DurableCredentialSnapshot | null => {
   if (context.actor.kind === "user") return { scopes: [], credentialId: null, credentialExpiresAt: null };
   const credentialId = context.actor.credentialId ?? null;
-  const credentialExpiresAt = context.actor.credentialExpiresAt ?? null;
+  // Beside the session of its person an account may send as long as this sign-in lasts, not only during the short call.
+  const { delegation } = context.actor;
+  const credentialExpiresAt =
+    (delegation?.credentialKind === "session" ? delegation.credentialExpiresAt : context.actor.credentialExpiresAt) ?? null;
   const expiresAt = credentialExpiresAt ? Date.parse(credentialExpiresAt) : null;
   if (expiresAt !== null && (!Number.isFinite(expiresAt) || expiresAt <= Date.now())) return null;
   if (!credentialId && expiresAt === null) return null;

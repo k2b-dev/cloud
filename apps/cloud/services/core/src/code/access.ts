@@ -16,6 +16,7 @@ import {
   getEffectivePermissions,
   grantRule,
   hasCredentialScope,
+  hasPermission,
   type PermissionLevel,
   type RequestAuthority,
   userFromActor,
@@ -52,14 +53,29 @@ export class CodeDataError extends Error {
 /** An owner provider could not answer; existing reader grants remain usable. */
 export class CodeOwnerUnavailableError extends Error {}
 
-/** Code editor operations use Write; editor-only source reads retain Read credentials. */
-export const codeCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
+const upToWrite = (signIn: Parameters<typeof credentialScopeCeiling>[0]): PermissionLevel => {
+  const ceiling = credentialScopeCeiling(signIn, "core");
+  return ceiling === "admin" ? "write" : ceiling;
+};
+
+/**
+ * Code editor operations use Write; editor-only source reads retain Read credentials. Under a mandate the limit of the
+ * sign-in that gave the order counts as that sign-in itself would.
+ */
+export const codeCredentialCeiling = (context: CodeContext): PermissionLevel => {
+  const limit = context.authority.actor.delegation?.signInLimit;
+  const own = ownCredentialCeiling(context);
+  if (!limit) return own;
+  const limited = upToWrite({ credentialKind: limit.kind, scopes: limit.scopes });
+  return hasPermission(own, limited) ? limited : own;
+};
+
+const ownCredentialCeiling = ({ authority }: CodeContext): PermissionLevel => {
   const credential = authority.credentialKind === "invocation" ? authority.actor.delegation?.credentialKind : authority.credentialKind;
   if (credential === "session" || credential === "mandate") return "write";
   // Only a key can be without a limit. Everything else, also a credential that nobody knows, has the scopes of the call.
   if (credential === "api_key") return (["write", "read"] as const).find((level) => hasCredentialScope(authority, "core", level)) ?? "none";
-  const ceiling = credentialScopeCeiling({ credentialKind: "oauth", scopes: authority.scopes }, "core");
-  return ceiling === "admin" ? "write" : ceiling;
+  return upToWrite({ credentialKind: "oauth", scopes: authority.scopes });
 };
 
 /** One canonical management projection per app/batch. Undefined retains older providers' individual readers. */

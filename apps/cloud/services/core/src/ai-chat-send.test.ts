@@ -94,6 +94,23 @@ test("an unrestricted signed-in person has authority; missing authority and limi
     await chatAuthority.chatWriteAuthority({ ...context, accessSubject: { type: "service_account", serviceAccountId: user.id } }, sql),
   ).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
 });
+test("Code that came from a sign-in with a limit starts no turn, because a turn would not have the limit", async () => {
+  const actor: CapabilityExecutionContext["actor"] = {
+    kind: "user",
+    user,
+    delegation: {
+      kind: "invocation",
+      credentialKind: "mandate",
+      callingAppId: "runner",
+      invocationId: "limited",
+      signInLimit: { kind: "api_key", scopes: ["admin"] },
+    },
+  };
+  expect(await chatAuthority.chatWriteAuthority({ ...context, actor }, sql)).toMatchObject({
+    ok: false,
+    error: { code: "source_restricted" },
+  });
+});
 const fromTurn = (): CapabilityExecutionContext => ({
   ...context,
   origin: "assistant",

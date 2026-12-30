@@ -55,6 +55,8 @@ export const chatWriteAuthority = async (context: CapabilityExecutionContext, db
     authority.actor.kind !== "user" ||
     authority.actor.user.id !== actor.user.id ||
     authority.scopes.length ||
+    // The order came from a sign-in with a limit, and a turn would have none.
+    actor.delegation?.signInLimit ||
     context.origin === "mcp" ||
     actor.sessionKind === "app" ||
     authority.actor.sessionKind === "app"

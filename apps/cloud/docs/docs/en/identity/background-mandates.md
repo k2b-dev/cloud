@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-28
+updated: 2026-12-29
 ---
 
 # Background authority mandates
@@ -139,6 +139,29 @@ revoked mandate is terminal.
 Active accounts of the organization can also be mandate subjects. Only an
 administrator can create authority for a machine; the editing person's grants
 are never substituted for the machine's own grants.
+
+## The limit of the sign-in that gave the order
+
+A mandate itself has no scopes. But the person may have given the order through a program
+with OAuth or through a key that has a limit. The order must not do more than that
+sign-in could. Core can therefore put the limit beside the mandate when it signs the
+call. It has a kind, `oauth` or `api_key`, and the list of scopes. The policy of the
+mandate, the rights of its subject and this limit all count.
+
+With a limit to `read`, a query works. An Action, a changing route and a stream that
+writes are refused, and so is administration that needs more than reading. A limit that
+names only one application, such as `grids:read`, opens no other. An empty list opens
+none. For Code the `read` and `write` in `actor.scopes` never go beyond the limit.
+
+An application does nothing for this. The scope checks of Cloud apply the limit, and it
+goes on unchanged when the application calls another one. To show it, read
+`signInLimit` beside `mandate` from
+[`auth.getCaller(c)`](/en/docs/identity/authentication#ask-who-calls). An application
+cannot set a limit in its requests to Core.
+
+No built-in feature stores such a limit with its work yet, so today every order runs
+without one. An application that is older than Core refuses a call with a limit, see
+[Rights in a passed-on call](/en/docs/identity/authorization#rights-in-a-passed-on-call).
 
 ## Bind operations to targets
 

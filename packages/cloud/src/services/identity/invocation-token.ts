@@ -36,6 +36,10 @@ const ScopeSchema = z
   .min(1)
   .max(120)
   .regex(/^[a-zA-Z0-9:._*-]+$/);
+const ScopesSchema = z
+  .array(ScopeSchema)
+  .max(100)
+  .refine((scopes) => new Set(scopes).size === scopes.length, "Scopes must be unique");
 const BoundedIdentifierSchema = z
   .string()
   .min(1)
@@ -69,11 +73,15 @@ const InvocationPayloadBaseSchema = z
     oauth_client_id: z.string().min(1).max(200).optional(),
     credential_expires_at: z.iso.datetime().optional(),
     /** `null` only for an API key without scopes of its own. An older application refuses such a call. */
-    scopes: z
-      .array(ScopeSchema)
-      .max(100)
-      .refine((scopes) => new Set(scopes).size === scopes.length, "Scopes must be unique")
-      .nullable(),
+    scopes: ScopesSchema.nullable(),
+    /**
+     * The limit of the sign-in from which a lasting order came, only beside its mandate. An empty list allows nothing,
+     * and without this claim there is no limit. An older application refuses such a call.
+     */
+    sign_in_limit: z
+      .object({ kind: z.enum(["oauth", "api_key"]), scopes: ScopesSchema })
+      .strict()
+      .optional(),
     op: OperationSchema,
     schema_hash: SchemaHashSchema,
     ver: z.literal(CLOUD_INVOCATION_PROTOCOL_VERSION),
@@ -120,8 +128,16 @@ const validateInvocationClaims = (claims: z.infer<typeof InvocationPayloadBaseSc
   } else if (claims.access_subject_type !== "service_account" || claims.access_subject_id !== claims.sub) {
     context.addIssue({ code: "custom", message: "Service-account invocation authority is inconsistent" });
   }
-  if (claims.credential_kind === "session" && claims.principal_type !== "user") {
-    context.addIssue({ code: "custom", message: "A session invocation must use a user principal" });
+  // A person's own sign-in may stand beside an account that acts for exactly this person. The database decides whose it is.
+  if (
+    claims.credential_kind === "session" &&
+    claims.principal_type !== "user" &&
+    (!claims.delegated_user_id || claims.credential_id !== undefined || claims.oauth_client_id !== undefined)
+  ) {
+    context.addIssue({ code: "custom", message: "A session invocation must name the person who signed in" });
+  }
+  if (claims.sign_in_limit && claims.credential_kind !== "mandate") {
+    context.addIssue({ code: "custom", message: "Only a mandate invocation carries the limit of an earlier sign-in" });
   }
   if (claims.session_kind && claims.credential_kind !== "session") {
     context.addIssue({ code: "custom", message: "Only a session invocation has a session kind" });
@@ -191,6 +207,7 @@ export type InvocationAuthority = Pick<
   | "oauth_client_id"
   | "credential_expires_at"
   | "scopes"
+  | "sign_in_limit"
   | "mandate_id"
   | "mandate_revision"
   | "workload_type"

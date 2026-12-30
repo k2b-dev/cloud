@@ -20,6 +20,12 @@ import {
   capabilityActionPolicy,
 } from "@k2b/cloud/contracts";
 import { z } from "zod";
+import {
+  ACTION_ROW,
+  ACTION_TABLES,
+  EXAMPLE_FOLDERS,
+  exampleBlocks,
+} from "../../../../../../../scripts/checks/app-neutral-agents/skill-examples";
 import { CHECKER_TEST_TIMEOUT } from "../../../../../../../scripts/fixtures/checker-isolate";
 import { acceptanceChecker } from "../../../../core/src/code/acceptance.test-fixture";
 import { codeOperationPolicyRow, codePolicyPreset, isCodeAiOperation } from "../../../../core/src/code/policy-contracts";
@@ -101,13 +107,12 @@ beforeAll(async () => {
       .sort()
       .map((name) => `${folder}/${name}`);
   // Templates live in templates/ and ship to the Assistant as references/template-<name>.md.
-  for (const name of ["SKILL.md", ...(await list("references")), ...(await list("templates"))])
+  for (const name of ["SKILL.md", ...(await Promise.all(EXAMPLE_FOLDERS.map(list))).flat()])
     docs.push({ name, text: await Bun.file(join(skillDir, name)).text() });
   for (const doc of docs) {
     let previous: Example | null = null;
-    for (const match of doc.text.matchAll(/(?:<!-- (check: [^>]+?|fixture) -->\n)?```(tsx?|json)\n([\s\S]*?)```/g)) {
-      const where = `${doc.name}:${lineOf(doc.text, match.index)}`;
-      const [, marker, language, body] = match as unknown as [string, string | undefined, string, string];
+    for (const { marker, language, body, index } of exampleBlocks(doc.text)) {
+      const where = `${doc.name}:${lineOf(doc.text, index)}`;
       if (language === "json") {
         const value: unknown = JSON.parse(body);
         if (marker === "fixture") fixtures.push({ where, example: previous, fixture: CodeTestCaseSchema.parse(value) });
@@ -401,7 +406,7 @@ test("every capability and event the skill names exists in the generated SDK", (
 });
 
 test("the capability tables state when each Action runs and list every Action of the documented apps", () => {
-  const doc = docs.find((candidate) => candidate.name === "references/capabilities.md")!.text;
+  const doc = docs.find((candidate) => candidate.name === ACTION_TABLES)!.text;
   const words: Record<string, string> = {
     automatic: "automatic",
     "admin approval": "admin",
@@ -410,7 +415,7 @@ test("the capability tables state when each Action runs and list every Action of
     "not in the SDK": "omitted",
   };
   const listed = new Map<string, string>();
-  for (const match of doc.matchAll(/^\| `([a-z0-9.-]+)` \|.*\| ([a-zA-Z ]+) \|$/gm)) listed.set(match[1]!, match[2]!.trim());
+  for (const match of doc.matchAll(ACTION_ROW)) listed.set(match[1]!, match[2]!.trim());
   const wrong: string[] = [];
   for (const [capability, said] of listed)
     if (words[said] !== unattended(capability))
