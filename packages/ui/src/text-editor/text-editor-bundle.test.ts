@@ -49,55 +49,6 @@ test("initial editor engine with Yjs and awareness stays within the 140 KiB conc
     else deferredBytes += bytes;
   }
   console.info(`Editor gzip: initial=${eagerBytes}, deferred=${deferredBytes}, total=${eagerBytes + deferredBytes}`);
-  const variants: Record<string, (path: string, text: string) => string> = {
-    asIs: (_, text) => text,
-    withoutTools: (path, text) =>
-      path.endsWith("/table.ts") ? text.replace(/const sourceTools = \{[\s\S]*?\n\};/, "const sourceTools = {} as any;") : text,
-    withoutSource: (path, text) =>
-      path.endsWith("/deferred.ts") ? text.replace(/export \{ openTableSource.*/, "export const openTableSource = 1;") : text,
-    oneFile: (path, text) =>
-      path.endsWith("/clipboard.ts")
-        ? `import { openTableSource as source } from "./table-source";\n${text.replace("=> loaded().openTableSource", "=> source")}`
-        : text,
-    withoutTable: (path, text) =>
-      path.endsWith("/table.ts") ? text.replace(/\n {2}StateField\.define<DecorationSet>[\s\S]*$/, "\n];\n") : text,
-  };
-  const all = new Map<string, Map<string, number>>();
-  for (const [name, change] of Object.entries(variants)) {
-    const built = await Bun.build({
-      entrypoints: [new URL("../../test/text-editor-engine.fixture.ts", import.meta.url).pathname],
-      target: "browser",
-      conditions: ["browser", "production"],
-      format: "esm",
-      minify: true,
-      splitting: true,
-      metafile: true,
-      plugins: [
-        {
-          name: "variant",
-          setup: (build) => {
-            build.onLoad({ filter: /src\/text-editor\/[a-z-]+\.ts$/ }, async ({ path }) => ({
-              contents: change(path, await Bun.file(path).text()),
-              loader: "ts",
-            }));
-          },
-        },
-      ],
-    });
-    const parts = await Promise.all(
-      built.outputs.map(async (output) => `${output.kind} ${output.size} ${gzipSync(await output.arrayBuffer(), { level: 9 }).length}`),
-    );
-    const entry = Object.values(built.metafile!.outputs).find((output) => output.entryPoint?.includes("engine"));
-    all.set(name, new Map(Object.entries(entry?.inputs ?? {}).map(([path, { bytesInOutput }]) => [path, bytesInOutput])));
-    const base = all.get("asIs")!;
-    const other = [...new Set([...base.keys(), ...all.get(name)!.keys()])].filter((path) => base.get(path) !== all.get(name)!.get(path));
-    console.info(
-      "variant",
-      name,
-      parts.join(" | "),
-      JSON.stringify(other.map((path) => [path.slice(-40), base.get(path), all.get(name)!.get(path)])),
-    );
-  }
   expect(initial.size).toBeGreaterThan(0);
   expect(deferredBytes).toBeGreaterThan(0);
   expect(eagerBytes).toBeLessThanOrEqual(140 * 1024);

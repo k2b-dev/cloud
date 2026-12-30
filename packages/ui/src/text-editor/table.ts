@@ -393,8 +393,11 @@ type SourceSession = {
 };
 const sources = new WeakMap<HTMLElement, SourceSession>();
 
-/** What the source editor uses of this file and its libraries: with imports of its own, the bundler would split them all. */
-const sourceTools = {
+/**
+ * What the source editor uses of this file and its libraries: with imports of its own, the bundler would split them all.
+ * A function, so that an editor without the source editor does not carry them.
+ */
+const sourceTools = () => ({
   ...{ Compartment, EditorState, EditorView, history, historyKeymap, keymap },
   ...{ applyChanges: T.applyChanges, cellChanges: T.cellChanges, completeColumns: T.completeColumns, displayCell: T.displayCell },
   ...{ findTables: T.findTables, gridLine: T.gridLine, rowCount: T.rowCount, scanTables, shapeOf, tableIssues },
@@ -404,11 +407,11 @@ const sourceTools = {
   finish: (view: EditorView) => finish(view),
   focusTableTarget: (view: EditorView, target: TableTarget | null) => focusTableTarget(view, target),
   replace: (view: EditorView, changes: T.Change[]) => dispatchChanges(view, changes, "whole"),
-};
-export type SourceTools = typeof sourceTools;
+});
+export type SourceTools = ReturnType<typeof sourceTools>;
 /** Opens the Markdown of one table in its place. That editor loads with the first focus. */
 export const editTableSource = (view: EditorView, wrap: HTMLElement): void => {
-  if (htmlClipboardReady()) return openTableSource(view, wrap, sourceTools);
+  if (htmlClipboardReady()) return openTableSource(view, wrap, sourceTools());
   loadHtmlClipboard().then(
     () => wrap.isConnected && editTableSource(view, wrap),
     () => view.state.facet(tableHost)?.onError("structureFailed"),
