@@ -91,6 +91,7 @@ import {
   retireDraftProjectionInTransaction,
 } from "./draft-provider-projection";
 import { enqueueMailInvalidation, mailLive } from "./live";
+import { requireLoadedAttachments } from "./message-text-state";
 import { stripMailSubjectPrefixes } from "./message-threading";
 import type { AttachmentDownload } from "./messages";
 import { assessMessages, attachmentsBlocked, sourceMessageLinksDisabled } from "./security";
@@ -576,6 +577,8 @@ const copyForwardAttachments = async (params: {
   const blocked = await sourceMessageLinksDisabled(params.sourceMessageId, params.db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok(0);
+  const loaded = await requireLoadedAttachments(params.sourceMessageId, params.db);
+  if (!loaded.ok) return loaded;
   const [invalid] = await params.db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1
@@ -749,6 +752,8 @@ const prepareSourceAttachments = async (db: typeof sql, sourceMessageId: string 
   const blocked = await sourceMessageLinksDisabled(sourceMessageId, db);
   if (!blocked.ok) return blocked;
   if (blocked.data) return ok([]);
+  const loaded = await requireLoadedAttachments(sourceMessageId, db);
+  if (!loaded.ok) return loaded;
   const [invalid] = await db<{ invalid: boolean }[]>`
     SELECT EXISTS (
       SELECT 1

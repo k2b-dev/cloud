@@ -5,6 +5,8 @@ import { fail, type Result } from "@k2b/stdlib";
 const WAIT_MS = 30_000;
 export async function waitForMessageHydration<T extends { hydrationStatus: string }>(options: {
   read: (afterWait: boolean) => Promise<Result<T>>;
+  /** Whether the message has what the caller waits for. */
+  ready: (message: T) => boolean;
   terminal: () => Promise<boolean>;
   signal: AbortSignal;
   now?: () => number;
@@ -18,11 +20,14 @@ export async function waitForMessageHydration<T extends { hydrationStatus: strin
     options.signal.throwIfAborted();
     const result = await options.read(afterWait);
     options.signal.throwIfAborted();
-    if (!result.ok || result.data.hydrationStatus === "complete") return result;
+    if (!result.ok || options.ready(result.data)) return result;
     if (await options.terminal())
       return fail({
         code: "MAIL_MESSAGE_HYDRATION_FAILED",
-        message: "Message content could not be loaded. Retry hydration in Mail before running this handler again.",
+        message:
+          result.data.hydrationStatus === "body"
+            ? "The attachments of this message could not be loaded. Its text can be read without waitForHydration. Load the attachments again in Mail before running this handler again."
+            : "Message content could not be loaded. Retry hydration in Mail before running this handler again.",
         status: 409,
       });
     const remaining = end - now();

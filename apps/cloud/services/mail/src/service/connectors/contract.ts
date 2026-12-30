@@ -80,6 +80,14 @@ export type SourceDownload = SourceDownloadRequest & {
   stream: Readable;
 };
 
+export type MessagePartsRequest = {
+  uidValidity: string;
+  uid: number;
+  parts: readonly { key: string; maxBytes: number; sizeBytes?: number }[];
+};
+
+export type SourcePieceRequest = { uidValidity: string; uid: number; start: number; maxBytes: number };
+
 export type SmallSourcesRequest = {
   uidValidity: string;
   /** The messages to fetch, with the size the provider announced for each. */
@@ -282,6 +290,27 @@ export interface MailConnector {
     deliver: (uid: number, source: Buffer) => void,
     signal?: AbortSignal,
   ): Promise<void>;
+  /**
+   * Fetches named parts of one message with one command. Null when the message is gone, or a part is
+   * missing, larger than allowed, or cut short.
+   */
+  fetchMessageParts(
+    config: ProviderConnectionInput,
+    folderPath: string,
+    request: MessagePartsRequest,
+    signal?: AbortSignal,
+  ): Promise<Map<string, Buffer> | null>;
+  /**
+   * Fetches one piece of a message's source. `size` is the size the server announces for the whole
+   * source. A piece shorter than asked for is the last one. Null when the message is gone or has no
+   * source; an answer that proves neither fails.
+   */
+  fetchSourcePiece(
+    config: ProviderConnectionInput,
+    folderPath: string,
+    request: SourcePieceRequest,
+    signal?: AbortSignal,
+  ): Promise<{ bytes: Buffer; size: number | null } | null>;
   send(config: ProviderConnectionInput, request: SendRequest): Promise<SendResult>;
   sendSource(config: SmtpConnectionConfig, request: SendSourceRequest): Promise<SendResult>;
   setFlags(config: ProviderConnectionInput, target: RemoteMutationTarget, flags: string[]): Promise<void>;

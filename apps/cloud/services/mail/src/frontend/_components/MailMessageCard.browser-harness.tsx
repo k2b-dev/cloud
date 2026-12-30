@@ -43,6 +43,7 @@ const pending: MessageDetail = {
   flags: [],
   keywords: [],
   hydrationStatus: "envelope",
+  attachmentsState: "loading",
   remoteAvailable: true,
   folderId: "Fold01",
   deletedOnServer: false,
@@ -70,6 +71,7 @@ window.mountReader = (locale) => {
     setMessage({
       ...pending,
       hydrationStatus: "complete",
+      attachmentsState: "complete",
       hydrationErrorCode: "MIME_TEXT_REPAIR_FAILED",
       sanitizedHtml: "<p>Readable HTML body</p>",
     });

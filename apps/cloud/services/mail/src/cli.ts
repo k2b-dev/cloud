@@ -2058,6 +2058,16 @@ const everydayCommands = (t: Translate) => {
               ? t({ en: "[No text body]", de: "[Kein Textinhalt]" })
               : t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }),
           );
+        if (["complete", "body"].includes(message.hydrationStatus)) {
+          if (message.attachmentsState === "loading")
+            ctx.print(t({ en: "[Attachments are still loading]", de: "[Anhänge werden noch geladen]" }));
+          else if (message.attachmentsState === "too_large")
+            ctx.print(t({ en: "[Attachments are too large to load]", de: "[Anhänge sind zu groß zum Laden]" }));
+          else if (message.attachmentsState === "failed") {
+            ctx.print(t({ en: "[Attachments could not be loaded]", de: "[Anhänge konnten nicht geladen werden]" }));
+            ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
+          }
+        }
       },
     }),
     command("conversation update", {

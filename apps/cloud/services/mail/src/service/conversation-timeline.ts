@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { isMessageTextStored } from "./message-text-state";
 
 type SqlClient = typeof sql;
 type SqlFragment = Bun.SQL.Query<unknown>;
@@ -22,10 +23,10 @@ const TIMELINE_OUTBOX_STATES = [
 
 /**
  * Whether a message counts for its conversation's work state, date, subject, and participants:
- * a completely loaded message, or an outgoing one Mail sends or has sent.
+ * one whose text is stored (`isMessageTextStored`), or an outgoing one Mail sends or has sent.
  */
-export const isTimelineMessage = (message: { id: SqlFragment; hydrationStatus: SqlFragment }): SqlFragment => sql`(
-  ${message.hydrationStatus} = 'complete'
+export const isTimelineMessage = (message: { id: SqlFragment; textStored: SqlFragment }): SqlFragment => sql`(
+  ${message.textStored}
   OR EXISTS (
     SELECT 1
     FROM mail.outbox_submissions timeline_outbox
@@ -115,7 +116,7 @@ export const refreshConversationTimeline = async (db: SqlClient, conversationId:
       JOIN mail.conversation_messages link ON link.conversation_id = conversation.id
       JOIN mail.message_contents message ON message.id = link.message_id
       WHERE conversation.id = ${conversationId}::uuid
-        AND ${isTimelineMessage({ id: sql`message.id`, hydrationStatus: sql`message.hydration_status` })}
+        AND ${isTimelineMessage({ id: sql`message.id`, textStored: isMessageTextStored(sql`message`) })}
     ),
     timeline AS (
       SELECT

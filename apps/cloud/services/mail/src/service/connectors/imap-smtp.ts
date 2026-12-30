@@ -43,6 +43,7 @@ import type {
   FlagChange,
   FolderStatusSnapshot,
   MailConnector,
+  MessagePartsRequest,
   RemoteAppendResult,
   RemoteCopyResult,
   RemoteMessageSet,
@@ -57,6 +58,7 @@ import type {
   SmtpConnectionConfig,
   SourceDownload,
   SourceDownloadRequest,
+  SourcePieceRequest,
 } from "./contract";
 import { type ResolvedEndpoint, resolvePublicEndpoint } from "./endpoint-policy";
 import { readImapAclRights, selectFallbackRights } from "./imap-acl";
@@ -1481,6 +1483,103 @@ const fetchSmallSources = async (
     signal,
   );
 
+/** Fetches named parts of one message of the selected folder; see `MailConnector.fetchMessageParts`. */
+export const fetchSelectedMessageParts = async (
+  client: SelectedMailboxClient & Pick<ImapFlow, "fetchOne">,
+  request: MessagePartsRequest,
+): Promise<Map<string, Buffer> | null> => {
+  assertSelectedMailbox(client, request.uidValidity);
+  const message = await client.fetchOne(
+    request.uid,
+    // One byte more than allowed tells a part that is larger.
+    { uid: true, bodyParts: request.parts.map((part) => ({ key: part.key, start: 0, maxLength: part.maxBytes + 1 })) },
+    { uid: true },
+  );
+  if (!message) return null;
+  const parts = new Map<string, Buffer>();
+  for (const { key, maxBytes, sizeBytes } of request.parts) {
+    const bytes = key === "HEADER" ? message.headers : message.bodyParts?.get(key.toLowerCase());
+    if (!bytes || bytes.length > maxBytes) return null;
+    if (sizeBytes !== undefined && bytes.length < sizeBytes) {
+      // Some servers announce more than they have. Only an empty answer at the next byte proves the end.
+      const probe = await client.fetchOne(
+        request.uid,
+        { uid: true, bodyParts: [{ key, start: bytes.length, maxLength: 1 }] },
+        { uid: true },
+      );
+      if (!probe || probe.bodyParts?.get(key.toLowerCase())?.length !== 0) return null;
+    }
+    parts.set(key, bytes);
+  }
+  assertSelectedMailbox(client, request.uidValidity);
+  return parts;
+};
+
+const fetchMessageParts = async (
+  config: ProviderConnectionInput,
+  folderPath: string,
+  request: MessagePartsRequest,
+  signal?: AbortSignal,
+): Promise<Map<string, Buffer> | null> =>
+  withImapClient(
+    config,
+    async (client) => {
+      const lock = await client.getMailboxLock(folderPath, { readOnly: true });
+      try {
+        return await fetchSelectedMessageParts(client, request);
+      } finally {
+        lock.release();
+      }
+    },
+    signal,
+  );
+
+/** Fetches one piece of a source of the selected folder; see `MailConnector.fetchSourcePiece`. */
+export const fetchSelectedSourcePiece = async (
+  client: SelectedMailboxClient & Pick<ImapFlow, "fetchOne" | "search">,
+  request: SourcePieceRequest,
+): Promise<{ bytes: Buffer; size: number | null } | null> => {
+  assertSelectedMailbox(client, request.uidValidity);
+  const message = await client.fetchOne(
+    request.uid,
+    { uid: true, size: true, source: { start: request.start, maxLength: request.maxBytes } },
+    { uid: true },
+  );
+  assertSelectedMailbox(client, request.uidValidity);
+  if (!message) {
+    if ((await listedUids(client, [request.uid])).length === 0) return null;
+    throw unconfirmedAbsence([request.uid]);
+  }
+  if (message.source === undefined) return null;
+  const size = message.size ?? null;
+  const end = request.start + message.source.length;
+  // A short piece can be the end or a cut answer.
+  if (message.source.length > 0 && message.source.length < request.maxBytes && (size === null || end < size)) {
+    if (!(await endsAt(client, request.uid, end))) throw unconfirmedAbsence([request.uid]);
+    assertSelectedMailbox(client, request.uidValidity);
+  }
+  return { bytes: message.source, size };
+};
+
+const fetchSourcePiece = async (
+  config: ProviderConnectionInput,
+  folderPath: string,
+  request: SourcePieceRequest,
+  signal?: AbortSignal,
+): Promise<{ bytes: Buffer; size: number | null } | null> =>
+  withImapClient(
+    config,
+    async (client) => {
+      const lock = await client.getMailboxLock(folderPath, { readOnly: true });
+      try {
+        return await fetchSelectedSourcePiece(client, request);
+      } finally {
+        lock.release();
+      }
+    },
+    signal,
+  );
+
 const send = async (config: ProviderConnectionInput, request: SendRequest): Promise<SendResult> =>
   withSmtpTransport(config, async (transport) => {
     const formatAddress = (address: { name?: string | null; address: string }) => ({
@@ -1896,6 +1995,8 @@ export const imapSmtpConnector: MailConnector = {
   countDraftMessages,
   downloadSourceBatch,
   fetchSmallSources,
+  fetchMessageParts,
+  fetchSourcePiece,
   send,
   sendSource,
   setFlags,

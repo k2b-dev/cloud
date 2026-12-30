@@ -1,0 +1,77 @@
+import { sql } from "@k2b/cloud";
+import { err, fail, ok } from "@k2b/stdlib";
+
+type SqlFragment = Bun.SQL.Query<unknown>;
+
+/**
+ * Whether the text of a message is stored. A large message has its text before its attachments, and
+ * keeps it while they load or after they failed. Such a message counts like a complete one for
+ * everything that needs only its text. `message` is an alias of `mail.message_contents`.
+ */
+export const isMessageTextStored = (message: SqlFragment): SqlFragment => sql`(
+  ${message}.hydration_status = 'complete' OR ${message}.plain_text IS NOT NULL OR ${message}.sanitized_html IS NOT NULL
+)`;
+
+/** What a reader learns about the attachments of a message whose text is stored. */
+export type MessageAttachmentsState = "complete" | "loading" | "failed" | "too_large";
+
+/**
+ * The state of the attachments: `loading` until the whole message is stored, including a failed
+ * attempt that Mail repeats by itself; `failed` when only a person can start the next attempt;
+ * `too_large` when Mail never loads them.
+ */
+export const messageAttachmentsState = (message: {
+  hydrationStatus: string;
+  hydrationAttempt: number;
+  hydrationErrorCode: string | null;
+}): MessageAttachmentsState => {
+  if (message.hydrationStatus === "complete") return "complete";
+  if (message.hydrationStatus !== "failed" || message.hydrationAttempt < MAX_HYDRATION_ATTEMPTS) return "loading";
+  return message.hydrationErrorCode === "MESSAGE_TOO_LARGE" ? "too_large" : "failed";
+};
+
+/**
+ * Why the attachments of a message cannot be opened, copied or exported yet. The stable codes let the
+ * API, the CLI and agents tell a file that still loads from one that does not exist.
+ */
+export const attachmentsNotLoaded = (state: Exclude<MessageAttachmentsState, "complete">) =>
+  fail(
+    {
+      loading: {
+        code: "ATTACHMENTS_LOADING" as const,
+        status: 409 as const,
+        message: "The attachments of this message are still loading. Try again in a moment.",
+      },
+      failed: {
+        code: "ATTACHMENTS_LOAD_FAILED" as const,
+        status: 409 as const,
+        message: "The attachments of this message could not be loaded. Load them again in Mail, then retry.",
+      },
+      too_large: {
+        code: "ATTACHMENTS_TOO_LARGE" as const,
+        status: 409 as const,
+        message: "The attachments of this message are too large for Mail to load. Only its text is available.",
+      },
+    }[state],
+  );
+
+/** Refuses work that needs every attachment of a message, such as a forward, until Mail has them. */
+export const requireLoadedAttachments = async (messageId: string, db: typeof sql = sql) => {
+  const [message] = await db<{ hydration_status: string; hydration_attempt: number; hydration_error_code: string | null }[]>`
+    SELECT hydration_status, hydration_attempt, hydration_error_code FROM mail.message_contents WHERE id = ${messageId}::uuid
+  `;
+  if (!message) return fail(err.notFound("Mail message"));
+  const state = messageAttachmentsState({
+    hydrationStatus: message.hydration_status,
+    hydrationAttempt: message.hydration_attempt,
+    hydrationErrorCode: message.hydration_error_code,
+  });
+  return state === "complete" ? ok() : attachmentsNotLoaded(state);
+};
+
+/** Hydration stops retrying at this attempt count; a permanent failure jumps to it. */
+export const MAX_HYDRATION_ATTEMPTS = 5;
+
+/** The status that readers see: a message with its text reads as `body` until it is complete. */
+export const readableHydrationStatus = (message: { hydrationStatus: string; textStored: boolean }): string =>
+  message.textStored && message.hydrationStatus !== "complete" ? "body" : message.hydrationStatus;

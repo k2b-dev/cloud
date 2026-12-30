@@ -7,6 +7,7 @@ import type { MailWorkspaceMessage } from "../../service/workspace";
 import { readApiError } from "./api-response";
 import { openDraftWindow } from "./mail-compose-windows";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { mailMessageMessages } from "./mail-message-messages";
 
 type DeriveChoice = Omit<DeriveDraftFromMessageInput, "idempotencyKey">;
 
@@ -28,6 +29,7 @@ export function createMailMessageDerive(props: {
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
+  const messageText = createMemo(() => mailMessageMessages.resolve([locale()]).t);
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -127,7 +129,8 @@ export function createMailMessageDerive(props: {
       (close) => {
         const [senderIdentityId, setSenderIdentityId] = createSignal(defaultIdentity.id);
         // a message whose links a policy turns off brings no attachments; the server leaves them out as well
-        const attachable = message.security?.linksDisabled ? 0 : message.attachments.length;
+        const attachable =
+          message.security?.linksDisabled || ["failed", "too_large"].includes(message.attachmentsState) ? 0 : message.attachments.length;
         const [includeAttachments, setIncludeAttachments] = createSignal(attachable > 0);
         return (
           <div class="flex flex-col gap-3">
@@ -144,6 +147,15 @@ export function createMailMessageDerive(props: {
                 value={includeAttachments}
                 onValueChange={setIncludeAttachments}
               />
+            </Show>
+            <Show when={message.attachmentsState !== "complete" && !message.security?.linksDisabled}>
+              <p class="text-sm text-secondary" role="status" data-mail-derive-attachments={message.attachmentsState}>
+                {message.attachmentsState === "loading"
+                  ? messageText().attachmentsLoading
+                  : message.attachmentsState === "too_large"
+                    ? messageText().attachmentsTooLarge
+                    : messageText().attachmentsLoadFailed}
+              </p>
             </Show>
             <div class="flex items-center justify-end gap-2">
               <Button variant="secondary" size="sm" type="button" onClick={() => close(undefined)}>

@@ -15,6 +15,9 @@ export const mailErrorMessages = i18n.define({
       acknowledgementOnlyForPeople: "Only a person can acknowledge draft consolidation",
       attachmentsBlocked:
         "A mailbox rule closes the attachments and the original of this message. A mailbox administrator can review the rule.",
+      attachmentsLoading: "The attachments of this message are still loading. Try again in a moment.",
+      attachmentsLoadFailed: "The attachments of this message could not be loaded. Open the message, load them again, then retry.",
+      attachmentsTooLarge: "The attachments of this message are too large for Mail to load. Only its text is available here.",
       originalUnbuildable:
         "The original of this message cannot be built, because an attachment or its stored data is missing or damaged. The text stays readable.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>
@@ -40,6 +43,10 @@ export const mailErrorMessages = i18n.define({
       acknowledgementOnlyForPeople: "Nur eine Person kann die Zusammenführung von Entwürfen bestätigen",
       attachmentsBlocked:
         "Eine Regel des Postfachs schließt die Anhänge und das Original dieser Nachricht. Die Postfach-Administration kann die Regel prüfen.",
+      attachmentsLoading: "Die Anhänge dieser Nachricht werden noch geladen. Versuche es gleich erneut.",
+      attachmentsLoadFailed:
+        "Die Anhänge dieser Nachricht konnten nicht geladen werden. Öffne die Nachricht, lade sie erneut und versuche es dann noch einmal.",
+      attachmentsTooLarge: "Die Anhänge dieser Nachricht sind zu groß, um sie in Mail zu laden. Hier gibt es nur ihren Text.",
       originalUnbuildable:
         "Das Original dieser Nachricht lässt sich nicht herstellen, weil ein Anhang oder gespeicherte Daten fehlen oder beschädigt sind. Der Text bleibt lesbar.",
       draftMoveNotAllowed: ({ reason }: { reason: string | null }): string =>

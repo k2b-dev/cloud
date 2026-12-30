@@ -67,7 +67,7 @@ const genericGermanMessage = (error: HumanFacingError): string => {
   if (error.code === "KEPT_COPY_ONLY")
     return "Von diesen Nachrichten ist nur noch die in Cloud aufbewahrte Kopie vorhanden. Sie können auf dem Mailserver nicht geändert werden.";
   if (error.code === "MAIL_MESSAGE_HYDRATION_FAILED")
-    return "Der Nachrichteninhalt konnte nicht geladen werden. Lade ihn in Mail erneut, bevor du die Verarbeitung wiederholst.";
+    return "Die Nachricht konnte nicht vollständig geladen werden. Lade sie in Mail erneut, bevor du die Verarbeitung wiederholst.";
   if (error.code === "BAD_INPUT" && error.message === "At least one recipient is required before sending")
     return "Gib mindestens eine Empfängeradresse an.";
   // The service's sentence is English and stays in the API's English message; a German text never carries it (#3677).
@@ -95,6 +95,11 @@ export const localizeMailError = <T extends HumanFacingError>(error: T, locale?:
   // The shared guard's sentence does not say that only active accounts count, which Mail's rule does.
   if (error.code === "LAST_MANAGER") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.lastAdministrator };
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
+  if (error.code === "ATTACHMENTS_LOADING") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsLoading };
+  if (error.code === "ATTACHMENTS_LOAD_FAILED")
+    return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsLoadFailed };
+  if (error.code === "ATTACHMENTS_TOO_LARGE")
+    return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsTooLarge };
   if (error.code === "MESSAGE_SOURCE_UNBUILDABLE")
     return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.originalUnbuildable };
   if (error.code === "DRAFT_MOVE_NOT_ALLOWED")

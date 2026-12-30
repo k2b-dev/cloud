@@ -53,6 +53,28 @@ export const getStoredBlob = async (blobId: string): Promise<StoredBlob> => {
   return storedBlob(blob);
 };
 
+/** What the blob of an attachment is called while its bytes are not here yet. */
+const PENDING_ATTACHMENT_HASH = sha256Text("mail:attachment-not-loaded");
+
+/**
+ * The one blob that every attachment without its bytes names until they are loaded. It never becomes
+ * complete, so nothing that reads blobs takes it for a file. Its date keeps `deleteAbandonedBlobUploads`,
+ * also of an earlier version, from deleting it as an abandoned upload.
+ */
+export const pendingAttachmentBlob = async (): Promise<string> => {
+  const find = () => sql<{ id: string }[]>`SELECT id FROM mail.message_part_blobs WHERE content_hash = ${PENDING_ATTACHMENT_HASH}`;
+  const [found] = await find();
+  if (found) return found.id;
+  await sql`
+    INSERT INTO mail.message_part_blobs (content_hash, byte_length, chunk_size, chunk_count, complete, created_at, database_copy)
+    VALUES (${PENDING_ATTACHMENT_HASH}, 0, ${DEFAULT_CHUNK_SIZE}, 0, false, 'infinity', false)
+    ON CONFLICT (content_hash) DO NOTHING
+  `;
+  const [created] = await find();
+  if (!created) throw new Error("Pending attachment blob is missing");
+  return created.id;
+};
+
 /**
  * The readable attachments of one message by content. It never finds the file of another message, whatever hash is asked for,
  * and leaves out a file that Mail marked as damaged, so nobody begins to read what cannot be completed.

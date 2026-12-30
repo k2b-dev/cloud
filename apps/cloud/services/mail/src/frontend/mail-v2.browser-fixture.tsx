@@ -197,6 +197,7 @@ const message = (
   flags: ["\\Seen"],
   keywords: [],
   hydrationStatus: "complete",
+  attachmentsState: "complete",
   remoteAvailable: true,
   folderId: "Inbox1",
   deletedOnServer: false,

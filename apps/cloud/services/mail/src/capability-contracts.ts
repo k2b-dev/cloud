@@ -209,10 +209,16 @@ export const MessageReadInputSchema = resourceReadInputSchema("mail.message", "L
     .boolean()
     .optional()
     .describe(
-      "Wait up to 30 seconds for message content. Repeat while pending within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
+      "Wait up to 30 seconds for the whole message, text and attachments. Repeat while hydrationStatus is not complete, within your original deadline. Terminal hydration failure returns MAIL_MESSAGE_HYDRATION_FAILED.",
+    ),
+  waitForText: z
+    .boolean()
+    .optional()
+    .describe(
+      "Wait up to 30 seconds for the text only. A large message has its text before its attachments; attachmentsState says whether they are loaded. waitForHydration takes precedence.",
     ),
 });
-export const MessageContentReadInputSchema = MessageReadInputSchema.omit({ waitForHydration: true })
+export const MessageContentReadInputSchema = MessageReadInputSchema.omit({ waitForHydration: true, waitForText: true })
   .extend({
     offset: z.number().int().nonnegative().default(0).describe("UTF-8 byte offset; continue with nextOffset."),
     length: z
@@ -503,7 +509,13 @@ export const AttachmentExtractionMetadataSchema = z
     updatedAt: TimestampSchema.nullable(),
   })
   .strict();
-export const AttachmentReadDataSchema = AttachmentDataSchema.extend({ extraction: AttachmentExtractionMetadataSchema }).strict();
+const AttachmentsStateSchema = z.enum(["complete", "loading", "failed", "too_large"]);
+export const AttachmentReadDataSchema = AttachmentDataSchema.extend({
+  extraction: AttachmentExtractionMetadataSchema,
+  state: AttachmentsStateSchema.optional().describe(
+    "Whether Mail has the file: loading until the message is complete, failed until a person loads it again, too_large when Mail never loads it.",
+  ),
+}).strict();
 export const AttachmentContentReadInputSchema = z
   .object({
     id: ResourceShortIdSchema.describe("Stable attachment ID."),
@@ -601,6 +613,9 @@ export const MessageDataSchema = MessageSummaryDataSchema.extend({
   bodyTruncated: z.boolean(),
   attachments: z.array(AttachmentDataSchema).max(50),
   attachmentsTruncated: z.boolean(),
+  attachmentsState: AttachmentsStateSchema.optional().describe(
+    "Whether the attachments can be opened. loading: they follow by themselves. failed: a person has to load them again. too_large: only the text is available.",
+  ),
   delivery: z
     .object({
       id: ResourceShortIdSchema,

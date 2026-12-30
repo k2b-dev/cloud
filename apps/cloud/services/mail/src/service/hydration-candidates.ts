@@ -1,6 +1,8 @@
 import type { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { ENVELOPE_BATCH_SIZE } from "./connectors/contract";
+import { isMessageTextStored } from "./message-text-state";
+import { LARGE_MESSAGE_BYTES } from "./text-first";
 
 /** Keep Postgres microseconds; converting the date to a JavaScript Date would lose progress. */
 export type HydrationPosition = { date: string; id: string };
@@ -118,6 +120,15 @@ export const directHydrationPrefixQuery = (db: typeof sql, mailboxId: string) =>
   `;
 };
 
+export type ImapHydrationCandidate = {
+  id: string;
+  uid: string | number;
+  uid_validity: string | number;
+  size_bytes: string | number;
+  /** Set for a large message whose text is not stored yet. */
+  first_text: { mimeStructure: unknown; knownCopy: boolean } | null;
+};
+
 /** Direct requests include their target without sorting or filtering an entire folder. */
 export const imapHydrationCandidatesQuery = (
   db: typeof sql,
@@ -135,7 +146,7 @@ export const imapHydrationCandidatesQuery = (
     ? db`SELECT ${columns} FROM mail.message_contents mc
         WHERE mc.mailbox_id = ${params.mailboxId}::uuid AND mc.id = ANY(${toPgUuidArray(params.candidateIds)}::uuid[])`
     : directHydrationPrefixQuery(db, params.mailboxId);
-  return db<{ id: string; uid: string | number; uid_validity: string | number }[]>`
+  return db<ImapHydrationCandidate[]>`
     WITH pending AS MATERIALIZED (${pending}), candidates AS (
       SELECT * FROM pending
       ${
@@ -146,7 +157,16 @@ export const imapHydrationCandidatesQuery = (
         WHERE mc.id = ${params.targetId}::uuid AND mc.mailbox_id = ${params.mailboxId}::uuid`
       }
     )
-    SELECT mc.id, rmr.uid, rmr.uid_validity
+    SELECT mc.id, rmr.uid, rmr.uid_validity, mc.size_bytes, (
+      SELECT jsonb_build_object('mimeStructure', large.mime_structure, 'knownCopy', EXISTS (
+        SELECT 1 FROM mail.message_contents known
+        WHERE known.mailbox_id = large.mailbox_id AND known.id <> large.id AND known.message_id IS NOT NULL
+          AND lower(known.message_id) = lower(large.message_id) AND known.size_bytes = large.size_bytes
+          AND ${isMessageTextStored(db`known`)}
+      ))
+      FROM mail.message_contents large
+      WHERE large.id = mc.id AND large.size_bytes > ${LARGE_MESSAGE_BYTES} AND NOT ${isMessageTextStored(db`large`)}
+    ) AS first_text
     FROM candidates mc
     JOIN mail.remote_message_refs rmr ON rmr.message_id = mc.id
       AND rmr.folder_id = ${params.folderId}::uuid AND rmr.stale_at IS NULL

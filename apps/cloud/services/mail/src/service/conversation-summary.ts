@@ -7,6 +7,7 @@ import { type MailRequestContext, userBackedActor } from "./auth";
 import { insertActivity, requireConversationCollaborationPermission } from "./collaboration";
 import { isUnsentOutboundMessage } from "./conversation-timeline";
 import { type MailActivityChange, mailLive } from "./live";
+import { isMessageTextStored } from "./message-text-state";
 
 type SqlClient = typeof sql;
 
@@ -167,7 +168,7 @@ const applyConversationSummaryInTransaction = async (params: {
         FROM mail.conversation_messages m
         JOIN mail.message_contents content ON content.id = m.message_id
         WHERE m.conversation_id = ${params.conversationId}::uuid
-          AND content.hydration_status = 'complete'
+          AND ${isMessageTextStored(sql`content`)}
           AND NOT ${isUnsentOutboundMessage(sql`m.message_id`)}
       `
     : [current];

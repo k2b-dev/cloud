@@ -5,22 +5,29 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { type BuiltMimeMessage, base64Lines, buildMimeMessage, type MimePart } from "../../test/fixtures/mime-message";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import * as arrivalText from "./arrival-text";
 import type { KilledTurn } from "./arrival-text.test-fixture";
+import { createPublicAttachmentLink } from "./attachment-links";
 import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { createActorCommand } from "./commands";
-import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
+import { type ConnectorEnvelope, imapSmtpConnector, MAX_IMAP_LITERAL_BYTES } from "./connectors";
 import { mergeConversations } from "./conversations";
+import { prepareDraftSeed } from "./drafts";
 import { createMailbox } from "./mailboxes";
+import { deleteAbandonedBlobUploads, deleteOrphanedBlobs } from "./message-blobs";
+import { requestMessageBody } from "./message-body-request";
 import { hydrateMessageFromSource, recordMissingMessageSources } from "./message-hydration";
+import { openMessageSource } from "./message-inspector";
+import { getMessage, openAttachment } from "./messages";
 import { materializeOutboundMessage } from "./outbound-message-projection";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import { acquireProviderLease, releaseProviderLease } from "./provider-operation-lock";
-import { syncFolderBatch } from "./sync-runtime";
+import { hydrateMessageBatch, syncFolderBatch } from "./sync-runtime";
 
 const DATE = new Date("2026-11-01T12:00:00Z");
 const noHeartbeat = async (): Promise<void> => undefined;
@@ -46,7 +53,7 @@ const verification = (account: string): ConnectorVerification => ({
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
 });
 
-type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer };
+type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer; section?: BuiltMimeMessage["section"] };
 type Folder = { id: string; path: string; mails: Mail[] };
 type Fixture = {
   account: string;
@@ -69,6 +76,9 @@ suiteFor(
   /** Every UID the turns asked the server a text for, in order. */
   let requested: number[] = [];
   /** How the server answers the one command for small sources; the default delivers all of them. */
+  /** The pieces that the jobs asked for, and what the server does before it answers one. */
+  let pieces: { uid: number; start: number; maxBytes: number }[] = [];
+  let beforePiece: ((piece: { uid: number; start: number }) => Promise<void>) | null = null;
   let answer: ((deliver: SourceStep, sources: Map<number, Buffer>, signal?: AbortSignal) => Promise<void>) | null = null;
 
   const folderOf = (account: string, path: string): Folder => {
@@ -189,6 +199,42 @@ suiteFor(
       },
     };
   };
+
+  /** A message above 1 MB: a text and a file of `fileBytes`, generated. */
+  const largeMail = (label: string, options: { fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {}): Mail => {
+    const messageId = `<${label}-${suffix}@example.test>`;
+    const file: MimePart = {
+      type: "application/pdf",
+      disposition: "attachment",
+      filename: `${label}.pdf`,
+      encoding: "base64",
+      content: base64Lines(Buffer.alloc(options.fileBytes ?? 900_000, label)),
+    };
+    const text: MimePart = { type: "text/plain", parameters: { charset: "utf-8" }, encoding: "8bit", content: `Text of ${label}` };
+    const built = buildMimeMessage(
+      [`Message-ID: ${messageId}`, "From: sender@example.test", "To: owner@example.test", `Subject: Subject ${label}`],
+      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [text, file] },
+    );
+    return {
+      source: built.source,
+      section: built.section,
+      envelope: {
+        ...mail(label).envelope,
+        sizeBytes: options.size ?? built.source.length,
+        mimeStructure: options.structure ?? built.structure,
+      },
+    };
+  };
+  const runJob = (fixture: Fixture) =>
+    hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId }, heartbeat: async () => undefined, resubmit: () => undefined });
+  const attachmentsOf = async (messageId: string) => [
+    ...(await sql<{ id: string; short_id: string; filename: string; loaded: boolean; status: string }[]>`
+      SELECT attachment.id, attachment.short_id, attachment.filename, blob.complete AS loaded, part.hydration_status AS status
+      FROM mail.attachments attachment JOIN mail.message_parts part ON part.id = attachment.part_id
+      JOIN mail.message_part_blobs blob ON blob.id = attachment.blob_id
+      WHERE attachment.message_id = ${messageId}::uuid
+    `),
+  ];
 
   type Stored = {
     id: string;
@@ -334,12 +380,24 @@ suiteFor(
         if (answer) return answer(deliver, sources, signal);
         for (const [uid, source] of sources) deliver(uid, source);
       }),
+      spyOn(imapSmtpConnector, "fetchMessageParts").mockImplementation(async (config, path, request) => {
+        const section = folderOf(config.username, path).mails[request.uid - 1]?.section;
+        return section ? new Map(request.parts.map(({ key }) => [key, section(key) ?? Buffer.alloc(0)])) : null;
+      }),
+      spyOn(imapSmtpConnector, "fetchSourcePiece").mockImplementation(async (config, path, request) => {
+        pieces.push({ uid: request.uid, start: request.start, maxBytes: request.maxBytes });
+        await beforePiece?.(request);
+        const source = folderOf(config.username, path).mails[request.uid - 1]?.source;
+        return source ? { bytes: source.subarray(request.start, request.start + request.maxBytes), size: source.length } : null;
+      }),
     );
   });
 
   afterEach(() => {
     answer = null;
     requested = [];
+    beforePiece = null;
+    pieces = [];
   });
 
   afterAll(async () => {
@@ -399,6 +457,270 @@ suiteFor(
     expect((await stored(fixture)).map((row) => row.hydration_status)).toEqual(["envelope", "complete"]);
     expect(await arrive(fixture.folders.Sent, mail("sent"))).toMatchObject({ withoutText: 1 });
     expect(requested).toEqual([2]);
+  });
+
+  test("a large message appears with its text, and its attachment follows under the same ID", async () => {
+    const fixture = await createFixture("first-text");
+    expect(await arrive(fixture.folders.INBOX, largeMail("first-text"))).toMatchObject({
+      imported: 1,
+      withoutText: 0,
+      attachmentsFollow: 1,
+    });
+    const [first] = await stored(fixture);
+    expect(first).toMatchObject({ hydration_status: "body", hydration_attempt: 0, work_status: "needs_action" });
+    expect(first!.plain_text?.trim()).toBe("Text of first-text");
+    expect(await received(fixture)).toEqual([first!.short_id]);
+    expect(await hydrationRequested(fixture)).toBe(true);
+    const [pending] = await attachmentsOf(first!.id);
+    expect(pending).toMatchObject({ filename: "first-text.pdf", loaded: false, status: "pending" });
+    const read = () => getMessage({ context, mailboxId: fixture.mailboxId, messageId: first!.id });
+    expect(await read()).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "body", attachmentsState: "loading", attachments: [{ id: pending!.id }] },
+    });
+
+    // Cleanup leaves what the message waits with.
+    await sql`UPDATE mail.message_part_blobs SET created_at = created_at - interval '10 days' WHERE complete`;
+    await deleteAbandonedBlobUploads();
+    await deleteOrphanedBlobs();
+    expect(await attachmentsOf(first!.id)).toHaveLength(1);
+
+    // Someone finishes the conversation while the attachment loads: it stays finished.
+    await sql`UPDATE mail.conversations SET work_status = 'done' WHERE id = (SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${first!.id}::uuid)`;
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(await stored(fixture)).toMatchObject([
+      { id: first!.id, hydration_status: "complete", hydration_attempt: 1, work_status: "done" },
+    ]);
+    expect(await attachmentsOf(first!.id)).toMatchObject([
+      { id: pending!.id, short_id: pending!.short_id, loaded: true, status: "complete" },
+    ]);
+    expect(await read()).toMatchObject({ ok: true, data: { hydrationStatus: "complete", attachmentsState: "complete" } });
+    expect(await received(fixture)).toHaveLength(1);
+  });
+
+  test("nothing goes out without an attachment that still loads", async () => {
+    const fixture = await createFixture("waiting");
+    await arrive(fixture.folders.INBOX, largeMail("waiting"));
+    const [message] = await stored(fixture);
+    const [attachment] = await attachmentsOf(message!.id);
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    const loading = { ok: false, error: { code: "ATTACHMENTS_LOADING", status: 409 } };
+    const [mailbox] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.mailboxes WHERE id = ${fixture.mailboxId}::uuid`;
+    expect(mailbox).toBeTruthy();
+    const identity = crypto.randomUUID();
+    await sql`
+      INSERT INTO mail.sender_identities (id, short_id, mailbox_id, label, from_address, status, is_default)
+      VALUES (${identity}::uuid, ${newShortId()}, ${fixture.mailboxId}::uuid, 'Sender', ${fixture.account}, 'verified', true)
+    `;
+    const [conversation] = await sql<
+      { conversation_id: string }[]
+    >`SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${message!.id}::uuid`;
+    const forward = (includeSourceAttachments: boolean) =>
+      prepareDraftSeed({
+        context,
+        mailboxId: fixture.mailboxId,
+        origin: {
+          kind: "compose",
+          input: {
+            senderIdentityId: identity,
+            to: [],
+            cc: [],
+            bcc: [],
+            subject: "Fwd: waiting",
+            body: "",
+            conversationId: conversation!.conversation_id,
+            intent: "forward",
+            sourceMessageId: message!.id,
+            includeSourceAttachments,
+            quoteSource: null,
+          },
+        },
+      });
+    const derive = (includeAttachments: boolean) =>
+      prepareDraftSeed({
+        context,
+        mailboxId: fixture.mailboxId,
+        origin: { kind: "derive", messageId: message!.id, input: { kind: "editable", senderIdentityId: identity, includeAttachments } },
+      });
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject(loading);
+    expect(await openMessageSource(parent)).toMatchObject(loading);
+    expect(await forward(true)).toMatchObject(loading);
+    expect(await derive(true)).toMatchObject(loading);
+    expect(
+      await createPublicAttachmentLink({
+        context,
+        mailboxId: fixture.mailboxId,
+        sourceKind: "message",
+        sourceId: message!.id,
+        attachmentId: attachment!.id,
+        input: { expiresAt: new Date(DATE.getTime() + 86_400_000 * 3650).toISOString() },
+      }),
+    ).toMatchObject(loading);
+    expect(await forward(false)).toMatchObject({ ok: true, data: { attachments: [] } });
+
+    await runJob(fixture);
+    expect(await forward(true)).toMatchObject({ ok: true, data: { attachments: [{ filename: "waiting.pdf" }] } });
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({ ok: true });
+  });
+
+  test("a large message without its structure is loaded as a whole", async () => {
+    const fixture = await createFixture("unstructured");
+    const large = largeMail("unstructured", { structure: {} });
+    expect(await arrive(fixture.folders.INBOX, large)).toMatchObject({ withoutText: 1, attachmentsFollow: 0 });
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "envelope", plain_text: null });
+    // Its attachments are unknown, which a reader must not take for "none".
+    expect(await getMessage({ context, mailboxId: fixture.mailboxId, messageId: message!.id })).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "envelope", attachmentsState: "loading", attachments: [] },
+    });
+    await runJob(fixture);
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "complete" });
+    expect((await stored(fixture))[0]!.plain_text?.trim()).toBe("Text of unstructured");
+    expect(await attachmentsOf(message!.id)).toMatchObject([{ filename: "unstructured.pdf", loaded: true }]);
+    const original = await openMessageSource({ context, mailboxId: fixture.mailboxId, messageId: message!.id });
+    expect(original).toMatchObject({ ok: true, data: { total: large.source.length } });
+  });
+
+  test("a message above the limit shows its text and is never downloaded", async () => {
+    const fixture = await createFixture("too-large");
+    const size = MAX_IMAP_LITERAL_BYTES + 1;
+    expect(await arrive(fixture.folders.INBOX, largeMail("too-large", { size }))).toMatchObject({ withoutText: 0, attachmentsFollow: 0 });
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "failed", hydration_attempt: 5, work_status: "needs_action" });
+    expect(message!.plain_text?.trim()).toBe("Text of too-large");
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "too_large" } });
+    const [attachment] = await attachmentsOf(message!.id);
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({
+      ok: false,
+      error: { code: "ATTACHMENTS_TOO_LARGE" },
+    });
+    expect(await hydrationRequested(fixture)).toBe(false);
+    expect(await requestMessageBody({ ...parent, retry: true })).toMatchObject({ ok: true, data: { state: "unavailable" } });
+    await runJob(fixture);
+    expect(pieces).toEqual([]);
+
+    // One that appeared without its text gets it from the job, and nothing more.
+    const older = await createFixture("too-large-later");
+    const parts = spyOn(imapSmtpConnector, "fetchMessageParts").mockResolvedValueOnce(null);
+    await arrive(older.folders.INBOX, largeMail("too-large-later", { size }));
+    expect(parts).toHaveBeenCalled();
+    expect(await stored(older)).toMatchObject([{ hydration_status: "envelope", plain_text: null }]);
+    await runJob(older);
+    expect(await stored(older)).toMatchObject([{ hydration_status: "failed", hydration_attempt: 5 }]);
+    expect((await stored(older))[0]!.plain_text?.trim()).toBe("Text of too-large-later");
+    expect(pieces).toEqual([]);
+  });
+
+  test("the texts of several large messages come before the first attachment", async () => {
+    const fixture = await createFixture("several");
+    const mails = [largeMail("several-1"), largeMail("several-2"), largeMail("several-3")];
+    const parts = spyOn(imapSmtpConnector, "fetchMessageParts")
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ withoutText: 3 });
+    expect(parts).toHaveBeenCalled();
+    let texts: (string | null)[] | undefined;
+    beforePiece = async () => {
+      texts ??= (await stored(fixture)).map((row) => row.plain_text?.trim() ?? null);
+    };
+    await runJob(fixture);
+    expect(texts).toEqual(["Text of several-1", "Text of several-2", "Text of several-3"]);
+    expect((await stored(fixture)).filter((row) => row.hydration_status === "complete")).toHaveLength(1);
+    expect(new Set(pieces.map((piece) => piece.uid)).size).toBe(1);
+  });
+
+  test("a piece that fails is loaded again, not the whole message", async () => {
+    const fixture = await createFixture("piece");
+    const large = largeMail("piece", { fileBytes: 3_000_000 });
+    await arrive(fixture.folders.INBOX, large);
+    let failures = 1;
+    beforePiece = async ({ start }) => {
+      if (start === 0 || failures === 0) return;
+      failures -= 1;
+      throw Object.assign(new Error("Connection not available"), { code: "NoConnection" });
+    };
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(failures).toBe(0);
+    expect(pieces.filter((piece) => piece.start === 0)).toHaveLength(1);
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "complete", hydration_attempt: 1 });
+    const [source] = await sql<{ source_hash: string }[]>`SELECT source_hash FROM mail.message_contents WHERE id = ${message!.id}::uuid`;
+    expect(source!.source_hash).toBe(createHash("sha256").update(large.source).digest("hex"));
+  });
+
+  test("attachments that failed say so, keep the text, and can be loaded again", async () => {
+    const fixture = await createFixture("failed");
+    await arrive(fixture.folders.INBOX, largeMail("failed"));
+    const [message] = await stored(fixture);
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    await sql`UPDATE mail.message_contents SET hydration_attempt = 4 WHERE id = ${message!.id}::uuid`;
+    await recordMissingMessageSources([message!.id], { remoteResourceId: fixture.resourceId, generation: 1 });
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "failed", hydration_attempt: 5, work_status: "needs_action" });
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "failed" } });
+    const [attachment] = await attachmentsOf(message!.id);
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({
+      ok: false,
+      error: { code: "ATTACHMENTS_LOAD_FAILED" },
+    });
+    expect(await requestMessageBody({ ...parent, retry: false })).toMatchObject({ ok: true, data: { state: "loaded" } });
+    expect(await requestMessageBody({ ...parent, retry: true })).toMatchObject({ ok: true, data: { state: "requested" } });
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "loading" } });
+    await runJob(fixture);
+    expect(await getMessage(parent)).toMatchObject({
+      ok: true,
+      data: { attachmentsState: "complete", attachments: [{ id: attachment!.id }] },
+    });
+  });
+
+  test("a person's action gets the mailbox between two pieces, and the download goes on where it was", async () => {
+    const fixture = await createFixture("turns");
+    await arrive(fixture.folders.INBOX, largeMail("turns", { fileBytes: 3_000_000 }));
+    const waiter = `command:${crypto.randomUUID()}`;
+    const lineUp = () => acquireProviderLease({ resource: fixture.resourceId, waiter, priority: "command", ttlMs: 10_000 });
+    const loading = Promise.withResolvers<void>();
+    beforePiece = async ({ start }) => {
+      if (start > 0) return;
+      expect((await lineUp()).lock).toBeFalsy();
+      loading.resolve();
+    };
+    const job = runJob(fixture);
+    await loading.promise;
+    let action = await lineUp();
+    while (!action.lock) {
+      await Bun.sleep(20);
+      action = await lineUp();
+    }
+    const before = pieces.length;
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "hydrating" });
+    expect(await getMessage({ context, mailboxId: fixture.mailboxId, messageId: (await stored(fixture))[0]!.id })).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "body", attachmentsState: "loading" },
+    });
+    await Bun.sleep(300);
+    // The download waits for its turn.
+    expect(pieces).toHaveLength(before);
+    await releaseProviderLease(action.lock);
+    expect(await job).toMatchObject({ hydrated: true });
+    expect(pieces.filter((piece) => piece.start === 0)).toHaveLength(1);
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "complete", hydration_attempt: 1 });
+    // The lease is free again.
+    const after = await lineUp();
+    expect(after.lock).toBeTruthy();
+    if (after.lock) await releaseProviderLease(after.lock);
+  });
+
+  test("a large copy of a known message shows no second text", async () => {
+    const fixture = await createFixture("copy");
+    const large = largeMail("copy");
+    await arrive(fixture.folders.INBOX, large);
+    await runJob(fixture);
+    await arrive(fixture.folders.Archive, large);
+    expect((await stored(fixture)).filter((row) => row.plain_text !== null)).toHaveLength(1);
+    await runJob(fixture);
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", placements: 2 }]);
   });
 
   test("texts that do not come within three seconds leave their messages visible", async () => {
@@ -492,7 +814,8 @@ suiteFor(
     const real = arrivalText.loadArrivalTexts;
     const damaged = spyOn(arrivalText, "loadArrivalTexts").mockImplementation(async (params) => {
       const texts = new Map(await real(params));
-      const text = texts.get("1")!;
+      const text = texts.get("1");
+      if (!text?.source) throw new Error("The small message arrives whole");
       texts.set("1", { ...text, source: { ...text.source, id: crypto.randomUUID() } });
       return texts;
     });
