@@ -23,6 +23,7 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { testCaller, testIdentity } from "./access.test-fixture";
+import * as auditErasure from "./audit-erasure";
 import { cleanBaseBackups, createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import * as contentDestruction from "./content-destruction";
 import { reconcileCopyDestruction, reviewAuditImages, reviewRetainedCopies } from "./content-destruction";
@@ -40,6 +41,7 @@ import {
   stopV2Destructions,
   submitDestruction,
 } from "./destruction-jobs";
+import * as destructionState from "./destruction-state";
 import { beginAuditDestruction, checkDestructionRestore, prepareAuditDestruction, resetUnstartedContent } from "./destruction-state";
 import { PlatformHost } from "./platform-store";
 import * as records from "./records";
@@ -1582,6 +1584,129 @@ describe("Grids durable destruction jobs", () => {
       });
       expect(await f.base.getTrashed("entry", 2)).toBeNull();
     });
+
+  const lostAnswer = () => new GridsDbError("The answer was lost", "unavailable");
+  /** Where a removal of audit images or of a copy ends early, and what its confirmation says then. */
+  const cuts: {
+    at: string;
+    kind: "audit_images" | "copy";
+    steps?: number;
+    left: string | null;
+    schemaChanges?: true;
+    cut: () => { mockRestore: () => void };
+  }[] = [
+    {
+      at: "the images are confirmed and not begun",
+      kind: "audit_images",
+      left: "pending",
+      cut: () => spyOn(destructionState, "beginAuditDestruction").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are begun and nothing says how it went",
+      kind: "audit_images",
+      left: "unknown",
+      cut: () => spyOn(auditErasure, "eraseConfirmedAuditImages").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are cleared and the storage did not answer",
+      kind: "audit_images",
+      left: "unknown",
+      cut: () => spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are cleared, the storage did not answer, and the schema changes",
+      kind: "audit_images",
+      left: "unknown",
+      schemaChanges: true,
+      cut: () => spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is confirmed and not archived",
+      kind: "copy",
+      steps: 1,
+      left: "pending",
+      cut: () => spyOn(PlatformHost.prototype, "exists").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is archived and still there",
+      kind: "copy",
+      left: "unknown",
+      cut: () => spyOn(PlatformHost.prototype, "remove").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is gone and the storage did not answer",
+      kind: "copy",
+      left: "unknown",
+      cut: () => {
+        const remove = PlatformHost.prototype.remove;
+        return spyOn(PlatformHost.prototype, "remove").mockImplementation(async function (this: PlatformHost, ...args) {
+          await remove.apply(this, args);
+          throw lostAnswer();
+        });
+      },
+    },
+    ...(["audit_images", "copy"] as const).map((kind) => ({
+      at: `nothing is confirmed yet for the ${kind === "copy" ? "copy" : "images"}`,
+      kind,
+      left: null,
+      cut: () => spyOn(contentDestruction, "destroyContentTarget").mockRejectedValue(lostAnswer()),
+    })),
+    ...(["audit_images", "copy"] as const).map((kind) => ({
+      at: `the ${kind === "copy" ? "copy is" : "images are"} removed and the job did not hear of it`,
+      kind,
+      left: "destroyed",
+      cut: () => {
+        const destroy = contentDestruction.destroyContentTarget;
+        return spyOn(contentDestruction, "destroyContentTarget").mockImplementation(async (...args) => {
+          const result = await destroy(...args);
+          if (result.ok && result.data) throw lostAnswer();
+          return result;
+        });
+      },
+    })),
+  ];
+  for (const { at, kind, steps = 0, left, schemaChanges, cut } of cuts)
+    for (const from of ["program", "browser"] as const)
+      jobTest(`${at}: Anna began in the ${from} and finishes in the other place`, async () => {
+        const f = await fixture(1);
+        const target = kind === "copy" ? await copyTarget(f) : await imageTarget(f);
+        const input = { ...f.input, items: [target] };
+        setSystemTime(new Date("2026-12-12T12:00:00Z"));
+        const { account, program } = await annasProgram();
+        const [begins, finishes] = from === "program" ? [program, caller] : [caller, program];
+        const confirmedBy = from === "program" ? `service_account:${account.id}` : `account:${anna.id}`;
+        const confirmations = async () => [
+          ...(await sql`SELECT state,created_by FROM grids.content_destructions WHERE base_id=${f.id}::uuid`),
+        ];
+        const hold = () => createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional review" }, caller);
+        expect(await createDestruction(f.id, input, begins)).toMatchObject({ ok: true });
+        for (let step = 0; step < steps; step++) await runDestruction(input.id, 1, context());
+        const lost = cut();
+        try {
+          expect(await finishSteps(input.id)).toMatchObject({ status: "failed" });
+        } finally {
+          lost.mockRestore();
+        }
+        expect(await confirmations()).toEqual(left ? [{ state: left, created_by: confirmedBy }] : []);
+        if (left === "unknown") expect(await hold()).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+        if (from === "program") await sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
+        // The old selection cannot run again after this. Only its receipts prove what was done.
+        if (schemaChanges)
+          await applySchema(
+            f.base,
+            { id: `account:${anna.id}` },
+            { version: 3, tables: f.base.schema.tables.map((table) => ({ ...table, label: "Renamed entries" })) },
+            { expectVersion: 2, backupName: "metadata-only" },
+          );
+
+        expect(await retryDestruction(f.id, input.id, finishes)).toMatchObject({ ok: true });
+        expect(await finishSteps(input.id, 2)).toMatchObject({ status: "done", created_by: confirmedBy, results: [{ state: "done" }] });
+        expect(await confirmations()).toEqual([{ state: "destroyed", created_by: confirmedBy }]);
+        if (target.kind === "copy") expect(await new PlatformHost(async () => 1_048_576).exists(target.object)).toBe(false);
+        else expect(await f.base.store.query("SELECT DISTINCT actor FROM grids_audit_erasures")).toEqual([{ actor: confirmedBy }]);
+        // Nothing stays locked behind the finished removal.
+        expect(await hold()).toMatchObject({ ok: true });
+      });
 
   jobTest("a person loses Manage between two items, for the browser and for the program", async () => {
     for (const by of [caller, (await annasProgram()).program]) {

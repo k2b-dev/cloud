@@ -43,6 +43,7 @@ import { v2FileActions } from "./file-capabilities";
 import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { listRecords } from "./record-list";
 import { createRecord, getRecord, listTrashedRecords, recordHistory } from "./records";
+import { createHold, releaseHold } from "./retention";
 import { installRetentionGuards } from "./retention-guard";
 import { searchBases } from "./search";
 import { deleteSaved, listSaved, runSql, SAVED_MAX, saveSql } from "./sql";
@@ -501,6 +502,16 @@ describe("Service accounts in Grids", () => {
         const file = { scan: written.data.file!.ref };
         expect(await createRecord(open.id, "entry", file, alone())).toMatchObject({ ok: false, error: { code: "FILE_UNCLAIMED" } });
         expect(status(await createRecord(open.id, "entry", file, begins!()))).toBe(200);
+
+        // A hold and its release that did not answer are sent again from the other place.
+        const hold = { id: testUuid(), scope: { type: "base" as const }, reason: "Fictional review" };
+        const release = { reason: "Review complete" };
+        expect(status(await createHold(open.id, hold, begins!()))).toBe(200);
+        expect(status(await createHold(open.id, hold, goesOn!()))).toBe(200);
+        expect(status(await createHold(open.id, hold, manager))).toBe(409);
+        expect(status(await releaseHold(open.id, hold.id, release, begins!()))).toBe(200);
+        expect(status(await releaseHold(open.id, hold.id, release, goesOn!()))).toBe(200);
+        expect(status(await releaseHold(open.id, hold.id, release, manager))).toBe(409);
       }
 
       // An upload from before this rule carries the account and its subject in its key. The same request still finds it.
