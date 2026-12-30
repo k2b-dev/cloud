@@ -1,10 +1,12 @@
 import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import * as arrivalText from "./arrival-text";
+import type { KilledTurn } from "./arrival-text.child-suite";
 import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { createActorCommand } from "./commands";
@@ -659,4 +661,54 @@ suiteFor(
     expect((await received(fixture)).toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
     expect(await deadlocks()).toBe(before);
   }, 60_000);
+
+  for (const stopAt of ["fetch", "read", "transaction", "committed"] as const) {
+    test(`a process killed at "${stopAt}" loses no message and repeats none`, async () => {
+      const fixture = await createFixture(`killed-${stopAt}`);
+      const mails = [mail(`killed-${stopAt}-1`), mail(`killed-${stopAt}-2`)];
+      const turn: KilledTurn = {
+        stopAt,
+        databaseUrl: process.env.DATABASE_URL!,
+        namespace: process.env.SYNC_NAMESPACE!,
+        folderId: fixture.folders.INBOX.id,
+        folderStableKey: "INBOX:10",
+        mails: mails.map(({ envelope: { internalDate, sentAt: _sentAt, ...envelope }, source }) => ({
+          envelope,
+          date: internalDate.toISOString(),
+          source: source.toString("base64"),
+        })),
+      };
+      const root = resolve(import.meta.dir, "../../../../../..");
+      const child = Bun.spawn(
+        [process.execPath, "--no-env-file", "test", resolve(import.meta.dir, "arrival-text.child-suite.ts")],
+        { cwd: root, env: { ...process.env, MAIL_ARRIVAL_KILLED_TURN: JSON.stringify(turn) }, stdout: "pipe", stderr: "pipe" },
+      );
+      const errors = new Response(child.stderr).text();
+      let output = "";
+      try {
+        for await (const chunk of child.stdout) {
+          output += Buffer.from(chunk).toString();
+          if (output.includes("REACHED")) break;
+        }
+      } finally {
+        child.kill("SIGKILL");
+        await child.exited;
+      }
+      expect(output.includes("REACHED"), output.includes("REACHED") ? "" : `${output}\n${await errors}`).toBe(true);
+      const lease = /^LEASE (.+)$/m.exec(output)?.[1];
+      await releaseProviderLease(JSON.parse(lease!));
+
+      const committed = stopAt === "committed";
+      expect((await stored(fixture)).map((row) => row.hydration_status)).toEqual(committed ? ["complete", "complete"] : []);
+      expect(await received(fixture)).toHaveLength(committed ? 2 : 0);
+      expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ imported: committed ? 0 : 2, withoutText: 0 });
+      expect(requested).toHaveLength(committed ? 0 : 2);
+      const rows = await stored(fixture);
+      expect(rows).toMatchObject([
+        { hydration_status: "complete", placements: 1 },
+        { hydration_status: "complete", placements: 1 },
+      ]);
+      expect((await received(fixture)).toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
+    }, 60_000);
+  }
 });
