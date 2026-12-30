@@ -101,16 +101,40 @@ const createFunctions = (db: SQL) => {
           END IF;
           RETURN NULL;`,
         ),
+        define(
+          "refuse_agent_job_in_foreign_chat",
+          "",
+          // Without a lock: an agent that stands at a chat stays there, see below.
+          `IF NOT EXISTS (SELECT 1 FROM ai.conversations WHERE id = NEW.conversation_id AND agent_id = NEW.agent_id) THEN
+            ${refuse("A job and its chat belong to the same agent")}
+          END IF;
+          RETURN NULL;`,
+        ),
+        define(
+          "refuse_chat_agent_change",
+          "",
+          // It does not look for jobs. Two transactions at the same moment might not see each other's rows.
+          `IF OLD.agent_id IS NOT NULL AND NEW.agent_id IS DISTINCT FROM OLD.agent_id THEN
+            ${refuse("A chat keeps its agent")}
+          END IF;
+          RETURN NULL;`,
+        ),
       ].join("\n"),
     )
     .simple();
 };
 
-const TRIGGERS: Record<string, string> = {
-  agent_job_step: "BEFORE INSERT OR UPDATE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.check_agent_job_step()",
-  agent_job_giver: "AFTER INSERT ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_unknown_agent_job_giver()",
-  agent_job_kept: "AFTER DELETE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_delete()",
-};
+const TRIGGERS: [table: string, name: string, definition: string][] = [
+  ["ai.agent_jobs", "agent_job_step", "BEFORE INSERT OR UPDATE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.check_agent_job_step()"],
+  ["ai.agent_jobs", "agent_job_giver", "AFTER INSERT ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_unknown_agent_job_giver()"],
+  ["ai.agent_jobs", "agent_job_kept", "AFTER DELETE ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_delete()"],
+  ["ai.agent_jobs", "agent_job_chat", "AFTER INSERT ON ai.agent_jobs FOR EACH ROW EXECUTE FUNCTION ai.refuse_agent_job_in_foreign_chat()"],
+  [
+    "ai.conversations",
+    "chat_agent_kept",
+    "AFTER UPDATE OF agent_id ON ai.conversations FOR EACH ROW EXECUTE FUNCTION ai.refuse_chat_agent_change()",
+  ],
+];
 
 /**
  * What can point to a job, with the constraint that lets it point only to a job of its own chat.
@@ -148,6 +172,8 @@ const linkToJob = async (db: SQL, table: string, constraint: string) => {
  * - It keeps the plain id of who gave it, without a foreign key. The person or the account must exist when the job is
  *   created and can be deleted later. The id then stays, so no exception to the rule above is needed.
  * - A message and a turn point only to a job of their own chat.
+ * - Its chat belongs to its agent, and stays there: a chat of today can get an agent, and a chat that has one keeps it. So a
+ *   new job only reads its chat. It writes nothing there, and nobody is told that the chat has changed.
  */
 export const migrateAgentJobs = async (db: SQL): Promise<void> => {
   const [installed] = await db<{ exists: boolean }[]>`SELECT to_regclass('ai.agent_jobs') IS NOT NULL AS exists`;
@@ -162,7 +188,6 @@ export const migrateAgentJobs = async (db: SQL): Promise<void> => {
     { name: "idx_ai_agent_jobs_chat", definition: "(conversation_id, finished_at)" },
   ]);
   await createFunctions(db);
-  for (const [name, definition] of Object.entries(TRIGGERS))
-    await replaceTrigger(db, "ai.agent_jobs", name, `CREATE TRIGGER ${name} ${definition}`);
+  for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
   for (const [table, constraint] of Object.entries(LINKS)) await linkToJob(db, table, constraint);
 };

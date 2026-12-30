@@ -12,8 +12,8 @@ apps/cloud/services/filesv2/src/service/activity-export.ts | 4
 apps/cloud/services/filesv2/src/service/activity-reader.ts | 4
 apps/cloud/services/filesv2/src/service/admin-history-read.ts | 2
 apps/cloud/services/filesv2/src/service/configuration.ts | 2
-apps/cloud/services/filesv2/src/service/index.ts | 16
-apps/cloud/services/filesv2/src/service/machine-access.ts | 46
-apps/cloud/services/filesv2/src/service/s3-archive.ts | 4
+apps/cloud/services/filesv2/src/service/index.ts | 14
+apps/cloud/services/filesv2/src/service/machine-access.ts | 40
+apps/cloud/services/filesv2/src/service/s3-archive.ts | 3
 apps/cloud/services/filesv2/src/service/sharing.ts | 13
 apps/cloud/services/filesv2/src/service/templates.ts | 9

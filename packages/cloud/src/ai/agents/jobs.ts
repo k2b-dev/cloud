@@ -78,8 +78,8 @@ const toJob = (row: Job): Job => ({ ...row, ceiling: readLimit(row.ceiling) });
  * source, `sourceId` and giver. Throws `JobKeyConflict` when the job with this key has other content: another text, other
  * files, another chat or another limit. Of several calls at the same moment one creates the job and all get it.
  *
- * A transaction that also writes in the chat locks the chat before it calls this, as the queue does. Two that lock it only
- * afterward would wait for each other.
+ * The chat must belong to the agent, or the database refuses the job. A transaction that also writes in the chat locks the
+ * chat before it calls this, as the queue does. Two that lock it only afterward would wait for each other.
  *
  * It checks no rights: ask the rule for chats (#7320) first.
  */

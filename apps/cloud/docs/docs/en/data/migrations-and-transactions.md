@@ -156,6 +156,9 @@ For correctness constraints, use synchronous migration DDL before workers start.
 and ends that call. To continue after one table fails, call the wrapper once
 per table and await those calls in sequence inside your background task.
 
+Several migrations of one process may each call the wrapper for the same table.
+A later call starts when the earlier builds at that table have ended.
+
 By default, the platform mutex `cloud:index-build` serializes builds by table
 within the process Sync namespace. The platform owns this mutex, so every
 application can open it. Both helpers accept an optional

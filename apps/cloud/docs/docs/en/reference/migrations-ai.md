@@ -57,12 +57,26 @@ with plain SQL:
 An account ends with its agent. A personal agent ends with its person. You cannot delete
 the row of an account that still has an agent.
 
+The table of chats, `ai.conversations`, gets two columns. Both are empty in every chat
+until a later release:
+
+| Column | What it holds |
+| --- | --- |
+| `agent_id` | The agent of the chat. The chat ends with the agent |
+| `private_to` | The person of a private chat with a shared agent. The chat ends with the person |
+
+A chat that has an agent keeps it. The database refuses another agent or none.
+
+Core adds the columns without reading the table. It builds their two indexes after the
+start, while people keep writing in their chats.
+
 For a job, the database refuses:
 
 - a change of its agent, chat, source, key, content hash, giver or sign-in limit
 - a change of state that is not in the table below, and every change after the end
 - an end without a result or a reason, and a second result
 - deleting it while its chat and its agent exist
+- a chat that belongs to another agent or to none
 
 | From | To |
 | --- | --- |

@@ -1,6 +1,9 @@
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
+import { buildConcurrentIndexesInBackground } from "../../services/concurrent-index";
+import { logger } from "../../services/logging";
 import { createIndexes, replaceTrigger, withTableLock } from "../../services/migration-ddl";
+import { AGENT_CHAT_INDEXES, migrateChatColumns } from "./chat-columns-migrate";
 import { AGENT_ACCESS_LEVELS, AGENT_PLACE_LEVELS, AGENT_RESOURCE_TYPE, AGENT_RULE_LEVELS } from "./contracts";
 import { migrateAgentJobs } from "./jobs-migrate";
 
@@ -207,5 +210,9 @@ export const migrateCloudAgents = async (db: SQL = sql): Promise<void> => {
   await createIndexes(db, "ai.agent_access", [{ name: "idx_ai_agent_access_access", definition: "(access_id)" }]);
   await createFunctions(db);
   for (const [table, name, definition] of TRIGGERS) await replaceTrigger(db, table, name, `CREATE TRIGGER ${name} ${definition}`);
+  await migrateChatColumns(db);
   await migrateAgentJobs(db);
+  // Always last. A build holds `ai.conversations` until every older transaction in the database has ended, so a step that needs
+  // a lock on that table belongs above this line.
+  void buildConcurrentIndexesInBackground(AGENT_CHAT_INDEXES, { db, log: logger("ai:agents"), purpose: "chats of agents" });
 };

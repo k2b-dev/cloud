@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import type { TransactionSQL } from "bun";
+import type { SQL, TransactionSQL } from "bun";
 import { databaseSuite, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { sql } from "../../runtime/clients";
 import type { SignInLimit } from "../../server/middleware/auth";
@@ -113,18 +113,21 @@ databaseSuite()("jobs of agents", () => {
   const row = async (id: string) => (await sql`SELECT to_jsonb(job) AS row FROM ai.agent_jobs job WHERE id = ${id}::uuid`.values())[0]?.[0];
   const set = (id: string, values: string) => answer(sql.unsafe(`UPDATE ai.agent_jobs SET ${values} WHERE id = '${id}'`));
   const create = (input: NewJob) => sql.begin((tx) => createJob(tx, input));
-  const newJob = async (input: Partial<NewJob> = {}): Promise<NewJob> => ({
-    source: "message",
-    sourceId: null,
-    key: "example-key",
-    ceiling: null,
-    content: [{ type: "text", text: "Check the offer" }],
-    files: [{ path: "offer.pdf", version: 1 }],
-    ...input,
-    agentId: input.agentId ?? (await agents.addTeam()).id,
-    conversationId: input.conversationId ?? (await jobs.addChat()),
-    givenBy: input.givenBy ?? { kind: "person", id: await agents.addPerson() },
-  });
+  const newJob = async (input: Partial<NewJob> = {}): Promise<NewJob> => {
+    const agentId = input.agentId ?? (await agents.addTeam()).id;
+    return {
+      source: "message",
+      sourceId: null,
+      key: "example-key",
+      ceiling: null,
+      content: [{ type: "text", text: "Check the offer" }],
+      files: [{ path: "offer.pdf", version: 1 }],
+      ...input,
+      agentId,
+      conversationId: input.conversationId ?? (await jobs.addChat(agentId)),
+      givenBy: input.givenBy ?? { kind: "person", id: await agents.addPerson() },
+    };
+  };
   const conflict = async (input: NewJob) => {
     const error = await create(input).then(
       () => null,
@@ -310,7 +313,7 @@ databaseSuite()("jobs of agents", () => {
     });
     expect(await create(structuredClone(input))).toEqual({ job, created: false });
 
-    const elsewhere = await jobs.addChat();
+    const elsewhere = await jobs.addChat(input.agentId);
     for (const other of [
       { content: [{ type: "text", text: "Check the other offer" }] },
       { files: [{ path: "offer.pdf", version: 2 }] },
@@ -354,7 +357,7 @@ databaseSuite()("jobs of agents", () => {
       { source: "trigger", sourceId: "monday" },
       { source: "trigger", sourceId: "friday" },
       { source: "plugin", sourceId: "monday" },
-      { agentId: helper.id },
+      { agentId: helper.id, conversationId: await jobs.addChat(helper.id) },
     ] satisfies Partial<NewJob>[];
     const ids = [own.job.id];
     for (const other of others) {
@@ -453,9 +456,10 @@ databaseSuite()("jobs of agents", () => {
   });
 
   test("the open jobs of a chat are those that have not ended", async () => {
-    const conversationId = await jobs.addChat();
+    const agentId = (await agents.addTeam()).id;
+    const conversationId = await jobs.addChat(agentId);
     const added: Job[] = [];
-    for (const state of JOB_STATES) added.push(await jobs.add({ state, conversationId }));
+    for (const state of JOB_STATES) added.push(await jobs.add({ state, agentId, conversationId }));
     await jobs.add();
     expect(await sql.begin((tx) => listOpenJobs(tx, conversationId))).toEqual(added.filter(({ state }) => !isEnd(state)));
   });
@@ -510,15 +514,101 @@ databaseSuite()("jobs of agents", () => {
     expect(await sql`DELETE FROM ai.conversations WHERE id = ${inChat.conversationId}::uuid RETURNING id`).toHaveLength(1);
     expect(await sql`DELETE FROM ai.agents WHERE id = ${ofAgent.agentId}::uuid RETURNING id`).toHaveLength(1);
     expect([await read(inChat.id), await read(ofAgent.id)]).toEqual([null, null]);
-    // The chat of today stays without its agent, and so do its message and its turn.
-    expect(await sql`SELECT job_id FROM ai.queued_messages WHERE id = ${message}::uuid`.values()).toEqual([[null]]);
-    expect(await sql`SELECT job_id FROM ai.turns WHERE id = ${turn}::uuid`.values()).toEqual([[null]]);
+    // The chat goes with its agent, and with it its message and its turn.
+    expect(await sql`SELECT id FROM ai.conversations WHERE id = ${ofAgent.conversationId}::uuid`.values()).toEqual([]);
+    expect(await sql`SELECT id FROM ai.queued_messages WHERE id = ${message}::uuid`.values()).toEqual([]);
+    expect(await sql`SELECT id FROM ai.turns WHERE id = ${turn}::uuid`.values()).toEqual([]);
 
     // A personal agent ends with its person, and its jobs with it.
     const anna = await agents.addPerson();
     const personal = await jobs.add({ agentId: (await agents.addPersonal(anna)).id, givenBy: { kind: "person", id: anna } });
     await sql`DELETE FROM auth.users WHERE id = ${anna}::uuid`;
     expect(await read(personal.id)).toBeNull();
+  });
+
+  test("a job and its chat belong to the same agent, whoever writes and also at the same moment", async () => {
+    const [FOREIGN, KEPT] = ["23514 A job and its chat belong to the same agent", "23514 A chat keeps its agent"];
+    const [own, other] = [await agents.addTeam(), await agents.addTeam()];
+    const [chat, ofOther, ofToday] = [await jobs.addChat(own.id), await jobs.addChat(other.id), await jobs.addChat()];
+    const person = await agents.addPerson();
+    const write = (db: SQL, conversationId: string) =>
+      db`INSERT INTO ai.agent_jobs (agent_id, conversation_id, source, key, input_hash, given_by_kind, given_by_id)
+        VALUES (${own.id}::uuid, ${conversationId}::uuid, 'message', ${crypto.randomUUID()}, ${"0".repeat(64)}, 'person', ${person}::uuid)`;
+    const move = (db: SQL, conversationId: string, agentId: string | null) =>
+      db`UPDATE ai.conversations SET agent_id = ${agentId}::uuid WHERE id = ${conversationId}::uuid`;
+
+    for (const foreign of [ofOther, ofToday]) expect(await answer(write(sql, foreign))).toBe(FOREIGN);
+    expect(await answer(write(sql, chat))).toBe("accepted");
+    for (const agentId of [other.id, null]) expect(await answer(move(sql, chat, agentId))).toBe(KEPT);
+    expect(await answer(move(sql, chat, own.id))).toBe("accepted");
+
+    for (const level of ["READ COMMITTED", "REPEATABLE READ"]) {
+      const [early, late, given] = [await jobs.addChat(own.id), await jobs.addChat(own.id), await jobs.addChat()];
+      const one = await sql.reserve();
+      try {
+        const begin = async () => {
+          await one.unsafe(`BEGIN ISOLATION LEVEL ${level}`).simple();
+          await one`SELECT 1`.simple();
+        };
+        // The job is there, and nobody else can see it yet.
+        await begin();
+        await write(one, early);
+        expect(await answer(move(sql, early, other.id)), level).toBe(KEPT);
+        await one`COMMIT`.simple();
+        // The change began before the job, and does not see it.
+        await begin();
+        await write(sql, late);
+        expect(await answer(move(one, late, other.id)), level).toBe(KEPT);
+        await one`ROLLBACK`.simple();
+        // The chat is just getting its agent.
+        await begin();
+        await move(one, given, own.id);
+        expect(await answer(write(sql, given)), level).toBe(FOREIGN);
+        await one`COMMIT`.simple();
+        expect(await answer(write(sql, given)), level).toBe("accepted");
+      } finally {
+        await one`ROLLBACK`.simple();
+        one.release();
+      }
+    }
+    expect(
+      await sql`SELECT count(*)::int FROM ai.agent_jobs job JOIN ai.conversations chat ON chat.id = job.conversation_id
+        WHERE chat.agent_id IS DISTINCT FROM job.agent_id`.values(),
+    ).toEqual([[0]]);
+  });
+
+  test("a new job changes nothing at its chat, tells nobody, and does not wait for somebody who uses the chat", async () => {
+    const agentId = (await agents.addTeam()).id;
+    const { id } = await aiConversations.createConversation({ ownerUserId: await agents.addPerson() });
+    await sql`UPDATE ai.conversations SET agent_id = ${agentId}::uuid WHERE id = ${id}::uuid`;
+    // `xmin` changes with every write of the row, also one that leaves all values as they are.
+    const chat = async () => (await sql`SELECT xmin::text, to_jsonb(c) FROM ai.conversations c WHERE id = ${id}::uuid`.values())[0];
+    const told = async () => (await sql`SELECT id::text FROM events.outbox ORDER BY 1`.values()).length;
+    const [before, count] = [await chat(), await told()];
+    const input = await newJob({ agentId, conversationId: id });
+    const { job } = await create(input);
+    await sql.begin((tx) => changeJobState(tx, job.id, "queued", "running"));
+    await sql.begin((tx) => finishJob(tx, job.id, ENDS.done));
+    expect(await chat()).toEqual(before);
+    expect(await told()).toBe(count);
+
+    const user = await sql.reserve();
+    try {
+      await user`BEGIN`.simple();
+      await user`UPDATE ai.conversations SET title = 'Renamed', last_used_at = now() WHERE id = ${id}::uuid`;
+      const meanwhile = await sql.begin(async (tx) => {
+        await tx`SET LOCAL lock_timeout = '2s'`.simple();
+        return createJob(tx, { ...input, key: "meanwhile" });
+      });
+      expect(meanwhile.created).toBe(true);
+      await user`COMMIT`.simple();
+    } finally {
+      await user`ROLLBACK`.simple();
+      user.release();
+    }
+    // What a person does there is told, so the count above would have seen it.
+    expect(await told()).toBeGreaterThan(count);
+    await sql`DELETE FROM ai.conversations WHERE id = ${id}::uuid`;
   });
 
   test("a message and a turn point only to a job of their own chat", async () => {
@@ -565,14 +655,17 @@ databaseSuite()("jobs of agents", () => {
         WHERE attrelid IN ('ai.turns'::regclass, 'ai.queued_messages'::regclass) AND attname = 'job_id'
       UNION ALL SELECT 'constraint', conname, oid::text || ' ' || xmin FROM pg_constraint
         WHERE connamespace = 'ai'::regnamespace AND conname ~ '(agent_job|_job_fkey)'
-      UNION ALL SELECT 'trigger', tgname, oid::text || ' ' || xmin FROM pg_trigger WHERE NOT tgisinternal AND tgrelid = to_regclass('ai.agent_jobs')
-      UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ 'agent_job'
+      UNION ALL SELECT 'trigger', tgname, oid::text || ' ' || xmin FROM pg_trigger WHERE NOT tgisinternal AND tgname ~ '^(agent_job|chat_agent)'
+      UNION ALL SELECT 'function', proname, oid::text FROM pg_proc WHERE pronamespace = 'ai'::regnamespace AND proname ~ '(agent_job|chat_agent)'
       ORDER BY 1, 2`.values();
   const settled = async () => expect(await settleBackgroundIndexBuilds(20_000)).toBe(true);
-  /** The database of cloud-v0.102.0 has neither the table nor the two columns. */
+  /** The database of cloud-v0.102.0 has neither the table nor the columns, also not those of the chat of an agent. */
   const dropJobs = async () => {
-    await sql`ALTER TABLE ai.queued_messages DROP COLUMN job_id; ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
-      DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete()`.simple();
+    await sql`DROP TRIGGER chat_agent_kept ON ai.conversations; ALTER TABLE ai.queued_messages DROP COLUMN job_id;
+      ALTER TABLE ai.turns DROP COLUMN job_id; DROP TABLE ai.agent_jobs;
+      DROP FUNCTION ai.check_agent_job_step(), ai.refuse_unknown_agent_job_giver(), ai.refuse_agent_job_delete(),
+        ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
+      ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to`.simple();
     expect(await objects()).toHaveLength(0);
   };
   const send = async (conversationId: string, text: string) => {
@@ -657,10 +750,12 @@ databaseSuite()("jobs of agents", () => {
       await dump`SELECT 1`.simple();
       await migrateCloudAgents();
       await migrateCloudAi();
+      await migrateCloudAgents();
       const message = await send(chat, "During the start");
       expect((await listQueuedMessages(chat)).map(({ id }) => id)).toEqual([message]);
-      const building =
-        await sql`SELECT relid::regclass::text FROM pg_stat_progress_create_index WHERE datname = current_database()`.values();
+      // Only the table of chats has builds, and every start asks the catalog before it changes that one.
+      const building = await sql`SELECT DISTINCT relid::regclass::text FROM pg_stat_progress_create_index
+        WHERE datname = current_database() AND relid <> 'ai.conversations'::regclass`.values();
       expect(building).toEqual([]);
       await dump`COMMIT`.simple();
     } finally {

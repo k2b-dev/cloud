@@ -130,17 +130,13 @@ export const authorize = async (noteId: string, context: AnnotationContext, writ
   }
   const subject = context.accessSubject;
   if (context.actor.kind === "service_account") {
-    const account = context.actor.serviceAccount;
+    const { serviceAccount: account, delegatedUser: person } = context.actor;
     if (
       account.kind === "resource_bound" &&
       (account.appId !== "notebooks" || account.resourceType !== "notebook" || account.resourceId !== note.notebookId)
     )
       return notFound(context);
-    if (
-      account.kind === "user_delegated"
-        ? subject.type !== "user"
-        : subject.type !== "service_account" || subject.serviceAccountId !== account.id
-    )
+    if (subject.type === "user" ? subject.userId !== person?.id : person || subject.serviceAccountId !== account.id)
       return notFound(context);
   } else if (subject.type !== "user" || subject.userId !== context.actor.user.id) return notFound(context);
   const permissions = context.permissions ?? capabilityPermissions(context);

@@ -57,24 +57,25 @@ const TURN: Record<JobState, string> = {
  * });
  * ```
  *
- * Without other values a new person gives a new team agent a message in a new chat, without a limit. A job reaches its state
- * through the allowed changes. A test of an application imports this from `scripts/fixtures/agents`.
+ * Without other values a new person gives a new team agent a message in a new chat of this agent, without a limit. A job
+ * reaches its state through the allowed changes. A test of an application imports this from `scripts/fixtures/agents`.
  *
  * `cleanUp()` removes the chats from here with their jobs, messages and turns, and everything of `agents`.
  */
 export const prepareJobs = (agents = prepareAgents()) => {
   const chats: string[] = [];
 
-  /** Returns the id of the chat. */
-  const addChat = async (): Promise<string> => {
-    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title)
-      VALUES (${createAiShortId()}, 'Example chat') RETURNING id`;
+  /** Returns the id of the chat. Without `agentId` it is a chat of today, which belongs to no agent and holds no job. */
+  const addChat = async (agentId?: string): Promise<string> => {
+    const [chat] = await sql<{ id: string }[]>`INSERT INTO ai.conversations (short_id, title, agent_id)
+      VALUES (${createAiShortId()}, 'Example chat', ${agentId ?? null}::uuid) RETURNING id`;
     if (!chat) throw new Error("The prepared chat is missing");
     chats.push(chat.id);
     return chat.id;
   };
 
   const add = async ({ state = "queued", ...input }: Prepared = {}): Promise<Job> => {
+    const agentId = input.agentId ?? (await agents.addTeam()).id;
     const given: NewJob = {
       source: "message",
       sourceId: null,
@@ -83,8 +84,8 @@ export const prepareJobs = (agents = prepareAgents()) => {
       content: [{ type: "text", text: "Example request" }],
       files: [],
       ...input,
-      agentId: input.agentId ?? (await agents.addTeam()).id,
-      conversationId: input.conversationId ?? (await addChat()),
+      agentId,
+      conversationId: input.conversationId ?? (await addChat(agentId)),
       givenBy: input.givenBy ?? { kind: "person", id: await agents.addPerson() },
     };
     return sql.begin(async (tx) => {
