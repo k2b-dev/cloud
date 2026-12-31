@@ -35,6 +35,7 @@ suite("Code version target mandates", () => {
   let verificationKey: JWTVerifyGetKey;
   let fetched = 0;
   let ran = 0;
+  let lastPermission: string | undefined;
   let lastClaims: CloudInvocationClaims | undefined;
   let lastProviderRequest: Request | undefined;
   let requestNumber = 0;
@@ -68,6 +69,7 @@ suite("Code version target mandates", () => {
             accessIds: accessByTarget.get(context.target!.id) ?? [],
             subject: context.accessSubject,
           });
+          lastPermission = permission;
           const scopeAllows = context.actor.kind === "user" || context.actor.scopes.includes("write");
           if (!scopeAllows || !hasPermission(permission, "write")) return fail(err.forbidden("No resource access"));
           ran += 1;
@@ -259,6 +261,21 @@ suite("Code version target mandates", () => {
     }
   });
 
+  test.each(["read", "write", "admin"])("what is public with %s: Code reads it and changes nothing there", async (permission) => {
+    const [open] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES (${permission}) RETURNING id`;
+    accessByTarget.set("a", [open!.id]);
+    const before = ran;
+    try {
+      const denied = await invoke(codeMandate, "a");
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ code: "FORBIDDEN", message: "No resource access" });
+      expect(ran).toBe(before);
+      expect(lastPermission).toBe("read");
+    } finally {
+      accessByTarget.set("a", [writeAccessId]);
+    }
+  });
+
   test("per-version revisions, pauses and disabled Code principals stop calls", async () => {
     const denied = await mandates.create({
       authority: { kind: "admin", userId },
@@ -434,6 +451,29 @@ suite("Code version target mandates", () => {
     ).toBe(false);
     await mandates.reconcileUnconfirmed();
     expect(await mandates.get(created.data.id)).toMatchObject({ state: "revoked", policy: null });
+    expect((await invoke(created.data, "b")).status).toBe(403);
+  });
+
+  test.each([
+    ["is locked", (id: string) => sql`UPDATE auth.users SET status = 'locked' WHERE id = ${id}::uuid`],
+    ["reaches the end date", (id: string) => sql`UPDATE auth.users SET account_expires = now() - interval '1 day' WHERE id = ${id}::uuid`],
+    ["is deleted", (id: string) => sql`DELETE FROM auth.users WHERE id = ${id}::uuid`],
+  ])("the mandate keeps its account and its limits when the person who switched the Code on %s", async (_how, leave) => {
+    const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, display_name)
+      VALUES (${`code-author-${crypto.randomUUID()}`}, 'local', 'user', 'Author') RETURNING id`;
+    const created = await mandates.create({
+      authority: { kind: "admin", userId: person!.id },
+      subject: { type: "service_account", id: codeId },
+      ownerAppId: "core",
+      workloadType: CODE_VERSION_MANDATE_WORKLOAD_TYPE,
+      workloadId: `version-${person!.id}`,
+      policy: codeMandate.policy,
+    });
+    if (!created.ok) throw new Error(created.error.message);
+    await leave(person!.id);
+    expect((await invoke(created.data, "a")).status).toBe(200);
+    expect(lastClaims).toMatchObject({ sub: codeId, mandate_id: created.data.id, mandate_revision: created.data.revision });
+    // The limits are the same too: this mandate never covered the second folder.
     expect((await invoke(created.data, "b")).status).toBe(403);
   });
 });

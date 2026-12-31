@@ -35,6 +35,7 @@ import { migrate as migrateRailPreferences } from "../migrate/core/rail-preferen
 import { migrate as migrateRailShortcuts } from "../migrate/core/rail-shortcuts";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import type { CodeContext } from "./access";
+import { addAuthor, LEAVINGS, leave, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeEventPrincipal, requireCodeEventAccess } from "./event-access";
 import {
   cancelCodeEventCatchup,
@@ -182,7 +183,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     // Occurrences follow activation of every handler, including the last subscription cutoff.
     time = row.cutoff;
   }
-  async function version(eventType = "fixture.changed", eventPlace = place, ai = false, includeSecond = false) {
+  async function version(eventType = "fixture.changed", eventPlace = place, ai = false, includeSecond = false, author = owner) {
     number++;
     const files = { "code.ts": `fixture ${number}` },
       bundle = "export default {};";
@@ -205,7 +206,7 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     const [row] = await sql<
       { id: string }[]
     >`INSERT INTO code.versions(code_id,number,source_files,bundle,source_hash,bundle_hash,manifest,source_bytes,bundle_bytes,created_by)
-      VALUES(${codeId},${number},${JSON.stringify(files)}::text::jsonb,${bundle},${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(manifest)}::text::jsonb,16,18,${owner}::uuid) RETURNING id`;
+      VALUES(${codeId},${number},${JSON.stringify(files)}::text::jsonb,${bundle},${manifest.hashes.source},${manifest.hashes.bundle},${JSON.stringify(manifest)}::text::jsonb,16,18,${author}::uuid) RETURNING id`;
     versionId = row!.id;
     await sql`INSERT INTO code.version_submissions(version_id,code_id,binding) VALUES(${versionId}::uuid,${codeId},'{}'::jsonb)`;
     const executing = codeEventPrincipal((await findCode(codeId))!);
@@ -365,6 +366,18 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
     } finally {
       lease.mockRestore();
     }
+  });
+  test.each(LEAVINGS)("an event that waits still starts Code of an object when its author %s", async (how) => {
+    const author = await addAuthor();
+    await version(undefined, undefined, undefined, undefined, author);
+    await activate();
+    await switchedOnBy({ codeId, versionId }, author);
+    await publish(97);
+    await leave(how, author);
+    await broker.work();
+    const started = await runs();
+    expect(started).toHaveLength(1);
+    expect(started[0]).toMatchObject({ version_id: versionId, state: "queued" });
   });
   test("disabling the Code account after the read check still fences admission", async () => {
     const envelope = await publish(25);

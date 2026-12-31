@@ -5,7 +5,7 @@ section: Operations
 order: 822
 description: Preserve deleted drafts and bases, and recover interrupted removals from trash.
 tags: [operations, grids, sqlite, retention]
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Operate Grids v2 trash
@@ -63,8 +63,9 @@ base's attachment chunks; rebuilding an import keeps those records deleted.
 
 A v2 base's Code is also retained in trash. Its owner is unavailable to new
 runs there; restoring the base does not restore revoked Code-account grants.
-Code may be paused as "owner not found"; after restoring the base, someone must
-activate it again.
+Code that would have run in the meantime is paused as "owner not found". After
+the base is restored, it goes on by itself within about a minute, unless its
+approval has ended.
 Only a completed physical base purge reports the owner deletion to Core for
 durable Code and account cleanup. An interrupted purge leaves that report
 pending until storage removal completes.

@@ -5,18 +5,23 @@ section: Platform services
 order: 964
 description: Report owner deletion transactionally, clean up its account and pause Code whose owner is missing.
 tags: [code, identity, permissions]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Code owner lifecycle
 
 Deleting an owner permanently deletes its Code, versions, runs and Code account,
 and removes every explicit permission granted to that account. Restoring the
-owner does not restore its Code. Explain this consequence before asking the
-person to confirm deletion.
+owner after that does not restore its Code. Explain this consequence before asking
+the person to confirm deletion.
 
-Deleting a person deletes their personal Code. Resource Code that person
-activated keeps running with its own account and mandate. Removing an
+Deleting a person deletes their personal Code. Code of a resource or an
+application works on when the person who wrote it or switched it on leaves:
+when they are locked, reach their end date, lose access or are deleted. It
+keeps its account, its name, its access, its schedules and events, and the
+limits of its mandate. Its budget for models belongs to the resource or
+application, never to the author. The one thing that can end with a person is
+an [approval](/en/docs/platform/code-versions#when-an-approval-ends). Removing an
 application after explicitly removing its retained listing pauses its Code; it
 never starts automatic deletion. A temporarily missing live registry lease is
 an outage, so a normal application restart does not permanently pause Code.
@@ -168,6 +173,20 @@ A missing title pauses Code with `pauseReason: "owner_not_found"`
 (**Besitzer nicht gefunden**). Queued runs become `skipped` with the same
 outcome. A reader outage refuses admission for retry. Neither case deletes
 Code; deletion requires the explicit helper.
+
+Core asks for the owners of these paused Codes about once a minute. When an
+owner is back, for example a base restored from the trash, its Code goes on by
+itself with the same version, account and mandate. It stays paused if that
+version has no valid approval any more or its account cannot read a place whose
+events start it. Someone can then resume it by hand and sees the reason. Events
+from the time in between are not replayed. A manual pause, a policy pause and a
+revoked version stay as they are.
+
+What the trash means depends on the application. If it keeps the owner in the
+trash and reports the end only when the owner is deleted for good, as Grids does
+for a base, the Code stops in the trash and comes back. If it reports the end
+when a person deletes the owner, as Mail does for a mailbox, the Code is
+deleted for good and restoring the owner does not bring it back.
 
 Core exports `checkCodeOwnerBeforeRun(code)` and
 `readCodeRunOwnerTitle(code, db)`. The scheduler calls the guard after committing

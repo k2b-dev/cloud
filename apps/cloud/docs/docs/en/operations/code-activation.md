@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Code activation recovery
@@ -142,8 +142,15 @@ forward. Never replay old activation plans to reconstruct rights.
 
 Use the [activation status routes](/en/docs/platform/code-activation) with the
 original process ID. `waiting` means Core will retry an unavailable owner or
-dependency. Restore that dependency or cancel the attempt. If the activating
-credential expires or is revoked, sign in again and start a new activation.
+dependency. Restore that dependency or cancel the attempt. An application that
+Cloud knows but that is not running counts as unavailable. Once its entry is
+removed from the application list, the activation stops instead.
+
+`failed` means that Core switched nothing on. The Code page and the CLI show the
+reason. If the person who started it was locked, reached their end date or lost
+Manage, another person who may activate the Code starts a new activation. If
+only the sign-in ended, the same person signs in again and starts a new one.
+See [Activate a Code version](/en/docs/platform/code-activation) for all reasons.
 A failed or cancelled attempt leaves the previous version and all normal shares
 unchanged.
 

@@ -154,6 +154,7 @@ test("a personal API key without a limit reads its Code; an empty list of scopes
         id: other,
         name: "Fixture",
         kind: "user_delegated",
+        access: "owner",
         status: "active",
         delegatedUserId: owner,
         appId: null,

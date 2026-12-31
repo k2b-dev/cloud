@@ -171,7 +171,7 @@ async function listCodeAttentionWaiting(
             WHERE NOT EXISTS(SELECT 1 FROM code.secrets s WHERE s.code_id=c.id AND s.name=b->>'name'
               AND s.binding_revision=(b->>'binding_revision')::uuid AND s.encrypted IS NOT NULL)) THEN 'secret'
           WHEN c.active_version_id IS NOT NULL AND (m.id IS NULL OR m.state<>'active' OR m.confirmed_at IS NULL OR m.expires_at<=now()) THEN 'mandate'
-          WHEN c.activation_state='failed' AND c.failure->>'code' IN ('FORBIDDEN','authority_changed','authority_revoked','not_owner_manager') THEN 'access'
+          WHEN c.activation_state='failed' AND c.failure->>'code' IN ('FORBIDDEN','authority_changed','authority_revoked','not_owner_manager','person_inactive','access_lost') THEN 'access'
         END AS reason
       FROM candidates c LEFT JOIN code.versions v ON v.id=c.version_id LEFT JOIN LATERAL
         (SELECT id,state,expires_at,confirmed_at FROM auth.mandates WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
@@ -202,9 +202,11 @@ async function listCodeAttentionWaiting(
         }
       }
       const de = input.locale.startsWith("de");
+      // Only a place whose events the account cannot read needs access. Every other stop is about the person who started it.
+      const stopped = row.reason === "access" && row.failure_code !== "FORBIDDEN";
       const short = de
-        ? `${row.title} ${row.reason === "chat_missing" ? "braucht einen Chat" : row.reason === "secret" ? "braucht ein Secret" : row.reason === "mandate" ? "braucht deine Bestätigung" : "braucht Zugriff"}`
-        : `${row.title} ${row.reason === "chat_missing" ? "needs a chat" : row.reason === "secret" ? "needs a secret" : row.reason === "mandate" ? "needs your confirmation" : "needs access"}`;
+        ? `${row.title} ${row.reason === "chat_missing" ? "braucht einen Chat" : row.reason === "secret" ? "braucht ein Secret" : row.reason === "mandate" ? "braucht deine Bestätigung" : stopped ? "wurde nicht eingeschaltet" : "braucht Zugriff"}`
+        : `${row.title} ${row.reason === "chat_missing" ? "needs a chat" : row.reason === "secret" ? "needs a secret" : row.reason === "mandate" ? "needs your confirmation" : stopped ? "was not switched on" : "needs access"}`;
       count++;
       const item: AiOpenQuestion = {
         id: `code-attention:${row.code_id}`,

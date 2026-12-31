@@ -13,6 +13,16 @@ import { CodeDataError } from "./access";
 import type { Code } from "./contracts";
 import { codeSettings } from "./settings";
 
+/** The account of the Code may not read a place whose events should start it. */
+export class CodeEventPlaceError extends CodeDataError {
+  constructor(readonly place: CloudResourceRef) {
+    super(
+      "FORBIDDEN",
+      `The Code account cannot read the event place ${place.type}:${place.id}. Share the place with it before activating.`,
+    );
+  }
+}
+
 /** Personal Code executes as its owner; resource/app Code executes as its dedicated account. */
 export function codeEventPrincipal(code: Pick<Code, "owner" | "serviceAccountId">): ResourcePrincipal {
   if (code.owner.kind === "person") return { type: "user", userId: code.owner.userId };
@@ -89,11 +99,7 @@ export async function requireCodeEventAccess(code: Code, versionId: string, sign
     const key = JSON.stringify([place.type, place.id]);
     if (checked.has(key)) continue;
     checked.add(key);
-    if (!(await canReadCodeEventPlace(code, place, signal)))
-      throw new CodeDataError(
-        "FORBIDDEN",
-        `The Code account cannot read the event place ${place.type}:${place.id}. Share the place with it before activating.`,
-      );
+    if (!(await canReadCodeEventPlace(code, place, signal))) throw new CodeEventPlaceError(place);
   }
 }
 

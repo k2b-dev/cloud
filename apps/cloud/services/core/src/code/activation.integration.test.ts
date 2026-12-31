@@ -18,6 +18,7 @@ import { coreSettings } from "@k2b/cloud/services";
 import { migrateApprovals } from "@k2b/cloud/services/approvals";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { z } from "zod";
+import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useFreshDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { codeVersionCardTransport } from "../../test/code-version-cards.transport.test-fixture";
@@ -32,6 +33,7 @@ import { migrate as migrateActivation } from "../migrate/core/code-activation";
 import { migrate as migratePolicy } from "../migrate/core/code-policy";
 import { migrate as migrateVersions } from "../migrate/core/code-versions";
 import { migrate as migrateEvents } from "../migrate/core/events";
+import { migrateKnownApps } from "../migrate/core/known-apps";
 import { migrate as migratePwa } from "../migrate/core/pwa";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import * as access from "./access";
@@ -45,6 +47,7 @@ import {
   readCodeActivation,
 } from "./activation";
 import { cleanupCodeActivation, codeActivationCleanupOutbox } from "./activation-maintenance";
+import { addAuthor, LEAVINGS, leave, share } from "./author-leaves.test-fixture";
 import * as authoringChecks from "./authoring-check";
 import { chatPageManifest } from "./chat-pages.test-fixture";
 import type { Code } from "./contracts";
@@ -53,7 +56,7 @@ import * as explanations from "./read-model/explanation";
 import { CODE_SETTINGS, codeSettings } from "./settings";
 import { codeBundleHash, codeSourceHash, findCode, insertCodeRun, readCode } from "./store";
 import { readCodeVersionCards } from "./version-cards";
-import { listCodeVersions, startCodeVersionApprovals, submitCodeVersion } from "./versions";
+import { listCodeVersions, setCodePaused, startCodeVersionApprovals, submitCodeVersion } from "./versions";
 
 const fixed = new Date("2026-10-31T12:00:00.000Z");
 const ownerId = "11111111-1111-4111-8111-111111111111",
@@ -174,6 +177,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     op = "item.change",
     eventPlace?: { type: string; id: string },
     pages = false,
+    author = owner,
   ) {
     const sourceFiles = { "code.ts": `export const version = '${++ordinal}';` },
       bundle = `bundle:${ordinal}`;
@@ -208,7 +212,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
     };
     return submitCodeVersion(
       { codeId: code.id, sourceFiles, bundle, manifest: CodeCheckedVersionManifestSchema.parse(manifest), baseVersionId },
-      createCodeResourceContext(owner),
+      createCodeResourceContext(author),
     );
   }
   async function start(code: Code, versionId: string, ctx = owner) {
@@ -714,10 +718,11 @@ suiteFor("database", "nats")("durable Code activation", () => {
           },
         }),
       );
-      expect(statements).toHaveLength(51);
-      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      // The switch asks once more for the sign-in and the grants after it took its locks. Only the application is asked once.
+      expect(statements).toHaveLength(55);
+      expect(statements.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(2);
       expect(ownerReads).toBe(1);
-      expect(restorations).toBe(1);
+      expect(restorations).toBe(2);
       expect((await status(item, receipt.id)).state).toBe("active");
     } finally {
       await meter.close();
@@ -780,6 +785,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       migrateAudit(),
       migrateCode(),
       migrateApprovals(),
+      migrateKnownApps(),
     ]);
     await migratePolicy();
     await migrateVersions();
@@ -955,7 +961,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       expect(queued).toHaveLength(1);
       await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${code.id}`;
       await run(queued[0]!.id);
-      expect(await status(code, queued[0]!.id)).toMatchObject({ state: "failed", failure: { code: "CONFLICT" } });
+      expect(await status(code, queued[0]!.id)).toMatchObject({ state: "failed", failure: { code: "running_version_changed" } });
       expect(await findCode(code.id)).toMatchObject({ activeVersionId: first.version.id, state: "paused" });
       await sql`UPDATE code.codes SET state='active',pause_reason=NULL WHERE id=${code.id}`;
       const third = await version(code, [], next.version.id);
@@ -1020,8 +1026,8 @@ suiteFor("database", "nats")("durable Code activation", () => {
             .place,
         ).toEqual(place);
       } else {
-        expect(result).toMatchObject({ state: "failed", failure: { code: "FORBIDDEN" } });
-        expect(result.failure?.reason).toContain("cannot read");
+        expect(result).toMatchObject({ state: "failed", failure: { code: "FORBIDDEN", target: place } });
+        expect(result.failure?.reason).toContain("kann den Ort spaces.space:Spc001 nicht lesen");
         expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id}`).toHaveLength(0);
         expect((await findCode(code.id))?.activeVersionId).toBeNull();
       }
@@ -1135,6 +1141,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
               id: code.serviceAccountId!,
               name: "CI user",
               kind: "user_delegated",
+              access: "owner",
               status: "active",
               delegatedUserId: ownerId,
               appId: null,
@@ -1425,7 +1432,7 @@ suiteFor("database", "nats")("durable Code activation", () => {
       expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${next.version.id}`).toHaveLength(0);
       ownerChecks.length = 0;
       const recovered = await meter.during(() => run(activation.id));
-      expect(recovered.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(1);
+      expect(recovered.filter((statement) => statement.startsWith("SELECT s.position::int"))).toHaveLength(2);
       expect(ownerChecks).toEqual([ownerId]);
       expect(await status(code, activation.id)).toMatchObject({ state: "active", failure: null });
       expect((await findCode(code.id))!.activeVersionId).toBe(next.version.id);
@@ -1437,6 +1444,204 @@ suiteFor("database", "nats")("durable Code activation", () => {
       expect((await findCode(code.id))!.activeVersionId).toBe(next.version.id);
     } finally {
       await meter.close();
+    }
+  });
+  /** A person with a real browser sign-in, who manages the object unless `ownerAdministrator` says otherwise. */
+  async function signedIn(name: string) {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
+      VALUES(${`activator-${++ordinal}`},'local','user',${name}) RETURNING id`;
+    const id = row!.id;
+    const { sid } = await createTestBrowserSignIn(id);
+    const base = context(id);
+    const signed: CodeContext = {
+      ...base,
+      authority: {
+        ...base.authority,
+        credentialProof: { kind: "session", userId: id, sid, authEpoch: 0, expiresAt: "2099-01-01T00:00:00Z" },
+      },
+    };
+    return { id, sid, signed };
+  }
+  /** Restores the real sign-in from the database. Only the application of the owner is replaced. */
+  const work = (id: string) => processCodeActivation(id, { readOwner: deps.readOwner });
+  const reasons = async (code: Code, id: string) => {
+    const read = async (locale: string) =>
+      (await readCodeActivation({ codeId: code.id, activationId: id }, createCodeResourceContext({ ...administrator, locale }))).failure
+        ?.reason;
+    return { en: await read("en"), de: await read("de") };
+  };
+  const nothingChanged = async (code: Code, versionId: string) => {
+    expect((await findCode(code.id))?.activeVersionId).toBeNull();
+    expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${versionId}`).toHaveLength(0);
+    expect(await sql`SELECT id FROM events.app_subscriptions WHERE resource_binding->>'key'=${code.id}`).toHaveLength(0);
+  };
+  const stops = [
+    {
+      why: "the person is locked",
+      code: "person_inactive",
+      stop: (id: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${id}::uuid`,
+      undo: (id: string) => sql`UPDATE auth.users SET status='active' WHERE id=${id}::uuid`,
+      says: /locked, has expired or no longer exists/,
+    },
+    {
+      why: "the person reached the end date",
+      code: "person_inactive",
+      stop: (id: string) => sql`UPDATE auth.users SET account_expires='2026-10-01T00:00:00Z' WHERE id=${id}::uuid`,
+      undo: (id: string) => sql`UPDATE auth.users SET account_expires=NULL WHERE id=${id}::uuid`,
+      says: /locked, has expired or no longer exists/,
+    },
+    {
+      why: "the sign-in ended",
+      code: "authority_revoked",
+      stop: (id: string) => sql`UPDATE auth.users SET auth_epoch=auth_epoch+1 WHERE id=${id}::uuid`,
+      undo: (id: string) => sql`UPDATE auth.users SET auth_epoch=0 WHERE id=${id}::uuid`,
+      says: /sign-in of the person .* has ended/,
+    },
+    {
+      why: "the person no longer manages the object",
+      code: "not_owner_manager",
+      stop: async () => {
+        ownerAdministrator = ownerId;
+      },
+      undo: async (id: string) => {
+        ownerAdministrator = id;
+      },
+      says: /does not manage the place/,
+    },
+  ];
+  test.each(stops)(
+    "a waiting activation stops when $why, and the same person starts it again",
+    async ({ code: failure, stop, undo, says }) => {
+      const code = await newCode(),
+        submitted = await version(code),
+        { id, signed } = await signedIn("Activator");
+      await share(code.id, id);
+      ownerAdministrator = id;
+      const waiting = await start(code, submitted.version.id, signed);
+      await stop(id);
+      await work(waiting.id);
+      expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: failure } });
+      await nothingChanged(code, submitted.version.id);
+      const told = await reasons(code, waiting.id);
+      expect(told.en).toMatch(says);
+      expect(told.de).toMatch(/neu starten|Verwalten/);
+      await undo(id);
+      // The stopped one stays stopped; only a new start goes on.
+      await work(waiting.id);
+      await nothingChanged(code, submitted.version.id);
+      const again = await start(code, submitted.version.id, signed);
+      await work(again.id);
+      expect(await status(code, again.id)).toMatchObject({ state: "active", failure: null });
+    },
+  );
+  test("another person starts again what stopped because the first one was deleted, with rights of their own", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      first = await signedIn("First"),
+      second = await signedIn("Second");
+    for (const { id } of [first, second]) await share(code.id, id);
+    ownerAdministrator = first.id;
+    const waiting = await start(code, submitted.version.id, first.signed);
+    await sql`DELETE FROM auth.users WHERE id=${first.id}::uuid`;
+    ownerAdministrator = second.id;
+    await work(waiting.id);
+    expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "person_inactive" } });
+    await nothingChanged(code, submitted.version.id);
+    // Taking up the identity of the stopped one is refused: nobody continues with the rights of another person.
+    await expect(
+      activateCodeVersion(
+        { codeId: code.id, versionId: submitted.version.id, activationId: waiting.id },
+        createCodeResourceContext(second.signed),
+      ),
+    ).rejects.toThrow("another request");
+    const again = await start(code, submitted.version.id, second.signed);
+    await work(again.id);
+    expect((await status(code, again.id)).state).toBe("active");
+    const [entry] = await sql`SELECT actor_user_id FROM audit.events WHERE action='core.code.activated' AND target_id=${code.id}`;
+    expect(entry).toEqual({ actor_user_id: second.id });
+  });
+  test("a person who is locked while the switch waits for its locks switches nothing on", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      { id, signed } = await signedIn("Activator");
+    await share(code.id, id);
+    ownerAdministrator = id;
+    const waiting = await start(code, submitted.version.id, signed);
+    // The first check still reads an active person. Then the switch waits for the row and reads it again.
+    await inLockOrder((holder) => holder`UPDATE auth.users SET status='locked' WHERE id=${id}::uuid`, [() => work(waiting.id)]);
+    expect(await status(code, waiting.id)).toMatchObject({ state: "failed", failure: { code: "person_inactive" } });
+    await nothingChanged(code, submitted.version.id);
+  });
+  test("two people who activate at the same moment each use only their own rights", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      manager = await signedIn("Manager"),
+      editor = await signedIn("Editor");
+    for (const { id } of [manager, editor]) await share(code.id, id);
+    ownerAdministrator = manager.id;
+    const [allowed, refused] = await Promise.all([
+      start(code, submitted.version.id, manager.signed),
+      start(code, submitted.version.id, editor.signed),
+    ]);
+    // Two workers at once: one Code is switched by one of them, and the outbox gives the other one its turn later.
+    for (const attempt of await Promise.allSettled([work(allowed.id), work(refused.id)]))
+      if (attempt.status === "rejected") expect(String(attempt.reason)).toContain("activation_busy");
+    for (const { id } of [allowed, refused]) await work(id);
+    expect((await status(code, allowed.id)).state).toBe("active");
+    expect(await status(code, refused.id)).toMatchObject({ state: "failed", failure: { code: "not_owner_manager" } });
+    expect((await findCode(code.id))?.activeVersionId).toBe(submitted.version.id);
+    expect(await sql`SELECT id FROM auth.mandates WHERE workload_id=${submitted.version.id} AND state='active'`).toHaveLength(1);
+  });
+  test("an application that restarts makes the activation wait; one that was removed stops it", async () => {
+    const code = await newCode(),
+      submitted = await version(code),
+      { id, signed } = await signedIn("Activator");
+    await share(code.id, id);
+    const waiting = await start(code, submitted.version.id, signed);
+    // The registry does not have the application right now, so nobody can say who manages the object.
+    await sql`INSERT INTO core.known_apps(id,name) VALUES('example','Example') ON CONFLICT(id) DO UPDATE SET hidden_at=NULL`;
+    try {
+      await expect(work(waiting.id)).rejects.toBeInstanceOf(CodeOwnerUnavailableError);
+      expect(await status(code, waiting.id)).toMatchObject({ state: "waiting", failure: { code: "activation_retry" } });
+      expect((await reasons(code, waiting.id)).de).toContain("macht von selbst weiter");
+      ownerAdministrator = id;
+      await work(waiting.id);
+      expect((await status(code, waiting.id)).state).toBe("active");
+      ownerAdministrator = ownerId;
+      const next = await start(code, submitted.version.id, signed);
+      await sql`UPDATE core.known_apps SET hidden_at=now() WHERE id='example'`;
+      await work(next.id);
+      expect(await status(code, next.id)).toMatchObject({ state: "failed", failure: { code: "not_owner_manager" } });
+    } finally {
+      await sql`DELETE FROM core.known_apps WHERE id='example'`;
+    }
+  });
+  test.each(LEAVINGS)("an activation by somebody else and an approval outlive the author who %s", async (how) => {
+    const [rule] = await sql<{ value: string }[]>`SELECT value FROM code.policy_rules WHERE row='silent_draft' AND group_id IS NULL`;
+    try {
+      await sql`UPDATE code.policy_rules SET value='admin' WHERE row='silent_draft' AND group_id IS NULL`;
+      const code = await newCode(),
+        author = await addAuthor();
+      await share(code.id, author);
+      const submitted = await version(code, undefined, undefined, undefined, undefined, undefined, context(author)),
+        versionId = submitted.version.id;
+      await sql`INSERT INTO code.version_decisions(version_id,binding,approved,sole_admin,decided_by,decided_via,auth_epoch,outcome)
+        VALUES(${versionId}::uuid,${JSON.stringify(submitted.binding)}::text::jsonb,true,false,${adminId}::uuid,'web',0,'approved')`;
+      const waiting = await start(code, versionId);
+      await leave(how, author);
+      await run(waiting.id);
+      expect((await status(code, waiting.id)).state).toBe("active");
+      // Pausing and going on asks for the approval again.
+      const administration = createCodeResourceContext(administrator, deps.readOwner);
+      await setCodePaused(code.id, true, administration);
+      await setCodePaused(code.id, false, administration);
+      expect(await findCode(code.id)).toMatchObject({
+        state: "active",
+        activeVersionId: versionId,
+        serviceAccountId: code.serviceAccountId,
+      });
+    } finally {
+      await sql`UPDATE code.policy_rules SET value=${rule!.value} WHERE row='silent_draft' AND group_id IS NULL`;
     }
   });
   test("cancellation locks and looks up the same authorized Code despite a changed request ID", async () => {

@@ -1,14 +1,15 @@
-import { sql } from "@k2b/cloud";
+import { getApp, sql } from "@k2b/cloud";
+import { getCapabilityCodeReadFacts } from "@k2b/cloud/capabilities/server";
 import { type CodeCheckedVersionManifest, CodeCheckedVersionManifestSchema, cloudResourceRefAppId } from "@k2b/cloud/contracts";
-import { authorizedId, isAppSessionActor, type RequestAuthority } from "@k2b/cloud/server";
-import { accounts, audit, canRepairAppAccess, coreSettings } from "@k2b/cloud/services";
+import { authorizedId, isAppSessionActor, type RequestAuthority, requestCaller } from "@k2b/cloud/server";
+import { accounts, audit, canRepairAppAccess, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { isNestedSourceCurrent } from "@k2b/cloud/services/identity";
 import { mandates } from "@k2b/cloud/services/mandates";
 import { catalogCache, describeOperations, describeTarget } from "@k2b/cloud/ssr/code-page/load";
 import { codeActivationRows, codeDynamicOperations } from "@k2b/cloud/ssr/code-page/targets";
 import type { SQL } from "bun";
 import { z } from "zod";
-import { type CodeContext, CodeDataError, codePerson, readCodeOwner } from "./access";
+import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, codeAuditActor, codePerson, readCodeOwner } from "./access";
 import {
   type CodeActivation,
   type CodeActivationFailure,
@@ -16,9 +17,10 @@ import {
   type CodeActivationPreview,
   codeActivationContracts,
 } from "./activation-contracts";
+import { activationReason } from "./activation-messages";
 import { describeCodeAutomations } from "./automation-view";
 import type { Code } from "./contracts";
-import { requireCodeEventAccess } from "./event-access";
+import { CodeEventPlaceError, requireCodeEventAccess } from "./event-access";
 import { syncCodeEventSubscriptions } from "./event-subscriptions";
 import { describeCodePages } from "./page-links";
 import {
@@ -26,6 +28,7 @@ import {
   type CodeResourceContext,
   codeActivation,
   codeActivationPreview,
+  codeContextInTransaction,
   createCodeResourceContext,
   requireCodeOwner,
   requireCodeView,
@@ -77,29 +80,38 @@ type ActivationRow = {
   created_at: Date;
   updated_at: Date;
 };
-const receipt = (row: ActivationRow): CodeActivation => ({
-  id: row.id,
-  codeId: row.code_id,
-  versionId: row.version_id,
-  state: row.state,
-  failure: row.failure === null ? null : CodeActivationFailureSchema.parse(row.failure),
-  mandateId: row.mandate_id,
-  createdAt: row.created_at.toISOString(),
-  updatedAt: row.updated_at.toISOString(),
-});
+const storedFailure = (row: ActivationRow): CodeActivationFailure | null =>
+  row.failure === null ? null : CodeActivationFailureSchema.parse(row.failure);
+const receipt = (row: ActivationRow, locale: string | undefined): CodeActivation => {
+  const failure = storedFailure(row);
+  return {
+    id: row.id,
+    codeId: row.code_id,
+    versionId: row.version_id,
+    state: row.state,
+    failure: failure && { ...failure, reason: activationReason(failure, locale) },
+    mandateId: row.mandate_id,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
+};
 const load = async (id: string, db: SQL = sql) => (await db<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${id}::uuid`)[0];
 const terminal = (state: CodeActivation["state"]) => ["active", "failed", "cancelled"].includes(state);
+/** The worker has no request, so its entries name the account by themselves: only a person switches Code on. */
+const activatorOf = (id: string | null) => (id ? { userId: id, account: { kind: "person" as const, id } } : null);
 const lockKey = (codeId: string) => `core.code.activation:${codeId}`;
 
 /** Revocation coordinates, not a session token: current identity and credential ceiling are reloaded for every checkpoint. */
-async function restoreAuthority(row: ActivationRow): Promise<CodeContext | null> {
+async function restoreAuthority(row: ActivationRow, db: SQL = sql): Promise<CodeContext | null> {
+  // Deleting a person clears them here, before anything else about the sign-in is worth asking.
+  const user = row.activating_person ? await accounts.users.get({ id: row.activating_person }, { db }) : null;
+  if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now()) || !(await isAccountAllowed(user, db)))
+    refuse(null, "person_inactive");
   const parsed = savedAuthoritySchema.safeParse(row.authority);
-  if (!parsed.success || row.activating_person !== parsed.data.userId) return null;
+  if (!parsed.success || user.id !== parsed.data.userId) return null;
   const { userId, scopes, proof } = parsed.data;
-  const current = await isNestedSourceCurrent(proof, { sub: userId, credential_kind: proof.kind, principal_type: "user", scopes });
+  const current = await isNestedSourceCurrent(proof, { sub: userId, credential_kind: proof.kind, principal_type: "user", scopes }, db);
   if (!current) return null;
-  const user = await accounts.users.get({ id: userId });
-  if (!user || (user.accountExpires && Date.parse(user.accountExpires) <= Date.now())) return null;
   const authority: RequestAuthority = {
     actor: { kind: "user", user },
     accessSubject: { type: "user", userId },
@@ -107,8 +119,7 @@ async function restoreAuthority(row: ActivationRow): Promise<CodeContext | null>
     scopes,
     credentialProof: proof,
   };
-  if (!row.cloud_admin && canRepairAppAccess(authority))
-    refuse(null, "authority_changed", "The activating person's authority changed. Start a fresh activation to confirm administrator use.");
+  if (!row.cloud_admin && canRepairAppAccess(authority)) refuse(null, "authority_changed");
   return { authority, locale: row.locale, requestId: row.id };
 }
 /** Test effects are injected only at Core's network/revocation seams. All durable state still uses Postgres. */
@@ -121,7 +132,11 @@ const defaults: CodeActivationDependencies = { restoreAuthority, readOwner: read
 function activationPerson(context: CodeContext) {
   const person = codePerson(context, true),
     { authority } = context;
-  if (isAppSessionActor(authority.actor) || authority.actor.kind !== "user" || !["session", "oauth"].includes(authority.credentialKind))
+  if (
+    isAppSessionActor(authority.actor) ||
+    requestCaller(authority).account.kind !== "person" ||
+    !["session", "oauth"].includes(authority.credentialKind)
+  )
     throw new CodeDataError(
       "FORBIDDEN",
       "Only a browser session or a personal OAuth credential can activate Code; phone sessions cannot activate.",
@@ -149,7 +164,7 @@ const previewAllowed = (context: CodeContext, code: Code): CodeActivationPreview
   const { authority } = context;
   if (isAppSessionActor(authority.actor)) return { allowed: false, reason: "phone" };
   if (code.owner.kind === "person" && authority.credentialKind !== "session") return { allowed: false, reason: "credential" };
-  return authority.actor.kind === "user" && ["session", "oauth"].includes(authority.credentialKind)
+  return requestCaller(authority).account.kind === "person" && ["session", "oauth"].includes(authority.credentialKind)
     ? { allowed: true }
     : { allowed: false, reason: "credential" };
 };
@@ -316,9 +331,9 @@ async function previewTargets(
   const dynamic = codeDynamicOperations(running, waiting);
   return dynamic ? [...rows, { target: null, ...dynamic }] : rows;
 }
+const isRunning = (code: Code, expected: string) => code.state === "active" && code.activeVersionId === expected;
 function requireRunning(code: Code, expected: string) {
-  if (code.state !== "active" || code.activeVersionId !== expected)
-    throw new CodeDataError("CONFLICT", "The running version changed. Review it again.");
+  if (!isRunning(code, expected)) throw new CodeDataError("CONFLICT", "The running version changed. Review it again.");
 }
 
 /** Approve once, then start a durable replacement. The decision remains valid if starting the replacement fails. */
@@ -362,7 +377,7 @@ export async function activateCodeVersion(
       if (existing.code_id !== input.codeId || existing.version_id !== input.versionId || existing.activating_person !== person.id)
         throw new CodeDataError("CONFLICT", "Activation identity belongs to another request.");
       await loadActivationCode(codeId, person, tx);
-      return receipt(existing);
+      return receipt(existing, context.locale);
     }
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     const code = await loadActivationCode(codeId, person, tx, true);
@@ -377,7 +392,7 @@ export async function activateCodeVersion(
         {
           action: "core.code.activation.started",
           outcome: "allowed",
-          actor: { userId: person.id },
+          actor: codeAuditActor(context),
           target: { type: "code", id: code.id },
           requestId: input.activationId,
           metadata: { versionId: input.versionId },
@@ -388,7 +403,7 @@ export async function activateCodeVersion(
     if (inserted.code_id !== input.codeId || inserted.version_id !== input.versionId || inserted.activating_person !== person.id)
       throw new CodeDataError("CONFLICT", "Activation identity belongs to another request.");
     await tx`INSERT INTO code.activation_outbox(code_id,activation_id) VALUES(${code.id},${input.activationId}::uuid) ON CONFLICT DO NOTHING`;
-    return receipt((await load(input.activationId, tx))!);
+    return receipt((await load(input.activationId, tx))!, context.locale);
   });
   return result;
 }
@@ -400,7 +415,7 @@ export async function readCodeActivation(
   await requireCodeView(input.codeId, context);
   const [row] = await sql<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${input.activationId}::uuid AND code_id=${input.codeId}`;
   if (!row) throw new CodeDataError("NOT_FOUND", "Activation not found.");
-  return receipt(row);
+  return receipt(row, context.locale);
 }
 async function state(id: string, value: CodeActivation["state"], failure: CodeActivationFailure | null = null) {
   await sql.begin(async (tx) => {
@@ -414,26 +429,61 @@ class ActivationRefused extends Error {
     super(failure.code);
   }
 }
-function refuse(target: CodeActivationFailure["target"], code: string, reason: string): never {
-  throw new ActivationRefused({ target, code, reason });
+function refuse(target: CodeActivationFailure["target"], code: string): never {
+  // Stored in English for whoever reads the journal itself; every other reader gets `activationReason` in their language.
+  throw new ActivationRefused({ target, code, reason: activationReason({ target, code, reason: code }, "en") });
+}
+/** An application that restarts leaves the registry for a moment. That says nothing about the rights of a person. */
+async function requireOwnerAppPresent(code: Code) {
+  if (code.owner.kind === "person") return;
+  const appId = code.owner.kind === "app" ? code.owner.appId : cloudResourceRefAppId(code.owner.ref);
+  if ((await getApp(appId)) && (code.owner.kind === "app" || (await getCapabilityCodeReadFacts(appId)))) return;
+  const known = await sql`SELECT id FROM core.known_apps WHERE id=${appId} AND hidden_at IS NULL`;
+  if (known.length) throw new CodeOwnerUnavailableError("Code owner provider unavailable");
+}
+/** Whether this person may switch this Code on now. Outside a transaction the application of the owner is asked. */
+async function requireActivator(row: ActivationRow, context: CodeResourceContext, db: SQL = sql): Promise<Code> {
+  const code = await findCode(row.code_id, db);
+  if (!code || code.state === "deleting") refuse(null, "code_unavailable");
+  try {
+    // Editing the Code is not enough when a resource or an application owns it.
+    if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority) && !(await requireCodeOwner(code.id, context)).ok) {
+      if (db === sql) await requireOwnerAppPresent(code);
+      refuse(null, "not_owner_manager");
+    }
+    const { person } = await requireActivation(code.id, context);
+    if (code.owner.kind === "person" && code.owner.userId !== person.id) refuse(null, "access_lost");
+    requirePersonalBrowser(code, context);
+  } catch (error) {
+    if (error instanceof CodeDataError) refuse(null, "access_lost");
+    throw error;
+  }
+  return code;
 }
 async function checkpoint(row: ActivationRow, deps: CodeActivationDependencies): Promise<{ code: Code; context: CodeResourceContext }> {
-  if ((await load(row.id))?.cancel_requested) refuse(null, "cancelled", "Activation cancelled.");
+  if ((await load(row.id))?.cancel_requested) refuse(null, "cancelled");
   const restored = await deps.restoreAuthority(row);
-  if (!restored)
-    refuse(null, "authority_revoked", "The activating credential has expired or was revoked. Activate again after signing in.");
+  if (!restored) refuse(null, "authority_revoked");
   const context = createCodeResourceContext(restored, deps.readOwner);
-  const { person, codeId } = await requireActivation(row.code_id, context);
-  const code = await loadActivationCode(codeId, person);
-  requirePersonalBrowser(code, context);
+  const code = await requireActivator(row, context);
   await sql.begin(async (tx) => {
     await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
     await requireCodeVersionApproval(code, row.version_id, tx);
   });
   return { code, context };
 }
+/**
+ * Asks once more inside the switch, which may have waited for a lock. The row of the person stays locked until the switch
+ * commits, so locking or deleting them, or signing them out, comes either before it and stops it, or after it.
+ */
+async function requireActivatorInTransaction(row: ActivationRow, before: CodeResourceContext, deps: CodeActivationDependencies, tx: SQL) {
+  const restored = await deps.restoreAuthority(row, tx);
+  if (!restored) refuse(null, "authority_revoked");
+  await requireActivator(row, codeContextInTransaction(restored, before, tx), tx);
+}
 /** A failed switch changes no grants or active version; retain its durable terminal receipt. */
 async function rollback(row: ActivationRow): Promise<void> {
+  const failure = storedFailure(row);
   await sql.begin(async (tx) => {
     await tx`SELECT id FROM code.codes WHERE id=${row.code_id} FOR UPDATE`;
     await tx`UPDATE code.activations SET state=CASE WHEN failure->>'code'='cancelled' THEN 'cancelled' ELSE 'failed' END,authority=NULL,updated_at=now() WHERE id=${row.id}::uuid`;
@@ -441,18 +491,12 @@ async function rollback(row: ActivationRow): Promise<void> {
       {
         action: "core.code.activation.stopped",
         outcome: "allowed",
-        actor: row.activating_person ? { userId: row.activating_person } : null,
+        actor: activatorOf(row.activating_person),
         target: { type: "code", id: row.code_id },
         requestId: row.id,
         metadata: {
           versionId: row.version_id,
-          failure:
-            row.failure === null
-              ? null
-              : {
-                  target: CodeActivationFailureSchema.parse(row.failure).target,
-                  code: CodeActivationFailureSchema.parse(row.failure).code,
-                },
+          failure: failure && { target: failure.target, code: failure.code },
         },
       },
       tx,
@@ -479,24 +523,25 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
       return;
     }
     try {
+      const subscriber = await findCode(row.code_id);
+      // Other applications answer here and may take long. Who activates is asked after that, right before the switch, and
+      // their answer counts first: a person who may no longer activate does not wait for a missing application.
+      const [places] = await Promise.allSettled([subscriber && requireCodeEventAccess(subscriber, row.version_id)]);
       const { code, context } = await checkpoint(current, deps);
-      // The owner controls activation; event places must additionally be readable by the executing account.
-      if (code.owner.kind !== "person" && !canRepairAppAccess(context.authority)) {
-        if (!(await requireCodeOwner(code.id, context)).ok) {
-          refuse(null, "not_owner_manager", "Only someone who manages the Code owner can switch it on.");
-        }
-      }
-      await requireCodeEventAccess(code, row.version_id);
+      if (places.status === "rejected") throw places.reason;
       await sql.begin(async (tx) => {
+        // Deleting a person locks them before their Code, so the switch does too.
+        await tx`SELECT id FROM auth.users WHERE id=${current.activating_person}::uuid FOR SHARE`;
         await tx`SELECT singleton FROM code.policy WHERE singleton FOR SHARE`;
         await tx`SELECT id FROM code.codes WHERE id=${code.id} FOR UPDATE`;
         const locked = await findCode(code.id, tx);
-        if (!locked || locked.state === "deleting") refuse(null, "code_unavailable", "Code is being deleted.");
+        if (!locked || locked.state === "deleting") refuse(null, "code_unavailable");
         const { replaceVersionId } = savedAuthoritySchema.parse(current.authority);
-        if (replaceVersionId) requireRunning(locked, replaceVersionId);
+        if (replaceVersionId && !isRunning(locked, replaceVersionId)) refuse(null, "running_version_changed");
         await requireCodeVersionApproval(locked, row.version_id, tx);
         const [saved] = await tx<ActivationRow[]>`SELECT * FROM code.activations WHERE id=${row.id}::uuid FOR UPDATE`;
-        if (!saved || saved.cancel_requested) refuse(null, "cancelled", "Activation cancelled.");
+        if (!saved || saved.cancel_requested) refuse(null, "cancelled");
+        await requireActivatorInTransaction(saved, context, deps, tx);
         const [priorMandate] = await tx<
           { id: string }[]
         >`SELECT id FROM auth.mandates WHERE owner_app_id IN ('core','runner') AND workload_type='code.version'
@@ -513,10 +558,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
             mandate.subject.type !== subject.type ||
             mandate.subject.id !== subject.id)
         )
-          throw new CodeDataError(
-            "CONFLICT",
-            "The existing version mandate changed or is inactive. Resolve it before activating this version.",
-          );
+          refuse(null, "mandate_inactive");
         if (!mandate) {
           const created = await mandates.createPending(
             {
@@ -559,7 +601,7 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
           {
             action: "core.code.activated",
             outcome: "allowed",
-            actor: { userId: row.activating_person! },
+            actor: codeAuditActor(context),
             target: { type: "code", id: code.id },
             requestId: row.id,
             metadata: {
@@ -584,18 +626,15 @@ export async function processCodeActivation(activationId: string, overrides?: Pa
           error instanceof ActivationRefused
             ? error.failure
             : {
-                target: null,
+                target: error instanceof CodeEventPlaceError ? error.place : null,
                 code: error instanceof z.ZodError ? "manifest_invalid" : error.code,
                 reason: error instanceof z.ZodError ? "Invalid checker evidence." : error.message,
               };
         await state(row.id, "rolling_back", failure);
         await rollback((await load(row.id))!);
       } else {
-        await state(row.id, "waiting", {
-          target: null,
-          code: "activation_retry",
-          reason: "Activation is waiting for a dependency. Retry is automatic; the old version stays active.",
-        });
+        const waiting = { target: null, code: "activation_retry", reason: "" };
+        await state(row.id, "waiting", { ...waiting, reason: activationReason(waiting, "en") });
         throw error;
       }
     }
@@ -625,7 +664,7 @@ export async function cancelCodeActivation(
           {
             action: "core.code.activation.cancel_requested",
             outcome: "allowed",
-            actor: { userId: person.id },
+            actor: codeAuditActor(context),
             target: { type: "code", id: row.code_id },
             requestId: row.id,
             metadata: { versionId: row.version_id },
@@ -633,7 +672,7 @@ export async function cancelCodeActivation(
           tx,
         );
     }
-    return receipt((await load(row.id, tx))!);
+    return receipt((await load(row.id, tx))!, context.locale);
   });
   return result;
 }

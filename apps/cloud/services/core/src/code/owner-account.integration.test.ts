@@ -3,13 +3,15 @@ import { sql } from "@k2b/cloud";
 import * as capabilities from "@k2b/cloud/capabilities/server";
 import { type CapabilityExecutionContext, capabilityResultSchema, codeOwnerAccount, UserSchema } from "@k2b/cloud/contracts";
 import { getEffectivePermission, readCodeOwnerAccount as readAccount } from "@k2b/cloud/server";
+import { giveOldCodeAccountName } from "../../../../../../scripts/fixtures/code-account";
 import { compileCapabilities, invokeCompiledCapability } from "../../../../../../scripts/fixtures/code-platform";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
-import type { CodeContext } from "./access";
+import { type CodeContext, codeAccountDisplayName } from "./access";
 import { readCodeOwnerAccount } from "./owner-account";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
+import { findCode } from "./store";
 
 const person = (n: number) =>
   UserSchema.parse({
@@ -142,6 +144,21 @@ suiteFor(
     await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${f.accountId}::uuid`;
     expect((await readCodeOwnerAccount({ owner: f.owner }, context())).account?.status).toBe("disabled");
   });
+  test("Code finds its account by the reference it holds, also with a technical name from before", async () => {
+    const f = await fixture();
+    const code = await findCode(f.codeId);
+    if (!code) throw new Error("Code fixture missing");
+    const before = await readCodeOwnerAccount({ owner: f.owner }, context());
+    const name = await codeAccountDisplayName(code, context());
+    await giveOldCodeAccountName(f.accountId);
+    expect(before.account?.principal.serviceAccountId).toBe(f.accountId);
+    expect(await readCodeOwnerAccount({ owner: f.owner }, context())).toEqual(before);
+    expect(await codeAccountDisplayName(code, context())).toBe(name);
+    // Neither the technical name nor the title of the object is what people read.
+    expect(name).not.toContain("code-before");
+    expect(name).not.toContain("Owner Code");
+  });
+
   test("authorized absence and deleting Code return null; a deleted owner returns NOT_FOUND", async () => {
     const owner = { type: "inventory.item", id: "without-code" };
     alive.add(owner.id);

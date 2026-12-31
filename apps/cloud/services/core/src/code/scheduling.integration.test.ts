@@ -32,6 +32,7 @@ import { migrate as migrateSettings } from "../migrate/core/settings";
 import { FixtureEngine } from "./acceptance.test-fixture";
 import type { CodeContext } from "./access";
 import { codeRunBudget } from "./ai-budget";
+import { addAuthor, LEAVINGS, leave, switchedOnBy } from "./author-leaves.test-fixture";
 import { codeAuthoringServices } from "./authoring";
 import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
@@ -43,6 +44,7 @@ import * as fileChannel from "./file-channel";
 import { awaitCodeFileSettlement, closeCodeFile, codeFileBody, openCodeFile, receiveCodeFile, settleCodeFile } from "./file-channel";
 import { codeDownloadBinding, offerCodeDownload, takeCodeDownload } from "./file-download";
 import { receiveCodeOutput, replayCodeOutput } from "./output";
+import { checkCodeOwnerBeforeRun, resumeCodeWithOwner } from "./owner-check";
 import * as ownerTransport from "./owner-transport";
 import { createCodeResourceContext } from "./permissions";
 import { codeRequestVersion, finishCodeRequest, requestCodeRoute } from "./requests";
@@ -77,7 +79,16 @@ import {
   fetchCodeRuns,
 } from "./scheduling-runtime";
 import { CODE_SETTINGS, codeSettings } from "./settings";
-import { appendCodeCall, codeBundleHash, codeSourceHash, finishCodeCall, insertCodeRun, listCodeRuns, readCodeRun } from "./store";
+import {
+  appendCodeCall,
+  codeBundleHash,
+  codeSourceHash,
+  findCode,
+  finishCodeCall,
+  insertCodeRun,
+  listCodeRuns,
+  readCodeRun,
+} from "./store";
 import { simulateCode, testCode } from "./testing";
 import { setCodePaused } from "./versions";
 
@@ -1320,6 +1331,108 @@ export const count = () => produced;
       expect(await state(runId!)).toMatchObject({ state: "skipped", outcome: "owner_not_found" });
       const [paused] = await sql`SELECT state,pause_reason FROM code.codes WHERE id=${code.codeId}`;
       expect(paused).toMatchObject({ state: "paused", pause_reason: "owner_not_found" });
+    } finally {
+      title.mockRestore();
+      registry.mockRestore();
+    }
+  });
+
+  const exampleApp = () =>
+    spyOn(cloud, "getApp").mockResolvedValue({
+      id: "example",
+      name: "Example",
+      icon: "ti ti-code",
+      description: "Fixture",
+      routes: ["/example"],
+      baseUrl: "http://example.test",
+      access: { kind: "grants" },
+    });
+  const accountOf = async (codeId: string) => {
+    const [account] = await sql`SELECT sa.id,sa.name,sa.handle,sa.status,m.id AS mandate,m.revision,m.state,m.policy
+      FROM code.codes c JOIN auth.service_accounts sa ON sa.id=c.service_account_id
+      JOIN auth.mandates m ON m.workload_id=c.active_version_id::text WHERE c.id=${codeId}`;
+    return account;
+  };
+
+  test.each(LEAVINGS)("Code of an object runs on, idle or running, when its author %s", async (how) => {
+    const author = await addAuthor();
+    const code = await fixture(author, true);
+    await switchedOnBy(code, author);
+    const registry = exampleApp();
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue("Example object");
+    try {
+      const before = await accountOf(code.codeId);
+      const [running] = await enqueueMany(code, 1);
+      const held = await claims(await take());
+      await leave(how, author);
+      // The run that was going on keeps its lease and ends as usual.
+      await heartbeatCodeRun(held);
+      await completeCodeRun(held, "succeeded");
+      expect(await state(running!)).toMatchObject({ state: "succeeded" });
+      // The next one starts with the same account and the same mandate.
+      const next = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      const later = await claims(await take());
+      expect(later.runId).toBe(next);
+      await completeCodeRun(later, "succeeded");
+      expect(await state(next)).toMatchObject({ state: "succeeded" });
+      expect(await accountOf(code.codeId)).toEqual(before);
+      expect(await findCode(code.codeId)).toMatchObject({ state: "active", activeVersionId: code.versionId });
+    } finally {
+      title.mockRestore();
+      registry.mockRestore();
+    }
+  });
+
+  test("Code stops while its object is in the trash and goes on by itself when the object is back", async () => {
+    const author = await addAuthor();
+    const code = await fixture(author, true);
+    await leave("is deleted", author);
+    const registry = exampleApp();
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue(null);
+    const paused = () => sql`SELECT state,pause_reason FROM code.codes WHERE id=${code.codeId}`.then((rows) => ({ ...rows[0] }));
+    try {
+      const before = await accountOf(code.codeId);
+      await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      expect(await codeRunnerLease((await claimCodeRuns(1, await readCodeRunLimits()))[0]!, sign)).toBeNull();
+      expect(await paused()).toEqual({ state: "paused", pause_reason: "owner_not_found" });
+      // Still in the trash, or nobody answers: nothing changes.
+      expect(await resumeCodeWithOwner("")).toBe("");
+      title.mockRejectedValue(new Error("offline"));
+      await resumeCodeWithOwner("");
+      expect(await paused()).toEqual({ state: "paused", pause_reason: "owner_not_found" });
+      title.mockResolvedValue("Example object");
+      await resumeCodeWithOwner("");
+      expect(await paused()).toEqual({ state: "active", pause_reason: null });
+      expect(await accountOf(code.codeId)).toEqual(before);
+      const [entry] =
+        await sql`SELECT actor_user_id,metadata FROM audit.events WHERE action='core.code.resumed' AND target_id=${code.codeId}`;
+      expect(entry).toMatchObject({ actor_user_id: null, metadata: { versionId: code.versionId, reason: "owner_returned" } });
+      const next = await insertCodeRun({ ...code, trigger: "schedule", input: null });
+      await completeCodeRun(await claims(await take()), "succeeded");
+      expect(await state(next)).toMatchObject({ state: "succeeded" });
+    } finally {
+      title.mockRestore();
+      registry.mockRestore();
+    }
+  });
+
+  test("an object that comes back never ends another pause and never switches on a version that lost its approval", async () => {
+    const manual = await fixture(owner, true),
+      refused = await fixture(owner, true),
+      fine = await fixture(owner, true);
+    const registry = exampleApp();
+    const title = spyOn(ownerTransport, "readCodeResourceOwnerTitle").mockResolvedValue(null);
+    const reason = async (code: { codeId: string }) => (await findCode(code.codeId))?.pauseReason;
+    try {
+      await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id=${manual.codeId}`;
+      for (const code of [manual, refused, fine]) expect(await checkCodeOwnerBeforeRun((await findCode(code.codeId))!)).toBe(false);
+      expect(await reason(manual)).toBe("manual");
+      await sql`INSERT INTO code.version_withdrawals(version_id,withdrawn_by) VALUES(${refused.versionId}::uuid,${owner}::uuid)`;
+      title.mockResolvedValue("Example object");
+      await resumeCodeWithOwner("");
+      expect(await reason(manual)).toBe("manual");
+      expect(await reason(refused)).toBe("owner_not_found");
+      expect(await findCode(fine.codeId)).toMatchObject({ state: "active", pauseReason: null });
     } finally {
       title.mockRestore();
       registry.mockRestore();

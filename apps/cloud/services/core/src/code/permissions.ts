@@ -11,6 +11,7 @@ import {
   type PermissionContext,
   type PermissionLevel,
   type RequestAuthority,
+  requestCaller,
 } from "@k2b/cloud/server";
 import { canRepairAppAccess, logger, toPgTextArray } from "@k2b/cloud/services";
 import type { SQL, TransactionSQL } from "bun";
@@ -230,7 +231,9 @@ export const codeActivation = defineRule({
   name: "core.code.activation",
   loader: administrative,
   decide: (facts, authority) =>
-    isAppSessionActor(authority.actor) || authority.actor.kind !== "user" || !["session", "oauth"].includes(authority.credentialKind)
+    isAppSessionActor(authority.actor) ||
+    requestCaller(authority).account.kind !== "person" ||
+    !["session", "oauth"].includes(authority.credentialKind)
       ? "none"
       : activate(facts, authority),
 });
@@ -239,6 +242,16 @@ export const codeOwner = defineRule({
   name: "core.code.owner",
   loader: administrative,
   decide: (facts, authority) => (facts.manager ? codeCredentialCeiling({ authority }) : "none"),
+});
+
+/**
+ * The same questions inside a transaction, with grants that are read again through it. `context` may bring a newer sign-in
+ * of the same person; what the application of the owner answered to `before` still counts, because nobody asks another
+ * application while holding locks.
+ */
+export const codeContextInTransaction = (context: CodeContext, before: CodeResourceContext, tx: SQL): CodeResourceContext => ({
+  ...context,
+  permissions: codePermissions(context, readCodeOwner, tx, before.permissions),
 });
 
 /** Resolve the provider before opening the transaction. Only its identity and answer are reused inside it. */

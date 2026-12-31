@@ -1,5 +1,6 @@
 import { backgroundWork, logger, startRuntimeInterval } from "@k2b/cloud/services";
 import { expireCodeChatDrafts } from "./chat-drafts";
+import { resumeCodeWithOwner } from "./owner-check";
 import { backfillCodePages } from "./page-backfill";
 import { expireCodePageReports } from "./page-reports";
 import { expireCodeRuns } from "./store";
@@ -30,7 +31,17 @@ export const startCodeRunRetention = (): (() => Promise<void>) => {
       });
     },
   });
+  let after = "";
+  const owners = startRuntimeInterval({
+    intervalMs: 60_000,
+    run: async (signal) => {
+      after = await resumeCodeWithOwner(after, signal);
+    },
+    onError: (error) => {
+      logger("core:code-owner").error("Looking for returned Code owners failed; the next round will retry", { error });
+    },
+  });
   return async () => {
-    await Promise.all([pages.stop(), retention.stop()]);
+    await Promise.all([pages.stop(), retention.stop(), owners.stop()]);
   };
 };

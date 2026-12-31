@@ -1027,9 +1027,9 @@ export const listOverview = async (config?: {
   };
 };
 
-export const getOverview = async (params: { id: string }): Promise<ServiceAccountCredentialOverview | null> => {
+export const getOverview = async (params: { id: string }, db: typeof sql = sql): Promise<ServiceAccountCredentialOverview | null> => {
   if (!UUID_PATTERN.test(params.id)) return null;
-  const [row] = await sql<DbCredentialOverviewRow[]>`
+  const [row] = await db<DbCredentialOverviewRow[]>`
     SELECT
       c.id,
       c.service_account_id,
