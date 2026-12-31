@@ -98,11 +98,13 @@ const twoPeople = async () => {
     expect(answer.status).toBe(200);
     const id = answer.body.id!;
     const all = expandRecurringEvents({
-      events: [{ id, title: "", start: startsAt, end: startsAt, recurrence: { rrule, dtstart: startsAt } }],
+      events: [{ id, title: "", start: startsAt, end: later(startsAt, length), recurrence: { rrule, dtstart: startsAt } }],
       rangeStart: startsAt,
       rangeEnd: "2027-12-31T00:00:00.000Z",
       dateConfig: BERLIN,
     }).map((event) => event.recurringInstance!.recurrenceId);
+    // Event 1 is the one that the series starts with.
+    expect(all[0]).toBe(startsAt);
     const comments = all.map((date, index) => ({ short_id: newShortId(), date, number: String(index + 1) }));
     await sql`
       INSERT INTO spaces.comments (short_id, item_id, recurrence_id, content)
@@ -281,12 +283,16 @@ suite("events of a series that somebody else changed", () => {
   test("the first event is deleted and the others move up to its place: a time names another event, and nothing is saved", async () => {
     for (const [way, act] of Object.entries(WAYS)) {
       const two = await twoPeople();
-      const { id, all } = await two.seriesOf(DAILY);
+      const { id, all } = await two.seriesOf({ ...DAILY, rrule: "FREQ=DAILY" });
       expect((await two.kim("POST", `/${id}/recurrence/remove`, { recurrenceId: all[0], scope: "this" })).status).toBe(200);
       const seen = await two.read(id);
       const back = { recurrenceId: all[1], startsAt: all[0], endsAt: later(all[0]!, HOUR), allDay: false };
       expect((await two.kim("POST", `/${id}/recurrence/split`, back)).status).toBe(200);
+      // The rule and the start are the same as before, so only the deleted dates say that the events moved.
+      const now = (await two.read(id)).recurrence!;
+      expect([way, now.rrule, now.dtstart]).toEqual([way, seen.recurrence!.rrule, seen.recurrence!.dtstart!]);
       const before = await two.numbered();
+      expect([way, before["5"]]).toEqual([way, `${all[3]} ${later(all[3]!, HOUR)}`]);
       const { status, body } = await act(two, seen, all[3]!, { expectedRecurrence: seen.recurrence });
       expect([way, status, body.code]).toEqual([way, 409, "RECURRENCE_CONFLICT"]);
       expect([way, await two.numbered()]).toEqual([way, before]);
@@ -316,7 +322,8 @@ suite("events of a series that somebody else changed", () => {
       const { gone, moved } = changes(before, await two.numbered());
       // The third event stands there by now.
       expect([way, [...gone, ...moved].sort()[0]!]).toEqual([way, "3"]);
-      expect([way, (await act(two, seen, "2027-03-04T08:30:00.000Z", {})).status]).toEqual([
+      // No event stands half an hour after the second one.
+      expect([way, (await act(two, seen, "2027-03-03T08:30:00.000Z", {})).status]).toEqual([
         way,
         way === "moves only this one" ? 400 : 404,
       ]);
