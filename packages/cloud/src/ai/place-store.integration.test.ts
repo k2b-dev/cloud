@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { aiConversations } from "./store";
 
@@ -18,12 +19,10 @@ suite("personal place conversations", () => {
       const lea = users[0]!;
       const ben = users[1]!;
       const place = { ref: { type: "fixture.conversation", id: "Marta1" }, title: "Marta" };
-      const draft = [{ type: "text" as const, text: "Shorten this reply" }];
       expect(await aiConversations.findPlaceConversation({ ownerUserId: lea, ref: place.ref })).toBeNull();
       expect(await aiConversations.listConversations({ ownerUserId: lea, place: "any" })).toEqual([]);
-      await expect(aiConversations.createPlaceConversation({ ownerUserId: lea, place, draft: [] })).rejects.toThrow("first message");
       const chats = await Promise.all(
-        Array.from({ length: 3 }, () => aiConversations.createPlaceConversation({ ownerUserId: lea, place, draft })),
+        Array.from({ length: 3 }, () => aiConversations.createPlaceConversation({ ownerUserId: lea, place })),
       );
       const chat = chats[0]!;
       expect(new Set(chats.map((item) => item.id)).size).toBe(1);
@@ -36,15 +35,14 @@ suite("personal place conversations", () => {
         (await aiConversations.listUserConversationResources({ ownerUserId: ben, place: "fixture.conversation:Marta1" })).resources,
       ).toEqual([]);
       const requestId = crypto.randomUUID();
-      expect((await aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place, draft })).id).toBe(chat.id);
+      expect((await aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place })).id).toBe(chat.id);
       await expect(
-        aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place, draft: [{ type: "text", text: "different" }] }),
+        aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place: { ...place, ref: { ...place.ref, id: "Ben1" } } }),
       ).rejects.toThrow("different input");
-      expect(chat.draft.content).toEqual(draft);
-      await expect(
-        aiConversations.createPlaceConversation({ ownerUserId: lea, place, draft: [{ type: "text", text: "Other tab" }] }),
-      ).rejects.toThrow("different input");
-      expect((await aiConversations.findPlaceConversation({ ownerUserId: lea, ref: place.ref }))?.draft.content).toEqual(draft);
+      // Another tab finds the same chat, and what the person writes there stays as it is.
+      const draft = await writeDraft(chat.id, lea, "Shorten this reply");
+      expect((await aiConversations.createPlaceConversation({ ownerUserId: lea, place })).id).toBe(chat.id);
+      expect(await draftOf(chat.id, lea)).toEqual(draft);
       expect(await aiConversations.listConversations({ ownerUserId: lea })).toEqual([]);
       expect(await aiConversations.listSidebarConversations({ ownerUserId: lea })).toEqual([]);
       expect(
@@ -92,10 +90,8 @@ suite("personal place conversations", () => {
       expect(await aiConversations.archivePlaceConversation({ ownerUserId: ben, conversationId: chat.id, ref: place.ref })).toBe(false);
       expect(await aiConversations.archivePlaceConversation({ ownerUserId: lea, conversationId: chat.id, ref: place.ref })).toBe(true);
       expect(await aiConversations.findPlaceConversation({ ownerUserId: lea, ref: place.ref })).toBeNull();
-      await expect(aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place, draft })).rejects.toThrow(
-        "no longer available",
-      );
-      const replacement = await aiConversations.createPlaceConversation({ ownerUserId: lea, place, draft });
+      await expect(aiConversations.createPlaceConversation({ requestId, ownerUserId: lea, place })).rejects.toThrow("no longer available");
+      const replacement = await aiConversations.createPlaceConversation({ ownerUserId: lea, place });
       expect(replacement.id).not.toBe(chat.id);
       await expect(aiConversations.restoreConversation({ ownerUserId: lea, conversationId: chat.id })).rejects.toThrow(
         "Archive the current chat",

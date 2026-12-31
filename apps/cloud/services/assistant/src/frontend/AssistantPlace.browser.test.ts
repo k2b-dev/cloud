@@ -33,6 +33,7 @@ render(
 `;
 const fakeLiveSource = `
 export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });
+export const live = { create: () => ({ status: () => "live", retry() {} }) };
 `;
 const shots = process.env.GUSTAV_PLACE_SCREENSHOTS?.trim();
 const plum = "#8e1b6f";
@@ -84,7 +85,6 @@ const conversation = (id: string, title: string, minutesAgo: number, place?: str
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 1, updatedAt: null },
   createdByUserId: "user123",
   createdAt: at(600),
   updatedAt: at(minutesAgo),
@@ -170,6 +170,8 @@ type Scenario = {
   full?: boolean;
   placesFilter?: boolean;
   creationErrors?: number[];
+  /** What another tab saved in the input of a chat, by its id. */
+  savedTexts?: Record<string, string>;
 };
 
 const models = [
@@ -216,6 +218,7 @@ const propsOf = (scenario: Scenario, url: URL) => {
     initialArtifactPath: null,
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: detail,
+    initialDraft: detail ? { content: [], revision: 1, updatedAt: null } : null,
     initialContext: null,
     initialContextClosed: true,
     approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
@@ -312,6 +315,7 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
   const drafts: { id: string; expectedRevision: number }[] = [];
   const createdChats = new Map<string, AiConversation>();
   const turns: string[] = [];
+  const sent: unknown[] = [];
   /** Answers held back until the test releases them, by place id. */
   const held = new Map<string, () => void>();
   const hold = new Set<string>();
@@ -368,12 +372,16 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       if (suffix === "/draft" && method === "PUT") {
         const body = route.request().postDataJSON();
         drafts.push({ id: id!, expectedRevision: body.expectedRevision });
-        // The created place chat holds its first message at revision 1, as the server stores it.
-        if (body.expectedRevision !== 1) return route.fulfill({ status: 409, json: { message: "Draft conflict" } });
-        return route.fulfill({ json: { content: body.content, revision: 2, updatedAt: at(0) } });
+        return route.fulfill({ json: { content: body.content, revision: body.expectedRevision + 1, updatedAt: at(0) } });
       }
+      const saved = scenario.savedTexts?.[id!];
+      if (suffix === "/draft" && saved)
+        return route.fulfill({ json: { content: [{ type: "text", text: saved }], revision: 3, updatedAt: at(1) } });
+      // A chat that this page has just created has no text yet.
+      if (suffix === "/draft") return route.fulfill({ json: { content: [], revision: createdChats.has(id!) ? 0 : 1, updatedAt: null } });
       if (suffix === "/turns" && method === "POST") {
         turns.push(id!);
+        sent.push(route.request().postDataJSON());
         return route.fulfill({ status: 503, json: { message: "unavailable" } });
       }
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
@@ -384,6 +392,10 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
       created.push(body);
       const failure = scenario.creationErrors?.shift();
       if (failure) return route.fulfill({ status: failure, json: { message: "Creation refused" } });
+      // As the server does it: a place has one open chat for each person, also when another tab created it.
+      const answer = scenario.answers[body.place?.id];
+      const existing = answer && answer !== "fail" && "conversationId" in answer ? answer.conversationId : null;
+      if (existing) return route.fulfill({ json: detailOf(existing).conversation });
       const fresh = { ...conversation(`Pnew0${createdChats.size + 1}`, people[body.place?.id] ?? "Neu", 0, body.place?.id) };
       createdChats.set(fresh.id, fresh);
       return route.fulfill({ status: 201, json: fresh });
@@ -443,6 +455,7 @@ const open = async (view: View, scenario: Scenario, options: { theme?: "light" |
     archived,
     drafts,
     turns,
+    sent,
     setAnswer,
     hold,
     held,
@@ -556,11 +569,9 @@ describe("Gustav at a place", () => {
         await h.page.keyboard.type("Second place message");
         await h.page.keyboard.press("Enter");
         await poll(() => h.created.length, 2);
-        expect(h.created[1]).toMatchObject({
-          place: placeRef("u_jonas"),
-          draft: { content: [{ type: "text", text: "Second place message" }] },
-        });
+        expect(h.created[1]).toEqual({ requestId: expect.any(String), place: placeRef("u_jonas") });
         await poll(() => h.turns.length, 1);
+        expect(h.sent[0]).toMatchObject({ content: [{ type: "text", text: "Second place message" }] });
         expect(h.turns).toEqual(["Pnew01"]);
         expect(h.errors).toEqual([]);
       } finally {
@@ -628,7 +639,7 @@ describe("Gustav at a place", () => {
       for (const expected of [3, 4]) {
         await h.page.getByRole("button", { name: "Erstellen erneut versuchen", exact: true }).click();
         await poll(() => h.created.length, expected);
-        await h.page.getByText("Original message for Marta", { exact: true }).waitFor();
+        await h.page.getByText("Ein erneuter Versuch verwendet dieselbe Anfrage.").waitFor();
         expect(h.created[expected - 1]).toEqual(h.created[0]);
         expect(new URL(h.page.url()).searchParams.get("conversation")).toBe("Pnew01");
       }
@@ -638,11 +649,11 @@ describe("Gustav at a place", () => {
     }
   }, 60_000);
 
-  test("a concurrent first-message conflict opens the existing place chat and retains the local text", async () => {
+  test("a first message goes to the chat that another tab created at the place, and the text saved there stays", async () => {
     const h = await open(panel, {
       place: "u_marta",
       initial: true,
-      creationErrors: [409],
+      savedTexts: { Pmarta: "Text of the other tab" },
       answers: { u_marta: available("u_marta", null) },
     });
     try {
@@ -655,11 +666,99 @@ describe("Gustav at a place", () => {
       await h.page.getByText("Erledigt. Die Antwort hat jetzt 2 Sätze").waitFor();
       await settled(h.page);
       expect(new URL(h.page.url()).searchParams.get("conversation")).toBe("Pmarta");
-      expect(await composer.inputValue().catch(() => composer.textContent())).toContain("Keep my text from the other tab");
       expect(h.created).toHaveLength(1);
+      await poll(() => h.turns.length, 1);
+      expect(h.turns).toEqual(["Pmarta"]);
+      expect(h.sent[0]).toMatchObject({ key: expect.any(String), content: [{ type: "text", text: "Keep my text from the other tab" }] });
+      expect(h.sent[0]).not.toHaveProperty("draftRevision");
+      // The answer to the message was lost here, so the field keeps the text. Nothing writes over the other one.
+      await h.page.getByText("Sendestatus ist unklar", { exact: true }).waitFor();
+      expect(await composer.inputValue().catch(() => composer.textContent())).toContain("Keep my text from the other tab");
+      expect(h.drafts).toEqual([]);
+      expect(h.errors).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  }, 60_000);
+
+  for (const end of ["refused", "lost, but it arrived"])
+    test(`a first message at a place is ${end}: the text that another tab stored there stays word for word`, async () => {
+      const [mine, other] = ["Schreib Marta wegen Freitag", "Text of the other tab"];
+      const h = await open(panel, {
+        place: "u_marta",
+        initial: true,
+        savedTexts: { Pmarta: other },
+        answers: { u_marta: available("u_marta", null) },
+      });
+      try {
+        await h.page.getByRole("heading", { name: "Frag Gustav zu Marta Beispiel" }).waitFor();
+        await h.setAnswer("u_marta", available("u_marta", "Pmarta"));
+        await h.page.route("**/api/ai/conversations/*/turns", (route) =>
+          end === "refused" ? route.fulfill({ status: 422, json: { message: "Refused" } }) : route.abort("failed"),
+        );
+        await h.page.route("**/api/ai/conversations/*/sends/*", (route) =>
+          route.fulfill({ json: { sent: { turn: { id: "t", status: "queued" }, message: null } } }),
+        );
+        const composer = h.page.getByRole("textbox").last();
+        await composer.fill(mine);
+        await composer.press("Enter");
+        const card = h.page.getByText("Der gespeicherte Entwurf wurde geändert.");
+        const check = h.page.getByRole("button", { name: "Sendestatus prüfen", exact: true });
+        await (end === "refused" ? card : check).waitFor();
+        expect(await composer.inputValue()).toBe(mine);
+        if (end === "refused") expect(await h.page.locator("body").innerText()).toContain(other);
+        else {
+          await check.click();
+          await check.waitFor({ state: "detached" });
+          expect(await card.count()).toBe(0);
+        }
+        // Longer than the pause after which the field saves itself.
+        await h.page.waitForTimeout(2_300);
+        expect(h.drafts).toEqual([]);
+        expect(await composer.inputValue()).toBe(end === "refused" ? mine : other);
+        expect(h.errors).toEqual([]);
+      } finally {
+        await h.close();
+      }
+    }, 60_000);
+
+  test("while a file of the first message at a place uploads, its words are the stored draft", async () => {
+    const h = await open(panel, { place: "u_marta", initial: true, answers: { u_marta: available("u_marta", null) } });
+    try {
+      await h.page.getByRole("heading", { name: "Frag Gustav zu Marta Beispiel" }).waitFor();
+      let finishUpload!: () => void;
+      const upload = new Promise<void>((resolve) => {
+        finishUpload = resolve;
+      });
+      await h.page.route("**/api/ai/conversations/*/files", async (route) => {
+        await upload;
+        await route.fulfill({ json: { file: { path: "/Beleg.txt", mediaType: "text/plain", size: 5, version: 1 } } });
+      });
+      const saved: string[] = [];
+      h.page.on("request", (request) => {
+        if (request.method() === "PUT" && request.url().endsWith("/draft"))
+          saved.push(
+            request
+              .postDataJSON()
+              .content.map((part: { type: string; text?: string }) => part.text ?? part.type)
+              .join(" + "),
+          );
+      });
+      await h.page
+        .locator("input[type=file]")
+        .last()
+        .setInputFiles([{ name: "Beleg.txt", mimeType: "text/plain", buffer: Buffer.from("Beleg") }]);
+      const composer = h.page.getByRole("textbox").last();
+      await composer.click();
+      await h.page.keyboard.type("Prüf diesen Beleg");
+      await h.page.keyboard.press("Enter");
+      await poll(() => saved.length, 1);
+      expect(saved).toEqual(["Prüf diesen Beleg"]);
       expect(h.turns).toEqual([]);
-      await poll(() => h.drafts.length, 1);
-      expect(h.drafts[0]).toEqual({ id: "Pmarta", expectedRevision: 1 });
+      finishUpload();
+      await poll(() => h.turns.length, 1);
+      expect(saved).toEqual(["Prüf diesen Beleg", "Prüf diesen Beleg + file"]);
+      expect(h.sent[0]).toMatchObject({ key: expect.any(String), draftRevision: 2 });
       expect(h.errors).toEqual([]);
     } finally {
       await h.close();
@@ -722,12 +821,12 @@ describe("Gustav at a place", () => {
           expect(h.created).toEqual([]);
           await h.page.keyboard.press("Enter");
           await poll(() => h.created.length, 1);
-          expect(h.created[0]).toMatchObject({ place: placeRef("u_marta"), draft: { content: [{ type: "text" }] } });
-          expect(h.created[0]).not.toHaveProperty("title");
-          // The message then goes out in the new chat, building on the draft its creation stored.
+          expect(h.created[0]).toEqual({ requestId: expect.any(String), place: placeRef("u_marta") });
+          // The message then goes out in the new chat with its own text. It touches no draft.
           await poll(() => h.turns.length, 1);
           expect(h.turns).toEqual(["Pnew01"]);
-          expect(h.drafts).toEqual([{ id: "Pnew01", expectedRevision: 1 }]);
+          expect(h.sent[0]).toMatchObject({ key: expect.any(String), content: [{ type: "text" }] });
+          expect(h.drafts).toEqual([]);
         }
         expect(h.errors).toEqual([]);
       } finally {

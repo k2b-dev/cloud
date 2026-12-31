@@ -10,7 +10,7 @@ import {
 } from "@k2b/cloud/ai";
 import { buildAiMessageTimeline, collectAiWakeupLines } from "@k2b/cloud/ai/browser";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { giveAgentOnOpen, loadPlaceAssistant } from "@k2b/cloud/ai/server";
+import { giveAgentOnOpen, loadPlaceAssistant, readDraftOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import type { AuthContext } from "@k2b/cloud/server";
 import { auth, expectUserBackedActor, getLocale, getTimeZone, loadPendingApprovals } from "@k2b/cloud/server";
@@ -225,7 +225,7 @@ export default ssr<AuthContext>(async (c) => {
     conversation.id === activeConversation?.shortId ? { ...conversation, unreadCompletion: false } : conversation,
   );
   // The open chat's views and the mark that the person saw it, in one stage.
-  const [initialDetail, initialTimeline, initialContext, initialTabs] = activeConversation
+  const [initialDetail, initialTimeline, initialContext, initialTabs, initialDraft] = activeConversation
     ? await Promise.all([
         loadAiStreamState(activeConversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: activeConversation.id }),
@@ -236,9 +236,10 @@ export default ssr<AuthContext>(async (c) => {
           conversation: resolvedActiveConversation ?? undefined,
         }),
         loadAssistantChatWorkspace(identity, activeConversation.shortId, activeConversation),
+        readDraftOnOpen(activeConversation.shortId, codeCaller),
         aiConversations.markConversationViewed({ conversationId: activeConversation.id, ownerUserId: user.id }),
       ])
-    : [null, [], null, null];
+    : [null, [], null, null, null];
 
   const [initialCodeVersionCards, initialSecretTitles] = initialDetail
     ? await Promise.all([
@@ -297,6 +298,7 @@ export default ssr<AuthContext>(async (c) => {
           timeline: initialTimeline,
         }
       : null,
+    initialDraft: initialDraft,
     initialContext: initialContext,
     initialWakeupLines: initialWakeupLines,
     initialTabs: activeConversation && initialTabs ? { chatId: activeConversation.shortId, snapshot: initialTabs } : null,

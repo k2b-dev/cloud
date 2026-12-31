@@ -54,7 +54,8 @@ application. Assistant, for example, reads the cursor of Core's AI live
 updates for its server-rendered page.
 
 Core keeps its existing socket at `/api/ai/live`. Its `user` channel follows
-the viewer's AI data; its `code` channel takes the strict scope `{ codeId }`
+the viewer's AI data; its `draft` channel opens only for a person who acts
+themselves; its `code` channel takes the strict scope `{ codeId }`
 and follows that Code ID as its key. Both use the topic `cloud:live:core`.
 The `code` channel sends `{ type: "code.run", runId, state, at, entrypoint,
 createdAt }`, where `runId` is a UUID, `state` is `queued`, `running`,
@@ -226,6 +227,10 @@ const api = new Hono<AuthContext>().route("/live", inventoryLive.routes(inventor
 
 - `scope` validates the subscription the tab sends, for example one
   warehouse. An invalid scope ends the socket.
+- `viewer.inPerson` is `true` for a person who acts themselves, with a browser session or in the
+  Cloud app. It is absent for an API key, an OAuth program such as `cld`, an agent, and a service
+  account, also when they act for this person. Ask for it when an update is meant for the person
+  and not for their programs.
 - `keys(scope, viewer)` returns the keys that the subscription follows, or
   `null` when the resource does not exist or the viewer may not read it. Cloud
   follows the first 1,000 keys and logs a warning about the rest.

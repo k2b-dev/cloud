@@ -193,6 +193,8 @@ export { createAiLiveTranscriptionProvider, getLiveDictationStatus, type LiveDic
 export { aiDictationRoutes, stopLiveDictationSessions } from "./live-dictation-routes";
 export {
   AI_INVALIDATION_DOMAINS,
+  type AiDraftChanged,
+  AiDraftChangedSchema,
   type AiInvalidation,
   type AiInvalidationDomain,
   AiInvalidationDomainSchema,

@@ -46,6 +46,7 @@ import { selectNumberedChoice, terminalInfo, terminalSafeText } from "./terminal
 import { editTextWithExternalEditor } from "./text-editor";
 import {
   conversationPath,
+  queuedNotice,
   readConversationDetail,
   resolveConversation,
   submitAssistantTurn,
@@ -608,6 +609,13 @@ They go to the model with every message and can steer what it does with your Clo
           onCapabilityApproval: (request) => collectCapabilityApproval(ctx, reader, request),
         });
       } else {
+        const clearSelection = () => {
+          if (!input.path.endsWith("/turns")) return;
+          attachments = [];
+          preparedAttachments.clear();
+          selectedLocal = [];
+          selectedCloud = [];
+        };
         const submission = await submitAssistantTurn({
           ctx,
           conversationId: chatId,
@@ -616,18 +624,18 @@ They go to the model with every message and can steer what it does with your Clo
           watch: true,
           onSubmitted: (submitted) => {
             turnId = submitted.turn.id;
-            if (input.path.endsWith("/turns")) {
-              attachments = [];
-              preparedAttachments.clear();
-              selectedLocal = [];
-              selectedCloud = [];
-            }
+            clearSelection();
           },
           output,
           clientTools,
           signal: abort.signal,
           onCapabilityApproval: (request) => collectCapabilityApproval(ctx, reader, request),
         });
+        if (!submission.submitted) {
+          clearSelection();
+          printInfo(ctx, queuedNotice(submission));
+          return 0;
+        }
         turnId = submission.submitted.turn.id;
         result = submission.result;
       }
@@ -1189,7 +1197,7 @@ export const assistantRootCommand = command("", {
     const content = [];
     for (const path of flags.attach)
       content.push(await uploadAttachment(ctx, conversation.id, path, undefined, undefined, reviews.get(path)));
-    const { submitted, result } = await submitAssistantTurn({
+    const submission = await submitAssistantTurn({
       ctx,
       conversationId: conversation.id,
       path: conversationPath(conversation.id, "/turns"),
@@ -1201,6 +1209,13 @@ export const assistantRootCommand = command("", {
       watch: !flags.detach,
       approveTools: flags.approve,
     });
+    if (!submission.submitted) {
+      if (ctx.options.output === "json") ctx.json(submission.queued);
+      else if (ctx.options.output === "jsonl") ctx.jsonLine(submission.queued);
+      else ctx.error(queuedNotice(submission));
+      return 0;
+    }
+    const { submitted, result } = submission;
     if (!result) {
       if (ctx.options.output === "json") ctx.json(submitted);
       else if (ctx.options.output === "jsonl") ctx.jsonLine(submitted);

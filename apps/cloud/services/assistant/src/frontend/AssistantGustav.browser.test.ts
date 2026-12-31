@@ -71,6 +71,7 @@ render(
 `;
 const fakeLiveSource = `
 export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });
+export const live = { create: () => ({ status: () => "live", retry() {} }) };
 `;
 const shots = process.env.GUSTAV_SCREENSHOTS?.trim();
 /**
@@ -117,7 +118,6 @@ const conversation = (id: string, title: string, minutesAgo: number): AiConversa
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user123",
   createdAt: at(600),
   updatedAt: at(minutesAgo),
@@ -305,6 +305,7 @@ const propsOf = (scenario: Scenario, url: URL) => ({
   initialArtifactPath: null,
   initialWorkspaceHref: `${url.pathname}${url.search}`,
   initialDetail: null,
+  initialDraft: null,
   initialContext: null,
   initialContextClosed: true,
   approvals: scenario.waiting

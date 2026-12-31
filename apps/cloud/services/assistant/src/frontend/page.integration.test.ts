@@ -44,15 +44,17 @@ suite("Gustav's page on the server", () => {
       const wanted = "POST /api/ai/agents/default session_token=example";
       expect(await open("/app/assistant")).toBe(200);
       expect(await open("/app/assistant/panel")).toBe(200);
-      expect(asked).toEqual([wanted, wanted]);
+      // The first address opens a chat and brings the person's text in its input along.
+      expect(asked).toEqual([wanted, expect.stringMatching(/^GET \/api\/ai\/conversations\/\w+\/draft session_token=example$/), wanted]);
       answer = async () => {
         await ai.ensureDefaultAgent({ userId: user.id });
         return Response.json({});
       };
       expect(await open("/app/assistant/panel")).toBe(200);
-      expect(asked).toHaveLength(3);
+      const forAgents = () => asked.filter((call) => call === wanted);
+      expect(forAgents()).toHaveLength(3);
       for (const path of ["/app/assistant", "/app/assistant/panel"]) expect(await open(path)).toBe(200);
-      expect(asked).toHaveLength(3);
+      expect(forAgents()).toHaveLength(3);
     } finally {
       core.mockRestore();
     }

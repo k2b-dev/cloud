@@ -1,6 +1,8 @@
 import { expect, spyOn } from "bun:test";
 import { testFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { inBrowser } from "./agents/chat-access.test-fixture";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import {
   AI_MESSAGE_QUEUE_LIMIT,
   assertQueuedMessageQuota,
@@ -158,15 +160,9 @@ integration("a composer entry stays queued during an approval wait and consumes 
   try {
     const { turn } = await aiConversations.submitChatTurn(f.input("Waiting"));
     await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${turn.id}::uuid`;
-    const draft = await aiConversations.saveDraft({
-      conversationId: f.chat.id,
-      ownerUserId: f.userId,
-      expectedRevision: 0,
-      content: [{ type: "text", text: "Still typing" }],
-    });
-    expect(draft.ok).toBe(true);
+    const { revision } = await writeDraft(f.chat.id, f.userId, "Still typing");
     const submission = f.input("Still typing");
-    submission.expectedDraftRevision = 1;
+    submission.draft = { authority: await inBrowser(f.userId), revision };
     const id = crypto.randomUUID();
     await enqueueChatMessage(id, submission, [{ type: "text", text: "Still typing" }]);
     const jobs: unknown[] = [];
@@ -175,7 +171,7 @@ integration("a composer entry stays queued during an approval wait and consumes 
     }, f.chat.id);
     expect(jobs).toEqual([]);
     expect((await listQueuedMessages(f.chat.id))[0]?.id).toBe(id);
-    expect((await aiConversations.getConversation({ conversationId: f.chat.id }))?.draft.content).toEqual([]);
+    expect((await draftOf(f.chat.id, f.userId)).content).toEqual([]);
   } finally {
     await f.close();
   }

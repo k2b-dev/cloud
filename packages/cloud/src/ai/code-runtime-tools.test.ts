@@ -289,7 +289,6 @@ const stubManagedCodeTurn = async () => {
       runStatus: "queued",
       runError: null,
       unreadCompletion: false,
-      draft: { content: [], revision: 0, updatedAt: null },
       createdByUserId: user.id,
       createdAt: "2026-10-07",
       updatedAt: "2026-10-07",

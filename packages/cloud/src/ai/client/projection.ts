@@ -38,11 +38,9 @@ export const emptyProjection = (conversation: AiConversation | null = null): AiC
 /** A local send is an overlay, never part of a replaceable server snapshot. */
 export const messagesWithPendingSend = (messages: AiStoredMessage[], pending?: AiStoredMessage): AiStoredMessage[] => {
   if (!pending) return messages;
-  const revision = pending.meta?.submittedDraftRevision;
+  const key = pending.meta?.sendKey;
   const confirmed = messages.some(
-    (message) =>
-      message.id === pending.id ||
-      (revision !== undefined && message.message.role === "user" && message.meta?.submittedDraftRevision === revision),
+    (message) => message.id === pending.id || (key !== undefined && message.message.role === "user" && message.meta?.sendKey === key),
   );
   return confirmed ? messages : [...messages, pending];
 };

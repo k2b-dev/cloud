@@ -83,6 +83,7 @@ import { terminalSafeText } from "./terminal";
 import {
   type ConversationDetail,
   conversationPath,
+  queuedNotice,
   readConversationDetail,
   resolveConversation,
   submitAssistantTurn,
@@ -200,6 +201,8 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       try {
         return await host.fetch(path, { ...init, headers, signal: AbortSignal.any(signals) });
       } catch (error) {
+        // The editor is gone: this is no failed request that somebody may send again.
+        if (lifetime.signal.aborted) throw lifetime.signal.reason;
         if (!isCloudCliAuthRequired(error)) throw RequestError.internalError(undefined, errorText(error));
         diagnostic(error.message);
         const required = RequestError.authRequired(undefined, SIGN_IN);
@@ -848,18 +851,15 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
         if (command.handled && command.message === undefined) return { stopReason: "end_turn" as const };
         if (command.message !== undefined) text = command.message;
       }
-      // One chat read serves the running-turn check, the title, and the draft revision of the new turn.
-      let current: ConversationDetail | undefined;
       if (!s.chat) {
         abort.signal.throwIfAborted();
         const conversation = await resolveConversation(ctx, {});
         s.chat = conversation.id;
         created = true;
         await store.set(s.id, s.chat, s.cwd).catch((error: unknown) => diagnostic(`Could not remember this session: ${errorText(error)}`));
-        // A chat created just now runs no turn and has an empty draft.
-        current = { conversation, activeTurn: null };
       } else {
-        current = await readConversationDetail(ctx, s.chat, abort.signal);
+        // One chat read serves the running-turn check and the title.
+        const current = await readConversationDetail(ctx, s.chat, abort.signal);
         title = current.conversation.title;
         // The turn that ran when the thread opened finished meanwhile: show what it did before this message.
         if (s.unseenTurn && current.activeTurn?.turnId !== s.unseenTurn) {
@@ -882,8 +882,6 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
           calls.clear();
           rows.clear();
           waitingApprovals.clear();
-          // Following the turn may have taken long; the turn reads the draft again.
-          current = undefined;
         }
       }
       s.context = await s.contextReader();
@@ -915,7 +913,6 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
         ...streamOptions(),
         path: conversationPath(s.chat, "/turns"),
         watch: true,
-        detail: current,
         body: {
           message: text,
           content: [...attachments, ...s.selectedCloud],
@@ -929,6 +926,13 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
           s.selectedCloud = [];
         },
       });
+      if (!submission.submitted) {
+        s.selectedLocal = [];
+        s.selectedCloud = [];
+        await message(s, `${queuedNotice(submission)}\n`);
+        answered = true;
+        return { stopReason: "end_turn" as const };
+      }
       if (!submission.result) throw RequestError.internalError(undefined, "Missing turn stream result.");
       await finish(await attention(submission.result));
       answered = true;

@@ -1,4 +1,4 @@
-import type { AiConversation, AiOpenQuestion, AiQueuedMessage, AiStoredMessage, AiTurnBlock } from "@k2b/cloud/ai";
+import type { AiConversation, AiConversationDraft, AiOpenQuestion, AiQueuedMessage, AiStoredMessage, AiTurnBlock } from "@k2b/cloud/ai";
 import type { AiPeopleModels } from "@k2b/cloud/shared";
 import { ButtonLink, LocaleProvider, MobileShell, Placeholder, TabBar, type TabBarItem } from "@k2b/ui";
 import { render } from "solid-js/web";
@@ -36,7 +36,6 @@ const chat = (id: string, title: string, minutes: number, extra: Partial<AiConve
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "robin",
   createdAt: ago(minutes + 30),
   updatedAt: ago(minutes),
@@ -312,14 +311,27 @@ const MAP_RESULT = {
   anchor: true,
   map: { reference: true, id: MAP.id, conversationId: MAP.conversationId, revision: MAP.revision, title: MAP.title, kind: MAP.kind },
 };
+/** The person's text in each chat, as the server stores it, also after a reload. */
+const drafts = new Map<string, AiConversationDraft>(JSON.parse(sessionStorage.getItem("harness-drafts") ?? "[]"));
+const createdChats = () => Number(sessionStorage.getItem("harness-created") ?? 0);
+/** `serverDraft=1`: every chat holds a text that another device stored, such as a computer. */
+const draftOf = (id: string): AiConversationDraft =>
+  drafts.get(id) ??
+  (params.get("serverDraft")
+    ? { content: [{ type: "text", text: "Vom Web" }], revision: 2, updatedAt: ago(5) }
+    : { content: [], revision: 0, updatedAt: null });
+const storeDraft = (id: string, content: AiConversationDraft["content"]) => {
+  const next = { content, revision: draftOf(id).revision + 1, updatedAt: NOW };
+  drafts.set(id, next);
+  sessionStorage.setItem("harness-drafts", JSON.stringify([...drafts]));
+  return next;
+};
 const detailOf = (id: string): Detail | null => {
-  const conversation = CHATS.find((entry) => entry.id === id);
+  const conversation =
+    CHATS.find((entry) => entry.id === id) ??
+    (/^neu-\d+$/.test(id) && Number(id.slice(4)) <= createdChats() ? chat(id, "Neuer Chat", 0) : undefined);
   if (!conversation) return null;
-  // `serverDraft=1`: the chat keeps a draft saved elsewhere, such as on the web.
-  const draft = params.get("serverDraft")
-    ? { content: [{ type: "text" as const, text: "Vom Web" }], revision: 2, updatedAt: ago(5) }
-    : conversation.draft;
-  const base = { conversation: { ...conversation, draft, unreadCompletion: false }, hasMoreMessages: false, timeline: [] };
+  const base = { conversation: { ...conversation, unreadCompletion: false }, hasMoreMessages: false, timeline: [] };
   // `code=1`: Gustav submitted a Code version and asks one question before it goes on.
   if (id === "pflege" && params.get("code"))
     return {
@@ -557,12 +569,45 @@ if (offline) Object.defineProperty(navigator, "onLine", { configurable: true, ge
 const empty = has("start-empty");
 
 // ---------------------------------------------------------------- the network: answers a test can change
-type Harness = { requests: string[]; fail: Set<string>; hold: Set<string>; release: () => void };
+type Harness = {
+  requests: string[];
+  fail: Set<string>;
+  hold: Set<string>;
+  release: () => void;
+  /** Another device of the person stores this text. The page hears of it only with `hear`. `more` is a file or a quote beside it. */
+  elsewhere: (chat: string, text: string, ...more: AiConversationDraft["content"]) => void;
+  /** What the server holds as the person's text. */
+  stored: (chat: string) => string;
+  /** The live message that another device changed the person's text in this chat. */
+  hear: (chat: string) => void;
+  /** The messages that the server took, each with its chat, also before a reload. */
+  sent: () => Array<{ chat: string; key: string; content?: unknown }>;
+  /** What an app that ends there leaves behind: at each request, before and after its answer, and at each write on the phone. */
+  left: Left[];
+  note: (at: string) => void;
+};
+/** `phone` and `server` are what the two store. */
+type Left = { at: string; phone: string; server: string };
 const pending: Array<() => void> = [];
+const sockets: QuietSocket[] = [];
 const harness: Harness = {
   requests: [],
   fail: new Set(params.get("fail")?.split(",").filter(Boolean) ?? []),
   hold: new Set(params.get("hold")?.split(",").filter(Boolean) ?? []),
+  elsewhere: (chat, text, ...more) => void storeDraft(chat, [{ type: "text", text }, ...more]),
+  stored: (chat) =>
+    draftOf(chat)
+      .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+      .join(""),
+  hear: (chat) => {
+    const { revision } = draftOf(chat);
+    for (const socket of sockets) socket.tell("draft", { type: "ai.draft_changed", conversationId: chat, revision });
+  },
+  sent: () => JSON.parse(sessionStorage.getItem("harness-sent") ?? "[]"),
+  left: [],
+  note: (at) => {
+    harness.left.push({ at, phone: JSON.stringify({ ...localStorage }), server: JSON.stringify({ ...sessionStorage }) });
+  },
   release: () => {
     for (const resume of pending.splice(0)) resume();
   },
@@ -573,7 +618,6 @@ const json = (body: unknown, status = 200) =>
 /** A stream that stays open and says nothing, like a chat whose answer has not moved on yet. */
 const quietStream = () =>
   new Response(new ReadableStream({ start() {} }), { status: 200, headers: { "content-type": "text/event-stream" } });
-let created = 0;
 let lost = false;
 const dictations: Array<{
   id: string;
@@ -594,8 +638,9 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   for (const entry of harness.fail) {
     const [pattern, status] = entry.split(":");
     if (!pattern || !key.includes(pattern)) continue;
-    // `pattern:net` stands for an answer that never comes back.
+    // `pattern:net` stands for a request that never arrives, `pattern:lost` for one whose answer never comes back.
     if (status === "net") throw new TypeError("Failed to fetch");
+    if (status === "lost") continue;
     return json({ message: "Invented failure" }, Number(status ?? 500));
   }
   if (url.pathname.endsWith("/stream")) return quietStream();
@@ -770,8 +815,8 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (url.pathname.endsWith("/archive")) return json({ ok: true, discardedQueuedMessages: 0 });
   if (/\/(restore|pin)$/.test(url.pathname)) return json(ALL.find((entry) => url.pathname.includes(`/${entry.id}/`)) ?? {});
   if (method === "POST" && url.pathname === "/api/ai/conversations") {
-    created += 1;
-    return json(chat(`neu-${created}`, "Neuer Chat", 0));
+    sessionStorage.setItem("harness-created", String(createdChats() + 1));
+    return json(chat(`neu-${createdChats()}`, "Neuer Chat", 0));
   }
   if (url.pathname === `/api/ai/conversations/messe/maps/${MAP.id}`) return json({ map: MAP });
   // The background map of the dialog: one plain colour.
@@ -805,27 +850,84 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   const applied = /\/dictations\/([^/]+)\/apply$/.exec(url.pathname);
   if (applied) {
     const found = dictations.find((entry) => entry.id === applied[1]);
-    const body = JSON.parse(String(init?.body)) as { content: Array<{ type: string; text?: string }> };
+    const chatId = /\/conversations\/([^/]+)\//.exec(url.pathname)![1]!;
+    const body = JSON.parse(String(init?.body)) as { expectedRevision: number; content: Array<{ type: string; text?: string }> };
+    if (body.expectedRevision !== draftOf(chatId).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
     if (found) found.disposition = "applied";
+    const text = [...body.content.flatMap((part) => (part.text ? [part.text] : [])), found?.text].filter(Boolean).join("\n\n");
+    const rest = body.content.filter((part) => part.type !== "text") as AiConversationDraft["content"];
+    const draft = storeDraft(chatId, [{ type: "text", text }, ...rest]);
     // `apply=lost`: the first insertion commits, but its answer never comes back.
     if (params.get("apply") === "lost" && !lost) {
       lost = true;
       throw new TypeError("Failed to fetch");
     }
-    const text = [...body.content.flatMap((part) => (part.text ? [part.text] : [])), found?.text].filter(Boolean).join("\n\n");
-    return json({ disposition: "applied", draft: { content: [{ type: "text", text }], revision: 3, updatedAt: NOW } });
+    return json({ disposition: "applied", draft });
   }
   if (/\/dictations\/discard$/.test(url.pathname)) {
     for (const entry of dictations) entry.disposition = "discarded";
     return json({ disposition: "discarded" });
   }
-  if (/\/draft$/.test(url.pathname)) return json({ content: [], revision: 1, updatedAt: NOW });
-  if (/\/turns$/.test(url.pathname)) return json({ turn: { id: "turn-new", status: "queued" }, message: null });
+  const own = /\/conversations\/([^/]+)\/(draft|turns)$/.exec(url.pathname);
+  if (own?.[2] === "draft") {
+    const stored = draftOf(own[1]!);
+    if (method === "GET") return json(stored);
+    const body = JSON.parse(String(init?.body)) as { expectedRevision: number; content: AiConversationDraft["content"] };
+    if (JSON.stringify(body.content) === JSON.stringify(stored.content)) return json(stored);
+    if (body.expectedRevision !== stored.revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
+    return json(storeDraft(own[1]!, body.content));
+  }
+  if (own?.[2] === "turns") {
+    const body = JSON.parse(String(init?.body)) as { key: string; draftRevision?: number; content?: unknown };
+    if (body.draftRevision !== undefined) {
+      body.content = draftOf(own[1]!).content;
+      if (body.draftRevision !== draftOf(own[1]!).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
+      storeDraft(own[1]!, []);
+    }
+    if (!harness.sent().some(({ key }) => key === body.key))
+      sessionStorage.setItem("harness-sent", JSON.stringify([...harness.sent(), { chat: own[1]!, ...body }]));
+    return json({ turn: { id: "turn-new", status: "queued" }, message: null });
+  }
+  const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
+  if (asked) return json({ sent: harness.sent().some(({ key }) => key === asked[1]) ? { turn: null, message: null } : null });
+  if (method === "POST" && /\/files$/.test(url.pathname)) return json({ file: storedFile(init?.body) });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };
-window.fetch = Object.assign(answer, { preconnect: () => {} });
-// Uploads report their progress over XMLHttpRequest; `upload=progress` stops at 64 %, `upload=fail` fails.
+const noted = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+  const request = `${(init?.method ?? "GET").toUpperCase()} ${path}`;
+  harness.note(`${request} does not arrive`);
+  const response = await answer(input, init);
+  harness.note(`${request} loses its answer`);
+  // `hold` with `pattern:answer`: the server has it, and its answer is on the way.
+  if ([...harness.hold].some((entry) => entry.endsWith(":answer") && request.includes(entry.slice(0, -":answer".length))))
+    await new Promise<void>((resolve) => pending.push(resolve));
+  if ([...harness.fail].some((entry) => entry.endsWith(":lost") && request.includes(entry.slice(0, -":lost".length))))
+    throw new TypeError("Failed to fetch");
+  return response;
+};
+for (const method of ["setItem", "removeItem"] as const) {
+  const original = Storage.prototype[method];
+  Storage.prototype[method] = function (this: Storage, key: string, value?: string) {
+    Reflect.apply(original, this, [key, value]);
+    if (this === localStorage) harness.note(`write ${key}`);
+  };
+}
+window.fetch = Object.assign(noted, { preconnect: () => {} });
+const storedFile = (form: unknown) => {
+  const file = form instanceof FormData ? form.get("file") : null;
+  const name = file instanceof File ? file.name : "file";
+  return {
+    // `taken=1`: the chat has a file of that name already, so the server adds a number.
+    path: `/${params.get("taken") ? name.replace(".", "-2.") : name}`,
+    mediaType: "image/jpeg",
+    size: file instanceof File ? file.size : 1,
+    version: 1,
+  };
+};
+// Uploads report their progress over XMLHttpRequest; `upload=progress` stops at 64 %, `upload=wait` goes on from there with
+// `release()`, `upload=fail` fails.
 class FakeUpload extends EventTarget {}
 class FakeRequest extends EventTarget {
   upload = new FakeUpload();
@@ -844,19 +946,43 @@ class FakeRequest extends EventTarget {
       }
       this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable: true, loaded: size * 0.64, total: size }));
       if (mode === "progress") return;
-      this.status = 200;
-      this.response = { file: { path: `/${file instanceof File ? file.name : "file"}`, mediaType: "image/jpeg", size, version: 1 } };
-      this.dispatchEvent(new Event("load"));
+      const finish = () => {
+        this.status = 200;
+        this.response = { file: storedFile(form) };
+        this.dispatchEvent(new Event("load"));
+      };
+      if (mode === "wait") pending.push(finish);
+      else finish();
     }, 50);
   }
   abort() {}
 }
 (window as unknown as { XMLHttpRequest: unknown }).XMLHttpRequest = FakeRequest;
-// Live updates connect to Core's socket; here it never opens.
+// Live updates connect to Core's socket; here it opens only once a test sends a live message with `hear`.
 class QuietSocket extends EventTarget {
+  static OPEN = 1;
   readyState = 0;
-  send() {}
+  onopen?: () => void;
+  onmessage?: (event: { data: string }) => void;
+  private channels = new Map<string, string>();
+  constructor(readonly url: string) {
+    super();
+    sockets.push(this);
+  }
+  send(frame: string) {
+    const { t, id, channel } = JSON.parse(frame) as { t: string; id: string; channel: string };
+    if (t === "sub") this.channels.set(channel, id);
+  }
   close() {}
+  tell(channel: string, data: unknown) {
+    if (!this.url.includes("/api/ai/live")) return;
+    if (!this.readyState) {
+      this.readyState = QuietSocket.OPEN;
+      this.onopen?.();
+    }
+    const id = this.channels.get(channel);
+    if (id) this.onmessage?.({ data: JSON.stringify({ t: "event", id, cursor: "1", data }) });
+  }
 }
 (window as unknown as { WebSocket: unknown }).WebSocket = QuietSocket;
 
@@ -907,6 +1033,7 @@ const props: AssistantPwaProps = {
         }
       : null,
   initialDetail: address.level === "chat" ? detailOf(address.id) : null,
+  initialDraft: address.level === "chat" ? draftOf(address.id) : null,
 };
 const screenOfItsOwn = address.level === "chat" || address.level === "new";
 

@@ -107,6 +107,41 @@ describe("Attachments in the Cloud app", () => {
     }
   }, 30_000);
 
+  // The device keeps words, not files. A message whose photo is gone says so instead of asking about a missing picture.
+  for (const words of ["Was steht auf dem Etikett?", ""])
+    test(`a message that was not sent names its lost photo after a restart, ${words ? "with" : "without"} words`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+      const sent = () => page.evaluate(() => (window as unknown as { harness: { sent: () => unknown[] } }).harness.sent());
+      const failed = page.locator(".k2b-chat-message[data-status='error']");
+      const restart = async () => {
+        await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+        await page.waitForSelector("body[data-ready]", { state: "attached" });
+        await failed.getByText("Beim Neustart der App verloren: Etikett.png.").waitFor();
+      };
+      try {
+        await attach(page);
+        await page.locator(".k2b-chat-composer__attachment-progress").waitFor({ state: "detached" });
+        if (words) await field(page).fill(words);
+        await page.click("button.k2b-chat-composer__send:visible");
+        await failed.waitFor();
+        expect(await failed.innerText()).not.toContain("verloren");
+        await restart();
+        // Nothing that was lost comes back with another restart, so the message still says it.
+        await restart();
+        await settled(page);
+        await shot(page, `390-phone-lost-photo-${words ? "with" : "without"}-words`);
+        expect(await page.getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
+        const textOnly = failed.getByRole("button", { name: "Nur den Text senden" });
+        expect(await textOnly.count()).toBe(words ? 1 : 0);
+        await (words ? textOnly : failed.getByRole("button", { name: "Nachricht verwerfen" })).click();
+        await failed.waitFor({ state: "detached" });
+        await page.waitForFunction(() => Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")));
+        expect(await sent()).toHaveLength(words ? 1 : 0);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
   test("offline an attachment waits for the network and goes on by itself when it returns", async () => {
     const page = await open("screen=chat-attach-offline&chat=pflege&upload=progress");
     try {
@@ -360,6 +395,24 @@ describe("The … of a chat in the Cloud app", () => {
   }, 30_000);
 });
 
+test("a suggestion on the start screen joins what the person has written already", async () => {
+  const page = await open("screen=start-empty");
+  try {
+    const suggestion = page.getByRole("button", { name: "Foto erklären lassen" });
+    await field(page).fill("Das Etikett ist kaum zu lesen.");
+    await attach(page);
+    await page.locator(".k2b-chat-composer__attachment:visible").waitFor();
+    await suggestion.click();
+    expect(await field(page).inputValue()).toBe("Das Etikett ist kaum zu lesen.\n\nWas ist auf diesem Foto?");
+    expect(await page.locator(".k2b-chat-composer__attachment:visible").count()).toBe(1);
+    await field(page).fill("");
+    await suggestion.click();
+    expect(await field(page).inputValue()).toBe("Was ist auf diesem Foto?");
+  } finally {
+    await page.context().close();
+  }
+}, 30_000);
+
 describe("A recording in the Cloud app", () => {
   const send = (page: Page) => page.locator("button.k2b-chat-composer__send:visible");
   const hint = (page: Page) => page.locator(".k2b-chat-composer__hint:visible");
@@ -382,16 +435,18 @@ describe("A recording in the Cloud app", () => {
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick"));
       expect(await field(page).inputValue()).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
       // The field's text became the saved draft first; the recording's text was inserted after it.
-      const order = (await requests(page)).filter((request) => /\/(draft|dictations|apply)$/.test(request) && request.startsWith("P"));
-      expect(order).toEqual([
-        "POST /api/ai/conversations/pflege/dictations",
-        "PUT /api/ai/conversations/pflege/draft",
-        "POST /api/ai/conversations/pflege/dictations/d1/apply",
-      ]);
+      const order = await requests(page);
+      const applied = order.indexOf("POST /api/ai/conversations/pflege/dictations/d1/apply");
+      const saved = order.lastIndexOf("PUT /api/ai/conversations/pflege/draft");
+      expect(saved).toBeGreaterThan(-1);
+      expect(applied).toBeGreaterThan(saved);
       expect(await page.locator(".assistant-pwa-recording").count()).toBe(0);
       expect(await send(page).isDisabled()).toBe(false);
-      // The device keeps the field with the recording's text.
-      expect(await page.evaluate(() => JSON.stringify(localStorage))).toContain("Verschick sie an alle.");
+      // The server holds the field with the recording's text, so the device keeps nothing of it.
+      expect(
+        await page.evaluate(() => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege")),
+      ).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("Mach daraus eine Karte");
     } finally {
       await page.context().close();
     }
@@ -410,7 +465,10 @@ describe("A recording in the Cloud app", () => {
       await page.getByRole("menuitem", { name: "Erneut versuchen" }).click();
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Verschick"));
       expect(await field(page).inputValue()).toBe("Mach daraus eine Karte für A6 und\n\nVerschick sie an alle.");
-      expect((await requests(page)).filter((request) => request === "PUT /api/ai/conversations/pflege/draft")).toHaveLength(1);
+      const order = await requests(page);
+      expect(order.lastIndexOf("PUT /api/ai/conversations/pflege/draft")).toBeLessThan(
+        order.indexOf("POST /api/ai/conversations/pflege/dictations/d1/apply"),
+      );
       await page.locator(".assistant-pwa-recording").waitFor({ state: "detached" });
     } finally {
       await page.context().close();

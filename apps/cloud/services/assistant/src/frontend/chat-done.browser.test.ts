@@ -27,7 +27,6 @@ const conversation = (id: string, title: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user123",
   createdAt: now,
   updatedAt: now,
@@ -45,7 +44,8 @@ import AssistantPanel from ${JSON.stringify(resolve(import.meta.dir, "AssistantP
 function Workspace(props) { return <LocaleProvider locale="de">{props.embedded ? <AssistantPanel {...props} /> : <AssistantWorkspace {...props} />}</LocaleProvider>; }
 document.getElementById("root").innerHTML = '<!--ssr-props:' + JSON.stringify(toJSON(window.harness)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e") + "-->";
 mount(Workspace, "#root");`;
-const fakeLiveSource = `export const liveConnection = () => ({ subscribe: (_channel, _scope, handlers) => {
+const fakeLiveSource = `export const live = { create: () => ({ status: () => "live", retry() {} }) };
+export const liveConnection = () => ({ subscribe: (_channel, _scope, handlers) => {
 window.doneLive = handlers; return { close() {} }; } });`;
 beforeAll(async () => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -126,11 +126,9 @@ const open = async (width: number, theme: string) => {
   let completed = false;
   let draft: unknown[] = [];
   let revision = 0;
+  const draftOf = (id: string) => ({ content: id === "Source" ? draft : [], revision: id === "Source" ? revision : 0, updatedAt: now });
   const detail = (id: string) => ({
-    conversation: {
-      ...chats.find((chat) => chat.id === id)!,
-      draft: { content: id === "Source" ? draft : [], revision, updatedAt: now },
-    },
+    conversation: chats.find((chat) => chat.id === id)!,
     hasMoreMessages: false,
     activeTurn: null,
     messages:
@@ -219,6 +217,7 @@ const open = async (width: number, theme: string) => {
           initialArtifactPath: null,
           initialWorkspaceHref: path + url.search,
           initialDetail: detail(id),
+          initialDraft: draftOf(id),
           initialContext: null,
           approvals: { page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false },
         };
@@ -235,6 +234,7 @@ const open = async (width: number, theme: string) => {
         draft = (await request.json()).content;
         return Response.json({ content: draft, revision: ++revision, updatedAt: now });
       }
+      if (path.endsWith("/draft")) return Response.json(draftOf(path.split("/").at(-2)!));
       if (path.endsWith("/stream")) return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
       if (path.endsWith("/viewed")) return new Response(null, { status: 204 });
       if (path.endsWith("/queue")) return Response.json([]);

@@ -79,7 +79,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-08-04T12:00:00.000Z",
   updatedAt: "2026-08-04T13:00:00.000Z",

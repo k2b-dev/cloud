@@ -1031,7 +1031,7 @@ test("Assistant keeps an uploading panel mounted and restores the confirmed file
     await page.locator('[data-cloud-panel-provider="assistant"]').click();
     await panel.getByText("planning.txt", { exact: true }).waitFor();
     expect(fixture.assistant.uploads()).toBe(1);
-    expect([...fixture.assistant.conversations.values()][0]!.draft.content).toEqual([
+    expect(fixture.assistant.draftOf([...fixture.assistant.conversations.keys()][0]!).content).toEqual([
       { type: "file", path: "/uploads/planning.txt", mediaType: "text/plain;charset=utf-8", size: 23, version: 1 },
     ]);
   } finally {
@@ -1192,9 +1192,7 @@ test("Assistant offers a confirmed local exit when message status remains inacce
     expect(await leave.isDisabled()).toBe(true);
     await panel.getByRole("button", { name: "Save drafts", exact: true }).click();
     await leave.click();
-    expect(fixture.assistant.conversations.get("Chat2A")!.draft.content).toEqual([
-      { type: "text", text: "Other conversation keeps this draft" },
-    ]);
+    expect(fixture.assistant.draftOf("Chat2A").content).toEqual([{ type: "text", text: "Other conversation keeps this draft" }]);
     await panel
       .getByRole("dialog")
       .getByText(/Leaving does not cancel it/)
@@ -1639,8 +1637,7 @@ for (const preparation of ["resource", "image"] as const) {
           expect(await composer.inputValue()).toBe("Text and attachment stay together");
         }
         expect(fixture.assistant.conversations.size).toBe(unknownCreation ? 2 : 1);
-        const saved = (unknownCreation ? fixture.assistant.conversations.get("Chat2A") : [...fixture.assistant.conversations.values()][0])!
-          .draft.content;
+        const saved = fixture.assistant.draftOf(unknownCreation ? "Chat2A" : [...fixture.assistant.conversations.keys()][0]!).content;
         expect(saved).toContainEqual({ type: "text", text: "Text and attachment stay together" });
         expect(saved.some((part) => part.type !== "text")).toBe(true);
       } catch (error) {
@@ -1726,7 +1723,7 @@ for (const width of [1440, 390]) {
       if (width === 1440) fixture.assistant.addConversation("Chat2C");
       const other = await context.newPage();
       const draftUrl = `${fixture.url}api/ai/conversations/${created.id}/draft`;
-      const expectedRevision = created.draft.revision;
+      const expectedRevision = fixture.assistant.draftOf(created.id).revision;
       if (width === 1440)
         await other.route(draftUrl, async (route) => {
           if (route.request().method() === "PUT") await targetSave;
@@ -1770,8 +1767,8 @@ for (const width of [1440, 390]) {
       if (unrelatedSaved) {
         expect((await unrelatedSaved).ok()).toBe(true);
         // The unrelated acknowledgement arrived while the target write was still held.
-        expect(created.draft.revision).toBe(expectedRevision);
-        expect(created.draft.content).toEqual([]);
+        expect(fixture.assistant.draftOf(created.id).revision).toBe(expectedRevision);
+        expect(fixture.assistant.draftOf(created.id).content).toEqual([]);
       }
       releaseTarget();
       const response = await saved;
@@ -1779,7 +1776,7 @@ for (const width of [1440, 390]) {
       const savedDraft = await response.json();
       expect(savedDraft.content).toEqual([{ type: "text", text: "Other tab draft B" }]);
       expect(savedDraft.revision).toBeGreaterThan(expectedRevision);
-      expect(created.draft).toEqual(savedDraft);
+      expect(fixture.assistant.draftOf(created.id)).toEqual(savedDraft);
       expect(await other.locator('textarea:not([aria-hidden="true"])').inputValue()).toBe("Other tab draft B");
       const revision = savedDraft.revision;
       const writes = fixture.assistant.requests.filter((request) => request.path.endsWith("/draft")).length;
@@ -1789,11 +1786,10 @@ for (const width of [1440, 390]) {
       await panel.getByRole("button", { name: "Retry creating conversation", exact: true }).click();
       const replayResponse = await replay;
       expect(replayResponse.ok()).toBe(true);
-      expect((await replayResponse.json()).draft).toEqual(savedDraft);
       await panel.getByText("The saved draft was changed.", { exact: true }).waitFor();
       expect(await composer.inputValue()).toBe("Local draft A");
       await panel.getByText("Other tab draft B", { exact: true }).waitFor();
-      expect(created.draft).toMatchObject({ revision, content: [{ type: "text", text: "Other tab draft B" }] });
+      expect(fixture.assistant.draftOf(created.id)).toMatchObject({ revision, content: [{ type: "text", text: "Other tab draft B" }] });
       expect(fixture.assistant.requests.filter((request) => request.path.endsWith("/draft"))).toHaveLength(writes);
       await page.locator("[data-cloud-panel-close]").click();
       expect(await page.locator("#cloud-panel").getAttribute("data-provider")).toBe("assistant");
@@ -1813,7 +1809,7 @@ for (const width of [1440, 390]) {
       await page.locator("[data-cloud-panel-frame]").waitFor({ state: "detached" });
     } catch (error) {
       console.error({
-        drafts: [...fixture.assistant.conversations.values()].map(({ id, draft }) => ({ id, draft })),
+        drafts: [...fixture.assistant.conversations.keys()].map((id) => ({ id, draft: fixture.assistant.draftOf(id) })),
         requests: fixture.assistant.requests,
       });
       throw error;
@@ -2021,7 +2017,7 @@ for (const width of [1440, 390]) {
         expect(opened).toBe(0);
         expect(fixture.assistant.conversations.size).toBe(1);
         expect(fixture.assistant.submitted()).toBe(0);
-        const content = [...fixture.assistant.conversations.values()][0]!.draft.content;
+        const content = fixture.assistant.draftOf([...fixture.assistant.conversations.keys()][0]!).content;
         expect(content).toContainEqual({ type: "text", text: "Later edits after Escape" });
         expect(content.some((part) => part.type === "file" && part.path === "/uploads/command-image.png")).toBe(attachmentDuringCreate);
       } finally {
@@ -2191,7 +2187,7 @@ for (const editDuringSave of [false, true]) {
           .getByText("Another local draft belongs to this conversation. Save or resolve it before retrying creation.", { exact: true })
           .waitFor();
         expect(await composer.inputValue()).toBe("Later local draft B2");
-        expect(created.draft.content).toContainEqual({ type: "text", text: "Second local draft B" });
+        expect(fixture.assistant.draftOf(created.id).content).toContainEqual({ type: "text", text: "Second local draft B" });
         await panel.getByRole("button", { name: "Retry creating conversation", exact: true }).click();
       } else {
         await panel.getByRole("button", { name: "Retry creating conversation", exact: true }).click();
@@ -2218,7 +2214,7 @@ for (const editDuringSave of [false, true]) {
           path: resolve(process.env.PANEL_SCREENSHOTS, `assistant-local-conflict-light-${editDuringSave ? 390 : 1440}.png`),
         });
       }
-      expect(created.draft.content).toContainEqual({ type: "text", text: otherDraft });
+      expect(fixture.assistant.draftOf(created.id).content).toContainEqual({ type: "text", text: otherDraft });
       await page.locator("[data-cloud-panel-close]").click();
       expect(await page.locator("[data-cloud-panel-frame]").count()).toBe(1);
       await panel.getByRole("button", { name: "Use saved draft", exact: true }).click();

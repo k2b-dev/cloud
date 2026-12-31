@@ -14,8 +14,8 @@ import {
   AiConversationDraftInputSchema,
   AiMessageForkInputSchema,
   AiMessageRetryInputSchema,
+  AiSendMessageInputSchema,
   AiSteerInputSchema,
-  AiSubmitConversationDraftInputSchema,
   AiTurnInputSchema,
 } from "./http";
 import { buildBlocksFromMessages } from "./protocol";
@@ -313,7 +313,7 @@ describe("choice event contract", () => {
     const provenance = { blockId: "category", ids: ["cat_jug"] };
     const cases = [
       { schema: AiTurnInputSchema, input: { message: "hello" } },
-      { schema: AiSubmitConversationDraftInputSchema, input: { draftRevision: 1, queueId: "11111111-1111-4111-8111-111111111111" } },
+      { schema: AiSendMessageInputSchema, input: { key: "11111111-1111-4111-8111-111111111111", draftRevision: 1, queue: true } },
       { schema: AiMessageRetryInputSchema, input: {} },
       { schema: AiMessageForkInputSchema, input: {} },
       { schema: AiSteerInputSchema, input: { message: "hello", clientRequestId: "one" } },

@@ -14,7 +14,6 @@ import { appendAiChatDone, appendAiQueuedChatDone } from "./chat-done";
 import { AiChoiceConflict, resolveAiChoice } from "./choices";
 import { aiCodeDecisionContext } from "./code-review-turn";
 import { conversationCreationOwnerFilter, conversationOwner, conversationOwnerFilter, conversationOwnerIds } from "./conversation-owner";
-import { readAiDraftContent, type StoredAiDraftContentPart } from "./draft-content";
 import { AiFormConflict, resolveAiForm } from "./forms";
 import { AiMapSchema } from "./map-contracts";
 import { assertInteractiveChatTurn } from "./retired-routines";
@@ -32,6 +31,8 @@ import {
 import { aiTurnErrorText } from "./chat/turn-error";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS, AI_SIDEBAR_CONVERSATIONS_MAX } from "./limits";
 import { projectAiMaps } from "./map-store";
+import { copyMessageDraft, createMessageDraft, takeMessageDraft } from "./message-drafts";
+import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AI_MEMORY_LEARNING_DEFAULT_ENABLED } from "./prefs";
 import type { AiTurnBlock } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";
@@ -55,7 +56,6 @@ import { activeTurnWaits } from "./turn-timing";
 import { mayWriteIntoAiTurn } from "./turn-writer";
 import type {
   AiConversation,
-  AiConversationDraft,
   AiConversationOwner,
   AiConversationOwnerInput,
   AiConversationPage,
@@ -240,9 +240,6 @@ type ConversationRow = {
   latest_turn_completed_at?: Date | string | null;
   latest_turn_short_id?: string | null;
   enrich_fail_count: number | null;
-  draft_content: unknown;
-  draft_revision: number | string;
-  draft_updated_at: Date | string | null;
   created_by_user_id: string | null;
   created_by_service_account_id: string | null;
   launched_by_app_id: string | null;
@@ -679,11 +676,6 @@ const rowToConversation = (row: ConversationRow): AiConversation => ({
     (row.latest_turn_status === "completed" &&
       Boolean(row.latest_turn_completed_at) &&
       (!row.last_viewed_at || new Date(row.latest_turn_completed_at!).getTime() > new Date(row.last_viewed_at).getTime())),
-  draft: {
-    content: readAiDraftContent(parseJsonValue<StoredAiDraftContentPart[]>(row.draft_content ?? [])),
-    revision: Number(row.draft_revision ?? 0),
-    updatedAt: row.draft_updated_at ? iso(row.draft_updated_at) : null,
-  },
   createdByUserId: row.created_by_user_id,
   createdByServiceAccountId: row.created_by_service_account_id,
   launchedByAppId: row.launched_by_app_id,
@@ -1378,69 +1370,6 @@ const toolMessageMeta = (
   return Object.keys(toolPresentations).length > 0 ? { toolPresentations } : null;
 };
 
-export const saveAiDraftInTransaction = async (
-  tx: SQL,
-  input: Parameters<AiConversationService["saveDraft"]>[0],
-): ReturnType<AiConversationService["saveDraft"]> => {
-  const [conversation] = await tx<{ draft_content: unknown; draft_revision: number | string; draft_updated_at: Date | string | null }[]>`
-        SELECT draft_content, draft_revision, draft_updated_at
-        FROM ai.conversations
-        WHERE id = ${input.conversationId}::uuid
-          AND ${conversationOwnerFilter(input, "")}
-          AND archived_at IS NULL
-        FOR UPDATE
-      `;
-  if (!conversation) return { ok: false as const, reason: "not_found" as const };
-  if (Number(conversation.draft_revision) !== input.expectedRevision) {
-    return { ok: false as const, reason: "conflict" as const };
-  }
-  const [sameDraft] = await tx<{ same: boolean }[]>`
-        SELECT ${JSON.stringify(input.content)}::text::jsonb = ${JSON.stringify(parseJsonValue(conversation.draft_content))}::text::jsonb AS same
-      `;
-  if (sameDraft?.same) {
-    return {
-      ok: true as const,
-      draft: {
-        content: input.content,
-        revision: Number(conversation.draft_revision),
-        updatedAt: conversation.draft_updated_at ? iso(conversation.draft_updated_at) : null,
-      },
-    };
-  }
-
-  for (const part of input.content) {
-    if (part.type !== "file") continue;
-    const [file] = await tx<{ exists: boolean }[]>`
-          SELECT EXISTS (
-            SELECT 1 FROM ai.files
-            WHERE conversation_id = ${input.conversationId}::uuid
-              AND path = ${part.path}
-              AND media_type = ${part.mediaType}
-              AND size = ${part.size}
-              AND version = ${part.version}
-          ) AS exists
-        `;
-    if (!file?.exists) throw new Error(`Conversation file changed or no longer exists: ${part.path}`);
-  }
-
-  const [saved] = await tx<{ draft_content: unknown; draft_revision: number | string; draft_updated_at: Date | string }[]>`
-        UPDATE ai.conversations
-        SET draft_content = ${JSON.stringify(input.content)}::text::jsonb,
-            draft_revision = draft_revision + 1,
-            draft_updated_at = now()
-        WHERE id = ${input.conversationId}::uuid
-        RETURNING draft_content, draft_revision, draft_updated_at
-      `;
-  return {
-    ok: true as const,
-    draft: {
-      content: parseJsonValue<AiConversationDraft["content"]>(saved!.draft_content),
-      revision: Number(saved!.draft_revision),
-      updatedAt: iso(saved!.draft_updated_at),
-    },
-  };
-};
-
 export class AiConversationCreationError extends Error {
   constructor(readonly reason: "conflict" | "unavailable") {
     super(
@@ -1472,25 +1401,11 @@ const restrictTurnSource = (tx: SQL, input: { conversationId: string; turnId: st
     WHERE id=${input.turnId}::uuid AND conversation_id=${input.conversationId}::uuid AND run_config->>'kind'='chat'`;
 
 export const aiConversations: AiConversationService = {
-  getDraftSubmission: async (input) => {
-    const { conversationId, revision } = input;
-    const [row] = await sql<{ message_id: string; turn_id: string | null }[]>`
-      SELECT message.short_id AS message_id, turn.short_id AS turn_id
-      FROM ai.messages message
-      JOIN ai.conversations conversation ON conversation.id = message.conversation_id
-      LEFT JOIN ai.turns turn ON turn.id::text = message.loop_id AND turn.conversation_id = conversation.id
-      WHERE conversation.id = ${conversationId}::uuid AND ${conversationOwnerFilter(input, "conversation")}
-        AND conversation.archived_at IS NULL AND message.role = 'user'
-        AND message.meta->>'submittedDraftRevision' = ${String(revision)}
-      LIMIT 1
-    `;
-    return row ? { messageId: row.message_id, turnId: row.turn_id } : null;
-  },
   createConversation: async (input) => {
     const normalized = {
       title: input.title?.trim() || input.defaultTitle?.trim() || "New chat",
       description: input.description?.trim() ?? "",
-      draft: input.draft ?? [],
+      draft: input.draft?.content ?? [],
       preloadTools: input.preloadTools ?? [],
       allowedTools: input.allowedTools ?? null,
       launchedByAppId: input.launchedByAppId?.trim() || null,
@@ -1505,10 +1420,7 @@ export const aiConversations: AiConversationService = {
         title,
         title_source,
         description,
-        draft_content,
-        draft_revision,
         loaded_tools,
-        draft_updated_at,
         created_by_user_id,
         created_by_service_account_id,
         launched_by_app_id,
@@ -1519,10 +1431,7 @@ export const aiConversations: AiConversationService = {
         ${normalized.title},
         ${input.title?.trim() ? "user" : "default"},
         ${normalized.description},
-        ${JSON.stringify(input.draft ?? [])}::text::jsonb,
-        ${input.draft?.length ? 1 : 0},
         ${toPgTextArray(input.preloadTools ?? [])}::text[],
-        ${input.draft?.length ? new Date() : null},
         ${conversationOwnerIds(input).userId}::uuid,
         ${conversationOwnerIds(input).accountId}::uuid,
         ${input.launchedByAppId?.trim() || null},
@@ -1531,9 +1440,11 @@ export const aiConversations: AiConversationService = {
       RETURNING *
       `,
       );
-      return rowToConversation(rows[0]!);
+      const conversation = rowToConversation(rows[0]!);
+      if (input.draft?.content.length) await createMessageDraft(db, { ...input.draft, conversationId: conversation.id });
+      return conversation;
     };
-    if (!input.requestId) return insert(sql);
+    if (!input.requestId) return input.draft?.content.length ? sql.begin(insert) : insert(sql);
     // The replay identity is what the caller asked for; a default title follows the request's locale and may differ.
     // Requests hashed before Projects went away carry `projectId: null`: a repeated key must still find its chat.
     const hash = capabilityRequestHash({ ...normalized, projectId: null, title: input.title?.trim() || "New chat" });
@@ -1575,11 +1486,10 @@ export const aiConversations: AiConversationService = {
   },
 
   createPlaceConversation: async (input) => {
-    const { requestId, place, draft } = input;
-    if (!draft.length) throw new Error("A place chat is created with its first message.");
+    const { requestId, place } = input;
     return sql.begin(async (tx) => {
       if (requestId) {
-        const hash = capabilityRequestHash({ ref: place.ref, draft });
+        const hash = capabilityRequestHash({ ref: place.ref });
         const reserved = await tx<{ request_id: string }[]>`
           INSERT INTO ai.conversation_creations(owner_user_id, owner_service_account_id, request_id, input_hash)
           VALUES (${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${requestId}::uuid, ${hash})
@@ -1599,20 +1509,14 @@ export const aiConversations: AiConversationService = {
         tx,
         "idx_ai_conversations_short_id",
         (db, shortId) => db<ConversationRow[]>`
-        INSERT INTO ai.conversations (short_id, created_by_user_id, created_by_service_account_id, title, place_type, place_id, place_title,
-          draft_content, draft_revision, draft_updated_at)
-        VALUES (${shortId}, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title},
-          ${JSON.stringify(draft)}::text::jsonb, 1, now())
+        INSERT INTO ai.conversations (short_id, created_by_user_id, created_by_service_account_id, title, place_type, place_id, place_title)
+        VALUES (${shortId}, ${conversationOwnerIds(input).userId}::uuid, ${conversationOwnerIds(input).accountId}::uuid, ${place.title.slice(0, 120)}, ${place.ref.type}, ${place.ref.id}, ${place.title})
         ON CONFLICT (${sql.unsafe(conversationOwner(input).type === "user" ? "created_by_user_id" : "created_by_service_account_id")}, place_type, place_id) WHERE archived_at IS NULL AND place_type IS NOT NULL
           DO UPDATE SET place_title = EXCLUDED.place_title
         RETURNING *
       `,
       );
       if (!row) throw new Error("Could not create the place chat.");
-      // A second first-send request must never silently submit the other tab's draft.
-      if (capabilityRequestHash(parseJsonValue<AiConversationDraft["content"]>(row.draft_content)) !== capabilityRequestHash(draft)) {
-        throw new AiConversationCreationError("conflict");
-      }
       await tx`INSERT INTO ai.conversation_resource_refs (conversation_id, resource_type, resource_id, title)
         VALUES (${row.id}::uuid, ${place.ref.type}, ${place.ref.id}, ${place.title})
         ON CONFLICT (conversation_id, resource_type, resource_id) DO UPDATE SET title = EXCLUDED.title`;
@@ -1685,6 +1589,12 @@ export const aiConversations: AiConversationService = {
         await tx`INSERT INTO ai.maps(id,conversation_id,revision,snapshot,retry) VALUES(${id}::uuid,${target.id}::uuid,${snapshot.revision},${JSON.stringify(next)}::text::jsonb,${saved.retry ? JSON.stringify(saved.retry) : null}::text::jsonb)`;
         await tx`UPDATE ai.messages SET message=jsonb_set(message,'{result,map}',${JSON.stringify({ ...next })}::text::jsonb) WHERE conversation_id=${target.id}::uuid AND role='tool_result' AND message->>'name'='map' AND message->'result'->'map'->>'id'=${saved.id}`;
       }
+      if (input.draftOf)
+        await copyMessageDraft(tx, {
+          authority: input.draftOf,
+          sourceConversationId: input.sourceConversationId,
+          conversationId: target.id,
+        });
       return rowToConversation(target);
     });
   },
@@ -1933,8 +1843,6 @@ export const aiConversations: AiConversationService = {
   getConversationByShortId: async (input) => {
     return loadConversationSummary(input);
   },
-
-  saveDraft: async (input) => sql.begin((tx) => saveAiDraftInTransaction(tx, input)),
 
   getLoadedTools: async (input) => {
     const rows = await sql<{ loaded_tools: string[] | null }[]>`
@@ -3096,15 +3004,16 @@ export const aiConversations: AiConversationService = {
     const submit = async (tx: SQL) => {
       const [conversation] = await tx<
         {
-          draft_revision: number | string;
           created_by_user_id: string | null;
           archived_at: unknown;
           queue_held_at: Date | string | null;
         }[]
       >`
-        SELECT draft_revision, created_by_user_id, archived_at, queue_held_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE
+        SELECT created_by_user_id, archived_at, queue_held_at FROM ai.conversations WHERE id = ${input.conversationId} FOR UPDATE
       `;
       if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
+      // Before every other question: a second attempt learns what became of the first one, whatever has changed since.
+      if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
       // The dispatcher's snapshot can predate archiving; an archived chat starts no queued turn.
       if (conversation.archived_at) {
         if (input.form) throw new AiFormConflict("form_closed");
@@ -3232,9 +3141,8 @@ export const aiConversations: AiConversationService = {
             LIMIT 1`;
         if (queued) throw new AiMessageQueueConflict("Queued messages must be sent first.", "queue_waiting");
       }
-      if (input.expectedDraftRevision !== undefined && Number(conversation.draft_revision) !== input.expectedDraftRevision) {
-        throw new Error("Conversation draft changed before the turn was submitted.");
-      }
+      // The text leaves the draft only together with this message: whatever refuses the message below brings it back.
+      if (input.draft) await takeMessageDraft(tx, { ...input.draft, conversationId: input.conversationId });
       if (typeof input.truncateFromSeq === "number" && input.truncateFromSeq > 0) {
         await tx`
           DELETE FROM ai.messages
@@ -3311,7 +3219,7 @@ export const aiConversations: AiConversationService = {
           loopId: turn.id,
           meta: {
             ...(input.runConfig.writerOrigin ? { writerOrigin: input.runConfig.writerOrigin } : {}),
-            ...(input.expectedDraftRevision === undefined ? {} : { submittedDraftRevision: input.expectedDraftRevision }),
+            ...(input.sendKey ? { sendKey: input.sendKey.key } : {}),
             ...(input.runConfig.codeOrigin ? { codeOrigin: input.runConfig.codeOrigin } : {}),
             ...(input.runConfig.writerOrigin ? { writerOrigin: input.runConfig.writerOrigin } : {}),
             ...(input.runConfig.turnTrigger ? { turnTrigger: input.runConfig.turnTrigger } : {}),
@@ -3404,15 +3312,7 @@ export const aiConversations: AiConversationService = {
             last_seen_at = now()
         `;
       }
-      if (input.expectedDraftRevision !== undefined) {
-        await tx`
-          UPDATE ai.conversations
-          SET draft_content = '[]'::jsonb,
-              draft_revision = draft_revision + 1,
-              draft_updated_at = now()
-          WHERE id = ${input.conversationId}::uuid
-        `;
-      }
+      if (input.sendKey) await recordMessageSend(tx, input.conversationId, input.sendKey, { turnId: turn.id });
       if (input.queuedMessageId) {
         await tx`UPDATE ai.queued_messages SET status = 'submitted', submitted_turn_id=${turn.id}::uuid,
           submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END,

@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { sql } from "../runtime/clients";
+import type { RequestAuthority } from "../server/middleware/auth";
 import { inspectAiAudio } from "./audio-format";
 import { createUniqueAiFileInTransaction } from "./files-store";
 import { AiSaveConversationDraftInputSchema } from "./http";
+import { saveMessageDraft } from "./message-drafts";
 import { withAiShortIdForDb } from "./short-id";
-import { saveAiDraftInTransaction } from "./store";
 import type { AiResolvedAudioModel } from "./transcription";
 
 export const AiDictationStartSchema = z.object({
@@ -159,7 +160,11 @@ export const aiDictations = {
           AND status = 'failed' AND disposition = 'pending' AND source_bytes IS NOT NULL`;
     });
   },
-  async apply(input: { conversationId: string; userId: string; id: string } & z.infer<typeof AiSaveConversationDraftInputSchema>) {
+  async apply(
+    input: { authority: RequestAuthority; conversationId: string; userId: string; id: string } & z.infer<
+      typeof AiSaveConversationDraftInputSchema
+    >,
+  ) {
     AiSaveConversationDraftInputSchema.parse({ expectedRevision: input.expectedRevision, content: input.content });
     return sql.begin(async (tx) => {
       await lockConversation(tx, input.conversationId, input.userId);
@@ -174,15 +179,14 @@ export const aiDictations = {
         .join("\n\n");
       const content = [...(text ? [{ type: "text" as const, text }] : []), ...input.content.filter((part) => part.type !== "text")];
       AiSaveConversationDraftInputSchema.parse({ expectedRevision: input.expectedRevision, content });
-      const saved = await saveAiDraftInTransaction(tx, {
+      const draft = await saveMessageDraft(tx, {
+        authority: input.authority,
         conversationId: input.conversationId,
-        ownerUserId: input.userId,
         expectedRevision: input.expectedRevision,
         content,
       });
-      if (!saved.ok) throw new AiDictationConflict("The conversation draft changed. Review the saved draft before inserting.");
       await tx`UPDATE ai.dictations SET disposition = 'applied', updated_at = now() WHERE id = ${row.id}`;
-      return { disposition: "applied" as const, draft: saved.draft };
+      return { disposition: "applied" as const, draft };
     });
   },
 };

@@ -34,6 +34,7 @@ import {
   reconcileQueuedInterruptions,
   requestQueuedMessageSendNow,
 } from "./message-queue";
+import type { AiMessageSend } from "./message-sends";
 import { aiModelAccess } from "./model-access";
 import { AI_QUEUE_SWEEP_INTERVAL_MS } from "./queue-waits";
 
@@ -71,6 +72,7 @@ import type {
   AiPendingTurnAction,
   AiRuntimeTool,
   AiStoredMessage,
+  AiSubmittedDraft,
   AiTurn,
   AiTurnFinalizedAction,
   AiTurnFinalizedEvent,
@@ -162,7 +164,9 @@ export type SubmitAiChatTurnInput = {
   toolApprovalContext?: AiToolApprovalContext;
   /** Retry-in-place: drop active messages with seq >= this before creating the turn. */
   truncateFromSeq?: number;
-  expectedDraftRevision?: number;
+  /** The message is the text in the input of this person; see `submitChatTurn`. */
+  draft?: AiSubmittedDraft;
+  sendKey?: AiMessageSend;
   resources?: AiConversationResourceObservation[];
   /** Quotes the server checked against their messages; the user message keeps them as `meta.quotes`. */
   quotes?: AiMessageQuote[];
@@ -277,7 +281,8 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     runConfig,
     userMessage,
     truncateFromSeq: input.truncateFromSeq,
-    expectedDraftRevision: input.expectedDraftRevision,
+    ...(input.draft ? { draft: input.draft } : {}),
+    ...(input.sendKey ? { sendKey: input.sendKey } : {}),
     resources: input.resources,
     retrySourceTurnId: input.retrySourceTurnId,
     ...(input.retryEdited ? { retryEdited: true as const } : {}),

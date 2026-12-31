@@ -30,7 +30,6 @@ const chat = (owner: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: owner,
   createdAt: at,
   updatedAt: at,
@@ -164,11 +163,8 @@ test("removing the assistant declaration retains only the existing chat", async 
   expect(deps.provider).not.toHaveBeenCalled();
 });
 
-test("place creation requires the first message and keeps the normal creation contract", () => {
-  expect(AiCreateConversationInputSchema.safeParse({ place: ref }).success).toBe(false);
-  expect(AiCreateConversationInputSchema.safeParse({ place: ref, draft: { content: [{ type: "text", text: " " }] } }).success).toBe(false);
-  expect(AiCreateConversationInputSchema.safeParse({ place: ref, draft: { content: [{ type: "text", text: "Help here" }] } }).success).toBe(
-    true,
-  );
+test("a place chat is created without settings of its own", () => {
+  expect(AiCreateConversationInputSchema.safeParse({ place: ref }).success).toBe(true);
+  expect(AiCreateConversationInputSchema.safeParse({ place: ref, title: "Own title" }).success).toBe(false);
   expect(AiCreateConversationInputSchema.safeParse({ title: "Normal empty chat" }).success).toBe(true);
 });

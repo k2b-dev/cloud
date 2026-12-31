@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, mock, spyOn, test } from "bun:test";
 import { suiteFor, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { inBrowser } from "./agents/chat-access.test-fixture";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import {
   AI_MESSAGE_QUEUE_LIMIT,
   AiMessageQueueConflict,
@@ -62,8 +64,7 @@ suiteFor(
     expect(AUTOMATION_QUEUE_LIMIT).toBe(32);
     expect(AUTOMATION_QUEUE_SOURCE_LIMIT).toBe(1);
     const chat = await aiConversations.createConversation({ ownerUserId: owner });
-    await sql`UPDATE ai.conversations SET draft_content='[{"type":"text","text":"My unfinished draft"}]'::jsonb,
-      draft_revision=7 WHERE id=${chat.id}::uuid`;
+    const draft = await writeDraft(chat.id, owner, "My unfinished draft");
     for (let n = 0; n < AUTOMATION_QUEUE_LIMIT; n++) {
       const input = submission(chat.id, `Automation ${n}`, `code-${n}`);
       await sql.begin((db) => enqueueAutomationChatMessage(crypto.randomUUID(), input, [{ type: "text", text: `Automation ${n}` }], db));
@@ -72,17 +73,20 @@ suiteFor(
       await expect(
         sql.begin((db) => enqueueAutomationChatMessage(crypto.randomUUID(), submission(chat.id, "Overflow", source), [], db)),
       ).rejects.toBeInstanceOf(AiMessageQueueConflict);
-    const current = await aiConversations.getConversation({ conversationId: chat.id });
-    expect(current?.draft).toMatchObject({ revision: 7, content: [{ type: "text", text: "My unfinished draft" }] });
+    expect(await draftOf(chat.id, owner)).toEqual(draft);
     const personId = crypto.randomUUID();
-    await enqueueChatMessage(personId, { ...submission(chat.id, "Person"), expectedDraftRevision: 7 }, [{ type: "text", text: "Person" }]);
+    await enqueueChatMessage(
+      personId,
+      { ...submission(chat.id, "Person"), draft: { authority: await inBrowser(owner), revision: draft.revision } },
+      [{ type: "text", text: "Person" }],
+    );
     expect(AI_MESSAGE_QUEUE_LIMIT).toBe(20);
     for (let n = 1; n < AI_MESSAGE_QUEUE_LIMIT; n++) await enqueueChatMessage(crypto.randomUUID(), submission(chat.id, `Person ${n}`), []);
     await expect(enqueueChatMessage(crypto.randomUUID(), submission(chat.id, "Person overflow"), [])).rejects.toBeInstanceOf(
       AiMessageQueueConflict,
     );
     expect((await listQueuedMessages(chat.id)).map((row) => row.id)).toHaveLength(AUTOMATION_QUEUE_LIMIT + AI_MESSAGE_QUEUE_LIMIT);
-    expect((await aiConversations.getConversation({ conversationId: chat.id }))?.draft.content).toEqual([]);
+    expect((await draftOf(chat.id, owner)).content).toEqual([]);
   });
 
   test("receipt backfill keeps the original acceptance time and its key window", async () => {

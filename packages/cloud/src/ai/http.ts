@@ -101,9 +101,6 @@ export const AiCreateConversationInputSchema = z
   })
   .superRefine((input, ctx) => {
     if (!input.place) return;
-    if (!input.draft?.content.some((part) => part.type === "resource" || part.text.trim())) {
-      ctx.addIssue({ code: "custom", path: ["draft"], message: "A place chat starts with its first message." });
-    }
     for (const key of ["title", "preloadTools", "allowedTools", "skills", "launchedByAppId"] as const) {
       if (input[key] !== undefined)
         ctx.addIssue({
@@ -199,10 +196,17 @@ export const AiTurnInputSchema = z
 
 export type AiTurnInput = z.infer<typeof AiTurnInputSchema>;
 
-export const AiSubmitConversationDraftInputSchema = z
+/**
+ * One message, from every sender: the browser, the phone, `cld` and scripts. `key` makes a second attempt safe. Either
+ * `draftRevision` sends the text in the input that the person has seen in this version, or `content` brings the text along.
+ */
+export const AiSendMessageInputSchema = z
   .object({
-    queueId: z.uuid().optional(),
-    draftRevision: z.number().int().min(1),
+    key: z.uuid(),
+    draftRevision: z.number().int().min(1).optional(),
+    content: AiConversationDraftInputSchema.shape.content.min(1).optional(),
+    /** Join the queue of the chat instead of starting a turn at once. */
+    queue: z.literal(true).optional(),
     currentView: AiCurrentViewSchema.optional(),
     model: AiModelRequestSchema.optional(),
     clientToolIds: AiClientToolIdsSchema.optional(),
@@ -212,6 +216,12 @@ export const AiSubmitConversationDraftInputSchema = z
     localContext: AiLocalContextSchema.optional(),
   })
   .strict()
+  .superRefine((input, context) => {
+    if ((input.draftRevision === undefined) === (input.content === undefined))
+      context.addIssue({ code: "custom", path: ["content"], message: "Send either draftRevision or content." });
+    const problem = input.content && aiDraftContentProblem(input.content);
+    if (problem) context.addIssue({ code: "custom", path: ["content"], message: problem });
+  })
   .refine((input) => !input.currentView || !input.client, { message: "Page references belong to the web panel.", path: ["currentView"] })
   .refine((input) => !input.localContext || Boolean(input.client), {
     message: "Local context requires a local client.",
@@ -321,7 +331,8 @@ export const toAiErrorResponse = (c: Context<AuthContext>, error: unknown) => {
     );
   }
   const message = error instanceof Error ? error.message : "AI request failed";
-  if (message.includes("idx_ai_turns_one_active")) return respond(c, fail(err.conflict("Running turn already exists")));
+  if (message.includes("idx_ai_turns_one_active"))
+    return respond(c, fail({ ...err.conflict("Running turn already exists"), code: "turn_running" }));
   return respond(c, fail(err.internal(message)));
 };
 

@@ -88,6 +88,7 @@ const user = {
   managesGroupIds: [],
 } satisfies User;
 const spies: Array<{ mockRestore(): void }> = [];
+let readDraft: ReturnType<typeof spyOn<typeof aiServer, "readDraftOnOpen">>;
 afterEach(() => {
   for (const spy of spies.splice(0)) spy.mockRestore();
   setSystemTime();
@@ -114,6 +115,12 @@ beforeEach(() => {
   );
   spies.push(spyOn(live.aiLive, "cursor").mockResolvedValue("s6t.cloud-live-core.0"));
   spies.push(spyOn(aiServer, "giveAgentOnOpen").mockResolvedValue());
+  readDraft = spyOn(aiServer, "readDraftOnOpen").mockResolvedValue({
+    content: [{ type: "text", text: "Compare both offers first" }],
+    revision: 4,
+    updatedAt: "2026-11-07T08:59:00.000Z",
+  });
+  spies.push(readDraft);
   spies.push(
     spyOn(ai, "assistantAiSettingsState").mockResolvedValue({
       ok: true,
@@ -180,7 +187,6 @@ const chat = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-10-08T09:00:00.000Z",
   updatedAt: "2026-10-08T09:00:00.000Z",
@@ -228,6 +234,9 @@ test.each(["/app/assistant", "/app/assistant/panel"])(
     const response = await request(`https://cloud.example.test${path}?conversation=${chat.shortId}`);
     expect(response.status).toBe(200);
     expect(state).toHaveBeenCalledWith(expect.objectContaining({ id: chat.id }), user.id, { locale: expect.any(String), userId: user.id });
+    // The person's own text comes with the page, so the field is not empty for a moment.
+    expect(readDraft.mock.calls.map(([id]) => id)).toEqual([chat.shortId]);
+    expect(await response.text()).toContain("Compare both offers first");
   },
 );
 

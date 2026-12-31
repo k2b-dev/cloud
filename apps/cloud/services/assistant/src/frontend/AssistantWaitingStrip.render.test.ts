@@ -54,6 +54,7 @@ test("the server renders the waiting row of every case as the first client frame
             initialDoneCount: 0,
             initialConversationId: here.id,
             initialArtifactPath: null,
+            initialDraft: { content: [], revision: 0, updatedAt: null },
             initialDetail: {
               conversation: here,
               messages: waitingChatHistory,

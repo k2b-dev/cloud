@@ -137,24 +137,6 @@ const createContext = (
 ): { ctx: CloudCliContext; stdout: string[]; stderr: string[] } => {
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const draftRevisions = new Map<string, number>();
-  const fetchWithDraftFallback: CloudCliContext["fetch"] = async (path, init) => {
-    const response = await fetcher(path, init);
-    if (response.status !== 404) return response;
-    const url = String(path);
-    const detail = url.match(/^\/api\/ai\/conversations\/([^/]+)$/u);
-    if (detail && (init?.method ?? "GET") === "GET") {
-      const revision = draftRevisions.get(detail[1]!) ?? 0;
-      return json({ conversation: { id: detail[1], draft: { content: [], revision, updatedAt: null } }, activeTurn: null });
-    }
-    const draft = url.match(/^\/api\/ai\/conversations\/([^/]+)\/draft$/u);
-    if (draft && init?.method === "PUT") {
-      const revision = (draftRevisions.get(draft[1]!) ?? 0) + 1;
-      draftRevisions.set(draft[1]!, revision);
-      return json({ content: [], revision, updatedAt: "2026-08-18T00:00:00.000Z" });
-    }
-    return response;
-  };
   const ctx: CloudCliContext = {
     args,
     flags: {},
@@ -164,7 +146,7 @@ const createContext = (
     createApiClient: () => {
       throw new Error("unused");
     },
-    fetch: fetchWithDraftFallback,
+    fetch: fetcher,
     readJson: async <T>(response: Parameters<CloudCliContext["readJson"]>[0]) => {
       if (!response.ok)
         throw new Error(`${response.status} ${((await response.json()) as { message?: string }).message ?? response.statusText}`);
@@ -738,8 +720,6 @@ describe("assistant CLI", () => {
     expect(requests).toEqual([
       "POST /api/ai/conversations",
       "GET /api/ai/conversations/chat-1/stream",
-      "GET /api/ai/conversations/chat-1",
-      "PUT /api/ai/conversations/chat-1/draft",
       "POST /api/ai/conversations/chat-1/turns",
     ]);
   });
@@ -893,14 +873,16 @@ describe("assistant CLI", () => {
     expect(await inEmptyFolders(() => runInteractiveAssistant(ctx, {}, reader))).toBe(0);
     expect(turnBodies).toEqual([
       {
-        draftRevision: 1,
+        key: expect.any(String),
+        content: [{ type: "text", text: "Summarize this" }],
         model: { id: "model-2" },
         clientToolIds: LOCAL_CLIENT_TOOL_IDS,
         client: localClient,
         localContext: noLocalContext,
       },
       {
-        draftRevision: 2,
+        key: expect.any(String),
+        content: [{ type: "text", text: "Continue" }],
         model: { id: "model-2" },
         clientToolIds: LOCAL_CLIENT_TOOL_IDS,
         client: localClient,

@@ -32,3 +32,15 @@ export const AiInvalidationSchema = z
   .strict();
 
 export type AiInvalidation = z.infer<typeof AiInvalidationSchema>;
+
+/**
+ * The data of one update on the `draft` channel of `/api/ai/live`: the person's text in the input of this chat has a new
+ * version. It carries no text; the open page reads it when it needs it.
+ */
+export const AiDraftChangedSchema = z.strictObject({
+  type: z.literal("ai.draft_changed"),
+  conversationId: AiResourceIdSchema,
+  revision: z.number().int().nonnegative(),
+});
+
+export type AiDraftChanged = z.infer<typeof AiDraftChangedSchema>;

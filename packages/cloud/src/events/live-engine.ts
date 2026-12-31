@@ -23,6 +23,8 @@ export type LiveViewer = {
   accessSubject: AccessSubject;
   /** Credential scopes; empty for sessions. */
   scopes: readonly string[];
+  /** Set only for a person who acts themselves (`isInPerson`), never for a program or an agent with their rights. */
+  inPerson?: true;
 };
 
 export type LiveChannel<Scope extends z.ZodType = z.ZodType> = {

@@ -55,7 +55,6 @@ const chat: Awaited<ReturnType<typeof aiConversations.createConversation>> = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-11-15T09:00:00Z",
   updatedAt: "2026-11-15T09:00:00Z",

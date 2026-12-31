@@ -6,6 +6,7 @@ import { accounts } from "../services";
 import { approvals } from "../services/approvals";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
+import * as platformSettings from "../services/settings";
 import { processAiDictation } from "./dictation-runtime";
 import { aiDictations } from "./dictations";
 import { AiTurnExecutor } from "./executor";
@@ -68,6 +69,8 @@ suiteFor(
   beforeAll(async () => {
     if (!testInfra.database) return;
     database = await useMigratedDatabase("ai_former_project");
+    // Many requests of one person in a row are the subject here, not how many they may make.
+    await platformSettings.set("security.rate_limit_per_second", 100_000);
     for (const name of ["owner", "member", "manager", "stranger"] as const) {
       const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,display_name)
         VALUES(${`former-${name}`},'local','user',${name}) RETURNING id`;
@@ -193,13 +196,15 @@ suiteFor(
     return chat;
   };
   const draft = async (chat: Chat, content: unknown[]) => {
-    const { draft: current } = (await aiConversations.getConversation({ conversationId: chat.id }))!;
+    const current = await accepted(await owner("GET", `/conversations/${chat.shortId}/draft`));
     return accepted(await owner("PUT", `/conversations/${chat.shortId}/draft`, { expectedRevision: current.revision, content }));
   };
-  /** Sends as the composer does: the draft first, then the turn, or the queue when `queueId` is set. */
-  const send = async (chat: Chat, text: string, queueId?: string) => {
+  const post = (chat: Chat, body: object) => owner("POST", `/conversations/${chat.shortId}/turns`, { key: crypto.randomUUID(), ...body });
+  /** Sends as the composer does: the draft first, then the message, which starts a turn or joins the queue. */
+  const send = async (chat: Chat, text: string, join: { queue?: true } = {}) => {
     const { revision } = await draft(chat, [{ type: "text", text }]);
-    await accepted(await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: revision, queueId }));
+    const answer = await accepted(await post(chat, { draftRevision: revision, ...join }));
+    return answer.id as string;
   };
   const alarmAllowance = {
     inputTokens: 200_000,
@@ -296,7 +301,7 @@ suiteFor(
       expectClean(PROJECT_MODEL, "Wo steht der Stand?", "In Halle 4.", "Und wie breit ist er?");
     },
     "a message from the queue": async (chat) => {
-      await send(chat, "Und wie breit ist er?", crypto.randomUUID());
+      await send(chat, "Und wie breit ist er?", { queue: true });
       expect(await settle(chat)).toBe("completed");
       expectClean(PROJECT_MODEL, "In Halle 4.", "Und wie breit ist er?");
     },
@@ -344,14 +349,14 @@ suiteFor(
       });
       const [row] = await sql<{ id: string }[]>`SELECT id FROM ai.dictations WHERE short_id=${dictation.id}`;
       await processAiDictation(row!.id, new AbortController().signal, async () => ({ text: "Und wie breit ist er?", modelId: MODEL }));
-      const { draft: current } = (await aiConversations.getConversation({ conversationId: chat.id }))!;
+      const current = await accepted(await owner("GET", `/conversations/${chat.shortId}/draft`));
       const applied = await accepted(
         await owner("POST", `/conversations/${chat.shortId}/dictations/${dictation.id}/apply`, {
           expectedRevision: current.revision,
           content: [],
         }),
       );
-      await accepted(await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: applied.draft.revision }));
+      await accepted(await post(chat, { draftRevision: applied.draft.revision }));
       expect(await settle(chat)).toBe("completed");
       expectClean(PROJECT_MODEL, "In Halle 4.", "Und wie breit ist er?");
     },
@@ -390,7 +395,7 @@ suiteFor(
     expectClean(PROJECT_MODEL);
     requests = [];
     const { revision } = await draft(chat, [{ type: "text", text: "Und wie hoch?" }]);
-    await accepted(await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: revision, model: { id: MODEL } }));
+    await accepted(await post(chat, { draftRevision: revision, model: { id: MODEL } }));
     expect(await settle(chat)).toBe("completed");
     await send(chat, "Und wie tief?");
     expect(await settle(chat)).toBe("completed");
@@ -411,16 +416,9 @@ suiteFor(
   for (const [kind, start] of Object.entries(lastAnswers)) {
     test(`${kind} does not go on with a model that its owner may not use any more`, async () => {
       const chat = await start();
-      const waiting = crypto.randomUUID();
       const running = await runningTurn(chat);
       const { revision: queued } = await draft(chat, [{ type: "text", text: "Wartet schon" }]);
-      await accepted(
-        await owner("POST", `/conversations/${chat.shortId}/turns`, {
-          draftRevision: queued,
-          queueId: waiting,
-          model: { id: PROJECT_MODEL },
-        }),
-      );
+      await accepted(await post(chat, { draftRevision: queued, queue: true, model: { id: PROJECT_MODEL } }));
       await sql`DELETE FROM ai.turns WHERE id=${running.id}::uuid`;
       await sql`DELETE FROM ai.model_access WHERE model_id=${PROJECT_MODEL}`;
       try {
@@ -429,7 +427,7 @@ suiteFor(
         expect(requests).toEqual([]);
 
         const { revision } = await draft(chat, [{ type: "text", text: "Und wie breit ist er?" }]);
-        const refused = await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: revision });
+        const refused = await post(chat, { draftRevision: revision });
         expect({ status: refused.status, body: await refused.json() }).toMatchObject({
           status: 400,
           body: { code: "model_policy_mismatch" },
@@ -444,7 +442,7 @@ suiteFor(
         expect(requests).toEqual([]);
 
         // With a model that they may use, the owner goes on.
-        await accepted(await owner("POST", `/conversations/${chat.shortId}/turns`, { draftRevision: revision, model: { id: MODEL } }));
+        await accepted(await post(chat, { draftRevision: revision, model: { id: MODEL } }));
         expect(await settle(chat)).toBe("completed");
         expectClean(MODEL, "Und wie breit ist er?");
       } finally {
@@ -549,16 +547,18 @@ suiteFor(
       const chat = await formerChat("open");
       const message = await firstMessage(chat);
       const path = `/conversations/${chat.shortId}`;
-      const queueId = crypto.randomUUID();
       await runningTurn(chat);
-      await send(chat, "Wartet", queueId);
+      const queueId = await send(chat, "Wartet", { queue: true });
       const before = await sql`SELECT count(*)::int AS messages FROM ai.messages WHERE conversation_id=${chat.id}::uuid`;
       for (const [method, address, body] of [
         ["GET", path, undefined],
         ["GET", `${path}/messages`, undefined],
         ["GET", `${path}/queue`, undefined],
         ["PUT", `${path}/draft`, { expectedRevision: 1, content: [{ type: "text", text: "Fremd" }] }],
-        ["POST", `${path}/turns`, { draftRevision: 1 }],
+        ["GET", `${path}/draft`, undefined],
+        ["POST", `${path}/turns`, { key: crypto.randomUUID(), draftRevision: 1 }],
+        ["POST", `${path}/turns`, { key: crypto.randomUUID(), content: [{ type: "text", text: "Fremd" }] }],
+        ["POST", `${path}/queue/${queueId}/take-back`, undefined],
         ["POST", `${path}/messages/${message.shortId}/retry`, {}],
         ["POST", `${path}/messages/${message.shortId}/fork`, {}],
         ["POST", `${path}/compact`, {}],
@@ -724,8 +724,7 @@ suiteFor(
   /** A message that waited behind a running turn since before, with a file of the Project in it. */
   const queuedWithFile = async (chat: Chat) => {
     const turn = await runningTurn(chat);
-    const id = crypto.randomUUID();
-    await send(chat, "Prüf das bitte", id);
+    const id = await send(chat, "Prüf das bitte", { queue: true });
     const content = [
       { type: "text", text: "Prüf bitte " },
       { type: "project-file", path: "/project/lager/liste.csv", inline: true },
@@ -762,8 +761,7 @@ suiteFor(
   test("edited while it still waits, such a message says that the file is gone before it goes; the one behind it waits as ever", async () => {
     const chat = await formerChat("closed");
     const { id, turn } = await queuedWithFile(chat);
-    const behind = crypto.randomUUID();
-    await send(chat, "Und wie breit ist er?", behind);
+    const behind = await send(chat, "Und wie breit ist er?", { queue: true });
     // The list says it from the start, not only when the turn of the message comes.
     expect(await queue(chat)).toMatchObject([
       { id, state: "failed", failed: true, error: AI_QUEUE_PROJECT_FILE_GONE, retrying: false },
@@ -811,19 +809,20 @@ suiteFor(
 
   test("a stored draft with a file of the Project comes back as text, and a client from before is answered plainly", async () => {
     const chat = await formerChat("closed");
-    await sql`UPDATE ai.conversations SET draft_content=${JSON.stringify([
+    await sql`UPDATE ai.message_drafts SET content=${JSON.stringify([
       { type: "text", text: "Schau in " },
       { type: "project-file", path: "/project/lager/liste.csv", inline: true },
-    ])}::text::jsonb WHERE id=${chat.id}::uuid`;
+    ])}::text::jsonb WHERE conversation_id=${chat.id}::uuid`;
+    const stored = await accepted(await owner("GET", `/conversations/${chat.shortId}/draft`));
+    expect(stored.content).toEqual([{ type: "text", text: "Schau in /project/lager/liste.csv" }]);
     const detail = await accepted(await owner("GET", `/conversations/${chat.shortId}`));
-    expect(detail.conversation.draft.content).toEqual([{ type: "text", text: "Schau in /project/lager/liste.csv" }]);
     expect(detail.conversation).not.toHaveProperty("projectId");
 
     const part = { type: "project-file", inline: true, path: "/project/lager/liste.csv" };
     expect(
       (
         await owner("PUT", `/conversations/${chat.shortId}/draft`, {
-          expectedRevision: detail.conversation.draft.revision,
+          expectedRevision: stored.revision,
           content: [part],
         })
       ).status,

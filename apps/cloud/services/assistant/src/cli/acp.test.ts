@@ -42,7 +42,6 @@ const initialConversation = (): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user",
   createdAt: "2026-10-11T00:00:00Z",
   updatedAt: "2026-10-11T00:00:00Z",
@@ -190,14 +189,9 @@ const harness = async (
         created = true;
         return Response.json(conversation);
       }
-      if (path.endsWith("/draft")) {
-        if (!body || typeof body !== "object" || !("content" in body) || !Array.isArray(body.content))
-          throw new Error("Missing draft content");
-        conversation.draft = { ...conversation.draft, content: body.content, revision: conversation.draft.revision + 1 };
-        return Response.json(conversation.draft);
-      }
       if (path.endsWith("/turns") && method === "POST") {
-        conversation.draft = { ...conversation.draft, content: [] };
+        if (!body || typeof body !== "object" || !("content" in body) || !Array.isArray(body.content))
+          throw new Error("Missing message content");
         submission();
         return Response.json({ turn: { id: "turn", status: "running", modelId: null } });
       }
@@ -674,7 +668,7 @@ describe("Assistant ACP", () => {
     await h.send("/web");
     expect(h.text()).toContain("No chat yet. Your first message starts one.");
     await h.send("/path is unknown");
-    expect(h.requests.find((r) => r.path.endsWith("/draft"))?.body).toMatchObject({
+    expect(h.requests.find((r) => r.path.endsWith("/turns"))?.body).toMatchObject({
       content: [{ type: "text", text: "/path is unknown" }],
     });
     await h.send("/approvals");
@@ -775,7 +769,7 @@ describe("Assistant ACP", () => {
       { type: "resource", resource: { uri: "file:///notes.md", text: "notes", mimeType: "text/markdown" } },
     ]);
     expect(h.uploads.map((f) => f.name)).toEqual(["image-1.png", "notes.md"]);
-    expect(h.requests.find((r) => r.path.endsWith("/draft"))?.body).toMatchObject({
+    expect(h.requests.find((r) => r.path.endsWith("/turns"))?.body).toMatchObject({
       content: [
         { type: "text", text: "Read" },
         { type: "file", path: "/image-1.png" },
@@ -951,7 +945,7 @@ describe("Assistant ACP", () => {
       { type: "resource_link", uri: "https://example.test/page", name: "page" },
     ]);
     expect(h.uploads.map((f) => f.name)).toEqual(["file.txt"]);
-    expect(h.requests.find((r) => r.path.endsWith("/draft"))?.body).toMatchObject({
+    expect(h.requests.find((r) => r.path.endsWith("/turns"))?.body).toMatchObject({
       content: [
         { type: "text", text: "Read\nhttps://example.test/page" },
         { type: "file", path: "/file.txt" },
@@ -1061,32 +1055,6 @@ describe("ACP turn outcome and cancellation", () => {
     expect(await pending).toEqual({ stopReason: "cancelled" });
   });
 
-  test("Stop during the draft write starts no turn and empties the draft", async () => {
-    let release: () => void = () => {};
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let drafts = 0;
-    const h = await harness({
-      intercept: async (path, method) => {
-        if (method === "PUT" && path.endsWith("/draft") && drafts++ === 0) {
-          await gate;
-          return undefined;
-        }
-      },
-    });
-    const pending = h.send("Hello");
-    await waitFor(() => drafts > 0);
-    await h.acp.notify("session/cancel", { sessionId: h.session.sessionId });
-    release();
-    expect(await pending).toEqual({ stopReason: "cancelled" });
-    expect(h.requests.some((r) => r.method === "POST" && r.path.endsWith("/turns"))).toBe(false);
-    expect(h.requests.filter((r) => r.path.endsWith("/draft")).map((r) => r.body)).toMatchObject([
-      { content: [{ type: "text", text: "Hello" }] },
-      { content: [] },
-    ]);
-  });
-
   for (const [label, text, read] of [
     ["the chat read", "Hello", "/api/ai/conversations/chat"],
     ["a command read", "/usage", "/api/ai/quotas"],
@@ -1110,14 +1078,14 @@ describe("ACP turn outcome and cancellation", () => {
       await h.acp.notify("session/cancel", { sessionId: h.session.sessionId });
       const sent = h.requests.length;
       expect(await pending).toEqual({ stopReason: "cancelled" });
-      expect(h.requests.slice(sent).some((r) => r.path.endsWith("/draft") || r.path.endsWith("/turns"))).toBe(false);
+      expect(h.requests.slice(sent).some((r) => r.path.endsWith("/turns"))).toBe(false);
     });
 
   test("a request paused after the editor leaves cannot keep cld running", async () => {
     let paused = false;
     const h = await harness({
       intercept: (path, method, init) => {
-        if (method !== "PUT" || !path.endsWith("/draft")) return undefined;
+        if (method !== "POST" || !path.endsWith("/turns")) return undefined;
         paused = true;
         return new Promise<Response>((_, reject) =>
           init?.signal?.addEventListener("abort", () => reject(new DOMException("Cancelled", "AbortError")), { once: true }),
@@ -1384,7 +1352,7 @@ test("a local append whose result did not reach Cloud is sent again after resume
 });
 
 describe("ACP round trips and bounded state", () => {
-  test("a message in an existing chat waits for four requests: chat, stream, draft, turn", async () => {
+  test("a message in an existing chat waits for three requests: chat, stream, turn", async () => {
     const h = await harness();
     await h.send("First");
     await Bun.sleep(20);
@@ -1394,7 +1362,6 @@ describe("ACP round trips and bounded state", () => {
     expect(h.requests.slice(before).map((r) => `${r.method} ${r.path}`)).toEqual([
       "GET /api/ai/conversations/chat",
       "GET /api/ai/conversations/chat/stream",
-      "PUT /api/ai/conversations/chat/draft",
       "POST /api/ai/conversations/chat/turns",
       // After the reply: the person saw it in the editor.
       "POST /api/ai/conversations/chat/viewed",
@@ -1562,7 +1529,7 @@ describe("ACP attachments, sessions and cleanup", () => {
       ]),
     ).toEqual({ stopReason: "end_turn" });
     expect(h.uploads.map((f) => f.name)).toEqual(["today.md"]);
-    expect(h.requests.find((r) => r.path.endsWith("/draft"))?.body).toMatchObject({
+    expect(h.requests.find((r) => r.path.endsWith("/turns"))?.body).toMatchObject({
       content: [
         { type: "text", text: `Look\n${join(h.cwd, "src")}` },
         { type: "file", path: "/today.md" },
@@ -1675,7 +1642,7 @@ describe("ACP attachments, sessions and cleanup", () => {
         `import { runAcpConnection } from ${JSON.stringify(join(import.meta.dir, "acp.ts"))};
 let seq = 0;
 const wire = () => ({ v: 1, conversationId: "chat", turnId: "turn", attempt: 1, seq: ++seq });
-const conversation = { id: "chat", shortId: "chat", title: "Chat", draft: { content: [], revision: 0, updatedAt: null } };
+const conversation = { id: "chat", shortId: "chat", title: "Chat" };
 const bash = { id: "block", kind: "tool", callId: "call", name: "local_bash", status: "awaiting_client", args: { command: "head -c 70000 /dev/zero | tr '\\\\0' x" } };
 const ctx = {
   args: [], flags: {}, options: { profile: "test", server: "https://cloud.test", token: "test", output: "json" },
@@ -1685,7 +1652,6 @@ const ctx = {
     if (path.endsWith("/models")) return Response.json({ options: [] });
     if (path.endsWith("/skills")) return Response.json({ skills: [] });
     if (path.endsWith("/conversations") && method === "POST") return Response.json(conversation);
-    if (path.endsWith("/draft")) return Response.json({ content: [], revision: 1, updatedAt: null });
     if (path.endsWith("/turns")) return Response.json({ turn: { id: "turn", status: "running", modelId: null } });
     if (path.endsWith("/stream")) return new Response("data: " + JSON.stringify({ ...wire(), type: "block_set", block: bash }) + "\\n\\n" + ": open\\n\\n");
     if (path.includes("/pending-actions/")) return Response.json([{ type: "frontend_tool", name: bash.name, callId: bash.callId }]);

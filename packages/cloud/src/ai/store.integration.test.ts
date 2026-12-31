@@ -27,6 +27,7 @@ import { aiCapabilityCheckResult } from "./capability-execution";
 import { CODE_AUTHORING_TURN_BUDGET, createCodeAuthoringTurnBudget } from "./code-authoring-turn";
 import { aiFileStore, readAiConversationFile } from "./files-store";
 import { AI_MESSAGE_SEARCH_TEXT_MAX_CHARS } from "./limits";
+import { writeDraft } from "./message-drafts.test-fixture";
 import { migrateCloudAi } from "./migrate";
 import { buildBlocksFromMessages } from "./protocol";
 import { aiQuoteModelText } from "./quote-markers";
@@ -957,13 +958,9 @@ suite("AI conversation store integration", () => {
       expect(file.version).toBe(2);
       const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: 0 });
       conversationIds.push(fork.id);
-      const saved = await aiConversations.saveDraft({
-        conversationId: fork.id,
-        ownerUserId: userId,
-        expectedRevision: fork.draft.revision,
-        content: [{ type: "file", path: file.path, mediaType: file.mediaType, size: file.size, version: file.version, inline: true }],
-      });
-      expect(saved.ok).toBe(true);
+      await writeDraft(fork.id, userId, [
+        { type: "file", path: file.path, mediaType: file.mediaType, size: file.size, version: file.version, inline: true },
+      ]);
       expect(
         await readAiConversationFile({ conversationId: fork.id, ownerUserId: userId, path: file.path, version: file.version }),
       ).not.toBeNull();

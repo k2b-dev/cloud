@@ -5,6 +5,7 @@ import { sql } from "../runtime/clients";
 import { accounts } from "../services";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 import { aiLiveChannels } from "./live";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { AiMessageQueueConflict, drainQueuedMessages, type QueuedChatSubmission } from "./message-queue";
 import { aiSettingsFixture } from "./model-fixture";
 import * as runtime from "./runtime";
@@ -199,7 +200,7 @@ suiteFor(
 
   test("a due alarm queues the same send contract once, without consuming the person's draft", async () => {
     const own = await chat();
-    await sql`UPDATE ai.conversations SET draft_content='[{"type":"text","text":"Entwurf"}]'::jsonb,draft_revision=4 WHERE id=${own.id}::uuid`;
+    const draft = await writeDraft(own.id, owner, "Entwurf");
     const alarm = await aiWakeups.create(own.shortId, note, subject, "de", now);
     expect(await tick()).toMatchObject({ queued: 1 });
     expect(await tick()).toMatchObject({ queued: 0 });
@@ -214,10 +215,7 @@ suiteFor(
       wakeup: { scheduledAt: due.toISOString(), snoozes: 0 },
     });
     expect(await sql`SELECT id FROM ai.chat_send_receipts WHERE id=${id}::uuid`).toHaveLength(1);
-    expect((await aiConversations.getConversation({ conversationId: own.id }))?.draft).toMatchObject({
-      revision: 4,
-      content: [{ type: "text", text: "Entwurf" }],
-    });
+    expect(await draftOf(own.id, owner)).toEqual(draft);
   });
 
   test("downtime coalesces recurrence, pending source stays unique, archive pauses", async () => {

@@ -1,8 +1,10 @@
 import type {
   AiConversation,
+  AiConversationDraft,
   AiConversationTimelineEntry,
   AiOpenQuestion,
   AiOpenQuestions,
+  AiQuoteDraft,
   AiStoredMessage,
   AiTurnSnapshot,
 } from "@k2b/cloud/ai";
@@ -20,7 +22,6 @@ import {
   createAiChatTimeline,
   readAiComposerFiles,
 } from "@k2b/cloud/ai/ui";
-import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { AiModelRequest, AiPeopleModels } from "@k2b/cloud/shared";
 import { Link, type LinkNavigateEvent, listenPopState, navigate } from "@k2b/ssr/nav";
@@ -28,6 +29,7 @@ import {
   AppWorkspace,
   Button,
   Chat,
+  ChatComposerQuotes,
   type ChatSubmitInput,
   type ChatTimelineItem,
   Dropdown,
@@ -36,25 +38,13 @@ import {
   MobileShell,
   Placeholder,
   prompts,
+  reconcileChatMentions,
   Skeleton,
   toast,
   useLocale,
 } from "@k2b/ui";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  lazy,
-  Match,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-  Switch,
-  untrack,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, lazy, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { z } from "zod";
 import { assistantApi } from "../api/client";
 import { SecretRequestEntry } from "../chat-code/SecretRequestEntry";
 import { createChatSecretRuntime } from "../chat-code/secret-runtime";
@@ -67,17 +57,21 @@ import {
   AssistantLiveProvider,
   createAssistantLiveHub,
   followAssistantLive,
+  followMessageDrafts,
   matchesAssistantInvalidation,
 } from "../frontend/assistant-live";
 import { audioMessages } from "../frontend/audio-messages";
 import { AssistantCodeDecisionEntry } from "../frontend/code-decision-deferred";
 import { AssistantCodeVersionCard } from "../frontend/code-version-card-deferred";
 import { createCodeVersionCardStore } from "../frontend/code-version-card-store";
+import { DraftConflictCard } from "../frontend/DraftConflictCard";
 import { assistantMessages } from "../frontend/messages";
+import { restoreIntoDraft } from "../frontend/queue-restore";
 import { waitingQuestionsView } from "../frontend/waiting-questions";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat } from "../sidebar";
 import { AllChats, type AllChatsSnapshot } from "./AllChats";
+import { createChatDraft, createDeviceStore, NEW_DRAFT } from "./chat-draft";
 import { pwaMessages } from "./messages";
 import { createOnline } from "./online";
 import { addressHref, allChatsHref, newChatHref, type PwaAddress, pwaAddress, startHref } from "./paths";
@@ -87,8 +81,6 @@ import type { StoredChatFile } from "./upload";
 /** How many chats the start lists; the rest are one step away. */
 const RECENT = 6;
 const TurnErrorAction = lazy(() => import("../frontend/AssistantTurnErrorAction"));
-/** The draft of the field on the start and of a new chat. */
-const NEW_DRAFT = "new";
 
 type Detail = {
   conversation: AiConversation;
@@ -125,11 +117,46 @@ export type AssistantPwaProps = {
   initialAll: AllChatsSnapshot | null;
   /** The chat the address names; `null` with a chat address: it does not exist or belongs to someone else. */
   initialDetail: Detail | null;
+  /** The person's text in the input of that chat; null when the page could not read it. */
+  initialDraft: AiConversationDraft | null;
 };
 
 type List = { conversations: AssistantSidebarChat[]; questions: AiOpenQuestions };
-/** A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. */
-type FailedSend = { id: string; conversationId: string; input: ChatSubmitInput };
+/** The messages that did not reach their chat, as this device keeps them. */
+const KeptMessagesSchema = z.string().pipe(
+  z.preprocess(
+    (kept) => {
+      try {
+        return JSON.parse(String(kept));
+      } catch {
+        return [];
+      }
+    },
+    z.array(
+      z.object({
+        key: z.uuid(),
+        text: z.string(),
+        quotes: z.array(
+          z.object({ messageId: z.string(), from: z.enum(["assistant", "user", "automation"]).optional(), text: z.string() }),
+        ),
+        lost: z.array(z.string()),
+      }),
+    ),
+  ),
+);
+/**
+ * A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. Every attempt
+ * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing. `lost`: the names of
+ * its attachments, which this device does not keep over a restart.
+ */
+type FailedSend = {
+  key: string;
+  conversationId: string;
+  input: ChatSubmitInput;
+  quotes: AiQuoteDraft[];
+  open?: boolean;
+  lost?: string[];
+};
 
 /**
  * The Assistant in the Cloud app. The start lists recent chats and what waits for the person, with a field to ask
@@ -149,6 +176,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     initialConversationId: initialChatId,
     initialDetail: props.initialDetail,
     initialTimeline: props.initialDetail?.timeline,
+    initialDraft: props.initialDraft,
     trackViewedState: true,
     // Gustav asks for a secret as a card in the conversation, as in the workspace.
     clientToolIds: ["code_secret"],
@@ -226,6 +254,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       window.removeEventListener("online", refresh);
     });
   });
+  followMessageDrafts(chat, props.initialLiveCursor);
 
   // ---- navigation inside the part
   let root: HTMLDivElement | undefined;
@@ -308,51 +337,56 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     navigate(addressHref(next), { replace: true, scroll: "manual", state: history.state, viewTransition: false });
   };
 
-  // ---- the field: one draft per chat and one for a new chat, kept on the device until it is sent
+  // ---- the field: the person's draft in each chat, and one for a new chat that only this device has
   const draftKey = () => {
     const current = address();
     return current.level === "chat" ? current.id : NEW_DRAFT;
   };
-  const serverDraft = (id: string) =>
-    chat.conversation()?.id === id
-      ? (chat
-          .conversation()
-          ?.draft.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
-          .join("") ?? "")
-      : "";
-  const [texts, setTexts] = createSignal<Record<string, string>>(
-    props.initialDetail && initialChatId ? { [initialChatId]: serverDraft(initialChatId) } : {},
-  );
-  const [files, setFiles] = createSignal<Record<string, AiComposerAttachment[]>>({});
-  const [notice, setNotice] = createSignal<string | null>(null);
-  const text = () => texts()[draftKey()] ?? "";
-  const writeText = (key: string, value: string) => {
-    setTexts((current) => ({ ...current, [key]: value }));
-    pwaDrafts.write(props.userId, `assistant.composer:${key}`, value);
-  };
-  const setText = (value: string) => writeText(draftKey(), value);
-  /**
-   * What this device kept for a field wins over the chat's saved draft, also when it is empty. Without one, the
-   * chat's saved draft fills the field once the chat has loaded.
-   */
-  const restoreDraft = (key: string) => {
-    const kept = pwaDrafts.read(props.userId, `assistant.composer:${key}`);
-    if (kept !== undefined) setTexts((current) => ({ ...current, [key]: kept }));
-  };
-  // Restored after mounting, so the server and the first frame show the same field.
-  onMount(() => restoreDraft(draftKey()));
-  createEffect(on(draftKey, (key) => restoreDraft(key), { defer: true }));
-  createEffect(() => {
-    const key = draftKey();
-    if (key === NEW_DRAFT || chat.loadingConversation() || chat.conversation()?.id !== key) return;
-    if (untrack(texts)[key] === undefined) setTexts((current) => ({ ...current, [key]: serverDraft(key) }));
+  /** What the hint line says about one field; another field that is open by then does not show it. */
+  const [noticeOf, setNoticeOf] = createSignal<{ key: string; text: string } | null>(null);
+  const notice = () => (noticeOf()?.key === draftKey() ? noticeOf()?.text : null);
+  const device = createDeviceStore(props.userId);
+  const draft = createChatDraft({
+    chat,
+    device,
+    key: draftKey,
+    online,
+    saveFailed: () => audio().saveFailed,
+    message: (field) => {
+      const { stored, waiting } = uploadedFiles(field.attachments);
+      const attachments = aiChatAttachments(field.attachments);
+      const message = aiComposerSendInput({ intent: "send", text: field.text, mentions: field.mentions, attachments });
+      return {
+        message: { ...message, files: undefined, storedFiles: [...(message.storedFiles ?? []), ...stored], quotes: field.quotes },
+        complete: waiting === 0,
+      };
+    },
+    // Only if it holds nothing that the message does not have: what another device added to the same words is no part of it.
+    unsent: (key, { text, attachments, quotes }) =>
+      keptMessages(key).some(
+        (kept) =>
+          kept.text.trim() === text.trim() &&
+          (text.trim() || attachments.length) &&
+          attachments.length <= kept.lost.length &&
+          aiChatAttachments(attachments).every(({ name }) =>
+            // The server adds a number to a name that the chat has already.
+            [name, name.replace(/-\d+(?=\.[^.]*$|$)/, "")].some((known) => kept.lost.includes(known)),
+          ) &&
+          quotes.every(({ messageId, text }) => kept.quotes.some((quote) => quote.messageId === messageId && quote.text === text)),
+      ),
   });
-  const attachments = () => files()[draftKey()] ?? [];
-  const clearDraft = (key: string) => {
-    for (const record of files()[key] ?? []) setUpload(record.id, null);
-    setTexts((current) => ({ ...current, [key]: "" }));
-    setFiles((current) => ({ ...current, [key]: [] }));
-    pwaDrafts.remove(props.userId, `assistant.composer:${key}`);
+  const attachments = () => draft.field().attachments;
+  const setAttachments = (key: string, next: AiComposerAttachment[]) => draft.edit(key, { attachments: next });
+  const setText = (value: string, reason?: "submit" | "restore") => {
+    const { text, mentions } = draft.field();
+    // A message on its way may still come back: until then this device keeps what it kept.
+    draft.edit(draftKey(), { text: value, mentions: reconcileChatMentions(text, value, mentions) }, reason !== "submit");
+  };
+
+  /** A suggestion joins what the field holds already. */
+  const suggest = (text: string) => {
+    const current = draft.field().text;
+    setText(current.trim() ? `${current}\n\n${text}` : text);
   };
 
   const liveDictation = createLiveDictationSource({ app: "assistant" });
@@ -367,10 +401,62 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   });
 
   // While an answer is written, Stop replaces Send; a question that waits for the person leaves the field as it is.
-  const [sending, setSending] = createSignal(false);
+  const [sendingIn, setSendingIn] = createSignal<readonly string[]>([]);
+  const sending = () => sendingIn().includes(draftKey());
+  /** Only the field of `key` waits for this work. */
+  const during = <T,>(key: string, work: Promise<T>): Promise<T> => {
+    setSendingIn((all) => [...all, key]);
+    return work.finally(() => setSendingIn((all) => all.filter((_, index) => index !== all.indexOf(key))));
+  };
   const answering = () => chat.runStatus() === "streaming" && !sending();
   const [failed, setFailed] = createSignal<readonly FailedSend[]>([]);
-  const dropFailed = (id: string) => setFailed((current) => current.filter((entry) => entry.id !== id));
+  /** Kept on this device as well, because the text is nowhere else any more: a reload shows them again. */
+  const failedId = (conversationId: string) => `assistant.unsent:${conversationId}`;
+  const keptMessages = (conversationId: string) => KeptMessagesSchema.safeParse(device.read(failedId(conversationId))).data ?? [];
+  /** False once another window of the app discarded the message, or saw it arrive. */
+  const isKept = ({ conversationId, key }: FailedSend) => keptMessages(conversationId).some((kept) => kept.key === key);
+  /** Changes only the entry of `key`: another page of the app may have kept its own message here meanwhile. */
+  const keepMessage = (conversationId: string, key: string, message?: ReturnType<typeof keptMessages>[number]) => {
+    const all = keptMessages(conversationId);
+    const known = all.some((kept) => kept.key === key);
+    const kept = [
+      ...all.flatMap((other) => (other.key !== key ? [other] : message ? [message] : [])),
+      ...(message && !known ? [message] : []),
+    ];
+    if (kept.length) device.write(failedId(conversationId), JSON.stringify(kept));
+    else device.remove(failedId(conversationId));
+  };
+  const failedOf = (key: string) => failed().find((entry) => entry.key === key);
+  /** A new failure stands at the end of the chat as its own entry; one that is known keeps its place. */
+  const putFailed = (entry: FailedSend) => {
+    setFailed((all) => (failedOf(entry.key) ? all.map((other) => (other.key === entry.key ? entry : other)) : [...all, entry]));
+    const { key, conversationId, input, quotes, lost = [] } = entry;
+    const attached = [...input.attachments, ...(input.mentions ?? []).map((mention) => mention.attachment)];
+    keepMessage(conversationId, key, { key, text: input.text, quotes, lost: [...lost, ...attached.map(({ name }) => name)] });
+  };
+  /** The only place that removes a message from this device: the server has it, or the person discards it. */
+  const dropFailed = ({ key, conversationId }: FailedSend) => {
+    setFailed((current) => current.filter((entry) => entry.key !== key));
+    keepMessage(conversationId, key);
+  };
+  /** A message that did not go out waits in its chat. */
+  const notSent = (message: FailedSend) => (isKept(message) ? putFailed({ ...message, open: false }) : dropFailed(message));
+  const restoreFailed = (conversationId: string) => {
+    if (failed().some((entry) => entry.conversationId === conversationId)) return;
+    const messages = keptMessages(conversationId).map(({ text, ...entry }) => ({
+      ...entry,
+      conversationId,
+      input: { intent: "send" as const, text, attachments: [] },
+      open: true,
+    }));
+    setFailed((current) => [...current, ...messages]);
+    // The app may have ended before the answer to the last attempt came.
+    for (const message of messages)
+      void chat.hasArrived(conversationId, message.key).then((arrived) => (arrived ? dropFailed(message) : notSent(message)));
+  };
+  onMount(() => createEffect(on(draftKey, (key) => key !== NEW_DRAFT && restoreFailed(key))));
+  /** The message whose answer was lost, for each chat. */
+  const unconfirmedSends = new Map<string, FailedSend>();
   /** The open chat when its last message was sent without a confirmation; trying again sends the same submission. */
   const unconfirmed = () => {
     const id = chat.activeConversationId();
@@ -378,55 +464,99 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   };
   const retryUnconfirmed = async () => {
     const target = unconfirmed();
-    if (target && (await chat.retrySubmission(target)) === "accepted") chat.setError(null);
+    if (!target) return;
+    const result = await chat.retrySubmission(target);
+    if (result !== "accepted" && result !== "refused") return;
+    if (chat.activeConversationId() === target) chat.setError(null);
+    const message = unconfirmedSends.get(target);
+    unconfirmedSends.delete(target);
+    if (!message) return;
+    // Another device changed the text since, so this message was never sent: it waits in the chat with "Send again".
+    if (result === "refused") notSent(message);
+    else dropFailed(message);
   };
-  const [creating, setCreating] = createSignal(false);
+  /** The chat for what the start's field holds. It opens by itself, unless the person has opened something else meanwhile. */
+  const startChat = async () => {
+    const created = await during(NEW_DRAFT, chat.createConversation({ requestId: crypto.randomUUID() }));
+    if (!created) setNoticeOf({ key: NEW_DRAFT, text: t().createFailed });
+    return created;
+  };
 
   /**
-   * Sends to the open chat, or starts a chat first. False keeps the text in the field. `fromField` is false for a
-   * message sent again from the timeline: the field holds other text then, which stays.
+   * Sends to the open chat, or starts a chat first. False keeps the text in the field. A message that is not the text in
+   * the field, such as one sent again from the timeline, names its quotes, and its key if it was tried before; the field
+   * and its draft stay as they are. The person can open another chat at every `await`: the chat and the model are those of
+   * the tap, and what the page shows changes only while it still shows that chat. The app can end at every `await` too: the
+   * words are on this device from the tap on, first at the start's field and then as a message of the chat.
    */
-  const send = async (input: ChatSubmitInput, fromField = true): Promise<boolean> => {
-    const fromKey = draftKey();
-    const clearField = (key: string) => fromField && clearDraft(key);
+  const send = async (input: ChatSubmitInput, besideField?: Partial<FailedSend> & Pick<FailedSend, "quotes">): Promise<boolean> => {
     if (!online() || !canUseComposer() || recorder.busy()) return false;
     // A recording that finishes later no longer lands in a field that was sent meanwhile.
     recorder.invalidateAutomatic();
     // Until the server confirms or refuses the last message, a new one would not reach it; the text stays.
-    const open = chat.activeConversationId();
-    if (open && chat.uncertainSubmissions()[open] !== undefined) return false;
-    setNotice(null);
-    let target = chat.activeConversationId();
+    let target = besideField?.conversationId ?? chat.activeConversationId();
+    if (target && chat.uncertainSubmissions()[target] !== undefined) return false;
+    // Another device stored a newer text: the person decides above the field first.
+    if (!besideField && draft.conflict()) return false;
+    const { quotes } = besideField ?? draft.field();
+    const model = selectedModel();
+    setNoticeOf(null);
+    const starts = !target;
     if (!target) {
-      setCreating(true);
-      const created = await chat.createConversation({ requestId: crypto.randomUUID() }).finally(() => setCreating(false));
+      draft.starting(input.text);
+      const created = await startChat();
       if (!created) {
-        setNotice(t().createFailed);
-        return false;
+        draft.starting("");
+        if (draftKey() === NEW_DRAFT) return false;
+        // Another field is open by now, and the composer would put the text back into that one.
+        const { text, mentions = [] } = input;
+        const returned = { text, mentions: [...mentions], attachments: aiComposerAttachmentRecords(input.attachments), quotes };
+        draft.edit(NEW_DRAFT, restoreIntoDraft(draft.fieldOf(NEW_DRAFT), returned));
+        return true;
       }
       target = created.id;
-      clearField(fromKey);
-      go({ level: "chat", id: target });
     }
-    setSending(true);
-    const message = { ...(await withUploadedFiles(input)), conversationId: target, model: selectedModel() };
-    const sent = await (input.intent === "queue" || chat.running() ? chat.queueMessage(message) : chat.send(message)).finally(() =>
-      setSending(false),
-    );
-    if (sent) {
-      clearField(target);
-      void reloadList(true).catch(() => undefined);
+    const conversationId = target;
+    const shown = () => chat.activeConversationId() === conversationId;
+    const attempt: FailedSend = { key: besideField?.key ?? crypto.randomUUID(), conversationId, input, quotes, lost: besideField?.lost };
+    putFailed({ ...attempt, open: true });
+    if (starts) {
+      draft.taken(NEW_DRAFT);
+      if (shown()) go({ level: "chat", id: conversationId });
+    }
+    if (besideField?.key && (await chat.hasArrived(conversationId, attempt.key))) {
+      dropFailed(attempt);
+      if (shown()) await chat.refreshActiveConversation().catch(() => undefined);
       return true;
     }
+    const submit = async ({
+      input,
+      quotes,
+      ...origin
+    }: Pick<FailedSend, "input" | "quotes"> & ({ besideDraft: true } | { expectedDraftRevision: number })) => {
+      // The stored draft can still hold the words of a message that goes out again, also when the app ends right after it.
+      if (besideField?.key && !(await draft.withdraw(conversationId))) return false;
+      const message = { ...(await withUploadedFiles(input)), quotes, conversationId, model, sendKey: attempt.key, ...origin };
+      if (!isKept(attempt)) return false;
+      // Whether a chat is busy is known only once it is open and loaded. The queue takes both: it starts at once if it can.
+      return input.intent === "queue" || !shown() || chat.conversation()?.id !== conversationId || chat.running()
+        ? chat.queueMessage(message)
+        : chat.send(message);
+    };
+    const sent = await during(
+      conversationId,
+      besideField ? submit({ input, quotes, besideDraft: true }) : draft.sending(conversationId, { input, quotes }, submit),
+    ).catch(() => false);
     // The message stands in the timeline either way: one without a confirmation tries the same submission again from
     // the hint line, one that never arrived waits there with "Send again".
-    chat.setError(null);
-    if (chat.uncertainSubmissions()[target] !== undefined) {
-      clearField(target);
-      return true;
-    }
-    setFailed((current) => [...current, { id: crypto.randomUUID(), conversationId: target, input }]);
-    clearField(target);
+    const unknown = !sent && chat.uncertainSubmissions()[conversationId] === attempt.key;
+    if (!sent && shown()) chat.setError(null);
+    if (unknown) unconfirmedSends.set(conversationId, attempt);
+    else if (sent) {
+      dropFailed(attempt);
+      if (!besideField) draft.taken(conversationId);
+    } else notSent(attempt);
+    if (sent || !shown()) void reloadList(true).catch(() => undefined);
     return true;
   };
 
@@ -477,7 +607,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     const resume = () => {
       const key = draftKey();
       if (key === NEW_DRAFT) return;
-      for (const record of files()[key] ?? []) if (uploads()[record.id]?.state === "waiting") startUpload(key, record);
+      for (const record of draft.fieldOf(key).attachments) if (uploads()[record.id]?.state === "waiting") startUpload(key, record);
     };
     window.addEventListener("online", resume);
     onCleanup(() => window.removeEventListener("online", resume));
@@ -507,6 +637,12 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         };
       return attachment;
     });
+  /** The files of a field that are in the chat already, and how many are not. */
+  const uploadedFiles = (records: readonly AiComposerAttachment[]) => {
+    const states = records.filter(uploadable).map((record) => uploads()[record.id]);
+    const stored = states.flatMap((upload) => (upload?.state === "done" ? [upload.file] : []));
+    return { stored, waiting: states.length - stored.length };
+  };
   /** The send input with every file already in the chat sent by reference; the rest uploads with the message. */
   const withUploadedFiles = async (input: ChatSubmitInput) => {
     const records = aiComposerAttachmentRecords(input.attachments);
@@ -531,22 +667,21 @@ export default function AssistantPwa(props: AssistantPwaProps) {
 
   const addFiles = async (selected: readonly File[]) => {
     const key = draftKey();
-    const current = files()[key] ?? [];
+    const current = draft.fieldOf(key).attachments;
     const result = await readAiComposerFiles(selected, {
       acceptsImages: props.status.visionModelConfigured,
       locale: locale(),
       currentCount: current.length,
       currentImageBytes: current.reduce((sum, file) => sum + (file.kind === "image" ? file.size : 0), 0),
     });
-    setFiles((all) => ({ ...all, [key]: [...(all[key] ?? []), ...result.attachments] }));
+    setAttachments(key, [...draft.fieldOf(key).attachments, ...result.attachments]);
     if (key !== NEW_DRAFT) for (const record of result.attachments) startUpload(key, record);
     const reasons = [...result.errors, ...(result.discarded ? [t().discarded({ count: result.discarded })] : [])];
-    setNotice(reasons.length ? reasons.join(" ") : null);
+    setNoticeOf(reasons.length ? { key, text: reasons.join(" ") } : null);
   };
 
   // ---- a recording instead of live dictation: its text appears after Stop. The server keeps the recording with the
-  // chat and inserts its text into the chat's saved draft; the field here lives on the device, so inserting saves the
-  // field's text as that draft first and then takes the draft's text with the recording back into the field.
+  // chat and inserts its text into the chat's saved draft, so inserting saves the field first.
   const audio = () => audioMessages.resolve([locale()]).t;
   const recordingTarget = () => {
     const key = draftKey();
@@ -563,68 +698,32 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       const key = draftKey();
       if (key !== NEW_DRAFT) return recordingTarget() ? { key, target: key } : null;
       // A recording needs its chat first, as sending does; the field's text and files move along into it.
-      setCreating(true);
-      const created = await chat.createConversation({ requestId: crypto.randomUUID() }).finally(() => setCreating(false));
-      if (!created) {
-        setNotice(t().createFailed);
-        return null;
-      }
-      const moved = files()[NEW_DRAFT] ?? [];
-      writeText(created.id, texts()[NEW_DRAFT] ?? "");
-      setFiles((current) => ({ ...current, [created.id]: moved, [NEW_DRAFT]: [] }));
-      setTexts((current) => ({ ...current, [NEW_DRAFT]: "" }));
-      pwaDrafts.remove(props.userId, `assistant.composer:${NEW_DRAFT}`);
+      const created = await startChat();
+      if (!created || chat.activeConversationId() !== created.id) return null;
+      const moved = draft.fieldOf(NEW_DRAFT).attachments;
+      draft.move(NEW_DRAFT, created.id);
       for (const record of moved) startUpload(created.id, record);
       go({ level: "chat", id: created.id });
       return { key: created.id, target: created.id };
     },
-    apply: async (key, target, id) => {
+    apply: async (key, target, { id }) => {
       if (chat.activeConversationId() !== target) return false;
-      // The saved draft moved on; the next message reads its revision again. A failed read changes nothing here.
-      const refresh = () => chat.refreshActiveConversation().catch(() => false);
-      const append = (addition: string) => {
-        const now = texts()[key] ?? "";
-        writeText(key, [now.trimEnd(), addition].filter(Boolean).join("\n\n"));
-      };
-      // An earlier try may have inserted the recording without its answer arriving: then the field takes the
-      // recording's own text, and the device's text never writes over the saved draft that already holds it.
+      // An earlier try may have inserted the recording without its answer arriving: then the draft holds its text already.
       const before = await fetch(`/api/ai/conversations/${target}/dictations/${id}`).then(
         (response) => (response.ok ? (response.json() as Promise<{ disposition: string; text?: string | null }>) : null),
         () => null,
       );
       if (!before) return false;
-      if (before.disposition === "applied") {
-        if (before.text) append(before.text);
-        await refresh();
-        return true;
-      }
+      if (before.disposition === "applied") return Boolean(await chat.loadDraft(target));
       if (before.disposition !== "pending") return true;
-      const sent = (texts()[key] ?? "").trim();
-      const saved = await chat.saveDraft({ conversationId: target, message: sent });
-      if (!saved) {
-        await refresh();
-        return false;
-      }
-      const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedRevision: saved.revision, content: saved.content }),
+      return draft.inserting(key, before.text ?? "", async ({ content, revision }) => {
+        const response = await fetch(`/api/ai/conversations/${target}/dictations/${id}/apply`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ expectedRevision: revision, content }),
+        });
+        return response.ok ? response.json() : { disposition: "refused", draft: null };
       });
-      if (!response.ok) {
-        await refresh();
-        return false;
-      }
-      const result: { disposition: string; draft: AiConversation["draft"] | null } = await response.json();
-      // The field takes the text first, so a failed refresh afterwards cannot lose it.
-      if (result.draft) {
-        const inserted = result.draft.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n\n");
-        // Text typed while the recording was inserted stays; the recording's text follows it.
-        const now = texts()[key] ?? "";
-        if (now.trim() === sent) writeText(key, inserted);
-        else append(sent && inserted.startsWith(sent) ? inserted.slice(sent.length).replace(/^\n+/, "") : inserted);
-      } else if (result.disposition === "applied" && before.text) append(before.text);
-      await refresh();
-      return result.disposition === "applied";
     },
   });
   onMount(() => {
@@ -728,7 +827,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
           </Show>
         </span>
       </Match>
-      <Match when={!online()}>
+      <Match when={!online() && !device.full()}>
         <span class="assistant-pwa-hint">
           <i class="ti ti-wifi-off" aria-hidden="true" /> {t().offline}
         </span>
@@ -775,20 +874,27 @@ export default function AssistantPwa(props: AssistantPwaProps) {
           </span>
         )}
       </Match>
+      <Match when={device.full()}>
+        <span class="assistant-pwa-hint assistant-pwa-hint--warning" role="alert">
+          <i class="ti ti-alert-triangle" aria-hidden="true" /> {t().storageFull}
+        </span>
+      </Match>
     </Switch>
   );
 
   const Composer = (composer: { disabled?: boolean }) => (
     <Chat.Composer
       variant="conversation"
-      value={text()}
+      value={draft.field().text}
       onValueChange={setText}
       onSubmit={(input) => send(input)}
-      state={chat.runStatus() === "stopping" ? "stopping" : answering() ? "running" : creating() || sending() ? "submitting" : "idle"}
+      state={chat.runStatus() === "stopping" ? "stopping" : answering() ? "running" : sending() ? "submitting" : "idle"}
       runningSubmitIntent="queue"
       onStop={answering() ? () => void chat.abort() : undefined}
       attachments={shownAttachments()}
-      onAttachmentsChange={(next) => setFiles((all) => ({ ...all, [draftKey()]: aiComposerAttachmentRecords(next) }))}
+      onAttachmentsChange={(next) => setAttachments(draftKey(), aiComposerAttachmentRecords(next))}
+      mentions={draft.field().mentions}
+      onMentionsChange={(mentions) => draft.edit(draftKey(), { mentions: [...mentions] })}
       fileSelection={{
         onSelect: addFiles,
         accept: aiComposerFileAccept,
@@ -809,6 +915,21 @@ export default function AssistantPwa(props: AssistantPwaProps) {
             />
           </Show>
           <Recording />
+          <Show when={address().level === "chat" && draft.conflict()}>
+            {(conflict) => (
+              <DraftConflictCard saved={conflict().saved} onKeepLocal={() => draft.keepLocal()} onUseSaved={() => draft.useSaved()} />
+            )}
+          </Show>
+          <Show when={draft.field().quotes.length}>
+            <ChatComposerQuotes
+              quotes={draft.field().quotes.map((quote, index) => ({
+                id: `${index}:${quote.text}`,
+                author: quote.from === "user" ? assistantMessages.resolve([locale()]).t.quotedFromYou : props.name,
+                text: quote.text,
+                onRemove: () => draft.edit(draftKey(), { quotes: draft.field().quotes.filter((_, position) => position !== index) }),
+              }))}
+            />
+          </Show>
         </>
       }
       // Live dictation writes into the field as on the web; offline and with a blocked microphone the button and its
@@ -867,7 +988,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
               ]}
             >
               {(starter) => (
-                <Button variant="secondary" size="sm" disabled={!canUseComposer()} onClick={() => setText(starter.text)}>
+                <Button variant="secondary" size="sm" disabled={!canUseComposer()} onClick={() => suggest(starter.text)}>
                   <i class={starter.icon} aria-hidden="true" /> {starter.label}
                 </Button>
               )}
@@ -909,29 +1030,52 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     void importOnDemand(() => import("@k2b/cloud/browser/files")).then((files) => files?.saveFiles([{ name, content: link.href }]));
   };
 
+  const resend = async (pending: FailedSend) => {
+    if (failedOf(pending.key)?.open) return;
+    if (isKept(pending)) await send(pending.input, pending);
+    else dropFailed(pending);
+  };
+  /** After a restart: what this device did not keep, and what the person can do with the rest. */
+  const LostAttachments = (lost: { pending: FailedSend }) => (
+    <div class="assistant-pwa-lost">
+      <span>{t().lost({ names: lost.pending.lost!.join(", ") })}</span>
+      <Show when={!lost.pending.open}>
+        <Show when={lost.pending.input.text.trim()}>
+          <button type="button" class="assistant-pwa-hint__link" onClick={() => void resend(lost.pending)}>
+            {t().sendText}
+          </button>
+        </Show>
+        <button type="button" class="assistant-pwa-hint__link" data-danger="true" onClick={() => dropFailed(lost.pending)}>
+          {t().discardMessage}
+        </button>
+      </Show>
+    </div>
+  );
   const failedItems = (): ChatTimelineItem[] =>
     failed()
-      .filter((pending) => pending.conversationId === chat.activeConversationId())
+      .filter(
+        ({ key, conversationId }) =>
+          conversationId === chat.activeConversationId() && !chat.messages().some((sent) => sent.meta?.sendKey === key),
+      )
       .map((pending) => ({
         kind: "message" as const,
-        id: `assistant-pwa-failed-send:${pending.id}`,
+        id: `assistant-pwa-failed-send:${pending.key}`,
         role: "user" as const,
-        content: pending.input.text,
+        content: pending.lost?.length ? (
+          <>
+            {pending.input.text}
+            <LostAttachments pending={pending} />
+          </>
+        ) : (
+          pending.input.text
+        ),
         attachments: pending.input.attachments,
-        status: "error" as const,
+        status: pending.open ? ("pending" as const) : ("error" as const),
         actionDisplay: "inline" as const,
-        actions: [
-          {
-            id: "resend",
-            label: t().resend,
-            icon: "ti ti-reload",
-            // Sending again takes this message's place: a new failure stands in the chat as its own entry.
-            onSelect: async () => {
-              dropFailed(pending.id);
-              if (!(await send(pending.input, false))) setFailed((current) => [...current, pending]);
-            },
-          },
-        ],
+        actions:
+          pending.open || pending.lost?.length
+            ? []
+            : [{ id: "resend", label: t().resend, icon: "ti ti-reload", onSelect: () => resend(pending) }],
       }));
 
   const Timeline = () => {
@@ -1038,7 +1182,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
                           store={codeVersionCards}
                           {...version}
                           timeZone={props.timeZone}
-                          onAsk={(text) => void send({ intent: "send", text, attachments: [] }, false)}
+                          onAsk={(text) => void send({ intent: "send", text, attachments: [] }, { quotes: [] })}
                         />
                       </AssistantLiveProvider>
                     ),
@@ -1070,7 +1214,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
                         throw new Error(chat.error() ?? t().retry);
                     },
                     onContinueTurn: async (message) => {
-                      if (!(await send({ intent: "send", text: message, attachments: [] }, false))) throw new Error(t().retry);
+                      if (!(await send({ intent: "send", text: message, attachments: [] }, { quotes: [] }))) throw new Error(t().retry);
                     },
                     fileUrl: chat.fileContentUrl,
                   }}

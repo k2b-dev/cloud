@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudCliContext } from "@k2b/cloud/cli";
 import { reviewLocalFile } from "./local-file";
-import { submitAssistantTurn, uploadAttachment, validateLocalAttachments } from "./turn";
+import { queuedNotice, submitAssistantTurn, uploadAttachment, validateLocalAttachments } from "./turn";
 
 test("a terminal attachment sends only the file checked when it was attached", async () => {
   const directory = await mkdtemp(join(tmpdir(), "cld-upload-test-"));
@@ -84,9 +84,8 @@ const setup = () => {
         return new Response(
           `data: ${JSON.stringify({ v: 1, type: "turn_finished", conversationId: "chat", turnId: "turn", attempt: 1, seq: 1, status: "completed", error: null, messages: [] })}\n\n`,
         );
-      if (path.endsWith("/draft")) return Response.json({ revision: 1 });
       if (path.endsWith("/turns")) return Response.json({ turn: { id: "turn", status: "queued", modelId: null } });
-      return Response.json({ conversation: { draft: { content: [], revision: 0 } } });
+      throw new Error(`Unexpected request: ${path}`);
     },
     readJson: (response) => response.json(),
     print: () => {},
@@ -99,7 +98,19 @@ const setup = () => {
   return { ctx, requests };
 };
 
-test("draft submit carries local context and Skill resources, registering only client-owned code tools", async () => {
+const send = (ctx: CloudCliContext, body: object, onSubmitted?: () => void) =>
+  submitAssistantTurn({ ctx, conversationId: "chat", path: "/conversations/chat/turns", watch: false, body, onSubmitted });
+/** Answers the messages one after another, as the server would; everything else goes the usual way. */
+const answers = (ctx: CloudCliContext, ...list: (() => Response)[]) => {
+  const fetch = ctx.fetch;
+  ctx.fetch = async (path, init) => {
+    const usual = await fetch(path, init);
+    return path.endsWith("/turns") ? (list.shift() ?? (() => usual))() : usual;
+  };
+};
+const refused = (code: string, message: string) => () => Response.json({ code, message }, { status: 409 });
+
+test("a message brings its own content, local context and Skills, and touches no draft", async () => {
   const { ctx, requests } = setup();
   const client = { kind: "cli", cwd: "/work", os: "Linux", shell: "/bin/bash", localTools: "ask" };
   const localContext = {
@@ -115,12 +126,10 @@ test("draft submit carries local context and Skill resources, registering only c
     watch: true,
     body: { message: "Organize", client, localContext, content: [resource], clientToolIds: ["local_read"] },
   });
-  expect(requests.find((request) => request.path.endsWith("/draft"))?.body).toEqual({
-    expectedRevision: 0,
+  expect(requests.map(({ path }) => path)).toEqual(["/api/ai/conversations/chat/stream", "/api/ai/conversations/chat/turns"]);
+  expect(requests[1]?.body).toEqual({
+    key: expect.any(String),
     content: [{ type: "text", text: "Organize" }, resource],
-  });
-  expect(requests.find((request) => request.path.endsWith("/turns"))?.body).toEqual({
-    draftRevision: 1,
     client,
     localContext,
     clientToolIds: ["local_read"],
@@ -130,42 +139,67 @@ test("draft submit carries local context and Skill resources, registering only c
 test("print submission sends no local client or context and notifies after acceptance", async () => {
   const { ctx, requests } = setup();
   let submitted = false;
-  await submitAssistantTurn({
-    ctx,
-    conversationId: "chat",
-    path: "/conversations/chat/turns",
-    watch: false,
-    body: { message: "Hello" },
-    onSubmitted: () => {
-      submitted = true;
-    },
+  await send(ctx, { message: "Hello" }, () => {
+    submitted = true;
   });
   expect(submitted).toBeTrue();
-  expect(requests.find((request) => request.path.endsWith("/turns"))?.body).toEqual({ draftRevision: 1, clientToolIds: [] });
+  expect(requests.map(({ body }) => body)).toEqual([
+    { key: expect.any(String), content: [{ type: "text", text: "Hello" }], clientToolIds: [] },
+  ]);
 });
 
-test("queue_waiting explains how to resume without resubmitting or clearing the saved draft", async () => {
+for (const code of ["turn_running", "queue_waiting", "queue_held"])
+  test(`a message joins the queue of a busy chat under the same key and says that it waits (${code})`, async () => {
+    const { ctx, requests } = setup();
+    answers(ctx, refused(code, "Not now."), () => Response.json({ queued: true, id: "queued-1" }));
+    const client = { kind: "cli", cwd: "/work", os: "Linux", shell: "/bin/bash", localTools: "ask" };
+    const sent = await send(ctx, { message: "Continue", client, clientToolIds: ["local_read"] });
+    expect(sent).toEqual({ queued: { queued: true, id: "queued-1" }, localTools: true });
+    const [first, second] = requests.map(({ body }) => body as Record<string, unknown>);
+    // The files and commands of this computer are gone by the time it runs, so the queue does not promise them.
+    expect(second).toEqual({ key: first!.key, content: first!.content, queue: true });
+    expect(queuedNotice({ localTools: true })).toContain("without the files and commands of this computer");
+  });
+
+/** Shows a refusal in the words of the server, as `cld` does. */
+const showsRefusals = (ctx: CloudCliContext) => {
+  ctx.readJson = async (response) => {
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.message);
+    return body;
+  };
+};
+for (const [code, reason] of [
+  ["turn_running", "Running turn already exists"],
+  ["queue_waiting", "Queued messages must be sent first."],
+  ["queue_held", "A person stopped this chat; only their next message resumes it."],
+] as const)
+  test(`a program that cannot join the queue hears why the chat did not take its message (${code})`, async () => {
+    const { ctx, requests } = setup();
+    showsRefusals(ctx);
+    answers(ctx, refused(code, reason), refused("queue_person_only", "A program with an API key cannot join this queue."));
+    await expect(send(ctx, { message: "Continue" })).rejects.toThrow(reason);
+    expect(requests).toHaveLength(2);
+  });
+
+test("a message that cannot wait either shows why in the words of the server", async () => {
   const { ctx, requests } = setup();
-  const fetch = ctx.fetch;
-  ctx.fetch = async (path, init) =>
-    path.endsWith("/turns")
-      ? Response.json({ code: "queue_waiting", message: "Queued messages must be sent first." }, { status: 409 })
-      : fetch(path, init);
-  await expect(
-    submitAssistantTurn({ ctx, conversationId: "chat", path: "/conversations/chat/turns", body: { message: "Continue" }, watch: false }),
-  ).rejects.toThrow("send the draft to join the queue, or choose Send now");
-  expect(requests.filter(({ path }) => path.endsWith("/draft"))).toHaveLength(1);
+  showsRefusals(ctx);
+  answers(ctx, refused("queue_waiting", "Queued messages must be sent first."), refused("CONFLICT", "The queue is full."));
+  await expect(send(ctx, { message: "Continue" })).rejects.toThrow("The queue is full.");
+  expect(requests).toHaveLength(2);
 });
 
-test("queue_held explains that an automated submission cannot resume the person's stopped chat", async () => {
+test("after a lost answer the same message goes out again under the same key", async () => {
   const { ctx, requests } = setup();
-  const fetch = ctx.fetch;
-  ctx.fetch = async (path, init) =>
-    path.endsWith("/turns")
-      ? Response.json({ code: "queue_held", message: "A person stopped this chat; only their next message resumes it." }, { status: 409 })
-      : fetch(path, init);
-  await expect(
-    submitAssistantTurn({ ctx, conversationId: "chat", path: "/conversations/chat/turns", body: { message: "Continue" }, watch: false }),
-  ).rejects.toThrow("only their next message resumes it. Automated submissions cannot resume it.");
-  expect(requests.filter(({ path }) => path.endsWith("/draft"))).toHaveLength(1);
-});
+  answers(
+    ctx,
+    () => {
+      throw new TypeError("Connection lost");
+    },
+    () => new Response("Bad Gateway", { status: 502 }),
+  );
+  expect((await send(ctx, { message: "Once" })).submitted?.turn.id).toBe("turn");
+  expect(requests).toHaveLength(3);
+  expect(new Set(requests.map(({ body }) => JSON.stringify(body))).size).toBe(1);
+}, 10_000);

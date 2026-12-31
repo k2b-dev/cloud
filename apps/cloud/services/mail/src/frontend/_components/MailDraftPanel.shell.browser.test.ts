@@ -264,7 +264,9 @@ beforeAll(async () => {
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
   const solid = (await import(Bun.resolveSync("babel-preset-solid", ui))).default;
   // The live stream never connects in a picture of the page.
-  const live = "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n";
+  const live =
+    "export const liveConnection = () => ({ subscribe: () => ({ close() {} }) });\n" +
+    "export const live = { create: () => ({ close() {} }) };\n";
   const build = await Bun.build({
     entrypoints: [assistant],
     files: { [fakeLive]: live },
@@ -415,6 +417,7 @@ beforeAll(async () => {
       // A quiet stream: it stays open and sends nothing while the picture is taken.
       if (path === `${chat}/stream`) return new Response(new ReadableStream({}), { headers: { "content-type": "text/event-stream" } });
       if (path === `${chat}/viewed`) return Response.json({});
+      if (path === `${chat}/draft`) return Response.json({ content: [], revision: 0, updatedAt: null });
       if (path === `${chat}/queue` || path === `${chat}/timeline`) return Response.json([]);
       if (path === `${chat}/dictations`) return Response.json({ items: [], nextCursor: null });
       const quiet: Record<string, unknown> = {
