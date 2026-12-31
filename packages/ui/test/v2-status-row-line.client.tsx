@@ -27,7 +27,7 @@ import { defineListQuery, field } from "../src/v2/list-query";
 // `#notice`: a notice first under the head (an open bucket whose test failed): the head draws no line above its tint.
 // `#above`: the same notice in `Pane above`, over the list; `#above-later`: a line of text stands before it there, so
 // the head keeps its line. `#search`: the search of a list under the tabs, its filters in its own line; `#search-summary`:
-// the same under a summary.
+// the same under a summary; `#search-width`: the same with a table that turns into rows below a width of its own.
 
 declare global {
   interface Window {
@@ -114,7 +114,7 @@ render(
           <Table
             label="Freigaben"
             rows={drafts}
-            columns={[{ title: "Name", cell: (name: string) => name }]}
+            columns={[{ title: "Name", cell: (name: string) => name, ...(location.hash === "#search-width" && { width: { fixed: 600 } }) }]}
             phone={(name) => ({ lines: [name, "läuft am 8.12. ab"] })}
           />
         </Pane>
