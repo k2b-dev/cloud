@@ -6380,6 +6380,12 @@
   z-index: 2;
   background: var(--k2-surface);
 }
+/* A table that is not the column's own, such as one of a section, scrolls sideways in its own box. Its heads stand at
+   the top of that box, which passes under the search with its rows. */
+.k2-ui :not(.k2-scroll) > .k2-table-scroll > .k2-table > thead:not([data-hidden]),
+.k2-ui :not(.k2-scroll) > .k2-table-scroll > .k2-table > tbody > tr[data-group] > td {
+  --k2-list-top: 0px;
+}
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group],
 .k2-ui .k2-tiles > .k2-tile-group {
   position: sticky;

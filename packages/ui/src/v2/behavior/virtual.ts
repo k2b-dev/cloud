@@ -527,6 +527,17 @@ export const useVirtualRows = (options: {
   /** The list's last look: its offset and how many rows it held, and the `restoreKey` it was shown under. */
   let saved: Place | undefined;
   let shownKey: string | undefined;
+  /** The list got its name while somebody used the search above it. */
+  let renamed = false;
+  /**
+   * Somebody uses the search above, and its rows are still those from before. The first word brings the list to its
+   * first row before the new rows come: the last look stays the one from before that, for Back.
+   */
+  const searching = (root: HTMLElement) => {
+    if (!searchUsedAbove(root)) renamed = false;
+    else if (!renamed) return saved !== undefined;
+    return false;
+  };
   /** Keeps the list's last look under `key`. */
   const keepUnder = (key: string | undefined) => {
     if (!key || !saved || restore()) return;
@@ -555,8 +566,9 @@ export const useVirtualRows = (options: {
         keepUnder(shownKey);
         shownKey = key;
         saved = undefined;
+        renamed = searchUsedAbove(untrack(options.root));
         // the old name's restore, if one still runs, is over
-        setRestore(searchUsedAbove(untrack(options.root)) ? undefined : (placeOf(key) ?? untrack(initialPlace)));
+        setRestore(renamed ? undefined : (placeOf(key) ?? untrack(initialPlace)));
       },
       { defer: true },
     ),
@@ -720,6 +732,7 @@ export const useVirtualRows = (options: {
     const offset = scroller.scrollTop;
     setView({ offset, top: Math.max(0, offset - origin), height: scroller.clientHeight });
     hold();
+    if (searching(root)) return true;
     const top = held[0];
     saved =
       top && (typeof top.key === "string" || typeof top.key === "number")
@@ -753,6 +766,7 @@ export const useVirtualRows = (options: {
           saved &&
           !restore() &&
           !recycling &&
+          !searching(root) &&
           scroller &&
           saved.offset !== scroller.scrollTop &&
           root.getClientRects().length

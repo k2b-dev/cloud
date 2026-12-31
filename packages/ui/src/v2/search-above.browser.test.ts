@@ -111,6 +111,7 @@ const expectSameRows = (before: Look, after: Look) => {
 const wheel = async (page: Page, by: number) => {
   const { width, height } = page.viewportSize()!;
   await page.mouse.move(width / 2, height - 60);
+  await settled(page);
   const before = (await look(page)).offset;
   await page.mouse.wheel(0, by);
   await page.waitForFunction((from) => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop !== from, before);
@@ -217,6 +218,17 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => window.__searchAbove.reveal("A-0150"))).toBe(true);
       await settled(page);
       expect((await look(page)).rows.map((row) => row.name)).toContain("A-0150");
+    });
+  }, 30_000);
+
+  test(`${width}: a table in a section keeps its headings above its first row`, async () => {
+    await withPage({ address: "/orders?owner=mira", tiles: 1, list: "section" }, width, async (page) => {
+      const places = await page.evaluate(() => {
+        const table = [...document.querySelectorAll(".k2-sec .k2-table")].find((element) => element.getClientRects().length > 0)!;
+        const heads = table.querySelector("thead")!.getBoundingClientRect();
+        return { heads: Math.round(heads.bottom), row: Math.round(table.querySelector("tbody tr")!.getBoundingClientRect().top) };
+      });
+      expect(places.heads).toBe(places.row);
     });
   }, 30_000);
 

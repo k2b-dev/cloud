@@ -253,7 +253,7 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
         ?.closest('tr, [role="listitem"]');
       // The pane scrolls with its filter line, and on the phone the whole stack scrolls.
       const stack = pane?.closest('[data-k2-part="Pane.Split"]');
-      const view = stack && stack.scrollHeight > stack.clientHeight ? stack : pane;
+      const view = stack && getComputedStyle(stack).overflowY === "auto" ? stack : pane;
       const line = pane?.querySelector('[data-k2-part="FilterBar"]');
       if (row && view && line) {
         const top = line.getBoundingClientRect().bottom - view.getBoundingClientRect().top;

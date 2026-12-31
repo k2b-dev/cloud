@@ -1,7 +1,7 @@
 import { navigate } from "@k2b/ssr/nav";
 import { createSignal, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Table, Tabs, VirtualList, Workspace } from "../src/v2";
+import { Bar, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Section, Table, Tabs, VirtualList, Workspace } from "../src/v2";
 import type { RowsHandle } from "../src/v2/behavior/virtual";
 import { defineListQuery, field } from "../src/v2/list-query";
 
@@ -10,8 +10,8 @@ export type SearchAboveScene = {
   address: string;
   /** How many tiles stand above the search. */
   tiles?: number;
-  /** A table with its column headings (the default), or a list in groups, whose heads stick. */
-  list?: "table" | "groups";
+  /** A table with its column headings (the default), a list in groups, whose heads stick, or a table in a section. */
+  list?: "table" | "groups" | "section";
   /** The page opens with a filter that a person did not set: the orders of 2026. */
   preset?: boolean;
   /** The list keeps a place per search and filters, as the applications do. */
@@ -135,6 +135,19 @@ export function SearchAbove(props: SearchAboveScene) {
           }
         >
           <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
+            <Show when={props.list === "section"}>
+              <Section title="Latest orders">
+                <Table
+                  label="Latest orders"
+                  rows={rows().slice(0, 5)}
+                  rowKey={(order) => order.number}
+                  columns={[
+                    { title: "Number", width: { fixed: 160 }, cell: (order) => order.number },
+                    { title: "Status", cell: (order) => order.status },
+                  ]}
+                />
+              </Section>
+            </Show>
             <Show
               when={props.list === "groups"}
               fallback={
