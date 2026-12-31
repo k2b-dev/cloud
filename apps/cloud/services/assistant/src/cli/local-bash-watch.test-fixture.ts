@@ -164,7 +164,7 @@ export const describeCommands = (commands: Array<Pick<ReturnType<typeof watchCom
  * Call it once in a test file that starts real local commands. Shortly before the limit of a test
  * it says what a command still waits for; the test then fails as it would without it (#6799).
  */
-export const reportOpenLocalCommands = (afterMs = 4_500): void => {
+export const reportOpenLocalCommands = (afterMs = 4_500, moments = 10): void => {
   let stop: () => void = () => {};
   beforeEach(() => {
     const nativeSpawn = Bun.spawn;
@@ -178,14 +178,19 @@ export const reportOpenLocalCommands = (afterMs = 4_500): void => {
       return child;
     });
     let looking = false;
-    let timer = setTimeout(() => {
-      looking = true;
-      // After a stall of the machine this can run before `cld` could hear of an end, so it gets a moment for that.
-      timer = setTimeout(() => {
-        looking = false;
-        for (const report of describeCommands(commands)) console.error(report);
-      }, 100);
-    }, afterMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // After a stall of the machine a timer can run before `cld` could hear of an end. Each moment begins
+    // only when the one before is over, so `cld` gets its turns also when the machine stalls again.
+    const look = (moments: number) => {
+      looking = moments > 0;
+      if (looking) {
+        // runtime-timer: only a test looks here, at most `moments` times, and stop() ends it with the test.
+        timer = setTimeout(() => look(moments - 1), 10);
+        return;
+      }
+      for (const report of describeCommands(commands)) console.error(report);
+    };
+    timer = setTimeout(() => look(moments), afterMs);
     stop = () => {
       clearTimeout(timer);
       if (looking) console.error("Cannot tell what this test waited for: it ended before the look at its local commands.");

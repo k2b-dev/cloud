@@ -109,12 +109,15 @@ describe.skipIf(!existsSync("/proc/1/stat"))("the report about an open local com
   // The administrator may look into every program, so nothing is closed there.
   test.skipIf(process.getuid?.() === 0)("says that it cannot tell when a program does not show what it holds", async () => {
     const child = start(`'${process.execPath}' --no-env-file -e '${closedProgram}' & wait`);
-    const describeOpen = watch(child);
-    child.stderr.getReader();
     const holder = Number(await text(child.stdout.getReader()));
     onTestFinished(() => {
       process.kill(holder, "SIGKILL");
     });
+    // The shell has certainly been loaded by now, so the first look finds its outputs.
+    const [stdout, stderr] = [unreadEnd(), unreadEnd()];
+    const describeOpen = watch({ pid: child.pid, exited: child.exited, stdout, stderr });
+    stdout.getReader();
+    stderr.getReader();
     child.kill("SIGKILL");
     await child.exited;
 
@@ -220,30 +223,31 @@ describe("the verdict about an output, with made-up processes", () => {
   });
 });
 
-describe("shortly before the limit of a test", () => {
-  reportOpenLocalCommands(1);
-  const firstLine = () => {
-    const said = Promise.withResolvers<unknown>();
-    const error = spyOn(console, "error").mockImplementation((line) => said.resolve(line));
-    onTestFinished(() => {
-      error.mockRestore();
-    });
-    return said.promise;
-  };
-
-  test("it says when no local command was started", async () => {
-    expect(await firstLine()).toBe("This test is still running, and no local command was started.");
-  });
-});
-
-describe.skipIf(!existsSync("/proc/1/stat"))("after a stall of the machine", () => {
+/** The first line that the report prints. Call it before the report begins, so no line can come too early. */
+const firstReport = () => {
   const said = Promise.withResolvers<unknown>();
-  // This timer is due just before the one of the report. The command starts and ends while nothing else can run.
   beforeEach(() => {
     const error = spyOn(console, "error").mockImplementation((line) => said.resolve(line));
     onTestFinished(() => {
       error.mockRestore();
     });
+  });
+  return said.promise;
+};
+
+describe("shortly before the limit of a test", () => {
+  const said = firstReport();
+  reportOpenLocalCommands(1);
+
+  test("it says when no local command was started", async () => {
+    expect(await said).toBe("This test is still running, and no local command was started.");
+  });
+});
+
+describe.skipIf(!existsSync("/proc/1/stat"))("after a stall of the machine", () => {
+  const said = firstReport();
+  // This timer is due just before the one of the report. The command starts and ends while nothing else can run.
+  beforeEach(() => {
     setTimeout(() => {
       const child = Bun.spawn({ cmd: ["/bin/bash", "-c", "true"], stdin: "ignore", stdout: "pipe", stderr: "pipe" });
       void readAll(child);
@@ -253,7 +257,7 @@ describe.skipIf(!existsSync("/proc/1/stat"))("after a stall of the machine", () 
   reportOpenLocalCommands(1);
 
   test("an end that nobody could notice yet is not reported as not noticed", async () => {
-    expect(await said.promise).toBe("This test is still running, but not because of a local command: all that were started had ended.");
+    expect(await said).toBe("This test is still running, but not because of a local command: all that were started had ended.");
   });
 });
 
@@ -264,13 +268,15 @@ describe("a test that ends before the look", () => {
     const error = spyOn(console, "error").mockImplementation((line) => said.push(line));
     restore = () => error.mockRestore();
   });
-  reportOpenLocalCommands(1);
+  // The look never comes, so the test ends before it however slow the machine is.
+  reportOpenLocalCommands(1, Number.POSITIVE_INFINITY);
   afterAll(() => {
     restore();
     expect(said).toEqual(["Cannot tell what this test waited for: it ended before the look at its local commands."]);
   });
 
   test("says so instead of nothing", async () => {
+    // Due after the timer of the report, so that one has run first.
     await Bun.sleep(20);
   });
 });
