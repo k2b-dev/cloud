@@ -239,6 +239,8 @@ type Options = {
   clipboard?: "refuses";
   views?: true;
   second?: Server;
+  /** What the application says about the level "Edit". */
+  edit?: string;
   /** What the clock of the person's device says. */
   clock?: Date;
 };
@@ -246,7 +248,7 @@ type Options = {
 /** Opens the page, runs `run`, and fails for every error of the page. */
 const withPage = async (
   server: Server,
-  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, clock = NOW }: Options,
+  { view = desktop, locale = "en", dark = false, timeZone = "Europe/Berlin", clipboard, views, second, edit = "", clock = NOW }: Options,
   run: (tab: Page) => Promise<void>,
 ) => {
   const phoneView = view.width < 1024;
@@ -285,7 +287,7 @@ const withPage = async (
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body:
-            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
+            `<!doctype html><html lang="${locale}" data-object="${server.objectId}" data-edit="${edit}" class="${dark ? "dark" : "light"}"><head><meta charset="utf-8"><title>Shelf</title>` +
             `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/tabler-icons.css">` +
             `<style>${css}</style><style>html,body{margin:0;height:100%}[data-object] .k2-ui:has(>.k2-ws){position:fixed;inset:0;display:flex}</style></head>` +
             `<body class="k2b-ui"><script src="/harness.js"></script></body></html>`,
@@ -559,6 +561,28 @@ describe("the section", () => {
     });
   });
 
+  test("the application can say what a program does with a level, and the other levels keep their sentence", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentences] of [
+      [{}, ["Reads what is here.", "Reads and changes what is here.", "Also changes settings and access."]],
+      [{ edit }, ["Reads what is here.", edit, "Also changes settings and access."]],
+    ] as const)
+      await withPage(new Server([]), options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText(sentences[0]).waitFor();
+        const said = await create
+          .getByRole("radio")
+          .evaluateAll((radios) =>
+            radios.map((radio) => [
+              radio.getAttribute("aria-label"),
+              document.getElementById(radio.getAttribute("aria-describedby")?.split(" ")[0] ?? "")?.textContent,
+            ]),
+          );
+        expect(said).toEqual(["View", "Edit", "Manage"].map((level, index) => [level, sentences[index]]));
+      });
+  });
+
   test("many accounts load as the list is scrolled, each once", async () => {
     const server = new Server(Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`)));
     await withPage(server, {}, async (tab) => {
@@ -661,6 +685,8 @@ describe("a new account", () => {
       await create.getByRole("button", { name: "Create", exact: true }).click();
       const ready = dialog(tab, "Harbour scale is ready");
       await ready.waitFor();
+      // Somebody can share something else with it later, so the dialog does not say that it works only here.
+      await ready.getByText("It belongs here.").waitFor();
       const [created] = server.changes();
       expect(created?.body).toMatchObject({
         name: "Harbour scale",

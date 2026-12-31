@@ -527,7 +527,11 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
           </List>
         </Show>
       </Section>
-      <ServiceAccounts type="venue.venue" id={venueId()} />
+      <ServiceAccounts
+        type="venue.venue"
+        id={venueId()}
+        levelDescriptions={{ read: words().programReads, write: words().programEdits, admin: words().programManages }}
+      />
     </>
   );
 }

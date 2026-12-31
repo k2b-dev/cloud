@@ -75,6 +75,7 @@ export function ServiceAccountDialog(props: {
   /** The object it was opened for. It never changes while the dialog is there. */
   object: CloudResourceRef;
   levels: readonly Level[];
+  levelDescriptions?: Partial<Record<Level, string>>;
   /** Null for a new account. */
   account: Account | null;
   t: ServiceAccountWords;
@@ -418,7 +419,7 @@ export function ServiceAccountDialog(props: {
     return props.levels.map((value) => ({
       value,
       label: words[value][0],
-      meta: words[value][1],
+      meta: props.levelDescriptions?.[value] ?? words[value][1],
       picture: (
         <>
           <Picture.Sign icon="robot" />

@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Resource API keys
@@ -233,8 +233,22 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 ```
 
 `type` is the full type with the ID of your application, and `id` is the ID of the
-object. There are no other props. The section finds the routes and the levels itself. It
+object. The section finds the routes and the levels itself. It
 loads the list in the browser, page by page, and says so when loading fails.
+
+Under each level the dialog says what the program can do. By default, that is "Reads what is
+here." for **View**, "Reads and changes what is here." for **Edit** and "Also changes settings
+and access." for **Manage**. If that is not true in your application, pass a sentence of your
+own in `levelDescriptions`, in the language of the person. A level that you leave out keeps
+its sentence:
+
+```tsx
+<ServiceAccounts
+  type="inventory.item"
+  id={props.item.id}
+  levelDescriptions={{ write: t().programMayBook, admin: t().programMayManage }}
+/>
+```
 
 People can do all of this in the section:
 
@@ -867,8 +881,8 @@ if (!revoked.ok) return revoked;
 Revocation disables the secret. It does not remove the service account or its
 resource grant.
 
-Every request made with the key must match its exact `appId`, `resourceType`,
-and `resourceId`. Resolve the service-account grant. For a key with scopes, cap
+If your application keeps such an account at its own resource, every request made with the
+key must match its exact `appId`, `resourceType`, and `resourceId`. Resolve the service-account grant. For a key with scopes, cap
 it with them. Scopes never create access.
 
 Your application can also receive the key of a resource of another application,

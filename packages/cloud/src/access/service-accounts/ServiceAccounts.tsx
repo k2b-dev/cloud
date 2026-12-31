@@ -15,6 +15,8 @@ export type ServiceAccountsProps = {
   type: string;
   /** The ID of the object. */
   id: string;
+  /** What a program can do with a level here, one sentence in the language of the person. Other levels keep their own. */
+  levelDescriptions?: Partial<Record<Level, string>>;
 };
 
 /**
@@ -127,6 +129,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
           <ServiceAccountDialog
             object={shown.object}
             levels={levels()}
+            levelDescriptions={props.levelDescriptions}
             account={shown.account}
             t={t()}
             locale={locale()}

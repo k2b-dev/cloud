@@ -113,14 +113,15 @@ const pageTitle = (address: string): Crumb[] => {
   crumbs.push({ title: venue.name, href: `/app/venue/${venue.id}` });
   return view === "settings" ? [...crumbs, { title: "Standorteinstellungen" }] : crumbs;
 };
-const page = async (variant: string, permission: string, address: string) => {
+const page = async (variant: string, permission: string, address: string, locale: string) => {
+  const facts = `data-variant="${variant}" data-permission="${permission}" data-locale="${locale}"`;
   if (shell)
     return (await shell.page(address, pageTitle(address)))
-      .replace("<html", `<html data-variant="${variant}" data-permission="${permission}"`)
+      .replace("<html", `<html ${facts}`)
       .replace("</head>", `${head()}</head>`)
       .replace("</body>", '<script src="/harness.js"></script></body>');
   return (
-    `<!doctype html><html lang="de" class="light" data-variant="${variant}" data-permission="${permission}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${locale}" class="light" ${facts}><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
     `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`
@@ -184,7 +185,7 @@ const answer = async (route: Route, calls: Call[]) => {
 
 /** The data the API answers with: the page's variant decides, as the harness does for the first picture. */
 let variant = "normal";
-const open = async (view: View, address: string, options: { variant?: string; permission?: string } = {}) => {
+const open = async (view: View, address: string, options: { variant?: string; permission?: string; locale?: string } = {}) => {
   variant = options.variant ?? "normal";
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
@@ -213,7 +214,7 @@ const open = async (view: View, address: string, options: { variant?: string; pe
     if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: await page(options.variant ?? "normal", options.permission ?? "admin", `${url.pathname}${url.search}`),
+      body: await page(options.variant ?? "normal", options.permission ?? "admin", `${url.pathname}${url.search}`, options.locale ?? "de"),
     });
   });
   await tab.goto(`${origin}${address}`);
@@ -1277,14 +1278,13 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("the service accounts of a venue have their own section, and deleting the venue says that they end", async () => {
+  test("the service accounts of a venue have their own section", async () => {
     for (const [name, view] of [
       ["1440", desktop],
       ["390", phone],
     ] as const) {
-      const access = await open(view, "/app/venue/Cafe01/settings/access");
+      const { context, tab, errors } = await open(view, "/app/venue/Cafe01/settings/access");
       try {
-        const { tab } = access;
         await tab.getByRole("heading", { name: "Dienstkonten" }).waitFor();
         for (const account of ["Kasse", "Anzeige im Eingang", "Sicherung"]) await tab.getByText(account, { exact: true }).waitFor();
         expect(await tab.getByText("API-Schlüssel", { exact: true }).count()).toBe(0);
@@ -1292,32 +1292,75 @@ describe("Venue on v2", () => {
         expect(await tab.getByText("Lesen · Pausiert").count()).toBe(1);
         await settled(tab);
         await shoot(tab, `access-${name}`);
-        await tab
-          .getByRole("button", { name: /Dienstkonto/ })
-          .first()
-          .click();
-        const dialog = tab.getByRole("dialog");
-        for (const level of ["Ansehen", "Bearbeiten", "Verwalten"]) await dialog.getByText(level, { exact: true }).first().waitFor();
-        await settled(tab);
-        await shoot(tab, `new-account-${name}`);
-        expect(access.errors).toEqual([]);
       } finally {
-        await access.context.close();
+        await context.close();
       }
-      const danger = await open(view, "/app/venue/Cafe01/settings/danger");
-      try {
-        await danger.tab.getByRole("button", { name: "Standort löschen" }).first().click();
-        await danger.tab
-          .getByRole("dialog")
-          .getByText(/Auch die Dienstkonten des Standorts enden/)
-          .waitFor();
-        await settled(danger.tab);
-        await shoot(danger.tab, `delete-${name}`);
-        expect(danger.errors).toEqual([]);
-      } finally {
-        await danger.context.close();
-      }
+      expect(errors).toEqual([]);
     }
+  }, 60_000);
+
+  test("a new service account and the deletion of a venue say what a program can do here, and what stops", async () => {
+    const words = {
+      de: {
+        add: /Dienstkonto/,
+        levels: [
+          ["Ansehen", "Liest Schichtplan, Öffnungsstatus und öffentliche Inhalte."],
+          // Only "Manage" changes anything, so the sentence of the platform would promise too much.
+          ["Bearbeiten", "Liest auch Feedback und Entwürfe."],
+          ["Verwalten", "Ändert auch Schichtplan, öffentliche Inhalte, Einstellungen und Zugriff und kann den Standort löschen."],
+        ],
+        delete: "Standort löschen",
+        ends: "Auch die Dienstkonten des Standorts enden, und jedes Programm mit einem ihrer API-Schlüssel funktioniert nicht mehr.",
+      },
+      en: {
+        add: /service account/i,
+        levels: [
+          ["View", "Reads the schedule, the opening status and public content."],
+          ["Edit", "Also reads feedback and drafts."],
+          ["Manage", "Also changes schedules, public content, settings and access, and can delete the venue."],
+        ],
+        delete: "Delete venue",
+        ends: "Its service accounts end too, and every program that uses one of their API keys stops working.",
+      },
+    } as const;
+    for (const locale of ["de", "en"] as const)
+      for (const [name, view] of [
+        [`${locale}-1440`, desktop],
+        [`${locale}-390`, phone],
+      ] as const) {
+        const said = words[locale];
+        const access = await open(view, "/app/venue/Cafe01/settings/access", { locale });
+        try {
+          const { tab } = access;
+          await tab.getByRole("button", { name: said.add }).first().click();
+          const dialog = tab.getByRole("dialog");
+          await dialog.getByText(said.levels[0][1]).waitFor();
+          const levels = await dialog
+            .getByRole("radio")
+            .evaluateAll((radios) =>
+              radios.map((radio) => [
+                radio.getAttribute("aria-label"),
+                document.getElementById(radio.getAttribute("aria-describedby")?.split(" ")[0] ?? "")?.textContent,
+              ]),
+            );
+          expect(levels).toEqual(said.levels.map((level) => [...level]));
+          await settled(tab);
+          await shoot(tab, `new-account-${name}`);
+        } finally {
+          await access.context.close();
+        }
+        expect(access.errors).toEqual([]);
+        const danger = await open(view, "/app/venue/Cafe01/settings/danger", { locale });
+        try {
+          await danger.tab.getByRole("button", { name: said.delete }).first().click();
+          await danger.tab.getByRole("dialog").getByText(said.ends).waitFor();
+          await settled(danger.tab);
+          await shoot(danger.tab, `delete-${name}`);
+        } finally {
+          await danger.context.close();
+        }
+        expect(danger.errors).toEqual([]);
+      }
   }, 60_000);
 
   test("settings save the general fields once and read the settings again", async () => {
