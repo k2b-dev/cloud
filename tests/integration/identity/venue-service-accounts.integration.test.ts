@@ -1,0 +1,158 @@
+// Venue takes over the API keys that it gave its venues before Cloud kept one account for each key. The database is one
+// of cloud-v0.102.0 that the new Core has converted.
+
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
+import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
+import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
+import { sql } from "../../../packages/cloud/src/runtime/clients";
+import { useRegisteredTestApp } from "../../../packages/cloud/src/services/identity/application.test-fixture";
+import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
+
+const infra = testInfra.database && testInfra.valkey && testInfra.nats;
+const database = infra ? await useMigratedDatabase("venue_takeover") : null;
+await import("../../../scripts/fixtures/authorization-preload");
+const { venueCapabilities } = await import("../../../apps/cloud/services/venue/src/capabilities");
+const { takeOverVenueAccounts } = await import("../../../apps/cloud/services/venue/src/service/service-accounts");
+const { accountsAt, api, person, venue } = await import("../../../apps/cloud/services/venue/src/service-accounts.test-fixture");
+// After the hooks of the fixtures, which still delete rows.
+if (database) afterAll(() => database.drop());
+
+type Level = "read" | "write" | "admin";
+type Before = { name: string; at: string; entry?: Level; keys: { name: string; scopes: string[] }[]; client?: true };
+type Made = { id: string; tokens: string[] };
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("Venue takes over the API keys of its venues", () => {
+  useRegisteredTestApp("venue");
+  // The title has the same words as the names that Venue gave its accounts.
+  const TITLE = "Harbour API key: North";
+  const GONE = crypto.randomUUID();
+  let manager: Awaited<ReturnType<typeof person>>;
+  let harbour: Awaited<ReturnType<typeof venue>>;
+  const made: Record<string, Made> = {};
+
+  /** Writes like the release before, which knew only these columns. */
+  const add = async ({ name, at, entry, keys, client }: Before): Promise<Made> => {
+    const [account] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind, status, app_id, resource_type, resource_id, created_by)
+      VALUES (${name}, 'resource_bound', 'active', 'venue', 'venue', ${at}, ${manager.user.id}::uuid) RETURNING id`;
+    const { id } = account!;
+    const tokens: string[] = [];
+    for (const key of keys) {
+      const [prefix, secret] = [
+        createHash("md5").update(`${id}${key.name}`).digest("hex").slice(0, 24),
+        createHash("sha256").update(`${id}${key.name}`).digest("hex"),
+      ];
+      await sql`INSERT INTO auth.service_account_credentials (service_account_id, name, kind, token_prefix, secret_hash, scopes, status, created_by)
+        VALUES (${id}::uuid, ${key.name}, 'api_token', ${prefix}, ${`sha256:${createHash("sha256").update(secret).digest("hex")}`},
+          ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(key.scopes)}::text::jsonb)), 'active', ${manager.user.id}::uuid)`;
+      tokens.push(`cld_${prefix}_${secret}`);
+    }
+    if (client) await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES ('Till software', '{}', ${id}::uuid)`;
+    if (entry) {
+      const [access] = await sql<{ id: string }[]>`
+        INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, ${entry}) RETURNING id`;
+      await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${harbour.id}::uuid, ${access!.id}::uuid)`;
+    }
+    return { id, tokens };
+  };
+  /** The level that a key has at the venue, or the status of the refusal. */
+  const levelOf = async (token: string) => {
+    const response = await api({ authorization: `Bearer ${token}` }, "GET", `/venues/${harbour.shortId}/dashboard`);
+    return response.ok ? ((await response.json()) as { venue: { permission: string } }).venue.permission : response.status;
+  };
+  /** Every row that the takeover could write, with the transaction that wrote it. */
+  const snapshot = async () => {
+    const [row] = await sql<{ all: unknown }[]>`SELECT jsonb_build_object(
+      'accounts', (SELECT jsonb_agg(to_jsonb(a) || jsonb_build_object('written', a.xmin::text) ORDER BY a.id) FROM auth.service_accounts a),
+      'keys', (SELECT jsonb_agg(to_jsonb(c) - 'last_used_at' ORDER BY c.id) FROM auth.service_account_credentials c),
+      'access', (SELECT jsonb_agg(to_jsonb(x) || jsonb_build_object('written', x.xmin::text) ORDER BY x.id) FROM auth.access x),
+      'links', (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.access_id) FROM venue.venue_access l)) AS all`;
+    return row!.all;
+  };
+
+  beforeAll(async () => {
+    await initializeTestPlatform("venue");
+    manager = await person("Mia Muster");
+    harbour = await venue(TITLE, { manager });
+    await toReleaseSchema();
+    const at = harbour.id;
+    const own = (key: string) => `${TITLE} API key: ${key}`;
+    const before: Record<string, Before> = {
+      same: { name: own("Lobby screen"), at, entry: "read", keys: [{ name: "Lobby screen", scopes: ["read"] }] },
+      scopeBelowEntry: { name: own("Till"), at, entry: "admin", keys: [{ name: "Till", scopes: ["write"] }] },
+      entryBelowScope: { name: own("Website"), at, entry: "read", keys: [{ name: "Website", scopes: ["admin"] }] },
+      manages: { name: own("Backup"), at, entry: "admin", keys: [{ name: "Backup", scopes: ["admin"] }] },
+      withoutEntry: { name: own("Old display"), at, keys: [{ name: "Old display", scopes: ["admin"] }] },
+      publicId: { name: own("Import"), at: harbour.shortId, entry: "write", keys: [{ name: "Import", scopes: ["write"] }] },
+      program: { name: own("Till software"), at, entry: "write", keys: [], client: true },
+      deletedVenue: { name: own("Forgotten"), at: GONE, keys: [{ name: "Forgotten", scopes: ["admin"] }] },
+    };
+    for (const [name, account] of Object.entries(before)) made[name] = await add(account);
+    await migrateAuth();
+    await migrateRoomAccess();
+    await changeOver();
+  }, 120_000);
+
+  test("every key works on with the lower one of its two levels, and its account keeps its ID", async () => {
+    // Until Venue starts, the keys wait.
+    expect(await levelOf(made.same!.tokens[0]!)).toBe(401);
+    // Two containers start at the same time.
+    await Promise.all([takeOverVenueAccounts(venueCapabilities), takeOverVenueAccounts(venueCapabilities)]);
+
+    const levels: Record<string, unknown> = {};
+    for (const [name, { tokens }] of Object.entries(made)) if (tokens[0]) levels[name] = await levelOf(tokens[0]);
+    expect(levels).toEqual({
+      same: "read",
+      scopeBelowEntry: "write",
+      entryBelowScope: "read",
+      manages: "admin",
+      withoutEntry: 403,
+      publicId: "write",
+      deletedVenue: 401,
+    });
+    const listed = await api(manager.headers, "GET", accountsAt(harbour.shortId));
+    expect(listed.status).toBe(200);
+    const { items } = (await listed.json()) as { items: { id: string; name: string; level: string | null }[] };
+    const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
+    // Everybody who sees an account reads its name, so the title of the venue does not stand in it.
+    expect(items.map(({ id, name, level }) => ({ id, name, level })).sort(byName)).toEqual(
+      [
+        { id: made.same!.id, name: "Lobby screen", level: "read" },
+        { id: made.scopeBelowEntry!.id, name: "Till", level: "write" },
+        { id: made.entryBelowScope!.id, name: "Website", level: "read" },
+        { id: made.manages!.id, name: "Backup", level: "admin" },
+        { id: made.withoutEntry!.id, name: "Old display", level: null },
+        { id: made.publicId!.id, name: "Import", level: "write" },
+        // An OAuth client has no key whose name could stand here.
+        { id: made.program!.id, name: "API key", level: "write" },
+      ].sort(byName),
+    );
+  });
+
+  test("a second start changes nothing", async () => {
+    const before = await snapshot();
+    await takeOverVenueAccounts(venueCapabilities);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test("only the account of the venue that is gone still waits", async () => {
+    const waiting = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE awaits_app AND app_id = 'venue'`;
+    expect(waiting.map(({ id }) => id)).toEqual([made.deletedVenue!.id]);
+  });
+
+  test("a venue that is deleted ends the accounts that it had before", async () => {
+    const gone = await api(manager.headers, "DELETE", `/venues/${harbour.shortId}`);
+    expect(gone.status).toBe(200);
+    for (const name of ["same", "scopeBelowEntry", "manages", "publicId"]) expect(await levelOf(made[name]!.tokens[0]!)).toBe(401);
+    expect(
+      await sql`SELECT id FROM auth.service_accounts WHERE owned_by_type = 'venue.venue' AND owned_by_id = ${harbour.shortId}`,
+    ).toHaveLength(0);
+  });
+});

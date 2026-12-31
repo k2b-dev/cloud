@@ -1,0 +1,535 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { sql } from "@k2b/cloud";
+import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
+import { withAdminOAuth } from "../../../../../scripts/fixtures/admin-oauth";
+import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
+import { initializeTestPlatform, suiteFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+
+const infra = testInfra.database && testInfra.valkey && testInfra.nats;
+const database = infra ? await useMigratedDatabase("venue_accounts") : null;
+await import("../../../../../scripts/fixtures/authorization-preload");
+const { venueCapabilities } = await import("./capabilities");
+const { accountsAt, account, api, capability, codeContext, createVenueAccount, ofObject, ofOrganization, ofPerson, person, share, venue } =
+  await import("./service-accounts.test-fixture");
+// After the hooks of the fixtures, which still delete rows.
+if (database) afterAll(() => database.drop());
+type Person = Awaited<ReturnType<typeof person>>;
+type Venue = Awaited<ReturnType<typeof venue>>;
+type Caller = { headers: Record<string, string> };
+
+setDefaultTimeout(60_000);
+
+suiteFor(
+  "database",
+  "valkey",
+  "nats",
+)("service accounts in Venue", () => {
+  let anna: Person;
+  beforeAll(async () => {
+    await initializeTestPlatform("venue");
+    anna = await person("Anna Muster", true);
+  });
+  useRegisteredTestApp("venue");
+
+  describe("what each sort of account gets", () => {
+    /** One answer for each thing that Venue offers: what somebody sees, or the status of the refusal. */
+    const answers = async (at: Venue, { headers }: Caller) => {
+      const list = await api(headers, "GET", `/venues?q=${encodeURIComponent(at.name)}`);
+      const listed = list.ok ? ((await list.json()) as { venues: { id: string; permission: string }[] }).venues : null;
+      const dashboard = await api(headers, "GET", `/venues/${at.shortId}/dashboard`);
+      const shown = dashboard.ok ? ((await dashboard.json()) as { venue: { permission: string }; sections: unknown[] }) : null;
+      const settings = await api(headers, "GET", `/venues/${at.shortId}/settings-context`);
+      const people = settings.ok ? ((await settings.json()) as { accessEntries: unknown[] }).accessEntries.length > 0 : null;
+      const query = async (id: string, input: unknown) => (await capability(headers, "queries", id, input)).status;
+      const search = await capability(headers, "queries", "venue.search", { query: at.name, tags: [], limit: 5 });
+      const found = search.ok ? ((await search.json()) as { data: unknown[] }).data.length : search.status;
+      const signup = (path: string, startsAt: string, endsAt: string) => api(headers, "POST", path, { startsAt, endsAt });
+      return {
+        list: listed ? (listed.find((entry) => entry.id === at.shortId)?.permission ?? "-") : list.status,
+        venue: shown?.venue.permission ?? dashboard.status,
+        menu: shown?.sections.length ?? dashboard.status,
+        settings: people === null ? settings.status : people ? "with access" : "without access",
+        change: (await api(headers, "PATCH", `/venues/${at.shortId}/sections/${menus.get(at.shortId)}`, { title: "Menu" })).status,
+        search: found,
+        read: await query("venue.read", { id: at.shortId }),
+        status: await query("venue.status", { venueId: at.shortId }),
+        shifts: await query("shift.list", { venueId: at.shortId }),
+        today: await query("today", {}),
+        mine: await query("assignment.mine", { venueId: at.shortId }),
+        signup: (await signup(`/venues/${at.shortId}/free-signup`, "2099-01-05T09:00:00Z", "2099-01-05T10:00:00Z")).status,
+      };
+    };
+    const menus = new Map<string, string>();
+    const venues: Record<string, Venue> = {};
+    beforeAll(async () => {
+      for (const level of ["none", "read", "write", "admin", "public page", "public entry"]) {
+        const made = await venue(`Matrix ${level}`, { public: level === "public page", manager: anna });
+        const { sections } = venueSections;
+        for (const section of sections) {
+          const created = await api(anna.headers, "POST", `/venues/${made.shortId}/sections`, section);
+          expect(created.status).toBe(201);
+          const { id } = (await created.json()) as { id: string };
+          if (section.enabled) menus.set(made.shortId, id);
+        }
+        venues[level] = made;
+      }
+      await share(venues["public entry"]!, { type: "public" }, "write");
+    });
+    const venueSections = {
+      sections: [
+        { kind: "menu", title: "Menu", content: { items: [{ name: "Cake", price: "3 €" }] }, enabled: true, position: 1 },
+        { kind: "menu", title: "Draft", content: { items: [] }, enabled: false, position: 2 },
+      ],
+    };
+    const row = async (level: string, caller: Caller) => Object.values(await answers(venues[level]!, caller)).join(" | ");
+    const table = async (callerAt: (at: Venue, level: "read" | "write" | "admin" | null) => Promise<Caller | null>) => {
+      const rows: Record<string, string> = {};
+      for (const level of ["none", "read", "write", "admin", "public page", "public entry"] as const) {
+        const caller = await callerAt(venues[level]!, level === "read" || level === "write" || level === "admin" ? level : null);
+        if (caller) rows[level] = await row(level, caller);
+      }
+      return rows;
+    };
+
+    /** The answers as `answers()` lists them, without the last three, which are about the shifts of a person. */
+    const seen = {
+      none: "- | 403 | 403 | 403 | 403 | 0 | 404 | 404 | 404",
+      read: "read | read | 0 | without access | 403 | 1 | 200 | 200 | 200",
+      write: "write | write | 2 | without access | 403 | 1 | 200 | 200 | 200",
+      admin: "admin | admin | 2 | with access | 200 | 1 | 200 | 200 | 200",
+      // The public page is a setting of the venue: it shows its opening status to every program that may read.
+      "public page": "- | 403 | 403 | 403 | 403 | 1 | 200 | 200 | 404",
+    };
+    type Seen = Partial<typeof seen>;
+    /** `signup` is what somebody gets who may take a shift. */
+    const asPerson = (signup: 201 | 400) => ({
+      none: `${seen.none} | 200 | 404 | 403`,
+      read: `${seen.read} | 200 | 200 | 403`,
+      write: `${seen.write} | 200 | 200 | ${signup}`,
+      admin: `${seen.admin} | 200 | 200 | ${signup}`,
+      "public page": `${seen["public page"]} | 200 | 404 | 403`,
+      // A person changes what is public with "Edit".
+      "public entry": `${seen.write} | 200 | 200 | ${signup}`,
+    });
+    /** An account without a person has no shifts of its own and takes none. */
+    const asAccount = ({ publicly, admin = false }: { publicly: "read" | "write"; admin?: boolean }) => {
+      const rows: Seen & { "public entry": string } = { ...seen, "public entry": seen[publicly] };
+      if (!admin) delete rows.admin;
+      return Object.fromEntries(Object.entries(rows).map(([level, row]) => [level, `${row} | 403 | 403 | 403`]));
+    };
+
+    test("a person in the browser and with a personal key", async () => {
+      const ben = await person("Ben Beispiel");
+      const key = await account(await ofPerson(ben, "owner"), "Ben's laptop");
+      for (const level of ["read", "write", "admin"] as const) await share(venues[level]!, { type: "user", userId: ben.user.id }, level);
+      expect(await table(async () => ben)).toEqual(asPerson(201));
+      // The key asks for the shift that the person took above, so it hears that they have it already.
+      expect(await table(async () => key)).toEqual(asPerson(400));
+    });
+    test("an account of a person with rights of its own", async () => {
+      const own = await account(await ofPerson(anna, "own"), "Wall screen");
+      for (const level of ["read", "write"] as const)
+        await share(venues[level]!, { type: "service_account", serviceAccountId: own.id }, level);
+      expect(await table(async (_, level) => (level === "admin" ? null : own))).toEqual(asAccount({ publicly: "read" }));
+    });
+    test("an account of the organization", async () => {
+      const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
+      for (const level of ["read", "write", "admin"] as const)
+        await share(venues[level]!, { type: "service_account", serviceAccountId: robot.id }, level);
+      expect(await table(async () => robot)).toEqual(asAccount({ publicly: "write", admin: true }));
+    });
+    test("an account of the venue and one of another object", async () => {
+      const here = async (at: Venue, level: "read" | "write" | "admin" | null) => {
+        const made = await account(ofObject(anna.user, "venue", "venue", at.shortId), "Display");
+        if (level) {
+          const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+            VALUES (${made.id}::uuid, ${level}) RETURNING id`;
+          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
+        }
+        return made;
+      };
+      expect(await table(here)).toEqual(asAccount({ publicly: "read", admin: true }));
+      const elsewhere = await account(ofObject(anna.user, "notebooks", "notebook", crypto.randomUUID()), "Notes");
+      const other = await venue("Another place");
+      const neighbour = await account(ofObject(anna.user, "venue", "venue", other.shortId), "Next door");
+      for (const level of ["read", "write"] as const)
+        for (const { id } of [elsewhere, neighbour]) await share(venues[level]!, { type: "service_account", serviceAccountId: id }, level);
+      expect(await table(async (_, level) => (level === "admin" ? null : elsewhere))).toEqual(asAccount({ publicly: "read" }));
+      expect(await table(async (_, level) => (level === "admin" ? null : neighbour))).toEqual(asAccount({ publicly: "read" }));
+    });
+    test("Code", async () => {
+      const code = await codeContext(`venue.venue:${venues.none!.shortId}`);
+      for (const level of ["read", "write"] as const)
+        await share(venues[level]!, { type: "service_account", serviceAccountId: code.id }, level);
+      const rows: Record<string, string> = {};
+      for (const level of ["none", "read", "write", "public page", "public entry"]) {
+        const at = venues[level]!;
+        const { queries } = venueCapabilities;
+        const seen = async (result: unknown) => {
+          const answer = (await result) as { ok: boolean; data?: { data: unknown }; error?: { status: number } };
+          return answer.ok ? 200 : answer.error?.status;
+        };
+        const search = (await queries["venue.search"].run({ query: at.name, tags: [], limit: 5 }, code.context())) as {
+          data: { data: unknown[] };
+        };
+        rows[level] = [
+          search.data.data.length,
+          await seen(queries["venue.read"].run({ id: at.shortId }, code.context())),
+          await seen(queries["venue.status"].run({ venueId: at.shortId }, code.context())),
+          await seen(queries["shift.list"].run({ venueId: at.shortId, days: 1, limit: 5 }, code.context())),
+          await seen(queries.today.run({}, code.context())),
+          await seen(queries["assignment.mine"].run({ venueId: at.shortId, days: 1, limit: 5 }, code.context())),
+        ].join(" | ");
+      }
+      expect(rows).toEqual({
+        none: "0 | 404 | 404 | 404 | 403 | 403",
+        read: "1 | 200 | 200 | 200 | 403 | 403",
+        write: "1 | 200 | 200 | 200 | 403 | 403",
+        "public page": "1 | 200 | 200 | 404 | 403 | 403",
+        "public entry": "1 | 200 | 200 | 200 | 403 | 403",
+      });
+    });
+  });
+
+  /** Somebody who manages a venue, one who edits it, and one who has nothing to do with it. */
+  const staff = async (name: string) => {
+    const [manager, editor, stranger] = [await person("Mia Muster"), await person("Ben Beispiel"), await person("Pia Probe")];
+    const at = await venue(name, { manager });
+    await share(at, { type: "user", userId: editor.user.id }, "write");
+    return { at, manager, editor, stranger };
+  };
+  const shown = async ({ headers }: Caller, at: Venue) => {
+    const response = await api(headers, "GET", `/venues/${at.shortId}/dashboard`);
+    return response.ok ? ((await response.json()) as { venue: { permission: string } }).venue.permission : response.status;
+  };
+  const codeOf = async (response: Response) => ((await response.json()) as { code?: string }).code;
+  type Entry = { id: string; principal: { type: string; serviceAccountId?: string }; permission: string; atRest?: true };
+  const accessOf = async (caller: Caller, at: Venue) => {
+    const response = await api(caller.headers, "GET", `/venues/${at.shortId}/access`);
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { entries: Entry[] }).entries;
+  };
+  /** What the database still has of a venue: its row, its accounts and the entries of access that it had. */
+  const traces = async (at: Venue) => {
+    const entries = (await sql<{ id: string }[]>`SELECT access_id AS id FROM venue.venue_access WHERE venue_id = ${at.id}::uuid`).map(
+      ({ id }) => id,
+    );
+    expect(entries.length).toBeGreaterThan(0);
+    return async () => {
+      const [row] = await sql<{ venues: number; accounts: number; access: number }[]>`SELECT
+        (SELECT count(*)::int FROM venue.venues WHERE id = ${at.id}::uuid) AS venues,
+        (SELECT count(*)::int FROM auth.service_accounts WHERE owned_by_type = 'venue.venue' AND owned_by_id = ${at.shortId}) AS accounts,
+        (SELECT count(*)::int FROM auth.access WHERE id IN ${sql(entries)}) AS access`;
+      return { ...row! };
+    };
+  };
+  const nothing = { venues: 0, accounts: 0, access: 0 };
+  const venueInput = (name: string) => ({ name, slug: `venue-${crypto.randomUUID()}`, openMode: "regular", signupMode: "both" });
+
+  describe("the service accounts of a venue", () => {
+    test("each account has its own level, and only somebody who manages the venue sees them", async () => {
+      const { at, manager, editor, stranger } = await staff("Kiosk");
+      const other = await venue("Bakery", { manager });
+      const made = {
+        read: await createVenueAccount(manager.headers, at.shortId, "Lobby screen", "read"),
+        write: await createVenueAccount(manager.headers, at.shortId, "Till", "write"),
+        admin: await createVenueAccount(manager.headers, at.shortId, "Backup", "admin"),
+      };
+      for (const [level, caller] of Object.entries(made)) {
+        expect(await shown(caller, at)).toBe(level);
+        expect(await shown(caller, other)).toBe(403);
+      }
+      const listed = await api(manager.headers, "GET", accountsAt(at.shortId));
+      const { items } = (await listed.json()) as { items: { name: string; level: string }[] };
+      expect(items.map(({ name, level }) => `${name}: ${level}`).sort()).toEqual(["Backup: admin", "Lobby screen: read", "Till: write"]);
+
+      for (const [caller, status] of [
+        [editor, 403],
+        [stranger, 404],
+        [made.write, 403],
+        [made.admin, 403],
+        [{ headers: {} }, 401],
+      ] as const)
+        for (const [method, path, body] of [
+          ["GET", "", undefined],
+          ["POST", "", { name: "Mine", level: "read", key: null }],
+          ["PATCH", `/${made.read.id}`, { level: "admin" }],
+          ["DELETE", `/${made.read.id}`, undefined],
+        ] as const)
+          expect((await api(caller.headers, method, `${accountsAt(at.shortId)}${path}`, body)).status).toBe(status);
+
+      expect((await api(manager.headers, "PATCH", `${accountsAt(at.shortId)}/${made.read.id}`, { level: "write" })).status).toBe(200);
+      expect(await shown(made.read, at)).toBe("write");
+      expect((await api(manager.headers, "DELETE", `${accountsAt(at.shortId)}/${made.read.id}`)).status).toBe(200);
+      expect(await shown(made.read, at)).toBe(401);
+      expect((await accessOf(manager, at)).map(({ principal }) => principal.serviceAccountId)).not.toContain(made.read.id);
+    });
+
+    test("an account with two entries from before shows the higher one, and a change or the end applies to both", async () => {
+      const { at, manager } = await staff("Tea room");
+      const { id, headers } = await createVenueAccount(manager.headers, at.shortId, "Till", "write");
+      const second = async () => {
+        const [access] = await sql<{ id: string }[]>`
+          INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, 'admin') RETURNING id`;
+        await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
+      };
+      await second();
+      const path = `${accountsAt(at.shortId)}/${id}`;
+      const levels = async () => {
+        const { items } = (await (await api(manager.headers, "GET", accountsAt(at.shortId))).json()) as { items: { level: string }[] };
+        return items.map(({ level }) => level);
+      };
+      expect(await levels()).toEqual(["admin"]);
+      expect((await api(manager.headers, "PATCH", path, { level: "read" })).status).toBe(200);
+      expect(await levels()).toEqual(["read"]);
+      expect(await shown({ headers }, at)).toBe("read");
+      await second();
+      expect((await api(manager.headers, "DELETE", path)).status).toBe(200);
+      expect((await accessOf(manager, at)).filter(({ principal }) => principal.type === "service_account")).toEqual([]);
+    });
+
+    test("the settings show them in their own section, and accounts from elsewhere by name among the people", async () => {
+      const { at, manager } = await staff("Terrace");
+      const second = await person("Tom Test");
+      await share(at, { type: "user", userId: second.user.id }, "admin");
+      const own = await createVenueAccount(manager.headers, at.shortId, "Lobby screen", "read");
+      const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
+      const screen = await account(await ofPerson(manager, "own"), "Wall screen");
+      for (const { id } of [robot, screen]) {
+        const body = { principal: { type: "service_account", serviceAccountId: id }, permission: "read" };
+        expect((await api(manager.headers, "POST", `/venues/${at.shortId}/access`, body)).status).toBe(201);
+      }
+      for (const caller of [manager, second]) {
+        const settings = await api(caller.headers, "GET", `/venues/${at.shortId}/settings-context`);
+        const { accessEntries } = (await settings.json()) as { accessEntries: (Entry & { displayName?: string })[] };
+        const names = accessEntries.flatMap((entry) => (entry.principal.type === "service_account" ? [entry.displayName] : []));
+        expect(names.map((name) => name?.replace(/^Release bot .*/, "Release bot")).sort()).toEqual(["Release bot", "Wall screen"]);
+        expect((await accessOf(caller, at)).map(({ principal }) => principal.serviceAccountId)).toContain(own.id);
+      }
+    });
+
+    test("an account manages only the venue that it belongs to", async () => {
+      const { at, manager } = await staff("Garden");
+      const other = await venue("Cellar", { manager });
+      const neighbour = await createVenueAccount(manager.headers, other.shortId, "Backup", "admin");
+      const own = await account(await ofPerson(manager, "own"), "Wall screen");
+      for (const { id } of [neighbour, own]) {
+        const principal = { type: "service_account", serviceAccountId: id };
+        const refused = await api(manager.headers, "POST", `/venues/${at.shortId}/access`, { principal, permission: "admin" });
+        expect(refused.ok).toBe(false);
+        const added = await api(manager.headers, "POST", `/venues/${at.shortId}/access`, { principal, permission: "write" });
+        expect(added.status).toBe(201);
+        const entry = (await accessOf(manager, at)).find((known) => known.principal.serviceAccountId === id);
+        const raised = await api(manager.headers, "PATCH", `/venues/${at.shortId}/access/${entry!.id}`, { permission: "admin" });
+        expect(raised.ok).toBe(false);
+      }
+      expect(await shown(neighbour, at)).toBe("write");
+      expect(await shown(own, at)).toBe("write");
+      expect(await shown(neighbour, other)).toBe("admin");
+    });
+
+    test("an account of a person counts while the person manages the venue", async () => {
+      const { at, manager, editor } = await staff("Library café");
+      const second = await person("Tom Test");
+      await share(at, { type: "user", userId: second.user.id }, "admin");
+      const screen = await account(await ofPerson(manager, "own"), "Wall screen");
+      const add = (caller: Caller) =>
+        api(caller.headers, "POST", `/venues/${at.shortId}/access`, {
+          principal: { type: "service_account", serviceAccountId: screen.id },
+          permission: "write",
+        });
+      const entry = async (is: (principal: { type: string; userId?: string; serviceAccountId?: string }) => boolean) => {
+        const found = (await accessOf(second, at)).filter(({ principal }) => is(principal));
+        expect(found.length).toBeLessThan(2);
+        return found[0];
+      };
+      const screens = () => entry(({ serviceAccountId }) => serviceAccountId === screen.id);
+      const managers = () => entry(({ userId }) => userId === manager.user.id);
+
+      // Who only edits the venue cannot give their own account anything there, and nobody can do it for them.
+      const theirs = await account(await ofPerson(editor, "own"), "Tablet");
+      const refused = await api(second.headers, "POST", `/venues/${at.shortId}/access`, {
+        principal: { type: "service_account", serviceAccountId: theirs.id },
+        permission: "read",
+      });
+      expect(await codeOf(refused)).toBe("ACCOUNT_OWNER_DOES_NOT_MANAGE");
+      expect(await shown(theirs, at)).toBe(403);
+
+      expect((await add(manager)).status).toBe(201);
+      expect(await shown(screen, at)).toBe("write");
+      expect((await screens())?.atRest).toBeUndefined();
+
+      const change = (permission: string) =>
+        managers().then((known) => api(second.headers, "PATCH", `/venues/${at.shortId}/access/${known!.id}`, { permission }));
+      expect((await change("write")).status).toBe(200);
+      expect(await shown(screen, at)).toBe(403);
+      expect(await screens()).toMatchObject({ permission: "write", atRest: true });
+      const list = await api(screen.headers, "GET", `/venues?q=${encodeURIComponent(at.name)}`);
+      expect(await list.json()).toEqual({ venues: [] });
+
+      expect((await change("admin")).status).toBe(200);
+      expect(await shown(screen, at)).toBe("write");
+
+      // The entry on which the access rests is gone. Adding the account again gives it a new basis and no second entry.
+      const gone = await managers();
+      expect((await api(second.headers, "DELETE", `/venues/${at.shortId}/access/${gone!.id}`)).status).toBe(200);
+      expect(await shown(screen, at)).toBe(403);
+      await share(at, { type: "user", userId: manager.user.id }, "admin");
+      expect(await shown(screen, at)).toBe(403);
+      expect((await add(manager)).status).toBe(201);
+      expect(await shown(screen, at)).toBe("write");
+      expect((await screens())?.atRest).toBeUndefined();
+    });
+
+    test("a sign-in does no more than its scopes allow", async () => {
+      const { at, manager } = await staff("Harbour");
+      await withAdminOAuth(async ({ userId, oauthHeaders }) => {
+        await share(at, { type: "user", userId }, "admin");
+        const reads = await oauthHeaders("read");
+        const edits = await oauthHeaders("read write");
+        expect(await shown({ headers: reads }, at)).toBe("read");
+        expect(await shown({ headers: edits }, at)).toBe("write");
+        for (const headers of [reads, edits]) {
+          expect((await api(headers, "DELETE", `/venues/${at.shortId}`)).status).toBe(403);
+          expect((await api(headers, "GET", accountsAt(at.shortId))).status).toBe(403);
+        }
+        expect(await shown(manager, at)).toBe("admin");
+        expect((await api(await oauthHeaders("read write admin"), "DELETE", `/venues/${at.shortId}`)).status).toBe(200);
+      });
+    });
+  });
+
+  describe("shifts", () => {
+    const [startsAt, endsAt] = ["2099-03-02T09:00:00Z", "2099-03-02T11:00:00Z"];
+
+    test("a shift that a person takes in the browser and with their own program exists once", async () => {
+      const { at, manager } = await staff("Bistro");
+      const key = await account(await ofPerson(manager, "owner"), "Mia's laptop");
+      const taken = await api(manager.headers, "POST", `/venues/${at.shortId}/free-signup`, { startsAt, endsAt });
+      expect(taken.status).toBe(201);
+      const again = await api(key.headers, "POST", `/venues/${at.shortId}/free-signup`, { startsAt, endsAt });
+      expect(again.status).toBe(400);
+      const stored = await sql<{ user_id: string }[]>`SELECT user_id FROM venue.shift_assignments WHERE venue_id = ${at.id}::uuid`;
+      expect(stored.map(({ user_id }) => user_id)).toEqual([manager.user.id]);
+    });
+
+    test("an account without a person takes no shift, not even for the person who created it, and creates no venue", async () => {
+      const { at, manager } = await staff("Canteen");
+      const own = await account(await ofPerson(manager, "own"), "Wall screen");
+      const robot = await account(ofOrganization(anna.user), `Release bot ${crypto.randomUUID()}`);
+      for (const { id } of [own, robot]) await share(at, { type: "service_account", serviceAccountId: id }, "write");
+      const display = await createVenueAccount(manager.headers, at.shortId, "Backup", "admin");
+      const [before] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM venue.venues`;
+      for (const { headers } of [own, robot, display]) {
+        expect((await api(headers, "POST", `/venues/${at.shortId}/free-signup`, { startsAt, endsAt })).status).toBe(403);
+        expect((await api(headers, "POST", "/venues", venueInput("Mine"))).status).toBe(403);
+      }
+      expect(await sql`SELECT 1 FROM venue.shift_assignments WHERE venue_id = ${at.id}::uuid`).toHaveLength(0);
+      const [after] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM venue.venues`;
+      expect(after!.count).toBe(before!.count);
+    });
+  });
+
+  describe("deleting a venue", () => {
+    test("ends its service accounts everywhere and removes all access stored for it", async () => {
+      const { at, manager } = await staff("Summer bar");
+      const other = await venue("Winter bar", { manager });
+      const ended = await createVenueAccount(manager.headers, at.shortId, "Guest list", "write");
+      const works = await createVenueAccount(manager.headers, other.shortId, "Guest list", "write");
+      const own = await account(await ofPerson(manager, "own"), "Wall screen");
+      for (const { id } of [works, own]) await share(at, { type: "service_account", serviceAccountId: id }, "read");
+      await share(at, { type: "public" }, "read");
+      await share(other, { type: "service_account", serviceAccountId: ended.id }, "read");
+      expect(await shown(ended, other)).toBe("read");
+      const left = await traces(at);
+
+      expect((await api(manager.headers, "DELETE", `/venues/${at.shortId}`)).status).toBe(200);
+      expect(await left()).toEqual(nothing);
+      for (const place of [at, other]) expect(await shown(ended, place)).toBe(401);
+      expect(await shown(works, other)).toBe("write");
+      expect((await api(manager.headers, "GET", accountsAt(at.shortId))).status).toBe(404);
+    });
+
+    test("with an ID in other letters is no deletion of this venue", async () => {
+      const { at, manager } = await staff("Corner shop");
+      const { id, headers } = await createVenueAccount(manager.headers, at.shortId, "Till", "read");
+      const capitals = at.shortId.toUpperCase() === at.shortId ? at.shortId.toLowerCase() : at.shortId.toUpperCase();
+      expect((await api(manager.headers, "DELETE", `/venues/${capitals}`)).ok).toBe(false);
+      expect(await shown({ headers }, at)).toBe("read");
+      const [stored] = await sql<{ owner: string }[]>`SELECT owned_by_id AS owner FROM auth.service_accounts WHERE id = ${id}::uuid`;
+      expect(stored?.owner).toBe(at.shortId);
+    });
+
+    test.each([
+      ["before", [404, 200]],
+      ["after", [201, 200]],
+    ] as const)("at the same moment as a new account, with the deletion %s it, leaves nothing", async (order, [added, deleted]) => {
+      const { at, manager } = await staff("Pop-up");
+      const left = await traces(at);
+      const add = () => api(manager.headers, "POST", accountsAt(at.shortId), { name: "Till", level: "read", key: { expiresAt: null } });
+      const remove = () => api(manager.headers, "DELETE", `/venues/${at.shortId}`);
+      const answers = await inLockOrder(
+        (holder) => holder`SELECT id FROM venue.venues WHERE id = ${at.id}::uuid FOR UPDATE`,
+        order === "before" ? [remove, add] : [add, remove],
+      );
+      const statuses = answers.map(({ status }) => status);
+      expect(order === "before" ? statuses.toReversed() : statuses).toEqual([added, deleted]);
+      expect(await left()).toEqual(nothing);
+    });
+
+    // The deletion waits for the account, the change of the account for the third request, and that one for the deletion.
+    // PostgreSQL looks for such a circle once, a second after a request begins to wait. The change of the account has looked
+    // before there is one, so the third request finds it, although it does nothing but wait for the venue.
+    test.each([
+      ["shares it", "POST", "/access"],
+      ["changes it", "PATCH", ""],
+      ["deletes it too", "DELETE", ""],
+    ] as const)("beside two changes that block it is answered with try again when the third one %s", async (_, method, path) => {
+      const { at, manager, stranger } = await staff("Crossroads");
+      const { id } = await createVenueAccount(manager.headers, at.shortId, "Till", "read");
+      const left = await traces(at);
+      const body = {
+        "/access": { principal: { type: "user", userId: stranger.user.id }, permission: "read" },
+        "": method === "PATCH" ? venueInput("Crossroads two") : undefined,
+      }[path];
+      const asked: Promise<Response>[] = [];
+      const allWait = async (seconds: number) => {
+        const deadline = performance.now() + 10_000;
+        for (;;) {
+          const [row] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND clock_timestamp() - query_start > ${`${seconds}s`}::interval`;
+          if (row?.count === asked.length) return;
+          if (performance.now() > deadline) throw new Error(`${row?.count} of ${asked.length} requests wait for the venue`);
+          await Bun.sleep(10);
+        }
+      };
+      const holder = await sql.reserve();
+      try {
+        await holder`BEGIN`;
+        await holder`SELECT id FROM venue.venues WHERE id = ${at.id}::uuid FOR UPDATE`;
+        for (const [verb, to, sent] of [
+          ["DELETE", `/venues/${at.shortId}`, undefined],
+          [method, `/venues/${at.shortId}${path}`, body],
+          ["PATCH", `${accountsAt(at.shortId)}/${id}`, { level: "write" }],
+        ] as const) {
+          asked.push(api(manager.headers, verb, to, sent));
+          await allWait(0);
+        }
+        await allWait(1.2);
+      } finally {
+        await holder`ROLLBACK`;
+        holder.release();
+      }
+      const answers = await Promise.all(asked);
+      const refused = answers.filter(({ status }) => ![200, 201, 404].includes(status));
+      expect(refused.length).toBeGreaterThan(0);
+      for (const answer of refused) {
+        expect(answer.status).toBe(409);
+        expect(await answer.json()).toMatchObject({ code: "CONFLICT", retryable: true });
+      }
+      // Nothing was saved for them, so a second try works.
+      expect([200, 403, 404]).toContain((await api(manager.headers, "DELETE", `/venues/${at.shortId}`)).status);
+      expect(await left()).toEqual(nothing);
+    });
+  });
+});

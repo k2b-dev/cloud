@@ -12,6 +12,7 @@ import {
   FIXTURE_NOW,
   fixtureDashboard,
   fixturePreview,
+  fixtureServiceAccounts,
   fixtureSettings,
   fixtureVenues,
   lunch,
@@ -165,6 +166,11 @@ const answer = async (route: Route, calls: Call[]) => {
   if (call.method === "POST" && /\/(free-)?signup$/.test(call.path)) return route.fulfill({ status: 201, json: {} });
   if (call.method === "DELETE") return route.fulfill({ json: { message: "Shift cancelled" } });
   if (call.path.endsWith("/settings-context")) return route.fulfill({ json: fixtureSettings() });
+  // The section asks Cloud where Venue answers for its accounts, and then Venue.
+  if (call.path === "/api/resources/types/venue.venue/service-accounts")
+    return route.fulfill({ json: { path: "/api/venue/_cloud/service-accounts/venue", levels: ["read", "write", "admin"] } });
+  if (call.method === "GET" && call.path === "/api/venue/_cloud/service-accounts/venue/Cafe01")
+    return route.fulfill({ json: fixtureServiceAccounts() });
   if (call.path.endsWith("/public-preview")) return route.fulfill({ json: fixturePreview() });
   if (call.method === "PATCH" && call.path === "/api/venue/venues/Cafe01") return route.fulfill({ json: {} });
   if (call.method === "PATCH" && call.path.includes("/templates/")) return route.fulfill({ json: {} });
@@ -1268,6 +1274,49 @@ describe("Venue on v2", () => {
       ).toBe(1);
     } finally {
       await team.context.close();
+    }
+  }, 60_000);
+
+  test("the service accounts of a venue have their own section, and deleting the venue says that they end", async () => {
+    for (const [name, view] of [
+      ["1440", desktop],
+      ["390", phone],
+    ] as const) {
+      const access = await open(view, "/app/venue/Cafe01/settings/access");
+      try {
+        const { tab } = access;
+        await tab.getByRole("heading", { name: "Dienstkonten" }).waitFor();
+        for (const account of ["Kasse", "Anzeige im Eingang", "Sicherung"]) await tab.getByText(account, { exact: true }).waitFor();
+        expect(await tab.getByText("API-Schlüssel", { exact: true }).count()).toBe(0);
+        // The account of a person who does not manage the venue any more stands among the people and has no effect.
+        expect(await tab.getByText("Lesen · Pausiert").count()).toBe(1);
+        await settled(tab);
+        await shoot(tab, `access-${name}`);
+        await tab
+          .getByRole("button", { name: /Dienstkonto/ })
+          .first()
+          .click();
+        const dialog = tab.getByRole("dialog");
+        for (const level of ["Ansehen", "Bearbeiten", "Verwalten"]) await dialog.getByText(level, { exact: true }).first().waitFor();
+        await settled(tab);
+        await shoot(tab, `new-account-${name}`);
+        expect(access.errors).toEqual([]);
+      } finally {
+        await access.context.close();
+      }
+      const danger = await open(view, "/app/venue/Cafe01/settings/danger");
+      try {
+        await danger.tab.getByRole("button", { name: "Standort löschen" }).first().click();
+        await danger.tab
+          .getByRole("dialog")
+          .getByText(/Auch die Dienstkonten des Standorts enden/)
+          .waitFor();
+        await settled(danger.tab);
+        await shoot(danger.tab, `delete-${name}`);
+        expect(danger.errors).toEqual([]);
+      } finally {
+        await danger.context.close();
+      }
     }
   }, 60_000);
 

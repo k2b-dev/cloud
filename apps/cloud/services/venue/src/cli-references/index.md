@@ -45,19 +45,19 @@ cld venue sections update "Cafe Counter" <section-id> --enabled
 
 Inspect shift assignments before cancelling one; `cld venue shifts cancel <venue> <assignment-id> --yes` is destructive. Read and staff users cancel only their own assignments; admins can also remove other people from a shift, as in the workspace.
 
-## Venue access and API keys
+## Venue access and service accounts
 
 ```bash
 cld venue access list "Cafe Counter" --json
 cld venue access grant "Cafe Counter" --group "Staff" --permission write
 cld venue access grant "Cafe Counter" --service-account "Release bot" --permission read
-cld venue api-keys list "Cafe Counter" --json
-cld venue api-keys create "Cafe Counter" --name "Display" --permission read
+cld service-accounts ls venue.venue <venue-id>
+cld service-accounts add venue.venue <venue-id> --name "Display" --level read --out display.key
 ```
 
-Store a newly printed venue API key immediately because its secret is shown once. Use `access set` for an idempotent direct grant. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants; `--include-service-accounts` also shows the grants behind venue API keys.
+A program gets a service account of the venue, with its own API key and its own level. `cld service-accounts --help` lists the commands; they need the ID of the venue from `cld venue list` and a sign-in with the `admin` scope. An API key is shown once, so store it immediately. Use `access set` for an idempotent direct grant. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants; `--include-service-accounts` also shows the service accounts of the venue itself. An entry that is paused belongs to the service account of a person who no longer manages the venue.
 
-A service account of the organization works like a person with the same grant: it lists the venues it was granted and reads their dashboards. Its token's scopes cap the grant, so changing a venue's settings, hours, templates, sections, or access, and listing its API keys, need an `admin` grant and a token with the `admin` scope. Creating venues, creating and revoking API keys, and signing up for or cancelling shifts stay limited to people. Read the matching revoke or delete command help before removing a key, a section, an opening rule, a shift assignment, or an entire venue.
+Every service account works like a person with the same grant: it lists the venues it was granted and reads their dashboards. It can also read the public status of a venue whose public page is on. The scopes of its token cap the grant, so changing a venue's settings, hours, templates, sections, access, or service accounts needs an `admin` grant and a token with the `admin` scope. Creating venues and signing up for or cancelling shifts stay limited to people and to API keys that act for a person. Deleting a venue ends its service accounts everywhere. Read the matching revoke or delete command help before removing a section, an opening rule, a shift assignment, or an entire venue.
 
 ## Complete command catalogue
 
@@ -66,7 +66,6 @@ Run `cld venue <command> --help` for flags and argument order.
 | Area | Commands |
 | --- | --- |
 | Venue | `list`, `use`, `get`, `status`, `create`, `update`, `delete` |
-| API keys | `api-keys list`, `api-keys create`, `api-keys revoke` |
 | Opening rules | `opening-rules list`, `opening-rules create`, `opening-rules delete` |
 | Public sections | `sections list`, `sections create`, `sections update`, `sections delete` |
 | Shifts | `shifts list`, `shifts cancel` |

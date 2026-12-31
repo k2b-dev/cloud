@@ -5,7 +5,7 @@ section: Everyday
 order: 201
 description: Find gaps in the schedule, subscribe to your shifts, and check opening hours before visitors see them.
 tags: [venues, guide, shifts, calendar, feedback, public-pages]
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Plan and take shifts in Venues
@@ -94,6 +94,25 @@ Only admins see **Venue settings** and the **Public page** editor. Other
 members can open **Public page** for its address. **For guests** is a page to
 read and scroll. **For a monitor** fills the screen, is dark, and does not
 scroll. **Keeps itself up to date** reloads the content every 15 seconds.
+
+### Connect a screen or a program
+
+A screen, a till, or a website that reads a venue gets a service account with an API key of
+its own. As an admin, open **Venue settings → Access → Service accounts** and create one.
+Choose the lowest level that works:
+
+| Level | What the program can do |
+| --- | --- |
+| **View** | Read the schedule, the opening status, and public content |
+| **Edit** | Also read feedback and drafts |
+| **Manage** | Also change schedules, access, public content, and settings, and delete the venue |
+
+Cloud shows the key once, so store it at once. A service account takes no shifts, because
+only people do. Deleting the venue deletes its service accounts, and their keys stop working.
+
+You can also share a venue with your own service account under **Edit access**. It gets at
+most **Staff** and only while you are an admin of the venue. If you no longer are, its entry
+says **Paused**.
 
 ## Manage the public page and feedback
 

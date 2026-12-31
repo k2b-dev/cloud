@@ -1,5 +1,5 @@
-import { principalLabel, type ResourceApiKey } from "@k2b/cloud/access/ui";
-import { openAccessDialog, ResourceApiKeys } from "@k2b/cloud/access/v2";
+import { principalLabel } from "@k2b/cloud/access/ui";
+import { openAccessDialog, ServiceAccounts } from "@k2b/cloud/access/v2";
 import type { AccessEntry, PermissionLevel, Principal } from "@k2b/cloud/contracts";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { swapPage } from "@k2b/ssr/nav";
@@ -58,7 +58,6 @@ import {
 
 export type VenueSettingsContext = Pick<VenueDashboard, "venue" | "openingRules" | "overrides" | "templates"> & {
   accessEntries: AccessEntry[];
-  apiKeys: ResourceApiKey[];
 };
 
 export type VenueSettingsProps = {
@@ -444,7 +443,7 @@ function GeneralForm(props: { venue: Venue; blocked: boolean; onSaved: (success:
   );
 }
 
-/** Who works with the venue (people and groups through the access dialog) and the integrations' API keys. */
+/** Who works with the venue (people and groups through the access dialog) and the venue's own service accounts. */
 function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; reread: (success?: string) => Promise<void> }) {
   const { t, words } = useVenueWords();
   const locale = useLocale();
@@ -453,7 +452,8 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
   // the share entry names its target by `currentVenue()`, where the shared resource-sharing test reads it
   const currentVenue = () => props.settings.venue;
   const venueId = () => currentVenue().id;
-  const people = () => props.settings.accessEntries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
+  // the server leaves out the service accounts of the venue itself, which have their own section
+  const people = () => props.settings.accessEntries;
   const level = (permission: PermissionLevel) => (permission === "admin" ? t().admin : permission === "write" ? t().staff : t().read);
   const levels = [
     { level: "read" as const, label: t().read },
@@ -517,30 +517,17 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
                   {...(entry.principal.type === "group"
                     ? { mark: { icon: "users-group", color: "var(--k2-muted)" } }
                     : { avatar: { name: principalLabel(entry, locale()) } })}
-                  lines={[principalLabel(entry, locale()), level(entry.permission)]}
+                  lines={[
+                    principalLabel(entry, locale()),
+                    entry.atRest ? `${level(entry.permission)} · ${t().accessPaused}` : level(entry.permission),
+                  ]}
                 />
               )}
             </For>
           </List>
         </Show>
       </Section>
-      <ResourceApiKeys
-        title={t().apiKeys}
-        description={t().apiKeysDescription}
-        initialKeys={props.settings.apiKeys}
-        createKey={async (input) => {
-          const response = await apiClient.venues[":id"]["api-keys"].$post({ param: { id: venueId() }, json: input });
-          if (!response.ok) throw new Error(await readError(response, t().createApiKeyFailed));
-          const created = (await response.json()) as { credential: ResourceApiKey; token: string };
-          void props.reread(t().apiKeyCreated);
-          return created;
-        }}
-        revokeKey={async (credentialId) => {
-          const response = await apiClient.venues[":id"]["api-keys"][":credentialId"].$delete({ param: { id: venueId(), credentialId } });
-          if (!response.ok) throw new Error(await readError(response, t().revokeApiKeyFailed));
-          void props.reread(t().apiKeyRevoked);
-        }}
-      />
+      <ServiceAccounts type="venue.venue" id={venueId()} />
     </>
   );
 }

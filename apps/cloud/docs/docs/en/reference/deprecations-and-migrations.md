@@ -5,10 +5,40 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Deprecations and migrations
+
+## Service accounts of a venue
+
+**Breaking:** The API keys of a venue are service accounts now, one for each key. The settings
+of a venue show them under **Service accounts**. `cld venue api-keys` and the routes under
+`/api/venue/venues/<id>/api-keys` are gone. An older `cld` gets `410` with the code
+`API_KEYS_MOVED` and reads which command to use.
+
+| Before | Now |
+| --- | --- |
+| `cld venue api-keys list <venue>` | `cld service-accounts ls venue.venue <venue-id>` |
+| `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level>` |
+| `cld venue api-keys revoke <venue> <key>` | `cld service-accounts rm venue.venue <venue-id> <account-id>` |
+| `GET`, `POST`, and `DELETE` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
+
+The new commands need the ID of the venue from `cld venue list`, not its name, and a sign-in
+with the `admin` scope.
+
+- **Every key from before works on.** Venue
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes. Its account keeps its ID and gets the name of the key.
+- **A service account of any kind sees the venues that are shared with it.** Before, the
+  service account of a person got `403` everywhere in Venue, and the one of a venue saw no other
+  venue. Creating a venue and taking or leaving a shift still need a person, or an API key that
+  acts for one.
+- **`GET /api/venue/venues/<id>/settings-context`** has no `apiKeys` any more, and its
+  `accessEntries` leave out the service accounts of the venue itself. `GET
+  /api/venue/venues/<id>/access` lists them.
+- **Deleting a venue** also deletes its service accounts, everywhere they have access.
 
 ## Commands for your own service accounts
 
@@ -968,7 +998,8 @@ The editor counts only the entries it shows. If your editor hides every
 service-account entry, as the API-key guide used to recommend, hide only the
 resource-bound ones; otherwise a person who manages next to an account of the organization is locked.
 The access settings of contact books, Spaces, notebooks, and Venues now show
-every grant except the resource's own API keys, which stay in the API key list.
+every grant except the resource's own API keys, which stay in the API key list. In a
+venue they are in the section **Service accounts**.
 
 Grids access lists now name people by their display name and show their photo.
 The `displayName` of a person's entry in the Grids API and CLI is their

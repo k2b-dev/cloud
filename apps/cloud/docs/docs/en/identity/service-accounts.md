@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -990,8 +990,8 @@ its admin grant. A personal API key creates a base for its person, who
 receives the admin grant. Cloud admins can restrict creation under
 Administration → Pulse → Bases; "people only" excludes every service account,
 personal API keys included. API keys at a resource
-cannot create bases. In Venue it lists its venues and reads
-their dashboards.
+cannot create bases. In Venue it lists the venues it was granted, reads their
+dashboards, and with an `admin` grant changes them.
 In Spaces, Notebooks, Contacts, Pulse, and Venue, actions that belong to a
 person stay user-only: creating a Space, Notebook, contact book, or venue, creating and revoking API keys, managing Pulse source tokens, personal
 views such as favorites and the Spaces work overview, editing or deleting
@@ -1003,9 +1003,10 @@ Managing the resource itself follows the grant: deleting a Space, Notebook, or
 contact book, renaming, importing, or exporting a contact book, administering a
 mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
-settings, hours, shift templates, and page sections, listing a venue's API
-keys, and managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. New clients from `cld admin service-accounts create` include
+settings, hours, shift templates, and page sections, deleting a venue, and
+managing access in Pulse and Venue need an `admin` grant and a token
+with the `admin` scope. In Venue this holds for every service account,
+whoever it belongs to. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
 An API key at a resource keeps its binding to that resource. In another
 application it cannot create a resource at the top level and has no personal
