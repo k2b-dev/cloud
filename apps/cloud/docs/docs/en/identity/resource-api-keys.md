@@ -239,8 +239,9 @@ loads the list in the browser, page by page, and says so when loading fails.
 Under each level the dialog says what the program can do. By default, that is "Reads what is
 here." for **View**, "Reads and changes what is here." for **Edit** and "Also changes settings
 and access." for **Manage**. If that is not true in your application, pass a sentence of your
-own in `levelDescriptions`, in the language of the person. A level that you leave out keeps
-its sentence:
+own in `levelDescriptions`, in the language of the person. The dialog also shows it where
+nobody can choose a level: if the type has only one, and for an account that can only be
+read. A level that you leave out keeps its usual text:
 
 ```tsx
 <ServiceAccounts

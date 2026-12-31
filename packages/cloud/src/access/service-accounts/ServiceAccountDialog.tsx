@@ -429,7 +429,7 @@ export function ServiceAccountDialog(props: {
       ),
     }));
   };
-  const accessRow = (value: Level | null, meta = props.t.access) => (
+  const accessRow = (value: Level | null, meta = (value && props.levelDescriptions?.[value]) ?? props.t.access) => (
     <Row icon={value ? LEVEL_ICONS[value] : "lock"} lines={[levelWords(value, props.t), meta]} />
   );
   const offered = (value: string | null) => props.levels.find((known) => known === value);

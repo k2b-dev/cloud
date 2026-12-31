@@ -561,6 +561,33 @@ describe("the section", () => {
     });
   });
 
+  test("where nobody can choose a level, the dialog says the sentence of the application too", async () => {
+    const edit = "Books boxes and reads the drafts.";
+    for (const [options, sentence] of [
+      [{}, "Access"],
+      [{ edit }, edit],
+    ] as const) {
+      const server = new Server(usual());
+      server.levels = ["write"];
+      await withPage(server, options, async (tab) => {
+        await tab.getByRole("button", { name: "New service account" }).click();
+        const create = dialog(tab, "New service account");
+        await create.getByText("Can edit").waitFor();
+        expect(await create.getByText(sentence, { exact: true }).count()).toBe(1);
+        await create.getByRole("button", { name: "Close" }).first().click();
+        // One that people manage, one of Code and one of the app.
+        for (const name of ["Website form", "Weekly order", "Restock reminder"]) {
+          await row(tab, name).click();
+          const opened = dialog(tab, "Service account");
+          await opened.getByText("Can edit").waitFor();
+          expect([name, await opened.getByText(sentence, { exact: true }).count()]).toEqual([name, 1]);
+          await opened.getByRole("button", { name: "Close" }).first().click();
+          await opened.waitFor({ state: "detached" });
+        }
+      });
+    }
+  });
+
   test("the application can say what a program does with a level, and the other levels keep their sentence", async () => {
     const edit = "Books boxes and reads the drafts.";
     for (const [options, sentences] of [
@@ -1401,6 +1428,8 @@ describe("an account", () => {
 
           const again = dialog(tab, now ? "Replace the API key?" : "Create an API key");
           await again.waitFor();
+          // The refusal shows before the account has loaded again, and the title can be the same before and after.
+          await field(tab).filter({ hasText: shows }).waitFor();
           expect((await field(tab).innerText()).trim()).toBe(shows);
           await again.getByRole("button", { name: now ? "Replace key" : "Create an API key" }).click();
           await dialog(tab, "New API key").waitFor();
