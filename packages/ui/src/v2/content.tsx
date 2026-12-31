@@ -3330,6 +3330,23 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
 
+  /**
+   * The first text of a cell is one element: it moves into the wrapper of two texts and out again, so its link stays the
+   * same and keeps the focus. Solid puts the new content where the old one stands at that moment. If the element were in
+   * its wrapper by then, Solid would put the wrapper into itself (#7658), so a drawn element moves one step later.
+   */
+  const moved = (element: JSX.Element): JSX.Element => {
+    if (isServer || sharedConfig.context || !(element instanceof Element) || !element.parentNode) return element;
+    const [placed, setPlaced] = createSignal<Element>();
+    createEffect(() => setPlaced(element));
+    // a browser takes the focus from an element that moves
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && element.contains(active))
+      queueMicrotask(() => {
+        if (active.isConnected && focusLost()) active.focus({ preventScroll: true });
+      });
+    return <>{placed()}</>;
+  };
   const cell = (
     column: Column<T>,
     value: () => CellValue,
@@ -3344,21 +3361,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     // one question for the place and the second text: a table asks it in every cell that scrolls into view
     if (!column.mark && !column.avatar)
       return (
-        <Show when={pair()} fallback={first}>
+        <Show when={pair()} fallback={moved(first)}>
           <span class="k2-cell-lead">
             <span class="k2-cell-lines" data-pair="" data-k2-tip="">
-              {first}
+              {moved(first)}
               {second()}
             </span>
           </span>
         </Show>
       );
-    const lines = (
-      <>
-        {first}
-        <Show when={pair()}>{second()}</Show>
-      </>
-    );
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
@@ -3369,13 +3380,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return !!name && holdsName(cellText(value()), name);
     });
     return (
-      <Show when={Boolean(mark() || person() || pair())} fallback={lines}>
+      <Show when={Boolean(mark() || person() || pair())} fallback={moved(first)}>
         <span class="k2-cell-lead">
           <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
           <span class="k2-cell-lines" data-pair={pair() ? "" : undefined} data-k2-tip={pair() ? "" : undefined}>
-            {lines}
+            {moved(first)}
+            <Show when={pair()}>{second()}</Show>
           </span>
         </span>
       </Show>
