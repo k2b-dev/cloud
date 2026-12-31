@@ -42,7 +42,7 @@ import {
   type ResourceReadableInput,
 } from "./capability-calls";
 import { CommandPathSchema } from "./commands";
-import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
+import { type PlatformPermission, PlatformPermissionSchema } from "./platform-permission";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import type { DashboardWidgetSize } from "./widget-limits";
 

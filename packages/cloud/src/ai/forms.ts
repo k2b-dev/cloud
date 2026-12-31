@@ -1,5 +1,8 @@
 import { formAsk } from "../api/action-ask";
-import { checkFormValues, type FormFieldError, formInput } from "../blocks/forms";
+import { formTimeStyle } from "../blocks/form-dates";
+import { checkFormValues, type FormFieldError, type FormValues, formInput } from "../blocks/forms";
+import type { ViewFormField } from "../blocks/schema";
+import { zoneAt } from "../blocks/text";
 import { type CapabilityActionManifest, type CapabilityActionReviewData, capabilityActionPolicy } from "../contracts/capabilities";
 import type { AiCapabilityCatalogEntry } from "./capabilities";
 import { type AiFormProvenance, formEntries } from "./form-state";
@@ -38,8 +41,27 @@ export function projectAiForms(messages: readonly AiStoredMessage[], context: re
   });
 }
 
+/**
+ * What the message in the person's name says about one field. The person reads a day and a time in their own words and
+ * zone; the model reads the same text, so a time names its zone. The exact values go to the app with the call.
+ */
+const answerText = (field: ViewFormField, value: FormValues[string] | undefined, reader: { locale: string; timeZone: string }): string => {
+  if ((field.kind !== "date" && field.kind !== "datetime") || typeof value !== "string" || !value) return JSON.stringify(value);
+  // A day is the same in every zone.
+  const timeZone = field.kind === "date" ? "UTC" : reader.timeZone;
+  const at = new Date(value);
+  const day = new Intl.DateTimeFormat(reader.locale, { timeZone, dateStyle: "long" }).format(at);
+  if (field.kind === "date") return day;
+  return `${day}, ${new Intl.DateTimeFormat(reader.locale, { timeZone, ...formTimeStyle(reader.locale) }).format(at)} (${zoneAt(value, timeZone)})`;
+};
+
 /** The admission transaction owns this lookup, validation and the first call; no client-supplied action is accepted. */
-export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFormSubmission, locale: string, at: string) {
+export function resolveAiForm(
+  messages: readonly AiStoredMessage[],
+  target: AiFormSubmission,
+  reader: { locale: string; timeZone: string },
+  at: string,
+) {
   const found = conversationForms(messages).find(
     (entry) =>
       entry.stored.loopId === target.turnId &&
@@ -68,8 +90,8 @@ export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFo
     values: checked.values,
     at,
   };
-  const values = found.form.fields.map((field) => `${field.label}: ${JSON.stringify(checked.values[field.name])}`).join("\n");
-  const text = `${locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
+  const values = found.form.fields.map((field) => `${field.label}: ${answerText(field, checked.values[field.name], reader)}`).join("\n");
+  const text = `${reader.locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
   return {
     /** The stored result that carries the form. */
     sourceId: found.stored.id,

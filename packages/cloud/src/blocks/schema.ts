@@ -3,6 +3,7 @@ import { z } from "zod";
 import { CODE_REQUEST_LIMITS } from "../code/request-limits";
 import { CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from "../contracts/capability-limits";
 import { CloudResourceReferenceSchema } from "../contracts/resource-reference";
+import { formMoment, isFormDay } from "./form-dates";
 
 /** Initial SSR rendering budget. The tree takes at most half of the response envelope. */
 export const BLOCK_LIMITS = Object.freeze({
@@ -80,6 +81,8 @@ const height = z.enum(["sm", "md", "lg"]).optional();
 const panelTitle = z.string().min(1).max(160).regex(/\S/);
 export const blockShortLabel = z.string().min(1).max(80).regex(/\S/);
 const formField = { name: fieldName, label, required: z.boolean().optional(), hint: label.optional() };
+const day = z.string().refine(isFormDay, "A day is a real date as YYYY-MM-DD");
+const moment = z.string().refine((value) => formMoment(value) !== undefined, "A moment is an ISO date and time with Z or an offset");
 export const ViewFormFieldSchema = z
   .discriminatedUnion("kind", [
     z.strictObject({
@@ -117,6 +120,16 @@ export const ViewFormFieldSchema = z
       unit: blockShortLabel.optional(),
       value: z.number().finite().optional(),
     }),
+    /** A day of the calendar, `YYYY-MM-DD` everywhere: the same for every reader, in no zone. Both limits are allowed days. */
+    z.strictObject({ ...formField, kind: z.literal("date"), min: day.optional(), max: day.optional(), value: day.optional() }),
+    /** One moment, entered and shown in the reader's zone. The app receives it as `YYYY-MM-DDTHH:mm:ss.sssZ`. */
+    z.strictObject({
+      ...formField,
+      kind: z.literal("datetime"),
+      min: moment.optional(),
+      max: moment.optional(),
+      value: moment.optional(),
+    }),
     z.strictObject({
       ...formField,
       kind: z.literal("choice"),
@@ -133,6 +146,10 @@ export const ViewFormFieldSchema = z
       ctx.addIssue({ code: "custom", path: ["minLength"], message: "Minimum length exceeds maximum length" });
     if (field.kind === "number" && field.min !== undefined && field.max !== undefined && field.min > field.max)
       ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
+    if ((field.kind === "date" || field.kind === "datetime") && field.min !== undefined && field.max !== undefined) {
+      const read = field.kind === "date" ? (limit: string) => limit : (limit: string) => formMoment(limit) ?? limit;
+      if (read(field.min) > read(field.max)) ctx.addIssue({ code: "custom", path: ["min"], message: "Minimum exceeds maximum" });
+    }
     if (field.kind === "choice" && new Set(field.options.map((option) => option.value)).size !== field.options.length)
       ctx.addIssue({ code: "custom", path: ["options"], message: "Option values must be unique" });
   });

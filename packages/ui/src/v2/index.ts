@@ -146,10 +146,6 @@ export {
   type CodeInputProps,
   ColorInput,
   type ColorInputProps,
-  DateInput,
-  type DateInputProps,
-  DateTimeInput,
-  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,
@@ -171,12 +167,18 @@ export {
   type SliderProps,
   TagsInput,
   type TagsInputProps,
-  TimeInput,
-  type TimeInputProps,
-  type TypedFieldHandle,
 } from "./controls";
 // The deeds of a page that cannot be taken back, framed at its end.
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
+export {
+  DateInput,
+  type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
+  TimeInput,
+  type TimeInputProps,
+  type TypedFieldHandle,
+} from "./date-controls";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
