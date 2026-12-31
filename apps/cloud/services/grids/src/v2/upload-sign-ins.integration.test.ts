@@ -108,7 +108,9 @@ describe("A Grids upload and the sign-ins of a person", () => {
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
     await writeKey("rsql.api_token", process.env.RSQL_API_TOKEN ?? "cloud-code-test-token");
     await writeKey("rsql.allowed_targets", [url.hostname]);
-    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets"]);
+    // Every test asks as the same two people, faster than one person may.
+    await writeKey("security.rate_limit_per_second", 1000);
+    await invalidateSettingsCache(["rsql.url", "rsql.api_token", "rsql.allowed_targets", "security.rate_limit_per_second"]);
     http = capabilityHttp("grids", gridsCapabilities);
   }, 120_000);
   afterAll(async () => {

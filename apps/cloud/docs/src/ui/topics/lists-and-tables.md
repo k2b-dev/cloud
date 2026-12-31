@@ -14,7 +14,7 @@ Quiet status chips inherit the row's weight, including warning and failure state
 
 ## One look for every table
 
-A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
+A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The column head stands on grey, a group head on a lighter grey with a line under it, its name in regular weight. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
 
 A table for touch selection has a column head of 50 px and rows of 68 px. A table inside a card has a small head and no lines.
 
@@ -173,11 +173,11 @@ Use `rowAction` for a shortcut such as an article preview. Give each button a la
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
-- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a grip or a kept width gave a column does not count, so dragging a grip never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
+- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a person gave a column does not count, so a drag never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
 
-`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
+`Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow outside tables. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
-`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no type style. In a table's end column and at a row's end or time, the mark keeps the badge's end padding, so the figures of money in and out end on one edge in one column, and their boxes end on the column's edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no type style. In a table cell and in the table's phone form, both are drawn alike: a 14 px arrow without circle, 6 px and the figure in the direction's colour, without ground or border, so figures end on the edge of the column's other numbers. In a list, the mark at a row's end or time keeps the badge's end padding, so money in and out ends on one edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
 
 ```tsx
 <Chip amount="in">+ €1,250.00</Chip>
@@ -380,7 +380,7 @@ Use `Pending` above a table or a list for work that needs attention first. Each 
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
 - Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
-- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away, and the column headings stay in view.
+- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away.
 
 ```tsx
 <Pending
@@ -431,12 +431,48 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - Always pass `phone`. It returns the lines a row shows in a narrow pane. Without it the table scrolls sideways.
 - Always pass `rowKey` when the data can refresh. Rows then keep their focus, their selection and their place.
 - Open a row with `open={(row) => ({ href })}`, so people can open it in a new tab. `current` marks the row that is open.
-- Set `align: "end"` on amounts and `rest: true` on the column that takes the free width, usually the name.
+- Set `align: "end"` on amounts. Give every column after the first a `width`, so its values fit and the first column gets the free width.
 - For a long table add `virtual`, and `paging` when more rows load at the end.
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+
+**Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
+
+- Rows are 40 px high with the texts beside each other, or 44 px with a `mark`. With the texts under each other they are 52 px high.
+- The table adds up the widths you declare. A column without a `width` counts 160 px, the checkboxes 44 px and the "…" menu 44 px. Hidden columns and widths that people dragged do not count.
+- Where the room ends, the second text is cut first. The pointer then shows both texts in full.
+- With `align: "end"` the second text stands before the first, so the numbers still end at one edge.
+- A column with two texts gets up to 160 px of the free room, unless its width is `{ fixed }`. The column with the free width gets the rest. If it holds buttons, declare the `width` they need, or `wrap`, so they stay in reach.
+- Put at most two facts into a cell. Give a third one, such as the time of the last run, a column of its own.
+- The texts always stand under each other in a table with a `wrap` column, with no declared `width`, with `tree` or with `select={{ mode: "row" }}`. The phone rows keep their form too.
+
+**The free width.** The column that opens the row takes the free width. All other columns keep the width you declare. These rules decide in every table, already in the first picture from the server:
+
+| Your columns | Column with the free width |
+| --- | --- |
+| One has `rest: true` | That column. Use it when a long text does not open the row, such as a log message after its time. |
+| None has `rest`, one or more have `wrap` | The first one with `wrap`. |
+| None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
+| All widths are `{ fixed }` | The first column. |
+| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+
+- A column without a `width` is 200 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
+- The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
+- When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
+
+**Headings.** The column headings and the current group stay in view while the rows of a table scroll, wherever it stands in a `Pane`: directly, in a `Section`, or in elements of your own. They stand below what stays at the top of the column. An element of yours with `overflow: hidden` around the table takes them along, so use `overflow: clip` there. A browser without scroll timelines lets the headings of a table scroll away when the table scrolls sideways inside an element of yours. A table in the open details of a row keeps its headings below those of the table around it, unless that table scrolls sideways inside a `Section` or an element of yours: there they scroll away.
+
+**Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
+
+- With the keyboard, Tab reaches the line. The left and right arrow keys move it 8 px, with Shift 64 px. Home and End go to the limits, and Enter resets both columns.
+- On a touch screen a short line between the headings shows where to drag. Its target is 42 px wide and as high as the heading. A tap within 7 px of the line only selects the line. A tap farther away goes to the heading under it, so a narrow column still sorts. A finger that moves down scrolls the page.
+- In a pane narrower than 480 px only a table with `createTableLayout` has lines to drag.
+- There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
+- Without `createTableLayout` the new widths last until the page loads again.
+
+**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows. A right-click, a long press and Shift+F10 open the same menu. The column keeps its room also while no row shown has entries, so nothing moves when one gets them. Leave `menu` out where no row ever has entries: the table then has no such column.
 
 **Selection.** Create one `createCollectionSelection({ ids, isDisabled, scope })` and pass `[...selection.selected()]` and `selection.replace` to the table. Tiles of the same data can share it.
 
@@ -457,10 +493,10 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 
-- Add `lines: 2` to `virtual` when the cells have two lines, and `initialKey` to open at one row.
+- Add `lines: 2` to `virtual` when cells have two texts, and `initialKey` to open at one row.
 - On the phone every row is 56 px high, and a longer line is cut. With `phoneRowHeight: "auto"` in `virtual` the lines wrap, and each row is as high as its text. A number, such as `phoneRowHeight: 76` for a third line, is the exact height of every row.
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
-- Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.
+- Content above the table, such as a summary, goes into the same `Pane` and scrolls away.
 
 **Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it. An open list, or a field of yours that calls `event.preventDefault()` in its `onKeyDown`, takes the key first, in the row and in the details.
 
@@ -495,7 +531,7 @@ const layout = createTableLayout<Item>({
 - Define only the columns the person may read. `hideable: false` keeps a column visible.
 - With `key`, the choice is kept in a cookie of this browser. To keep it in the person's account, pass `value` and `onChange` instead of `key` and `initial`. Then saving and errors are up to you.
 - If saving fails, the choice stays on screen and the menu offers a retry. A control of your own can use `layout.unsaved()`, `layout.retry()` and `layout.reset()`.
-- Between the columns, a drag or the arrow keys change the width. Enter or a double click goes back to the automatic width.
+- Widths that people change are saved once, when they let go. A saved width that no longer fits stays saved, and the table shows as much of it as it has room for.
 
 **Edit cells.** Give the column an `id` and an `editor`, and the table a `rowKey`. People start with a double click, the pencil, Enter or F2, save with Enter and leave with Escape.
 

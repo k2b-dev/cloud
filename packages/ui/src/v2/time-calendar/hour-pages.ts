@@ -1,4 +1,4 @@
-import { createBrake } from "./brake";
+import { createBrake, ROUNDED } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, DAY_MINUTES, type Day } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -245,8 +245,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     // The browser says 0 for hidden hours, which stay where they were. With another size they find their place anew.
     if (calendar.isHidden() || calendar.isResizing()) return;
     const [toLeft, toTop] = [scroller.scrollLeft, scroller.scrollTop];
-    // Px that the browser rounded away are no movement.
-    const [sideways, upwards] = [Math.abs(toLeft - left) > 1, Math.abs(toTop - top) > 1];
+    // What the browser rounded away is no movement. Sideways a page beside its place by one px already counts as resting.
+    const [sideways, upwards] = [Math.abs(toLeft - left) > 1, Math.abs(toTop - top) >= ROUNDED];
     if (!sideways && !upwards) return;
     if (upwards) {
       top = toTop;

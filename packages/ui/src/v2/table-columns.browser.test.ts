@@ -316,12 +316,12 @@ test("a failed cookie write leaves a working layout, a notice and a retry", () =
     expect(await retry.count()).toBe(0);
   }));
 
-test("an explicitly shown column without a width keeps room for its heading even at the limit", () =>
+test("an explicitly shown column without a width keeps 52 px for its heading even at the limit", () =>
   fixture(
     700,
     async (page) => {
       const { widths, overflow } = await measure(page);
-      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 44, 44]);
+      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 52, 44]);
       expect(overflow).toBeGreaterThan(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(700);
     },
