@@ -229,7 +229,7 @@ Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/
 
 **Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
 
-**Long values.** A text of several lines keeps three lines and scrolls, and so do tags with two lines. Set `rows` for more lines of text.
+**Long values.** A text of several lines keeps the height it starts with, then it scrolls. Tags have room for two lines.
 
 <Props of="Setting" />
 
