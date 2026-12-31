@@ -26,7 +26,7 @@ import { previewDrawing } from "../internal/state-drawings";
 import { useLocale } from "../intl/locale";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
-import { BarTabs, type Fold, InBarStart, watchFold } from "./bar-fold";
+import { type Fold, InBarStart, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { type GripOptions, RAIL_PX, useGrip } from "./behavior/resize";
 import { useVirtualPaging, VIRTUAL_PREFETCH_PX, type VirtualPaging } from "./behavior/virtual";
@@ -1596,17 +1596,9 @@ export const Bar = (props: BarProps) => {
   };
   // the first bar of a pane's head claims its block, before its parts are made (a bar inside them finds it taken)
   const headBlock = useContext(HeadBlockContext)?.();
-  // the rows of tabs that stand in the start now
-  const [tabs, setTabs] = createSignal(0);
-  const holdTabs = () => {
-    setTabs((count) => count + 1);
-    return () => setTabs((count) => count - 1);
-  };
-  const start = resolveChildren(() => (
-    <InBarStart.Provider value={true}>
-      <BarTabs.Provider value={holdTabs}>{props.start}</BarTabs.Provider>
-    </InBarStart.Provider>
-  ));
+  // whether tabs have stood in the start
+  const [tabbed, setTabbed] = createSignal(false);
+  const start = resolveChildren(() => <InBarStart.Provider value={setTabbed}>{props.start}</InBarStart.Provider>);
   // the pane's toolbar, which this head bar stands between its start and its end (one block, one box, one Tab order)
   const toolbar = () => headBlock?.toolbar();
   // `"line"`: a quiet toolbar (no filter set) stands in the head's own row between the start and the end, on every
@@ -1639,7 +1631,7 @@ export const Bar = (props: BarProps) => {
   const folds = createMemo(() => hasEnd() || toolbar() !== undefined);
   // a bar with tabs is measured as well: it has nothing to fold, but until it is fitted v2.css draws its tabs as on the
   // server's page, where the ones before the open tab narrow instead of going into "More"
-  const measured = createMemo(() => folds() || tabs() > 0);
+  const measured = createMemo(() => folds() || tabbed());
   // the page's script stops folding again what it folded before the first paint (fold-prepaint.ts)
   onMount(() => {
     if (!bar) return;

@@ -351,7 +351,8 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
   // the browser wraps a tab that is over by its smallest step (1/64 px), so no more than a float's error counts as room
-  const room = row.getBoundingClientRect().width + 0.01;
+  const wide = () => row.getBoundingClientRect().width + 0.01;
+  const room = wide();
   // the room of the first `count` tabs with the gaps between them
   const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
   let count = 0;
@@ -363,11 +364,9 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   // less than "Mehr" and its gap back. Out of the flow, not hidden, so a "Mehr" with the focus keeps it.
   const more = row.parentElement?.querySelector<HTMLElement>(":scope > .k2-tab[data-k2-more]:not([hidden])");
   if (more) {
-    const style = more.getAttribute("style");
     more.style.position = "absolute";
-    const free = row.getBoundingClientRect().width + 0.01;
-    if (style === null) more.removeAttribute("style");
-    else more.setAttribute("style", style);
+    const free = wide();
+    more.style.position = "";
     if (span(tabs.length) <= free) return all;
   }
   // the open tab that would hide stays, after as many tabs before it as leave it room
