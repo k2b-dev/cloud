@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { hasPermission, lockAccessMutationAuthority, userFromActor } from "@k2b/cloud/server";
+import { hasPermission, lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit, logger } from "@k2b/cloud/services";
 import { RsqlTransportError } from "@k2b/cloud/services/rsql";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
@@ -12,7 +12,7 @@ import { type BaseCaller, requireBase } from "./access";
 import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
 import { gridsLive, gridsLiveKey } from "./live";
-import { actorIdOf, ownActorIds, people } from "./people";
+import { accountInAudit, actorIdOf, ownActorIds, people, personIdOf } from "./people";
 import {
   type Hold,
   type HoldInput,
@@ -115,13 +115,13 @@ async function announce(tx: SQL, baseId: string, caller: BaseCaller, action: str
     {
       action,
       outcome: "allowed",
-      actor: { userId: userFromActor(caller.actor)?.id, uid: actorIdOf(caller.actor) },
+      actor: { userId: personIdOf(caller), uid: actorIdOf(caller.actor) },
       target: { type: "grids_v2_base", id: baseId },
       reason,
       metadata: {
         ...metadata,
         actorId: actorIdOf(caller.actor),
-        ...(caller.actor.kind === "service_account" ? { serviceAccountId: caller.actor.serviceAccount.id } : {}),
+        ...accountInAudit(caller.actor),
       },
     },
     tx,
