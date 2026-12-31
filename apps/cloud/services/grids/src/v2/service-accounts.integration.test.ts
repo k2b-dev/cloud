@@ -8,8 +8,10 @@ import type { RequestAuthority } from "@k2b/cloud/server";
 import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
+import { compileCapabilities, invokeCompiledCapability } from "../../../../../../scripts/fixtures/code-platform";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
+import { gridsLiveChannels } from "../api/live-channels";
 import { gridsCapabilities } from "../capabilities";
 import { GridsBase } from "../engine/base";
 import { frozenClock } from "../engine/engine.test-fixture";
@@ -41,6 +43,7 @@ import {
 import { cancelDestruction, createDestruction } from "./destruction-jobs";
 import { v2FileActions } from "./file-capabilities";
 import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
+import { gridsLiveKey } from "./live";
 import { listRecords } from "./record-list";
 import { createRecord, getRecord, listTrashedRecords, recordHistory } from "./records";
 import { createHold, releaseHold } from "./retention";
@@ -391,6 +394,65 @@ describe("Service accounts in Grids", () => {
       },
       240_000,
     );
+
+  /** Whether an event of a base reaches an account: on an open page, and as an event of Cloud. */
+  const hears = async (baseId: string, account: ServiceAccount) => {
+    const { actor, accessSubject } = programOf(account, null);
+    const viewer = { id: "viewer", actor, accessSubject, scopes: ["read"] };
+    const live = await gridsLiveChannels.base.authorize(gridsLiveKey.base(baseId), [viewer]);
+    const compiled = compileCapabilities("grids", gridsCapabilities);
+    const answer = await invokeCompiledCapability({
+      compiled,
+      kind: "query",
+      localId: "base.readable",
+      expectedSchemaHash: compiled.queries.get("base.readable")!.manifest.schemaHash,
+      input: { id: baseId, principals: [{ type: "service_account", serviceAccountId: account.id }] },
+      context: {
+        actor: { kind: "app", appId: "core" },
+        accessSubject: { type: "none" },
+        user: null,
+        locale: "en",
+        requestId: testUuid(),
+        origin: "app",
+        signal: new AbortController().signal,
+      },
+    });
+    return { live: live.has("viewer"), event: (must(answer).data as { readable: unknown[] }).readable.length === 1 };
+  };
+
+  accountTest(
+    "the account with which an app itself signs in gets only what is public",
+    async () => {
+      const app = "greenhouse";
+      const account = must(
+        await serviceAccounts.createResourceBound({ name: "Greenhouse", appId: app, resourceType: "cloud.app", resourceId: app }),
+      );
+      const principal = { type: "service_account" as const, serviceAccountId: account.id };
+      const named = await fixture("Named");
+      expect(await grantBaseAccess({ baseId: named.id, principal, permission: "write", caller: manager })).toMatchObject({
+        ok: false,
+        error: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", status: 403 },
+      });
+      // Grids refuses such an entry, so the test writes it directly.
+      await sql`WITH entry AS (
+          INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'write') RETURNING id
+        ) INSERT INTO grids.base_access (base_id, access_id) SELECT ${named.id}::uuid, id FROM entry`;
+      expect((await listBaseAccess(named.id)).find((row) => row.principal.type === "service_account")).toMatchObject({ atRest: true });
+      const open = await fixture("Public");
+      await grant(open.id, { type: "public" }, "read");
+
+      expect([await hears(named.id, account), await hears(open.id, account)]).toEqual([
+        { live: false, event: false },
+        { live: true, event: true },
+      ]);
+      expect(must(await listBases(programOf(account, null))).map(({ id }) => id)).toEqual([open.id]);
+      expect(await answers(named, () => programOf(account, null))).toEqual({ ...stranger, ...cannotFound });
+      // Saved queries belong to those whom an entry of the base names, so nobody has them through a public one.
+      const visitor = { ...reader, saveQuery: 404, queries: 404 };
+      expect(await answers(open, () => programOf(account, null))).toEqual({ ...visitor, ...cannotFound });
+    },
+    120_000,
+  );
 
   accountTest(
     "the lower of access and sign-in counts for every account and for the program of a person",

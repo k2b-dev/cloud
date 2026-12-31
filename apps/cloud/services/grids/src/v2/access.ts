@@ -66,7 +66,7 @@ const accessIds = async (baseId: string, db: SQL) =>
     >`SELECT access_id FROM grids.base_access ba JOIN grids.bases b ON b.id = ba.base_id WHERE base_id = ${baseId}::uuid AND b.deleted_at IS NULL`
   ).map((row) => row.access_id);
 
-/** Only the entries of a base decide who reaches it, for every sort of account. */
+/** Only the entries of a base decide who reaches it. The platform says which of them count for an account. */
 const binding = () => true;
 const activeBase = grantRule({
   name: "grids.base",
