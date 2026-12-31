@@ -41,15 +41,19 @@ const letGo = (end: HTMLElement) => {
   end.removeAttribute("data-k2-unsaved-rest");
 };
 /** How far the room reaches beyond what the column holds. */
-const roomOf = (end: HTMLElement) =>
-  end.classList.contains("k2-table-scroll")
-    ? Number.parseFloat(getComputedStyle(end).paddingBottom) || 0
-    : -Number.parseFloat(getComputedStyle(end, "::after").marginBottom) || 0;
+const roomOf = (end: HTMLElement) => {
+  const style = getComputedStyle(end, end.classList.contains("k2-table-scroll") ? null : "::after");
+  // (what lies under a bar in the column's flow is drawn back over it)
+  return (Number.parseFloat(style.paddingBottom) || 0) + Math.min(0, Number.parseFloat(style.marginTop) || 0);
+};
 
 /** Keeps of the held room only what is in sight; returns whether something is left. */
 const trim = (end: HTMLElement): boolean => {
   const rest = Number.parseFloat(end.style.getPropertyValue("--k2-unsaved-rest"));
-  if (!rest) return false;
+  if (!rest) {
+    letGo(end);
+    return false;
+  }
   const scroller = scrollerOf(end);
   const content = Math.max(scroller.clientHeight, scroller.scrollHeight - roomOf(end));
   // a pixel more, for the fractions `scrollHeight` leaves out; a page pulled past its end asks for no more than it has
@@ -293,7 +297,8 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
         if (gone()) continue;
         const scroller = scrollerOf(end);
         const away = () => {
-          if (gone()) scroller.removeEventListener("scroll", away);
+          // a bar that has come back keeps the room itself
+          if (pane.querySelector(".k2-unsaved") || gone()) scroller.removeEventListener("scroll", away);
         };
         scroller.addEventListener("scroll", away, { passive: true });
       }

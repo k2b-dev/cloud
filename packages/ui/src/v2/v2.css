@@ -20793,6 +20793,10 @@
   position: static;
   --k2-unsaved-room: 0px;
 }
+/* (its bar stood in the flow, so what stays of its room does too: such a pane cuts what hangs out of it) */
+.k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane) > .k2-scroll[data-k2-unsaved-rest]::after {
+  margin-bottom: 0;
+}
 .k2-ui :is(.k2-scroll > .k2-pane, .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane):has(> .k2-scroll > .k2-unsaved) {
   --k2-unsaved-under: calc(var(--k2-bars-tall, var(--k2-bars-height)) + 22px);
 }

@@ -92,9 +92,11 @@ const watches = () => {
       const box = element.getBoundingClientRect();
       return [box.left, box.top, box.width, element.matches(frame) ? 0 : box.height].map(round).join(" ");
     };
+    // on the phone a column that follows the pane of the bar moves down by the bar's height, as under a longer page
+    const follows = innerWidth < 1024 && window.__unsavedRoom === "list" ? ", .k2-seam, .k2-seam ~ *" : "";
     const before = [...document.querySelectorAll("#root *")]
       // (what is 1 px wide is a text for screen readers)
-      .filter((element) => !element.closest(".k2-unsaved, .k2-fab, .k2-tray") && element.getBoundingClientRect().width > 1)
+      .filter((element) => !element.closest(`.k2-unsaved, .k2-fab, .k2-tray${follows}`) && element.getBoundingClientRect().width > 1)
       .map((element) => [element, at(element)] as const);
     return () => {
       for (const [element, place] of before)
@@ -288,15 +290,17 @@ for (const width of [1440, 390])
           expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("INPUT");
           await found(`press, ${share}`, () => page.keyboard.type("x"));
         }
-        // the browser's own jump to a field that is not valid, from the top of the page and with the field left under the bar
+        // the browser's own jump to a field that is not valid: Chromium gives it the focus between the scripts of a frame
+        // and its picture and scrolls later, so the page follows in the frame after
         for (const at of ["top", "middle"] as const) {
           await scrollTo(page, at);
-          await found(`invalid, ${at}`, () =>
+          const jump = await watching(page, "__covered", () =>
             last.evaluate((input: HTMLInputElement) => {
               input.setCustomValidity("Fehlt noch.");
               input.reportValidity();
             }),
           );
+          wrong.push(...jump.filter((one) => !one.startsWith("frame 1:")).map((one) => `invalid, ${at}: ${one}`));
           expect(await last.evaluate((input) => document.activeElement === input)).toBe(true);
         }
         await last.evaluate((input: HTMLInputElement) => input.setCustomValidity(""));
