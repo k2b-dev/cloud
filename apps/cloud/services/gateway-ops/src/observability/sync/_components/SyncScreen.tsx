@@ -286,7 +286,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                       },
                       {
                         title: t().syncPayload,
-                        width: { min: 140, default: 174 },
+                        width: { min: 140, default: 158 },
                         rest: true,
                         cell: (row: SyncDeadLetterView) => row.preview,
                         drop: true,
@@ -339,7 +339,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                     width: { min: 180, default: 260 },
                     cell: (row) => ({ lines: [row.id, `${row.appName} · ${row.kind}`] }),
                   },
-                  { title: t().syncState, width: { min: 170, default: 200 }, cell: (row) => worded(row.state) },
+                  { title: t().syncState, width: { min: 170, default: 192 }, cell: (row) => worded(row.state) },
                   { title: t().syncMessages, width: { min: 80, default: 98 }, align: "end", cell: (row) => row.messages, drop: true },
                   {
                     title: t().syncDeadLetters,

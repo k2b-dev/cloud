@@ -428,7 +428,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     columns={[
                       {
                         title: t().sender,
-                        width: { min: 180, default: 200 },
+                        width: { min: 160, default: 164 },
                         cell: (row) => (
                           <Inline>
                             <Mark icon="flag" color={SECURITY_COLOR} />

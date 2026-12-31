@@ -1242,7 +1242,7 @@ One column takes the free width: the one with `rest`, else the first with
 `wrap`, else the first that is not `{ fixed }` (the first one if all are). If
 that column is hidden or leaves in a narrow pane, the rule runs again over the
 columns that stay. Every other column keeps its declared width. A column
-without a width is 184 px wide and gets narrower, down to 52 px, where the
+without a width is 200 px wide and gets narrower, down to 52 px, where the
 table has no room. So declare a width for a column that holds more than a
 short word, such as chips beside a meter, and set `rest: true` on a long text
 that does not open the row (a log message after its time, an error after a
