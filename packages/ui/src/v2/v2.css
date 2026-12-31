@@ -13730,7 +13730,7 @@
   height: var(--k2-h-status);
 }
 /* The room between tabs (`--k2-tabs-gap`, 24 px; 20 px below 1024 px where tabs share a `Bar` with actions): the line before
-   the links (`Tabs links`) and its focus mark take the same room, so they stay even on every width. */
+   the links (`Tabs links`) and its focus ring take the same room, so they stay even on every width. */
 .k2-ui .k2-tabs {
   --k2-tabs-gap: 24px;
   display: flex;
@@ -13782,20 +13782,56 @@
   flex: none;
   color: inherit;
 }
+/* The focus is the ring of every control (`.k2-btn:focus-visible`), 3 px around the tab's words. The open tab keeps its
+   mark below it. */
 .k2-ui .k2-tab:focus-visible {
+  position: relative;
   outline: none;
-  box-shadow: inset 0 -2px 0 var(--k2-blue);
 }
-/* Forced colours draw no shadow and no gradient: a focused tab, a divided link too, shows the system's focus ring */
+.k2-ui .k2-tab:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset-inline: -3px;
+  bottom: 6px;
+  height: 26px;
+  box-sizing: border-box;
+  border: 1px solid var(--k2-blue);
+  border-radius: var(--k2-r-control);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+  pointer-events: none;
+}
+/* in a head the words stand on the middle of the row (above) */
+.k2-ui :is([data-slot="head"], [data-slot="status"]) > .k2-bar > :is(.k2-bar-start, .k2-bar-end) .k2-tab:focus-visible::after,
+.k2-ui [data-slot="status"] > .k2-tabs-nav .k2-tab:focus-visible::after {
+  top: calc(50% - 12.5px);
+  bottom: auto;
+}
+/* The row hides the tabs that wrap below its line and nothing else while a tab holds the focus, so the ring is whole at
+   its edges too. The room above gives itself back: nothing moves. */
+.k2-ui .k2-tabs:has(> .k2-tab:focus-visible) {
+  overflow: visible clip;
+  margin-top: -6px;
+  padding-top: 6px;
+}
+.k2-ui .k2-inline:has(> .k2-tabs-nav) {
+  clip-path: inset(-4px -6px);
+}
+.k2-ui .k2-bar > .k2-bar-end:has(> .k2-tabs-nav > .k2-tab:focus-visible, > .k2-tabs-nav > .k2-tabs > .k2-tab:focus-visible) {
+  overflow: visible;
+}
+/* Forced colours draw no shadow: a focused tab, a divided link too, shows the system's focus ring */
 @media (forced-colors: active) {
   .k2-ui .k2-tab:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }
+  .k2-ui .k2-tab:focus-visible::after {
+    content: none;
+  }
 }
 /* The links after the views (`Tabs links`) stand behind one quiet line, with the tabs' room on each side of it. The
    line is the first link's own first part, so the row measures it with that link and it hides with it (a margin would
-   stand outside what the row measures). The focus mark keeps to the link's words, after the line and the room after it. */
+   stand outside what the row measures). The focus ring keeps to the link's words, after the line and the room after it. */
 .k2-ui .k2-tab[data-divided]::before {
   content: "";
   flex: none;
@@ -13813,10 +13849,9 @@
     forced-color-adjust: none;
   }
 }
-.k2-ui .k2-tab[data-divided]:focus-visible {
-  box-shadow: none;
-  /* under the words only: the line (1 px) and the room after it stay unmarked */
-  background: linear-gradient(var(--k2-blue) 0 0) right bottom / calc(100% - var(--k2-tabs-gap, 24px) - 1px) 2px no-repeat;
+.k2-ui .k2-tab[data-divided]:focus-visible::after {
+  /* around the words only: the line (1 px) and the room after it stay outside */
+  inset-inline-start: calc(var(--k2-tabs-gap, 24px) + 1px - 3px);
 }
 
 /* Path: where the page stands, in the start of its head. The bar's fold (bar-fold.ts) owns the order: the end folds
