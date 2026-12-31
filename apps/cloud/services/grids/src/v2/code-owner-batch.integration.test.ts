@@ -82,19 +82,21 @@ suiteFor("database")("Grids Code owner management batch", () => {
       createdBy: null,
       createdAt: "2026-12-01T00:00:00Z",
     });
-    for (const id of [first, second]) {
+    for (const [id, permission] of [
+      [first, "admin"],
+      [second, "write"],
+    ]) {
       const [grant] = await sql<
         { id: string }[]
-      >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,'admin') RETURNING id`;
+      >`INSERT INTO auth.access(service_account_id,permission) VALUES(${accountId}::uuid,${permission}::auth.permission_level) RETURNING id`;
       await sql`INSERT INTO grids.base_access(base_id,access_id) VALUES(${id}::uuid,${grant!.id}::uuid)`;
     }
     const bound: BaseCaller = testCaller({
       actor: { kind: "service_account", serviceAccount: account, delegatedUser: null, scopes: ["grids:admin"] },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
     });
-    // The account of one base also manages another one where its entry says so.
-    expect((await lookupManagedV2Bases("Werkstatt", bound)).map((row) => row.id).sort()).toEqual([first, second].sort());
-    expect((await lookupManagedV2Bases(second, bound)).map((row) => row.id)).toEqual([second]);
+    expect((await lookupManagedV2Bases("Werkstatt", bound)).map((row) => row.id)).toEqual([first]);
+    expect(await lookupManagedV2Bases(second, bound)).toEqual([]);
     if (bound.actor.kind !== "service_account") throw new Error("Expected the fixture service account");
     expect(await lookupManagedV2Bases("Werkstatt", { ...bound, actor: { ...bound.actor, scopes: ["grids:read"] } })).toEqual([]);
     await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${second}::uuid)`;

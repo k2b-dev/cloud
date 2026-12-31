@@ -384,7 +384,11 @@ describe("Service accounts in Grids", () => {
             expect(await grantBaseAccess({ baseId: open.id, principal, permission: level, caller: manager })).toMatchObject({ ok: false });
             continue;
           }
-          await grant(open.id, principal, level);
+          const entry = await grant(open.id, principal, level);
+          if (entry && !mayManage(sort))
+            expect(await updateBaseAccess({ baseId: open.id, accessId: entry.id, permission: "admin", caller: manager })).toMatchObject({
+              ok: false,
+            });
           expect({ level, ...(await answers(open, () => programOf(account, null))) }).toEqual({
             level,
             ...asPerson[level],
