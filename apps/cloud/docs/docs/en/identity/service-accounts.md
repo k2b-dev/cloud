@@ -1065,10 +1065,16 @@ with the `admin` scope. New clients from `cld admin service-accounts create` inc
 that scope; existing clients keep their previous limits.
 In Chat it reads and writes in the chats of which it is a member; see
 [Service accounts in ordinary chats](/en/docs/operations/chat-system-chats#service-accounts-in-ordinary-chats).
-An API key at a resource keeps its binding to that resource. In Notebooks and Chat
-it also reaches the notebooks and chats that were shared with its account. In another
-application it cannot create a resource at the top level and has no personal
-views.
+An API key at a resource keeps its binding to that resource. In Notebooks, Mail and
+Chat it also reaches the notebooks, mailboxes and chats that were shared with its
+account. In another application it cannot create a resource at the top level.
+Only in Mail and Chat does its account have personal views of its own.
+
+Mail asks only for access entries, also for the account of a mailbox and for an
+[account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
+Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
+for an account with all rights of this person, and to the account itself for every
+other one.
 
 ## Use a service account from the CLI
 

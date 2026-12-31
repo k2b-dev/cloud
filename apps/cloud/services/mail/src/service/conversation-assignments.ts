@@ -11,6 +11,7 @@ import {
   type ConversationAssignmentChange,
   type ConversationAssignmentResult,
   type ConversationCollaboration,
+  type MailCollaborator,
 } from "./collaboration";
 
 const log = logger("mail:assignments");
@@ -97,7 +98,10 @@ export const assignConversations = async (params: {
   return ok(applied.data.result);
 };
 
-/** Assigns one public conversation through the same atomic modes and notification path as a batch. */
+/**
+ * Assigns one public conversation through the same atomic modes and notification path as a batch. `people` are those whom
+ * the change was about, as a batch returns them: after a removal they are no longer among the assignees.
+ */
 export const assignConversation = async (params: {
   context: MailRequestContext;
   mailboxId: string;
@@ -107,13 +111,13 @@ export const assignConversation = async (params: {
   onlyIfUnassigned?: boolean;
   expectedRevision?: number;
   locale: string;
-}): Promise<Result<ConversationCollaboration>> => {
+}): Promise<Result<{ collaboration: ConversationCollaboration; people: MailCollaborator[] }>> => {
   const applied = await applyConversationAssignments({ ...params, conversationIds: [params.conversationId] });
   if (!applied.ok) return applied;
   const collaboration = applied.data.collaborations.get(params.conversationId);
   if (!collaboration) return fail(err.notFound("Conversation"));
   await notifyAssignee({ ...params, change: applied.data.change });
-  return ok(collaboration);
+  return ok({ collaboration, people: applied.data.result.assignees });
 };
 
 /**
