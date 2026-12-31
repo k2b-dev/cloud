@@ -138,9 +138,11 @@ export const accountWorld = () => {
       signedIn.set(token, { account, scopes });
       return token;
     }
+    // The key of an app cannot be made without a limit.
+    const first = account.resourceType === "cloud.app" ? ["read"] : null;
     const token =
       keys.get(account.id) ??
-      must(await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Test key", scopes: null })))
+      must(await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Test key", scopes: first })))
         .token;
     keys.set(account.id, token);
     await sql`UPDATE auth.service_account_credentials SET scopes = ${scopes === null ? null : toPgTextArray(scopes)}::text[]

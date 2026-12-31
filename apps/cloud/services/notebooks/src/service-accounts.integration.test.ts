@@ -350,6 +350,31 @@ suite("What service accounts reach in Notebooks", () => {
     expect((await world.share(anna, book, account.id, "read")).status).toBe(409);
   });
 
+  test("the account that an app signs in with sees only what is public", async () => {
+    const appId = `demo-${crypto.randomUUID().slice(0, 8)}`;
+    const account = must(
+      await serviceAccounts.createResourceBound({ name: "Demo app", appId, resourceType: "cloud.app", resourceId: appId }),
+    );
+    let entry: string | undefined;
+    try {
+      expect((await world.share(anna, books.home, account.id, "write")).status).toBe(403);
+      // Written past the route: also an entry in the database gives it nothing.
+      const [row] = await sql<{ id: string }[]>`
+        INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'write') RETURNING id`;
+      entry = row!.id;
+      await sql`INSERT INTO notebooks.notebook_access (notebook_id, access_id) VALUES (${books.home.id}::uuid, ${entry}::uuid)`;
+      for (const scopes of [["read"], ["read", "write"]])
+        expect({ scopes, ...(await lists(await world.signIn(account, anna, scopes))) }).toEqual({
+          scopes,
+          ...expected("of the organization", "none"),
+        });
+      expect(await readableNotebookPrincipals(books.home.id, [{ type: "service_account", serviceAccountId: account.id }])).toEqual([]);
+    } finally {
+      if (entry) await sql`DELETE FROM auth.access WHERE id = ${entry}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${account.id}::uuid`;
+    }
+  });
+
   test("a notebook takes its access and its accounts with it", async () => {
     const book = await world.addNotebook(anna, `Brief ${word}`);
     const other = await world.addNotebook(anna, `Lasting ${word}`);
