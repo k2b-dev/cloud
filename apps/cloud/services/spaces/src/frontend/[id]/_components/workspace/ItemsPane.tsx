@@ -55,11 +55,17 @@ export default function ItemsPane(props: Props) {
       (view) => createItemsContent(props, view),
     ),
   );
+  const scrollKey = () => `spaces-${props.currentView}-${props.space.id}`;
+  // The pane stays, and with it its scroll position: the other view starts at its top. Back and Forward bring the kept
+  // place of a view back after this.
+  createEffect(
+    on(scrollKey, (key) => document.querySelector(`[data-scroll-preserve="${CSS.escape(key)}"]`)?.scrollTo(0, 0), { defer: true }),
+  );
   return (
     <Pane
       head={props.head(() => content().count())}
       label={props.currentView === "table" ? t.table : t.list}
-      scrollKey={`spaces-${props.currentView}-${props.space.id}`}
+      scrollKey={scrollKey()}
       above={content().above()}
       status={content().status()}
     >
