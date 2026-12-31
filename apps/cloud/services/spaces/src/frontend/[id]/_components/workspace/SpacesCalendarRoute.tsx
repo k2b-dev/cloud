@@ -1,6 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import {
+  announce,
   Canvas,
   type MenuEntry,
   Notice,
@@ -20,7 +21,8 @@ import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import { createAnswers } from "../calendar/answers";
-import CalendarToolbar from "../calendar/CalendarToolbar.port";
+import CalendarChoices from "../calendar/CalendarChoices";
+import CalendarLine from "../calendar/CalendarLine.port";
 import { createCalendarCommands } from "../calendar/commands";
 import { countCalendarEvents } from "../calendar/count";
 import { createCalendarCreate } from "../calendar/create";
@@ -30,6 +32,7 @@ import { type CalendarFilter, narrowsCalendar, sameCalendarEntries, writeCalenda
 import { calendarEventTimes, openingDays } from "../calendar/first-picture";
 import { createHeld, rootOf } from "../calendar/held";
 import { readCalendarPlace, writeCalendarPlace } from "../calendar/place";
+import { calendarStateOf, spaceCalendarQuery } from "../calendar/query";
 import { askRecurringScope, askRemovalScope, type RecurringScope } from "../calendar/RecurringScope";
 import { type CalendarRange, instantOfDay } from "../calendar/range";
 import { createRemovals } from "../calendar/removals";
@@ -269,6 +272,8 @@ export default function SpacesCalendarRoute(props: Props) {
     refresh,
   });
   props.onCreateReady?.(create.choose);
+  /** The pointer is pressed in the calendar. */
+  const [holding, setHolding] = createSignal(false);
   /** What shows at a key or a press is what the person changes with it. A key that comes while something is held changes nothing. */
   const watchHands = (element: HTMLElement) => {
     let pressed = false;
@@ -280,12 +285,15 @@ export default function SpacesCalendarRoute(props: Props) {
     const letGo = () => {
       pressed = false;
       inHand = undefined;
+      // The calendar reads after this where an event was let go, so nothing may move before.
+      setTimeout(() => setHolding(pressed));
     };
     element.addEventListener(
       "pointerdown",
       ({ target }) => {
         held.take();
         pressed = true;
+        setHolding(true);
         const id = target instanceof Element ? target.closest<HTMLElement>("[data-entry]")?.dataset.entry : undefined;
         const item = id !== undefined && itemsById().get(id);
         inHand = item && isOccurrence(item) ? id : undefined;
@@ -415,6 +423,75 @@ export default function SpacesCalendarRoute(props: Props) {
     const overdue = taskTrayFilters(filter())?.overdue;
     return overdue ? taskTrayListHref(spaceHref, overdue) : undefined;
   };
+  const overdue = () => {
+    const known = navigation.loaded()?.snapshot.overdue;
+    return known && known.total > 0 && overdueHref() ? known : null;
+  };
+  const query = createMemo(() => spaceCalendarQuery(locale(), { columns: props.columns, tags: props.tags }));
+  const narrowed = () => narrowsCalendar(filter());
+  /** A menu in the head is open, or a statement of the line is being changed. */
+  const [choosing, setChoosing] = createSignal(false);
+  const [editing, setEditing] = createSignal(false);
+  /** The line takes its room from the calendar, so it comes and goes only while nothing is open or in the hand. */
+  const hasLine = createMemo<boolean>(
+    (before) => (choosing() || editing() || holding() ? before : narrowed() || overdue() !== null),
+    narrowed() || overdue() !== null,
+  );
+  /** The filter stays in the line while its last statement is being changed. */
+  const filtered = () => narrowed() || editing();
+  let time!: HTMLElement;
+  let line: HTMLElement | undefined;
+  /** What the person did last was in the line. */
+  let atLine = false;
+  onMount(() => {
+    const follow = ({ target }: Event) => {
+      atLine = editing() || (target instanceof Node && line !== undefined && line.contains(target));
+    };
+    for (const type of ["focusin", "pointerdown"]) document.addEventListener(type, follow, true);
+    onCleanup(() => {
+      for (const type of ["focusin", "pointerdown"]) document.removeEventListener(type, follow, true);
+    });
+    // What goes from the line takes the focus with it. The filter in the head is the nearest place that stays.
+    createEffect(
+      on(
+        () => [hasLine(), filtered(), overdue() !== null],
+        () =>
+          setTimeout(() => {
+            if (!atLine || editing() || document.activeElement !== document.body) return;
+            const name = t.calendarFilterBy({ count: Object.keys(calendarStateOf(filter()).filters).length });
+            [...time.querySelectorAll("button")].find((button) => button.getAttribute("aria-label") === name)?.focus();
+          }),
+        { defer: true },
+      ),
+    );
+  });
+  /**
+   * What a screen reader hears once the picture rests: that nothing is there, and with a filter how much is. The list of
+   * days without entries says so by itself.
+   */
+  const heard = createMemo(
+    () => {
+      const entries = count();
+      if (entries === undefined) return undefined;
+      const { from, to } = visible();
+      if (narrowed()) {
+        const text = entries === 0 ? t.calendarNothingFiltered : `${entries} ${t.calendarEntries({ count: entries })}`;
+        return { text, of: `${from} ${to} ${text}` };
+      }
+      return entries === 0 && place().step !== "list" ? { text: t.calendarFree, of: `${from} ${to}` } : undefined;
+    },
+    undefined,
+    { equals: (one, other) => one?.of === other?.of },
+  );
+  onMount(() =>
+    createEffect(() => {
+      const words = heard();
+      if (!words) return;
+      // The calendar tells of its days once it rests, and reads its new title out after that. This comes behind the title.
+      const timer = window.setTimeout(() => announce(words.text), 1_000);
+      onCleanup(() => window.clearTimeout(timer));
+    }),
+  );
 
   /* ---- Tasks without a place in the day ---- */
   const onDay = () => place().step === "day" && taskTrayFilters(filter()) !== null;
@@ -435,17 +512,28 @@ export default function SpacesCalendarRoute(props: Props) {
       </Show>
       <Canvas label={t.calendar} height="fill">
         <div class="sp-cal">
-          <CalendarToolbar
-            filter={filter()}
-            columns={props.columns}
-            tags={props.tags}
-            count={count()}
-            narrowed={narrowsCalendar(filter())}
-            overdue={navigation.loaded()?.snapshot.overdue}
-            overdueHref={overdueHref()}
-            onFilter={setFilter}
-          />
-          <div class="sp-cal-time" ref={watchHands}>
+          <Show when={hasLine()}>
+            <CalendarLine
+              ref={(element) => {
+                line = element;
+              }}
+              filter={filter()}
+              query={query()}
+              filtered={filtered()}
+              count={count()}
+              overdue={overdue()}
+              overdueHref={overdueHref()}
+              onFilter={setFilter}
+              onEditing={setEditing}
+            />
+          </Show>
+          <div
+            class="sp-cal-time"
+            ref={(element) => {
+              time = element;
+              watchHands(element);
+            }}
+          >
             <TimeCalendar
               label={t.calendar}
               accent={props.space.color}
@@ -487,6 +575,7 @@ export default function SpacesCalendarRoute(props: Props) {
               createKinds={CREATE_KINDS}
               eventMenu={eventMenu}
               {...changing}
+              headControls={<CalendarChoices filter={filter()} query={query()} onFilter={setFilter} onOpenChange={setChoosing} />}
               onCommandsChange={setCommands}
               controller={(next) => {
                 setController(next);
