@@ -227,11 +227,11 @@ export default function NatsScreen(props: NatsScreenProps) {
                       { title: t().storage, rest: true, cell: (row) => row.storage },
                     ]
                   : [
-                      { title: t().name, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.name, row.version] }) },
-                      { title: t().metadataStatus, width: { min: 140, default: 184 }, cell: (row) => worded(row.state) },
-                      { title: t().leader, width: { min: 90, default: 98 }, cell: (row) => row.leader, drop: true },
+                      { title: t().name, width: { min: 110, default: 126 }, cell: (row) => ({ lines: [row.name, row.version] }) },
+                      { title: t().metadataStatus, width: { min: 140, default: 180 }, cell: (row) => worded(row.state) },
+                      { title: t().leader, width: { min: 90, default: 99 }, cell: (row) => row.leader, drop: true },
                       { title: t().storage, width: { min: 140, default: 180 }, cell: (row) => row.storage, drop: true },
-                      { title: t().memory, width: { min: 80, default: 118 }, align: "end", cell: (row) => row.memory, drop: true },
+                      { title: t().memory, width: { min: 80, default: 115 }, align: "end", cell: (row) => row.memory, drop: true },
                       { title: t().streams, align: "end", cell: (row) => row.streams, drop: true },
                     ]
               }

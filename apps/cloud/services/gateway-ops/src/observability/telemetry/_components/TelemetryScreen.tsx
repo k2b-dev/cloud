@@ -169,7 +169,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
                   },
                   {
                     title: t().requests,
-                    width: { min: 90, default: 110 },
+                    width: { min: 90, default: 104 },
                     align: "end",
                     sort: sortHref("requests"),
                     cell: (row) => row.requests,

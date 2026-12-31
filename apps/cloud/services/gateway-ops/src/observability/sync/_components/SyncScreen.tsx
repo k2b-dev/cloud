@@ -315,9 +315,9 @@ export default function SyncScreen(props: SyncScreenProps) {
               columns={(
                 [
                   { title: t().app, width: { min: 120, default: 160 }, cell: (row) => row.name },
-                  { title: t().status, width: { min: 150, default: 170 }, cell: (row) => worded(row.state) },
-                  { title: t().syncConnection, width: { min: 110, default: 120 }, cell: (row) => row.connection, drop: true },
-                  { title: t().syncWorkers, width: { min: 70, default: 76 }, align: "end", cell: (row) => row.workers, drop: true },
+                  { title: t().status, width: { min: 150, default: 150 }, cell: (row) => worded(row.state) },
+                  { title: t().syncConnection, width: { min: 110, default: 114 }, cell: (row) => row.connection, drop: true },
+                  { title: t().syncWorkers, width: { min: 70, default: 73 }, align: "end", cell: (row) => row.workers, drop: true },
                   { title: t().syncDrifted, width: { min: 70, default: 99 }, align: "end", cell: (row) => row.drifted, drop: true },
                   { title: t().syncDroppedEvents, width: { min: 90, default: 164 }, align: "end", cell: (row) => row.dropped, drop: true },
                 ] satisfies Column<SyncAppView>[]
