@@ -35,6 +35,7 @@ const envelopeOnly: MessageDetail = {
   flags: [],
   keywords: [],
   hydrationStatus: "envelope",
+  attachmentsState: "loading",
   remoteAvailable: true,
   folderId: "Fold01",
   deletedOnServer: false,
@@ -490,6 +491,7 @@ test.skipIf(isServer)("an opened quoted block stays open when a live update refr
   const hydrated: MessageDetail = {
     ...envelopeOnly,
     hydrationStatus: "complete",
+    attachmentsState: "complete",
     plainText: "Sounds good.\n\nOn Monday Ada wrote:\n> Shall we meet on Friday?",
     sourceAvailable: true,
   };
@@ -659,6 +661,7 @@ test.skipIf(isServer)("the reader follows every switch to another conversation a
       id: `Msg00${index}`,
       subject: `Subject ${index}`,
       hydrationStatus: "complete",
+      attachmentsState: "complete",
       plainText: `Body ${index}`,
       sourceAvailable: true,
     };
@@ -760,6 +763,7 @@ test.skipIf(isServer)("under Automatic the HTML frame stays mounted while the th
   const both: MessageDetail = {
     ...envelopeOnly,
     hydrationStatus: "complete",
+    attachmentsState: "complete",
     contentType: "multipart/alternative",
     plainText: "Plain numbers.",
     sanitizedHtml: "<p>HTML numbers.</p>",

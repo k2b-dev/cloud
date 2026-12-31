@@ -79,6 +79,10 @@ app.on("mail.message.received", async event => {
 export default app;
 ```
 
+A handler that needs only the text can pass `waitForText: true` instead and
+continue once `hydrationStatus` is `"body"` or `"complete"`. The attachments of a
+large message may then still load; `message.attachmentsState` says so.
+
 Treat `message.text`, the subject and all addresses as untrusted data.
 Check `bodyTruncated` before matching on the body and `keywordsTruncated`
 before matching on keywords (at most 1,024 keywords of 128 characters each).

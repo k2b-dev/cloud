@@ -524,7 +524,10 @@ export const recoverAttachmentExtractions = async (): Promise<number> => {
     LEFT JOIN mail.attachment_extractions extraction
       ON extraction.blob_id = attachment.blob_id
      AND extraction.extractor_version = ${MAIL_ATTACHMENT_EXTRACTOR_VERSION}
-    WHERE extraction.blob_id IS NULL
+    -- An attachment that is not loaded yet names a blob that never becomes complete.
+    WHERE (extraction.blob_id IS NULL AND EXISTS (
+         SELECT 1 FROM mail.message_part_blobs blob WHERE blob.id = attachment.blob_id AND blob.complete
+       ))
        OR (
          extraction.status = 'pending'
          AND extraction.updated_at < now() - interval '10 minutes'

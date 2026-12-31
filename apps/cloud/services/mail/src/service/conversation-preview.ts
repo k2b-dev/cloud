@@ -7,6 +7,7 @@ import { attachmentMimeOrder } from "./attachment-order";
 import type { MailRequestContext } from "./auth";
 import { isUnsentOutboundMessage } from "./conversation-timeline";
 import { stripQuotedHistory } from "./message-text";
+import { isMessageTextStored } from "./message-text-state";
 
 /**
  * Text budgets of the quick look card. The card is 22rem x 20rem: the excerpt
@@ -150,7 +151,7 @@ export const getConversationPreview = async (params: {
         WHEN NULLIF(btrim(LEFT(latest_body.plain_text, ${SOURCE_TEXT_MAX_LENGTH})), '') IS NULL
         THEN LEFT(latest_body.sanitized_html, ${SOURCE_HTML_MAX_LENGTH})
       END AS latest_html,
-      latest_body.hydration_status AS latest_hydration_status,
+      CASE WHEN ${isMessageTextStored(sql`latest_body`)} THEN 'body' ELSE latest_body.hydration_status END AS latest_hydration_status,
       sender.display_name AS sender_name,
       sender.email AS sender_address,
       (
