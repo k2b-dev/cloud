@@ -27148,6 +27148,10 @@
 .k2-ui .k2-table[data-pairs] tr[data-more] .k2-row-l2 {
   display: var(--k2-pair-under);
 }
+/* loading rows with a face take their least height from the rows of a list: here it is the height of the table's rows */
+.k2-ui .k2-table[data-pairs] tr[data-more] .k2-loading {
+  --k2-h-row2: var(--k2-pair-row);
+}
 .k2-ui .k2-table[data-pairs][data-lines] td[data-expand-cell] > .k2-row-expand {
   top: var(--k2-pair-middle);
 }
