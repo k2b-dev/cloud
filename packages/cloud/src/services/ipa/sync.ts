@@ -2,6 +2,7 @@ import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
+import { deletePerson } from "../account-lifecycle/delete-person";
 import { calculateIpaProfileFromGroupNames, parseIpaAccountTransitionPolicy, parseIpaMatchMode } from "../account-model";
 import { listUsableAdmins, lockAdmins, losesAdminInvariant, withAccountAdminTransaction } from "../accounts/admin-guard";
 import { ordinaryAccountIdentity } from "../accounts/identity";
@@ -56,7 +57,7 @@ const recordIpaLock = async (db: typeof sql, userId: string, observedAt: string)
 
 /** A changed owner or a newer directory lock supersedes an older transition plan. */
 const transitionSuperseded = async (db: typeof sql, userId: string, observedAt: string): Promise<boolean> => {
-  const [account] = await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid AND source='freeipa' FOR UPDATE`;
+  const [account] = await db`SELECT id FROM auth.users WHERE id = ${userId}::uuid AND source='freeipa' FOR NO KEY UPDATE`;
   if (!account) return true;
   const [row] = await db<{ locked: boolean }[]>`
     SELECT EXISTS (SELECT 1 FROM auth.users WHERE id = ${userId}::uuid AND status <> 'active'
@@ -706,7 +707,7 @@ export const syncFromIpa = async (runtime: IpaSyncRuntime = {}): Promise<void> =
             reason: "missing_from_ipa_sync_scope",
           },
         });
-        await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+        await deletePerson(tx, userId);
         expiredAdminTransition ||= !!expiredAdmin;
         scopeTransitions += 1;
         continue;
@@ -1023,7 +1024,7 @@ const reconcileOutOfScopeUser = async (params: {
             : params.reason,
           meta: params.meta ?? {},
         });
-        await tx`DELETE FROM auth.users WHERE id = ${params.userId}::uuid`;
+        await deletePerson(tx, params.userId);
         return;
       }
 

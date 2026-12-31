@@ -1,7 +1,9 @@
 import { sql } from "../../runtime/clients";
 import type { RequestAuthority } from "../../server/middleware/auth";
+import { delegateSessionToAccount } from "../../services/identity";
 import { invocationAuthorityFromRequest } from "../../services/identity/invocation-authority";
 import { resolveIssuanceAuthority } from "../../services/identity/issue-invocation";
+import { serviceAccounts } from "../../services/service-accounts";
 import { loadCurrentUser } from "../../services/session/user";
 import { createAiShortId } from "../short-id";
 import { addMandate } from "./agents.test-fixture";
@@ -66,4 +68,63 @@ export const asAccount = async (accountId: string, personId?: string): Promise<R
   );
   if (!authority) throw new Error("The account cannot act");
   return authority;
+};
+
+/**
+ * Every way in which something acts with the rights of a person: whether it is the person themselves, and which sign-in of
+ * Cloud it shows. Without `signIn` something stands between the sign-in and the chat.
+ */
+export const WAYS = {
+  browser: { inPerson: true, signIn: "session" },
+  phone: { inPerson: true, signIn: "mobile" },
+  "OAuth program": { inPerson: false, signIn: "oauth" },
+  "API key": { inPerson: false, signIn: "api_key" },
+  "own agent": { inPerson: false },
+  "own account beside a session": { inPerson: false },
+  "passed on by an app": { inPerson: false },
+  "work that Cloud calls a session": { inPerson: false },
+} as const satisfies Record<string, { inPerson: boolean; signIn?: string }>;
+export type Way = keyof typeof WAYS;
+
+/** The request of this person in each of these ways. `agentAccountId` is the account of their own agent. */
+export const inEveryWay = async (userId: string, agentAccountId: string): Promise<Record<Way, RequestAuthority>> => {
+  const browser = await inBrowser(userId);
+  if (browser.actor.kind !== "user") throw new Error("A person signs in as a person");
+  const byAgent = await asAccount(agentAccountId, userId);
+  const key = await serviceAccounts.createUserDelegated({ name: "Example key", delegatedUserId: userId });
+  if (!key.ok || byAgent.actor.kind !== "service_account" || !byAgent.actor.delegatedUser) throw new Error("The account is missing");
+  return {
+    browser,
+    phone: { ...browser, actor: { ...browser.actor, sessionKind: "app" } },
+    "OAuth program": {
+      ...browser,
+      actor: { ...browser.actor, oauthScopes: ["read", "write"] },
+      credentialKind: "oauth",
+      credentialProof: { kind: "oauth", payload: { client_id: "cloud-cli" } },
+      scopes: ["read", "write"],
+    },
+    "API key": {
+      actor: {
+        kind: "service_account",
+        serviceAccount: key.data,
+        delegatedUser: byAgent.actor.delegatedUser,
+        scopes: [],
+        unscoped: true,
+      },
+      accessSubject: { type: "user", userId },
+      credentialKind: "api_key",
+      credentialProof: { kind: "api_key", credentialId: crypto.randomUUID() },
+      scopes: [],
+    },
+    "own agent": byAgent,
+    // A session and an account at once: the kind of sign-in alone would say that the person sits there.
+    "own account beside a session": delegateSessionToAccount(browser, key.data),
+    "passed on by an app": await passedOn(browser),
+    "work that Cloud calls a session": {
+      actor: browser.actor,
+      accessSubject: browser.accessSubject,
+      credentialKind: "session",
+      scopes: [],
+    },
+  };
 };

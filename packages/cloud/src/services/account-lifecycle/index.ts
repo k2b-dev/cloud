@@ -19,6 +19,7 @@ import { providers } from "../providers";
 import { session } from "../session";
 import { get as getSetting } from "../settings";
 import { writeDeletedAccountAudit } from "./audit";
+import { deletePerson } from "./delete-person";
 import type { AccountLifecycleNotificationSender } from "./notification-sender";
 
 const log = logger("auth:lifecycle");
@@ -399,7 +400,7 @@ export const accountLifecycle = {
             async (tx) => {
               // The directory deletion already succeeded. A concurrent renewal
               // cannot leave an administrator backed by a deleted directory identity.
-              const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR UPDATE`;
+              const [current] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='freeipa' FOR NO KEY UPDATE`;
               if (!current) return false;
               await writeDeletedAccountAudit({
                 db: tx,
@@ -414,7 +415,7 @@ export const accountLifecycle = {
                   reason: "ipa_account_expired",
                 },
               });
-              await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+              await deletePerson(tx, userId);
               return true;
             },
           );
@@ -497,7 +498,7 @@ export const accountLifecycle = {
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='guest'
-              AND account_expires<=clock_timestamp() FOR UPDATE`;
+              AND account_expires<=clock_timestamp() FOR NO KEY UPDATE`;
             if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
@@ -509,7 +510,7 @@ export const accountLifecycle = {
               previousProfile: "guest",
               reason: "guest_expired_deleted",
             });
-            await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+            await deletePerson(tx, userId);
             return true;
           },
         );
@@ -554,7 +555,7 @@ export const accountLifecycle = {
           { action: "accounts.lifecycle.expire", target: { type: "user", id: userId }, forced: true },
           async (tx) => {
             const [expired] = await tx`SELECT id FROM auth.users WHERE id=${userId}::uuid AND source='core' AND profile='user'
-              AND account_expires<=clock_timestamp() FOR UPDATE`;
+              AND account_expires<=clock_timestamp() FOR NO KEY UPDATE`;
             if (!expired) return false;
             await writeDeletedAccountAudit({
               db: tx,
@@ -566,7 +567,7 @@ export const accountLifecycle = {
               previousProfile: "user",
               reason: "local_user_expired_deleted",
             });
-            await tx`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+            await deletePerson(tx, userId);
             return true;
           },
         );

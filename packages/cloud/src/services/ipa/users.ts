@@ -4,6 +4,7 @@ import { coreUserEventPublisher } from "../../events/core-user-created";
 import { sql } from "../../runtime/clients";
 import { freeipa } from "../../server/services";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
+import { deletePerson } from "../account-lifecycle/delete-person";
 import { ACCOUNT_SOURCE_OWNED, coreMayWriteAccount } from "../account-source/fence";
 import { adminMutation } from "../accounts/admin-guard";
 import { remoteAdminMutation } from "../accounts/admin-remote";
@@ -956,7 +957,7 @@ export const deleteUser = async (params: {
         freeIpaUserAlreadyMissing: provider === "ipa" ? ipaDeleteNotFound : false,
       },
     });
-    await tx`DELETE FROM auth.users WHERE id = ${id}`;
+    await deletePerson(tx, id);
     return { ok: true, data: undefined };
   };
   if (provider !== "ipa") return adminMutation({ action: "accounts.user.delete", actor, target: { type: "user", id } }, commit);

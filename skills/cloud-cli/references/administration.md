@@ -19,6 +19,12 @@ The default login includes `read` and `write` for routine diagnostics and settin
 - `cld admin service-accounts keys list --json` lists every API key with its account and owner. Name an account to see only its keys. Confirm the owner before `keys revoke ACCOUNT KEY_ID --yes`.
 - `disable ACCOUNT --yes` stops every key, secret and token of the account at once. For an account of a person or an object, pass the ID. It refuses the account with which an app signs in (use `cld admin app-credentials disable APP --yes`) and an account of Code (stop the Code under **Administration → Code**). `enable` brings back no revoked or expired key. An account that waits for its app cannot be enabled by hand.
 
+## Agents that nobody manages
+
+- `cld admin agents list --unmanaged --json` lists the shared agents at which no person who can sign in has "Manage". It shows `id`, `name` and `kind`, and nothing of their content.
+- `cld admin agents add-manager AGENT_ID --user PERSON --yes` gives one person "Manage". Get explicit authorization that names the agent and the person. The audit log keeps every use.
+- HTTP 409 means that somebody manages the agent. Ask one of its managers to add the person. There is no way around it for an administrator.
+
 ## Settings and secrets
 
 - Inspect `cld admin settings list` and `cld admin settings show KEY` for types and presence. They omit values. Use `--app ID` for application settings. Omit it for the platform catalog.

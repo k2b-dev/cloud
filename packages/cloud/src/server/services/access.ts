@@ -462,8 +462,19 @@ const ACCESS_DIRECTORY_TABLES = [
   "settings.entries",
 ] as const;
 
+/** What the transaction did before it locks the directory, or does with it later. */
+type DirectoryUse = {
+  /**
+   * The transaction already holds rows that a writer of the directory can need, such as the chats of an agent. Then it
+   * never waits in the queue of a table: that writer would wait for the rows, and PostgreSQL would end one of the two.
+   */
+  holdsRows?: boolean;
+  /** The transaction deletes an account, which takes it out of its groups. Two that keep them as they are would block each other. */
+  endsServiceAccount?: boolean;
+};
+
 /** Acquire the whole authority set without retaining partial locks while waiting on a writer. */
-const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
+const lockAccessDirectory = async (db: AccessDb, { holdsRows, endsServiceAccount }: DirectoryUse): Promise<void> => {
   const [settings] = await db<{ timeout: number; isolation: string }[]>`SELECT setting::int AS timeout,
     current_setting('transaction_isolation') AS isolation FROM pg_settings WHERE name = 'statement_timeout'`;
   if (!settings || settings.isolation !== "read committed") throw new Error("Access mutations require a READ COMMITTED transaction");
@@ -476,7 +487,8 @@ const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
       for (const table of ACCESS_DIRECTORY_TABLES) {
         blockedTable = table;
         // Identifiers come exclusively from the platform's constant table list.
-        await db.unsafe(`LOCK TABLE ${table} IN SHARE MODE NOWAIT`);
+        const mode = endsServiceAccount && table === "auth.service_account_groups" ? "SHARE ROW EXCLUSIVE" : "SHARE";
+        await db.unsafe(`LOCK TABLE ${table} IN ${mode} MODE NOWAIT`);
       }
       await db`RELEASE SAVEPOINT access_mutation_directory`;
       return;
@@ -489,6 +501,10 @@ const lockAccessDirectory = async (db: AccessDb): Promise<void> => {
     }
     const remaining = Math.ceil(deadline - performance.now());
     if (remaining <= 0) throw new AccessMutationBusyError();
+    if (holdsRows) {
+      await Bun.sleep(Math.min(remaining, 25));
+      continue;
+    }
     await db`SAVEPOINT access_mutation_directory_wait`;
     try {
       await db`SELECT set_config('statement_timeout', ${String(remaining)}, true)`;
@@ -529,13 +545,14 @@ export class AccessMutationBusyError extends HTTPException {
  * Use READ COMMITTED. Wait for directory maintenance before taking identity locks, within half the
  * ordinary request budget (or the caller's shorter timeout). Identity row
  * contention still aborts immediately to avoid account-deletion cascade inversions.
+ * A transaction that must lock its target first says so with `holdsRows`.
  */
 export const lockAccessMutationAuthority = async (
-  params: { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery },
+  params: { subject: AccessSubject | null; principal?: Principal; accessId?: string | SQLQuery } & DirectoryUse,
   db: AccessDb,
 ): Promise<boolean> => {
   try {
-    await lockAccessDirectory(db);
+    await lockAccessDirectory(db, params);
 
     const { subject, principal, accessId } = params;
     const [entry] = accessId

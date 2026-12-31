@@ -52,7 +52,15 @@ export const auditRows = (
           ? principalLabel({ principal: { type: "service_account", serviceAccountId: target.id ?? "" }, displayName: target.label }, locale)
           : (target.label ?? target.id ?? "–");
   const targetKind = (type: string | null) =>
-    type === "user" ? t.userTarget : type === "group" ? t.groupTarget : type === "ai_approval" ? t.approvalTarget : (type ?? t.targetType);
+    type === "user"
+      ? t.userTarget
+      : type === "group"
+        ? t.groupTarget
+        : type === "ai_approval"
+          ? t.approvalTarget
+          : type === "core.agent"
+            ? t.agentTarget
+            : (type ?? t.targetType);
   // Reuse the two formatters for the page. A calendar day can be 23 or 25 hours in the reader's zone.
   const day = new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "short", day: "numeric" });
   const clock = new Intl.DateTimeFormat("en-GB", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });

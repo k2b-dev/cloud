@@ -25,6 +25,7 @@ import * as connectionState from "../../../packages/cloud/src/runtime/connection
 import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
+import { deletePerson } from "../../../packages/cloud/src/services/account-lifecycle/delete-person";
 import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
 import { historyActorLabel } from "../../../packages/cloud/src/shared";
@@ -393,9 +394,14 @@ databaseSuite()("an application with a database role of its own", () => {
       for (const statement of [...writes, ...[...AGENT_TABLES, "ai.agents"].map((name) => `SELECT 1 FROM ${name}`)])
         expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
       // The role may write any grant, and has no right to look for agents. The rule asks for it.
-      const level = (permission: "admin" | "write") => refused(() => updateAccess({ id: grant!.id, permission }));
+      const level = (permission: "admin" | "write" | "read") => refused(() => updateAccess({ id: grant!.id, permission }));
       expect(await level("write")).toBe("23514");
       expect(await level("admin")).toBeNull();
+      // Now this person is the last one who manages the agent, and only their removal from Cloud changes that.
+      expect(await level("read")).toBe("23514");
+      expect(await refused(() => application`DELETE FROM auth.access WHERE id = ${grant!.id}::uuid`)).toBe("23514");
+      expect(await refused(() => sql.begin((tx) => deletePerson(tx, user.userId)))).toBeNull();
+      expect(await sql`SELECT 1 FROM ai.agent_access WHERE agent_id = ${team.id}::uuid`).toHaveLength(0);
       expect(
         await refused(() => application`UPDATE auth.service_accounts SET managed_for_id = 'other' WHERE id = ${team.accountId}::uuid`),
       ).toBe("23514");
