@@ -221,28 +221,19 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
-  test(`${width}: a table in a section keeps its headings above its first row`, async () => {
-    await withPage({ address: "/orders?owner=mira", tiles: 1, list: "section" }, width, async (page) => {
-      const places = await page.evaluate(() => {
-        const table = [...document.querySelectorAll(".k2-sec .k2-table")].find((element) => element.getClientRects().length > 0)!;
-        const heads = table.querySelector("thead")!.getBoundingClientRect();
-        return { heads: Math.round(heads.bottom), row: Math.round(table.querySelector("tbody tr")!.getBoundingClientRect().top) };
-      });
-      expect(places.heads).toBe(places.row);
-    });
-  }, 30_000);
-
-  test(`${width}: the headings of a table that an application draws stay under the search`, async () => {
-    for (const address of ["/orders", "/orders?owner=mira"])
-      await withPage({ address, tiles: 1, list: "drawing" }, width, async (page) => {
-        await wheel(page, 900);
-        const heads = await page.evaluate(() => {
-          const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top;
-          return Math.round(document.querySelector("#drawing th")!.getBoundingClientRect().top - view);
+  test(`${width}: the headings of a table in a section, and of one that an application draws, stay under the search`, async () => {
+    for (const list of ["section", "drawing"] as const)
+      for (const address of ["/orders", "/orders?owner=mira"])
+        await withPage({ address, tiles: 1, list }, width, async (page) => {
+          await wheel(page, 900);
+          const heads = await page.evaluate(() => {
+            const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top;
+            const all = [...document.querySelectorAll(".k2-sec thead, #drawing th")];
+            return Math.round(all.find((head) => head.getClientRects().length > 0)!.getBoundingClientRect().top - view);
+          });
+          const seen = await look(page);
+          expect(heads, `${list} ${address}`).toBe(seen.searchInView ? seen.bar.bottom : 0);
         });
-        const seen = await look(page);
-        expect(heads).toBe(seen.searchInView ? seen.bar.bottom : 0);
-      });
   }, 30_000);
 
   test(`${width}: a filter set in the middle of the list, and its removal, move no row`, async () => {

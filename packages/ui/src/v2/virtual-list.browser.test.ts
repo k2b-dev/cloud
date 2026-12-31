@@ -2753,10 +2753,13 @@ for (const mode of ["list", "table", "tree"] as const)
     });
   });
 
-test("a small overhang in a full-height table keeps the window on the surrounding pane", async () => {
+test.each([
+  ["wider than its frame", "auto"],
+  ["that fits its frame", "clip"],
+])("a small overhang in a full-height table %s keeps the window on the surrounding pane", async (_, overflow) => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
     const frame = scroller(page, true);
-    // As in the Files admin screen, a section wraps the table and the frame can scroll sideways.
+    // As in the Files admin screen, a section wraps the table; the frame of a wide one can scroll sideways.
     await frame.evaluate((element) => {
       const section = document.createElement("section");
       element.before(section);
@@ -2765,11 +2768,12 @@ test("a small overhang in a full-height table keeps the window on the surroundin
     await page.addStyleTag({
       content: `
       .k2-table-scroll { position: relative }
+      ${overflow === "auto" ? ".k2-table { min-width: calc(100% + 40px) !important }" : ""}
       .k2-table-scroll::after { content: ""; position: absolute; bottom: -3px; height: 3px; width: 1px }
     `,
     });
     await settled(page);
-    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe(overflow);
     expect(await frame.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(3);
     await scroll(page, 100000);
     const rows = page.locator("tbody tr[data-virtual-index]");

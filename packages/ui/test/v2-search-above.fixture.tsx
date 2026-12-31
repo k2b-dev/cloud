@@ -141,7 +141,9 @@ export function SearchAbove(props: SearchAboveScene) {
                 <table id="drawing" style={{ "border-spacing": 0 }}>
                   <thead>
                     <tr>
-                      <th style={{ position: "sticky", top: "var(--k2-list-top, 0px)", height: "34px", background: "white" }}>Number</th>
+                      <th style={{ position: "sticky", top: "var(--k2-table-offset, 0px)", height: "34px", background: "white" }}>
+                        Number
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -160,7 +162,7 @@ export function SearchAbove(props: SearchAboveScene) {
               <Section title="Latest orders">
                 <Table
                   label="Latest orders"
-                  rows={rows().slice(0, 5)}
+                  rows={rows().slice(0, 60)}
                   rowKey={(order) => order.number}
                   columns={[
                     { title: "Number", width: { fixed: 160 }, cell: (order) => order.number },

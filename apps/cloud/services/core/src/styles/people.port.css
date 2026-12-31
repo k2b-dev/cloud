@@ -116,7 +116,7 @@
 
 /* ── the list: its column head stays in view under the search, and the rows and the groups' heads scroll under it ── */
 .pl-list {
-  --pl-top: var(--k2-list-top, 0px);
+  --pl-top: var(--k2-table-offset, 0px);
 }
 .pl-list > .pl {
   position: sticky;
@@ -126,6 +126,7 @@
 }
 .pl-list > .pl-under {
   --k2-list-top: calc(var(--pl-top) + 36px);
+  --k2-table-offset: var(--k2-list-top);
 }
 :is(.pl-cols, .pl-row) {
   display: grid;
