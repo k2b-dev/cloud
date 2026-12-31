@@ -1,0 +1,62 @@
+/* The white field of a segmented control glides to a new choice (internal/segmented-glide.ts). Only a choice by a person
+ * sets these attributes, for as long as the glide lasts; a page at rest has none of them. The file ships like
+ * segmented-tokens.css, in the v1 sheet and with v2.css, and also in base.css, for every place that draws the control. */
+
+@keyframes k2-seg-glide-move {
+  from {
+    transform: translate(var(--k2-seg-from-x), var(--k2-seg-from-y)) scale(var(--k2-seg-from-w), var(--k2-seg-from-h));
+  }
+}
+
+/* the scale would bend the corners: they keep their size while the width changes */
+@keyframes k2-seg-glide-corner {
+  from {
+    border-radius: calc(var(--k2-seg-value-radius) / var(--k2-seg-from-w)) / calc(var(--k2-seg-value-radius) / var(--k2-seg-from-h));
+  }
+}
+
+/* one stacking context for the control, so the field lies below the words of every value it passes */
+[data-k2-seg-gliding] {
+  isolation: isolate;
+}
+
+/* the words change their colour in the time of the glide; the backgrounds change at once */
+[data-k2-seg-gliding] > * {
+  transition: color var(--k2b-motion-base, 180ms) var(--k2b-ease-rise, cubic-bezier(0.2, 0.8, 0.2, 1)) !important;
+}
+
+/* `z-index: auto`, also with the focus: the ring stays over the field and no value covers the words it passes */
+[data-k2-seg-glide]:is(
+    [aria-checked="true"],
+    [aria-pressed="true"],
+    [aria-current]:not([aria-current="false"]),
+    [data-selected="true"],
+    :has(> input:checked)
+  ) {
+  /* the field is as large as its value: a button of a head is not positioned by itself */
+  position: relative;
+  z-index: auto !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-k2-seg-glide]:is(
+    [aria-checked="true"],
+    [aria-pressed="true"],
+    [aria-current]:not([aria-current="false"]),
+    [data-selected="true"],
+    :has(> input:checked)
+  )::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--k2-seg-value-radius);
+  background: var(--k2-seg-chosen);
+  box-shadow: var(--k2-seg-shadow);
+  transform-origin: 0 0;
+  pointer-events: none;
+  animation:
+    k2-seg-glide-move var(--k2b-motion-base, 180ms) var(--k2b-ease-rise, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    k2-seg-glide-corner var(--k2b-motion-base, 180ms) var(--k2b-ease-rise, cubic-bezier(0.2, 0.8, 0.2, 1));
+}

@@ -471,12 +471,13 @@ export const shippedV2Css = (css: string, parts = v2Parts()): string => {
 
 /**
  * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written
- * the look of a segmented control, which v1 reads too, and the stylesheets of the chart and of the time calendar, so all
+ * the look and the glide of a segmented control, which v1 has too, and the stylesheets of the chart and of the time calendar, so all
  * three also stand in a page that loads only v2.css.
  */
 export const V2_SHEET_SOURCES = [
   { path: "src/v2/v2.css", islands: true },
   { path: "src/styles/segmented-tokens.css", islands: false },
+  { path: "src/styles/segmented-glide.css", islands: false },
   { path: "src/styles/chart.css", islands: false },
   { path: "src/v2/time-calendar/time-calendar.css", islands: false },
 ] as const;

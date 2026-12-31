@@ -16,6 +16,7 @@ import { DEFAULT_ICON_GROUPS } from "../inputs/icon-options";
 import { searchIconOptions } from "../inputs/icon-search";
 import { localizedIconOptions } from "../inputs/icon-texts";
 import { revealInScroller } from "../internal/reveal-in-scroller";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { usePopover } from "./behavior/popover";
@@ -227,6 +228,7 @@ export const IconInput = (incoming: IconInputProps) => {
           <groups.Root
             ref={(element) => {
               strip = element;
+              segmentedGlide(element);
             }}
             class="k2-seg k2-icons-groups"
             aria-label={t().filterIcons}

@@ -23,6 +23,7 @@ import { KeyedFor } from "../internal/keyed-for";
 import { watchMenuGroups } from "../internal/menu-groups";
 import { standAbovePopover } from "../internal/open-layers";
 import { optionDescription } from "../internal/option-description";
+import { segmentedGlide } from "../internal/segmented-glide";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { Button, type ButtonProps, type ButtonSize, type ButtonVariant, iconTitle } from "./Button";
@@ -563,7 +564,11 @@ export function DropdownItems(props: {
                     </KeyedFor>
                   }
                 >
-                  <div class={(current() as DropdownSection).layout === "tiles" ? "k2b-dropdown__tiles" : "k2b-dropdown__row"}>
+                  <div
+                    // a row of choices is drawn as a segmented control
+                    ref={segmentedGlide}
+                    class={(current() as DropdownSection).layout === "tiles" ? "k2b-dropdown__tiles" : "k2b-dropdown__row"}
+                  >
                     <KeyedFor each={(current() as DropdownSection).items} by={(row) => row.label}>
                       {renderItem}
                     </KeyedFor>

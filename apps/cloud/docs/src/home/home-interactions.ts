@@ -1,3 +1,5 @@
+import { segmentedGlide } from "@k2b/ui/v2";
+
 /*
  * The browser half of the landing page. The server renders every choice; this only moves it:
  * a button `[data-home-switch=<group>][data-index=<n>]` presses itself, shows panel n of every
@@ -48,6 +50,8 @@ const switchOf = (target: EventTarget | null) =>
 
 /** Wires the page below `root`; returns the function that removes every listener again. */
 export function connectHome(root: HTMLElement) {
+  // the switches are drawn here as segmented controls, so their field glides as in every other
+  for (const track of root.querySelectorAll<HTMLElement>(".legend, .switch")) segmentedGlide(track);
   const select = (button: HTMLElement | null) => {
     const group = button?.dataset.homeSwitch;
     if (button && group) choose(root, group, Number(button.dataset.index));

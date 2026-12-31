@@ -6,6 +6,7 @@ import {
   isChartDatum,
   sameChartDatum,
 } from "../charts/core/inspection";
+import { startSegmentedChoice, wireSegmentedGlide } from "../internal/segmented-glide";
 import { prefersReducedMotion } from "../motion";
 import type { inspectChart as InspectChart } from "./chart-inspection-mount";
 
@@ -193,6 +194,11 @@ export function mountBalanceFlowController(
       if (!target || target.disabled) return;
       if (target.dataset.balanceStep) move(Number(target.dataset.balanceStep));
       if (target.dataset.balanceView) {
+        // the two views are drawn as a segmented control, which this script marks itself
+        if (target.parentElement) {
+          wireSegmentedGlide(target.parentElement);
+          startSegmentedChoice(target.parentElement);
+        }
         inspection?.close();
         const table = target.dataset.balanceView === "table";
         root.dataset.view = table ? "table" : "chart";
