@@ -286,13 +286,19 @@ if (process.env.SPACES_CLI_CHILD !== "1") {
             recurrenceId: "2027-04-06T07:00:00.000Z",
           });
 
-          for (const args of [
-            [changed.shortId],
-            [series.shortId, "--occurrence", "2027-03-30T09:00:00+02:00"],
-            [series.shortId, "--occurrence", "2027-04-13T09:00:00+02:00", "--following"],
+          const following = [series.shortId, "--occurrence", "2027-04-13T09:00:00+02:00", "--following"];
+          const asRead = ["--expected-recurrence", "FREQ=WEEKLY;COUNT=5", "--expected-start", "2027-03-16T09:00:00+01:00"];
+          for (const { args, says } of [
+            { args: [changed.shortId], says: "Deleted" },
+            { args: [series.shortId, "--occurrence", "2027-03-30T09:00:00+02:00"], says: "Deleted" },
+            { args: [...following, ...asRead], says: "Deleted" },
+            // Its answer was lost, so it is sent again, also with what was read before the first try.
+            { args: [...following, ...asRead], says: "Nothing changed" },
+            { args: following, says: "Nothing changed" },
           ]) {
             const removed = await cld(["spaces", "rm", ...args, "--yes"], terminal);
             expect(removed.exitCode, removed.stderr).toBe(0);
+            expect(removed.stdout).toContain(says);
           }
 
           const [left] = await sql<{ rrule: string; exdate: string[] }[]>`

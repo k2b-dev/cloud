@@ -547,6 +547,7 @@ export default function ModelDetail(props: {
               { title: t().colPrice, width: { min: 120, default: 150 }, drop: true, cell: (variant) => priceText(variant.pricing) },
               {
                 title: t().colUse,
+                rest: true,
                 cell: (variant) =>
                   [...variantSlots(variant.id).map((slot) => aiSlotLabel(t(), slot)), ...(variant.showInPicker ? [] : [t().shownNo])].join(
                     " · ",
