@@ -4581,12 +4581,12 @@
   /* Match the click passed on by Table's openRow. A control in another cell keeps its own target. */
   .k2-ui .k2-row:not([data-pending]):has(> .k2-row-open:hover),
   .k2-ui .k2-table tr[data-open]:hover:not([data-pending]):not(
-    :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover)
+    :has(a:not(.k2-row-open):hover, button:not(.k2-row-open):hover, input:not(.k2-row-open):hover, label:not(.k2-row-open):hover, select:not(.k2-row-open):hover, textarea:not(.k2-row-open):hover, [role="menu"]:not(.k2-row-open):hover, [popover]:not(.k2-row-open):hover, .k2-tree-chev[data-branch]:not(.k2-row-open):hover, td[data-actions]:hover)
   ) {
     --k2-row-underlined: underline;
     --k2-row-underline: currentColor;
   }
-  .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-table td[data-row-menu], .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
+  .k2-ui :is(.k2-row-end, .k2-row-time, .k2-cell-line, .k2-cell-line > .k2-tools, .k2-row-end > .k2-tools)
     > .k2-btn:hover:not(:disabled, [aria-disabled="true"], [data-variant="primary"], [data-variant="ai"]) {
     background: var(--k2-n100);
   }
@@ -5337,23 +5337,15 @@
   .k2-ui .k2-table:not([data-select-row]) .k2-row-actions > .k2-btn:not(:hover, :focus-visible, [aria-pressed]) > .k2-icon {
     opacity: 0.75;
   }
-  /* the row's "…" beside them answers the same way, without a box of its own */
-  .k2-ui .k2-table td[data-row-action] + td[data-row-menu] > .k2-btn[data-icon-only]:hover:not(:disabled) {
-    background: transparent;
-    color: var(--k2-text);
-  }
 }
-/* the column of the rows' "…" (Table menu): as wide on every row; its button stands
-   in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
+/* the column of the rows' "…" (Table menu): as wide on every row; its button fills the cell (below) */
 .k2-ui .k2-table col[data-row-menu] {
   width: 44px;
 }
 .k2-ui .k2-table :is(td, th)[data-row-menu] {
   width: 44px;
   box-sizing: border-box;
-  padding: 0 calc(var(--k2-edge) - 10px) 0 0;
-  vertical-align: middle;
-  text-align: right;
+  padding: 0;
 }
 /* its head is the head row's end: the head's line runs on under it (also where its row is the last, `tr:last-child td`) */
 .k2-ui .k2-table > thead > tr > td[data-row-menu] {
@@ -5367,22 +5359,189 @@
   padding-block: 0;
   border-bottom: 0;
 }
-.k2-ui .k2-table td[data-row-menu] > .k2-btn {
-  /* a block of its own, so the cell centres its box, not a line of text around it */
-  display: flex;
-  margin: -8px 0 -8px auto;
-  color: var(--k2-subtle);
+/* What the colours of a row's actions and of its "…" follow in each theme. In dark the open row already stands in the
+   app's colour, so a very pale colour gives a tint that is a little less light, the red goes further towards the text,
+   and a pressed action is white: words and symbols then keep 4.5:1 with every colour (cell-actions.browser.test.ts). A
+   browser without relative colours cannot tell a pale colour, so there every tint is a little darker. */
+.k2-ui .k2-table {
+  --k2-act-app: var(--k2-app, var(--k2-blue));
+  --k2-act-bad: 70%;
+  --k2-act-pressed: var(--k2-text);
 }
-/* the "…" always shows in the quiet colour; it gets darker under the pointer and while its menu is open */
-.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn {
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+  .k2-ui.dark .k2-table,
+  .k2-ui[data-theme="dark"] .k2-table {
+    --k2-act-app: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 80%, #000000);
+    --k2-act-bad: 35%;
+    --k2-act-pressed: #ffffff;
+  }
+}
+@supports (color: oklch(from red l c h)) {
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+    .k2-ui.dark .k2-table,
+    .k2-ui[data-theme="dark"] .k2-table {
+      --k2-act-app: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.82) c h);
+    }
+  }
+}
+/* Actions in a row (Column actions, cell-actions.tsx) and its "…" (Table menu). Each fills its part of the cell from line
+   to line and as high as the row, and never makes a row higher: what takes the tint is what takes the press, to the
+   pixel. The first pixel of a cell is the line between two columns (`--k2-table-line`). */
+.k2-ui .k2-table > tbody > tr > td[data-actions] {
+  position: relative;
+}
+.k2-ui .k2-acts {
+  position: absolute;
+  inset: 0;
+  inset-inline-start: 1px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+/* two words meet on a whole pixel, also in a cell of an odd width: at half a one the tint and the press would differ */
+.k2-ui .k2-acts[data-pair] {
+  grid-template-columns: round(50%, 1px);
+}
+.k2-ui .k2-act {
+  --k2-act-tint: var(--k2-act-app);
+  --k2-act-ink: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-text));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
+  color: var(--k2-subtle);
+  text-align: start;
+  text-decoration: none;
+  cursor: default;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-acts[data-form="words"] > .k2-act {
+  justify-content: flex-start;
+  padding-inline: 11px 12px;
+}
+/* the line between two words belongs to the second one, so no click falls between them */
+.k2-ui .k2-acts[data-form="words"] > .k2-act + .k2-act {
+  border-inline-start: 1px solid var(--k2-table-line);
+}
+.k2-ui .k2-act > .k2-icon {
+  flex: none;
+  width: 16px;
+  font-size: 16px;
+  text-align: center;
+}
+.k2-ui .k2-act-word {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-acts[data-form="words"] > .k2-act[data-live]:not([data-state]) {
+  color: var(--k2-act-ink);
+}
+.k2-ui .k2-act[data-state="done"] > .k2-act-word {
   color: var(--k2-text);
 }
+.k2-ui .k2-act[data-state="failed"] {
+  color: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
+}
+/* a blocked symbol keeps its ink, so it stays readable; a stroke through it says that it takes no press */
+.k2-ui .k2-act:not([data-live], [data-state]) > .k2-icon {
+  background: linear-gradient(to top right, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+.k2-ui .k2-act[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--k2-act-tint) 7%, transparent);
+  color: var(--k2-act-ink);
+}
+.k2-ui .k2-act[data-danger] {
+  --k2-act-tint: var(--k2-bad);
+  --k2-act-ink: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
+}
+/* the hand also while the action runs, so the pointer does not flicker after a press */
+.k2-ui .k2-act:is([data-live], [data-state="running"]) {
+  cursor: pointer;
+}
+/* A turning symbol is a layer of its own, and what is painted after it becomes one too: Chromium then smooths the words
+   of the rows below in another way, which shows as a slight jolt. Painted last, it takes none with it. */
+.k2-ui .k2-act[data-state="running"] > .k2-icon {
+  position: relative;
+  z-index: 1;
+  animation: k2-spin 900ms linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-act[data-state="running"] > .k2-icon {
+    animation: none;
+  }
+}
+/* The "…" stands in every row, also in a plain list of thousands: it fills its cell without a position of its own, which
+   WebKit would pay for in every frame of a scroll. So its cell has no padding in any form of the table: with marks, in
+   two lines or as a grid, whose rules for the text of a cell are more specific than this one. The button's 100 % need a
+   height to count from; the other cells and the row hold the real one. */
+.k2-ui .k2-table > tbody > tr > td[data-row-menu] {
+  height: 1px !important;
+  padding-block: 0 !important;
+  padding-inline: 1px 0 !important;
+  vertical-align: top !important;
+}
+.k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--k2-subtle);
+}
+/* its focus ring lies around it, over the cells beside and below */
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:focus-visible {
+  position: relative;
+}
+.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
+.k2-ui .k2-act:focus-visible {
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
+  color: var(--k2-text);
+}
+.k2-ui .k2-act:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
 @media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:hover,
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+    background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
+  }
+  .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"], :active):hover {
+    color: var(--k2-act-ink);
+  }
   .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
     color: var(--k2-text);
   }
 }
-.k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])):not([data-group]) > td {
+.k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:active,
+.k2-ui .k2-table td[data-row-menu] > .k2-btn:active {
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 24%, transparent);
+  color: var(--k2-act-pressed);
+}
+/* The last row draws no line. Rows of a window come and go with every scroll step, and a row that is counted from the end
+   makes a browser work out the styles of all rows in view again each time (#7645). None of them is hidden, so there
+   `:last-child` names the same one. */
+.k2-ui .k2-table > tbody > tr:not([data-group], [data-virtual-index], .k2-virtual-gap):nth-last-child(1 of :not([hidden])) > td,
+.k2-ui .k2-table > tbody > tr:not([data-group]):is([data-virtual-index], .k2-virtual-gap):last-child > td {
   border-bottom: 0;
 }
 /* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
@@ -5585,9 +5744,12 @@
 .k2-ui .k2-table > thead[data-hidden] + tbody {
   --k2-table-head: 0px;
 }
-.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
-  /* what covers a row at the top: the headings and the group, and those of the table around the details of a row */
+/* What covers a row at the top: the headings and the group, and those of the table around the details of a row. The body says
+   it once for its rows: a value of its own in every row costs time for each row that scrolls into view (#7645). */
+.k2-ui .k2-table-scroll > .k2-table > tbody {
   --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+}
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
   /* and above them the search of the list, while it stays */
   --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-table-cover));
   scroll-margin-top: var(--k2-reveal);
@@ -5600,8 +5762,12 @@
 .k2-ui .k2-table-scroll > .k2-table > tbody > tr > td .k2-row-open {
   scroll-margin-top: calc(var(--k2-reveal) + 12px);
 }
-.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr:not([data-group]) {
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody {
   --k2-table-group: var(--k2-h-columns);
+}
+/* no other group covers the heading of one */
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] {
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)));
 }
 .k2-ui .k2-table > tbody > tr > td[data-edit-column],
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row,
@@ -8311,7 +8477,8 @@
 }
 /* In a table and its phone form every amount is the arrow and the figure in its colour, without badge or circle, so
    the figures end on the edge of the column's other numbers. The nearest owner decides: what a popup opens or a list
-   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. */
+   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. The body says it
+   once for its cells: seven values of its own in every cell cost time for each row that scrolls into view (#7645). */
 .k2-ui :is([popover], .k2-dialog, .k2-lightbox, .k2-list:not(.k2-table-phone > .k2-list)) {
   --k2-cell-amount-height: initial;
   --k2-cell-amount-pad: initial;
@@ -8321,7 +8488,7 @@
   --k2-cell-amount-arrow: initial;
   --k2-cell-amount-arrow-round: initial;
 }
-.k2-ui :is(.k2-table td, .k2-table-phone > .k2-list) {
+.k2-ui :is(.k2-table tbody, .k2-table-phone > .k2-list) {
   --k2-cell-amount-height: auto;
   --k2-cell-amount-pad: 0;
   --k2-cell-amount-gap: 6px;

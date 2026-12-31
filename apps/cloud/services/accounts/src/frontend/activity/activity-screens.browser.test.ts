@@ -472,6 +472,78 @@ describe("the activity page on v2", () => {
   }, 60_000);
 
   for (const view of [wide, phone])
+    test(`${view.width} px: a delivery that is sent again shows its new time and how often it was tried, in the row that stays`, async () => {
+      const { tab, context, seen, errors } = await open(view, `/app/accounts/activity/notifications/${BATCH_ID}`, { huge: true });
+      tab.on("console", (message) => {
+        if (message.type() === "error") errors.push(message.text());
+      });
+      try {
+        // the server's answer before and after the retry: the row's time gets a second text, and its status loses one
+        const answer = (again: boolean) =>
+          Array.from({ length: 3 }, (_, index) =>
+            index === 1 && !again
+              ? recipient(101, "error", "failed", { displayName: "Person 101", attemptCount: 1, sentAt: "2026-11-20T07:10:00.000Z" })
+              : recipient(100 + index, "sent", "sent", {
+                  displayName: `Person ${100 + index}`,
+                  attemptCount: index === 1 ? 2 : 1,
+                  sentAt: index === 1 ? "2026-11-20T07:25:00.000Z" : "2026-11-20T07:10:00.000Z",
+                }),
+          );
+        await tab.route("**/api/accounts/notifications/batches/*/recipients?**", (route) => {
+          const page = Number(new URL(route.request().url()).searchParams.get("page"));
+          const recipients =
+            page === 1
+              ? Array.from({ length: 100 }, (_, index) => recipient(index, "sent", "sent", { displayName: `Person ${index}` }))
+              : answer(seen.retried.length > 0);
+          return route.fulfill({
+            json: { recipients, pagination: { page, per_page: 100, total: 103, total_pages: 2, has_next: page < 2 } },
+          });
+        });
+        // the shell's refresh finds the page unchanged, so the screen reads its loaded rows again
+        await tab.evaluate(() =>
+          Object.assign(globalThis, { [Symbol.for("@k2b/ssr/nav-swap")]: { refresh: () => Promise.resolve("refreshed") } }),
+        );
+        await tab
+          .locator(view.touch ? ".k2-ws-main > .k2-split" : ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)")
+          .first()
+          .evaluate((element) => {
+            element.scrollTop = element.scrollHeight;
+          });
+        const row = tab.locator('[data-virtual-index="101"]:visible').filter({ hasText: "Person 101" });
+        await row.waitFor();
+        await settled(tab);
+        const element = await row.elementHandle();
+        const texts = () =>
+          row.evaluate((row) =>
+            row.matches("tr")
+              ? [...row.querySelectorAll(":scope > td")]
+                  .slice(2, 4)
+                  .map((cell) => [...cell.querySelectorAll<HTMLElement>(".k2-cell-line")].map((line) => line.innerText.trim()))
+              : [...row.querySelectorAll<HTMLElement>(".k2-row-time, .k2-row-marks")].map((part) => part.innerText.trim()),
+          );
+        expect(await texts()).toEqual(
+          view.touch ? ["20. Nov. 2026, 08:10", "Fehler"] : [["Fehler", "E-Mail: Fehlgeschlagen"], ["20. Nov. 2026, 08:10"]],
+        );
+        await shoot(tab, `batch-before-retry-light-${view.name}`);
+        if (view.touch) await tab.getByRole("button", { name: "Fehlgeschlagene erneut senden" }).first().click();
+        else {
+          await row.getByRole("button", { name: "Aktionen für Person 101" }).click();
+          await tab.getByRole("menuitem", { name: "Erneut senden" }).click();
+        }
+        await row.filter({ hasText: "08:25" }).waitFor();
+        await settled(tab);
+        await shoot(tab, `batch-after-retry-light-${view.name}`);
+        expect(await texts()).toEqual(
+          view.touch ? ["20. Nov. 2026, 08:25", "Gesendet"] : [["Gesendet"], ["20. Nov. 2026, 08:25", "2 Versuche"]],
+        );
+        expect(await element?.evaluate((row) => row.isConnected)).toBe(true);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [wide, phone])
     for (const deleted of [false, true])
       test(`${view.width} px: scrolling through the ${deleted ? "deletion" : "reminder"} history preserves search, filter and record`, async () => {
         const kind = deleted ? "deleted" : "reminders";

@@ -1,4 +1,4 @@
-import { createBrake } from "./brake";
+import { createBrake, ROUNDED } from "./brake";
 import type { Calendar } from "./calendar";
 import { clamp, type Day, firstOfMonth, monthOfDay, partsOfDay } from "./days";
 import { createGlide, GLIDE } from "./glide";
@@ -155,8 +155,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     cancelFrame = undefined;
     // The browser says 0 for a hidden year, which stays where it was.
     if (calendar.isHidden()) return;
-    // Px that the browser rounded away are no movement.
-    if (Math.abs(scroller.scrollTop - top) <= 1) return;
+    // What the browser rounded away is no movement.
+    if (Math.abs(scroller.scrollTop - top) < ROUNDED) return;
     top = scroller.scrollTop;
     calendar.rolled();
     drawFrom(top, top);
