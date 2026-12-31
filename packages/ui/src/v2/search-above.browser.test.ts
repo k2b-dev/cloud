@@ -266,6 +266,7 @@ for (const width of [1440, 390]) {
       await wheel(page, 1500);
       // the last head that a later one covers; a key was the last thing pressed, as with the Tab key
       await page.keyboard.press("Shift");
+      await settled(page);
       const group = await page.evaluate(() => {
         const toggles = [...document.querySelectorAll<HTMLElement>("[data-group] .k2-group-toggle")].filter(
           (toggle) => toggle.getClientRects().length > 0,
