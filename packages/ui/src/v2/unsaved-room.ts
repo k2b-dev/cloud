@@ -86,9 +86,11 @@ const trim = (end: HTMLElement, top = Number.POSITIVE_INFINITY): boolean => {
     return false;
   }
   const scroller = scrollerOf(end);
-  const content = Math.max(scroller.clientHeight, scroller.scrollHeight - roomOf(end));
+  const at = Math.min(top, scroller.scrollTop);
+  // (a page that is shorter than its window scrolls only by a part of the room)
+  const content = scroller.scrollHeight - roomOf(end);
   // a pixel more, for the fractions `scrollHeight` leaves out; a page pulled past its end asks for no more than it has
-  const seen = Math.min(rest, Math.ceil(Math.min(top, scroller.scrollTop) + scroller.clientHeight - content) + 1);
+  const seen = at > 0 ? Math.min(rest, Math.ceil(at + scroller.clientHeight - content) + 1) : 0;
   if (seen > 1) keep(end, seen);
   // nothing of it is in sight, or the stylesheet's own room is as large
   if (seen <= 1 || roomOf(end) > seen) letGo(end);
