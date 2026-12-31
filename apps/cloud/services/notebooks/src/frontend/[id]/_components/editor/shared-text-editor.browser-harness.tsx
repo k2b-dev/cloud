@@ -476,7 +476,10 @@ function Harness() {
       async drawn() {
         const current = view()!;
         const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        while (syntaxTree(current.state).length < current.state.doc.length && syntaxParserRunning(current)) await frame();
+        while (syntaxTree(current.state).length < current.state.doc.length) {
+          if (!syntaxParserRunning(current)) throw new Error("The editor gave up reading the note");
+          await frame();
+        }
         await frame();
         await frame();
       },
@@ -600,8 +603,8 @@ export type NoteHarness = {
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;
   /** Scrolls the text to the top of the page area, without moving the caret. */
   showText: (text: string) => void;
-  /** Waits until the editor has read the text to its end, or has given up, and shows what it draws from it. It puts a text
-   *  that takes it longer than 20 ms aside and reads on up to half a second later. Until then a block shows its source. */
+  /** Waits until the editor has read the text to its end and shows what it draws from it. It puts a text that takes it
+   *  longer than 20 ms aside and reads on up to half a second later. Until then a block shows its source. */
   drawn: () => Promise<void>;
   settle: () => Promise<void>;
 };

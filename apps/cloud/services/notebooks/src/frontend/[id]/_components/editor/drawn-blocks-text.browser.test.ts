@@ -44,7 +44,13 @@ const differences = async (jobs: Job[], known: (job: Job) => boolean) => {
   const work = async ({ rich, source, errors }: (typeof views)[number]) => {
     for (let job = jobs[next++]; job; job = jobs[next++]) {
       const name = `${job.block.name}, ${job.place}: ${job.edit}${job.theirs ? `, and the other person ${job.theirs}` : ""}`;
-      const [drawn, plain] = await Promise.all([play(rich, job), play(source, job)]);
+      const both = await Promise.allSettled([play(rich, job), play(source, job)]);
+      const [drawn, plain] = both.flatMap((made) => (made.status === "fulfilled" ? [made.value] : []));
+      if (!drawn || !plain) {
+        const [reason] = both.flatMap((made) => (made.status === "rejected" ? [`${made.reason}`.split("\n")[0]] : []));
+        found.push(`${name}: ${reason}`);
+        break;
+      }
       if (drawn.hidden) found.push(`${name}: the caret is in what is hidden`);
       if (drawn.back !== drawn.start && plain.back === plain.start) found.push(`${name}: undo leads to ${JSON.stringify(drawn.back)}`);
       if ((drawn.text === plain.text) === known(job))
