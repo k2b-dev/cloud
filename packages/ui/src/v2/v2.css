@@ -4896,6 +4896,54 @@
 .k2-ui .k2-row[data-action][data-lines="3"]:not([data-marks]) > .k2-row-l3 {
   grid-column-end: end-start;
 }
+/* Where less than 160 px would stay for the name (row-deed.ts), the deed leaves its column and goes below the text;
+   the amount stays beside the name. A finger hits 44 px of it, as on the phone. */
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "lead l1 time" "lead l2 marks" "lead end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "l1 time" "l2 marks" "end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) {
+  grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 marks" "lead end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+  grid-template-areas: "l1 time" "l2 spare" "l3 marks" "end end";
+}
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]) > .k2-row-end {
+  grid-area: end;
+  align-self: start;
+  justify-content: flex-start;
+  margin-block: 0;
+  padding: 8px 0 4px;
+}
+/* without a time the text takes the room beside it, to the row's end */
+.k2-ui .k2-row[data-action][data-deed-below][data-beside]:is([data-lines="2"], [data-lines="3"]):not([data-time]) > .k2-row-l1,
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]) > .k2-row-l2,
+.k2-ui .k2-row[data-action][data-deed-below]:is([data-lines="2"], [data-lines="3"]):is([data-time], [data-beside]):not([data-marks]) > :is(.k2-row-l2, .k2-row-l3) {
+  grid-column-end: -1;
+}
+.k2-ui .k2-row[data-action][data-deed-below][data-lines="2"][data-time]:not([data-marks]) > .k2-row-time {
+  grid-area: time;
+  align-self: auto;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row[data-action][data-deed-below] > .k2-row-end > .k2-btn:first-child {
+    position: relative;
+    overflow: visible;
+  }
+  .k2-ui .k2-row[data-action][data-deed-below] > .k2-row-end > .k2-btn:first-child::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
 /* ── Table: column head and group heads 36, one line between rows and between columns, numbers right ─────────── */
 .k2-ui .k2-table-scroll {
   /* Sticky cells and group headings stack inside the table. The workspace grip also
@@ -5202,6 +5250,10 @@
 }
 .k2-ui .k2-virtual[data-lines="3"] {
   --k2-virtual-row: calc(var(--k2-h-row3) + 1px);
+}
+/* a row whose deed went below its text is taller than the slot, and the list measures it (virtual-list.tsx) */
+.k2-ui .k2-virtual-item:has(> .k2-row[data-deed-below]) {
+  height: auto;
 }
 .k2-ui .k2-virtual[data-marked][data-lines="1"] {
   --k2-virtual-row: var(--k2-h-row-mark);
@@ -22278,6 +22330,12 @@
   }
   .k2-ui .k2-row[data-action][data-lines="3"] > .k2-row-marks > .k2-chip {
     margin-block: 0;
+  }
+  .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip) {
+    grid-template-areas: "lead l1 time" "lead l2 spare" "lead l3 l3" "lead marks marks" "lead end end";
+  }
+  .k2-ui .k2-row[data-action][data-deed-below][data-lines="3"]:is([data-time], [data-beside]):has(> .k2-row-marks > .k2-chip):not([data-lead]):not(.k2-list:has(> .k2-row[data-lead]) > .k2-row) {
+    grid-template-areas: "l1 time" "l2 spare" "l3 l3" "marks marks" "end end";
   }
   .k2-ui .k2-row[data-action]:is([data-lines="1"], [data-lines="2"]:not([data-time], [data-beside])) {
     grid-template-areas: "lead l1" "lead l2" "lead time";

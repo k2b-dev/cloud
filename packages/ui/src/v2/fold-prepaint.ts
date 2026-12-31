@@ -1,4 +1,5 @@
 import { measureBar, measureSteps, measureTabs, settleTabs } from "./fold-measure";
+import { measureRowDeed } from "./row-deed";
 
 /**
  * The page's script before its first paint (`foldScript`, once in the page's head; each `Workspace` calls it after its
@@ -22,8 +23,28 @@ export function prepaint(
   tabs: typeof measureTabs,
   settle: typeof settleTabs,
   steps: typeof measureSteps,
+  deed: typeof measureRowDeed,
 ): void {
   if (!scope) return;
+  // A row's deed goes below its text where the name would get too little room (row-deed.ts), and until the row comes
+  // alive a new width places it again.
+  const deeds = [
+    ...scope.querySelectorAll<HTMLElement>(".k2-row[data-action]:not([data-lines='1']):is([data-time], [data-beside])"),
+  ].filter((row) => !("k2Alive" in row));
+  const placeDeed = (row: HTMLElement) => {
+    if (row.isConnected && !("k2Alive" in row)) deed(row);
+  };
+  for (const row of deeds) placeDeed(row);
+  if (deeds.length > 0 && typeof ResizeObserver === "function") {
+    const watch = new ResizeObserver((changes) => {
+      for (const { target } of changes) {
+        if (!(target instanceof HTMLElement)) continue;
+        if ("k2Alive" in target || !target.isConnected) watch.unobserve(target);
+        else requestAnimationFrame(() => placeDeed(target));
+      }
+    });
+    for (const row of deeds) watch.observe(row);
+  }
   // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
   // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
   // never comes alive, since a way that runs down needs no script.
@@ -253,4 +274,4 @@ export function prepaint(
  * of their module (fold-prepaint.test.ts).
  * @example `<head><script>${foldScript}</script>…`
  */
-export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps})}`;
+export const foldScript = `self.k2Fold=function(scope){(${prepaint})(scope,${measureBar},${measureTabs},${settleTabs},${measureSteps},${measureRowDeed})}`;
