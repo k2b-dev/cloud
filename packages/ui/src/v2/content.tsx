@@ -987,7 +987,8 @@ export type RowProps = {
    * appears like every other selection box, selection keys skip it, and the row still opens. The app must remove
    * selected keys that become unavailable, and skip unavailable rows when applying a range.
    * With `mode: "row"`, the checkbox is always visible and covers the row. This replaces `onOpen` and `href`.
-   * Put a named detail button in `end` to give it a separate target.
+   * Put a named detail button in `end` to give it a separate target. A button, a menu or a link in the lines or the
+   * marks keeps its own press too; every other place of the row chooses it.
    * With `mode: "tint"`, only the selection tint shows, without a box or selection keys; `aria-current` identifies
    * the row currently chosen for pairing. The application owns changing that choice, with no `onChange` here.
    */

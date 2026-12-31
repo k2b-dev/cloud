@@ -38,7 +38,9 @@ export function watchTouch(root: HTMLElement) {
       release();
       if (event.pointerType === "mouse" || !event.isPrimary || !(event.target instanceof Element)) return;
       const row = event.target.closest(".k2-row[data-select-row], .k2-row[data-open], tr[data-select-row]");
-      if (!row || event.target.closest(".k2-row-end, [data-row-action], [data-select-unavailable]")) return;
+      // the input of a row that a press chooses lies over its words, so any other target in its lines is a control of its own
+      const own = ".k2-row-end, [data-row-action], [data-select-unavailable], .k2-row[data-select-row] > :not(.k2-row-lead)";
+      if (!row || event.target.closest(own)) return;
       press = { row, id: event.pointerId, x: event.clientX, y: event.clientY };
       row.setAttribute("data-touch-press", "");
     },

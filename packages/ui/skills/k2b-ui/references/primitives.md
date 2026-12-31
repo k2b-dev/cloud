@@ -66,7 +66,11 @@ and the active dialog share a scroll region.
 
 Use a regular List with `Row select={{ mode: "row", selected, onChange }}` to let
 the checkbox cover the row. Put a named `Button icon="chevron-right"` in `end`
-for details. A listbox option cannot contain another control. Keep the selection
+for details. A button, a menu or a link in a line or in `marks` keeps its own
+press, with an area of 40 px, and every other place of the row chooses it. Two
+controls right above each other share the height of the row, so put a second one
+in `end`. A press on a disabled button does nothing. A listbox option cannot
+contain another control. Keep the selection
 in `createCollectionSelection({ checklist: true, ids })`. The presentation alone
 never changes what a press does.
 

@@ -26361,12 +26361,83 @@
 }
 .k2-ui .k2-row[data-select-row] > .k2-row-end {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   align-self: center;
   pointer-events: none;
 }
-.k2-ui .k2-row[data-select-row] > .k2-row-end > * {
+.k2-ui .k2-row[data-select-row] > .k2-row-end :is(a, button, input, select, textarea, label, summary, [tabindex], .k2-mark, [popover], dialog, [data-k2-tip]) {
   pointer-events: auto;
+}
+/* A control in a line or among the marks stands above that input too and keeps its own press. The words around it, also
+   those of an `Inline`, let the press through to the input. */
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) :is(a, button, input, select, textarea, label, summary, [tabindex], .k2-mark):not(.k2-mark-input, [popover], [popover] *, dialog, dialog *) {
+  position: relative;
+  z-index: 2;
+  pointer-events: auto;
+}
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) .k2-inline:not([popover] *, dialog *) {
+  position: relative;
+  z-index: 2;
+  pointer-events: none;
+  /* room for the areas below; the start keeps the room of a flush button (see `Inline`) */
+  clip-path: inset(-12px -6px -12px -11px);
+}
+/* what such a control opens takes its own presses */
+.k2-ui .k2-row[data-select-row] .k2-inline :is([popover], dialog) {
+  pointer-events: auto;
+}
+/* Each has an area of 40 × 40 px. It grows from the middle and stops at a limit on each side: the row's edge (8 px past
+   the first and the last line), 12 px before the control's start, and the next control beside it. What one side lacks
+   the other takes. Two controls right above each other share the row's height: their areas meet between the lines. */
+.k2-ui .k2-row[data-select][data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) :is(a, button, label, summary, .k2-mark):not([popover], [popover] *, dialog, dialog *)::after {
+  content: "";
+  position: absolute;
+  top: max(var(--k2-press-above, -40px), min(0px, 100% - 40px) - max(var(--k2-press-below, -40px), min(0px, 100% - 40px) / 2));
+  bottom: max(var(--k2-press-below, -40px), min(0px, 100% - 40px) - max(var(--k2-press-above, -40px), min(0px, 100% - 40px) / 2));
+  inset-inline-start: max(var(--k2-press-before, -12px), min(0px, 100% - 40px) - max(var(--k2-press-after, -40px), min(0px, 100% - 40px) / 2));
+  inset-inline-end: max(var(--k2-press-after, -40px), min(0px, 100% - 40px) - max(var(--k2-press-before, -12px), min(0px, 100% - 40px) / 2));
+}
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-time) {
+  --k2-press-above: -8px;
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l3, .k2-row-marks) {
+  --k2-press-below: -8px;
+}
+/* a button, a chip or a box with its label is higher than its line, so it stands nearer to the row's edge */
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-time) :is(.k2-btn, .k2-chip, label) {
+  --k2-press-above: -2px;
+}
+.k2-ui .k2-row[data-select-row]:not([data-lines="3"]) > .k2-row-l2 :is(.k2-btn, .k2-chip, label),
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l3, .k2-row-marks) :is(.k2-btn, .k2-chip, label) {
+  --k2-press-below: -2px;
+}
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) :is(a, button, label, summary, .k2-mark):has(~ a, ~ button, ~ label, ~ .k2-mark) {
+  --k2-press-after: 0px;
+}
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) a ~ :is(a, button, label, summary, .k2-mark),
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) button ~ :is(a, button, label, summary, .k2-mark),
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) label ~ :is(a, button, label, summary, .k2-mark),
+.k2-ui .k2-row[data-select-row] > :is(.k2-row-l1, .k2-row-l2, .k2-row-l3, .k2-row-time, .k2-row-marks, .k2-row-states) .k2-mark ~ :is(a, button, label, summary, .k2-mark) {
+  --k2-press-before: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l1 a, > .k2-row-l1 button, > .k2-row-l1 label, > .k2-row-l1 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > .k2-row-l3,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-time a, > .k2-row-time button, > .k2-row-time label, > .k2-row-time .k2-mark) > :is(.k2-row-l2, .k2-row-marks) {
+  --k2-press-above: 0px;
+}
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l2 a, > .k2-row-l2 button, > .k2-row-l2 label, > .k2-row-l2 .k2-mark) > :is(.k2-row-l1, .k2-row-time),
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-l3 a, > .k2-row-l3 button, > .k2-row-l3 label, > .k2-row-l3 .k2-mark) > .k2-row-l2,
+.k2-ui .k2-row[data-select-row]:has(> .k2-row-marks a, > .k2-row-marks button, > .k2-row-marks label, > .k2-row-marks .k2-mark) > .k2-row-time {
+  --k2-press-below: 0px;
+}
+/* a line and a link cut with "…" cut at their side only, so an area reaches past the line's height */
+.k2-ui .k2-row[data-select-row] > .k2-row-l1 > .k2-row-meta,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > .k2-row-l1 > .k2-row-title > a,
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]),
+.k2-ui .k2-row[data-select-row]:is([data-lines="3"], .k2-virtual-item:where(:not([data-row-height])) > .k2-row, .k2-list[data-cut] > .k2-row) > :is(.k2-row-l2, .k2-row-l3):not([data-wrap]) > a {
+  overflow: clip visible;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-list > .k2-row {
   min-height: 64px;
