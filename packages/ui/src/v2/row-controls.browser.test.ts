@@ -249,6 +249,115 @@ for (const [form, query] of [
     });
   }, 20_000);
 
+/**
+ * Each control of the rows of `?beside`: the share of what is seen of it that is its own, whether its middle is, and how
+ * far its area reaches from there. Seen are the words of a link, the symbol of a button and its surface where it draws
+ * one. Where two surfaces lie over each other, the upper one is seen.
+ */
+const shares = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-case]")].flatMap((each) =>
+      [...each.querySelectorAll<HTMLElement>(".k2-row")]
+        .filter((row) => row.getClientRects().length > 0)
+        .slice(0, 2)
+        .flatMap((row) => {
+          const end = row.getBoundingClientRect().bottom;
+          const controls = [...row.querySelectorAll<HTMLElement>("a, button")]
+            .filter((part) => part.getClientRects().length > 0)
+            .map((control) => {
+              const words = document.createRange();
+              words.selectNodeContents(control.querySelector(".k2-icon") ?? control);
+              const icon = control.querySelector(".k2-icon")?.getBoundingClientRect();
+              const { backgroundColor, borderTopColor, borderTopLeftRadius } = getComputedStyle(control);
+              const drawn = [backgroundColor, borderTopColor].some((color) => !/, 0\)$|^transparent$/.test(color));
+              const box = control.getBoundingClientRect();
+              const core = icon ?? words.getBoundingClientRect();
+              const corner = Math.min(Number.parseFloat(borderTopLeftRadius) || 0, box.width / 2, box.height / 2);
+              const inside = ({ left, right, top, bottom }: DOMRect, x: number, y: number) =>
+                x > left && x < right && y > top && y < bottom;
+              // (`edge`: how far from a round corner's line a pixel still counts, because the line runs through pixels)
+              const sees = (x: number, y: number, edge = -1) => {
+                if (inside(core, x, y)) return true;
+                if (!drawn || !icon || !inside(box, x, y)) return false;
+                const dx = Math.max(box.left + corner - x, x - (box.right - corner), 0);
+                const dy = Math.max(box.top + corner - y, y - (box.bottom - corner), 0);
+                return dx === 0 || dy === 0 || Math.hypot(dx, dy) < corner + edge;
+              };
+              return { control, box: icon ? box : core, sees };
+            });
+          return controls.map(({ control, box, sees }) => {
+            const at = (x: number, y: number) => document.elementFromPoint(x, y);
+            const own = (x: number, y: number) => control.contains(at(x, y));
+            let [mine, all] = [0, 0];
+            // (a button of 48 px in a touch workspace is higher than its line and may end 3 px below its row)
+            for (let y = Math.ceil(box.top) + 0.5; y < Math.min(box.bottom, end - 1); y += 1)
+              for (let x = Math.ceil(box.left) + 0.5; x < box.right; x += 1) {
+                if (!sees(x, y)) continue;
+                const hit = at(x, y);
+                all += 1;
+                if (control.contains(hit) || controls.some((other) => other.control.contains(hit) && other.sees(x, y, 1))) mine += 1;
+              }
+            const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+            // from the middle to each side, as far as a press is the control's
+            const reach = (right: number, down: number) => {
+              let steps = 0;
+              while (steps < 400 && own(x + right * (steps + 0.5), y + down * (steps + 0.5))) steps += 1;
+              return steps;
+            };
+            return {
+              name: `${each.dataset.case}/${control.getAttribute("aria-label") ?? control.textContent}`,
+              share: mine / all,
+              middle: own(x, y),
+              width: reach(1, 0) + reach(-1, 0),
+              height: reach(0, 1) + reach(0, -1),
+            };
+          });
+        }),
+    ),
+  );
+
+for (const query of ["?beside", "?beside&touch"])
+  test(`what is seen of a control is its own, and a short link alone has 40 px (${query})`, async () => {
+    await withPage({ query, height: 4000 }, async (page) => {
+      const all = await shares(page);
+      expect(all.length).toBe(41 + 2 * 9 + 2);
+      // (round corners run through pixels, which belong half to what lies below)
+      expect(all.filter(({ share, middle }) => !middle || share < 0.99)).toEqual([]);
+      expect(all.filter(({ name, width, height }) => name.startsWith("alone") && (width < 40 || height < 40))).toEqual([]);
+    });
+  }, 40_000);
+
+test("the words of a cut line and its focused link keep their places", async () => {
+  await withPage({ query: "?beside", touch: false, height: 4000 }, async (page) => {
+    const row = page.locator('[data-case="alone, cut/line 2 of 2"] .k2-row');
+    const link = row.getByRole("link");
+    const place = () =>
+      link.evaluate((control) => {
+        const words = document.createRange();
+        words.selectNodeContents(control);
+        const [seen, box] = [words.getBoundingClientRect(), control.getBoundingClientRect()];
+        const title = document.createRange();
+        title.selectNodeContents(control.closest(".k2-row")!.querySelector(".k2-row-title")!);
+        return {
+          left: seen.left,
+          top: seen.top,
+          ring: Math.round(box.width - seen.width),
+          edge: seen.left - title.getBoundingClientRect().left,
+        };
+      });
+    const before = await place();
+    await link.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settled(page);
+    const focused = await place();
+    // the ring of a focused link stands at its words
+    expect(focused.ring).toBe(0);
+    expect([focused.left, focused.top]).toEqual([before.left, before.top]);
+    expect(Math.abs(before.edge)).toBeLessThan(1);
+  });
+}, 20_000);
+
 test("a long link in a cut line ends with its line", async () => {
   await withPage({}, async (page) => {
     const lines = await page.locator("[aria-label='Lange Zeilen'] a").evaluateAll((links) =>

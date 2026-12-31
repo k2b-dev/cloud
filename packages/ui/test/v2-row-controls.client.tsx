@@ -1,10 +1,11 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Check, Chip, Inline, List, Menu, Pane, Row, Section, Table, Text, Tools, Workspace } from "../src/v2";
+import { Button, Check, Chip, Inline, List, Menu, Pane, Row, type RowProps, Section, Table, Text, Tools, Workspace } from "../src/v2";
 
 // Rows that a press anywhere chooses (`select.mode: "row"`) and that hold controls of their own
 // (src/v2/row-controls.browser.test.ts): a button, a menu, a box or a link in each line, among the marks and at the end.
+// `?beside` draws rows with controls close to each other and short links alone instead (`besides`, `alones`).
 // `?long` draws the table in a window of its visible rows, `?groups` in groups, `?touch` in a workspace for fingers.
 
 declare global {
@@ -115,6 +116,157 @@ const rows = long
 const vitrine = () => to("Eine Vitrine mit vier Türen und sechs Böden aus Glas für die Galerie");
 const invoice = () => to("Rechnung an die Galerie Spree und die Werkstatt Nord zusammen");
 
+/** Controls close to each other, some in different places of the row: what is seen of each one is its own. */
+const besides: Record<string, () => Pick<RowProps, "lines" | "time" | "marks" | "end">> = {
+  "end and marks": () => ({ lines: ["Kommode", "Eiche"], time: "9 €", marks: symbol("lock", "Sperre"), end: symbol("mail", "Schreiben") }),
+  "end and time": () => ({ lines: ["Kommode", "Eiche"], time: to("9 €"), end: symbol("mail", "Schreiben") }),
+  "end and time, one line": () => ({ lines: ["Kommode"], time: to("9 €"), end: symbol("mail", "Schreiben") }),
+  "end, time and marks": () => ({
+    lines: [to("Kommode"), to("Eiche")],
+    time: to("9 €"),
+    marks: symbol("lock", "Sperre"),
+    end: symbol("mail", "Schreiben"),
+  }),
+  "time and marks": () => ({ lines: ["Kommode", "Eiche"], time: to("9 €"), marks: symbol("lock", "Sperre") }),
+  "three lines": () => ({
+    lines: [to("Kommode"), to("Eiche"), to("Lager")],
+    time: to("9 €"),
+    marks: symbol("lock", "Sperre"),
+    end: symbol("mail", "Schreiben"),
+  }),
+  surfaces: () => ({
+    lines: ["M+E Zeit", "Zeile"],
+    time: "9 €",
+    marks: <Button icon="lock" label="Sperre" />,
+    end: <Button icon="mail" label="Schreiben" />,
+  }),
+  "surfaces, one off": () => ({
+    lines: ["M+E Zeit", "Zeile"],
+    time: "9 €",
+    marks: <Button icon="lock" label="Sperre" disabled />,
+    end: <Button icon="mail" label="Schreiben" />,
+  }),
+  "off at the end": () => ({
+    lines: ["Kommode", "Eiche"],
+    time: to("9 €"),
+    marks: symbol("lock", "Sperre"),
+    end: <Button variant="ghost" icon="mail" label="Schreiben" disabled />,
+  }),
+  "off beside the end": () => ({
+    lines: ["Kommode", "Eiche"],
+    time: "9 €",
+    marks: <Button variant="ghost" icon="lock" label="Sperre" disabled />,
+    end: symbol("mail", "Schreiben"),
+  }),
+  "marked beside the end": () => ({
+    lines: ["Kommode", "Eiche"],
+    time: "9 €",
+    marks: <Menu label="Sperre" marked items={[{ label: "Drucken" }]} />,
+    end: symbol("mail", "Schreiben"),
+  }),
+  "link and tools": () => ({
+    lines: [
+      "Kommode",
+      <Inline>
+        {to("Lager")}
+        <Tools>
+          {symbol("lock", "Sperre")}
+          {symbol("mail", "Schreiben")}
+        </Tools>
+      </Inline>,
+    ],
+  }),
+  "link and tools, one off": () => ({
+    lines: [
+      "Kommode",
+      <Inline>
+        {to("Lager")}
+        <Tools>
+          <Button variant="ghost" icon="lock" label="Sperre" disabled />
+          {symbol("mail", "Schreiben")}
+        </Tools>
+      </Inline>,
+    ],
+  }),
+  "link and tools at the end": () => ({
+    lines: ["Kommode", "Eiche"],
+    end: (
+      <Inline>
+        {to("Lager")}
+        <Tools>
+          {symbol("lock", "Sperre")}
+          {symbol("mail", "Schreiben")}
+        </Tools>
+      </Inline>
+    ),
+  }),
+  "links in other parts": () => ({
+    lines: [
+      "Kommode",
+      <>
+        <b>{to("Lea")}</b> <span>{to("Ina")}</span>
+      </>,
+    ],
+  }),
+};
+/** A short link with nothing beside it: its area is 40 px wide and high. */
+const alones: Record<string, () => Pick<RowProps, "lines" | "meta" | "end">> = {
+  "line 1 of 2": () => ({ lines: [to("Ina"), "Eiche"] }),
+  "line 2 of 2": () => ({ lines: ["Kommode", to("Ina")] }),
+  "line 1 of 3": () => ({ lines: [to("Ina"), "Eiche", "Lager"] }),
+  "line 2 of 3": () => ({ lines: ["Kommode", to("Ina"), "Lager"] }),
+  "line 3 of 3": () => ({ lines: ["Kommode", "Eiche", to("Ina")] }),
+  meta: () => ({ lines: ["Kommode", "Eiche"], meta: to("Ina") }),
+  inline: () => ({ lines: ["Kommode", <Inline>{to("Ina")}</Inline>] }),
+  "inline after words": () => ({
+    lines: [
+      "Kommode",
+      <Inline>
+        <Text>Lager</Text>
+        {to("Ina")}
+      </Inline>,
+    ],
+  }),
+  end: () => ({ lines: ["Kommode", "Eiche"], end: to("Ina") }),
+};
+const Cases = (props: { title: string; cut?: boolean; rows: Record<string, () => Omit<RowProps, "select">> }) => (
+  <Section title={props.title}>
+    <For each={Object.entries(props.rows)}>
+      {([name, row]) => (
+        <div data-case={`${props.title}/${name}`}>
+          <List label={name} cut={props.cut}>
+            <Row {...row()} select={{ mode: "row", selected: false, onChange: () => {} }} />
+          </List>
+        </div>
+      )}
+    </For>
+  </Section>
+);
+const Beside = () => (
+  <LocaleProvider locale="de">
+    <Workspace touch={query.has("touch") ? { back: { label: "Zurück", onClick: () => {} } } : undefined}>
+      <Pane label="Aufträge">
+        <Cases title="beside" rows={besides} />
+        <Cases title="alone" rows={alones} />
+        <Cases title="alone, cut" cut rows={alones} />
+        <Section title="Langer Bestand">
+          <div data-case="alone, long">
+            <Table
+              label="Langer Bestand"
+              rows={Array.from({ length: 40 }, (_, index) => `${index}`)}
+              rowKey={(row) => row}
+              virtual={{}}
+              select={{ mode: "row", selected: [], onChange: () => {}, all: "Alle", row: (row) => row }}
+              columns={[{ title: "Auftrag", cell: (row) => row, rest: true }]}
+              phone={(row) => ({ lines: Number(row) % 2 ? [to("Ina"), "Eiche"] : ["Kommode", to("Ina")] })}
+            />
+          </div>
+        </Section>
+      </Pane>
+    </Workspace>
+  </LocaleProvider>
+);
+
 const Fixture = () => {
   const [selected, setSelected] = createSignal<readonly string[]>([]);
   const [three, setThree] = createSignal(false);
@@ -172,5 +324,5 @@ const Fixture = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("row controls: #root is missing");
-render(() => <Fixture />, root);
+render(() => (query.has("beside") ? <Beside /> : <Fixture />), root);
 window.__k2Mounted = true;
