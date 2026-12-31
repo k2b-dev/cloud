@@ -68,6 +68,7 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { AnyLayoutColumn, TableLayout } from "./table-layout";
+import { watchTableRoom } from "./table-room";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -1745,8 +1746,9 @@ type TableBase<T> = {
   rowAction?: RowActionOf<T> | readonly RowActionOf<T>[];
   /**
    * The deeds of a row, such as "Rename" and "Move to trash". A "…" always stands at the end of a row that has some and
-   * fills its cell; while its menu is open, the cell and the row keep the pointer's tint. A table whose rows have none
-   * leaves the column out. A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * fills its cell; while its menu is open, the cell and the row keep the pointer's tint. With `menu` its column keeps
+   * its room on every row, so nothing moves; leave `menu` out where no row has deeds, and the table has no such
+   * column. A right-click or a long press on the row, and Shift+F10 or the menu key on the
    * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
    * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
    * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
@@ -3214,7 +3216,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   let pressedAction = false;
   createEffect(() => {
     const element = tableRoot();
-    if (!element || !(menuColumn() || hasActions())) return;
+    if (!element || !(props.menu || hasActions())) return;
     const pressing = (event: PointerEvent) => {
       const cell = event.target instanceof Element ? event.target.closest("td[data-actions], td[data-row-menu]:has(> button)") : null;
       pressedAction = cell !== null;
@@ -3297,7 +3299,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (count === 0) return 0;
     if (selectRow()) return 52 * count + 16;
     // at the row's end the last symbol stands on the table's edge, so the column holds that room too
-    return 28 * count + (menuColumn() ? 8 : 16);
+    return 28 * count + (props.menu ? 8 : 16);
   };
   /** The phone row is the link to its own target: a shortcut there would say it twice. */
   const phoneActions = (row: T) => {
@@ -3307,16 +3309,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return one && !(one.href !== undefined && one.href === target?.href) ? [one] : [];
     });
   };
-  /** The column of the rows' "…": there while a row has deeds, and as long as no row says that none has. */
-  const menuColumn = createMemo((before: boolean) => {
-    const menu = props.menu;
-    const rows = shownRows();
-    if (!menu) return false;
-    return rows.length ? rows.some(({ row }) => menu(row).length > 0) : before;
-  }, true);
   const selectionWidth = () => (!selection() ? 0 : selectRow() ? 56 : 44);
-  const reserved = () => selectionWidth() + actionWidth() + (menuColumn() ? ROW_MENU_PX : 0);
-  const span = () => columns().length + (selection() ? 1 : 0) + (menuColumn() ? 1 : 0) + (actions().length > 0 ? 1 : 0);
+  const reserved = () => selectionWidth() + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
+  const span = () => columns().length + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (actions().length > 0 ? 1 : 0);
   // The columns the width can hide, in the words of the rule that hides them: `from` or `drop`. `span` counts every
   // column on both sides of the wire, so a column of no width takes the place of one that is gone (`data-spare`).
   const spares = createMemo(() =>
@@ -3340,7 +3335,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         const width = widthOf(column);
         return sum + (width && !column.from ? columnPx(width) : 0);
       },
-      actionWidth() + (menuColumn() ? ROW_MENU_PX : 0),
+      actionWidth() + (props.menu ? ROW_MENU_PX : 0),
     );
     return px > 480 ? px : undefined;
   };
@@ -3512,7 +3507,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       <Show when={actions().length > 0}>
         <td data-row-action="" />
       </Show>
-      <Show when={menuColumn()}>
+      <Show when={props.menu}>
         <td data-row-menu="" />
       </Show>
     </tr>
@@ -3586,6 +3581,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
   // takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  createEffect(() => {
+    const place = scroller();
+    if (!place) return;
+    const room = watchTableRoom(place);
+    createEffect(() => {
+      if (!props.group) return;
+      visibleItems();
+      room.rows();
+    });
+    onCleanup(room.stop);
+  });
   createEffect(() => {
     const model = layout();
     const element = scroller();
@@ -3710,7 +3716,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             <Show when={actions().length > 0}>
               <col data-row-action="" style={{ width: `${actionWidth()}px` }} />
             </Show>
-            <Show when={menuColumn()}>
+            <Show when={props.menu}>
               <col data-row-menu="" />
             </Show>
             <For each={spares()}>{(spare) => <col data-spare={spare} />}</For>
@@ -3791,7 +3797,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   <span class="k2-hidden-text">{ui().actions}</span>
                 </th>
               </Show>
-              <Show when={menuColumn()}>
+              <Show when={props.menu}>
                 <td data-row-menu="" />
               </Show>
             </tr>
@@ -4064,7 +4070,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   </span>
                                 </td>
                               </Show>
-                              <Show when={menuColumn()}>
+                              <Show when={props.menu}>
                                 <td data-row-menu="">
                                   <Show when={deeds()}>
                                     <RowDeedsButton />

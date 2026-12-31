@@ -430,10 +430,7 @@ for (const [fixed, wanted] of [
     }));
 
 const forms: [CellsScene, "en" | "de"][] = [
-  ...(["work", "states", "tree", "personal", "loading", "empty", "plain-menu", "long"] as const).map((scene): [CellsScene, "en"] => [
-    scene,
-    "en",
-  ]),
+  ...(["work", "states", "tree", "personal", "loading", "empty", "long"] as const).map((scene): [CellsScene, "en"] => [scene, "en"]),
   ["states", "de"],
   ["personal", "de"],
 ];
@@ -468,7 +465,7 @@ for (const [scene, locale] of forms)
     }
   }, 60_000);
 
-test('the "…" always shows on a row with a menu, and a table without one has no column for it', async () => {
+test('the "…" always shows on a row with a menu', async () => {
   await within({ scene: "work" }, async (page) => {
     const shown = await page
       .locator("tbody > tr")
@@ -479,10 +476,6 @@ test('the "…" always shows on a row with a menu, and a table without one has n
     // a row without a menu opens there as anywhere
     await row(page, "Birch frame").locator("td[data-row-menu]").click();
     expect(await page.evaluate(() => window.__cells.log)).toEqual(["open o6"]);
-  });
-  await within({ scene: "plain-menu" }, async (page) => {
-    expect(await page.locator("[data-row-menu]").count()).toBe(0);
-    expect(await page.locator("tbody > tr").first().locator("td").count()).toBe(5);
   });
 });
 

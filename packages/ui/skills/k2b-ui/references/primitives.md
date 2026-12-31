@@ -969,8 +969,9 @@ and a named `rowAction` keep the round detail target separate. In this mode
 Both forms reserve 68 px per entry, and the column head is 50 px high.
 
 Every table looks the same, with groups, with boxes, as a long list and with
-personal columns. The column head and the group heads are 36 px high, and the
-head of the current group stays under the column head. One line parts the rows
+personal columns. The column head and the group heads are 36 px high. Both stay
+in view wherever the table stands in its pane; only an element of yours with
+`overflow: hidden` around it takes them along (use `clip`). One line parts the rows
 and the columns. The whole row goes one step stronger under the pointer: white
 turns grey, a chosen row and the open row keep their tint. The first column has
 weight 500, because it names the row. An app sets none of this. Inside a `Group`
@@ -984,8 +985,10 @@ functions, one per place, and the table sets their width. Set the running state 
 click: the table does not read what `onClick` returns, so show a failure as `failed` yourself.
 The table draws the states, lets one hurried click act once, and never opens the row from
 such a cell. A switch takes `pressed`. The phone rows do
-not show the column, so offer the same in `menu`. The "…" of `menu` always shows and
-fills its cell; a table whose rows have no entries has no such column.
+not show the column, so offer the same in `menu`.
+
+The "…" of `menu` always shows and fills its cell. Leave `menu` out where no row ever
+has entries; the table then has no such column.
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
@@ -1138,8 +1141,7 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
 changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
-A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself, so its column head stays; the
-pane's head, status and foot, its phone form and a floating bar may stand beside it. Beside other content, such as an
+A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself. Beside other content, such as an
 admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Use `lines` for standard rows, a numeric `rowHeight` for a fixed custom
 slot including the divider and `rowHeight="auto"` for expandable rows

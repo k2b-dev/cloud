@@ -18,7 +18,7 @@ import {
 // src/v2/cell-action-presses.browser.test.ts). A press runs at once, answers after `delay` and leaves a line in
 // `window.__cells.log`, so a test counts what really ran.
 
-export type CellsScene = "work" | "states" | "tree" | "personal" | "loading" | "empty" | "plain-menu" | "long" | "heights";
+export type CellsScene = "work" | "states" | "tree" | "personal" | "loading" | "empty" | "long" | "heights";
 export type CellsLook = {
   scene: CellsScene;
   /** How long an approval runs in ms; -1 answers inside the click. */
@@ -244,9 +244,6 @@ export const CellsFixture = (props: CellsLook) => {
     ),
     loading: () => table({ loading: true, none: true }),
     empty: () => table({ none: true }),
-    "plain-menu": () => (
-      <Table label="Orders" rows={rows()} rowKey={(row) => row.id} columns={all} open={open} menu={() => []} phone={phone} />
-    ),
     long: () => (
       <Table
         label="Orders"

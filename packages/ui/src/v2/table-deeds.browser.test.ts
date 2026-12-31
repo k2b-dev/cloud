@@ -8,7 +8,7 @@ import type {} from "../../test/v2-table-deeds.client";
 import { describeV2Page, measureV2Layout } from "./testing";
 
 // The deeds of a table's rows (`Table menu`, test/v2-table-deeds.client.tsx), as Files' rows have them: a "…" at the
-// row's end always shows and fills its own cell, a right-click, a long press and Shift+F10 open
+// row's end always shows and fills its cell in a column of its own, a right-click, a long press and Shift+F10 open
 // the same menu, the row keeps the pointer's tint while it is open, and an entry's key (F2, Delete) runs it on the
 // row's focus once at a time, while the page's own key (U), the table's moves, a field, a control and a dialog in a
 // cell keep theirs. All rows share one menu. `TABLE_DEEDS_SHOTS=<dir>` keeps pictures.
@@ -146,6 +146,72 @@ test("1440: a row's '…' always shows and fills its own cell, its menu keeps th
     const outline = await describeV2Page(page, "#root");
     expect(outline.includes("Problems (") ? outline : "").toBe("");
   });
+});
+
+const menuColumns = (page: Page) => page.locator("thead [data-row-menu], colgroup col[data-row-menu]").count();
+
+/** Where the column heads stand; the "…" column's cell in the head counts too. */
+const heads = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll("thead tr > *")].map((head) => Math.round(head.getBoundingClientRect().left)));
+
+test("the columns keep their place while rows with a '…' come and go, and without a menu there is no such column", async () => {
+  const walk = async (page: Page, more: boolean) => {
+    const before = await heads(page);
+    const step = async (act: () => Promise<unknown>, dotsNow: number) => {
+      await act();
+      await page.waitForFunction((count) => document.querySelectorAll("td[data-row-menu] > .k2-btn").length === count, dotsNow);
+      await settled(page);
+      expect(await heads(page)).toEqual(before);
+    };
+    const chevron = row(page, "Fotos").locator(".k2-tree-chev");
+    const deed = (id: string, has: boolean) => () => page.evaluate(([id, has]) => window.__files?.deeds(id, has), [id, has] as const);
+    // a folder unfolds and folds: neither it nor its file has deeds
+    await step(async () => {
+      await chevron.click();
+      await row(page, "Ansicht Front").waitFor();
+    }, 0);
+    await step(() => chevron.click(), 0);
+    // the next page brings the first row with deeds
+    await step(
+      async () => {
+        await page.evaluate(() => window.__files?.page());
+        await row(page, "Lieferschein").waitFor();
+      },
+      more ? 1 : 0,
+    );
+    // a shown row gets its only entry and loses it, and so does the last one
+    await step(deed("angebot", true), more ? 2 : 0);
+    await step(deed("angebot", false), more ? 1 : 0);
+    await step(deed("lieferschein", false), 0);
+  };
+  const search = "?tree&paged&bare=fotos,front,angebot,aufmass";
+  await withPage(
+    async (page) => {
+      expect(await menuColumns(page)).toBe(2);
+      await walk(page, true);
+      expect(await menuColumns(page)).toBe(2);
+    },
+    { search },
+  );
+  await withPage(
+    async (page) => {
+      await walk(page, false);
+      expect(await menuColumns(page)).toBe(0);
+      expect(await page.locator("tbody [data-row-menu]").count()).toBe(0);
+    },
+    { search: `${search}&nomenu` },
+  );
+});
+
+test("in a table with marks the '…' stands in the middle of its row", async () => {
+  await withPage(
+    async (page) => {
+      const [button, line] = await Promise.all([dots(page, "Angebot").boundingBox(), row(page, "Angebot").boundingBox()]);
+      if (!button || !line) throw new Error("no row");
+      expect(Math.abs(button.y + button.height / 2 - (line.y + line.height / 2))).toBeLessThanOrEqual(1);
+    },
+    { search: "?marks" },
+  );
 });
 
 test("a right-click on a row opens the same menu at the pointer, and another row takes it over", async () => {
