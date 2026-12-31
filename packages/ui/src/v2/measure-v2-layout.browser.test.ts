@@ -963,6 +963,31 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: the line of a row behind the stuck head of its group is not seen",
+    async () => {
+      const table = (top: number) =>
+        columns(
+          '<div class="k2-table-scroll"><table class="k2-table" style="width:100%;border-spacing:0"><tbody>' +
+            '<tr data-group=""><td style="position:relative;z-index:1;height:35px;padding:0;background:#fff;border-bottom:var(--k2-hairline)"></td></tr>' +
+            `<tr><td style="position:relative;top:${top}px;height:39px;padding:0;border-bottom:var(--k2-hairline)"></td></tr>` +
+            "</tbody></table></div>",
+        );
+      // 30 px up, the row's line lies behind the head, 9 px above the head's own
+      const behind = await open(table(-30));
+      // 27 px down, it is in sight, 66 px under the head's line
+      const below = await open(table(27));
+      try {
+        expect((await measureV2Layout(behind)).near).toEqual([]);
+        expect((await measureV2Layout(below)).near).toEqual([]);
+      } finally {
+        await behind.close();
+        await below.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "green: dividers 16 px apart, a frame near a divider, and a short line beside a long one",
     async () => {
       const page = await open(
