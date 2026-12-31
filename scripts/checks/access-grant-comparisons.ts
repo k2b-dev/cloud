@@ -48,6 +48,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     why: "filters the list of grants by Code, and finds the row to change",
   },
   "apps/cloud/services/grids/src/v2/access.ts": { count: 1, why: "finds the row at rest that a new grant wakes" },
+  "apps/cloud/services/grids/src/v2/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a base, and finds the rows to change",
+  },
   "apps/cloud/services/mail/src/service/access.ts": { count: 1, why: "finds the row to change" },
   "apps/cloud/services/spaces/src/service/items.ts": {
     count: 1,

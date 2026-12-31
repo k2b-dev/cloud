@@ -29,6 +29,8 @@ export type BaseSettingsDrawingProps = {
   now: string;
   timeZone: string;
   entries: AccessEntry[];
+  /** The section of the base's own service accounts; only who manages the base sees it. */
+  serviceAccounts: JSX.Element;
   onExport: () => void;
   onRemove: () => void;
   onEditAccess: () => void;
@@ -253,7 +255,7 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
             <em>{props.entries.length.toLocaleString(locale())}</em>
           </>,
           props.manages ? t().accessLead : t().onlyManagers,
-          <AccessList entries={props.entries} label={t().whoHasAccess} />,
+          <AccessList entries={props.entries} label={t().whoHasAccess} objectAccounts />,
           {
             end: (
               <Show when={props.manages}>
@@ -264,6 +266,11 @@ export default function BaseSettingsDrawing(props: BaseSettingsDrawingProps) {
             ),
           },
         )}
+      </Show>
+      <Show when={props.manages}>
+        <div class="bs-sec" data-whole>
+          {props.serviceAccounts}
+        </div>
       </Show>
       {section(
         t().levels,

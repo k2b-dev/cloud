@@ -1,4 +1,3 @@
-import { sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { GridsBase } from "../engine/base";
@@ -17,7 +16,7 @@ import { GridsDbError } from "../engine/store";
 import { activeTableIdentities } from "../engine/table-lifetimes";
 import type { FormulaExample, Field as UiField } from "../frontend/v2/model";
 import { scaledText } from "../frontend/v2/number-input";
-import { type BaseCaller, requireBase, rulePreview } from "./access";
+import { type BaseCaller, baseTransaction, requireBase, rulePreview } from "./access";
 import { checkBaseBackupCapacity, cleanBaseBackups, openBase, openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { gridsLive, gridsLiveKey } from "./live";
@@ -259,7 +258,7 @@ async function change(
 ) {
   let attempted = false;
   try {
-    const changed = await sql.begin(async (tx): Promise<Result<GridsBase>> => {
+    const changed = await baseTransaction(async (tx): Promise<Result<GridsBase>> => {
       // As for every grant: the caller's standing is locked first, then the base; Manage is checked under both, so a
       // grant revoked while this change waited for the base counts. One change of a base at a time.
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));

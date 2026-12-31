@@ -5,7 +5,7 @@ section: Work
 order: 141
 description: Create a sample base, share tables, save records, and recover changes safely.
 tags: [grids, guide, records, tables]
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Work with Grids bases
@@ -60,6 +60,35 @@ bookings, use a [Code page](/en/docs/platform/code-files-and-pages).
 Only managers change access. Grant another manager before removing the last
 one. Base-owned Code gets no access automatically; see
 [Code account access](/en/apps/grids/automation#automate-a-base-with-code).
+
+The list marks an entry as **Paused** while it gives no access, for example if the
+service account belongs to a person who no longer manages the base.
+
+## Give a program access to a base
+
+A scale, a script, or an import gets a service account that belongs to the base. It
+keeps working when the person who created it leaves.
+
+1. As a manager of the base, open **Settings → Access → Service accounts**.
+2. Choose **New service account**, give it a name, and choose the lowest level that
+   works.
+3. Copy the API key and store it in the program. Grids shows the key only once.
+
+The section shows each account with its level, the end of its key, and its last use. If
+the base has Code, its account is in the same list, and you can only read it there.
+
+The account uses views, search, queries, and records of this base as its level allows.
+It can also read and change other bases that somebody shares with it, for example to
+copy records, with at most **Edit**. It cannot create a base. With **Manage**, it can
+also change the tables and the access of its own base, but not its service accounts.
+
+While the base is in the trash, its accounts do not reach it. They work again after
+somebody restores it. Deleting the base permanently ends its accounts and their API
+keys everywhere. A template or an imported file brings no service accounts.
+
+On the command line, use
+[`cld service-accounts`](/en/docs/identity/resource-api-keys) with the type
+`grids.base` and the ID of the base.
 
 ## Work with tables and records
 
@@ -198,7 +227,8 @@ A finalized record cannot go to trash.
 
 Deleting a base moves it with its tables and records to the installation's trash.
 An administrator can restore it, subject to retention and holds. Permanent
-removal from trash is separate from erasing historical values. Expiration alone
+removal from trash also ends the [service accounts of the base](#give-a-program-access-to-a-base).
+It is separate from erasing historical values. Expiration alone
 erases nothing. See [Grids trash](/en/docs/reference/grids-trash).
 
 ## Export and import a base

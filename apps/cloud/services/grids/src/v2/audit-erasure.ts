@@ -1,4 +1,3 @@
-import { sql } from "@k2b/cloud";
 import { lockAccessMutationAuthority } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
 import { err, fail, ok, type Result, type ServiceError } from "@k2b/stdlib";
@@ -7,7 +6,7 @@ import { app } from "../config";
 import { AuditErasureInputSchema, eraseAuditImages } from "../engine/audit-erasure";
 import { advanceDestructionFence } from "../engine/destruction-fence";
 import { GridsDbError } from "../engine/store";
-import { type BaseCaller, confirmedByOf, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, confirmedByOf, requireBase } from "./access";
 import { checkAuditImageRetention } from "./audit-retention";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
 import { auditDestructionState, resetUnstartedContent } from "./destruction-state";
@@ -43,7 +42,7 @@ export async function eraseConfirmedAuditImages(
   const host = new PlatformHost(async () => Number(await app.settings.get("grids.base_bytes")), budget);
   let effectAttempted = false;
   try {
-    return await sql.begin(async (tx): Promise<Result<void>> => {
+    return await baseTransaction(async (tx): Promise<Result<void>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx<{ generation: number; object: string | null }[]>`
         SELECT generation,object FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;

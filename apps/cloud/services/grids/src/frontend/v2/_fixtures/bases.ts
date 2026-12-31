@@ -1,4 +1,5 @@
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import type { BaseAccessEntry } from "../../../v2/access";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import type { BaseLink, BaseView } from "../bases/api";
 
@@ -160,6 +161,44 @@ export const WERKSTATT_ACCESS: AccessEntry[] = [
     displayName: "Buchhaltung",
   }),
   grant("5", { principal: { type: "authenticated" }, permission: "read" }),
+];
+
+const accountId = (id: number) => `99999999-9999-4999-8999-${String(id).padStart(12, "0")}`;
+/** The service accounts of Werkstatt, as the routes that Cloud adds to Grids answer them: two by hand and its Code. */
+export const WERKSTATT_ACCOUNTS = [
+  { id: accountId(1), name: "Waage", level: "write", lastUsedAt: "2026-11-30T06:40:00Z", code: false },
+  { id: accountId(2), name: "Wochenbericht", level: "read", lastUsedAt: null, code: false },
+  { id: accountId(3), name: "Code von Werkstatt", level: "write", lastUsedAt: null, code: true },
+] as const;
+
+/**
+ * The five grants with the accounts of the base, one of another base that may read here, and one of a person who does not
+ * manage the base any more.
+ */
+export const WERKSTATT_ACCOUNT_ACCESS: BaseAccessEntry[] = [
+  ...WERKSTATT_ACCESS,
+  ...WERKSTATT_ACCOUNTS.map(({ id, name, level, code }, index) => ({
+    ...grant(String(11 + index), {
+      principal: { type: "service_account", serviceAccountId: id },
+      permission: level,
+      displayName: name,
+      serviceAccountKind: code ? "code" : "resource_bound",
+    }),
+    ofBase: true as const,
+  })),
+  grant("21", {
+    principal: { type: "service_account", serviceAccountId: accountId(21) },
+    permission: "read",
+    displayName: "Lagerabgleich",
+    serviceAccountKind: "resource_bound",
+  }),
+  grant("22", {
+    principal: { type: "service_account", serviceAccountId: accountId(22) },
+    permission: "write",
+    displayName: "Nachtlauf",
+    serviceAccountKind: "agent",
+    atRest: true,
+  }),
 ];
 
 /** What Werkstatt holds in rsql and its own budget, as the settings read them (mockup: "334 MB von 1 GB"). */

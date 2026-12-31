@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -1067,6 +1067,11 @@ Mail asks only for access entries, also for the account of a mailbox and for an
 Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
 for an account with all rights of this person, and to the account itself for every
 other one.
+
+People who manage a Grids base
+[create its accounts in its settings](/en/apps/grids/guide#give-a-program-access-to-a-base).
+While the base is in the trash, its accounts do not reach it. Deleting it permanently
+deletes them with their API keys.
 
 ## Use a service account from the CLI
 

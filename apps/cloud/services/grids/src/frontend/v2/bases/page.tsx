@@ -1,4 +1,4 @@
-import { type AuthContext, auth, getDateConfig, getLocale, getUserBackedActor } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { getDisplayRuntimeContext, Layout, visiblePanelProviders } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../../config";
@@ -95,9 +95,9 @@ export const homePage = ssr<AuthContext>(async (c) => {
   const members =
     entries && entries.filter((entry) => entry.principal.type !== "authenticated" && entry.principal.type !== "public").length;
   // "Neu" asks the first visible assistant that writes code for a page or an automation
-  const user = getUserBackedActor(c) ?? undefined;
-  const assistant = user
-    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
+  const { person } = auth.getCaller(c);
+  const assistant = person
+    ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, person, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
     <Layout c={c} context={{ scope: { type: "grids.base", id: base.data.id } }} fullWidth ui="v2" headTitle="page" title={base.data.name}>

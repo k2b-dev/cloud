@@ -27,6 +27,7 @@ import {
   type BaseCaller,
   baseGrantLevel,
   basePrincipalCondition,
+  baseTransaction,
   includingTrash,
   listBaseAccess,
   reachesTrash,
@@ -502,7 +503,7 @@ export const createBase = async (
           : undefined,
       );
       phase = "publication";
-      const published = await sql.begin(async (tx): Promise<Result<{ id: string }>> => {
+      const published = await baseTransaction(async (tx): Promise<Result<{ id: string }>> => {
         if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject, principal }, tx)))
           return fail(err.forbidden("This account cannot create bases."));
         const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${created.data.id}::uuid AND deleted_at IS NULL
@@ -544,7 +545,7 @@ export const updateBase = async (
   caller: BaseCaller,
 ): Promise<Result<V2Base>> => {
   if (!UUID.test(id)) return fail(err.notFound("Base"));
-  const changed = await sql.begin(async (tx): Promise<Result<void>> => {
+  const changed = await baseTransaction(async (tx): Promise<Result<void>> => {
     const [row] = await tx`SELECT id FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
     const admitted = row ? await requireBase(id, caller, "admin", tx) : null;
     if (!row || !admitted) return fail(err.notFound("Base"));
@@ -620,7 +621,7 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
   if (!UUID.test(id)) return fail(err.notFound("Base"));
   let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
   try {
-    const result = await sql.begin(async (tx): Promise<Result<void>> => {
+    const result = await baseTransaction(async (tx): Promise<Result<void>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
         return fail(err.forbidden("Deleting a base needs Manage."));
       const [row] = await tx<
@@ -692,7 +693,7 @@ export const listTrashedBases = async (caller: BaseCaller, input: TrashPageInput
 /** Publish the active directory first; the next engine open clears a remaining file fence under that directory lock. */
 export const restoreTrashedBase = async (id: string, input: { deletionId: string }, caller: BaseCaller): Promise<Result<V2Base>> => {
   if (!UUID.test(id) || !UUID.test(input.deletionId)) return fail(err.notFound("Base"));
-  const result = await sql.begin(async (tx): Promise<Result<void>> => {
+  const result = await baseTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
     const admitted = row ? await requireBase(id, caller, "admin", tx, includingTrash) : null;
@@ -720,7 +721,7 @@ export const restoreTrashedBase = async (id: string, input: { deletionId: string
 /** Holds and retention precede a durable intent; external removal can then fail without losing the retryable entry. */
 export const purgeBase = async (id: string, input: { deletionId: string }, caller: BaseCaller): Promise<Result<void>> => {
   if (!UUID.test(id) || !UUID.test(input.deletionId)) return fail(err.notFound("Base"));
-  const prepared = await sql.begin(async (tx): Promise<Result<void>> => {
+  const prepared = await baseTransaction(async (tx): Promise<Result<void>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NOT NULL FOR UPDATE`;
     const admitted = row ? await requireBase(id, caller, "admin", tx, includingTrash) : null;
@@ -750,7 +751,7 @@ export const purgeBase = async (id: string, input: { deletionId: string }, calle
   if (!prepared.ok) return prepared;
   wakeChanges();
   try {
-    const finished = await sql.begin(async (tx): Promise<Result<void>> => {
+    const finished = await baseTransaction(async (tx): Promise<Result<void>> => {
       const [row] = await tx<TrashBaseRow[]>`SELECT * FROM grids.bases WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row) return ok();
       if (row.deletion_id !== input.deletionId || !row.purge_started_at) throw new GridsDbError("trash entry changed", "changed");
@@ -1053,7 +1054,7 @@ export const restoreBackup = async (
   let attempt: { from: Placement; next: string } | undefined;
   let drained: { store: BaseStore; batch: ChangeBatch } | undefined;
   try {
-    const restored = await sql.begin(async (tx): Promise<Result<{ schemaVersion: number }>> => {
+    const restored = await baseTransaction(async (tx): Promise<Result<{ schemaVersion: number }>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [row] = await tx<{ generation: number; object: string | null; created_at: Date }[]>`
         SELECT generation, object, created_at FROM grids.bases WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;

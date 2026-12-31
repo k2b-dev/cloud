@@ -1,8 +1,9 @@
+import { ServiceAccounts } from "@k2b/cloud/access/v2";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
-import type { AccessEntry } from "@k2b/cloud/contracts";
 import { swapPage } from "@k2b/ssr/nav";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
+import type { BaseAccessEntry } from "../../../v2/access";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
 import { exportFileName } from "../../../v2/transfer-contracts";
 import GridsV2Frame, { OVERVIEW } from "../_frame/GridsV2Frame";
@@ -23,7 +24,7 @@ export type BaseSettingsProps = {
   bases: readonly BaseLink[];
   tab: BaseSettingsTab;
   /** Who has access, as the server read it for the first picture. */
-  entries: AccessEntry[];
+  entries: BaseAccessEntry[];
   /** What the base holds and its own budget; `null` while rsql cannot answer, and on the tab Zugriff. */
   storage: { used: number; limit: number | null; files: number } | null;
   /** What the base keeps and what holds it; `null` when it cannot be read, and on the tab Zugriff. */
@@ -42,7 +43,8 @@ export type BaseSettingsProps = {
  * A base's settings in Grids v2 (mockup cloud-dev/grids-v2-gesamt v3, einstellungen.html): the head with the tabs
  * Allgemein and Zugriff, and under it the drawing `BaseSettings.port.tsx`. Allgemein changes the base's name, sign and
  * colour with the `UnsavedBar`, says what the base holds and keeps, and moves it to the trash; Zugriff lists who has
- * access and opens the shared access dialog. Only who manages the base changes either; the others read.
+ * access, opens the shared access dialog and holds the section of the base's service accounts. Only who manages the
+ * base changes either; the others read.
  */
 export default function BaseSettings(props: BaseSettingsProps) {
   const [stored, setStored] = createSignal(props.base);
@@ -55,6 +57,10 @@ export default function BaseSettings(props: BaseSettingsProps) {
   const [identity, setIdentity] = createSignal({ name: stored().name, icon: stored().icon, color: stored().color });
   const name = () => identity().name;
   const [entries, setEntries] = createSignal(props.entries);
+  // Who manages the base sees its own service accounts, its Code included, in their section, so the list leaves them out.
+  const listed = () => (manages() ? entries().filter((entry) => !entry.ofBase) : entries());
+  /** The section reads its accounts once; a new object makes it read them again. */
+  const [accounts, setAccounts] = createSignal({ id: props.base.id });
   // what the base keeps, as the server read it; a hold set or released here changes it in place
   const [retention, setRetention] = createSignal(props.retention);
   const [expired, setExpired] = createSignal(props.expired);
@@ -107,9 +113,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
   // Changes are collected in the dialog and saved together; the summary then reads what is stored.
   const editAccess = async () => {
     const id = stored().id;
-    const wrote = await editBaseAccess({ base: { id, name: name() }, entries: entries(), words: words() });
+    const wrote = await editBaseAccess({ base: { id, name: name() }, words: words() });
+    if (!wrote) return;
+    // The dialog can change what the accounts of the base may do.
+    setAccounts({ id });
     // a failed read keeps the old summary and says so; the next opening starts from the stored list again
-    if (wrote) await basesApi.access(id, words()).then(setEntries, (failure: Error) => toast(failure.message, { status: "bad" }));
+    await basesApi.access(id, words()).then(setEntries, (failure: Error) => toast(failure.message, { status: "bad" }));
   };
 
   return (
@@ -149,7 +158,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
               locale={locale()}
               base={{ ...base(), color: baseColor(base().color), tables: stored().tables.length }}
               tab={props.tab}
-              grants={entries().length}
+              grants={listed().length}
             />
             <Show when={changedElsewhere()}>
               <Notice tone="warn" primary={{ label: t().reload, icon: "refresh", onClick: () => window.location.reload() }}>
@@ -167,7 +176,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
               reviewHref={v2Paths.expired(stored().id)}
               now={props.now}
               timeZone={props.timeZone}
-              entries={entries()}
+              entries={listed()}
+              serviceAccounts={
+                <Show when={manages() && accounts()} keyed>
+                  {(object) => <ServiceAccounts type="grids.base" id={object.id} />}
+                </Show>
+              }
               onExport={() => setExporting(true)}
               onRemove={remove}
               onEditAccess={editAccess}

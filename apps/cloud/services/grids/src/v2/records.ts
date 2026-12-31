@@ -10,7 +10,7 @@ import { type Page, type PageQuery, type TitleItem, type TitleQuery, tablePage, 
 import { GridsDbError, type GridsErrorDetails } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
 import type { TrashedRow } from "../engine/trash";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, requireBase } from "./access";
 import { openEngine } from "./bases";
 import { notifyChanges } from "./changes";
 import { checkDestructionClaim, type DestructionClaim } from "./destruction-contracts";
@@ -480,7 +480,7 @@ export const restoreRecord = async (
 ): Promise<Result<V2Written, RecordRefusal>> => {
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   // Restore and purge intent serialize on the same base lock, including the rsql restore.
-  return sql.begin(async (tx) => {
+  return baseTransaction(async (tx) => {
     const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
     if (!directory) return fail(err.notFound("Base"));
     const admitted = await requireBase(baseId, caller, "write", tx);
@@ -518,7 +518,7 @@ export const purgeRecord = async (
   if (!z.uuid().safeParse(baseId).success || !RECORD_ID.test(record)) return fail(err.notFound("Record"));
   let targetTable: Table | undefined;
   try {
-    const prepared = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+    const prepared = await baseTransaction(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id = ${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;
       const admitted = directory ? await requireBase(baseId, caller, "admin", tx) : null;
@@ -593,7 +593,7 @@ export const purgeRecord = async (
     });
     if (!prepared.ok) return prepared;
     // Intent and audit are durable before SQLite changes. The lock prevents restore, generation switches and concurrent retries.
-    const result = await sql.begin(async (tx): Promise<Result<void, RecordRefusal>> => {
+    const result = await baseTransaction(async (tx): Promise<Result<void, RecordRefusal>> => {
       if (claim && !(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx)))
         return fail(err.forbidden("This needs Manage."));
       const [directory] = await tx`SELECT generation,object FROM grids.bases WHERE id=${baseId}::uuid AND deleted_at IS NULL FOR UPDATE`;

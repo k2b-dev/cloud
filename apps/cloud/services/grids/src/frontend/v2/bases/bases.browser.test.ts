@@ -834,7 +834,7 @@ describe("Grids v2 › bases", () => {
           ["Buchhaltung", "Gruppe", "Ansehen"],
           ["Alle angemeldeten Personen", "Ansehen"],
         ]);
-        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Was die Stufen dürfen"]);
+        expect(await tab.locator(".bs h2").allInnerTexts()).toEqual(["Wer Zugriff hat5", "Dienstkonten", "Was die Stufen dürfen"]);
         expect(await tab.locator(".bs").innerText()).toContain("Tabellen und Felder einrichten, Zugriff, Base löschen");
         // as the mockup: the rows stand flush with the section's column, small faces, the level in the row's ink
         const look = await list.evaluate((element) => {
@@ -935,15 +935,18 @@ describe("Grids v2 › bases", () => {
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).innerText()).toContain("5");
       expect(await tabs.getByRole("link", { name: /Zugriff/ }).getAttribute("aria-current")).toBe("page");
       // a changed level goes to the base's access API, and the summary reads the stored list again
-      const calls = await api(tab, (call) =>
-        call.method === "GET"
-          ? { json: WERKSTATT_ACCESS.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: "read" } : entry)) }
-          : {},
-      );
+      let saved: "write" | "read" = "write";
+      const calls = await api(tab, (call) => {
+        if (call.method === "GET")
+          return { json: WERKSTATT_ACCESS.map((entry) => (entry.displayName === "Jonas Weber" ? { ...entry, permission: saved } : entry)) };
+        saved = "read";
+        return {};
+      });
       await tab.getByRole("button", { name: "Zugriff bearbeiten" }).click();
       const dialog = tab.getByRole("dialog").first();
       await dialog.waitFor();
       expect(await dialog.innerText()).toContain("Werkstatt");
+      await dialog.getByText("Jonas Weber").waitFor();
       await dialog
         .locator('[data-k2-part="Row"]')
         .filter({ hasText: "Jonas Weber" })
@@ -961,6 +964,8 @@ describe("Grids v2 › bases", () => {
       await reread;
       const jonas = WERKSTATT_ACCESS.find((entry) => entry.displayName === "Jonas Weber")!;
       expect(calls.map(({ method, path, body }) => ({ method, path, body }))).toEqual([
+        // the dialog starts from what is stored now
+        { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`, body: null },
         { method: "PATCH", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access/${jonas.id}`, body: { permission: "read" } },
         { method: "GET", path: `/api/grids/bases/${WERKSTATT_BASE.id}/access`, body: null },
       ]);

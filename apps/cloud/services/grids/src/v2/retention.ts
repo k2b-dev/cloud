@@ -8,7 +8,7 @@ import { z } from "zod";
 import { GridsBase } from "../engine/base";
 import { GridsDbError } from "../engine/store";
 import { activeTableIdentity } from "../engine/table-lifetimes";
-import { type BaseCaller, requireBase } from "./access";
+import { type BaseCaller, baseTransaction, requireBase } from "./access";
 import { baseStore, type V2Base } from "./bases";
 import { checkHoldAdmission } from "./hold-admission";
 import { gridsLive, gridsLiveKey } from "./live";
@@ -97,7 +97,7 @@ async function mayRead(baseId: string, caller: BaseCaller): Promise<Result<strin
 /** All future destructive guards must take this same authority → base → child lock order. */
 async function mutate<T>(baseId: string, caller: BaseCaller, run: (tx: SQL, baseId: string) => Promise<Result<T>>): Promise<Result<T>> {
   if (!Uuid.safeParse(baseId).success) return fail(err.notFound("Base"));
-  const result = await sql.begin(async (tx): Promise<Result<T>> => {
+  const result = await baseTransaction(async (tx): Promise<Result<T>> => {
     if (!(await lockAccessMutationAuthority({ subject: caller.accessSubject }, tx))) return fail(err.forbidden("This needs Manage."));
     const [base] = await tx`SELECT id FROM grids.bases WHERE id=${baseId}::uuid FOR UPDATE`;
     const admitted = base ? await requireBase(baseId, caller, "admin", tx) : null;

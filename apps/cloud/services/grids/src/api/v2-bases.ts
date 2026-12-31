@@ -1,4 +1,4 @@
-import { AccessEntrySchema, CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
+import { CAPABILITY_RESOURCE_COLORS, ErrorResponseSchema, PrincipalSchema } from "@k2b/cloud/contracts";
 import {
   type AuthContext,
   auth,
@@ -14,7 +14,17 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { baseCaller, grantBaseAccess, listBaseAccess, memberBase, requireBase, revokeBaseAccess, updateBaseAccess } from "../v2/access";
+import {
+  BaseAccessEntrySchema,
+  baseCaller,
+  baseMissing,
+  grantBaseAccess,
+  listBaseAccess,
+  memberBase,
+  requireBase,
+  revokeBaseAccess,
+  updateBaseAccess,
+} from "../v2/access";
 import { createBase, deleteBase, getBase, isBaseIcon, listBases, restoreBackup, updateBase } from "../v2/bases";
 import { BASE_CREATE_MS } from "../v2/create-budget";
 import { setGroups } from "../v2/tables";
@@ -267,14 +277,14 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Who has access; everyone with access of their own may read it",
-      responses: { 200: jsonResponse(z.array(AccessEntrySchema), "Grants"), ...errors },
+      responses: { 200: jsonResponse(z.array(BaseAccessEntrySchema), "Grants"), ...errors },
     }),
     v("param", Id),
     async (c) => {
       const caller = baseCaller(auth.getAuthority(c));
       const { id } = c.req.valid("param");
       const access = await requireBase(id, caller, "read", undefined, memberBase);
-      if (!access?.id) return respond(c, fail(err.notFound("Base")));
+      if (!access?.id) return respond(c, baseMissing(getLocale(c)));
       return respond(c, ok(await listBaseAccess(access.id, undefined, getLocale(c))));
     },
   )
@@ -283,7 +293,7 @@ const v2BasesApi = new Hono<AuthContext>()
     describeRoute({
       tags: ["Grids:Base"],
       summary: "Grant access (Manage)",
-      responses: { 200: jsonResponse(AccessEntrySchema, "The grant"), ...errors },
+      responses: { 200: jsonResponse(BaseAccessEntrySchema, "The grant"), ...errors },
     }),
     v("param", Id),
     v("json", z.object({ principal: PrincipalSchema, permission: Level })),

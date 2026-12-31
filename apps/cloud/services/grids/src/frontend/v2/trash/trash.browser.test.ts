@@ -627,6 +627,34 @@ describe("Grids v2 trash", () => {
     }
   }, 60_000);
 
+  test("the question before a base goes for good says that its service accounts end", async () => {
+    for (const view of [wide, phone])
+      for (const [language, more, item, says] of [
+        [
+          "de",
+          "Weitere Aktionen",
+          "Endgültig löschen",
+          "Ihre Dienstkonten enden mit ihr, deshalb gelten deren API-Schlüssel nirgends mehr.",
+        ],
+        ["en", "More actions", "Delete permanently", "Its service accounts end with it, so their API keys stop working everywhere."],
+      ] as const) {
+        const { context, tab, errors } = await openV2(view, `${BASES}?lang=${language}`, async (tab) => {
+          await serve(tab, trashFixture(true));
+        });
+        try {
+          await tab.getByRole("button", { name: `${more}: ${trashFixture(true).entries[0]!.name}`, exact: true }).click();
+          await tab.getByRole("menuitem", { name: item, exact: true }).click();
+          const question = tab.getByRole("alertdialog");
+          expect(await question.innerText()).toContain(says);
+          await shoot(tab, `trash-purge-accounts-${language}-${view.name}`);
+          expect(await axeViolations(tab, '[role="alertdialog"]')).toEqual([]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+  }, 60_000);
+
   test("a started base purge is visible, cannot be restored and continues with the same deletion stamp", async () => {
     const page = trashFixture(true);
     const entry = page.entries[0]!;
