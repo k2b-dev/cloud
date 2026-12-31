@@ -505,7 +505,7 @@ only an API key: give such a program a key instead.
 ### When an application takes over its accounts
 
 A version of an application that can do this takes over all its accounts when it starts. You do
-nothing. Its release notes say so. Afterwards every old key of an object that is there has an
+nothing. Its release notes say so. Afterwards every old key that still works has an
 account of its own. The access of this account at the object is the same as before, or less. The
 audit log says which keys ended.
 
@@ -520,8 +520,8 @@ Two more things are different from before:
 
 - An old key only reads what is public. A key that could write only through a public share
   needs a [permission of its own](#find-what-is-shared-publicly-with-edit-or-manage).
-- Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
-  that must not do this.
+- An old key that still works can also read what is public, even if its scopes opened nothing.
+  Revoke a key that must not do this.
 
 An account whose object is gone or in the trash is deleted with its keys, as when somebody
 deletes an object today. This also holds for an account that is disabled, that has no valid key,

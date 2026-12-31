@@ -175,7 +175,7 @@ suiteFor(
     );
   });
 
-  test("a key never allows more than Venue allowed before", async () => {
+  test("at its own venue, a key never allows more than Venue allowed before", async () => {
     for (const [index, [scopes, level]] of SCOPES.entries()) {
       // Venue read the scopes like this until now.
       const before = credentialScopeCeiling({ credentialKind: "api_key", scopes }, null);

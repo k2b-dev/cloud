@@ -107,8 +107,8 @@ Choose the lowest level that works:
 | **Edit** | Also read feedback and drafts |
 | **Manage** | Also change schedules, access, public content, and settings, and delete the venue |
 
-Cloud shows the key once, so store it at once. A service account takes no shifts, because
-only people do. Deleting the venue deletes its service accounts, and their keys stop working.
+Cloud shows the key once, so store it at once. Such an account takes no shifts: that needs
+a person, or an API key that acts for one. Deleting the venue deletes its service accounts, and their keys stop working.
 
 You can also share a venue with a service account of your own. The search under **Edit
 access** does not find these accounts yet, so use the
@@ -121,7 +121,7 @@ cld account service-accounts list
 cld venue access grant "Cafe Counter" --service-account <account-id> --permission read
 ```
 
-Your own account gets at most `write` and only while you are an admin of the venue. If you no
+This account gets at most `write` and only while you are an admin of the venue. If you no
 longer are, it has no access. Its entry then says **Paused** for the other admins, who can
 change or remove it under **Edit access**. If somebody removes the entry that made
 you an admin, the one of your account goes with it. A paused account works again if the same

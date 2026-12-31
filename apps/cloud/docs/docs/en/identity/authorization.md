@@ -384,8 +384,9 @@ A user ID alone cannot establish authority.
 
 A resource-bound service account must pass three checks:
 
-1. its `owner.ref` names the requested resource, by type and ID;
-2. its service-account principal has a matching access grant;
+1. the `binding` of your grant rule admits it, for example because its `owner.ref` names the
+   requested resource, by type and ID;
+2. a grant matches it, one to exactly this account or a public one;
 3. its credential scope allows the operation. A new API key has no scopes, so
    only the grant limits it.
 
@@ -411,10 +412,14 @@ mandate, exact account grants and public grants up to `read`; Code accounts have
 no credentials.
 Accounts of the organization and of Code have no resource binding. For the account of an
 object, your application decides with `binding`: it can keep the account at its own object,
-then application, resource type and exact resource ID must match. Or it lets every grant to exactly
-this account count, with `binding: () => true`. A public grant gives it only `read`, whatever
-its level. Venue does so: an account belongs to one venue, and
-can also use another venue that somebody shares with it.
+then application, resource type and exact resource ID must match. Or it admits the account at all
+objects with `binding: () => true`, and the grants to exactly this account count. Venue does so: an
+account belongs to one venue, and can also use another venue that somebody shares with it. A public
+grant gives the account of an object only `read`, also when it allows `write` or `admin`.
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+needs the `binding` too. If that admits it, a public grant gives it the level of the grant. A grant to
+this account gives it nothing.
 Use the context's `app` option for application-qualified scopes.
 
 If your application keeps such accounts at their own object, collection and search

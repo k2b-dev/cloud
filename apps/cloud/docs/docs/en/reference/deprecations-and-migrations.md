@@ -275,8 +275,8 @@ says what an administrator does.
   gone or in the trash are deleted with their keys. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
   A converted key never allows more than its application allowed before. One thing is new:
-  every old key can read what is public. If your application accepted scopes with its own name
-  in front, name them in `scopes`.
+  an old key that still works can also read what is public. If your application accepted scopes
+  with its own name in front, name them in `scopes`.
 
 ## Accounts and keys of a person are created in Core
 

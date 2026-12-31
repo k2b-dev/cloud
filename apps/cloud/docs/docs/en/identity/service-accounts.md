@@ -99,8 +99,9 @@ with their account.
 
 An app signs in with an account of its own, `cloud.app/<appId>`. This account only
 proves which app is calling, so it gets nothing through shares. It reads and uses
-what is public. This holds for every object, for the list of who may use an app, and
-for AI models.
+what is public. This holds for the list of who may use an app, for AI models, and for the
+objects of each application whose [`binding`](/en/docs/identity/permission-context#define-a-resource-rule)
+admits it.
 
 `createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
 `none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
@@ -603,15 +604,15 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again if their object is there. Every valid key has an account of
-its own at the object. The access of this account is at most what the key opened before. A key
-whose scopes did not open the object gets an account without access or ends, and an account
-without a valid key or an OAuth client is disabled.
+Afterwards the old keys work again if their object is there. Every old key that still works has
+an account of its own at the object. The access of this account is at most what the key opened
+before. A key whose scopes did not open the object gets an account without access or ends, and an
+account without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
 write only through a public share can only read afterwards and needs a permission of its
-own. And every old key can read what is public, also one whose scopes opened nothing.
-Administrators can
+own. And an old key that still works can also read what is public, even if its scopes opened
+nothing. Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 

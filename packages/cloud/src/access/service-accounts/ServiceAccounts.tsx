@@ -19,7 +19,10 @@ export type ServiceAccountsProps = {
   type: string;
   /** The ID of the object. */
   id: string;
-  /** What a program can do with a level here, one sentence in the language of the person. Other levels keep their own. */
+  /**
+   * What a program can do with a level here, one sentence in the language of the person. Without it, a card to choose from
+   * says the usual sentence, and a level that nobody can choose only "Access".
+   */
   levelDescriptions?: Partial<Record<Level, string>>;
 };
 
