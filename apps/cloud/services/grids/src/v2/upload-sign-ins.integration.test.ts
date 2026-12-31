@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { createHash } from "node:crypto";
+import { resolve } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
@@ -47,6 +48,8 @@ describe("A Grids upload and the sign-ins of a person", () => {
   let http: ReturnType<typeof capabilityHttp>;
   let anna: Awaited<ReturnType<typeof person>>;
   let ben: Awaited<ReturnType<typeof person>>;
+  // the query check's program lies in the package's assets, whatever directory the runner starts in
+  const previousAppDir = process.env.APP_DIR;
 
   /** A person with a browser session, a personal API key, its replacement on demand and an account with rights of its own. */
   const person = async (name: string) => {
@@ -96,6 +99,7 @@ describe("A Grids upload and the sign-ins of a person", () => {
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql || !testInfra.nats || !testInfra.valkey || !testInfra.s3) return;
+    process.env.APP_DIR = resolve(import.meta.dir, "../..");
     database = await useMigratedDatabase("grids_upload_sign_ins");
     [anna, ben] = await asCore(async () => [await person("Anna"), await person("Ben")] as const);
     await configureTestObjects();
@@ -110,6 +114,8 @@ describe("A Grids upload and the sign-ins of a person", () => {
     if (!database) return;
     for (const id of bases) await deleteBase(id, anna.identity).catch(() => undefined);
     await clearTestObjects(bases);
+    if (previousAppDir === undefined) delete process.env.APP_DIR;
+    else process.env.APP_DIR = previousAppDir;
     await database.drop();
   });
 
