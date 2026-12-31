@@ -205,8 +205,16 @@ A single oversized row can be skipped.
 Credential scopes cap grants. By default, people and service accounts with write scope
 can create bases. Cloud administrators can restrict creation to people or
 Cloud administrators. A personal API key counts as a service account here.
-Resource-bound credentials and Code service accounts acting on their own
-cannot create bases.
+Code, the service account of an object, and a service account of a person with
+rights of its own cannot create bases.
+
+A service account sees the bases that were shared with it and those that are
+public. Code, the account of an object, and an account of a person with rights of
+its own only read a public base, also when everybody may edit it. Give them an
+entry of their own under **Members** to let them change something. An account of a
+person with rights of its own gets Edit at most, and its access stops while this
+person does not manage the base. The key of a source sends data to its source and
+reads nothing.
 
 1. Choose an existing writable base or call `base.create` with `name` and an
    optional `description`. The creating account receives admin access. For a

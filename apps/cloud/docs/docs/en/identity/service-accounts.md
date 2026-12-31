@@ -502,6 +502,7 @@ covers:
   their own, and the events that concern them
 - comments on notes
 - claimed tasks in Spaces
+- a repeated request in Pulse that saves or deletes an alert rule
 - a running SQL query in Pulse, which any of them can cancel
 
 The history still names who acted: the person or the key. An account with rights
@@ -517,8 +518,6 @@ Some things do not follow this rule yet:
   keys cannot undo each other's moves.
 - In Spaces, the browser asks before a person goes on with a task that their key
   claimed, and a person cannot edit a comment that their key wrote.
-- A repeated request that saves an alert rule in Pulse is found across the keys,
-  but not between the browser and a key.
 - Only the key that confirmed a permanent removal in Grids can retry it. Only the
   key that began a file upload in Grids can finish it.
 
@@ -1055,7 +1054,9 @@ keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
 An API key at a resource keeps its binding to that resource. In Notebooks it
-also reaches the notebooks that were shared with its account. In another
+also reaches the notebooks that were shared with its account. The key of a Pulse
+source only sends data to its source and reads nothing, also when somebody shares
+a base with its account. In another
 application it cannot create a resource at the top level and has no personal
 views.
 

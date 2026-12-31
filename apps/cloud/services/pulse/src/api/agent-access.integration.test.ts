@@ -27,7 +27,7 @@ setDefaultTimeout(30_000);
 const insertAccount = async (name: string, baseShortId?: string) => {
   const [row] = baseShortId
     ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-        VALUES (${name}, 'resource_bound', 'pulse', 'pulse_base', ${baseShortId}) RETURNING id`
+        VALUES (${name}, 'resource_bound', 'pulse', 'base', ${baseShortId}) RETURNING id`
     : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, 'agent') RETURNING id`;
   return { id: row!.id };
 };
@@ -62,7 +62,7 @@ const apiAs = async (account: { id: string }, scopes: string[]) => {
 const listedIds = async (response: Response) => ((await response.json()) as { id: string }[]).map((base) => base.id);
 
 suite("Pulse REST access for standalone agents", () => {
-  test("an agent uses only its direct grant within its scopes; resource-bound keys stay bound", async () => {
+  test("an agent and the account of a base use only their direct grants within their scopes", async () => {
     const suffix = crypto.randomUUID().slice(0, 8);
     const granted = { id: crypto.randomUUID(), shortId: newShortId() };
     const other = { id: crypto.randomUUID(), shortId: newShortId() };
@@ -114,11 +114,13 @@ suite("Pulse REST access for standalone agents", () => {
       expect((await denied(`/bases/${granted.shortId}`)).status).toBe(403);
       expect((await denied(`/bases/${granted.shortId}`, { method: "PATCH", body: { name: `No ${suffix}` } })).status).toBe(403);
 
-      // A resource-bound key keeps seeing only its bound base, even with a grant elsewhere.
+      // The account of a base reaches what was shared with it, and no more than its own entries at its own base.
       const boundCall = await apiAs(bound, ["read"]);
-      expect(await listedIds(await boundCall("/bases"))).toEqual([granted.shortId]);
-      expect((await boundCall(`/bases/${granted.shortId}`)).status).toBe(200);
-      expect((await boundCall(`/bases/${other.shortId}`)).status).toBe(403);
+      expect((await listedIds(await boundCall("/bases"))).sort()).toEqual([granted.shortId, other.shortId].sort());
+      expect((await boundCall(`/bases/${other.shortId}`)).status).toBe(200);
+      await sql`DELETE FROM auth.access WHERE service_account_id = ${bound.id}::uuid`;
+      expect(await listedIds(await boundCall("/bases"))).toEqual([]);
+      expect((await boundCall(`/bases/${granted.shortId}`)).status).toBe(403);
     } finally {
       await sql`DELETE FROM pulse.bases WHERE id IN (${granted.id}::uuid, ${other.id}::uuid)`;
       for (const id of accountIds) {

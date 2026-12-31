@@ -104,8 +104,11 @@ service account is capped by its credential scopes. Managing access, deleting, o
 clearing needs base `admin` access and an `admin` credential scope.
 
 Choose one principal with `--user`, `--group`, `--service-account`, or
-`--authenticated`. There is no public selector. `access grant` fails if the
-direct entry exists; `access set` creates or updates it. `set` and `revoke`
+`--authenticated`. There is no public selector. `access grant` answers `409` if the
+principal already has an entry that counts. An entry shown as `(paused)` belongs to
+a service account of a person who does not manage the base now. `grant` and `set`
+make it count again with the new level once this person manages the base.
+Otherwise `access set` creates or updates the entry. `set` and `revoke`
 also accept `--access-id`. Lists show direct entries without expanding inherited
 access; add `--include-service-accounts` to include source-bound entries.
 

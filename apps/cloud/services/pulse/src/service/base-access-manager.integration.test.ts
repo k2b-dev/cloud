@@ -94,7 +94,6 @@ suite("Pulse base keeps a manager", () => {
         (
           await checkBaseCreation({
             user: machineScope(accountId, "code", ["admin"]),
-            agent: true,
           })
         ).ok,
       ).toBe(false);
@@ -110,7 +109,7 @@ suite("Pulse base keeps a manager", () => {
 
   test("an account of a person with rights of its own cannot create a base", async () => {
     const own = machineScope(crypto.randomUUID(), null, ["read", "write", "admin"]);
-    expect((await checkBaseCreation({ user: own, agent: true })).ok).toBe(false);
+    expect((await checkBaseCreation({ user: own })).ok).toBe(false);
   });
 
   test("Code reads a public base and nothing more, also when everyone has Manage", async () => {

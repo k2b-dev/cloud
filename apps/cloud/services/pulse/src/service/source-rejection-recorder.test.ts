@@ -1,26 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { RequestActor, ServiceAccount } from "@k2b/cloud/contracts";
 import { RedisClient } from "bun";
+import { machineScope } from "./access.test-fixture";
 import { createRejectionRecorder, recordIngestRejection, rejectionSourceShortId } from "./source-rejection-recorder";
 
-const sourceKey: ServiceAccount = {
-  id: "10000000-0000-4000-8000-000000000001",
-  name: "Importer",
-  kind: "resource_bound",
-  status: "active",
-  delegatedUserId: null,
-  appId: "pulse",
-  resourceType: "pulse_source",
-  resourceId: "Src001",
-  createdBy: null,
-  createdAt: "2026-11-21T12:00:00.000Z",
-};
-const keyActor = (serviceAccount: ServiceAccount = sourceKey): RequestActor => ({
-  kind: "service_account",
-  serviceAccount,
-  delegatedUser: null,
-  scopes: ["pulse:ingest"],
-});
+const keyOf = (resourceType: string, resourceId: string) =>
+  machineScope("10000000-0000-4000-8000-000000000001", "resource_bound", ["pulse:ingest"], { resourceType, resourceId }).authority;
+const sourceKey = keyOf("pulse_source", "Src001");
+const otherKey = machineScope("10000000-0000-4000-8000-000000000001", "standalone", ["pulse:ingest"]).authority;
 
 const fakeRecorder = () => {
   const calls: [string, string][] = [];
@@ -32,11 +18,9 @@ describe("Pulse source rejection attribution", () => {
     for (const status of [400, 409, 413, 422, 429]) expect(rejectionSourceShortId(sourceKey, status)).toBe("Src001");
     // Authentication, permission, unknown source, success, and Pulse's own outages are not the source's refusals.
     for (const status of [200, 401, 403, 404, 500, 503]) expect(rejectionSourceShortId(sourceKey, status)).toBeNull();
-    expect(rejectionSourceShortId({ ...sourceKey, kind: "standalone" }, 400)).toBeNull();
-    expect(rejectionSourceShortId({ ...sourceKey, appId: "grids" }, 400)).toBeNull();
-    expect(rejectionSourceShortId({ ...sourceKey, resourceType: "pulse_base" }, 400)).toBeNull();
-    expect(rejectionSourceShortId({ ...sourceKey, resourceId: null }, 400)).toBeNull();
-    expect(rejectionSourceShortId({ ...sourceKey, resourceId: "../x" }, 400)).toBeNull();
+    expect(rejectionSourceShortId(otherKey, 400)).toBeNull();
+    expect(rejectionSourceShortId(keyOf("base", "Src001"), 400)).toBeNull();
+    expect(rejectionSourceShortId(keyOf("pulse_source", "../x"), 400)).toBeNull();
   });
 
   test("the request path hands the reason to the recorder and nothing else", () => {
@@ -46,9 +30,9 @@ describe("Pulse source rejection attribution", () => {
       built++;
       return "events[0].kind: must not be empty";
     };
-    recordIngestRejection(keyActor(), 400, reason, recorder);
-    recordIngestRejection(keyActor(), 403, reason, recorder);
-    recordIngestRejection(keyActor({ ...sourceKey, appId: null, resourceType: null, resourceId: null }), 400, reason, recorder);
+    recordIngestRejection(sourceKey, 400, reason, recorder);
+    recordIngestRejection(sourceKey, 403, reason, recorder);
+    recordIngestRejection(otherKey, 400, reason, recorder);
     expect(recorder.calls).toEqual([["Src001", "events[0].kind: must not be empty"]]);
     // Unattributable requests do not even build a reason.
     expect(built).toBe(1);

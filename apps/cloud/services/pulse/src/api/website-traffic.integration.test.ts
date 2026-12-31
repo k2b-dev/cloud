@@ -13,7 +13,7 @@ let ingestQuota: typeof import("../service/ingest-quota")["ingestQuota"];
 let createIngestWriter: typeof import("../service/ingest-writer")["createIngestWriter"];
 let createSourceApiKey: typeof import("../service/source-management")["createSourceApiKey"];
 let sqlAdmission: typeof import("../service/sql-admission")["sqlAdmission"];
-let adminFixtureIdentity: typeof import("../store/admin-identity.test-fixture")["adminFixtureIdentity"];
+let personIdentity: typeof import("../service/access.test-fixture")["personIdentity"];
 let baseStore: typeof import("../store/base-store")["baseStore"];
 let cleanupFixtureBase: typeof import("../store/base-store.test-fixture")["cleanupFixtureBase"];
 let fixtureBase: typeof import("../store/base-store.test-fixture")["fixtureBase"];
@@ -53,7 +53,7 @@ suiteFor(
     ({ createIngestWriter } = await import("../service/ingest-writer"));
     ({ createSourceApiKey } = await import("../service/source-management"));
     ({ sqlAdmission } = await import("../service/sql-admission"));
-    ({ adminFixtureIdentity } = await import("../store/admin-identity.test-fixture"));
+    ({ personIdentity } = await import("../service/access.test-fixture"));
     ({ baseStore } = await import("../store/base-store"));
     ({ cleanupFixtureBase, fixtureBase, fixtureConnection, fixtureStore, installFixtureStore } = await import(
       "../store/base-store.test-fixture"
@@ -80,7 +80,7 @@ suiteFor(
     const store = fixtureStore(() => new Date("2026-10-20T12:00:00Z"));
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(id,uid,provider,profile,display_name)
       VALUES('b2222222-2222-4222-8222-222222222222','willow-backend','local','user','Willow operator') RETURNING id`;
-    const identity = adminFixtureIdentity(user!.id, false);
+    const identity = personIdentity(user!.id);
     if (identity.actor.kind !== "user") throw new Error("USER_FIXTURE");
     const [grant] = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,permission) VALUES(${user!.id}::uuid,'admin') RETURNING id`;
     await sql`INSERT INTO pulse.base_access VALUES(${base.id}::uuid,${grant!.id}::uuid)`;

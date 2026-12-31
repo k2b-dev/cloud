@@ -1,4 +1,4 @@
-import { AccessEntrySchema, hasRole } from "@k2b/cloud/contracts";
+import { AccessEntrySchema } from "@k2b/cloud/contracts";
 import {
   type AuthContext,
   err,
@@ -80,23 +80,14 @@ const routes = new Hono<AuthContext>()
       responses: { 201: jsonResponse(BaseSchema, "Created Pulse base") },
     }),
     v("json", CreateBaseSchema),
-    async (c) => {
-      const actor = c.get("actor");
-      const isCloudAdmin = actor.kind === "user" && hasRole(actor.user, "admin");
-      return respond(
+    async (c) =>
+      respond(
         c,
-        projectResult(
-          pulseService.base.create({
-            ...c.req.valid("json"),
-            user: requestAccessScope(c),
-            isCloudAdmin,
-            agent: actor.kind === "service_account",
-          }),
-          (item) => projectBases([item]).then(([value]) => value!),
+        projectResult(pulseService.base.create({ ...c.req.valid("json"), user: requestAccessScope(c) }), (item) =>
+          projectBases([item]).then(([value]) => value!),
         ),
         201,
-      );
-    },
+      ),
   )
   .post(
     "/bases/:baseId/retry",

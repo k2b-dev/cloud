@@ -30,7 +30,9 @@ use `cld pulse use <base>` or pass `--base <base>` explicitly. Inspect
 By default, people and service accounts with write/admin credential scope can create a
 base and receive its admin access. A personal API key creates for its person.
 Cloud administrators can restrict creation; the people-only policy excludes every
-service account. Source-bound credentials cannot create bases.
+service account. Code, the account of a source or another
+object, and an account of a person with rights of its own cannot create bases.
+The key of a source only sends data and reads nothing.
 Base access and credential scopes both constrain later operations.
 
 ## Know what a base contains

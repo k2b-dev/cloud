@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { pulseService } from "../service";
+import { accountOf } from "../service/access.test-fixture";
 import type { IngestFailure } from "../service/ingest-writer";
 import ingestRoutes from "./routes/ingest";
 
@@ -27,6 +28,7 @@ test.each(failures)("#6/#8 POST /api/pulse/ingest carries Retry-After for $code"
       resourceId: "Src001",
       createdBy: null,
       createdAt,
+      ...accountOf("pulse.pulse_source", "Src001"),
     },
     credential: {
       id: accountId,

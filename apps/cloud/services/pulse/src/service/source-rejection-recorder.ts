@@ -1,7 +1,8 @@
 import { createRedis } from "@k2b/cloud";
-import type { RequestActor, ServiceAccount } from "@k2b/cloud/contracts";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import type { RedisClient } from "bun";
-import { PULSE_APP_ID, PULSE_SOURCE_RESOURCE_TYPE } from "./source-management";
+import { SHORT_ID_REGEX } from "../lib/short-id";
+import { sourceOfAccount } from "./access-control";
 import { REJECTION_REASON_MAX_LENGTH } from "./source-rejection-reason";
 import { REJECTION_BUCKET_TTL_MS, REJECTION_NAMESPACE, rejectionBucketKey, rejectionIndexKey } from "./source-rejections";
 
@@ -23,18 +24,10 @@ return 1`;
  * ingest source is attributable, and only refusals of the sent batch count: authentication,
  * permission, and unknown-source answers have no source, and 5xx answers are Pulse's own outages.
  */
-export const rejectionSourceShortId = (
-  serviceAccount: Pick<ServiceAccount, "kind" | "appId" | "resourceType" | "resourceId">,
-  status: number,
-): string | null => {
+export const rejectionSourceShortId = (authority: RequestAuthority, status: number): string | null => {
   if (status < 400 || status >= 500 || status === 401 || status === 403 || status === 404) return null;
-  if (
-    serviceAccount.kind !== "resource_bound" ||
-    serviceAccount.appId !== PULSE_APP_ID ||
-    serviceAccount.resourceType !== PULSE_SOURCE_RESOURCE_TYPE
-  )
-    return null;
-  return serviceAccount.resourceId && /^[0-9A-Za-z]{6}$/.test(serviceAccount.resourceId) ? serviceAccount.resourceId : null;
+  const shortId = sourceOfAccount(authority);
+  return shortId !== null && SHORT_ID_REGEX.test(shortId) ? shortId : null;
 };
 
 export type RejectionRecorder = {
@@ -125,12 +118,11 @@ export const rejectionRecorder = createRejectionRecorder();
  * attributed to one Pulse source record nothing. The reason is built only when it is recorded.
  */
 export const recordIngestRejection = (
-  actor: RequestActor,
+  authority: RequestAuthority,
   status: number,
   reason: () => string,
   recorder: Pick<RejectionRecorder, "record"> = rejectionRecorder,
 ): void => {
-  if (actor.kind !== "service_account") return;
-  const sourceShortId = rejectionSourceShortId(actor.serviceAccount, status);
+  const sourceShortId = rejectionSourceShortId(authority, status);
   if (sourceShortId) void recorder.record(sourceShortId, reason());
 };

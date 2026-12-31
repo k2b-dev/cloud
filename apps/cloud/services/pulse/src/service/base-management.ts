@@ -1,7 +1,8 @@
-import { sql } from "@k2b/cloud";
-import { type AccessMember, toAccessMember } from "@k2b/cloud/contracts";
+import { busyOnLockConflict, sql } from "@k2b/cloud";
+import { type AccessMember, type CloudResourceRef, hasRole, toAccessMember } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
+  accessAtRest,
   canBecomeFirstManager,
   createAccess,
   deleteAccess,
@@ -10,14 +11,17 @@ import {
   fail,
   getAccess,
   lockAccessMutationAuthority,
+  type ManagerCandidate,
   ok,
   type PermissionLevel,
   type Principal,
   type Result,
+  renewAccess,
+  requestCaller,
   resolveDisplayNames,
   updateAccess,
 } from "@k2b/cloud/server";
-import { type ServiceAccountKind, get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
+import { serviceAccounts, get as settingsGet, toPgUuidArray } from "@k2b/cloud/services";
 import { BaseAppearanceSchema, BaseTimezoneSchema } from "../base-settings";
 import type { PulseBase } from "../contracts";
 import { withShortId } from "../lib/short-id";
@@ -32,13 +36,14 @@ import {
   baseIdFor,
   canRequestPermission,
   listBaseIdsVisibleTo,
+  PULSE_APP_ID,
   PULSE_BASE_RESOURCE_TYPE,
+  PULSE_SOURCE_RESOURCE_TYPE,
   requireBaseActive,
   userIdForScope,
 } from "./access-control";
 import { submitBaseLifecycleJob } from "./base-lifecycle";
 import { readBasePolicy } from "./base-policy";
-import { PULSE_APP_ID, PULSE_SOURCE_RESOURCE_TYPE } from "./source-management";
 import { iso, isoNullable } from "./telemetry-values";
 
 type BaseRow = {
@@ -73,6 +78,7 @@ type AccessRow = {
   authenticated_only: boolean;
   permission: PermissionLevel;
   created_at: Date | string;
+  at_rest?: boolean;
 };
 
 type BaseUpdateInput = {
@@ -158,7 +164,44 @@ const mapAccessRow = (row: AccessRow): AccessEntry => ({
   principal: principalFromAccessRow(row),
   permission: row.permission,
   createdAt: iso(row.created_at),
+  ...(row.at_rest ? { atRest: true as const } : {}),
 });
+
+const accessRowsOf = (baseId: string, db: typeof sql = sql) => db<AccessRow[]>`
+  SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, ${accessAtRest()} AS at_rest
+  FROM pulse.base_access ba
+  JOIN auth.access a ON a.id = ba.access_id
+  WHERE ba.base_id = ${baseId}::uuid
+  ORDER BY a.created_at, a.id
+`;
+/** The entries of the base. Bases inherit none. */
+const resourceAccessOf = (baseId: string) => ({
+  own: sql`SELECT access_id FROM pulse.base_access WHERE base_id = ${baseId}::uuid`,
+  inherited: null,
+});
+/** The base as Cloud names it for its accounts. */
+const baseObject = (shortId: string): CloudResourceRef => ({ type: `${PULSE_APP_ID}.base`, id: shortId });
+const samePrincipal = (one: Principal, other: Principal) => {
+  switch (one.type) {
+    case "user":
+      return other.type === "user" && other.userId === one.userId;
+    case "group":
+      return other.type === "group" && other.groupId === one.groupId;
+    case "service_account":
+      return other.type === "service_account" && other.serviceAccountId === one.serviceAccountId;
+    default:
+      return other.type === one.type;
+  }
+};
+/**
+ * For every change of who has access. It holds the account first and then waits for the base, while the deletion of a base
+ * holds the base and then waits for its accounts. When PostgreSQL ends one of them, the person can try again.
+ */
+const accessTransaction = <T>(run: (tx: typeof sql) => Promise<Result<T>>): Promise<Result<T>> => busyOnLockConflict(() => sql.begin(run));
+const lockBase = async (baseId: string, tx: typeof sql) => {
+  const [base] = await tx<{ short_id: string }[]>`SELECT short_id FROM pulse.bases WHERE id = ${baseId}::uuid FOR UPDATE`;
+  return base?.short_id ?? "";
+};
 
 /**
  * The first three members of each base the scope administers, admins first, named as the access list names them.
@@ -245,13 +288,17 @@ export const listDeletingBases = async (user: AccessScope): Promise<Result<Pulse
   return ok(await mapBases(rows));
 };
 
-export const checkBaseCreation = async (params: { user: AccessScope; isCloudAdmin?: boolean; agent: boolean }) => {
+export const checkBaseCreation = async (params: { user: AccessScope }) => {
   const policy = await readBasePolicy();
+  const { authority } = params.user;
+  const { account, person } = requestCaller(authority);
+  const program = account.kind !== "person";
+  const isCloudAdmin = !program && person !== null && hasRole(person, "admin");
   if (
     !canRequestPermission(params.user, "write") ||
-    ("subject" in params.user && !canBecomeFirstManager({ kind: "service_account", serviceAccount: params.user.serviceAccount })) ||
-    (policy.baseCreation === "people" && params.agent) ||
-    (policy.baseCreation === "admins" && (params.agent || !params.isCloudAdmin))
+    !canBecomeFirstManager(authority.actor) ||
+    (policy.baseCreation === "people" && program) ||
+    (policy.baseCreation === "admins" && !isCloudAdmin)
   )
     return fail({
       code: "PULSE_BASE_CREATION_NOT_ALLOWED",
@@ -261,13 +308,7 @@ export const checkBaseCreation = async (params: { user: AccessScope; isCloudAdmi
   return ok(policy);
 };
 
-export const createBase = async (params: {
-  name: string;
-  description?: string | null;
-  user: AccessScope;
-  isCloudAdmin?: boolean;
-  agent: boolean;
-}): Promise<Result<PulseBase>> => {
+export const createBase = async (params: { name: string; description?: string | null; user: AccessScope }): Promise<Result<PulseBase>> => {
   const allowed = await checkBaseCreation(params);
   if (!allowed.ok) return allowed;
   const policy = allowed.data;
@@ -317,16 +358,15 @@ export const createBase = async (params: {
 export const listBaseAccess = async (baseId: string, user: AccessScope): Promise<Result<AccessEntry[]>> => {
   const access = await authorizeBase(baseId, user, "admin");
   if (!access.ok) return fail(access.error);
-  const rows = await sql<AccessRow[]>`
-    SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at
-    FROM pulse.base_access ba
-    JOIN auth.access a ON a.id = ba.access_id
-    WHERE ba.base_id = ${baseIdFor(access.data, "admin")}::uuid
-    ORDER BY a.created_at
-  `;
+  const rows = await accessRowsOf(baseIdFor(access.data, "admin"));
   return ok(await resolveDisplayNames(rows.map(mapAccessRow), { permission: "admin" }));
 };
 
+/**
+ * Gives access to somebody who has none. The account of a person can have an entry at rest, because that person did not
+ * manage the base for a while: sharing with it again renews this entry. An entry that counts is changed, not added again.
+ * The lock on the base makes two requests at the same moment see each other.
+ */
 export const grantBaseAccess = async (params: {
   baseId: string;
   user: AccessScope;
@@ -336,7 +376,7 @@ export const grantBaseAccess = async (params: {
   const access = await authorizeBase(params.baseId, params.user, "admin");
   if (!access.ok) return fail(access.error);
 
-  const created = await sql.begin(async (tx): Promise<Result<AccessEntry>> => {
+  const created = await accessTransaction(async (tx): Promise<Result<AccessEntry>> => {
     if (
       !(await lockAccessMutationAuthority(
         {
@@ -347,13 +387,24 @@ export const grantBaseAccess = async (params: {
       ))
     )
       return fail(err.forbidden("Access denied"));
-    await tx`SELECT id FROM pulse.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+    const shortId = await lockBase(params.baseId, tx);
     const active = await requireBaseActive(params.baseId, tx);
     if (!active.ok) return active;
     const authorized = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!authorized.ok) return authorized;
     const baseId = baseIdFor(authorized.data, "admin");
-    const created = await createAccess({ principal: params.principal, permission: params.permission }, tx);
+    const { principal, permission } = params;
+    const resourceAccess = resourceAccessOf(baseId);
+    const known = (await accessRowsOf(baseId, tx)).map(mapAccessRow).filter((entry) => samePrincipal(principal, entry.principal));
+    if (known.some((entry) => !entry.atRest)) return fail(err.conflict("This principal already has access to this base"));
+    const [resting] = known;
+    if (resting) {
+      const renewed = await renewAccess({ id: resting.id, permission, resourceAccess }, tx);
+      if (!renewed.ok) return renewed;
+      const row = await getAccess({ id: resting.id }, tx);
+      return row ? ok(row) : fail(err.internal("Failed to renew access entry"));
+    }
+    const created = await createAccess({ principal, permission, resourceAccess, object: baseObject(shortId) }, tx);
     if (!created.ok) return created;
     const row = await getAccess({ id: created.data.id }, tx);
     if (!row) return fail(err.internal("Failed to create access entry"));
@@ -369,6 +420,14 @@ export const grantBaseAccess = async (params: {
   return entry ? ok(entry) : fail(err.internal("Failed to resolve access entry"));
 };
 
+/** Whether an account keeps the base manageable depends on who owns it. Only entries with "Manage" can. */
+const withAccountFacts = async (entry: AccessEntry, tx: typeof sql): Promise<AccessEntry & ManagerCandidate> => {
+  if (entry.principal.type !== "service_account" || entry.permission !== "admin") return entry;
+  const account = await serviceAccounts.get({ id: entry.principal.serviceAccountId }, tx);
+  if (!account?.owner || account.managedBy === undefined) return entry;
+  return { ...entry, serviceAccountFacts: { owner: account.owner, managedBy: account.managedBy } };
+};
+
 /**
  * Change or remove one base grant under the base row lock, so concurrent changes
  * see each other: the actor must still manage the base, and none of the changes
@@ -378,7 +437,7 @@ const changeBaseAccess = (
   params: { baseId: string; accessId: string; user: AccessScope; locale?: string },
   permission: Exclude<PermissionLevel, "none"> | null,
 ): Promise<Result<void>> =>
-  sql.begin(async (tx): Promise<Result<void>> => {
+  accessTransaction(async (tx): Promise<Result<void>> => {
     if (
       !(await lockAccessMutationAuthority(
         {
@@ -389,21 +448,14 @@ const changeBaseAccess = (
       ))
     )
       return fail(err.forbidden("Access denied"));
-    await tx`SELECT id FROM pulse.bases WHERE id = ${params.baseId}::uuid FOR UPDATE`;
+    const shortId = await lockBase(params.baseId, tx);
     const access = await authorizeBase(params.baseId, params.user, "admin", tx);
     if (!access.ok) return fail(access.error);
     const baseId = baseIdFor(access.data, "admin");
     const active = await requireBaseActive(baseId, tx);
     if (!active.ok) return active;
-    const rows = await tx<(AccessRow & { service_account_kind: ServiceAccountKind | null })[]>`
-      SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
-             sa.kind AS service_account_kind
-      FROM pulse.base_access ba
-      JOIN auth.access a ON a.id = ba.access_id
-      LEFT JOIN auth.service_accounts sa ON sa.id = a.service_account_id
-      WHERE ba.base_id = ${baseId}::uuid
-    `;
-    const before = rows.map((row) => ({ ...mapAccessRow(row), serviceAccountKind: row.service_account_kind }));
+    const before: (AccessEntry & ManagerCandidate)[] = [];
+    for (const entry of (await accessRowsOf(baseId, tx)).map(mapAccessRow)) before.push(await withAccountFacts(entry, tx));
     if (!before.some((entry) => entry.id === params.accessId)) return fail(err.notFound("Access entry"));
     const after =
       permission === null
@@ -411,7 +463,9 @@ const changeBaseAccess = (
         : before.map((entry) => (entry.id === params.accessId ? { ...entry, permission } : entry));
     const guarded = ensureManagerRemains({ before, after, locale: params.locale });
     if (!guarded.ok) return fail(guarded.error);
-    return permission === null ? deleteAccess({ id: params.accessId }, tx) : updateAccess({ id: params.accessId, permission }, tx);
+    return permission === null
+      ? deleteAccess({ id: params.accessId }, tx)
+      : updateAccess({ id: params.accessId, permission, object: baseObject(shortId) }, tx);
   });
 
 export const updateBaseAccess = (params: {
@@ -579,7 +633,7 @@ export const deleteBase = async (params: { baseId: string; user: AccessScope; ex
 
   // Settings reads use the global pool: never wait for a second connection inside the locked transaction.
   const policy = await readBasePolicy();
-  const queued = await sql.begin(async (tx): Promise<Result<void>> => {
+  const queued = await accessTransaction(async (tx): Promise<Result<void>> => {
     const [locked] = await tx<
       { version: string }[]
     >`SELECT to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS version FROM pulse.bases WHERE id=${params.baseId}::uuid FOR UPDATE`;
