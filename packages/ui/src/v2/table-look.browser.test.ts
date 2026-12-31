@@ -381,7 +381,7 @@ test("the name is underlined exactly where a press opens the row, and one row sh
 // Every form of the table with every kind of row in it: columns and the phone's rows; plain, with groups, as a long
 // list, with personal columns, with boxes, as a tree. `opens`: a press on a row opens it.
 // The scenes with sums and many short runs are no forms of their own.
-type FormLook = Exclude<TableLook, "amounts" | "runs">;
+type FormLook = Exclude<TableLook, "amounts" | "runs" | "amounts-dialog" | "amounts-nested">;
 const forms: Record<FormLook, { opens: boolean; phone: boolean }> = {
   plain: { opens: true, phone: true },
   groups: { opens: true, phone: false },
@@ -853,6 +853,82 @@ for (const width of [1440, 390])
       for (const chip of chips) expect(chip).toEqual({ ground: "rgba(0, 0, 0, 0)", border: "0px", arrow: "14x14 0px 0px", gap: 6 });
     });
   }, 30_000);
+
+/** The amounts that show in `inside`: how each is drawn. */
+const drawn = (page: Page, inside: string) =>
+  page.evaluate(
+    (inside) =>
+      [...document.querySelectorAll<HTMLElement>(`${inside} .k2-chip[data-kind=amount]`)]
+        .filter((chip) => chip.getClientRects().length > 0)
+        .map((chip) => {
+          const style = getComputedStyle(chip);
+          const arrow = chip.querySelector<HTMLElement>(".k2-icon")!;
+          return `${style.borderTopWidth} ${style.columnGap} ${arrow.getBoundingClientRect().width}px ${getComputedStyle(arrow).borderRadius}`;
+        }),
+    inside,
+  );
+const bare = "0px 6px 14px 0px";
+
+for (const width of [1440, 390])
+  test(`${width} px: a table in a dialog or in a row's details draws its amounts like every table`, async () => {
+    for (const [look, label] of [
+      ["amounts-dialog", "In a dialog"],
+      ["amounts-nested", "In the details"],
+    ] as const)
+      await withLook(look, { width }, async (page) => {
+        const table = width === 1440 ? `table[aria-label="${label}"]` : `.k2-table-phone [aria-label="${label}"]`;
+        const found = await drawn(page, table);
+        expect(found).toEqual(Array(width === 1440 ? 4 : 2).fill(bare));
+        if (width !== 1440) return;
+        await settled(page);
+        const heights = await page.evaluate(
+          (table) =>
+            [...document.querySelectorAll(`${table} tbody tr`)]
+              .filter((row) => row.getClientRects().length > 0)
+              .map((row) => row.getBoundingClientRect().height),
+          table,
+        );
+        expect(heights).toEqual([40, 40, 40]);
+      });
+  }, 30_000);
+
+test("an amount in a popup from a cell or in a list inside a cell or a row's details keeps its badge", async () => {
+  await withLook("amounts-nested", {}, async (page) => {
+    for (const inside of ["#from-cell", '[aria-label="In a cell"]', '[aria-label="In the details, as a list"]']) {
+      // the popup is closed, so its chip has no box: the styles are what it would open with
+      const found = await page.evaluate(
+        (inside) => getComputedStyle(document.querySelector(`${inside} .k2-chip[data-kind=amount]`)!).borderTopWidth,
+        inside,
+      );
+      expect({ inside, found }).toEqual({ inside, found: "1px" });
+    }
+    // a dialog that opens from a cell keeps the badge too, and a table inside it draws its cells again
+    const found = await page.evaluate(() => {
+      const chip = document.querySelector("#from-cell .k2-chip[data-kind=amount]")!;
+      const cell = document.querySelector("td")!;
+      const dialog = document.createElement("dialog");
+      dialog.className = "k2-dialog";
+      dialog.innerHTML = `${chip.outerHTML}<table class="k2-table"><tbody><tr><td>${chip.outerHTML}</td></tr></tbody></table>`;
+      cell.append(dialog);
+      return [...dialog.querySelectorAll(".k2-chip")].map((each) => getComputedStyle(each).borderTopWidth);
+    });
+    expect(found).toEqual(["1px", "0px"]);
+  });
+}, 30_000);
+
+test("dark: a popup inside a column head keeps the quiet ink of its own ground", async () => {
+  await withLook("amounts", { theme: "dark" }, async (page) => {
+    const inks = await page.evaluate(() => {
+      const popup = document.createElement("div");
+      popup.popover = "auto";
+      document.querySelector("thead th")!.append(popup);
+      const ink = (element: Element) => getComputedStyle(element).getPropertyValue("--k2-subtle");
+      return { popup: ink(popup), page: ink(document.body), head: ink(document.querySelector("thead th")!) };
+    });
+    expect(inks.popup).toBe(inks.page);
+    expect(inks.head).not.toBe(inks.page);
+  });
+}, 30_000);
 
 /** The contrast of every word and every sign that shows in the column heads and the heads of groups. */
 const contrasts = (page: Page) =>
