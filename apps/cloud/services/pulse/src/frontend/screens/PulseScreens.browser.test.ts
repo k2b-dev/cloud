@@ -166,6 +166,8 @@ const pinPageClock = (at: number) => {
 type Lang = "de" | "en";
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
+// A list loads its next part 600 px before its end: in this window the first 30 rows are longer than that.
+const low: View = { width: 1440, height: 500, touch: false };
 const tablet: View = { width: 1024, height: 768, touch: true };
 const phone: View = { width: 390, height: 844, touch: true };
 // large screens are a target of their own: the brief plans their room, the layout rules hold there too
@@ -345,7 +347,7 @@ describe("Pulse on v2", () => {
       });
 
   test("source continuation links to the server page near the end of a large batch", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}?q=Quelle&offset=30`, { variant: "huge" });
+    const { context, tab, errors } = await open(low, `/app/pulse/${baseId}?q=Quelle&offset=30`, { variant: "huge" });
     try {
       await scrollToEnd(tab);
       await tab.getByText("Quelle 62", { exact: true }).filter({ visible: true }).first().waitFor();
@@ -362,7 +364,7 @@ describe("Pulse on v2", () => {
   }, 60_000);
 
   test("source continuation removes the old base as soon as access ends", async () => {
-    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`, {
+    const { context, tab, errors } = await open(low, `/app/pulse/${baseId}`, {
       variant: "huge",
       override: (call) => (call.path.endsWith("/sources") && call.query?.get("offset") === "30" ? { status: 403 } : undefined),
     });
