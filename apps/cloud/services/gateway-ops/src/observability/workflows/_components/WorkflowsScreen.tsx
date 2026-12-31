@@ -332,7 +332,7 @@ function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty
             width: { min: 200, default: 240 },
             cell: (row) => ({ lines: [row.name, row.meta] }),
           },
-          { title: t().latest, width: { min: 170, default: 230 }, cell: (row) => worded(row.latest) },
+          { title: t().latest, width: { min: 170, default: 190 }, cell: (row) => worded(row.latest) },
           { title: t().lastRun, width: { min: 120, default: 130 }, cell: (row) => row.activity, drop: true },
           {
             title: t().runs,

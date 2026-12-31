@@ -260,7 +260,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
           columns={[
             {
               title,
-              width: { min: 180, default: 240 },
+              width: { min: 180, default: 225 },
               // slot for #4208/#4223 (DP): Column avatar for people (it replaces the Avatar in the cell), Column mark "cube" in AI_COLOR for models
               cell: (row) =>
                 row.providerModel || (dimension === "workflows" && row.appId) ? (
@@ -285,7 +285,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
             },
             {
               title: `${t().cost} (${unit()})`,
-              width: { min: 100, default: 116 },
+              width: { min: 100, default: 120 },
               align: "end",
               sort: sortBy("cost"),
               cell: (row) => cost(row.cost),
