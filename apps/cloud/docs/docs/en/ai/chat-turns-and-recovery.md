@@ -69,7 +69,8 @@ separate edit generation. Controller `saveDraft()` and `send()` accept explicit
 `expectedDraftRevision`, `saveDraft()`, `send()`, and `queueMessage()` use the
 newest version that the page knew at the call. While the text waits for its turn,
 only the page's own writes advance that version; a newer text from another device
-is a conflict. A remote refresh
+is a conflict. So is a stored text when the page had not read the draft yet; an
+empty draft or the same text is not. A remote refresh
 cannot advance the base of dirty local text. Safe unchanged sessions can append
 a finished dictation automatically; changes, navigation, or reload require an
 explicit **Insert**. Apply checks the revision and marks the dictation applied

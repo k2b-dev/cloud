@@ -452,10 +452,12 @@ of the person who clicked. A program cannot create a chat with a `draft`: it get
 
 In the browser controller, a failed `saveDraft`, `send`, or `queueMessage` answers
 `null` or `false`. `draftSaveFailure(conversationId)` then says whether its draft save
-failed: `"conflict"` when the saved draft has another revision, which sets no chat
-error so the app shows its own choice; `"not_allowed"` when the person may no longer
+failed: `"conflict"` when the saved draft has another revision; `"not_allowed"` when the person may no longer
 write in the chat or it is gone; `"failed"` for any other failure; or `null` when the
-draft was saved. Only a conflict means that the saved draft changed.
+draft was saved. Only a conflict means that the saved draft changed. A conflict
+sets no chat error when the call named its `expectedDraftRevision`, so the app shows
+its own choice. Without that version, `error()` says that the text changed on
+another device.
 
 Local clients may also send `client` (kind `cli` or `acp`,
 optional name, workspace `cwd`, OS, shell and local tools mode) and

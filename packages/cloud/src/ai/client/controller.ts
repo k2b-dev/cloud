@@ -932,7 +932,9 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const baseRevision = async (conversationId: string, known: number | undefined): Promise<number | undefined> => {
     const own = ownRevisions.get(conversationId);
     if (known !== undefined || own !== undefined) return Math.max(known ?? 0, own ?? 0);
-    return (drafts()[conversationId] ?? (await loadDraft(conversationId)))?.revision;
+    const stored = drafts()[conversationId] ?? (await loadDraft(conversationId));
+    // Nobody here saw a text that is stored already. The version before it lets the server refuse every other text.
+    return stored?.content.length ? stored.revision - 1 : stored?.revision;
   };
 
   const persistComposerDraft = async (
@@ -941,12 +943,13 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     known: number | undefined,
   ): Promise<{ conversationId: string; content: AiDraftContentPart[]; revision: number } | null> => {
     if (!conversationId || uncertainSubmissions()[conversationId] !== undefined) return null;
+    const named = input.expectedDraftRevision !== undefined;
     let base = input.expectedDraftRevision ?? (await baseRevision(conversationId, known));
     // A file can take long, and the page can end meanwhile. So the words do not wait for it.
     if (base !== undefined && input.files?.length) {
       const words = await composerContent({ ...input, files: undefined }, conversationId);
       if (words && draftWords(words) && draftWords(words) !== draftWords(drafts()[conversationId]?.content ?? [])) {
-        const saved = await storeDraftContent(conversationId, words, base);
+        const saved = await storeDraftContent(conversationId, words, base, named);
         if (!saved) return null;
         base = saved.revision;
       }
@@ -957,12 +960,12 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       if (content) setConversationError(conversationId, "Failed to save conversation draft");
       return null;
     }
-    return storeDraftContent(conversationId, content, base);
+    return storeDraftContent(conversationId, content, base, named);
   };
 
   const draftWords = (content: readonly AiDraftContentPart[]) =>
     content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
-  const storeDraftContent = async (conversationId: string, content: AiDraftContentPart[], base: number) => {
+  const storeDraftContent = async (conversationId: string, content: AiDraftContentPart[], base: number, named: boolean) => {
     try {
       const draft = await request<AiConversationDraft>(
         `/conversations/${conversationId}/draft`,
@@ -974,13 +977,13 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       draftSaveFailures.delete(conversationId);
       return { conversationId, content, revision: draft.revision };
     } catch (draftError) {
-      // The caller chose the expected revision, so it shows a conflict itself; it is no chat error. The other text must be
-      // on the page before the caller can show both.
+      // A caller that named the revision shows a conflict itself; then it is no chat error. The other text must be on the
+      // page before the caller can show both.
       const conflict = draftError instanceof AiRequestError && draftError.status === 409;
       if (conflict) await loadDraft(conversationId);
       const denied = draftError instanceof AiRequestError && (draftError.status === 403 || draftError.status === 404);
       draftSaveFailures.set(conversationId, conflict ? "conflict" : denied ? "not_allowed" : "failed");
-      if (!conflict)
+      if (!conflict || !named)
         setConversationError(conversationId, draftError instanceof Error ? draftError.message : "Failed to save conversation draft");
       return null;
     }

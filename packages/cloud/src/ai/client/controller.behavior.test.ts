@@ -250,7 +250,7 @@ describe("AI controller draft submission", () => {
     }
   });
 
-  test("tells a revision conflict, which sets no chat error, apart from another failed draft save", async () => {
+  test("tells the conflict of a named revision, which sets no chat error, apart from another failed draft save", async () => {
     const answers = [
       () => Response.json({ message: "The text changed on another device.", code: "draft_conflict" }, { status: 409 }),
       () => Response.json({ message: "You can read this chat, but not write in it.", code: "draft_read_only" }, { status: 403 }),
@@ -277,7 +277,7 @@ describe("AI controller draft submission", () => {
     });
     await controller.createConversation();
 
-    expect(await controller.saveDraft({ conversationId: "created", message: "Mine" })).toBeNull();
+    expect(await controller.saveDraft({ conversationId: "created", expectedDraftRevision: 0, message: "Mine" })).toBeNull();
     expect(controller.draftSaveFailure("created")).toBe("conflict");
     expect(controller.error()).toBeNull();
     // Both texts can be shown at once, and the stored one is known to come from somewhere else.
@@ -784,8 +784,8 @@ const conversation = (id: string): AiConversation => ({
 });
 
 describe("AI controller text without a version", () => {
-  /** A server with one draft that takes a text only over the version it is based on. */
-  const setup = () => {
+  /** A server with one draft that takes a text only over the version it is based on, or when it holds that text already. */
+  const setup = (page: "loaded" | "not loaded" | "no chat" = "loaded") => {
     const current = conversation("Chat01");
     const words = (text: string): AiConversationDraft["content"] => (text ? [{ type: "text", text }] : []);
     let stored: AiConversationDraft = noDraft;
@@ -802,8 +802,9 @@ describe("AI controller text without a version", () => {
         const path = String(request);
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         if (path.endsWith("/draft") && init?.method === "PUT") {
-          const taken = body.expectedRevision === stored.revision;
-          if (taken) store(body.content);
+          const same = textOf(body.content) === textOf(stored.content);
+          const taken = same || body.expectedRevision === stored.revision;
+          if (taken && !same) store(body.content);
           const response = taken ? Response.json(stored) : conflict();
           const held = slow;
           slow = undefined;
@@ -812,6 +813,7 @@ describe("AI controller text without a version", () => {
           return response;
         }
         if (path.endsWith("/draft")) return Response.json(stored);
+        if (path.endsWith("/conversations")) return Response.json(current, { status: 201 });
         if (path.endsWith("/turns")) {
           if (busy && !body.queue) {
             busy();
@@ -832,9 +834,10 @@ describe("AI controller text without a version", () => {
       dispose = cleanup;
       return createAiChatController({
         baseUrl: "/api/ai",
-        initialConversationId: current.id,
-        initialDetail: { conversation: current, messages: [], activeTurn: null },
-        initialDraft: noDraft,
+        ...(page === "no chat"
+          ? {}
+          : { initialConversationId: current.id, initialDetail: { conversation: current, messages: [], activeTurn: null } }),
+        ...(page === "loaded" ? { initialDraft: noDraft } : {}),
         streamTransport: { subscribe: () => ({ close() {} }) },
       });
     });
@@ -844,7 +847,7 @@ describe("AI controller text without a version", () => {
       conversationId: current.id,
       sent,
       stored: () => textOf(stored.content),
-      elsewhere: () => store(words("other device")),
+      elsewhere: (text = "other device") => store(words(text)),
       /** The next save reaches the server at once; its answer waits for `release`. */
       slowSave: () => {
         const asked = Promise.withResolvers<void>();
@@ -874,6 +877,7 @@ describe("AI controller text without a version", () => {
         expect(await first).not.toBeNull();
         expect(await second).toBeFalsy();
         expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
         expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
       } finally {
         dispose();
@@ -892,6 +896,7 @@ describe("AI controller text without a version", () => {
         expect(await first).toBeNull();
         expect(await second).toBeFalsy();
         expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
         expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
       } finally {
         dispose();
@@ -915,7 +920,60 @@ describe("AI controller text without a version", () => {
         dispose();
       }
     });
+
+    test(`${call} does not replace a stored text that the page has not read yet`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere } = setup("not loaded");
+      try {
+        elsewhere();
+        expect(await controller[call]({ conversationId, message: "local" })).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect(controller.draftOf(conversationId)?.content).toEqual([{ type: "text", text: "other device" }]);
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    for (const before of ["", "local"])
+      test(`${call} goes out when the draft that the page has not read yet ${before ? "holds the same text" : "is empty in a later version"}`, async () => {
+        const { controller, dispose, conversationId, sent, stored, elsewhere } = setup("not loaded");
+        try {
+          elsewhere();
+          elsewhere(before);
+          expect(await controller[call]({ conversationId, message: "local" })).toBeTruthy();
+          expect(controller.error()).toBeNull();
+          expect({ stored: stored(), sent }).toEqual(
+            call === "saveDraft" ? { stored: "local", sent: [] } : { stored: "", sent: ["local"] },
+          );
+        } finally {
+          dispose();
+        }
+      });
   }
+
+  // `queueMessage` needs a chat; the other two create it.
+  for (const call of ["saveDraft", "send"] as const)
+    test(`${call} that creates its chat does not replace what another device wrote there while it waited`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup("no chat");
+      try {
+        const save = slowSave();
+        const before = controller.saveDraft({ conversationId: "Chat02", expectedDraftRevision: 0, message: "" });
+        await save.asked;
+        const waiting = controller[call]({ message: "local" });
+        elsewhere();
+        while (controller.activeConversationId() !== conversationId) await Promise.resolve();
+        await controller.loadDraft(conversationId);
+        save.release();
+        await before;
+        expect(await waiting).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
 
   for (const other of [false, true])
     test(`a send into a chat that turns out to be busy ${other ? "does not replace what another device stored meanwhile" : "joins the queue"}`, async () => {
