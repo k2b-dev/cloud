@@ -295,19 +295,25 @@ export type InlineProps = {
 
 /**
  * One line of things with the one fixed gap of 8 px (14 px `loose`). In a column it carries the text edge itself. In a column narrower
- * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end.
+ * than 480 px it wraps onto more lines instead of cutting a thing; in a bar it flows together with the bar's end. With
+ * nothing in it (`{open && <Chip/>}`) it draws nothing.
  */
-export const Inline = (props: InlineProps) => (
-  <div
-    class="k2-inline"
-    data-k2-part="Inline"
-    data-flow={props.flow}
-    data-wrap={props.wrap || props.flow ? "" : undefined}
-    data-loose={props.loose ? "" : undefined}
-  >
-    {props.children}
-  </div>
-);
+export const Inline = (props: InlineProps) => {
+  const things = resolveChildren(() => props.children);
+  return (
+    <Show when={holdsContent(things)}>
+      <div
+        class="k2-inline"
+        data-k2-part="Inline"
+        data-flow={props.flow}
+        data-wrap={props.wrap || props.flow ? "" : undefined}
+        data-loose={props.loose ? "" : undefined}
+      >
+        {things()}
+      </div>
+    </Show>
+  );
+};
 
 export type ToolsProps = {
   /** Accessible name of a group, such as the list and tile choices in a pane's head. */
@@ -319,13 +325,18 @@ export type ToolsProps = {
 /**
  * The small place of a card's or a ported markup's deeds: its buttons stand at the small control size (28 px, 44 px to
  * touch on a touch screen), as in a bar, without a bar's height, padding or line, so they fit a card's corner or a
- * column's head.
+ * column's head. With nothing in it (`<Show when={false}>`) it draws nothing.
  */
-export const Tools = (props: ToolsProps) => (
-  <span class="k2-tools" data-k2-part="Tools" role="group" aria-label={props.label}>
-    {props.children}
-  </span>
-);
+export const Tools = (props: ToolsProps) => {
+  const deeds = resolveChildren(() => props.children);
+  return (
+    <Show when={holdsContent(deeds)}>
+      <span class="k2-tools" data-k2-part="Tools" role="group" aria-label={props.label}>
+        {deeds()}
+      </span>
+    </Show>
+  );
+};
 
 // ── Facts ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -510,7 +521,7 @@ export const Facts = (props: FactsProps) => {
     <Show
       when={media()}
       fallback={
-        <Show when={props.inline && end() !== undefined} fallback={list("Facts")}>
+        <Show when={props.inline && holdsContent(end)} fallback={list("Facts")}>
           <div class="k2-facts-line" data-k2-part="Facts">
             {list()}
             <div class="k2-facts-end">{end()}</div>
@@ -1296,13 +1307,13 @@ export const Row = (incoming: RowProps) => {
       data-avatar={props.avatar ? "" : undefined}
       data-mark={props.mark && !props.avatar ? "" : undefined}
       data-end-hover={props.endOnHover ? "" : undefined}
-      data-time={time() !== undefined ? "" : undefined}
+      data-time={holdsContent(time) ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
       data-beside={props.action && props.actionBeside ? "" : undefined}
       data-marks={holdsContent(marks) ? "" : undefined}
-      data-states={states() !== undefined ? "" : undefined}
+      data-states={holdsContent(states) ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
-      data-end={end() !== undefined || props.action ? "" : undefined}
+      data-end={holdsContent(end) || props.action ? "" : undefined}
     >
       {/* In a tree the arrow at the row's level folds its level open and shut, as in a Table tree, for the pointer and
           for touch; → and ← on the row do the same. A press on it chooses nothing. */}
@@ -1385,7 +1396,7 @@ export const Row = (incoming: RowProps) => {
                     >
                       {text()[0]}
                     </span>
-                    <Show when={meta() !== undefined}>
+                    <Show when={holdsContent(meta)}>
                       <span class="k2-row-meta">{meta()}</span>
                     </Show>
                   </span>
@@ -1518,7 +1529,7 @@ export const Row = (incoming: RowProps) => {
           <span class="k2-row-title" id={title()}>
             {text()[0]}
           </span>
-          <Show when={meta() !== undefined}>
+          <Show when={holdsContent(meta)}>
             <span class="k2-row-meta">{meta()}</span>
           </Show>
         </span>
@@ -1531,10 +1542,10 @@ export const Row = (incoming: RowProps) => {
           <span class="k2-row-l3">{text()[2]}</span>
         </Show>
       </Show>
-      <Show when={time() !== undefined}>
+      <Show when={holdsContent(time)}>
         <span class="k2-row-time">{time()}</span>
       </Show>
-      <Show when={end() !== undefined || props.action}>
+      <Show when={holdsContent(end) || props.action}>
         <span class="k2-row-end">
           {/* the deed is named by its words and then the row's title, so rows with the same deed are told apart */}
           <Show when={props.action}>{(action) => <ActionButton action={action()} about={title()} />}</Show>
@@ -1544,7 +1555,7 @@ export const Row = (incoming: RowProps) => {
       <Show when={holdsContent(marks)}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
-      <Show when={states() !== undefined}>
+      <Show when={holdsContent(states)}>
         <span class="k2-row-states">{states()}</span>
       </Show>
     </div>
@@ -1948,7 +1959,7 @@ const PhoneRow = (props: RowProps & { shortcuts?: readonly RowAction[]; deeds?: 
             end()
           )
         }
-        endOnHover={!!own.deeds && !own.shortcuts?.length && !end()}
+        endOnHover={!!own.deeds && !own.shortcuts?.length && !holdsContent(end)}
       />
     </RowDeeds.Provider>
   ));
@@ -2168,7 +2179,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         lines={2}
         lead={shape.form?.avatar && !selection() ? "avatar" : shape.form?.mark ? "mark" : undefined}
         selection={!!selection()}
-        time={time() !== undefined}
+        time={holdsContent(time)}
         marks={holdsContent(marks) ? marks : false}
       />
     );

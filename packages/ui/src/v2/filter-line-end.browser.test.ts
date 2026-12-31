@@ -7,8 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-filter-line-end.client";
 
 // The end of a FilterBar's search line (test/v2-filter-line-end.client.tsx): with nothing in it, what stands last in a
-// full line ends on the edge of the table below, as in a bar without an end. "Nothing" is also `end={rows && <Text/>}`
-// and a `ListOrder` with nothing to choose. What comes into the end later ends on that edge too, and the search field
+// full line ends on the edge of the table below, as in a bar without an end. "Nothing" is also `end={rows && <Text/>}`,
+// a `ListOrder` with nothing to choose, and a `Tools` or an `Inline` that holds nothing. What comes into the end later ends on that edge too, and the search field
 // keeps its start and the focus while it does.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -63,7 +63,8 @@ for (const width of [900, 800])
     await withPage(width, async (page) => {
       const without = await line(page, "below-none");
       expect(without.short).toBe(0);
-      for (const name of ["false", "show", "order", "later"]) expect([name, await line(page, `below-${name}`)]).toEqual([name, without]);
+      for (const name of ["false", "show", "order", "tools", "inline", "nested", "later"])
+        expect([name, await line(page, `below-${name}`)]).toEqual([name, without]);
       // what stands in the end keeps its place at the edge
       expect((await line(page, "below-count")).short).toBe(0);
     });

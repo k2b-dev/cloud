@@ -1,7 +1,7 @@
 import { For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Chip, type MenuEntry, Pane, type RowAction, Section, Table, Tools, Workspace } from "../src/v2";
+import { Chip, Inline, List, type MenuEntry, Pane, Row, type RowAction, Section, Table, Tools, Workspace } from "../src/v2";
 
 // The second line of a phone row (src/v2/phone-line-two.browser.test.ts): one table per case, each with one row whose
 // second line is longer than the screen, below a time. The cases differ in what stands at the end of that line.
@@ -30,6 +30,17 @@ const cases: Case[] = [
   { name: "marks-show", marks: () => <Show when={false}>{chip()}</Show> },
   { name: "marks-list", marks: () => [false, <Show when={false}>{chip()}</Show>] },
   { name: "marks-tools", marks: () => <Tools>{false}</Tools> },
+  { name: "marks-inline", marks: () => <Inline>{false}</Inline> },
+  {
+    name: "marks-nested",
+    marks: () => (
+      <Inline>
+        <Tools>
+          <Show when={false}>{chip()}</Show>
+        </Tools>
+      </Inline>
+    ),
+  },
   { name: "menu", menu },
   { name: "menu-marks-false", menu, marks: () => false },
   // something stands there
@@ -39,6 +50,16 @@ const cases: Case[] = [
   { name: "shortcut-marks-false", action: () => ({ icon: "phone", label: "Anrufen", onClick: () => {} }), marks: () => false },
   { name: "shortcut-none", action: () => undefined },
 ];
+
+/** Places of a `Row` that hold nothing. `none` names none of them. */
+const ends: Record<string, () => { end?: JSX.Element; states?: JSX.Element; meta?: JSX.Element }> = {
+  none: () => ({}),
+  "end-false": () => ({ end: false }),
+  "end-tools": () => ({ end: <Tools>{false}</Tools> }),
+  "end-inline": () => ({ end: <Inline>{false}</Inline> }),
+  "states-false": () => ({ states: false }),
+  "meta-false": () => ({ meta: false }),
+};
 
 const icon = new URLSearchParams(location.search).has("icon");
 const words = "Vier Leuchten für das Treppenhaus, bitte vor neun Uhr am Hintereingang klingeln und den Hund nicht wecken";
@@ -72,6 +93,17 @@ render(
               </Section>
             )}
           </For>
+          <Section title="Liste">
+            <For each={Object.entries(ends)}>
+              {([name, end]) => (
+                <div data-row={name}>
+                  <List label={name}>
+                    <Row lines={["Galerie Spree", words]} time="1.284,00 €" {...end()} />
+                  </List>
+                </div>
+              )}
+            </For>
+          </Section>
         </Pane>
       </Workspace>
     </LocaleProvider>

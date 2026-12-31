@@ -23,7 +23,18 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const nothing = ["none", "marks-false", "marks-empty-text", "marks-show", "marks-list", "menu", "menu-marks-false"];
+const nothing = [
+  "none",
+  "marks-false",
+  "marks-empty-text",
+  "marks-show",
+  "marks-list",
+  "marks-tools",
+  "marks-inline",
+  "marks-nested",
+  "menu",
+  "menu-marks-false",
+];
 
 for (const query of ["", "?icon"])
   test(`a finger's screen${query && ", with a sign before each row"}: line 2 ends with the row, or before what stands at its end`, async () => {
@@ -62,6 +73,18 @@ for (const query of ["", "?icon"])
       for (const name of nothing) expect([name, row(name).short, row(name).timeEnds]).toEqual([name, 0, 0]);
       for (const name of ["chip", "shortcut", "shortcut-marks-false"])
         expect([name, row(name).free !== undefined && row(name).free! >= 4]).toEqual([name, true]);
+      // the end, the states and the note of a row that hold nothing keep no room either
+      const places = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("[data-row]")].map((each) => {
+          const row = each.querySelector<HTMLElement>(".k2-row")!;
+          const boxes = [row, row.querySelector(".k2-row-l1")!, row.querySelector(".k2-row-l2")!].map((part) =>
+            part.getBoundingClientRect(),
+          );
+          return [each.dataset.row, ...boxes.map((box) => `${Math.round(box.width)} × ${Math.round(box.height)}`)];
+        }),
+      );
+      expect(places.length).toBe(6);
+      for (const [name, ...sizes] of places) expect([name, sizes]).toEqual([name, places[0]!.slice(1)]);
       expect(errors).toEqual([]);
     } finally {
       await page.close();

@@ -1,7 +1,7 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, FilterBar, Input, ListOrder, Pane, Section, Table, Text, Workspace } from "../src/v2";
+import { Button, FilterBar, Inline, Input, ListOrder, Pane, Section, Table, Text, Tools, Workspace } from "../src/v2";
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // The end of a FilterBar's search line (src/v2/filter-line-end.browser.test.ts): one bar per case, each above a table.
@@ -35,6 +35,17 @@ const ends: Record<string, (() => JSX.Element) | undefined> = {
   false: () => false,
   show: () => <Show when={false}>{count()}</Show>,
   order,
+  tools: () => (
+    <Tools>
+      <Show when={false}>{count()}</Show>
+    </Tools>
+  ),
+  inline: () => <Inline>{false}</Inline>,
+  nested: () => (
+    <Inline>
+      <Tools>{false}</Tools>
+    </Inline>
+  ),
   later: () => <Show when={on()}>{count()}</Show>,
   count,
 };

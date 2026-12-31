@@ -858,7 +858,8 @@ link; this content rule deliberately uses only the row's link. A `Row`:
   accessible name even when a fixed slot truncates it.
 - Without `end`, `marks` appear at the end of line two in a two-line row. While
   they hold nothing (`marks={late && <Chip>…</Chip>}`), line two uses the whole
-  width.
+  width. A `Tools` or an `Inline` with nothing in it draws nothing and counts as
+  nothing, here and in every other place.
   Reserve a third line only when content needs it.
 - `states` (chips that must be read whole, such as the checks of a domain:
   colour, symbol, word): under the lines on the title's text edge; they
