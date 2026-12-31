@@ -4111,7 +4111,8 @@
     min-height: 44px;
   }
 }
-.k2-ui .k2-list[data-tree-lines] > .k2-row:is([data-lines="2"], [data-lines="3"]) {
+/* an outline's elbow meets the first line; beside an arrow it meets the arrow, in the middle of the row */
+.k2-ui .k2-list[data-tree-lines]:not([role="tree"]) > .k2-row:is([data-lines="2"], [data-lines="3"]) {
   --k2-tree-mid: 18px;
 }
 .k2-ui .k2-list[data-tree-lines] > .k2-row:has(+ .k2-row[data-level="1"]) {
@@ -4529,9 +4530,6 @@
 .k2-ui .k2-list[role="tree"] > .k2-row > .k2-tree-chev {
   left: calc(var(--k2-edge) + var(--k2-level-steps, 0) * var(--k2-level-step));
   z-index: 1;
-}
-.k2-ui .k2-list[role="tree"] > .k2-row:not([data-lines="1"]) > .k2-tree-chev {
-  top: 18px;
 }
 /* in a row the open element holds nothing and lies over the whole row, outside its grid */
 .k2-ui .k2-row > .k2-row-open {
@@ -6517,9 +6515,6 @@
   color: var(--k2-subtle);
   font-size: 14px;
   border-radius: var(--k2-r-control);
-}
-.k2-ui .k2-table[data-lines="2"] .k2-tree-chev {
-  top: 18px;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tree-chev[data-branch]:hover {
