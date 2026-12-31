@@ -386,6 +386,40 @@ describe("Service accounts in Spaces", () => {
   );
 
   accountTest(
+    "the account with which an application signs in gets only what is public, also in a Space whose entry names it",
+    async () => {
+      const app = "greenhouse";
+      const account = must(
+        await serviceAccounts.createResourceBound({ name: "Greenhouse", appId: app, resourceType: "cloud.app", resourceId: app }),
+      );
+      const caller = programOf(account, null);
+      const named = await fixture("Entry");
+      expect(
+        await grantSpaceAccess({ spaceId: named.id, principal: accountPrincipal(account), permission: "write", caller: manager }),
+      ).toMatchObject({ ok: false, error: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", status: 403 } });
+      // The service refuses such an entry, so this one is written directly.
+      await sql`WITH entry AS (
+          INSERT INTO auth.access (service_account_id, permission) VALUES (${account.id}::uuid, 'write') RETURNING id
+        ) INSERT INTO spaces.space_access (space_id, access_id) SELECT ${named.id}::uuid, id FROM entry`;
+      expect(await answers(named, caller)).toEqual(stranger);
+      const open = await fixture("Meadow");
+      await share(open, { type: "public" }, "write");
+      expect(await answers(open, caller)).toEqual(writes);
+      expect(await answers(named, caller)).toMatchObject({
+        list: [],
+        search: [],
+        items: [],
+        activity: [],
+        sidebar: [],
+        task: 404,
+        level: "none",
+      });
+      must(await spacesService.space.remove({ id: open.id }));
+    },
+    60_000,
+  );
+
+  accountTest(
     "the lower of access and sign-in counts for every account and for the program of a person",
     async () => {
       for (const [scopes, level] of [
