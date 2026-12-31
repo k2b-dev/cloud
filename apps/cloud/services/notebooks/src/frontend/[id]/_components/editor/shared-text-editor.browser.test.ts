@@ -1491,7 +1491,9 @@ describe("Notebook on the shared text editor", () => {
           expect(await activeCell(page)).toBe("1,1");
           await page.keyboard.press("ControlOrMeta+z");
           await page.waitForFunction((value) => window.noteHarness.text() === value, initial);
-          // The column is gone again, and the person stays in the row.
+          // The column is gone again. No other cell takes its place by itself, and an arrow key goes on in the row.
+          expect(await activeCell(page)).toBe("undefined,undefined");
+          await page.keyboard.press("ArrowLeft");
           expect(await activeCell(page)).toBe("1,0");
           expect(await cell(page, 0, 0).textContent()).toBe("Item");
           expect(await cell(page, 1, 0).textContent()).toBe("Paper");
@@ -1508,7 +1510,7 @@ describe("Notebook on the shared text editor", () => {
       } finally {
         await close();
       }
-    });
+    }, 15_000);
   }
 
   test("approved WAVE1 interrupted Markdown stays copyable across island disposal until explicitly discarded", async () => {

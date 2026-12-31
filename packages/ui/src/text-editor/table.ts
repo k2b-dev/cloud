@@ -141,8 +141,6 @@ export type Choice = {
   field?: HTMLElement;
   /** The field has the focus, also when CodeMirror just drew its table anew. */
   held?: boolean;
-  /** When this person asked for a change, so the choice may go to a neighbor without a word. */
-  expected?: number;
 };
 const choices = new WeakMap<EditorView, Choice>();
 /** While the server moves a row or a column for this person: `leave` takes the text of a cell that they leave. */
@@ -150,6 +148,8 @@ type Waiting = { leave: (view: EditorView) => void; follow: (update: ViewUpdate)
 const waits = new WeakMap<EditorView, Waiting>();
 /** The table itself writes or selects, so the choice is already right. */
 const writing = new WeakSet<EditorView>();
+/** Where the person was when they asked for an undo. */
+const undoing = new WeakMap<EditorView, Choice | undefined>();
 /** A change that the table makes in itself, also where its last row ends. */
 const inTable = Annotation.define<true>();
 
@@ -609,12 +609,6 @@ const own = (view: EditorView, run: () => void) => {
   }
 };
 
-/** The host's change for this choice is on its way. */
-const expectChange = (view: EditorView) => {
-  const choice = choices.get(view);
-  if (choice) choice.expected = Date.now();
-};
-
 const titleOf = (table: T.Table | undefined, c: number) => T.displayCell(table?.lines[0]?.cells[c]?.text ?? "");
 /** Formulas name a column by its title, so they take over the new one once it is complete. */
 const renameTitle = (view: EditorView, c: number, edit: NonNullable<Edit["title"]>) => {
@@ -841,9 +835,9 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
         : [],
     );
   const choice = choices.get(view);
-  if (!choice) return;
-  const { edit } = choice;
   const selected = !mine && update.transactions.some((tr) => tr.selection !== undefined);
+  if (!choice) return void (selected && toCaret(update));
+  const { edit } = choice;
   let at = !mine && update.docChanged ? follow(update, choice.table, choice.a) : null;
   if (at?.moved) {
     if (!parts!.moveEdit(update, tableTools, choice, at)) at = null;
@@ -863,7 +857,10 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
   // The person went on in the text, so a later caret in this cell is a new one.
   if (selected && !choice.held && !edit) return void choices.delete(view);
   if (update.docChanged) {
-    if (!at) return lose(view, choice);
+    if (!at) {
+      lose(view, choice);
+      return void (selected && toCaret(update));
+    }
     const b = follow(update, choice.table, choice.b);
     choice.table = at.table;
     choice.a = { r: at.r, c: at.c };
@@ -885,18 +882,31 @@ const followChanges = EditorView.updateListener.of((update: ViewUpdate) => {
     show(view, wrap);
     if (choice.held) tellCell(wrap, choice);
   }
-  // Undo says where its change was.
-  if (!edit?.wrote && selected && choice.held)
-    queueMicrotask(() => {
-      const { state } = update;
-      const hit = cellAtPos(state, state.selection.main.head);
-      const target = hit && findWrap(view, tablesIn(state).indexOf(hit.table));
-      if (hit && target && choice.held && choices.get(view) === choice && (hit.r !== choice.a.r || hit.c !== choice.a.c || target !== wrap))
-        choose(view, target, hit);
-      // The change was elsewhere. The person stays in the table, so the caret of the note comes back here.
-      else syncSelection(view);
-    });
+  if (!edit?.wrote && selected && choice.held) toCaret(update, choice);
 });
+
+/**
+ * Undo says where its change was, and the choice goes there. It is this person's own step, but it can come a moment later:
+ * who chose another cell since, or has letters in the field, stays there. Without `choice`, their cell is gone.
+ */
+const toCaret = ({ state, view }: ViewUpdate, choice?: Choice) =>
+  queueMicrotask(() => {
+    const field = view.dom.ownerDocument.activeElement as HTMLElement;
+    const hit = cellAtPos(state, state.selection.main.head);
+    const target = hit && findWrap(view, tablesIn(state).indexOf(hit.table));
+    const asked = undoing.get(view);
+    undoing.delete(view);
+    if (
+      hit &&
+      target &&
+      choices.get(view) === choice &&
+      (choice ? choice.held && !choice.composing && (asked ?? choice) === choice : homeless.has(field) && !field.textContent) &&
+      (hit.r !== choice?.a.r || hit.c !== choice.a.c || target !== chosenWrap(view))
+    )
+      choose(view, target, hit);
+    // The change was elsewhere. The person stays in the table, so the caret of the note comes back here.
+    else syncSelection(view);
+  });
 
 /**
  * The chosen cell is gone. What was typed never goes to another one: the person gets it back and sees why. It can happen in
@@ -912,10 +922,7 @@ const lose = (view: EditorView, choice: Choice) => {
   if (!wrap) return;
   field.textContent = "";
   hide(wrap);
-  if (Date.now() - (choice.expected ?? 0) < 3000 && !text)
-    return queueMicrotask(() => wrap.isConnected && choice.held && choose(view, wrap, choice.a));
   if (told) recover(view, choice.held ? "" : text, "cellRemoved");
-  if (!choice.held) return;
   let timer: ReturnType<typeof setTimeout>;
   const give = () => {
     const rest = textOf(field);
@@ -927,7 +934,7 @@ const lose = (view: EditorView, choice: Choice) => {
     clearTimeout(timer);
     if (after) {
       timer = setTimeout(give, after);
-      if (field.isConnected) return;
+      if (field.isConnected || !choice.held) return;
       // The table is gone as well. Out of sight, but still there for the letters that come.
       field.style.cssText = "height:1px;overflow:hidden";
       view.dom.append(field);
@@ -938,6 +945,8 @@ const lose = (view: EditorView, choice: Choice) => {
       if (field.parentElement === view.dom) field.remove();
     }
   });
+  // A menu can still give the focus back.
+  if (!choice.held) return;
   field.textContent = text;
   placeSelection(field, text.length);
   homeless.get(field)!(REST_MS);
@@ -1218,7 +1227,7 @@ const runHistory = (view: EditorView, wrap: HTMLElement, step: "undo" | "redo") 
   const edit = choices.get(view)?.edit;
   finish(view);
   if (edit && !edit.over) open(view, wrap, edit.caret[1]);
-  expectChange(view);
+  undoing.set(view, choices.get(view));
   hostOf(view)?.[step]();
   if (wrap.isConnected && choices.has(view)) show(view, wrap);
 };
@@ -1473,7 +1482,8 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       // CodeMirror drew the table anew (see `followChanges`), or only the window lost the focus.
       if (!wrap.isConnected || hasFocus(field)) return;
       const choice = choices.get(view);
-      if (choice) choice.held = false;
+      // The element can draw the next table by now, and the choice has the focus in another field.
+      if (choice) choice.held = field.ownerDocument.activeElement === choice.field;
       // A menu gives the focus back, so the cell stays as it is.
       const to = relatedTarget ?? field.ownerDocument.activeElement;
       if (to instanceof Element && to.closest('[role="menu"], [role="dialog"], dialog, [popover]')) return;
@@ -1763,7 +1773,6 @@ const tableTools = {
   dispatchChanges,
   EditorSelection,
   EditorState,
-  expectChange,
   fieldOf,
   findTables: T.findTables,
   findWrap,

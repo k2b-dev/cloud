@@ -30,11 +30,66 @@ export const focusTableTarget = (view: EditorView, { choose, findWrap, tablesIn 
   if (wrap) choose(view, wrap, { r: target.row, c: target.column });
 };
 
+/** A change that the server makes for this person. */
+type Asked = {
+  /** Whether they are still where they asked for it. Who presses or types anything is somewhere else already. */
+  here: () => boolean;
+  /** Ends it, and what was typed meanwhile no longer waits. */
+  end: () => void;
+};
+const ask = (view: EditorView, { choices }: TableTools, release: () => void): Asked => {
+  const gesture = new AbortController();
+  const { signal } = gesture;
+  let stayed = true;
+  // The key or the press that asked for the change does not count. A phone and dictation write without a key.
+  queueMicrotask(() => {
+    for (const name of ["pointerdown", "keydown", "beforeinput"])
+      view.dom.addEventListener(name, () => (stayed = false), { capture: true, signal });
+  });
+  return {
+    here: () => {
+      const focused = view.dom.ownerDocument.activeElement;
+      const ownsFocus =
+        !focused ||
+        focused === view.dom.ownerDocument.body ||
+        view.dom.contains(focused) ||
+        focused.closest(".k2b-gesture-menu__sheet-menu");
+      return stayed && !!ownsFocus && !choices.get(view)?.composing;
+    },
+    end: () => {
+      gesture.abort();
+      release();
+    },
+  };
+};
+/** Goes to the cell that the change leads to, but only with the person. */
+const goAfter = (
+  view: EditorView,
+  tools: TableTools,
+  { here, end }: Asked,
+  run: () => Promise<(() => TableTarget | null) | void>,
+  follow = true,
+) => {
+  const failed = () => view.state.facet(tools.tableHost)?.onError("structureFailed");
+  // Invocation is synchronous so a host can capture CRDT anchors before any await.
+  try {
+    void run()
+      .then((resolve) => {
+        if (follow && resolve && here()) focusTableTarget(view, tools, resolve());
+      })
+      .catch(failed)
+      .finally(end);
+  } catch {
+    end();
+    failed();
+  }
+};
+
 type ChangeOptions = {
   /** `false` when the gesture already moved the caret out of the table: the result must not pull it back. */
   follow?: boolean;
-  /** What is typed waits for this action already, and this ends it. */
-  release?: () => void;
+  /** The person asked for it a moment ago. */
+  asked?: Asked;
 };
 
 /** How long an action waits for the server to have what was typed just before it. */
@@ -48,10 +103,10 @@ const whenSent = (
   r: number,
   c: number,
   action: MenuAction,
-  options: ChangeOptions & { release: () => void },
+  options: ChangeOptions & { asked: Asked },
 ) => {
   const { tableHost, tablesIn } = tools;
-  const { release } = options;
+  const { asked } = options;
   const read = () => {
     const table = tablesIn(view.state)[index];
     return table && { from: table.from, source: view.state.sliceDoc(table.from, table.to) };
@@ -61,18 +116,18 @@ const whenSent = (
   const focused = view.dom.ownerDocument.activeElement;
   const check = () => {
     const host = view.state.facet(tableHost);
-    if (!host?.structure || !view.dom.isConnected) return release();
+    if (!host?.structure || !view.dom.isConnected) return asked.end();
     const table = read();
     // Another change came first: the row and column may be others now, and the person can press the keys again.
     if (!table || table.source !== before) {
-      release();
+      asked.end();
       return host.onError("structureFailed");
     }
     const follow = options.follow !== false && view.dom.ownerDocument.activeElement === focused;
-    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow, release });
+    if (host.structure.available()) changeTable(view, tools, table.from, r, c, action, { follow, asked });
     else if (Date.now() < until) setTimeout(check, 50);
     else {
-      release();
+      asked.end();
       host.onError("structureUnavailable");
     }
   };
@@ -89,68 +144,32 @@ export const changeTable = (
   action: MenuAction,
   options: ChangeOptions,
 ) => {
-  const { choices, choose, dispatchChanges, expectChange, findTables, findWrap, finish, tableHost, tablesIn } = tools;
+  const { choices, choose, dispatchChanges, findTables, findWrap, finish, tableHost, tablesIn } = tools;
   // The formulas take over a changed title first, so the action moves formulas that name their columns.
-  const wrote = !options.release && finish(view);
+  const wrote = !options.asked && finish(view);
   const tables = tablesIn(view.state);
   const index = tables.findIndex((table) => table.from === tableFrom);
   const t = tables[index];
-  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return options.release?.();
+  if (!t || view.state.readOnly || !T.actionAllowed(t, r, c, action)) return options.asked?.end();
   const host = view.state.facet(tableHost);
   if (host?.structure) {
-    const release = options.release ?? (action.startsWith("move") ? keepWaiting(view, tools) : () => {});
-    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, { ...options, release });
+    const asked = options.asked ?? ask(view, tools, action.startsWith("move") ? keepWaiting(view, tools) : () => {});
+    if (wrote && !host.structure.available()) return whenSent(view, tools, index, r, c, action, { ...options, asked });
     if (!host.structure.available()) {
-      release();
+      asked.end();
       host.onError("structureUnavailable");
       return;
     }
     const row = gridLine(t, r);
     const column = t.lines[0]?.cells[Math.min(c, t.columns - 1)];
     if (!row || !column) {
-      release();
+      asked.end();
       host.onError("structureFailed");
       return;
     }
-    expectChange(view);
-    // A new user gesture while waiting owns the caret. Remote redraws do not.
-    const interactionRoot = view.dom;
-    let follow = options.follow !== false,
-      settled = false;
-    const relinquish = () => {
-      follow = false;
-    };
-    const finish = () => {
-      settled = true;
-      release();
-      interactionRoot.removeEventListener("pointerdown", relinquish, true);
-      interactionRoot.removeEventListener("keydown", relinquish, true);
-    };
-    queueMicrotask(() => {
-      if (settled) return;
-      interactionRoot.addEventListener("pointerdown", relinquish, true);
-      interactionRoot.addEventListener("keydown", relinquish, true);
-    });
-    // Invocation is synchronous so a host can capture CRDT anchors before any await.
-    try {
-      void host.structure
-        .perform(action, { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c })
-        .then((resolve) => {
-          const focused = view.dom.ownerDocument.activeElement;
-          const ownsFocus =
-            !focused ||
-            focused === view.dom.ownerDocument.body ||
-            view.dom.contains(focused) ||
-            focused.closest(".k2b-gesture-menu__sheet-menu");
-          if (follow && ownsFocus && resolve && !choices.get(view)?.composing) focusTableTarget(view, tools, resolve());
-        })
-        .catch(() => host.onError("structureFailed"))
-        .finally(finish);
-    } catch {
-      finish();
-      host.onError("structureFailed");
-    }
-    return;
+    const { structure } = host;
+    const target = { tableFrom: t.from, rowFrom: row.from, columnFrom: column.from, row: r, column: c };
+    return goAfter(view, tools, asked, () => structure.perform(action, target), options.follow);
   }
   const ops: Record<MenuAction, (source: string, t: Table) => Change[]> = {
     completeColumns: (_, t) => T.completeColumns(t),
@@ -281,7 +300,7 @@ const MAX_PASTE_CELLS = 2000;
 
 /** `raw`: the cells hold source, as the table's own copy does, not the text a person reads. */
 const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: Spot, grid: string[][], raw = false) => {
-  const { ChangeSet, choose, currentTable, expectChange, findTables, setCellText, tableHost, Text } = tools;
+  const { ChangeSet, choose, currentTable, findTables, setCellText, tableHost, Text } = tools;
   const host = view.state.facet(tableHost);
   const cellCount = grid.reduce((n, row) => n + row.length, 0);
   if (view.state.readOnly) return;
@@ -318,15 +337,10 @@ const pasteGrid = (view: EditorView, tools: TableTools, wrap: HTMLElement, at: S
     const { available, replaceSource } = host.structure;
     if (!replaceSource || !available()) return host.onError("structureUnavailable");
     const [header] = initial.lines;
-    expectChange(view);
-    replaceSource({ tableFrom: initial.from, rowFrom: header!.from, columnFrom: header!.cells[0]!.from, row: 0, column: 0 }, before, text, {
-      row: at.r,
-      column: at.c,
-    }).then(
-      (resolve) => resolve && focusTableTarget(view, tools, resolve()),
-      () => host.onError("structureFailed"),
-    );
-    return;
+    const target = { tableFrom: initial.from, rowFrom: header!.from, columnFrom: header!.cells[0]!.from, row: 0, column: 0 };
+    // It writes the whole table anew, so letters wait until then, and every cell is found again in that text.
+    const asked = ask(view, tools, keepWaiting(view, tools, text));
+    return goAfter(view, tools, asked, () => replaceSource(target, before, text, { row: at.r, column: at.c }));
   }
   const changes: Change[] = [];
   composed.iterChanges((from, to, _newFrom, _newTo, insert) =>

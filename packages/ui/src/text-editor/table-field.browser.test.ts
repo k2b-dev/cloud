@@ -460,8 +460,9 @@ test("the field follows its cell through rows and columns that others insert, mo
   expect(await errors(page)).toEqual(["cellRemoved"]);
   await page.waitForFunction(() => window.sharedEditorHarness.errors().length > 1);
   expect(await errors(page)).toEqual(["cellRemoved", `recovery:${typed}lost`]);
+  // An arrow key goes on where the cell was.
   await page.keyboard.press("ArrowDown");
-  expect(await field(page)).toMatch(/^\d,0 chosen$/);
+  expect(await field(page)).toBe("2,1 chosen");
 });
 
 const moves: [name: string, change: Parameters<Harness["remoteStructure"]>, place: [number, number]][] = [

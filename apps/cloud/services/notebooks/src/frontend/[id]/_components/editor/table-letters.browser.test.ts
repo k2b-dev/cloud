@@ -142,6 +142,16 @@ const endsWell = async (page: Page, name: string, wanted: Rows, typed: string, o
     await page.waitForTimeout(25);
   }
 };
+/** Waits until everything is sent and this word stands somewhere. Says what there is then. */
+const endsWith = async (page: Page, word: string) => {
+  const until = performance.now() + 8_000;
+  for (;;) {
+    const now = { rows: read(await text(page)), back: await recovered(page) };
+    const sent = await page.evaluate(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    if ((sent && [...now.rows.flat(), now.back].includes(word)) || performance.now() > until) return now;
+    await page.waitForTimeout(25);
+  }
+};
 const changed = (rows: Rows, change: (rows: Rows) => void) => {
   const next = structuredClone(rows);
   change(next);
@@ -670,6 +680,197 @@ test("the cell is gone and then the whole table, and the person types on: all of
   await page.keyboard.type("gh");
   await ends(page, { rows: [], back: "abcd\n\nefgh" });
 }, 60_000);
+
+/** Another table below, whose words nobody touches. */
+const other = [
+  ["Color", "Count", "Size"],
+  ["Red", "12", "7"],
+  ["Blue", "14", "9"],
+];
+const openTwo = async (rows = start, delay = 0) => {
+  const opened = await open(rows);
+  const { page } = opened;
+  await page.evaluate((other) => window.noteHarness.peerType("After", `\n\n${other}\n\nEnd`), note(other).split("\n\n")[1]!);
+  await page.waitForFunction(() => window.noteHarness.text().endsWith("End"));
+  await page.evaluate((delay) => window.noteHarness.delay(delay), delay);
+  return opened;
+};
+/** Several notes at once. Each one has its own delays, so they do not wait for each other. */
+const sideBySide = async <T>(items: readonly T[], run: (item: T) => Promise<void>) => {
+  const queue = [...items];
+  const lane = async () => {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item);
+  };
+  // All of them end before the test does, so that nothing of it runs into the next one.
+  const failed = (await Promise.allSettled([lane(), lane(), lane(), lane()])).find((ended) => ended.status === "rejected");
+  if (failed) throw failed.reason;
+};
+
+test("somebody else moves the row twice in quick succession while the person types: the letters stay in their order", async () => {
+  const rows = [...start, ["Pack", "Dora", "5", "Rom"]];
+  const word = "ABCDEFGHIJKL";
+  const items = [20, 66].flatMap((wait) => [0, 30, 60].map((pause) => ({ wait, pause })));
+  await sideBySide(items, async ({ wait, pause }) => {
+    await using note = await openTwo(rows, 120);
+    const { page } = note;
+    await cell(page, 1, 1).first().click();
+    const moves = (async () => {
+      await page.waitForTimeout(wait);
+      await page.evaluate(async (pause) => {
+        const waits = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+        // The server refuses a move while letters stand beside the table, and the other person tries again.
+        const move = async (row: number) => {
+          while (
+            !(await window.noteHarness.peerTable("moveRowDown", 0, row).then(
+              () => true,
+              () => false,
+            ))
+          )
+            await waits(10);
+        };
+        await move(1);
+        await waits(pause);
+        await move(2);
+      }, pause);
+    })();
+    await Promise.all([page.keyboard.type(word, { delay: 25 }), moves]);
+    const now = await endsWith(page, word);
+    const [title, plan, build, last, pack] = rows;
+    const moved = [title!, build!, last!, plan!, pack!];
+    const wanted = now.back ? moved : changed(moved, (rows) => (rows[3]![1] = word));
+    expect({ wait, pause, ...now }).toEqual({ wait, pause, rows: [...wanted, ...other], back: now.back ? word : "" });
+  });
+}, 120_000);
+
+/** What a person does last in a cell before somebody else takes it away, and the rows after that. */
+const ownSteps: Record<string, { run: (page: Page) => Promise<void>; rows?: Rows }> = {
+  undo: {
+    run: async (page) => {
+      await page.keyboard.type("Zoe");
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text().includes("| Ann |"));
+    },
+  },
+  "a new column": {
+    run: async (page) => {
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Insert column left", exact: true }).click();
+      await page.waitForFunction(() => window.noteHarness.sent() && /Task \|\s*\| Owner/.test(window.noteHarness.text()));
+      await page.waitForFunction(() => document.querySelector<HTMLElement>(".k2b-ste-table")?.dataset.activeC === "1");
+    },
+    rows: start.map((row) => row.toSpliced(1, 0, "")),
+  },
+  "a paste with a new column": {
+    run: async (page) => {
+      await paste(page, [["Eva", "5", "Rom", "yes"]], false);
+      await page.waitForFunction(() => window.noteHarness.sent() && /\|\s*yes\s*\|/.test(window.noteHarness.text()));
+    },
+    rows: start.map((row, r) => (r === 1 ? ["Plan", "Eva", "5", "Rom", "yes"] : [...row, ""])),
+  },
+};
+test("after an own undo, a new column or a paste, somebody else takes the cell away: the next word comes back and never goes into another cell", async () => {
+  const items = Object.keys(ownSteps).flatMap((step) =>
+    (["deleteTable", "deleteRow", "deleteCol"] as const).flatMap((act) => [300, 1500].map((wait) => ({ step, act, wait }))),
+  );
+  await sideBySide(items, async ({ step, act, wait }) => {
+    await using note = await openTwo();
+    const { page } = note;
+    const { run, rows = start } = ownSteps[step]!;
+    await cell(page, 1, 1).first().click();
+    await run(page);
+    // The moment at which the other person comes is what this is about.
+    await page.waitForTimeout(wait);
+    await page.evaluate((act) => window.noteHarness.peerTable(act, act === "deleteCol" ? 1 : 0, act === "deleteCol" ? 0 : 1), act);
+    await page.keyboard.type("word");
+    const rest = {
+      deleteTable: [],
+      deleteRow: rows.filter((_, r) => r !== 1),
+      deleteCol: rows.map((row) => row.filter((_, column) => column !== 1)),
+    }[act];
+    await ends(page, { rows: [...rest, ...other], back: "word" });
+  });
+}, 120_000);
+
+test("somebody deletes one of two columns or rows that read the same: the next word never goes into the other one", async () => {
+  const columns = start.map((row) => [row[0]!, "", "", ...row.slice(1)]);
+  const twice = start.toSpliced(1, 0, start[1]!);
+  const items = [
+    { rows: columns, act: "deleteCol", at: [1, 0], rest: columns.map((row) => row.toSpliced(1, 1)), back: "word" },
+    // The cell of the person stays, and so does the word.
+    {
+      rows: columns,
+      act: "deleteCol",
+      at: [2, 0],
+      rest: changed(start, (rows) => rows.forEach((row, r) => row.splice(1, 0, r === 1 ? "word" : ""))),
+      back: "",
+    },
+    { rows: twice, act: "deleteRow", at: [0, 1], rest: start, back: "word" },
+  ] as const;
+  await sideBySide(items, async ({ rows, act, at, rest, back }) => {
+    await using note = await openTwo(rows);
+    const { page } = note;
+    await cell(page, 1, 1).first().click();
+    await page.evaluate(([act, column, row]) => window.noteHarness.peerTable(act, column, row), [act, ...at] as const);
+    await page.keyboard.type("word");
+    await ends(page, { rows: [...rest, ...other], back });
+  });
+}, 60_000);
+
+test("somebody deletes the row of a cell while its menu is open: the next word comes back, and an arrow key goes on beside its place", async () => {
+  await using note = await openTwo();
+  const { page } = note;
+  await cell(page, 2, 1).first().click();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menu").first().waitFor();
+  await page.evaluate(() => window.noteHarness.peerTable("deleteRow", 0, 2));
+  await page.waitForFunction(() => !window.noteHarness.text().includes("Build"));
+  await page.keyboard.press("Escape");
+  await page.getByRole("menu").first().waitFor({ state: "detached" });
+  await page.waitForFunction(() => document.activeElement?.matches(".k2b-ste-field"));
+  await page.keyboard.type("word");
+  const rows = start.filter((_, r) => r !== 2);
+  await ends(page, { rows: [...rows, ...other], back: "word" });
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.type("next");
+  await ends(page, { rows: [...changed(rows, (rows) => (rows[2]![1] = "next")), ...other], back: "word" });
+}, 60_000);
+
+test("a paste adds a column, and the person goes on to another cell before the server answers: the paste and the next word stay where they belong", async () => {
+  const small = start.map((row) => row.slice(0, 3));
+  const items = [0, 50, 150, 400].flatMap((delay) => ["Tab", "click", "stay"].map((way) => ({ delay, way })));
+  await sideBySide(items, async ({ delay, way }) => {
+    await using note = await openTwo(small, delay);
+    const { page } = note;
+    await cell(page, 1, 2).first().click();
+    await paste(page, [["8", "Done"]], false);
+    const rows = small.map((row, r) => (r === 1 ? ["Plan", "Ann", "8", "Done"] : [...row, ""]));
+    if (way === "stay") {
+      // Without going on, the paste keeps its cells, and the word comes back.
+      await page.keyboard.type("wording", { delay: 40 });
+      const now = await endsWith(page, "wording");
+      if (now.back) expect({ delay, way, ...now }).toEqual({ delay, way, rows: [...rows, ...other], back: "wording" });
+      else
+        expect({ delay, way, ...now }).toEqual({
+          delay,
+          way,
+          rows: [...changed(rows, (rows) => (rows[1]![2] = "wording")), ...other],
+          back: "",
+        });
+      return;
+    }
+    if (way === "Tab") await page.keyboard.press("Tab");
+    else await cell(page, 3, 0).first().click();
+    await page.keyboard.type("wording", { delay: 40 });
+    const [r, c] = way === "Tab" ? [2, 0] : [3, 0];
+    const now = await endsWith(page, "wording");
+    expect({ delay, way, ...now }).toEqual({
+      delay,
+      way,
+      rows: [...changed(rows, (rows) => (rows[r]![c] = "wording")), ...other],
+      back: "",
+    });
+  });
+}, 120_000);
 
 test("another person moves the column of a cell that was just left, and the later part of the editor is late or missing: all of it comes back", async () => {
   for (const later of ["late", "never"] as const) {

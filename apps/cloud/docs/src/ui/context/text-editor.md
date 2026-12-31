@@ -97,10 +97,21 @@ out where it knows them. If it cannot place every letter, `onRecovery` receives
 the whole text, and parts of it can stay in the table. The message says so.
 
 When the text came back, Tab and Enter go on in the table from where the cell
-was, so the next word goes into a cell. If the table is gone, these keys and the
-arrow keys lead into the text, also when another table stands next to it. Until
-the part of the editor that loads later is there, they can lead to the first cell
-of a table or to the notice.
+was, so the next word goes into a cell. An arrow key selects the cell that stands
+there now. If the table is gone, these keys lead into the text, also when another
+table stands next to it. Until the part of the editor that loads later is there,
+they can lead to the first cell of a table or to the notice.
+
+The editor never selects a neighboring cell in place of one that is gone. It
+moves the selection by itself in two cases, and only if the person has not
+pressed or typed anything since:
+
+- after an undo or redo, to the cell that it changed;
+- after an action of the menu or a paste that adds a column, to its result.
+
+What a person types while such a paste is on its way to the server waits, and
+then goes into the cell where they typed it. If they typed it over a pasted cell,
+the paste stays and `onRecovery` receives the text.
 
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the

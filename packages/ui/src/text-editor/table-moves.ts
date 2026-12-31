@@ -119,6 +119,9 @@ const edges = (line: Table["lines"][number], c: number) => {
 const alive = ({ changes }: Seen, { MapMode }: TableTools, pos: number | undefined) =>
   pos === undefined ? null : changes.mapPos(pos, 1, MapMode.TrackAfter);
 
+/** The text of a table that the server is writing anew for this person, as a paste that needs more columns. */
+const replacing = new WeakMap<EditorView, string>();
+
 /** Where a cell stands after a change that somebody else made; null when it is gone, or when it could be another one. */
 export const followCell = (update: ViewUpdate, tools: TableTools, index: number, spot: Spot): Place | null => {
   const cells = unsent.get(update.startState.doc);
@@ -126,9 +129,17 @@ export const followCell = (update: ViewUpdate, tools: TableTools, index: number,
     const edit = cells?.get(keyOf({ table: index, r, c }));
     return edit && heldIn.get(edit)?.map(plain);
   };
+  const text = replacing.get(update.view);
   const follow = (seen: Seen) => {
     const old = tools.tablesIn(seen.start)[index];
-    return old ? findCell(seen, tools, old, spot, held) : null;
+    if (!old) return null;
+    // A paste of this person that the server just wrote: every cell keeps its row and column.
+    const [from, to] = [seen.changes.mapPos(old.from, -1), seen.changes.mapPos(old.to, 1)];
+    const holds = (state: EditorState, at: number) => text !== undefined && state.sliceDoc(at, at + text.length) === text;
+    const table = holds(seen.start, old.from)
+      ? -1
+      : tools.tablesIn(seen.state).findIndex((now) => from <= now.from && now.from <= to && holds(seen.state, now.from));
+    return table < 0 ? findCell(seen, tools, old, spot, held) : { table, ...spot, moved: true as const };
   };
   return follow(seen(update)) ?? follow({ start: update.startState, state: update.state, changes: update.changes });
 };
@@ -203,6 +214,9 @@ const findCell = (
       .sort((a, b) => mine.lastIndexOf(text(b)) - mine.lastIndexOf(text(a)) || Math.abs(a - at) - Math.abs(b - at))[0];
   if (hit && !same && rowCount(old) === rowCount(hit.table)) {
     const is = textsOf(hit.table);
+    // One of two columns that read the same is gone. Nothing tells which one it was.
+    const twin = [c - 1, c + 1].some((at) => was.every((row) => row[at] === row[c]));
+    if (twin && width(hit.table) < width(old)) return null;
     // A column beside it came or went, or it moved there and back. Letters that it lost on the way have to come along.
     const side = best(
       is[0]!.length,
@@ -560,7 +574,8 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   if (active && !choice.composing) field.textContent = cellDisplayMap(source).text;
   show(view, wrap);
   const [anchor, head] = choice.edit?.caret ?? [0, 0];
-  if (choice.held && !choice.composing) placeSelection(field, anchor, head);
+  // New text in a field loses its caret, and the next letter would go to its beginning.
+  if ((choice.held || field.ownerDocument.activeElement === field) && !choice.composing) placeSelection(field, anchor, head);
   if (active) queueSelection(view);
 };
 
@@ -690,9 +705,9 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
 /** The cell that the person chose last in each editor, and where its table stands. Nothing is left of a deleted one. */
 const lastAt = new WeakMap<EditorView, Spot & Range>();
 /**
- * When the cell of a person is gone, Tab and Enter go on in the table from where it was. The notice with their text is not on
- * this way, so the next word goes into a cell. Without the table, these keys and the arrows lead into the note, never into
- * another table.
+ * When the cell of a person is gone, Tab and Enter go on in the table from where it was, and an arrow key chooses what stands
+ * there now. The notice with their text is not on this way, so the next word goes into a cell. Without the table, these keys
+ * lead into the note, never into another table.
  */
 const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tablesIn }: TableTools) =>
   view.dom.addEventListener(
@@ -707,10 +722,10 @@ const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tabl
       const tables = tablesIn(view.state);
       const table = tables.find(({ from, to }) => from < at.to && at.from < to);
       const wrap = table && findWrap(view, tables.indexOf(table));
-      if (wrap && arrow) return;
       event.preventDefault();
       event.stopPropagation();
       if (!wrap) return view.focus();
+      if (arrow) return choose(view, wrap, at);
       if (key === "Enter") return choose(view, wrap, { r: at.r + 1, c: at.c });
       const columns = width(table);
       const next = Math.min(at.r * columns + at.c + (shiftKey ? -1 : 1), rowCount(table) * columns - 1);
@@ -918,9 +933,10 @@ const WAITS_MS = 3_000;
 
 /**
  * While the server moves a row or a column for this person, it writes the text that it knows. Letters typed meanwhile would
- * stay behind in the old place, so they wait in the field, or here when the person goes on to another cell.
+ * stay behind in the old place, so they wait in the field, or here when the person goes on to another cell. `whole`: the
+ * server writes the whole table anew, with this text.
  */
-export const keepWaiting = (view: EditorView, tools: TableTools): (() => void) => {
+export const keepWaiting = (view: EditorView, tools: TableTools, whole?: string): (() => void) => {
   const { cellChanges, cellOf, choices, commit, follow, recover, setCellText, tablesIn, textOf, waits } = tools;
   if (waits.has(view)) return () => {};
   const textAt = (at: Place) => cellOf(tablesIn(view.state)[at.table], at)?.text ?? "";
@@ -959,5 +975,10 @@ export const keepWaiting = (view: EditorView, tools: TableTools): (() => void) =
       });
     },
   });
-  return release;
+  if (whole === undefined) return release;
+  replacing.set(view, whole);
+  return () => {
+    replacing.delete(view);
+    release();
+  };
 };
