@@ -71,6 +71,15 @@ bundles, packed packages, images, and the documentation build do not follow
 this selection. They still run for everything that depends on a changed shared
 package.
 
+`runner-attacks` runs the attack tests of Runner. In the merge queue it runs when
+a change touches Runner, a shared path, `apps/cloud/deploy/`, or a Compose file
+`apps/cloud/compose*.yml`. The shared paths are the pattern `shared` in the job
+`changes` of `ci.yml`, for example `packages/cloud/` and `bun.lock`. A pull request
+that changes Runner or needs everything runs the attack tests too. If it only
+touches a shared path, such as a file of `packages/cloud/` that is not critical,
+they run in the merge queue. A change that touches none of these paths lands
+without them.
+
 A pull request does not run the tests of a package only because it uses a
 changed one. A change to a component in `packages/ui` runs the tests of
 `packages/ui`, but not the browser tests of every application that shows the
