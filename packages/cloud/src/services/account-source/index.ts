@@ -15,6 +15,7 @@ import {
 import { wakeIdentityAccessChanged } from "../../events/app-access";
 import { sql } from "../../runtime/clients";
 import { writeDeletedAccountAudit } from "../account-lifecycle/audit";
+import { deletePerson } from "../account-lifecycle/delete-person";
 import { listUsableAdmins, losesAdminInvariant, type UsableAdmin } from "../accounts/admin-guard";
 import { applySourceAdmins, type SourceAdminReport } from "../accounts/source-admins";
 import { audit } from "../audit";
@@ -132,7 +133,7 @@ const finishAdmins = async (source: string, reports: SourceAdminReport[] | null,
 
 const accountOf = async (tx: SQL, source: string, externalId: string) => {
   const [row] = await tx<{ id: string; uid: string; mail: string | null; display_name: string; profile: "user" | "guest" }[]>`
-    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId} FOR UPDATE`;
+    SELECT id, uid, mail, display_name, profile FROM auth.users WHERE source = ${source} AND external_id = ${externalId} FOR NO KEY UPDATE`;
   if (!row) throw new SourceWriteRefused("not_found", "No account of this source has that external ID.", 404);
   return row;
 };
@@ -292,7 +293,7 @@ export const accountSource = {
             reason: "sync_out_of_scope_deleted",
             meta: { reason: "source_removed", source },
           });
-          await tx`DELETE FROM auth.users WHERE id = ${account.id}::uuid`;
+          await deletePerson(tx, account.id);
           return;
         }
         await tx`UPDATE auth.users SET status = 'removed', status_observed_at = GREATEST(status_observed_at, clock_timestamp())

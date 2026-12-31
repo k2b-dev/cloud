@@ -299,6 +299,7 @@ GRANT SELECT ON auth.service_account_changeover TO application_role;
 GRANT USAGE ON SCHEMA oauth TO application_role;
 GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
 GRANT SELECT, INSERT ON auth.app_access TO application_role;
+GRANT SELECT, INSERT ON events.outbox_accounts TO application_role;
 ```
 
 Leave out the two lines with `oauth` if the application OAuth has never run in your installation.
@@ -344,6 +345,15 @@ Each table is needed for something else:
 - **`auth.app_access`** exists already and holds the lists of who may enter an application.
   An application that takes over its accounts lets them go on entering it. Without the grant,
   it does not start.
+- **`events.outbox_accounts`** is new and says which service account caused an
+  [app event](/en/docs/platform/app-events#name-the-request-of-a-change) that still waits
+  to be sent. Without the grant, all events go on as before, but Cloud does not know the
+  account of an event, and the log of the application says so once. The grant counts at
+  once, without a restart. An application needs no right to delete here: the database
+  removes the account together with the event.
+  With the grant, an application can read and write the accounts of the waiting events of
+  all applications, because the database does not know which role belongs to which
+  application. So give it only to applications that you run yourself.
 
 The role of the Assistant needs one more right (replace `assistant_role`):
 

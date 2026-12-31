@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { APP_EVENT_MAX_BYTES } from "../contracts/app-events";
+import { appEventJsonbBytes } from "./app-event-size";
 import { capabilityHash, projectSchema } from "./capability-schemas";
 
 /** Closed objects, finite strings and bounded arrays; no recursive refs or open records. */
@@ -38,43 +39,6 @@ export const compileAppEventSchema = (schema: z.ZodType, label: string, mode: "p
   if (capabilityHash(dataSchema) !== capabilityHash(output)) throw new Error(`${label} must preserve its JSON shape`);
   assertBoundedAppEventSchema(dataSchema);
   return { dataSchema, schemaHash: capabilityHash({ dataSchema }) };
-};
-
-type JsonValue = z.infer<ReturnType<typeof z.json>>;
-
-const decimalNumber = (value: number): string => {
-  const text = String(value);
-  const match = /^(-?)(\d+)(?:\.(\d+))?e([+-]?\d+)$/.exec(text);
-  if (!match) return text;
-  const [, sign = "", whole = "", fraction = "", exponent = "0"] = match;
-  const digits = whole + fraction;
-  const point = whole.length + Number(exponent);
-  return (
-    sign +
-    (point <= 0
-      ? `0.${"0".repeat(-point)}${digits}`
-      : point >= digits.length
-        ? digits + "0".repeat(point - digits.length)
-        : `${digits.slice(0, point)}.${digits.slice(point)}`)
-  );
-};
-
-/** PostgreSQL jsonb::text uses spaces after separators and expands numeric exponents. */
-export const appEventJsonbBytes = (value: JsonValue): number => {
-  const text = (entry: JsonValue): string => {
-    if (Array.isArray(entry)) return `[${entry.map(text).join(", ")}]`;
-    if (entry !== null && typeof entry === "object")
-      return `{${Object.entries(entry)
-        .map(([key, child]) => `${JSON.stringify(key)}: ${text(child)}`)
-        .join(", ")}}`;
-    return typeof entry === "number" ? decimalNumber(entry) : JSON.stringify(entry);
-  };
-  return new TextEncoder().encode(text(value)).byteLength;
-};
-
-export const assertAppEventSize = (value: JsonValue): void => {
-  if (appEventJsonbBytes(value) > APP_EVENT_MAX_BYTES)
-    throw new Error(`App event exceeds ${APP_EVENT_MAX_BYTES} PostgreSQL jsonb-text bytes`);
 };
 
 /** Lower bound for required data; no allocation proportional to maxItems/maxLength. */

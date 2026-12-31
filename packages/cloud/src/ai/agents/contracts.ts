@@ -7,6 +7,9 @@ export const AGENT_RESOURCE_TYPE = "core.agent";
 /** The refusals of the database that a person can run into and that code turns into an answer. */
 export const DEFAULT_AGENT_CONSTRAINT = "ai_agents_keeps_default";
 export const AGENT_ACCOUNT_ENDED_CONSTRAINT = "service_account_agent_ended";
+export const AGENT_ENDED_CONSTRAINT = "ai_agents_ended";
+export const AGENT_LAST_MANAGER_CONSTRAINT = "ai_agent_access_last_manager";
+export const AGENT_RECIPIENT_CONSTRAINT = "ai_agent_access_recipient";
 
 /** The levels of a grant at a shared agent: "Use" and "Manage". The database refuses every other level. */
 export const AGENT_ACCESS_LEVELS = ["read", "admin"] as const;

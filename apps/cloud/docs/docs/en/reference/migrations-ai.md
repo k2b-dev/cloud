@@ -128,13 +128,15 @@ with plain SQL:
   before another agent is the default, and the last agent goes only with the person
 - a grant or a place at a personal agent
 - the level "Edit" (`write`) at any agent, also when a grant that exists is changed
+- a grant at a shared agent for somebody who [cannot get it](#shared-agents)
+- a shared agent that loses its last person or group with "Manage"
 - an account that was not made for exactly this agent
 
 What happens to the account of an agent depends on the kind of the agent:
 
 | Event | Personal agent | Shared agent |
 | --- | --- | --- |
-| Somebody deletes the agent | The database disables the account in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account |
+| Somebody deletes the agent | The database disables the account in the same transaction. The account stays, because comments, drafts and histories refer to it | The database deletes the account, and Core removes everything that was shared with it in any app |
 | The person is removed | Their agents and all accounts of those agents go too, also the disabled ones | The agent continues |
 
 The database also protects the account of a personal agent when somebody writes with
@@ -186,6 +188,45 @@ Only Core writes to these tables. The Assistant reads two columns of `ai.agents`
 opens. If it has a database role of its own,
 [grant it this right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 No other application needs rights on these tables.
+
+### Shared agents
+
+A shared agent belongs to nobody. It goes on when the person who created it leaves. There are
+two kinds: a **team** agent, and an agent with **private chats**. Core has the functions that
+create, share, rename and delete them. No page uses these functions yet.
+
+These accounts and groups can get access to a shared agent:
+
+| Who | "Use" | "Manage" |
+| --- | --- | --- |
+| Person, group | Yes | Yes |
+| All signed-in people | Yes | No |
+| Service account with rights of its own, at a team agent | Yes | No |
+| Service account at an agent with private chats | No | No |
+| Everyone without signing in | No | No |
+
+Only a person manages an agent, and only in the browser or in the mobile app. An API key, a
+program, a background mandate or the personal agent of this person gets "Use" where the person has
+"Manage". The same holds for a service account in a group that has "Manage". At an agent with
+private chats, a service account gets nothing through a group.
+
+At least one person or group keeps "Manage". The database refuses every change that takes the
+last one away, whoever writes, also when two transactions change the access at the same moment.
+It checks this when the transaction ends, so one transaction can replace all managers. An agent
+can still lose its last manager, because Cloud never refuses to remove a person or a group for
+the sake of an agent. An administrator then [gives somebody
+"Manage"](/en/docs/operations/cli-administration#give-an-agent-a-manager-again).
+
+When the agent gets another name, its account gets it too. After the agent is deleted, the
+audit log keeps the name of the account. The activity lists of Spaces, Notebooks and Mail show
+"Former service account", as for every deleted service account. The ID of a deleted agent is
+never used again.
+
+Core adds triggers on `auth.access`, the table of all grants in Cloud, and on
+`auth.service_accounts`. The first start with this release takes the lock `SHARE ROW EXCLUSIVE`
+on the first table three times and on the second one once, each time only for the moment that it
+needs to create one trigger. Reading goes on meanwhile, and writing waits for this moment. Later
+starts take no lock there. A grant that has nothing to do with an agent is written as before.
 
 ### When a person gets their agent
 

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { APP_EVENT_TOO_LARGE, appEventJsonbBytes } from "../_internal/app-event-size";
 import { CodeEventCatchupInputSchema } from "./event-tools";
 
 const event = (id: string) => ({
@@ -31,4 +32,17 @@ test("historical snapshots require unique messages and bound item count and enco
       events: Array.from({ length: 100 }, (_, n) => ({ ...event(`message${n}`), data: { value: "x".repeat(1000) } })),
     }).success,
   ).toBe(false);
+});
+
+test("an event of the past has the size limit of publish(), and names no account", () => {
+  const sized = (more = 0) => {
+    const empty = { ...event("Msg123"), cause: { requestId: "req-1" }, data: { text: "" } };
+    return { ...empty, data: { text: "x".repeat(4096 - appEventJsonbBytes(empty) + more) } };
+  };
+  expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [sized()] }).success).toBe(true);
+  expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [sized(1)] }).error?.issues.map(({ message }) => message)).toEqual([
+    APP_EVENT_TOO_LARGE,
+  ]);
+  const cause = { requestId: "req-1", serviceAccountId: "00000000-0000-4000-8000-000000000005" };
+  expect(CodeEventCatchupInputSchema.safeParse({ ...input, events: [{ ...event("Msg123"), cause }] }).success).toBe(false);
 });

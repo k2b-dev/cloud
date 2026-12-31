@@ -14,7 +14,8 @@ import { bedServiceAccounts } from "./bed-access";
  * It is written once and comes in two versions. `bare` gives only what the contract of `@k2b/cloud` requires. `full` also
  * gives voluntary details: a type has a reader, an icon, a color, words for a number, a container and what service accounts
  * may do; an answer has a context, a status, links and a view; an action has a policy and a review, or says that only
- * people do it; an event has a place and a group; the app has German titles, an SDK name, an access rule and its look.
+ * people do it; an event has a place and a group and names the request it happens in; the app has German titles, an SDK
+ * name, an access rule and its look.
  *
  * Other voluntary details are missing on purpose, because no test here needs them: Universal Search, widgets, commands,
  * Skills, pages of a type, its lists of readable things and of managers, its Skills for the Assistant, titles for Code,
@@ -71,6 +72,8 @@ export type ExampleApp = {
   options: Omit<AppOptions, "baseUrl">;
   capabilities: CapabilityDefinitions;
   garden: Garden;
+  /** Waters a plant outside a capability, for the routes of the app. The event names the request only if it is given. */
+  water: (plantId: string, requestId?: string) => Promise<Plant>;
 };
 
 /**
@@ -111,9 +114,9 @@ export const exampleApp = (
   });
   const bedRef = (bed: Bed): CloudResourceReference => ({ type: `${id}.bed`, id: bed.id, title: bed.name });
 
-  const publish = async (event: "plant.watered" | "plant.removed", plant: Plant) => {
+  const publish = async (event: "plant.watered" | "plant.removed", plant: Plant, requestId: string | undefined) => {
     await transaction?.(async (tx) => {
-      const input = { subject: plant.id, data: { name: plant.name } };
+      const input = { subject: plant.id, data: { name: plant.name }, ...voluntary({ requestId }) };
       if (!full) return void (await appEvents<ExampleEvents<ExampleEvent, ExampleEvent>>(id).publish(tx, event, input));
       const placed = { ...input, place: plant.bed };
       const events = appEvents<ExampleEvents<PlacedEvent & { group: string }, PlacedEvent>>(id);
@@ -121,6 +124,11 @@ export const exampleApp = (
       else await events.publish(tx, event, placed);
     });
     if (transaction) appEvents(id).wake();
+  };
+  const water = async (plant: Plant, requestId: string | undefined) => {
+    plant.waterings += 1;
+    await publish("plant.watered", plant, requestId);
+    return plant;
   };
 
   /** The review of an action that names one plant or bed. */
@@ -301,11 +309,10 @@ export const exampleApp = (
             );
           },
         }),
-        run: async (input: z.output<typeof plantInput>) => {
+        run: async (input: z.output<typeof plantInput>, { requestId }: { requestId: string }) => {
           const plant = findPlant(input.id);
           if (!plant.ok) return plant;
-          plant.data.waterings += 1;
-          await publish("plant.watered", plant.data);
+          await water(plant.data, requestId);
           return ok({ data: { ...plant.data }, refs: [plantRef(plant.data)] });
         },
       },
@@ -372,11 +379,11 @@ export const exampleApp = (
             ),
           );
         },
-        run: async (input: z.output<typeof plantInput>) => {
+        run: async (input: z.output<typeof plantInput>, { requestId }: { requestId: string }) => {
           const plant = findPlant(input.id);
           if (!plant.ok) return plant;
           garden.plants.splice(garden.plants.indexOf(plant.data), 1);
-          await publish("plant.removed", plant.data);
+          await publish("plant.removed", plant.data, requestId);
           return ok({ data: { id: plant.data.id } });
         },
       },
@@ -570,6 +577,11 @@ export const exampleApp = (
     id,
     version,
     garden,
+    water: async (plantId, requestId) => {
+      const plant = findPlant(plantId);
+      if (!plant.ok) throw new Error(`The greenhouse has no ${plantId}`);
+      return water(plant.data, requestId);
+    },
     capabilities,
     options: {
       id,

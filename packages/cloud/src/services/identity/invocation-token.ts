@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createRemoteJWKSet, decodeProtectedHeader, errors, type JWTVerifyGetKey, jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { AppEventEnvelopeSchema } from "../../contracts/app-events";
+import { isUsableRequestId } from "../../runtime/request-id";
 import {
   CLOUD_IDENTITY_ALGORITHM,
   CLOUD_INVOCATION_PROTOCOL_VERSION,
@@ -49,10 +50,7 @@ const BoundedIdentifierSchema = z
   .regex(/^[\x21-\x7e]+$/);
 
 /** Optional transport metadata must not prevent issuance of valid authority. */
-export const normalizeInvocationRequestId = (value: unknown): string | undefined => {
-  const parsed = BoundedIdentifierSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-};
+export const normalizeInvocationRequestId = (value: unknown): string | undefined => (isUsableRequestId(value) ? value : undefined);
 
 /** Only immutable occurrence coordinates, never message content or caller-selected hints. */
 const WorkloadTriggerSchema = AppEventEnvelopeSchema.pick({ type: true, subject: true, place: true });

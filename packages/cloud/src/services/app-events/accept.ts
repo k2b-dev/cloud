@@ -1,6 +1,6 @@
 import type { SQL } from "bun";
 import { z } from "zod";
-import { assertAppEventSize } from "../../_internal/app-event-schemas";
+import { assertAppEventSize } from "../../_internal/app-event-size";
 import { AppEventEnvelopeSchema } from "../../contracts/app-events";
 import { logger } from "../logging";
 import type { StoredDeclaration } from "./declarations";
@@ -8,6 +8,8 @@ import type { StoredDeclaration } from "./declarations";
 const log = logger("app-events:accept");
 // Additive envelope metadata from a newer publisher is compatible with older Core.
 const Envelope = AppEventEnvelopeSchema.strip().extend({ version: z.number().int().min(1).max(2_147_483_647) });
+/** The account that the publishing framework put beside the event. It stays there. An unusable one never costs the event. */
+const Account = z.object({ serviceAccountId: z.uuid().nullable().catch(null) });
 const Metadata = z.object({
   id: z.uuid(),
   type: Envelope.shape.type.catch("unknown"),
@@ -87,14 +89,20 @@ export function createEventAcceptance(db: () => SQL, reconcile: () => Promise<vo
       }
     }
     const subjectKey = `${envelope.subject.type}:${envelope.subject.id}`;
+    const account = Account.safeParse(input).data?.serviceAccountId ?? null;
     try {
       await db().begin(async (tx) => {
         if (envelope.place)
           await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`cloud.resource-event:${envelope.type}@${envelope.version}`},0))`;
+        // Only the ID of a service account, also of one deleted meanwhile, never the ID of a person.
+        const [known] = account
+          ? await tx<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE id = ${account}::uuid
+              UNION SELECT id FROM auth.deleted_service_accounts WHERE id = ${account}::uuid`
+          : [];
         const inserted = await tx`
-          INSERT INTO events.app_events(id, type, version, source, subject_key, envelope, state, code)
+          INSERT INTO events.app_events(id, type, version, source, subject_key, envelope, state, code, service_account_id)
           VALUES (${envelope.id}::uuid, ${envelope.type}, ${envelope.version}, ${envelope.source}, ${subjectKey},
-            ${JSON.stringify(envelope)}::text::jsonb, ${code ? "rejected" : "accepted"}, ${code})
+            ${JSON.stringify(envelope)}::text::jsonb, ${code ? "rejected" : "accepted"}, ${code}, ${known?.id ?? null}::uuid)
           ON CONFLICT(id) DO NOTHING RETURNING id
         `;
         if (inserted.length && !code) {

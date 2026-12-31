@@ -1,8 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { type CapabilityExecutionContext, ServiceAccountSchema } from "@k2b/cloud/contracts";
-import { AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
+import { type AppEventEnvelope, AppEventEnvelopeSchema } from "@k2b/cloud/contracts/app-events";
 import { createAccess } from "@k2b/cloud/server";
+import { serviceAccountCredentials } from "@k2b/cloud/services";
+import { createAppEventBroker, subscribeResourceEvent } from "@k2b/cloud/services/app-events";
+import { type AppEventOutboxRow, appEventFromOutbox, appEventOutbox } from "../../../../../../scripts/fixtures/app-runtime";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { chatEvents } from "../app-events";
 import { chatCapabilities } from "../capabilities";
@@ -121,6 +125,89 @@ suiteFor(
     const scoped = { ...execution, actor, authority: { ...authority, actor, scopes: [] } };
     expect((await chatCapabilities.queries["conversation.read"].run({ id: chat.shortId }, scoped)).ok).toBeFalse();
     if (result.ok) expect((await chatCapabilities.queries["message.read"].run({ id: result.data.data.id }, scoped)).ok).toBeFalse();
+  });
+
+  test("whoever listens never learns which account sent a message, also when the message names its author", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const [robot] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts (name, kind) VALUES ('Chat robot', 'standalone') RETURNING id`;
+    accounts.push(robot!.id);
+    const access = await createAccess({ principal: { type: "service_account", serviceAccountId: robot!.id }, permission: "write" });
+    if (!access.ok) throw new Error(access.error.message);
+    await sql`INSERT INTO chat.conversation_access (conversation_id, access_id, role, added_by_type, added_by_id)
+      VALUES (${chat.id}::uuid, ${access.data.id}::uuid, 'member', 'user', ${owner.id}::uuid)`;
+    const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: robot!.id, name: "Key", scopes: ["read", "write"] });
+    if (!key.ok) throw new Error(key.error.message);
+    // The second one acts with all rights of its person.
+    const personal = await f.credential(owner, ["read", "write"]);
+    const [laptop] = await sql<{ id: string }[]>`SELECT id FROM auth.service_accounts WHERE delegated_user_id = ${owner.id}::uuid`;
+    const heard: AppEventEnvelope[] = [];
+    const compared: (string | null)[] = [];
+    const broker = createAppEventBroker({
+      registry: async () => [
+        {
+          appId: "chat",
+          appName: "Chat",
+          appIcon: "box",
+          appDescription: "Fixture",
+          endpoint: "http://chat.test",
+          manifest: compileCapabilityManifest("chat", chatCapabilities),
+        },
+      ],
+      authorizeResource: async () => true,
+      resourceConsumer: () => async (_binding, event, context) => {
+        heard.push(event);
+        compared.push(context.serviceAccountId);
+      },
+    });
+    await broker.reconcileSubscriptions();
+    // Somebody listens at this conversation, as Code does.
+    const subscription = await subscribeResourceEvent(sql, {
+      appId: "chat",
+      type: "chat.message.posted",
+      version: 1,
+      binding: {
+        consumer: "fixture",
+        key: chat.shortId,
+        revision: "1",
+        mandateId: crypto.randomUUID(),
+        mandateRevision: 1,
+        mandateOwnerAppId: "chat",
+        place: { type: "chat.conversation", id: chat.shortId },
+      },
+    });
+    await sql`UPDATE events.app_subscriptions SET first_seen_at = '2000-01-01T00:00:00Z' WHERE id = ${subscription}`;
+    const sent: string[] = [];
+    let sequence = 0;
+    const outbox = appEventOutbox("chat", async (row) => broker.accept(appEventFromOutbox(row), ++sequence));
+    // All three send the same ID with their request. Two of the messages have the same author, a person.
+    for (const [headers, account] of [
+      [{ authorization: `Bearer ${key.data.token}` }, robot!.id],
+      [personal, laptop!.id],
+      [owner.headers, undefined],
+    ] as const) {
+      const clientId = `from-${account ?? "person"}`;
+      const response = await f.request({ ...headers, "x-request-id": "one-id" }, `/${chat.shortId}/messages`, "POST", {
+        clientId,
+        body: "Hello",
+      });
+      expect(response.status).toBe(201);
+      const { id } = MessageViewSchema.parse(await response.json());
+      sent.push(id);
+      const [row] = await sql<AppEventOutboxRow[]>`SELECT * FROM events.outbox
+        WHERE app_id = 'chat' AND kind = 'event' AND payload->'subject'->>'id' = ${id}`;
+      await outbox.dispatch(row!);
+      await broker.work();
+    }
+    expect(heard.map(({ subject, cause }) => [subject.id, cause])).toEqual(sent.map((id) => [id, { requestId: "one-id" }]));
+    // The two events of the person differ in nothing that says which one the account sent.
+    const [, byAccount, byPerson] = heard.map(({ id: _id, time: _time, subject: _subject, ...event }) => event);
+    expect(byAccount).toEqual(byPerson!);
+    expect(JSON.stringify(heard[1])).not.toContain(laptop!.id);
+    // A consumer inside Core can compare the account.
+    expect(compared).toEqual([robot!.id, laptop!.id, null]);
   });
 
   test("replies in general and named threads name the original root, not a reply's body", async () => {

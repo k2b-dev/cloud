@@ -196,18 +196,24 @@ const requestAccess = (c: Context): "read" | "write" => (["GET", "HEAD", "OPTION
 
 const actorResolutionByRequest = new WeakMap<Context, Promise<AuthenticatedActorResult>>();
 
-/** Tells work that writes on its own, such as the audit log, which account acts in this request. */
-export const noteRequestAccount = (authority: RequestAuthority): void => {
+/**
+ * Tells work that writes on its own, such as the audit log and app events, which account acts in this request.
+ * `issued`: Core made the ID of this request itself.
+ */
+export const noteRequestAccount = (authority: RequestAuthority, options: { issued?: boolean } = {}): void => {
   const { account, person } = requestCaller(authority);
   const { actor } = authority;
-  setRequestAccount({
-    kind: account.kind,
-    id: account.id,
-    personId: person?.id ?? null,
-    signInName: person?.uid ?? null,
-    // The technical name, never the title of an object that `account.name` may carry.
-    names: actor.kind === "service_account" ? [actor.serviceAccount.name] : [actor.user.uid],
-  });
+  setRequestAccount(
+    {
+      kind: account.kind,
+      id: account.id,
+      personId: person?.id ?? null,
+      signInName: person?.uid ?? null,
+      // The technical name, never the title of an object that `account.name` may carry.
+      names: actor.kind === "service_account" ? [actor.serviceAccount.name] : [actor.user.uid],
+    },
+    options,
+  );
 };
 
 const loadAuthenticatedActorUncached = async (

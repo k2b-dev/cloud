@@ -3,6 +3,7 @@ import { coreUserEventPublisher } from "../../../events/core-user-created";
 import { sql } from "../../../runtime/clients";
 import { isAccountCategoryAllowed } from "../../account-category-policy";
 import { writeDeletedAccountAudit } from "../../account-lifecycle/audit";
+import { deletePerson } from "../../account-lifecycle/delete-person";
 import { adminMutation } from "../../accounts/admin-guard";
 import { setAccountAdmin } from "../../accounts/admins";
 import { emailAlreadyUsed, findAccountsByEmail, lockAccountEmail, normalizeAccountEmail } from "../../accounts/email-write";
@@ -272,7 +273,7 @@ export const remove = async (params: { id: string; actor: { userId: string; uid:
   const row = rows[0]!;
   const uid = row.uid as string;
   return adminMutation({ action: "accounts.user.remove", actor: params.actor, target: { type: "user", id: params.id } }, async (tx) => {
-    const [current] = await tx`SELECT source FROM auth.users WHERE id=${params.id}::uuid FOR UPDATE`;
+    const [current] = await tx`SELECT source FROM auth.users WHERE id=${params.id}::uuid FOR NO KEY UPDATE`;
     if (current?.source !== "core") return { ok: false, error: "Local user not found", status: 404 };
     await writeDeletedAccountAudit({
       db: tx,
@@ -290,7 +291,7 @@ export const remove = async (params: { id: string; actor: { userId: string; uid:
         freeIpaUserAlreadyMissing: false,
       },
     });
-    await tx`DELETE FROM auth.users WHERE id = ${params.id}::uuid`;
+    await deletePerson(tx, params.id);
     return { ok: true, data: undefined };
   });
 };

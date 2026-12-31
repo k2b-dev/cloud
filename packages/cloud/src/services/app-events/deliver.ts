@@ -23,6 +23,8 @@ type Delivery = {
   unreachable_count: number;
   claim_token: string;
   envelope: AppEventEnvelope;
+  /** Stays in Core: only the consumer of a resource event gets it, never the receiving application. */
+  service_account_id: string | null;
   app_id: string;
 };
 type Dependencies = {
@@ -102,7 +104,7 @@ export function createEventDelivery(
       `;
       if (!rows.length) return [];
       return tx<Delivery[]>`
-        SELECT delivery.*, subscription.app_id, event.envelope
+        SELECT delivery.*, subscription.app_id, event.envelope, event.service_account_id
         FROM events.app_deliveries delivery
         JOIN events.app_subscriptions subscription ON subscription.id = delivery.subscription_id
         JOIN events.app_events event ON event.id = delivery.event_id
@@ -183,6 +185,7 @@ export function createEventDelivery(
                 eventId: row.event_id,
                 attempt: row.attempts,
                 signal,
+                serviceAccountId: row.service_account_id,
               });
               cancelled = result?.cancelled === true;
             })(),

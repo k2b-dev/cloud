@@ -9,10 +9,12 @@ describe("localized audit labels", () => {
 
     expect(actionLabel("accounts.user.create", t)).toBe("Benutzer erstellen");
     expect(actionLabel("accounts.user.reactivate", t)).toBe("FreeIPA-Konto reaktivieren");
+    expect(actionLabel("agent.manager.add", t)).toBe("Verwalten an einem Agenten geben");
     expect(actionOptions(t).map((section) => section.label)).toEqual([
       "Benutzer",
       "Gruppen",
       "Anfragen",
+      "Agenten",
       "API Keys",
       "Assistant-Freigaben",
     ]);

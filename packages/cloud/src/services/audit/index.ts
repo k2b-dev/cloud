@@ -1,7 +1,8 @@
 import type { SQL } from "bun";
 import type { UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
-import { requestAccount } from "../../runtime/request-sql";
+import { withoutAccountMark } from "../../runtime/request-id";
+import { requestAccount, sentRequestId } from "../../runtime/request-sql";
 import { err, fail, type PageParams, type Paginated, paginate, type Result, type ServiceError } from "../../server/services";
 import { logger } from "../logging";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
@@ -252,6 +253,10 @@ const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAcc
   return account.signInName ?? (uid !== null && account.names.includes(uid) ? account.id : uid);
 };
 
+/** Some writers put the ID of the request into the metadata, where the search of the log finds it. It is the sent one, too. */
+const withSentRequestId = (metadata: Record<string, unknown>) =>
+  typeof metadata.requestId === "string" ? { ...metadata, requestId: sentRequestId(metadata.requestId) } : metadata;
+
 /** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
 const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sql): Promise<void> => {
   if (!params.length) return;
@@ -273,8 +278,8 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
       reason: sanitizeAuditText(entry.reason),
       error_code: asString(entry.error?.code ?? null),
       error_message: sanitizeAuditText(entry.error?.message ?? null),
-      request_id: asString(entry.requestId),
-      metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
+      request_id: entry.requestId ? asString(sentRequestId(entry.requestId)) : null,
+      metadata: sanitizeAuditMetadata(withSentRequestId(entry.metadata ?? {})) ?? {},
     }));
   // Nobody who asks who calls learns the owner of an account with rights of its own, so the application cannot pass them.
   const hasAccount = rows.some((row) => row.actor_account_kind === "service_account");
@@ -408,6 +413,10 @@ const buildWhere = (filter: AuditListFilter = {}) => {
 
   if (search) {
     const pattern = `%${escapeLikePattern(search)}%`;
+    // An application shows the request ID of a service account with an ending, and the log keeps it without. A text that is
+    // no such ID, or only the ending, finds nothing more.
+    const sentId = withoutAccountMark(search);
+    const bySentId = sentId && sentId !== search ? sql`OR metadata->>'requestId' = ${sentId}` : sql``;
     conditions.push(sql`(
       action ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_user_id::text, '') ILIKE ${pattern} ESCAPE '\\'
@@ -420,6 +429,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
       OR COALESCE(reason, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(error_message, '') ILIKE ${pattern} ESCAPE '\\'
       OR metadata::text ILIKE ${pattern} ESCAPE '\\'
+      ${bySentId}
     )`);
   }
 

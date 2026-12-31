@@ -1,6 +1,7 @@
 import { createCapabilityDeadline } from "../_internal/capability-timeout";
 import type { CapabilityOrigin } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";
+import { withoutAccountMark } from "../runtime/request-id";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../server/request-timeout";
 import { pruneApprovalRequests } from "../services/approvals";
 import { logger } from "../services/logging";
@@ -131,7 +132,7 @@ export const recordCapabilityExecution = async (input: CapabilityExecutionInput)
       status, error_code, input_meta, output_meta, idempotency_key, replayed,
       started_at, completed_at, duration_ms
     ) VALUES (
-      ${input.requestId}, ${input.invocationId ?? null}, ${input.parentInvocationId ?? null}, ${input.viaAppId ?? null}, ${input.origin}, ${input.appId}, ${input.capability}, ${input.kind}, ${input.destructive},
+      ${withoutAccountMark(input.requestId)}, ${input.invocationId ?? null}, ${input.parentInvocationId ?? null}, ${input.viaAppId ?? null}, ${input.origin}, ${input.appId}, ${input.capability}, ${input.kind}, ${input.destructive},
       ${input.actorKind ?? null}, ${input.actorId ?? null}, ${input.actorAppId ?? null}, ${input.actorKeyId ?? null}::uuid, ${input.userId ?? null},
       ${input.accessSubject?.type ?? null}, ${input.accessSubject?.id ?? null},
       ${input.status}, ${input.errorCode ?? null},
@@ -172,7 +173,7 @@ const filterSql = (filter: CapabilityExecutionFilter) => sql`
   AND (${filter.origin ?? null}::text IS NULL OR execution.origin = ${filter.origin ?? null})
   AND (${filter.status ?? null}::text IS NULL OR execution.status = ${filter.status ?? null})
   AND (${filter.userId ?? null}::uuid IS NULL OR execution.user_id = ${filter.userId ?? null}::uuid)
-  AND (${filter.requestId ?? null}::text IS NULL OR execution.request_id = ${filter.requestId ?? null})
+  AND (${filter.requestId ?? null}::text IS NULL OR execution.request_id = ${filter.requestId === undefined ? null : withoutAccountMark(filter.requestId)})
   AND (${filter.destructive ?? null}::boolean IS NULL OR execution.destructive = ${filter.destructive ?? null})
   AND (${filter.since ?? null}::timestamptz IS NULL OR execution.started_at >= ${filter.since ?? null})
   AND (${filter.until ?? null}::timestamptz IS NULL OR execution.started_at <= ${filter.until ?? null})

@@ -1,9 +1,10 @@
 import { sql } from "@k2b/cloud";
 
-/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys and the names of both. */
+/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both and the events. */
 const RELEASE_TABLES: Record<string, string> = {
   audit: "events",
   auth: "access account_lifecycle_reminders account_requests app_access app_access_state app_device_changes app_device_proofs app_devices app_logins app_migration_legacy app_migration_observation app_migration_probes app_pairings app_proof_replays app_start_rejections app_workload_instances capability_revisions deleted_accounts device_trust_state directory_shares file_chooser_places group_groups_v2 group_manager_groups_v2 group_manager_service_accounts group_manager_users_v2 groups handle_reservations installation ipa_reactivations ipa_user_effective_groups known_browsers legal_acceptances mandates panel_context_consent personal_group_review personal_groups posix_allocations pwa_devices pwa_pairings rail_preferences rail_shortcut_access rail_shortcuts rail_state room_access_deadlines_initialized screen_preferences search_recent service_account_credentials service_account_groups service_accounts session_families sign_in_countries signing_keys source_id_ranges source_names sources user_groups_v2 user_ipa_data user_posix users webauthn_credentials",
+  events: "app_broker_status app_declarations app_deliveries app_events app_manifests app_subscriptions outbox",
   outgoing_mail: "app_access app_log_access app_profiles messages profiles",
 };
 
@@ -23,6 +24,7 @@ export const withoutFacts = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP TRIGGER IF EXISTS access_basis_transition ON auth.service_accounts;
     DROP TRIGGER IF EXISTS agent_account_kept ON auth.service_accounts;
+    DROP TRIGGER IF EXISTS agent_access_recipient ON auth.service_accounts;
     DROP TRIGGER IF EXISTS personal_agent_account_kept ON auth.service_accounts;
     DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.access;
     DROP TRIGGER IF EXISTS personal_agent_account_refused ON auth.service_account_groups;
@@ -98,11 +100,16 @@ export const toReleaseSchema = async () => {
       ai.refuse_agent_job_in_foreign_chat(), ai.refuse_chat_agent_change();
     ALTER TABLE ai.conversations DROP COLUMN agent_id, DROP COLUMN private_to;
     DROP TRIGGER agent_access_level ON auth.access;
+    DROP TRIGGER agent_manager_leaves ON auth.access;
+    DROP TRIGGER agent_manager_comes ON auth.access;
+    DROP TRIGGER agent_access_recipient ON auth.access;
     DROP TABLE ai.agent_changeover, ai.agent_places, ai.agent_rules, ai.agent_access, ai.agents;
     DROP FUNCTION ai.refuse_agent_identity_change(), ai.refuse_foreign_agent_account(), ai.end_agent_account(),
       ai.refuse_person_without_default_agent(), ai.keep_personal_agent_account(), ai.refuse_personal_agent_account(),
       ai.refuse_agent_account_change(), ai.refuse_at_personal_agent(), ai.refuse_agent_access_level(),
-      ai.refuse_level_of_agent_access()`.simple();
+      ai.refuse_level_of_agent_access(), ai.entry_manages_agent(uuid), ai.note_manager_leaving_agent(),
+      ai.note_manager_coming_to_agent(), ai.lock_entry_of_moving_place(), ai.refuse_agent_without_manager(),
+      ai.refuse_agent_access_recipient(), auth.lock_chats_before_end(uuid, uuid), ai.delete_chats_of_ending_agent(uuid)`.simple();
   // The rules for the accounts of objects and for the accounts that an app looks after.
   await sql`DROP TRIGGER service_account_credential_unmanaged ON auth.service_account_credentials;
     DROP FUNCTION auth.refuse_account_of_ended_object(), auth.refuse_key_of_managed_account(),
@@ -129,5 +136,11 @@ export const toReleaseSchema = async () => {
     END $$;
     DROP FUNCTION auth.enqueue_own_accounts_changed(), auth.enqueue_own_account_deadline(),
       auth.schedule_own_account_deadline(uuid, timestamptz)`.simple();
+  // The account beside an event.
+  await sql`DROP TRIGGER forget_account ON events.outbox;
+    DROP TRIGGER forget_all_accounts ON events.outbox;
+    DROP FUNCTION events.forget_outbox_account();
+    DROP TABLE events.outbox_accounts;
+    ALTER TABLE events.app_events DROP COLUMN service_account_id`.simple();
   await refuseNewerTables();
 };
