@@ -304,7 +304,13 @@ export function VariantDialog(props: {
           {t().loadFailed}
         </Notice>
       </Show>
-      <Field label={t().variantName} error={refused().label ?? refused().slug} required>
+      {/* each field has a hint at least as long as its errors, which then take the hint's room and move nothing */}
+      <Field
+        label={t().variantName}
+        hint={props.variant ? t().variantNameHint : `${t().variantNameHint} ${t().variantIdHint}`}
+        error={refused().label ?? refused().slug}
+        required
+      >
         <Input value={draft().label} placeholder={t().variantNamePh} disabled={saving()} onInput={(label) => update({ label })} />
       </Field>
       <Field label={t().thinkingLevel} hint={t().effField({ p: aiProviderTypeInfo(props.provider.type).effortField })}>
@@ -325,7 +331,7 @@ export function VariantDialog(props: {
         />
       </Field>
       <Show when={custom()}>
-        <Field label={t().effCustom} error={refused().reasoningEffort}>
+        <Field label={t().effCustom} hint={t().effortHint} error={refused().reasoningEffort}>
           <Input
             value={draft().reasoningEffort}
             spellcheck={false}

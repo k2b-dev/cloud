@@ -49,7 +49,15 @@ import { aiAreaMessages } from "./messages";
 import { PriceFields, tokenDraft, tokenPricing } from "./PriceFields";
 import { type AiAreaMessages, aiProviderState, aiSlotLabel, isAiModelClass } from "./presentation";
 import { AiProviderNotice } from "./provider-notice";
-import { failureReason, type ModelRefused, missingLimits, modelRefused, modelRefusedByServer, refusedWithName } from "./refusals";
+import {
+  failureReason,
+  hasOwnValues,
+  type ModelRefused,
+  missingLimits,
+  modelRefused,
+  modelRefusedByServer,
+  refusedWithName,
+} from "./refusals";
 import { effortLabel } from "./variants";
 
 export type AiModelDetailData = AiModel & { variants: AiModelVariant[]; access?: { entries: AccessEntry[]; revision: number } };
@@ -215,6 +223,11 @@ export default function ModelDetail(props: {
     // an audio model hides fields it still sends
     revealField(Object.values(fields), () => setError({ title: t().saveFailed, reason: refusedWithName(t(), fields) }));
   };
+  /** The classes and tools a model or a variant of it is set for. */
+  const slotsOf = (model: Pick<AiModelDetailData, "variants">) =>
+    (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) =>
+      model.variants.some((variant) => variant.id === props.assignments[slot]),
+    );
   const [conflict, setConflict] = createSignal<AiAdminConflict<AiModelDetailData> | null>(null);
 
   const providerState = () => aiProviderState(props.provider);
@@ -293,11 +306,10 @@ export default function ModelDetail(props: {
         refuse({ extraBody: t().extraParamsInvalid });
         return;
       }
-      const ids = current.variants.map((variant) => variant.id);
       const fields = modelRefused(t(), patch, {
         provider: props.provider,
         variants: current.variants,
-        slots: (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) => ids.includes(props.assignments[slot] ?? "")),
+        slots: slotsOf(current),
         outputTokenLimit: current.outputTokenLimit,
       });
       if (Object.keys(fields).length) return refuse(fields);
@@ -372,6 +384,15 @@ export default function ModelDetail(props: {
           { value: "live-transcription", label: t().kindLiveAudio },
         ]),
   ];
+  /** What stands in the way of another type, before a person tries: the same facts and names as the refusal. */
+  const kindHint = () => {
+    const slots = slotsOf(base()).map((slot) => aiSlotLabel(t(), slot));
+    const hints = [
+      ...(hasOwnValues(base().variants) || hasOwnValues(base().variants, true) ? [t().kindVariantsHint] : []),
+      ...(slots.length ? [t().kindSetHint({ p: slots.join(", ") })] : []),
+    ];
+    return hints.join(" ") || t().kindHint;
+  };
   const iconKind = () => iconChoice() ?? draft().icon.kind;
 
   return (
@@ -594,7 +615,8 @@ export default function ModelDetail(props: {
             onChange={(enabled) => update({ enabled })}
           />
         </Field>
-        <Field label={t().displayName} error={refused().label}>
+        {/* each field has a hint at least as long as its errors, which then take the hint's room and move nothing */}
+        <Field label={t().displayName} hint={t().displayNameHint} error={refused().label}>
           <Input value={draft().label} disabled={saving()} onInput={(label) => update({ label })} />
         </Field>
         <Field label={t().iconLabel} hint={t().iconHelp}>
@@ -627,7 +649,7 @@ export default function ModelDetail(props: {
           </Field>
         </Show>
         <Show when={iconKind() === "image"}>
-          <Field label={t().iconUpload} error={refused().icon}>
+          <Field label={t().iconUpload} hint={t().iconUploadHint} error={refused().icon}>
             <ImageInput
               value={imageOf(draft().icon)}
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -683,7 +705,7 @@ export default function ModelDetail(props: {
               />
             }
           >
-            <Field label={t().priceSecond} error={refused().audioPerSecond}>
+            <Field label={t().priceSecond} hint={t().priceHint} error={refused().audioPerSecond}>
               <Input
                 type="number"
                 min={0}
@@ -801,7 +823,7 @@ export default function ModelDetail(props: {
 
       <Section icon="cpu" title={t().modelSec}>
         {/* slot for #4208/#4223 (DP): the fields of this section and its advanced part become Setting rows (name left, value at a fixed width) */}
-        <Field label={t().providerModelId} error={refused().providerModel}>
+        <Field label={t().providerModelId} hint={t().providerModelHint} error={refused().providerModel}>
           <Input
             value={draft().providerModel}
             spellcheck={false}
@@ -810,7 +832,7 @@ export default function ModelDetail(props: {
             onInput={(providerModel) => update({ providerModel })}
           />
         </Field>
-        <Field label={t().kind} error={refused().kind}>
+        <Field label={t().kind} hint={kindHint()} error={refused().kind}>
           <Choice
             name="model-kind"
             value={draft().kind}
@@ -831,7 +853,7 @@ export default function ModelDetail(props: {
               <Check label={t().capVision} checked={draft().vision} disabled={saving()} onChange={(vision) => update({ vision })} />
             </Inline>
           </Field>
-          <Field label={t().ctx} error={refused().contextWindow}>
+          <Field label={t().ctx} hint={t().ctxHint} error={refused().contextWindow}>
             <Input
               type="number"
               min={1}
@@ -872,7 +894,7 @@ export default function ModelDetail(props: {
               onInput={(value) => update({ temperature: numberOf(value) })}
             />
           </Field>
-          <Field label={t().toolLoaded} error={refused().maxLoadedTools}>
+          <Field label={t().toolLoaded} hint={t().unlimitedHint} error={refused().maxLoadedTools}>
             <Input
               type="number"
               min={0}
@@ -882,7 +904,7 @@ export default function ModelDetail(props: {
               onInput={(value) => update({ maxLoadedTools: numberOf(value) })}
             />
           </Field>
-          <Field label={t().toolRounds} error={refused().maxToolRounds}>
+          <Field label={t().toolRounds} hint={t().unlimitedHint} error={refused().maxToolRounds}>
             <Input
               type="number"
               min={0}

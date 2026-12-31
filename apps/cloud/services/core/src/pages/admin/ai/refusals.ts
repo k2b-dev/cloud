@@ -62,11 +62,15 @@ const variantWords = (t: AiAreaMessages): Record<Input<typeof AiVariantInputSche
   position: null,
 });
 
+/** The most signs of a parameter's name in a reason, so the reason fits the room of its field's hint. */
+const NAME_MOST = 28;
+const shortName = (name: string) => (name.length > NAME_MOST ? `${name.slice(0, NAME_MOST - 1)}…` : name);
+
 /** The first parameter the server refuses, named as the person typed it, and what to do about it. */
 const extraBodyWords = (t: AiAreaMessages, body: unknown) => {
   const issue = body && typeof body === "object" ? aiExtraBodyIssues(body as Record<string, unknown>)[0] : undefined;
   if (!issue) return t.extraParamsInvalid;
-  const p = issue.path.join(".");
+  const p = shortName(issue.path.join("."));
   const words: Record<AiExtraBodyIssue["problem"], string> = {
     size: t.extraParamsTooLong,
     json: t.extraParamsInvalid,
@@ -140,6 +144,10 @@ export const missingLimits = (
   };
 };
 
+/** Whether a model has variants or values of its own that only a chat model can have. */
+export const hasOwnValues = (variants: readonly AiModelVariant[], audio = false) =>
+  variants.some((one) => one.slug !== "standard" || (audio ? one.pricing : one.maxOutputTokens));
+
 type ModelPatch = z.input<typeof AiModelPatchSchema> & Pick<AiModel, "kind" | "capabilities" | "contextWindow">;
 
 /** What the server would refuse about a stored model, by its schema and by the rules of the model catalog. */
@@ -159,7 +167,7 @@ export const modelRefused = (
   const audio = kind === "transcription" || kind === "live-transcription";
   const unsupported = stored.slots.filter((slot) => !aiModelSupportsSlot(slot, { kind, capabilities: patch.capabilities }));
   const missing = missingLimits({ ...patch, outputTokenLimit: stored.outputTokenLimit }, stored.variants);
-  const own = kind !== "chat" && stored.variants.some((one) => one.slug !== "standard" || (audio ? one.pricing : one.maxOutputTokens));
+  const own = kind !== "chat" && hasOwnValues(stored.variants, audio);
   return {
     ...(kind === "decision" && !patch.contextWindow ? { contextWindow: t.contextMissing } : {}),
     ...(missing.contextWindow ? { contextWindow: t.limitMissing } : {}),
@@ -213,7 +221,7 @@ export const variantRefused = (
  */
 const refusedByServer = (t: AiAreaMessages, failure: unknown): { extraBody: string } | undefined => {
   const p = failure instanceof AiAdminError ? /^extraBody\.([^\s:]+): /.exec(failure.reason ?? "")?.[1] : undefined;
-  return p ? { extraBody: t.extraParamsRefused({ p }) } : undefined;
+  return p ? { extraBody: t.extraParamsRefused({ p: shortName(p) }) } : undefined;
 };
 export const modelRefusedByServer = (t: AiAreaMessages, failure: unknown): ModelRefused | undefined =>
   failure instanceof AiAdminError && failure.code === "MALFORMED_IMAGE" ? { icon: t.iconUploadFailed } : refusedByServer(t, failure);

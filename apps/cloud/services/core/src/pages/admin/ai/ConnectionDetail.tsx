@@ -315,13 +315,14 @@ export default function ConnectionDetail(props: { provider: AiProvider; back: { 
       </Show>
       <Section icon="plug-connected" title={t().connection}>
         <Facts items={[{ label: t().type, value: aiProviderTypeLabel(t(), base().type), hint: t().typeFixed }]} />
-        <Field label={t().name} error={refused().label} required>
+        {/* each hint is at least as long as the errors of its field, which take its room and move nothing */}
+        <Field label={t().name} hint={t().nameHint} error={refused().label} required>
           <Input value={draft().label} disabled={saving()} onInput={(label) => update({ label })} />
         </Field>
         <Field
           label={t().baseUrl}
           required={info().url === "required"}
-          hint={info().url === "required" ? t().urlRequired : t().urlOptional}
+          hint={`${info().url === "required" ? t().urlRequired : t().urlOptional} ${t().addressHint}`}
           error={refused().baseUrl ?? (state() === "unreachable" && !fieldsDirty() ? t().testFailNet : undefined)}
         >
           <Input

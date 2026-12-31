@@ -10,6 +10,7 @@ import {
 import { MOST } from "../_area/failure";
 import { AiAdminConflict, AiAdminError } from "./client";
 import { aiAreaMessages } from "./messages";
+import { aiSlotLabel } from "./presentation";
 import {
   failureReason,
   modelRefused,
@@ -33,6 +34,55 @@ const patch = (over: Partial<AiModel> = {}) => ({
   ...over,
 });
 const free = { provider: provider("openai-compatible"), variants: [], slots: [] };
+
+test("each hint of a field that can be refused is as long as its errors, which take its room, or both fit one line of a phone", () => {
+  const ONE_LINE = 48;
+  for (const locale of ["en", "de"] as const) {
+    const t = words(locale);
+    // the longest name of a parameter a reason shows
+    const p = "n".repeat(28);
+    const set = { p: [aiSlotLabel(t, "balanced"), aiSlotLabel(t, "vision")].join(", ") };
+    const parameters = [t.extraParamsTooLong, t.extraParamsInvalid, t.extraParamsUnsafe({ p }), t.extraParamsReserved({ p })];
+    parameters.push(t.extraParamsThinking({ p }), t.extraParamsObject({ p }), t.extraParamsRefused({ p }));
+    const fields: [hint: string, errors: string[], line?: number][] = [
+      [t.displayNameHint, [t.nameMissing]],
+      [t.nameHint, [t.nameMissing]],
+      [`${t.urlRequired} ${t.addressHint}`, [t.addressInvalidHelp, t.testFailNet]],
+      [`${t.urlOptional} ${t.addressHint}`, [t.addressInvalidHelp, t.testFailNet]],
+      [t.iconUploadHint, [t.iconUploadFailed]],
+      [t.providerModelHint, [t.providerModelMissing]],
+      [t.kindHint, [t.kindNotHere]],
+      [t.kindVariantsHint, [t.kindNotHere, t.kindHasVariants]],
+      [t.kindSetHint(set), [t.kindNotHere, t.modelStillSet(set)]],
+      [t.capsHelp, [t.modelStillSet({ p: aiSlotLabel(t, "vision") })]],
+      [t.ctxHint, [t.countInvalid, t.limitMissing, t.contextMissing]],
+      [t.maxOutHelp, [t.countInvalid, t.limitMissing]],
+      [t.temperatureHelp, [t.temperatureInvalid]],
+      [t.unlimitedHint, [t.wholeNumberInvalid]],
+      [t.extraParamsHelp, parameters],
+      [t.mergeHelp, parameters],
+      [t.modelIdHelp, [t.modelIdUnique, t.modelIdClass]],
+      [t.variantNameHint, [t.nameMissing]],
+      [`${t.variantNameHint} ${t.variantIdHint}`, [t.nameMissing, t.variantNameInvalid]],
+      [t.effortHint, [t.effortInvalid]],
+      // two prices stand side by side, also on a phone
+      [t.priceHint, [t.priceInvalid], 0],
+      [t.cacheFallback, [t.priceInvalid], 0],
+    ];
+    for (const [hint, errors, line = ONE_LINE] of fields)
+      for (const error of errors)
+        expect({ hint, error, fits: error.length <= Math.max(hint.length, line) }).toEqual({ hint, error, fits: true });
+  }
+});
+
+test("the name of a long parameter is cut in a reason, so it fits the room of the hint", () => {
+  const long = "y".repeat(60);
+  const said = modelRefused(t, patch({ extraBody: { [long]: { constructor: 1 } } } as Partial<AiModel>), free).extraBody;
+  expect(said).toBe(t.extraParamsUnsafe({ p: `${long.slice(0, 27)}…` }));
+  expect(modelRefusedByServer(t, answer(`extraBody.${long}: Not allowed.`))?.extraBody).toBe(
+    t.extraParamsRefused({ p: `${long.slice(0, 27)}…` }),
+  );
+});
 
 test("a value the schema of a model refuses is said at its field, in both languages and without a technical name", () => {
   const limits = { contextWindow: 8000, maxOutputTokens: 4000 };

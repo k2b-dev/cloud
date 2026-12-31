@@ -89,6 +89,11 @@ for (const [size, lang] of [
       again: true,
     });
   };
+  /** How high the field around a control is: an error that needs more room than the hint moves everything below it. */
+  const height = async (control: Locator) => {
+    await settled(page);
+    return control.first().evaluate((element) => element.closest(".k2-field")!.getBoundingClientRect().height);
+  };
   /** What no field can say, in the notice of a page: the general sentence, and the reason under it. */
   const general = [
     { answer: internal, reason: undefined },
@@ -125,30 +130,37 @@ for (const [size, lang] of [
       const value = await control.inputValue();
       return async (wrong: string, words: string) => {
         await control.fill(wrong);
+        const before = await height(control);
         if (await advanced.getAttribute("aria-expanded").then((open) => open === "true")) await advanced.click();
         await name.scrollIntoViewIfNeeded();
         await save().click();
         await seen(page.getByRole("alert").getByText(words, { exact: true }), save());
+        expect({ words, height: await height(control) }).toEqual({ words, height: before });
         expect(await control.inputValue()).toBe(wrong);
         await control.fill(value);
         expect(await page.getByRole("alert").getByText(words, { exact: true }).count()).toBe(0);
       };
     };
     await (await kept(name))("", t.nameMissing);
+    await (await kept(detail().getByRole("textbox", { name: t.providerModelId })))("", t.providerModelMissing);
     await (await kept(input))("1000001", t.priceInvalid);
     const limit = await kept(context);
     await limit("-1", t.countInvalid);
     await limit("", t.limitMissing);
     await advanced.click();
     await (await kept(temperature))("3", t.temperatureInvalid);
+    await (await kept(detail().getByRole("spinbutton", { name: t.toolRounds })))("1.5", t.wholeNumberInvalid);
     const extra = await kept(parameters);
     await extra("[1]", t.extraParamsInvalid);
     await extra('{ "model": "x" }', t.extraParamsReserved({ p: "model" }));
     await extra('{ "options": { "temperature": 1 } }', t.extraParamsReserved({ p: "options.temperature" }));
     // the model is set for two classes and has further variants
-    await detail().getByRole("radio", { name: t.kindDecision }).check();
+    const decision = detail().getByRole("radio", { name: t.kindDecision });
+    const before = await height(decision);
+    await decision.check();
     await save().click();
     await seen(page.getByRole("alert").getByText(t.kindHasVariants), save());
+    expect(await height(decision)).toBe(before);
     await detail().getByRole("radio", { name: t.kindChat }).check();
     expect(sent).toEqual([]);
 
@@ -204,9 +216,11 @@ for (const [size, lang] of [
       [address, "ki.example.org", "https://ki.example.org/v1", t.addressInvalidHelp],
     ] as const) {
       await control.fill(wrong);
+      const before = await height(control);
       await toEnd();
       await save().click();
       await seen(field(detail(), control === name ? t.name : t.baseUrl).getByText(words), save());
+      expect({ words, height: await height(control) }).toEqual({ words, height: before });
       await control.fill(right);
       expect(await page.getByRole("alert").getByText(words).count()).toBe(0);
     }
@@ -507,10 +521,13 @@ for (const [size, lang] of [
     // an ID that belongs to a class opens the part it stands in
     sent = [];
     await button(dialog, t.advanced).click();
-    await dialog.getByLabel(`${t.modelId} · vendor/demo`).fill("fast");
+    const own = dialog.getByLabel(`${t.modelId} · vendor/demo`);
+    await own.fill("fast");
+    const before = await height(own);
     await button(dialog, t.advanced).click();
     await press.click();
     await seen(dialog.getByRole("alert").getByText(t.modelIdClass), press);
+    expect(await height(own)).toBe(before);
     expect(sent).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -555,6 +572,8 @@ for (const [size, lang] of [
     await press.click();
     // the ID made from this name is there already
     await seen(dialog.getByRole("alert").getByText(t.variantNameInvalid), press);
+    await dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
+    expect(await dialogPlaces(dialog)).toEqual(places);
     expect(sent).toEqual([]);
     await name.fill("Kurz");
     for (const [next, said] of [
