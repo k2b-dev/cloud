@@ -284,6 +284,19 @@ databaseSuite()("an application with a database role of its own", () => {
       expect(await serviceAccounts.get({ id: libraryAccounts.gone })).toMatchObject({ status: "waiting" });
       await sql.unsafe(grant).simple();
     }
+    // The job only locks this table, so every right to change it is enough.
+    const lock = () => sql.begin((tx) => tx`LOCK TABLE auth.service_account_groups IN ROW EXCLUSIVE MODE NOWAIT`);
+    for (const [right, answer] of [
+      ["SELECT", "42501"],
+      ["INSERT", null],
+      ["UPDATE", null],
+      ["DELETE", null],
+    ] as const) {
+      await sql
+        .unsafe(`REVOKE ALL ON auth.service_account_groups FROM ${role}; GRANT ${right} ON auth.service_account_groups TO ${role}`)
+        .simple();
+      expect({ right, answer: await refused(lock) }).toEqual({ right, answer });
+    }
     await asApplication(pass);
     // The other rights that the role had on them, for the tests below.
     await sql.unsafe(`GRANT ALL ON auth.service_account_groups TO ${role}`).simple();

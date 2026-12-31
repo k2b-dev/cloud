@@ -407,9 +407,14 @@ Each table is needed for something else:
   it does not start.
 - **`auth.service_account_groups`** exists already and holds the groups of the service
   accounts. An application that takes over its accounts needs the grant only to delete those
-  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. The same
-  holds for `DELETE` on `auth.service_accounts`. Without one of these two, the application starts
-  and works, and those accounts stay. Its log names the table, and it tries again every 10 minutes.
+  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. `INSERT`
+  or `UPDATE` on this table is enough as well, so a role that has one of them does not need the
+  grant. The deletion also needs `DELETE` on `auth.service_accounts`.
+
+  If a role has none of the three rights on `auth.service_account_groups`, or no `DELETE` on
+  `auth.service_accounts`, the application starts and works, and those accounts stay. Its log names
+  the table, and it tries again every 10 minutes. This is no safe way to keep the accounts, because
+  a role can have one of these rights already. To keep them, stop the application in time.
 
   The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, and
   `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `auth.access`. Your roles may have these rights from

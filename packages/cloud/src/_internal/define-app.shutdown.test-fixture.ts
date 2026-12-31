@@ -16,6 +16,7 @@ import * as rateLimit from "../server/middleware/rate-limit";
 import * as accessService from "../services/app-access";
 import * as links from "../services/links/runtime";
 import * as notifications from "../services/notifications/catalog";
+import * as serviceAccountEnd from "../services/service-account-end";
 import * as settings from "../services/settings";
 import * as applicationPackage from "./application-package";
 import { defineApp } from "./define-app";
@@ -112,6 +113,7 @@ spyOn(watcher, "stopRuntimeWatcher").mockImplementation(async () => report("stop
 spyOn(watcher, "getCurrentRuntime").mockReturnValue({ apps: [] });
 spyOn(links, "startLinksRuntime").mockResolvedValue(async () => report("stop-links"));
 spyOn(notifications, "startNotificationDefinitionRegistration").mockResolvedValue(() => report("stop-notifications"));
+spyOn(serviceAccountEnd, "startEndingServiceAccounts").mockReturnValue(async () => report("stop-ending-accounts"));
 spyOn(settings, "loadCache").mockResolvedValue(undefined);
 spyOn(settings, "get").mockResolvedValue("en");
 spyOn(delivery, "liveTopic").mockReturnValue(topic);

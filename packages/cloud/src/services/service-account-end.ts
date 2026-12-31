@@ -37,9 +37,9 @@ const ACCOUNTS_PER_PACKAGE = 10;
  * no wait here may last. This makes it very unlikely that another person is the one who fails, but not impossible.
  */
 const LOCK_WAIT_MS = 1;
-/** As in the takeover, for the functions of the application. They hold nothing that somebody else needs. */
+/** As in the takeover, for the functions of the application. Only the objects that they found are locked then. */
 const LOOKUP_IDLE_MS = 5_000;
-/** From then on other people wait for this package. A request that changes access waits at most five seconds. */
+/** From then on everybody who changes access waits for this package. Such a request waits at most five seconds. */
 const DELETION_IDLE_MS = 1_000;
 const ATTEMPTS = 20;
 const PAUSE_MS = 500;
@@ -54,7 +54,10 @@ const MINUTES = PASS_EVERY_MS / 60_000;
 const WHY = "The object no longer exists";
 const log = logger("service-account-end");
 
-/** Whole objects: one that comes back between two packages has lost all of its old accounts or none, never a part. */
+/**
+ * All accounts with the same old name and the same old id together: an object that comes back between two packages has lost all
+ * of them or none. Nobody knows here that two names or two ids mean the same object, so those can end in two packages.
+ */
 const packagesOf = (accounts: readonly MissingAccount[]): MissingAccount[][] => {
   const packages: MissingAccount[][] = [];
   for (const ofObject of Map.groupBy(accounts, (account) => account.object_before).values()) {
@@ -83,7 +86,9 @@ const endPackage = async (
   await requireReadCommitted(tx, "The end of service accounts");
   await tx`SELECT set_config('lock_timeout', ${`${LOCK_WAIT_MS}ms`}, true),
     set_config('idle_in_transaction_session_timeout', ${`${LOOKUP_IDLE_MS}ms`}, true)`;
-  // The application answers before anything is locked that somebody else needs, so it can hang here without harm.
+  // The application answers before the memberships, the access and the accounts are locked, so nobody who changes access waits
+  // if it hangs here. An object that it finds stays locked until the package is over, also while the next lookup runs: whoever
+  // changes this object waits. PostgreSQL ends a package without a statement, but never a slow statement.
   let missing = accounts;
   for (const known of takeoversLike(takeover)) {
     const objects = await objectsToday(tx, known, attempt, [...new Set(missing.map((account) => account.object_before))]);
@@ -102,12 +107,6 @@ const endPackage = async (
         ${toPgTextArray(missing.map((account) => account.object_before))}::text[]) read(id, object))
     ORDER BY a.id FOR UPDATE OF a NOWAIT`;
   if (!locked.length) return 0;
-  // Somebody can have stopped the application since the lookup began.
-  if (stopped()) throw new Error("the application is stopping");
-  // This process can take over another type at any time. Nobody can take over these accounts any more, because they are locked.
-  // Another process of the application knows its own takeovers, so it can delete although one failed here.
-  const why = whyUnknown(takeover.appId);
-  if (why) throw new Error(why);
   const ending = (await withBelongings(tx, locked)).map((account) => ({ ...account, name: nameOf(account) }));
   const ids = toPgUuidArray(ending.map(({ id }) => id));
   // The database keeps the name of a deleted account, so a title has to leave it before. Disabled, because the database
@@ -128,6 +127,11 @@ const endPackage = async (
   );
   // Keys, access and memberships go with it.
   await tx`DELETE FROM auth.service_accounts WHERE id = ANY(${ids}::uuid[])`;
+  // Asked last, because only the commit follows: until then somebody can stop the application, and this process can take over
+  // another type, which can fail. Another process knows its own takeovers, so it can delete although one failed here.
+  if (stopped()) throw new Error("the application is stopping");
+  const why = whyUnknown(takeover.appId);
+  if (why) throw new Error(why);
   return ending.length;
 };
 

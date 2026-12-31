@@ -78,6 +78,8 @@ test("SIGTERM closes every open socket with 1012, lets a running request finish,
     expect((await until("stopping")).status).toBe(503);
     // The accepted request still runs, so nothing it may use has stopped.
     expect(events.some(({ event }) => event === "stop-outbox" || event === "stop-lifecycle")).toBe(false);
+    // Only the deletion of accounts has, because an operator stops the application to keep them.
+    expect(events.some(({ event }) => event === "stop-ending-accounts")).toBe(true);
     expect(child.exitCode).toBeNull();
     child.stdin.write("finish\n");
     child.stdin.flush();

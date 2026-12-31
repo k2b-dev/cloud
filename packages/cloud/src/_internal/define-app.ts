@@ -1429,12 +1429,15 @@ export const defineApp = <
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });
       // It begins minutes later and nothing depends on it, so it can neither hold up this start nor fail it.
-      cleanup.push(startEndingServiceAccounts());
+      const stopEndingServiceAccounts = startEndingServiceAccounts();
+      cleanup.push(stopEndingServiceAccounts);
 
       // Graceful shutdown
       shutdown = () =>
         (shutdownPromise ??= (async () => {
           log.info(`Stopping: ${meta.id}`);
+          // Nobody can undo a deletion, so none begins or commits while the open requests finish. The cleanup waits for its end.
+          void stopEndingServiceAccounts();
           try {
             // Bun's stop waits for open WebSockets, so they close first. Live delivery and every
             // dependency stay up until the accepted requests have finished.

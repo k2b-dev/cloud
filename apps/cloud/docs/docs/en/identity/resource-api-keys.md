@@ -522,10 +522,11 @@ transaction that deletes, so it can run at any time while your application works
 that is back by then keeps its accounts, and the next start takes them over.
 
 An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
-after. It never loses only a part: all accounts from before with the same old ID end in one
-transaction, with their keys and grants. The object then works as usual. So tell people in your
-release notes to **bring an object back before the update. If it is too late, they create new keys
-at the object.**
+after. All accounts from before with the same old `type` and the same stored ID end in one
+transaction, with their keys and grants. If an object has accounts under two old types or two
+stored IDs, they can end in two transactions, and an object that comes back in between can lose
+only a part of its keys. The object then works as usual. So tell people in your release notes to
+**bring an object back before the update. If it is too late, they create new keys at the object.**
 
 If `objects` throws or says nothing to the database for five seconds during the deletion, only
 the accounts of this one transaction stay. Cloud goes on with the others and tries these again
@@ -589,6 +590,11 @@ Without it, the two can block each other if you delete the row before you call
 [`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
 with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
 again", but the lock avoids it.
+
+The [deletion after the start](#take-over-the-accounts-from-before) calls `objects` in the same way.
+An object that it finds stays locked until this transaction is over, also while the `objects` of
+another type runs, and whoever changes this object waits until then. Cloud ends a transaction that
+sends nothing to the database for five seconds, but not a slow query, so keep the query fast.
 
 ### What happens to each account
 

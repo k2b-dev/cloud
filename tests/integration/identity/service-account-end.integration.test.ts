@@ -674,6 +674,33 @@ suiteFor(
     });
   });
 
+  test.each(["a takeover is refused", "the application stops"])(
+    "nothing ends if %s while accounts are being deleted",
+    async (what) => {
+      // Two packages.
+      const accounts = await addMissing(12);
+      await startLibrary();
+      const before = await living();
+      let stopped = false;
+      await duringDeletion("PERFORM pg_sleep(0.1);", async () => {
+        const running = as(LIBRARY, async () => {
+          left = await endMissingAccounts(left, () => stopped);
+        });
+        await deleting();
+        if (what === "the application stops") stopped = true;
+        else {
+          const undeclared = { types: { shelf: { title: "Shelf", description: "A shelf" } } };
+          await expect(takeOverServiceAccounts(undeclared, "shelf", shelvesBefore)).rejects.toThrow("declares no serviceAccounts");
+        }
+        await running;
+      });
+      expect(await existing(accounts)).toBe(12);
+      expect(await living()).toEqual(before);
+      expect(left.map((task) => task.accounts.length)).toEqual([12]);
+    },
+    30_000,
+  );
+
   // The type kept its name, or it has another one since.
   describe.each(["shelf", "bookcase"])("accounts created since the conversion under the name %s", (type) => {
     /** Runs the job beside an account from before that ends. The lookup knows only the ids from before. */
@@ -781,7 +808,7 @@ suiteFor(
     expect(await existing(accounts)).toBe(0);
   }, 30_000);
 
-  test("an application that hangs holds up neither another application nor people, and loses its transaction", async () => {
+  test("an application that hangs holds up neither another application nor people who change access, and loses its transaction", async () => {
     const accounts = await addMissing(1);
     await startLibrary();
     const asked = Promise.withResolvers<void>();
