@@ -37,7 +37,9 @@ credential and grant state. API keys and OAuth client credentials keep their
 captured expiry and scopes; retained transfer and editor capabilities also
 check the live API key or OAuth client. See
 [Transfers and revocation](/en/docs/identity/files-machine-storage#transfers-and-revocation)
-for what a program gets when its key has ended. Keep the normal gateway request cancellation and upload streaming
+for what a program gets when its key has ended, and for how long links
+[outside a machine storage](/en/docs/identity/files-machine-storage#links-outside-a-machine-storage)
+stay valid. Keep the normal gateway request cancellation and upload streaming
 configuration. Filegate's existing transfer and session budgets still apply;
 this feature adds no alternate storage quota policy. Already admitted streams
 can finish after revocation; subsequent requests and upload publication are

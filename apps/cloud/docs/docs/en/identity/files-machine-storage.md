@@ -106,10 +106,11 @@ account or removing its grant denies the next request, including requests made
 with an already issued transfer URL. A revoked public link also denies its
 issued transfer URLs.
 
-The same checks apply to the links of a program that uses the rights of a person,
-to open documents and to downloads as an archive. They fail when the key was
-removed or has ended, when the account or its person is disabled, or when the
-account lost its access. Whoever holds the link then gets `403` with the code
+In a machine storage, the same checks apply to the links of a program that uses
+the rights of a person. In every folder, they apply to a document that a program
+has open and to an archive that Cloud builds from object storage. They fail when
+the key was removed or has ended, when the account or its person is disabled, or
+when the account lost its access. Whoever holds the link then gets `403` with the code
 `key_ended`. The message says that the key no longer works here. It names neither
 the account nor the storage. To go on, sign in with a key that works and request
 a new link. For an upload, send the same request with the same idempotency key:
@@ -128,6 +129,21 @@ Public links owned by machines resolve that machine's current authority.
 They do not use the person who created the machine account. A public link needs
 the creator's current sharing permission in addition to the read or write
 permission its operation needs.
+
+### Links outside a machine storage
+
+In the folder of a person or a group, Files checks the account, its key and its
+access when it issues a link. Nothing checks them again when somebody uses the
+link, so it works until it expires, also after the key has ended:
+
+| Link | Valid for |
+| --- | --- |
+| Download of a file or of an older version | 60 seconds |
+| Upload | 300 seconds |
+| Archive from Filegate | 300 seconds |
+
+A program needs a key that works to get a new link and to finish an upload. An
+upload that is not finished creates no file.
 
 ## Recover from unavailable storage
 
