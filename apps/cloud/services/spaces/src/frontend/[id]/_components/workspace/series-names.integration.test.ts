@@ -150,6 +150,14 @@ suite("the names of the events of a series, before the real server", () => {
         await Promise.all(reads);
         return answer;
       },
+      /** How the server repeats a series, and the number of the event that a date of it names there now. */
+      stored: async (series: string, date: string) => {
+        const [row] = await sql<{ repeats: string; number: string | null }[]>`
+          SELECT concat_ws(' ', starts_at, recurrence_rrule, recurrence_dtstart, recurrence_exdate) AS repeats,
+            (SELECT content FROM spaces.comments WHERE item_id = item.id AND recurrence_id = ${date}::timestamptz) AS number
+          FROM spaces.items item WHERE short_id = ${series}`;
+        return row;
+      },
       /** The number that the server has for each event in the picture. */
       numbered: async () => {
         const rows = await sql<{ number: string; series: string; date: Date }[]>`
@@ -381,7 +389,7 @@ suite("the names of the events of a series, before the real server", () => {
       nothing: 0,
       held: 0,
     };
-    const onTop: RecurringScope[] = [];
+    let onTop = 0;
     for (let round = 0; round < ROUNDS; round++) {
       const [rrule, start] = SERIES[round % SERIES.length]!;
       const calendar = await openCalendar(rrule, start);
@@ -392,9 +400,10 @@ suite("the names of the events of a series, before the real server", () => {
       for (let step = 0; step < 3; step++) {
         const before = (await calendar.numbered()).filter(({ item }) => item.isRecurringInstance);
         if (before.length === 0) break;
-        const { item } = before[random(Math.min(4, before.length))]!;
+        const { item, number } = before[random(Math.min(4, before.length))]!;
         const probe = before[random(Math.min(5, before.length))]!;
         const series = item.recurringEventId!;
+        const read = await calendar.stored(series, item.recurrenceId!);
         const by = PLACES[random(PLACES.length)]! * HOUR;
         const scope = (["future", "future", "series", "occurrence"] as const)[random(4)]!;
         const fate = (["is saved", "is saved", "loses its answer", "never arrives"] as const)[random(4)]!;
@@ -420,10 +429,14 @@ suite("the names of the events of a series, before the real server", () => {
         const [id, holds] = [calendar.held.idOf(item), calendar.held.idOf(probe.item)];
         if (when === "before") await other();
         const answer = await calendar.move(id, item, by, scope, async (forward) => {
-          const others = when === "during" ? await other() : 0;
+          if (when === "during") await other();
+          const now = await calendar.stored(series, item.recurrenceId!);
           const response = fate === "never arrives" ? undefined : await forward();
-          // The whole series goes to where this person put it, whoever moved it before. Everything else names one event of it.
-          if (others === 200 && response?.ok) onTop.push(scope);
+          // The whole series goes to where this person put it, whoever moved it before. Everything else names one event by its
+          // date, so the server takes it only while the series is as this person read it, and the date is that event's.
+          if (response?.ok && scope === "series" && now?.repeats !== read?.repeats) onTop++;
+          if (response?.ok && scope !== "series" && (now?.repeats !== read?.repeats || now?.number !== number))
+            wrong.push(JSON.stringify({ round, rrule, start, steps, number, read, now }));
           if (when === "after") await other();
           return fate === "is saved" ? response! : Response.json({ message: "The connection was lost" }, { status: 502 });
         });
@@ -446,9 +459,8 @@ suite("the names of the events of a series, before the real server", () => {
       }
       await spaces.clear();
     }
-    console.log(JSON.stringify({ rounds: ROUNDS, ...seen, onTop: onTop.length }));
+    console.log(JSON.stringify({ rounds: ROUNDS, ...seen, onTop }));
     expect(wrong).toEqual([]);
-    expect(onTop.filter((scope) => scope !== "series")).toEqual([]);
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(0);
   });
 
