@@ -43,17 +43,17 @@ export const GRIDS_CLI_HELP_DE: Readonly<Record<string, string>> = {
     "Zeigt dieselben direkten Zugriffseinträge wie der Berechtigungsdialog von Cloud. Geerbter oder wirksamer Zugriff wird hier bewusst nicht aufgelöst.",
   "Also show grants of API keys.": "Auch Zugriffe von API-Schlüsseln anzeigen.",
   "Grant direct base access": "Direkten Zugriff auf die Base vergeben",
-  "Creates a new direct grant. If the principal already has a direct grant, use `access set` to update it idempotently.":
-    "Legt einen neuen direkten Zugriff an. Hat der Prinzipal schon einen direkten Zugriff, ändert `access set` ihn idempotent.",
+  "Creates a new direct grant. If the principal already has a direct grant, use `access set` to update it idempotently. Only you can add your own service account, where you manage access yourself, and it never gets `admin`.":
+    "Legt einen neuen direkten Zugriff an. Hat der Prinzipal schon einen direkten Zugriff, ändert `access set` ihn idempotent. Dein eigenes Dienstkonto kannst nur du hinzufügen, und zwar dort, wo du den Zugriff selbst verwaltest. `admin` bekommt es nie.",
   "User id, uid, email, or exact display name": "Benutzer-ID, UID, E-Mail oder exakter Anzeigename",
   "Group id, exact identifier or display label": "Gruppen-ID, exakter Bezeichner oder Anzeigename",
-  "Service account ID, exact name, or Code handle in this target":
-    "ID des Dienstkontos, exakter Agentenname oder Code-Handle in diesem Ziel",
+  "Service account ID, exact name (your own accounts too), or Code handle in this target":
+    "ID des Dienstkontos, exakter Name (auch deiner eigenen Konten) oder Code-Handle in diesem Ziel",
   "Signed-in users, including guests": "Angemeldete Benutzer, auch Gäste",
   "Permission to grant. Allowed: read, write, admin": "Zu vergebendes Recht. Erlaubt: read, write, admin",
   "Create or update direct base access": "Direkten Zugriff auf die Base anlegen oder ändern",
-  "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one.":
-    "Idempotenter Befehl für Agenten: Mit --access-id ändert er diesen Eintrag; sonst löst er den Prinzipal auf, ändert dessen direkten Zugriff oder legt einen an.",
+  "Idempotent agent-friendly command: with --access-id it patches that entry; otherwise it resolves the principal, updates an existing direct grant, or creates one. If the entry of your own service account is paused and you manage access again, it counts again.":
+    "Idempotenter Befehl für Agenten: Mit --access-id ändert er diesen Eintrag; sonst löst er den Prinzipal auf, ändert dessen direkten Zugriff oder legt einen an. Ist der Eintrag deines eigenen Dienstkontos pausiert und verwaltest du den Zugriff wieder, zählt er wieder.",
   "Access entry id from `access list`": "ID des Zugriffseintrags aus `access list`",
   "Permission to set. Allowed: read, write, admin": "Zu setzendes Recht. Erlaubt: read, write, admin",
   "Revoke direct base access": "Direkten Zugriff auf die Base entziehen",
