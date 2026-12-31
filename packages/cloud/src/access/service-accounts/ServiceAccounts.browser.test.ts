@@ -824,6 +824,34 @@ describe("a new account", () => {
     });
   });
 
+  test.each([
+    { ...desktop, locale: "en", words: ["Create", "Can start right away", "This key no longer works", "Done"] },
+    { ...phone, locale: "de", words: ["Erstellen", "Kann sofort loslegen", "Dieser Schlüssel gilt nicht mehr", "Fertig"] },
+  ] as const)("$name-$locale: a key that somebody deletes while it is in sight stays there with a notice", async (look) => {
+    const { locale, words, ...view } = look;
+    const [create, starts, over, done] = words;
+    const server = new Server(usual());
+    await withPage(server, { view, locale }, async (tab) => {
+      await section(tab)
+        .getByRole("button", { name: locale === "de" ? "Neues Dienstkonto" : "New service account" })
+        .click();
+      const opened = tab.getByRole("dialog");
+      await opened.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await opened.getByRole("button", { name: create, exact: true }).click();
+      await opened.getByText(starts).waitFor();
+      await row(tab, "Harbour scale").waitFor();
+      server.accounts = server.accounts.map((entry) => (entry.name === "Harbour scale" ? { ...entry, key: null } : entry));
+      await comeBackTo(tab);
+      await opened.getByText(over).waitFor();
+      expect(await opened.getByText(starts).count()).toBe(0);
+      expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+      await clean(tab);
+      await picture(tab, `key-over-${view.name}-${locale}`);
+      await opened.getByRole("button", { name: done }).click();
+      await allClosed(tab);
+    });
+  });
+
   test("without a key it says that the program cannot sign in yet", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {

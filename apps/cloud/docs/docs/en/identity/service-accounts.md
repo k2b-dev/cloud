@@ -237,6 +237,9 @@ an account. They remove its key instead.
 
 ### From the terminal
 
+These commands need the current account plugin. Update it for each profile with
+`cld plugins update account`.
+
 ```bash
 cld account service-accounts list
 cld account service-accounts remove-key <account-id> --yes

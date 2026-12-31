@@ -26,7 +26,7 @@ export type AccountDraft = {
   picture?: ProfilePictureState;
 };
 
-type Changed = { account: HomeAccount; key: { token: string } };
+type Changed = { account: HomeAccount; key: { id: string; token: string } };
 
 /**
  * Where service accounts live: at an object of an application, or in the account of a person. The dialog does the same in
@@ -50,7 +50,7 @@ export type AccountHome = {
     access: string;
     key: { expiresAt: string | null } | null;
     picture: SaveServiceAccountAvatar | undefined;
-  }) => Promise<{ account: HomeAccount; key: { token: string } | null }>;
+  }) => Promise<{ account: HomeAccount; key: { id: string; token: string } | null }>;
   save: (id: string, change: { name?: string; access?: string }) => Promise<unknown>;
   createKey: (id: string, key: { expiresAt: string | null }) => Promise<Changed>;
   /** Without `expiresAt` the new key ends when the old one would have. */

@@ -400,8 +400,8 @@ suiteFor(
       ["DELETE", `/api/gateway/metrics/tokens/${crypto.randomUUID()}`],
     ] as const)
       for (const [language, words] of [
-        ["en", "Update cld"],
-        ["de", "Aktualisiere cld"],
+        ["en", "run “cld plugins install service-accounts” and then “cld service-accounts ls gateway-ops.metrics cloud”"],
+        ["de", "mit „cld plugins install service-accounts“ und danach „cld service-accounts ls gateway-ops.metrics cloud“"],
       ] as const) {
         const answer = await send(
           { ...headers, "accept-language": language },
@@ -411,7 +411,6 @@ suiteFor(
         );
         const { message } = await answer.json();
         expect({ method, status: answer.status, message }).toEqual({ method, status: 410, message: expect.stringContaining(words) });
-        expect(message).toContain("cld service-accounts ls gateway-ops.metrics cloud");
       }
     expect((await send(await session(ben), "GET", "/api/gateway/metrics/tokens")).status).toBe(403);
   });

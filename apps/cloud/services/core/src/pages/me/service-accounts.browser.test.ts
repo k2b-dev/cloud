@@ -1031,12 +1031,63 @@ describe("an opened account", () => {
       expect(await ready.getByText(UI.en.addNow).count()).toBe(1);
       api.accounts = api.accounts.filter(({ name }) => name !== "Harbour scale");
       await comeBackTo(tab);
-      await ready.getByText(DELETED.en.title).waitFor();
-      expect(await ready.getByText(UI.en.addNow).count()).toBe(0);
-      expect(await ready.getByText(tokenOf(2)).count()).toBe(1);
+      await opened.getByText(DELETED.en.title).waitFor();
+      expect(await opened.getByText(UI.en.addNow).count()).toBe(0);
+      expect(await opened.getByText(tokenOf(2)).count()).toBe(1);
       await clean(tab, "deleted-key-in-sight-1440-en");
-      await ready.getByRole("button", { name: "Done" }).click();
+      await opened.getByRole("button", { name: "Done" }).click();
       await allClosed(tab);
+    });
+  });
+
+  test.each<[string, Partial<PersonServiceAccount>, string]>([
+    ["is deleted", { key: null }, "This key no longer works"],
+    ["is replaced", { key: key(77, null) }, "This key no longer works"],
+    ["ends", { key: key(101, "2027-03-10T09:59:00.000Z", null, "expired") }, "This key no longer works"],
+    ["stops with its account", { status: "disabled", key: key(101, null, null, "account_disabled") }, "An administrator has disabled"],
+  ])("a new key that %s elsewhere stays in sight, and the dialog no longer says that it works", async (_, change, says) => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("radio", { name: "Everything I may do" }).check();
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByText("Can start right away").waitFor();
+      await row(tab, "Harbour scale").waitFor();
+      await comeBackTo(tab);
+      await settled(tab);
+      expect(await ready.getByText("Can start right away").count()).toBe(1);
+
+      api.change(api.accounts.find(({ name }) => name === "Harbour scale")!.id, change);
+      await comeBackTo(tab);
+      const over = dialog(tab, "Service account");
+      await over.getByText(says, { exact: false }).waitFor();
+      expect(await over.getByText("Can start right away").count()).toBe(0);
+      expect(await over.getByText(tokenOf(1)).count()).toBe(1);
+      if (change.key === null) {
+        await clean(tab, "key-over-1440-en");
+        // Nobody has copied it, and there is nothing left to lose.
+        await over.getByRole("button", { name: "Done" }).click();
+        await allClosed(tab);
+      }
+    });
+  });
+
+  test("a key that took the place of another one and was deleted elsewhere says so before the person goes back", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByText(tokenOf(1)).waitFor();
+      await settled(tab);
+      api.change(uuid(1), { key: null });
+      await comeBackTo(tab);
+      await fresh.getByText("This key no longer works").waitFor();
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("No API key").waitFor();
     });
   });
 

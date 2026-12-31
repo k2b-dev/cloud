@@ -55,7 +55,7 @@ const pictureSource = ({ kind, photo, built }: ProfilePictureState) => {
 };
 
 /** What a new key was made for: with its account, for an account without one, or in place of an old one. */
-type NewKey = { token: string; from: "created" | "added" | "replaced" };
+type NewKey = { id: string; token: string; from: "created" | "added" | "replaced" };
 type Step = "form" | "validity" | "key" | "ready";
 type Key = NonNullable<HomeAccount["key"]>;
 /** "As before" exists only with a key to replace and with the end that it has. */
@@ -134,6 +134,12 @@ export function ServiceAccountDialog(props: {
   /** Somebody deleted the account elsewhere, or the person lost what it belongs to: there is nothing left to change. */
   const [deleted, setDeleted] = createSignal(false);
   const usable = () => account()?.status === "active" && !deleted();
+  /** The key in sight is over: the account has another one or none by now, or the server says that it does not work. */
+  const keyOver = () => {
+    const shown = newKey();
+    const now = account()?.key;
+    return shown !== null && (now?.id !== shown.id || (now.state !== "active" && usable()));
+  };
   const image = () => {
     const known = account();
     return known ? accountImage(known) : pictureSource(picture());
@@ -298,7 +304,7 @@ export function ServiceAccountDialog(props: {
       }),
     );
     setAccount(made.account);
-    if (made.key) goToKey({ token: made.key.token, from: "created" });
+    if (made.key) goToKey({ ...made.key, from: "created" });
     else goTo("ready");
     void props.list.read();
   });
@@ -325,7 +331,7 @@ export function ServiceAccountDialog(props: {
         )
       : await changed(t().lostKey, () => home.createKey(known.id, { expiresAt: validUntil(next.validity, home.now()) }));
     follow(made.account);
-    goToKey({ token: made.key.token, from: next.replaces ? "replaced" : "added" });
+    goToKey({ ...made.key, from: next.replaces ? "replaced" : "added" });
     void readAgain(known.id);
   });
   const deleteKey = act(async (key: { accountId: string; keyId: string }) => {
@@ -436,7 +442,8 @@ export function ServiceAccountDialog(props: {
       asking = false;
     }
   };
-  const losesKey = () => step() === "key" && !copied();
+  /** A key that is over, or one of an account that is gone, is nothing to keep. */
+  const losesKey = () => step() === "key" && !copied() && !deleted() && !keyOver();
   /** The one rule for every way out. What was typed in the form is still there behind a new key. */
   const losing = () => !leaving && (busy() || losesKey() || dirty());
   const mayLeave = async (): Promise<boolean> => {
@@ -486,7 +493,7 @@ export function ServiceAccountDialog(props: {
   };
 
   const title = () => {
-    if (isNew()) return t().ready({ name: account()?.name ?? shownName() });
+    if (isNew()) return usable() && !keyOver() ? t().ready({ name: account()?.name ?? shownName() }) : t().one;
     if (step() === "key") return t().newKey;
     if (step() === "validity") return account()?.key ? t().replaceTitle : t().newKeyTitle;
     return account() ? t().one : t().add;
@@ -545,7 +552,7 @@ export function ServiceAccountDialog(props: {
       </Canvas>
     </>
   );
-  const form = () => (
+  const statusNotice = () => (
     <>
       <Show when={account()?.status === "disabled"}>
         <Notice tone="warn" title={t().disabled}>
@@ -557,6 +564,11 @@ export function ServiceAccountDialog(props: {
           {t().waitingText}
         </Notice>
       </Show>
+    </>
+  );
+  const form = () => (
+    <>
+      {statusNotice()}
       <Canvas label={t().one}>
         <AccountFace
           image={image()}
@@ -712,19 +724,24 @@ export function ServiceAccountDialog(props: {
           <KeyValidityField t={t()} value={plan().validity} disabled={busy()} onChange={choose} keep={keptEnd()} />
         </Match>
         <Match when={true}>
-          <Show when={deleted()}>{deletedNotice()}</Show>
+          <Show when={deleted()} fallback={statusNotice()}>
+            {deletedNotice()}
+          </Show>
+          <Show when={keyOver() && !deleted()}>
+            <Notice tone="warn" title={t().keyOver}>
+              {t().keyOverText}
+            </Notice>
+          </Show>
           <Canvas label={account()?.name ?? t().one}>
             <AccountPortrait image={image()} />
           </Canvas>
           <Show
             when={newKey()}
             fallback={
-              <>
+              <Show when={usable()}>
                 <Text>{t().readyWithoutKey}</Text>
-                <Show when={!deleted()}>
-                  <home.Ready access={access()} withKey={false} />
-                </Show>
-              </>
+                <home.Ready access={access()} withKey={false} />
+              </Show>
             }
           >
             {(key) => (
@@ -736,7 +753,7 @@ export function ServiceAccountDialog(props: {
                   copied={copied()}
                   onCopied={() => setCopied(true)}
                 />
-                <Show when={key().from === "created" && !deleted()}>
+                <Show when={key().from === "created" && usable() && !keyOver()}>
                   <home.Ready access={access()} withKey />
                 </Show>
               </>
