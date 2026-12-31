@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js";
 import type { MenuEntry } from "../menu";
 import type { DataColor } from "../palette";
 
@@ -253,6 +254,17 @@ export type TimeCalendarProps = {
   onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarNewAnswer;
   onResize?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   onCheck?: (event: TimeCalendarEvent, done: boolean) => TimeCalendarAnswer;
+
+  /**
+   * The page's own controls, in the head before "Today", such as a `Menu` that chooses what the calendar shows. A button
+   * without words looks like the calendar's own beside it. Without it the head has no such place.
+   */
+  headControls?: JSX.Element;
+  /**
+   * Stands in place of the days while it is there, such as an `Empty` that says why there is nothing to show. The head
+   * stays and works, so a menu in `headControls` stays open.
+   */
+  instead?: JSX.Element;
 
   /** Entries of the menu on an event. Without any, the browser's own menu opens. */
   eventMenu?: (event: TimeCalendarEvent) => readonly MenuEntry[];
