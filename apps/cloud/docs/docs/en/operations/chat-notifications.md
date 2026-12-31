@@ -124,7 +124,8 @@ The same function supplies push badges and the navigation badge. It adds chats
 with effective **All messages** and unread content to the existing unread
 mentions/replies count. Each component is capped at 99; permission checks and
 bounded candidate scans can undercount inaccessible or very large collections.
-Service-account credentials receive zero. System-chat mention and reply
+A sign-in with all rights of a person gets the number of that person. Every other
+service account gets zero. System-chat mention and reply
 counts use the same item and container reader checks. Interactive decisions, including denials,
 may be reused for at most 60 seconds. Each person can trigger at most 50 new
 item/container pairs per 60 seconds, and all interactive traffic shares a limit
