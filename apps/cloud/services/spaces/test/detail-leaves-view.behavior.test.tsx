@@ -230,10 +230,10 @@ describe("an item that leaves the Space from its detail", () => {
         }
       });
 
-  test("a series that was changed while the detail was read: nothing is sent, and the detail stays open", async () => {
+  test("a series that was changed while the detail was read: nothing is sent, the detail stays open and shows the new state", async () => {
     shownDetail = { ...events["changed on its own"], seriesRecurrence: null };
     try {
-      expect(await leave("Delete item", "This and future")).toEqual([]);
+      expect(await leave("Delete item", "This and future")).toEqual(["view+detail"]);
       expect(sent).toEqual([]);
     } finally {
       shownDetail = detail;

@@ -1,7 +1,36 @@
-import type { SpaceItem } from "@/contracts";
-import { AlreadyThereError, SpentKeyError } from "../../../lib/response";
+import { apiClient } from "@/api/client";
+import type { CreateItem, SpaceItem } from "@/contracts";
+import { AlreadyThereError, readCreateError, SpentKeyError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
-import { createSpaceItem, type NewItem } from "./editItem";
+import type { ItemFormData } from "./item-form/types";
+
+/** What a form creates. An event that a series is changed at says which one it is. */
+export type NewItem = ItemFormData & Pick<CreateItem, "recurringEventId" | "recurrenceId" | "expectedRecurrence">;
+
+/** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
+export const createSpaceItem = async (
+  spaceId: string,
+  data: NewItem & { requestKey: string },
+  failure: string,
+  signal?: AbortSignal,
+): Promise<SpaceItem> => {
+  const res = await apiClient[":id"].items.$post(
+    {
+      param: { id: spaceId },
+      json: {
+        ...data,
+        location: data.location ?? undefined,
+        url: data.url ?? undefined,
+        priority: data.priority ?? undefined,
+        recurrence: data.recurrence ?? undefined,
+        estimatedDurationMinutes: data.estimatedDurationMinutes ?? undefined,
+      },
+    },
+    { init: { signal: signal } },
+  );
+  if (!res.ok) throw await readCreateError(res, failure);
+  return res.json();
+};
 
 /**
  * Creates one entry, however often the person tries. An answer can get lost after the server has saved, and nobody can

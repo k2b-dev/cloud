@@ -182,7 +182,7 @@ const projectItemDetail = async (
     history: detail.history,
     commentTarget: { ...detail.commentTarget, itemId: seriesItemId },
     recurringContext: detail.recurringContext ? { ...detail.recurringContext, seriesItemId } : null,
-    seriesRecurrence,
+    ...(seriesRecurrence !== undefined && { seriesRecurrence }),
     references: detail.references ?? [],
     links: detail.links ?? [],
     attachments: detail.attachments ?? [],

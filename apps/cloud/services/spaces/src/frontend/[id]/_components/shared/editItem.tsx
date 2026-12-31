@@ -1,9 +1,9 @@
 import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
-import type { CreateItem, SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
+import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
 import { type Repetition, seenSeries } from "@/presentation/recurrence";
 import { openDialog } from "../../../lib/open-dialog";
-import { ChangedMeanwhileError, readCreateError, readSaveError } from "../../../lib/response";
+import { ChangedMeanwhileError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import { createOnce } from "./create-once";
@@ -25,34 +25,6 @@ type EditItemParams = {
    * the series repeated when the person chose the event.
    */
   occurrence?: { seriesItemId: string; recurrenceId: string; seen: Repetition };
-};
-
-/** What a form creates. An event that a series is changed at says which one it is. */
-export type NewItem = ItemFormData & Pick<CreateItem, "recurringEventId" | "recurrenceId" | "expectedRecurrence">;
-
-/** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
-export const createSpaceItem = async (
-  spaceId: string,
-  data: NewItem & { requestKey: string },
-  failure: string,
-  signal?: AbortSignal,
-): Promise<SpaceItem> => {
-  const res = await apiClient[":id"].items.$post(
-    {
-      param: { id: spaceId },
-      json: {
-        ...data,
-        location: data.location ?? undefined,
-        url: data.url ?? undefined,
-        priority: data.priority ?? undefined,
-        recurrence: data.recurrence ?? undefined,
-        estimatedDurationMinutes: data.estimatedDurationMinutes ?? undefined,
-      },
-    },
-    { init: { signal: signal } },
-  );
-  if (!res.ok) throw await readCreateError(res, failure);
-  return res.json();
 };
 
 /** Saves what the person changed in the form of an existing item; without a change there is nothing to send. */
