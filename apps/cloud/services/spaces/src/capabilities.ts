@@ -2547,7 +2547,7 @@ export const spacesCapabilities = defineCapabilities({
     },
     comment: {
       title: "Space comment",
-      description: "A user-authored comment attached to a Space item.",
+      description: "A comment on a Space item, written by a person or a service account.",
       icon: "ti ti-message",
       reader: "comment.read",
     },

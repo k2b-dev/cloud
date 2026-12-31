@@ -184,7 +184,6 @@ export const list = async (params: {
   spaceIds?: ReachableSpaceIds;
   /** Also reads the value before and after of each change. */
   changes?: boolean;
-  /** The language of the names. */
   /** The language of the names in the entries. */
   locale: string;
 }): Promise<SpaceActivityPage> => {

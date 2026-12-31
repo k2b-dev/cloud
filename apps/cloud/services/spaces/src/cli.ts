@@ -987,7 +987,7 @@ function spacesCommands(locale?: string) {
       command("set", {
         summary: t({
           en: "Change item fields; release an active claim before removing its holder from assignees (409)",
-          de: "Eintragsfelder ändern; vor dem Entfernen der arbeitenden Person ihre aktive Übernahme freigeben (409)",
+          de: "Eintragsfelder ändern; vor dem Entfernen des arbeitenden Kontos seine aktive Übernahme freigeben (409)",
         }),
         args: itemArg,
         flags: {
@@ -1199,7 +1199,7 @@ function spacesCommands(locale?: string) {
                   force: flag.boolean({
                     description: t({
                       en: "Take over the claim given with --claim-id from another worker",
-                      de: "Die mit --claim-id angegebene Übernahme einer anderen Person übernehmen",
+                      de: "Die mit --claim-id angegebene Übernahme eines anderen Kontos übernehmen",
                     }),
                   }),
                 }

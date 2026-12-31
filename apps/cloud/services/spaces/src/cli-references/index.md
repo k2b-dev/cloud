@@ -266,7 +266,7 @@ Inline text containing the two characters `\n` and no real line break is rejecte
 
 Every command takes `--json` (and `--jsonl` for lists), destructive commands need `--yes`, and long text comes from `--from <file|->`. A command exits `0` only when it did everything it was asked to do.
 
-React with exactly one fully-qualified emoji (for example `👍🏽` or `❤️`). Each person or service account of the organization has one reaction per emoji. Adding and removing are idempotent intents affecting only your own reaction and need write access. Viewing needs read access. In text output, `*` marks your own reaction. Reads include `reactions` with `emoji`, `count`, `own`, and up to three other `people`. At most 20 different emoji fit on an item. Reactions send no notifications and record no activity. Series reactions belong to the series item; generated occurrences have none.
+React with exactly one fully-qualified emoji (for example `👍🏽` or `❤️`). Each person has one reaction per emoji, together with their personal API keys, and so does each service account with rights of its own, such as the API key of a Space. Adding and removing are idempotent intents affecting only your own reaction and need write access. Viewing needs read access. In text output, `*` marks your own reaction. Reads include `reactions` with `emoji`, `count`, `own`, and up to three other `people`. At most 20 different emoji fit on an item. Reactions send no notifications and record no activity. Series reactions belong to the series item; generated occurrences have none.
 
 ## JSON contracts
 

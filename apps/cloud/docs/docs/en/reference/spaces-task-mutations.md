@@ -167,7 +167,7 @@ when adding comments, for the item.
 
 Plain task and event creation, linking an existing Cloud resource, adding a
 comment, and replacing item tags can run under that policy. Comments keep their
-required idempotency key and are authored by the calling person or eligible
+required idempotency key and are authored by the calling person or
 service account. Comment editing and deletion keep their existing policies.
 Creation with a template always asks because the template
 can supply additional fields. Creation with assignees and any task update that
