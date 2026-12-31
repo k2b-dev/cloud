@@ -217,6 +217,43 @@ describe("The person's text in a chat on two pages", () => {
       }
     }, 60_000);
 
+    for (const other of [true, false])
+      test(`${way} that waits for a save ${other ? "does not go out over a text that another device stored meanwhile" : "goes out once the save is accepted"}`, async () => {
+        const draft: StoredDraft = { content: [], revision: 0 };
+        const { context, page } = await open(wide, CHAT, { draft, queued });
+        try {
+          if (queued) await page.getByText(FIXTURE_QUEUE[0]!.text).first().waitFor();
+          const { sent } = await sending(page, draft, "");
+          let release = () => {};
+          const held = new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          let saving = false;
+          await page.route("**/draft", async (route) => {
+            if (route.request().method() === "PUT" && !saving) {
+              saving = true;
+              await held;
+            }
+            await route.fallback();
+          });
+          await field(page).fill("Bitte prüfe das Angebot.");
+          await until(() => saving);
+          if (other) Object.assign(draft, { content: words("Bitte prüfe die Rechnung."), revision: draft.revision + 1 });
+          await field(page).press("Enter");
+          await waitForField(page, "");
+          release();
+          await page.waitForTimeout(2_500); // fixed wait: the field would save itself after 2 s
+          expect({ stored: textOf(draft), sent, field: await field(page).inputValue(), cards: await conflict(page).count() }).toEqual(
+            other
+              ? { stored: "Bitte prüfe die Rechnung.", sent: [], field: "Bitte prüfe das Angebot.", cards: 1 }
+              : { stored: "", sent: [{ content: words("Bitte prüfe das Angebot."), queue: queued }], field: "", cards: 0 },
+          );
+          if (other) await page.getByText("Bitte prüfe die Rechnung.", { exact: true }).waitFor();
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
     for (const file of [false, true])
       test(`${way}${file ? " with a file" : ""} takes its quotes out of the field, and a new quote stays`, async () => {
         const draft: StoredDraft = { content: [...words("Und die Anfahrt?"), quote], revision: 1 };

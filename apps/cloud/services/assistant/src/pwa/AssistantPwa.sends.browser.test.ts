@@ -12,11 +12,8 @@ import { startAssistantPwaHarness } from "./AssistantPwa.browser-fixture";
 
 let browser: Browser;
 let harness: Awaited<ReturnType<typeof startAssistantPwaHarness>>;
-/** Phones that open the app again and again, each time with what another one left behind. */
-let phones: Page[];
 beforeAll(async () => {
   [browser, harness] = await Promise.all([launchBrowser(), startAssistantPwaHarness()]);
-  phones = await Promise.all(Array.from({ length: 4 }, async () => (await newContext()).newPage()));
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
@@ -213,10 +210,14 @@ const placesOf = (walk: Walk) => {
       });
       return [...(await Promise.all(seen)).flat(), ...sentWith(state).map(({ chat }) => `sent to ${chat}`)];
     },
+    /** Four phones open the app again and again. A page keeps the memory of the pages before it, so each walk has its own. */
     open: () =>
       Promise.all(
-        phones.map(async (page) => {
+        Array.from({ length: 4 }, async () => {
+          const context = await newContext();
+          const page = await context.newPage();
           for (let next = waiting.shift(); next; next = waiting.shift()) await next(page);
+          await context.close();
         }),
       ),
   };
@@ -340,6 +341,41 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       await context.close();
     }
   }, 30_000);
+
+  for (const other of [true, false])
+    test.concurrent(`a message that waits for a save ${other ? "does not go out over a text that another device stored meanwhile" : "goes out once the save is accepted"}`, async () => {
+      const context = await newContext();
+      const page = await open(context, `${CHAT}&hold=PUT /api/ai/conversations/pflege/draft`);
+      const now = async () => ({
+        stored: await inHarness(page, (harness) => harness.stored("pflege")),
+        sent: (await inHarness(page, (harness) => harness.sent())).length,
+        field: await field(page).inputValue(),
+      });
+      try {
+        await field(page).fill(WORDS);
+        await passTime(page);
+        await waitInPage(page, "the field saves itself", () =>
+          (window as unknown as { harness: Harness }).harness.requests.some((request) => request.startsWith("PUT ")),
+        );
+        if (other) await inHarness(page, (harness) => harness.elsewhere("pflege", "Vom Computer"));
+        await tapSend(page);
+        await message(page).waitFor();
+        await inHarness(page, (harness) => {
+          harness.hold.clear();
+          harness.release();
+        });
+        await settled(page);
+        await passTime(page);
+        if (!other) return expect(await now()).toEqual({ stored: "", sent: 1, field: "" });
+        expect(await now()).toEqual({ stored: "Vom Computer", sent: 0, field: "Vom Computer" });
+        await sendAgain(page).click();
+        await waitInPage(page, "the message arrives", arrived);
+        await passTime(page);
+        expect(await now()).toEqual({ stored: "Vom Computer", sent: 1, field: "Vom Computer" });
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
 
   test.concurrent("Send again waits until the stored draft no longer holds the words", async () => {
     const context = await newContext();

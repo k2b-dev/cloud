@@ -1594,9 +1594,16 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         }
       }
       const target = chat.activeConversationId()!;
+      if (!besideDraft) session(target).waiting = true;
       const sent = await serializeComposer(target, async () => {
         const local = session(target);
-        if (local.conflict && !besideDraft) return false;
+        if (!besideDraft) {
+          local.waiting = false;
+          if (local.conflict) {
+            endSubmission(target, input, false, options.submitted);
+            return false;
+          }
+        }
         local.saving = true;
         try {
           if (!options.besideDraft) submissionSnapshots.set(target, input);
@@ -1647,9 +1654,14 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     if (!conversationId || composerSubmitting() || composerBusy()) return false;
     setComposerSubmitting(true);
     try {
+      session(conversationId).waiting = true;
       return await serializeComposer(conversationId, async () => {
         const local = session(conversationId);
-        if (local.conflict) return false;
+        local.waiting = false;
+        if (local.conflict) {
+          endSubmission(conversationId, input, false, submitted);
+          return false;
+        }
         local.saving = true;
         try {
           submissionSnapshots.set(conversationId, input);

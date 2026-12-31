@@ -15,6 +15,8 @@ export type ComposerSession = {
   dirty: boolean;
   saving: boolean;
   conflict: boolean;
+  /** A message took the field's text and waits for a save. It must not go out over a version that came after the tap. */
+  waiting?: boolean;
 };
 export const newComposerSession = (baseRevision = 0): ComposerSession => ({
   baseRevision,
@@ -37,7 +39,7 @@ export const observeComposerRevision = (
   field: () => "same" | "replace" | false = () => false,
 ): "keep" | "hydrate" | "conflict" => {
   if (revision <= session.baseRevision || session.saving) return "keep";
-  const compared = session.dirty ? field() : "replace";
+  const compared = !session.waiting && (session.dirty ? field() : "replace");
   if (!compared) {
     session.conflict = true;
     return "conflict";

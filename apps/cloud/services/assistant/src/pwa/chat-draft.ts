@@ -281,12 +281,17 @@ export const createChatDraft = (input: {
     afterSaves,
     /**
      * Sends what this chat's field held, as `afterSaves` does. However long that waits, the stored text stays until the
-     * message takes it. The caller keeps the message on this device before.
+     * message takes it. The caller keeps the message on this device before. False without `send`: another device stored a
+     * text meanwhile, which then comes into the field.
      */
-    sending: <T>(key: string, send: (base: number) => Promise<T>) => {
+    sending: (key: string, send: (base: number) => Promise<boolean>) => {
       emptied.add(key);
       edit(key, { quotes: [] }, true);
-      return afterSaves(key, send);
+      session(key).waiting = true;
+      return exclusively(key, async (local) => {
+        local.waiting = false;
+        return !local.conflict && send(local.baseRevision);
+      });
     },
     /**
      * Takes a message that this device still keeps out of the stored draft, by saving the field as it is now. A text that

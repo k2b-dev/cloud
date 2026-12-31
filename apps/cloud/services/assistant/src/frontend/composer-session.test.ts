@@ -43,6 +43,19 @@ test("the same text on both sides is no conflict, and an empty field takes the n
   expect(observeComposerRevision(empty, 5, () => "replace")).toBe("hydrate");
   expect(empty).toMatchObject({ baseRevision: 5, conflict: false });
 });
+test("a field whose text waits as a message takes no newer text, also when it is empty", () => {
+  const session = newComposerSession(4);
+  editComposerSession(session);
+  session.waiting = true;
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("conflict");
+  expect(session).toMatchObject({ baseRevision: 4, conflict: true });
+  // The page's own save is no newer text.
+  const own = newComposerSession(4);
+  editComposerSession(own);
+  own.waiting = true;
+  confirmComposerSave(own, 5, own.editGeneration);
+  expect(observeComposerRevision(own, 5, () => "replace")).toBe("keep");
+});
 
 test("accepted submission recognizes restored content without discarding newer text or replacement files", () => {
   const file = new File(["original"], "note.txt");
