@@ -310,7 +310,7 @@
   <div class="app" data-v2="Workspace standalone">
     <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menu" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><a class="ibtn detail-only" href="#default"><i class="ti ti-arrow-left" aria-hidden="true"></i><span class="sr">Back to Open</span></a><span class="location list-only">Requests</span><nav class="views list-only" aria-label="Views" data-v2="Tabs"><a href="#default" aria-current="page">Open<span id="phone-count"></span></a><a href="#empty">Done</a></nav><span class="detail-only">Open</span></div>
     <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Close navigation" autofocus><i class="ti ti-x"></i></button><nav aria-label="Requests" data-v2="Nav"></nav></dialog>
-    <!-- Navigation holds destinations. The list owns the count. -->
+    <!-- Navigation holds destinations. An entry may show the count of its list in place of the filter bar. -->
     <nav class="side" aria-label="Requests" data-v2="Nav drawer">
       <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Requests<span class="acts"><button class="ibtn" aria-label="New request" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
       <div class="nav" id="places"></div>
@@ -319,7 +319,7 @@
     </nav>
 
     <section class="list" aria-label="Open requests" data-v2="Pane">
-      <!-- Add one leading figure only when the brief names the decision it answers. -->
+      <!-- No large number stands here: references/rules.md, "Numbers above a list". -->
       <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Open sidebar" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="New request" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><input id="search" type="search" aria-label="Search requests" placeholder="Search requests" /><button class="ibtn end" id="funnel" aria-label="Filter by assigned to me" aria-pressed="false"><i class="ti ti-filter" aria-hidden="true"></i></button></div>
       <div id="condition" hidden><button class="btn" id="clear" aria-label="Remove assigned to me filter">Assigned to me ×</button></div>
       <div class="state result" id="no-matches" data-v2="Empty" role="status" hidden>

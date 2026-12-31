@@ -14,7 +14,7 @@ Each Grids base has a card with its mark, figures, contributors and changes over
 
 ## The home of one place
 
-One base: key numbers with a short history in `Cells`, then its tables, forms and workflows as rows with the mark of their kind, their figures and their state, then who changed what. Switch the state: a quiet day without anything that needs a person.
+One base: its tables, forms and workflows as rows with the mark of their kind, their figures and their state, then who changed what. Switch the state: a quiet day without anything that needs a person.
 
 <Example recipe="home" height="720" default="Busy" />
 
