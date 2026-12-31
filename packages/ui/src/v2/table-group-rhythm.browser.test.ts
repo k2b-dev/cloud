@@ -7,7 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-group-rhythm.client";
 
 // A group's head is the same band in every table (test/v2-table-group-rhythm.client.tsx, #7367): 36 px high as the column
-// heads, its words in the middle in 600, on the surface, with no line of its own, in columns and in the phone form.
+// heads, its words in the middle in regular weight, on the groups' ground with a line to its first row, in columns and
+// in the phone form (#7567).
 // `TABLE_GROUP_SHOTS=<dir>` keeps pictures.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -52,7 +53,8 @@ const heads = (page: Page) =>
         return {
           height: box.height,
           centred: Math.abs(words.top - box.top - (box.bottom - words.bottom)) <= 1,
-          weight: getComputedStyle(row).fontWeight,
+          // the fixture's applications hand the name in as strong text
+          weight: getComputedStyle(row.querySelector(".k2-group-label .k2-strong")!).fontWeight,
           background: style.backgroundColor,
           lineUnder: style.borderBottomColor,
           lineAbove: `${style.borderTopWidth} ${getComputedStyle(head, "::before").content}`,
@@ -73,9 +75,9 @@ for (const width of [1440, 390])
         expect(head).toEqual({
           height: 36,
           centred: true,
-          weight: "600",
-          background: "rgb(255, 255, 255)",
-          lineUnder: "rgba(0, 0, 0, 0)",
+          weight: "400",
+          background: "rgb(248, 249, 250)",
+          lineUnder: "rgb(232, 234, 237)",
           lineAbove: "0px none",
         });
       if (shots) {

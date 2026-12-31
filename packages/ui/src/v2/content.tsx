@@ -1708,7 +1708,7 @@ type TableBase<T> = {
    * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
    * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
    * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
-   * The head stands on the grey ground, and in a table with groups on white, so that the groups lead.
+   * The head stands on the grey ground, with and without groups; the head of a group stands on a lighter one.
    */
   head?: boolean;
   /** The rows. */

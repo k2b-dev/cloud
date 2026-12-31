@@ -79,9 +79,26 @@ const rgb = (hex: string): Rgb => [1, 3, 5].map((at) => Number.parseInt(hex.slic
 const mix = (ink: Rgb, share: number, ground: Rgb): Rgb =>
   ground.map((base, at) => Math.round(base + ((ink[at]! - base) * share) / 100)) as unknown as Rgb;
 
+// `head` is the ground of the column heads, `group` of a group's head; in dark both lie between two steps (#7567)
 const themes = {
-  light: { white: rgb("#ffffff"), head: rgb("#f8f9fa"), under: rgb("#e8eaed"), hover: rgb("#f2f3f5"), ink: rgb("#1b1e24"), line: 7 },
-  dark: { white: rgb("#11151b"), head: rgb("#161a20"), under: rgb("#29313a"), hover: rgb("#20242a"), ink: rgb("#fafafa"), line: 9 },
+  light: {
+    white: rgb("#ffffff"),
+    head: rgb("#f2f3f5"),
+    group: rgb("#f8f9fa"),
+    under: rgb("#e8eaed"),
+    hover: rgb("#f2f3f5"),
+    ink: rgb("#1b1e24"),
+    line: 7,
+  },
+  dark: {
+    white: rgb("#11151b"),
+    head: mix(rgb("#29313a"), 50, rgb("#20242a")),
+    group: mix(rgb("#20242a"), 50, rgb("#161a20")),
+    under: rgb("#29313a"),
+    hover: rgb("#20242a"),
+    ink: rgb("#fafafa"),
+    line: 9,
+  },
 } as const;
 const grounds = (theme: Theme, app: string) => {
   const { white, hover } = themes[theme];
@@ -138,8 +155,20 @@ const inColumns: TableLook[] = ["plain", "groups", "long", "personal", "select",
 const withGroups: TableLook[] = ["groups", "long", "personal", "select", "touch", "frozen"];
 
 for (const theme of ["light", "dark"] as const)
-  test(`${theme}: column heads and group heads are 36 px high and stand on one ground in every form`, async () => {
-    const colour = (value: Rgb) => `rgb(${value.join(", ")})`;
+  test(`${theme}: column heads and group heads are 36 px high and each stand on their own ground in every form`, async () => {
+    // a browser writes a mix of two steps as a colour in srgb and a plain step as rgb
+    const same = (value: string, wanted: Rgb) =>
+      near(
+        (value.startsWith("color(")
+          ? value
+              .match(/[\d.]+/g)!
+              .slice(0, 3)
+              .map((part) => Math.round(Number(part) * 255))
+          : value.match(/\d+/g)!.slice(0, 3).map(Number)) as unknown as Rgb,
+        wanted,
+      )
+        ? "as wanted"
+        : value;
     const check = (width: number) => async (look: TableLook) =>
       withLook(look, { width, theme }, async (page) => {
         const found = await page.evaluate(() => {
@@ -164,21 +193,21 @@ for (const theme of ["light", "dark"] as const)
             }),
           };
         });
-        const { white, head } = themes[theme];
+        const { white, head, group: band } = themes[theme];
         const height = look === "touch" ? 50 : look === "card" ? 20 : 36;
         for (const cell of found.heads)
-          expect({ look, width, cell }).toEqual({
+          expect({ look, width, cell: { ...cell, ground: same(cell.ground, look === "card" ? white : head) } }).toEqual({
             look,
             width,
-            cell: { height, ground: colour(withGroups.includes(look) || look === "card" ? white : head) },
+            cell: { height, ground: "as wanted" },
           });
         if (width === 1440) expect(found.heads.length).toBeGreaterThan(1);
         expect({ look, width, groups: found.groups.length > 0 }).toEqual({ look, width, groups: withGroups.includes(look) });
         for (const group of found.groups)
-          expect({ look, width, group }).toEqual({
+          expect({ look, width, group: { ...group, ground: same(group.ground, band) } }).toEqual({
             look,
             width,
-            group: { height: 36, ground: colour(white), text: "600 13px/20px", quiet: true, chevron: 1, line: "none" },
+            group: { height: 36, ground: "as wanted", text: "400 13px/20px", quiet: true, chevron: 1, line: "none" },
           });
       });
     const all: TableLook[] = [...inColumns, "card", "values", "touch"];
@@ -188,7 +217,7 @@ for (const theme of ["light", "dark"] as const)
 for (const theme of ["light", "dark"] as const)
   for (const app of [strong, grey])
     test(`${theme}, app ${app}: every line has one value on every ground, and a row under the pointer goes one step`, async () => {
-      const { white, head, under, ink, line } = themes[theme];
+      const { head, under, ink, line } = themes[theme];
       const ground = grounds(theme, app);
       const over = (base: Rgb) => mix(ink, line, base);
       const check = (look: TableLook) =>
@@ -200,7 +229,7 @@ for (const theme of ["light", "dark"] as const)
               return { left: Math.round(left), top: Math.round(top), bottom: Math.round(bottom), bare: cell.matches("[data-select] + *") };
             }),
           );
-          const base = withGroups.includes(look) ? white : head;
+          const base = head;
           const inner = cells.filter((cell, at) => at > 0 && !cell.bare && cell.left < 1440);
           const drawn = await paint(
             page,
@@ -351,7 +380,9 @@ test("the name is underlined exactly where a press opens the row, and one row sh
 
 // Every form of the table with every kind of row in it: columns and the phone's rows; plain, with groups, as a long
 // list, with personal columns, with boxes, as a tree. `opens`: a press on a row opens it.
-const forms: Record<TableLook, { opens: boolean; phone: boolean }> = {
+// The scenes with sums and many short runs are no forms of their own.
+type FormLook = Exclude<TableLook, "amounts" | "runs" | "amounts-dialog" | "amounts-nested">;
+const forms: Record<FormLook, { opens: boolean; phone: boolean }> = {
   plain: { opens: true, phone: true },
   groups: { opens: true, phone: false },
   long: { opens: true, phone: true },
@@ -369,7 +400,7 @@ const forms: Record<TableLook, { opens: boolean; phone: boolean }> = {
 };
 for (const width of [1440, 390])
   test(`${width} px: in every form the name has weight 500, and only the pointer on a row that opens underlines it`, async () => {
-    const check = async (look: TableLook) => {
+    const check = async (look: FormLook) => {
       const { opens, phone } = forms[look];
       const compact = width === 390 && phone;
       await withLook(look, { width }, async (page) => {
@@ -413,7 +444,7 @@ for (const width of [1440, 390])
         }
       });
     };
-    const all = Object.keys(forms) as TableLook[];
+    const all = Object.keys(forms) as FormLook[];
     for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(check));
   }, 60_000);
 
@@ -685,3 +716,273 @@ test("a table in a card keeps its small head and draws no lines", async () => {
     }
   });
 }, 30_000);
+
+/** Where the column heads end, and in the phone form where the list that scrolls begins. */
+const headEdge = (page: Page) =>
+  page.evaluate(() => {
+    const head = document.querySelector<HTMLElement>(".k2-table > thead > tr > th");
+    if (head?.getClientRects().length) return head.getBoundingClientRect().bottom;
+    let box = document.querySelector<HTMLElement>(".k2-table-phone")!;
+    while (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY === "visible") box = box.parentElement!;
+    return box.getBoundingClientRect().top;
+  });
+/** Scrolls whatever holds the table. */
+const scroll = async (page: Page, by: number) => {
+  await page.evaluate((by) => {
+    const inside = document.querySelector<HTMLElement>(".k2-table-phone")?.getClientRects().length
+      ? ".k2-table-phone [data-group]"
+      : "tr[data-group]";
+    let box = document.querySelector(inside)!.parentElement!;
+    while (box.scrollHeight <= box.clientHeight || getComputedStyle(box).overflowY === "visible") box = box.parentElement!;
+    box.scrollTop += by;
+  }, by);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+};
+
+for (const look of ["runs", "long"] as const)
+  for (const width of [1440, 390])
+    test(`${width} px, ${look}: the head of the current group stands under the column heads, and no row shines through`, async () => {
+      await withLook(look, { width }, async (page) => {
+        const edge = await headEdge(page);
+        const x = width === 1440 ? 700 : 300;
+        const { group: band, under } = themes.light;
+        let heads = 0;
+        // past three heads in steps that also stop while one head pushes the other away
+        for (let step = 0; step < 90; step++) {
+          await scroll(page, 17);
+          // every line of the 36 px under the column heads belongs to the head of a group
+          const bare = await page.evaluate(
+            ({ x, edge }) =>
+              Array.from({ length: 35 }, (_, at) => at).filter(
+                (at) => !document.elementFromPoint(x, edge + at + 0.5)?.closest("[data-group]"),
+              ),
+            { x, edge },
+          );
+          expect({ step, bare }).toEqual({ step, bare: [] });
+          const places = await page.evaluate(
+            (edge) =>
+              [...document.querySelectorAll<HTMLElement>("tr[data-group] > td, .k2-table-phone [data-group]")]
+                .map((head) => head.getBoundingClientRect())
+                .filter((box) => box.height > 0 && box.top > edge - 36 && box.top < edge + 36)
+                .map((box) => box.top - edge),
+            edge,
+          );
+          // at rest one head stands on the edge: its ground, then its one line, and above it the one of the column heads
+          if (places.length === 1 && Math.abs(places[0]!) < 0.5) {
+            heads++;
+            const drawn = await paint(page, [
+              ...(width === 1440 ? [[x, edge - 1] as const] : []),
+              [x, edge],
+              [x, edge + 34],
+              [x, edge + 35],
+            ]);
+            const wanted = [...(width === 1440 ? [under] : []), band, band, under];
+            for (const [at, found] of drawn.entries()) expectNear(`step ${step}, line ${at}`, found, wanted[at]!);
+          }
+        }
+        expect(heads).toBeGreaterThan(5);
+      });
+    }, 60_000);
+
+for (const theme of ["light", "dark"] as const)
+  test(`${theme}: a closed group keeps the line under its head, also as the last row`, async () => {
+    await withLook("select", { theme }, async (page) => {
+      for (const toggle of await page.locator("tbody .k2-group-toggle").all()) await toggle.click();
+      await settled(page);
+      const found = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("tr[data-group] > td")].map((cell) => {
+          const style = getComputedStyle(cell);
+          return `${style.borderBottomWidth} ${style.borderBottomColor}`;
+        }),
+      );
+      expect(found).toEqual(Array(2).fill(`1px rgb(${themes[theme].under.join(", ")})`));
+    });
+  }, 30_000);
+
+/** Where the last words of each of these end. */
+const ends = (page: Page, selector: string) =>
+  page.evaluate(
+    (selector) =>
+      [...document.querySelectorAll<HTMLElement>(selector)]
+        .filter((element) => element.getClientRects().length > 0)
+        .map((element) => {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          let last: Node | undefined;
+          while (walker.nextNode()) {
+            const node = walker.currentNode;
+            if (node.textContent?.trim() && !node.parentElement?.closest(".k2-icon, .k2-hidden-text")) last = node;
+          }
+          const range = document.createRange();
+          range.selectNodeContents(last!);
+          return range.getBoundingClientRect().right;
+        }),
+    selector,
+  );
+
+for (const width of [1440, 390])
+  test(`${width} px: amounts in cells have no badge, and their figures end where the column's numbers and sums do`, async () => {
+    await withLook("amounts", { width }, async (page) => {
+      const columns =
+        width === 1440
+          ? ["tbody tr:not([data-group]) > td:nth-child(2)", "tbody tr:not([data-group]) > td:nth-child(4)"]
+          : [".k2-table-phone .k2-row-time"];
+      const found = await Promise.all(columns.map((column) => ends(page, column)));
+      for (const column of found) {
+        expect(column.length).toBe(6);
+        expect(Math.max(...column) - Math.min(...column), JSON.stringify(column)).toBeLessThan(0.5);
+      }
+      const sums = await ends(page, ".k2-group-row-meta");
+      expect(sums.length).toBe(2);
+      for (const sum of sums) expect(Math.abs(sum - found.at(-1)![0]!)).toBeLessThan(0.5);
+      const chips = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".k2-chip[data-kind=amount]")]
+          .filter((chip) => chip.getClientRects().length > 0)
+          .map((chip) => {
+            const style = getComputedStyle(chip);
+            const icon = chip.querySelector<HTMLElement>(".k2-icon")!;
+            const arrow = icon.getBoundingClientRect();
+            const words = chip.querySelector(".k2-chip-text")!.getBoundingClientRect();
+            return {
+              ground: style.backgroundColor,
+              border: style.borderTopWidth,
+              arrow: `${arrow.width}x${arrow.height} ${getComputedStyle(icon).borderTopWidth} ${getComputedStyle(icon).borderRadius}`,
+              gap: Math.round(words.left - arrow.right),
+            };
+          }),
+      );
+      expect(chips.length).toBe(width === 1440 ? 8 : 4);
+      for (const chip of chips) expect(chip).toEqual({ ground: "rgba(0, 0, 0, 0)", border: "0px", arrow: "14x14 0px 0px", gap: 6 });
+    });
+  }, 30_000);
+
+/** The amounts that show in `inside`: how each is drawn. */
+const drawn = (page: Page, inside: string) =>
+  page.evaluate(
+    (inside) =>
+      [...document.querySelectorAll<HTMLElement>(`${inside} .k2-chip[data-kind=amount]`)]
+        .filter((chip) => chip.getClientRects().length > 0)
+        .map((chip) => {
+          const style = getComputedStyle(chip);
+          const arrow = chip.querySelector<HTMLElement>(".k2-icon")!;
+          return `${style.borderTopWidth} ${style.columnGap} ${arrow.getBoundingClientRect().width}px ${getComputedStyle(arrow).borderRadius}`;
+        }),
+    inside,
+  );
+const bare = "0px 6px 14px 0px";
+
+for (const width of [1440, 390])
+  test(`${width} px: a table in a dialog or in a row's details draws its amounts like every table`, async () => {
+    for (const [look, label] of [
+      ["amounts-dialog", "In a dialog"],
+      ["amounts-nested", "In the details"],
+    ] as const)
+      await withLook(look, { width }, async (page) => {
+        const table = width === 1440 ? `table[aria-label="${label}"]` : `.k2-table-phone [aria-label="${label}"]`;
+        const found = await drawn(page, table);
+        expect(found).toEqual(Array(width === 1440 ? 4 : 2).fill(bare));
+        if (width !== 1440) return;
+        await settled(page);
+        const heights = await page.evaluate(
+          (table) =>
+            [...document.querySelectorAll(`${table} tbody tr`)]
+              .filter((row) => row.getClientRects().length > 0)
+              .map((row) => row.getBoundingClientRect().height),
+          table,
+        );
+        expect(heights).toEqual([40, 40, 40]);
+      });
+  }, 30_000);
+
+test("an amount in a popup from a cell or in a list inside a cell or a row's details keeps its badge", async () => {
+  await withLook("amounts-nested", {}, async (page) => {
+    for (const inside of ["#from-cell", '[aria-label="In a cell"]', '[aria-label="In the details, as a list"]']) {
+      // the popup is closed, so its chip has no box: the styles are what it would open with
+      const found = await page.evaluate(
+        (inside) => getComputedStyle(document.querySelector(`${inside} .k2-chip[data-kind=amount]`)!).borderTopWidth,
+        inside,
+      );
+      expect({ inside, found }).toEqual({ inside, found: "1px" });
+    }
+    // a dialog that opens from a cell keeps the badge too, and a table inside it draws its cells again
+    const found = await page.evaluate(() => {
+      const chip = document.querySelector("#from-cell .k2-chip[data-kind=amount]")!;
+      const cell = document.querySelector("td")!;
+      const dialog = document.createElement("dialog");
+      dialog.className = "k2-dialog";
+      dialog.innerHTML = `${chip.outerHTML}<table class="k2-table"><tbody><tr><td>${chip.outerHTML}</td></tr></tbody></table>`;
+      cell.append(dialog);
+      return [...dialog.querySelectorAll(".k2-chip")].map((each) => getComputedStyle(each).borderTopWidth);
+    });
+    expect(found).toEqual(["1px", "0px"]);
+  });
+}, 30_000);
+
+test("dark: a popup inside a column head keeps the quiet ink of its own ground", async () => {
+  await withLook("amounts", { theme: "dark" }, async (page) => {
+    const inks = await page.evaluate(() => {
+      const popup = document.createElement("div");
+      popup.popover = "auto";
+      document.querySelector("thead th")!.append(popup);
+      const ink = (element: Element) => getComputedStyle(element).getPropertyValue("--k2-subtle");
+      return { popup: ink(popup), page: ink(document.body), head: ink(document.querySelector("thead th")!) };
+    });
+    expect(inks.popup).toBe(inks.page);
+    expect(inks.head).not.toBe(inks.page);
+  });
+}, 30_000);
+
+/** The contrast of every word and every sign that shows in the column heads and the heads of groups. */
+const contrasts = (page: Page) =>
+  page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const light = (colour: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = colour;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].slice(0, 3).map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const ground = (element: Element): string => {
+      const colour = getComputedStyle(element).backgroundColor;
+      return colour === "rgba(0, 0, 0, 0)" && element.parentElement ? ground(element.parentElement) : colour;
+    };
+    return [...document.querySelectorAll<HTMLElement>("thead th *, tr[data-group] *, .k2-table-phone [data-group] *")]
+      .filter(
+        (element) =>
+          element.getClientRects().length > 0 &&
+          !element.closest(".k2-hidden-text") &&
+          (element.matches(".k2-icon") || [...element.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim())),
+      )
+      .map((element) => {
+        const [ink, under] = [light(getComputedStyle(element).color), light(ground(element))].sort((a, b) => b - a);
+        return { what: element.textContent?.trim() || element.closest("[class]")?.className, ratio: (ink! + 0.05) / (under! + 0.05) };
+      });
+  });
+
+for (const theme of ["light", "dark"] as const)
+  test(`${theme}: every word and sign in the column heads and group heads keeps 4.5 to 1, also on a pressed filter`, async () => {
+    for (const width of [1440, 390])
+      await withLook("amounts", { theme, width }, async (page) => {
+        const check = async () => {
+          const found = await contrasts(page);
+          expect(found.length).toBeGreaterThan(width === 1440 ? 12 : 6);
+          expect(found.filter((each) => each.ratio < 4.5)).toEqual([]);
+        };
+        await check();
+        if (width === 1440) {
+          const filter = page.locator("thead .k2-th-filter");
+          await hoverInPlace(filter);
+          await settled(page);
+          // the pressed filter takes the step after the head's ground, so its fill shows
+          expect(
+            await filter.evaluate(
+              (button) => getComputedStyle(button).backgroundColor !== getComputedStyle(button.closest("th")!).backgroundColor,
+            ),
+          ).toBe(true);
+          await check();
+        }
+      });
+  }, 60_000);
