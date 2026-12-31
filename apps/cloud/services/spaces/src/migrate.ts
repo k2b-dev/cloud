@@ -133,10 +133,13 @@ export const migrateAssigneePrincipals = async ({
   await createIndexes(db, relation, [{ name: `idx_${table}_service_account`, definition: "(service_account_id)" }]);
 };
 
+/** Whom a claim works for: `u`, also when `acting`, a program with all their rights, took it, or `sa`, an account for itself. */
 const claimHolderJoins = () => sql`
-  LEFT JOIN auth.users u ON tw.claim->'actor'->>'kind' = 'user' AND u.id::text = tw.claim->'actor'->>'id'
-  LEFT JOIN auth.service_accounts sa ON tw.claim->'actor'->>'kind' = 'service_account'
-    AND sa.id::text = tw.claim->'actor'->>'id' AND sa.kind <> 'user_delegated'
+  LEFT JOIN auth.service_accounts acting ON tw.claim->'actor'->>'kind' = 'service_account' AND acting.id::text = tw.claim->'actor'->>'id'
+  LEFT JOIN auth.users u ON u.id::text = CASE
+    WHEN tw.claim->'actor'->>'kind' = 'user' THEN tw.claim->'actor'->>'id'
+    WHEN acting.account_access = 'owner' THEN acting.owned_by_user_id::text END
+  LEFT JOIN auth.service_accounts sa ON sa.id = acting.id AND acting.account_access <> 'owner'
 `;
 
 /**
@@ -154,20 +157,21 @@ const keepDeletedAccounts = async (table: "comments" | "item_reactions"): Promis
 };
 
 /**
- * Assigns the person or service account holding a claim where an older release left them unassigned; runs on every start. A start without
- * such claims only reads. Each repair holds the item row lock that claims and assignee changes hold, and reads the
- * claim again under it, so a replica starting while another releases or unassigns the holder cannot assign them back.
- * Claims of deleted principals and user-delegated service accounts get no assignee.
+ * Assigns whoever holds a claim where an older release left them unassigned: the person, also for a program with all their
+ * rights, or the service account itself. Runs on every start. A start without such claims only reads. Each repair holds
+ * the item row lock that claims and assignee changes hold, and reads the claim again under it, so a replica starting while
+ * another releases or unassigns the holder cannot assign them back. Completed tasks and claims of deleted people and
+ * accounts get no assignee. Nobody is notified.
  */
 export const backfillClaimAssignees = async (db = sql): Promise<number> => {
   const candidates = await db<{ item_id: string }[]>`
     SELECT tw.item_id
-    FROM spaces.task_work tw
+    FROM spaces.task_work tw JOIN spaces.items i ON i.id = tw.item_id AND i.completed_at IS NULL
     ${claimHolderJoins()}
     WHERE tw.claim IS NOT NULL AND (u.id IS NOT NULL OR sa.id IS NOT NULL)
       AND NOT EXISTS (
         SELECT 1 FROM spaces.item_assignees ia
-        WHERE ia.item_id = tw.item_id AND (ia.user_id = u.id OR ia.service_account_id = sa.id)
+        WHERE ia.item_id = tw.item_id AND (ia.user_id = u.id OR ia.service_account_id = acting.id)
       )
   `;
   let added = 0;
@@ -177,7 +181,7 @@ export const backfillClaimAssignees = async (db = sql): Promise<number> => {
       const inserted = await tx`
         INSERT INTO spaces.item_assignees (item_id, user_id, service_account_id)
         SELECT tw.item_id, u.id, sa.id
-        FROM spaces.task_work tw
+        FROM spaces.task_work tw JOIN spaces.items i ON i.id = tw.item_id AND i.completed_at IS NULL
         ${claimHolderJoins()}
         WHERE tw.item_id = ${itemId}::uuid AND tw.claim IS NOT NULL AND (u.id IS NOT NULL OR sa.id IS NOT NULL)
         ON CONFLICT DO NOTHING
