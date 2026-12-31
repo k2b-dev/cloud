@@ -46,8 +46,8 @@ export type JobLog = {
   suites: Suite[];
   results: Result[];
   red: RedTest[];
-  /** The time budget ran out: during which suite, when, and when the runner stopped it. */
-  budget?: { suite: string; at: number; stoppedAt?: number; endedItself: boolean };
+  /** The time budget ran out: during which suite, when, when the runner stopped it, and what the stopped test had printed. */
+  budget?: { suite: string; at: number; stoppedAt?: number; doubts: string[]; endedItself: boolean };
   /** Red things that belong to no test: a crash, a suite that failed without a red test, another failed step. */
   others: string[];
   green: boolean;
@@ -141,11 +141,12 @@ export const parseJobLog = (text: string): JobLog => {
       continue;
     }
     if (suite && line.startsWith(`##[error]Time budget exhausted during ${suite.name};`)) {
-      job.budget = { suite: suite.name, at, endedItself: false };
+      job.budget = { suite: suite.name, at, doubts: [], endedItself: false };
       continue;
     }
     if (job.budget && line === stoppedNotice(job.budget.suite, undefined)) {
       job.budget.stoppedAt = at;
+      job.budget.doubts = doubts;
       continue;
     }
     const itself = / ended by itself with exit code (\d+) after its time was up/.exec(line);
@@ -489,13 +490,14 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
   const suite = red.suites.findLast((candidate) => candidate.name === budget.suite);
   if (!suite) return unusable(`The log does not hold the start of ${budget.suite}, which was running at the limit.`);
   if (!budget.endedItself) {
-    const title = "The test that was stopped had not run longer than this machine explains";
+    const title = "The test that was stopped shows no error and had not run longer than this machine explains";
     const previous = red.results.findLast((result) => result.suite === suite.name);
     const ran = (budget.stoppedAt ?? 0) - (previous?.at ?? suite.at);
     // Bun runs the tests in the same order each time, so the green run knows which one came next.
     const next = usable.flatMap(({ log }) => {
       const results = log.results.filter((result) => result.suite === suite.name);
       const position = previous ? results.findIndex((result) => key(result) === key(previous)) : -1;
+      if (previous && results.findLastIndex((result) => key(result) === key(previous)) !== position) return [];
       const test = results[position + 1];
       const from = previous ? results[position]?.at : log.suites.find((candidate) => candidate.name === suite.name)?.at;
       return test && from !== undefined ? [{ name: test.name, ms: test.at - from }] : [];
@@ -514,9 +516,10 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       const usual = median(next.map((test) => test.ms));
       const most = slowest === undefined ? undefined : Math.max(stoppedNoiseMs, usual * slowest);
       points.push({
-        verdict: most === undefined ? "no answer" : ran > most ? "not met" : "met",
+        verdict: budget.doubts.length > 0 || (most !== undefined && ran > most) ? "not met" : most === undefined ? "no answer" : "met",
         title,
         details: [
+          ...budget.doubts.map((line) => `It had printed an error: ${line.trim().slice(0, 200)}`),
           `By the order of the green run it was "${next[0]!.name}". It had run for ${seconds(ran)}; usually it is done after ${seconds(usual)}.`,
           most === undefined
             ? `Fewer than ${leastTests} tests can be compared, so its expected time is not known.`

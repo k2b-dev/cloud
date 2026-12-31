@@ -384,6 +384,11 @@ describe("a job that reached its limit", () => {
   const stopped: [string, string, Verdict][] = [
     ["a test that ran longer than the machine explains", cutJob(60), "not met"],
     ["a log that does not say what was stopped", cutJob(30, []), "not met"],
+    [
+      "a stopped test that had printed an error",
+      cutJob(30, ["error: expect(received).toBe(expected)", stoppedNotice("@x/a two", undefined)]),
+      "not met",
+    ],
   ];
   test.each(stopped)("%s: %#", (_, text, verdict) => {
     expect(point(judge(text, greens), "The test that was stopped").verdict).toBe(verdict);
