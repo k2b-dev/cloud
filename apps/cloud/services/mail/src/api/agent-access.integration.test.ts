@@ -5,6 +5,7 @@ import { createAccess } from "@k2b/cloud/server";
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { createTestBrowserSignIn, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import * as settings from "@k2b/cloud/services/settings";
+import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import type { SQLQuery } from "bun";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
@@ -49,6 +50,9 @@ const userFor = (row: { id: string; uid: string }): User => ({
 });
 
 suite("Mail REST access for service-account credentials", () => {
+  // The tests share one owner, and a signed-in person has one budget per second whatever address the request comes from.
+  useTestSettings({ "security.rate_limit_per_second": 1000 });
+
   const suffix = crypto.randomUUID().slice(0, 8);
   const userIds: string[] = [];
   const accountIds: string[] = [];
