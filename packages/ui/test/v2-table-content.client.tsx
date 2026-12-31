@@ -110,7 +110,7 @@ const Foreign = () => (
         columns={[
           { title: "Order", cell: (row) => row.name },
           { title: "Customer", cell: (row) => row.customer },
-          { title: "Deeds", cell: (row) => (row.id === "a" ? <Layers name="inside" /> : "None") },
+          { title: "Deeds", width: { fixed: 420 }, cell: (row) => (row.id === "a" ? <Layers name="inside" /> : "None") },
         ]}
         phone={(row) => ({ lines: [row.name, row.customer], marks: row.id === "a" ? <Layers name="inside" /> : undefined })}
       />
