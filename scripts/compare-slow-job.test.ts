@@ -197,7 +197,7 @@ describe("a red test on a slow machine", () => {
   });
 
   test("a stretch of the job without a measured test is not met", () => {
-    const silent: Entry = { name: "brand new", seconds: 900 };
+    const silent: Entry = { name: "brand new", seconds: 1400 };
     const text = jobLog({
       suites: [
         { name: "@x/a one", tests: [...usualTests(0, 3), silent, atLimit] },
@@ -317,7 +317,7 @@ describe("logs that cannot be used", () => {
 });
 
 describe("a job that reached its limit", () => {
-  // Five times slower: 100 s for each ten tests, so the second suite is cut after 1,150 s.
+  // Four times slower: the first suite takes 800 s, and the second is cut after nine tests, 360 s.
   const cutJob = (after = 40, ending?: string[]) =>
     jobLog({
       suites: [
@@ -355,7 +355,7 @@ describe("a job that reached its limit", () => {
   });
 
   test("the weights count when a green run of the day shows a new cut", () => {
-    const report = judge(cutJob(30), [greens[0]!, usual("2026-12-30T02:00:00Z", "4/10")]);
+    const report = judge(cutJob(60), [greens[0]!, usual("2026-12-30T02:00:00Z", "4/10")]);
     const lost = point(report, lostTitle);
     expect(lost.verdict).toBe("met");
     expect(lost.details[0]).toContain("weight in scripts/test-weights.json: run 2 shows");
