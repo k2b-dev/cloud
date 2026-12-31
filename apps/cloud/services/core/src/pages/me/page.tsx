@@ -1,16 +1,17 @@
-import { type AuthContext, getLocale, isAppSessionActor, loadPendingApprovals } from "@k2b/cloud/server";
+import { type AuthContext, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
 import { accountsAppService, coreSettings, readAccountCategoryPolicy, webauthn } from "@k2b/cloud/services";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
-import { sharedWorkstationIdleSeconds } from "@k2b/cloud/services/session/shared-workstation";
 import { canManageAnyGroups, groupDisplayName, readThemePreferenceFromCookieHeader } from "@k2b/cloud/shared";
 import { getRuntimeContext, hasDedicatedRuntimeRoute, Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { keyboardPlatform } from "@k2b/ui";
 import { ssr } from "../../config";
+import { hasContactDetails, hasFreeIpaRequest } from "./account-conditions";
 import { accountCategoryWords, accountRoles, accountUserView } from "./account-view";
 import { type AccountMessages, accountMessages } from "./messages";
 import ProfileScreen from "./ProfileScreen.island";
 import { profileActionsUser } from "./profile-actions-user";
+import { sharedComputerSeconds } from "./shared-computer";
 
 /** The groups the first view of the profile shows; "All groups" shows the rest. */
 const GROUPS_FIRST = 6;
@@ -44,8 +45,6 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = accountMessages.resolve([locale]);
   // "All groups" adds the ones the person belongs to through another group
   const allGroups = c.req.query("groups") === "all";
-  // Only a browser session can mark its browser as a shared workstation; the mobile app's phone never is one.
-  const browserSession = !isAppSessionActor(c.get("actor"));
   // Every read of the first view is independent of the others: one round.
   const [
     categoryPolicy,
@@ -71,7 +70,7 @@ export default ssr<AuthContext>(async (c) => {
     screenPreferences.get(user.id),
     accountsAppService.user.group.list({ userId: user.id, recursive: false }).then((list) => list.items),
     allGroups ? accountsAppService.user.group.list({ userId: user.id, recursive: true }).then((list) => list.items) : Promise.resolve(null),
-    browserSession ? sharedWorkstationIdleSeconds() : Promise.resolve(null),
+    sharedComputerSeconds(c.get("actor")),
     coreSettings.get<number>(
       user.provider === "ipa"
         ? "user.account.ipa_expires_days"
@@ -84,9 +83,12 @@ export default ssr<AuthContext>(async (c) => {
   const freeIpaEnabled = Boolean(freeIpaEnabledRaw);
   const platform = keyboardPlatform(c.req.header("User-Agent") ?? "");
   const sharedWorkstation = idleSeconds === null ? undefined : { userId: user.id, minutes: Math.round(idleSeconds / 60) };
-  // A local account may ask for a FreeIPA account while the installation takes requests, and may always withdraw one.
-  const freeIpaOffered =
-    user.provider === "local" && ((requestsEnabled && freeIpaEnabled && categoryPolicy.freeipa.enabled) || pendingRequest !== null);
+  const freeIpaOffered = hasFreeIpaRequest(user, {
+    requestsEnabled,
+    freeIpaEnabled,
+    categories: categoryPolicy,
+    pending: pendingRequest !== null,
+  });
   const managed = canManageAnyGroups(user) ? user.manages : [];
   // Each group stands once, in the place of its strongest part: managed before member before inherited. The first view
   // shows the first six; "All groups" (always offered, as only it shows the inherited ones) shows every one.
@@ -155,7 +157,7 @@ export default ssr<AuthContext>(async (c) => {
           ...(user.accountExpires ? [{ label: t.validUntil, value: dates.formatDate(user.accountExpires, { locale }) }] : []),
         ]}
         contacts={
-          user.provider === "ipa"
+          hasContactDetails(user)
             ? [
                 { label: t.phone, value: user.ipa?.phone ?? t.notSet },
                 ...(user.ipa?.mobile && user.ipa.mobile !== user.ipa.phone ? [{ label: t.mobile, value: user.ipa.mobile }] : []),

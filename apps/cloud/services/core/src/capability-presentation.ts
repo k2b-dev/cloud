@@ -115,8 +115,18 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Skill",
           description: "Ein wiederverwendbarer Ablauf für den Assistenten mit eigenen Zugriffsrechten.",
         },
+        "account.setting": {
+          title: "Einstellung",
+          description: "Eine Einstellung des eigenen Kontos mit ihrem Ort auf den Kontoseiten.",
+        },
       },
       queries: {
+        "account.setting.search": {
+          title: "Einstellung des eigenen Kontos finden",
+          description:
+            "Findet, wo eine Einstellung des eigenen Kontos steht. Antwortet nur einer Person, die im Browser sucht; alle anderen erhalten eine leere Liste.",
+          searchTags: { profile: { title: "Mein Konto", description: "Eine Einstellung deines Kontos finden." } },
+        },
         "code.readable": {
           title: "Code-Leserechte prüfen",
           description: "Prüft aktuelle Leserechte für die Zustellung eines Code-Ereignisses.",

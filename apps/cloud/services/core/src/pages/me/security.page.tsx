@@ -6,6 +6,7 @@ import { Layout } from "@k2b/cloud/ssr";
 import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
 import { approvalAvailability } from "../app-approval/availability";
+import { hasApprovalDevices } from "./account-conditions";
 import { accountUserView } from "./account-view";
 import { accountEvent } from "./activity-labels";
 import { activityHref } from "./activity-query";
@@ -109,7 +110,7 @@ export default ssr<AuthContext>(async (c) => {
         freeIpaEnabled={Boolean(freeIpaEnabledRaw)}
         passkeys={passkeys}
         devices={
-          isAdmin || availability === "configured"
+          hasApprovalDevices(user, availability)
             ? {
                 initial: devices,
                 availability,

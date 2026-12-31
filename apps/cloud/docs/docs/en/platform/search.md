@@ -703,6 +703,8 @@ once someone types their word. The translated title names the row; the tag,
 aliases, title, and app name are search words. Translate tag titles in
 `presentation.translations` under `searchTags`. Write aliases in German and
 English, for example `"tabelle"` and `"table"`, because aliases are not translated.
+Core's `profile` tag is the exception: a setting of the account is a place to
+open, not content to insert, so no composer lists it.
 
 Name a tag that stands for one kind of resource after that Resource Type's
 local ID, for example the tag `note` for `notebooks.note` and `contact` for
@@ -994,6 +996,7 @@ restores the global search without reopening the dialog.
 | --- | --- | --- |
 | Assistant project | `assistant.project` with the public project ID | Your chats in the selected project, matched by title and message content |
 | Mail mailbox | `mail.mailbox` with the public mailbox ID | Messages and attachments in that mailbox, newest first |
+| My account | Core with the tag `profile` (also `#profile` and `#profil`) | The settings of your own account, by name and page. A person in the browser or in the mobile app finds them; API keys, OAuth clients, the Assistant and background work get none |
 | Accounts | Accounts app context | Groups; administrators can also find users and service accounts |
 
 Project and mailbox scopes are hidden contexts, not additional discoverable
