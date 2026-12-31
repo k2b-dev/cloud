@@ -1,18 +1,19 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { type CapabilityActionCallReview, CapabilityActionCallReviewSchema, type CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { createAccess, type Principal } from "@k2b/cloud/server";
-import { accounts } from "@k2b/cloud/services";
+import { createAccess, createPermissionContext, type PermissionLevel, type Principal, type RequestAuthority } from "@k2b/cloud/server";
+import { accounts, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { contactsCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { contactBook } from "../permissions";
 import { CONTACT_BOOK_RESOURCE_TYPE, CONTACTS_APP_ID } from "./access";
 
 const suite = suiteFor("database", "nats", "valkey");
 setDefaultTimeout(30_000);
 
-type Grants = [Principal, "read" | "write" | "admin"][];
+type Grants = [Principal, PermissionLevel][];
 type Book = { id: string; shortId: string };
 
 suite("who gains and who loses access when a contact moves", () => {
@@ -50,6 +51,44 @@ suite("who gains and who loses access when a contact moves", () => {
     bookIds.push(row!.id);
     await share(row!.id, grants);
     return { id: row!.id, shortId };
+  };
+
+  /** An API key of a book, without an entry there, and what signs in with it. */
+  const keyOf = async (bookId: string) => {
+    const account = await serviceAccounts.createResourceBound({
+      name: "Key without an entry",
+      appId: CONTACTS_APP_ID,
+      resourceType: CONTACT_BOOK_RESOURCE_TYPE,
+      resourceId: bookId,
+    });
+    if (!account.ok) throw new Error(account.error.message);
+    accountIds.push(account.data.id);
+    const actor = await accounts.users.get({ id: mia.userId });
+    if (!actor) throw new Error("Missing fixture user");
+    const key = await serviceAccountCredentials.createResourceApiToken({
+      serviceAccountId: account.data.id,
+      actor,
+      name: "Export",
+      scopes: ["write"],
+    });
+    if (!key.ok) throw new Error(key.error.message);
+    const principal: Principal = { type: "service_account", serviceAccountId: account.data.id };
+    return {
+      principal,
+      revoke: () => serviceAccountCredentials.revoke({ credentialId: key.data.credential.id, actor }),
+      signIn: async (): Promise<RequestAuthority | null> => {
+        const signedIn = await serviceAccountCredentials.authenticateApiToken(key.data.token);
+        if (!signedIn) return null;
+        const { serviceAccount, delegatedUser, credential } = signedIn;
+        const scopes = credential.scopes ?? [];
+        return {
+          actor: { kind: "service_account", serviceAccount, delegatedUser, scopes, credentialId: credential.id },
+          accessSubject: principal,
+          credentialKind: "api_key",
+          scopes,
+        };
+      },
+    };
   };
 
   let mia: Principal & { type: "user" };
@@ -268,6 +307,134 @@ suite("who gains and who loses access when a contact moves", () => {
     // The way back lets the key read the contact, which it could not in the public book.
     expect(says(await question(open, own))).toContain("Newly shared with: Key of the book (1).");
   });
+
+  test("a key without an entry reads only its own book while that is public, so a move changes its access", async () => {
+    const shared: Grants = [
+      [mia, "admin"],
+      [{ type: "public" }, "read"],
+    ];
+    const [own, other] = [await book(shared), await book(shared)];
+    expect((await question(own, other)).ask).toBeUndefined();
+    await keyOf(own.id);
+    for (const review of [await question(own, other), await question(other, own)]) {
+      expect(review.ask).toBe("changes_access");
+      // The members of the book do not see this key, so the question does not name it.
+      expect(says(review)).toEqual(["The two books are shared differently, so who can see or change the contact may change."]);
+      expect(JSON.stringify(review)).not.toContain("Key without an entry");
+    }
+  });
+
+  test("asks whenever the permission rule of Contacts gives anybody other rights in the other book", async () => {
+    // The same numbers in every run.
+    let state = 7428;
+    const below = (limit: number): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      const mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+    };
+    const LEVELS = [null, null, "none", "read", "write"] as const;
+    const entry = (principal: Principal): Grants => {
+      const level = LEVELS[below(LEVELS.length)]!;
+      return level ? [[principal, level]] : [];
+    };
+
+    const [inGroup, inNestedGroup] = [await person("Cleo Example"), await person("Dana Example")];
+    const inner = await group("Inner", { people: [inNestedGroup.userId] });
+    const outer = await group("Outer", { people: [inGroup.userId], groups: [inner.groupId] });
+    const [created] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
+      VALUES (${`code:example.item:${crypto.randomUUID()}`}, 'code') RETURNING id`;
+    accountIds.push(created!.id);
+    const code = await serviceAccounts.get({ id: created!.id });
+    if (!code) throw new Error("Missing Code account");
+    const codeAccount: Principal & { type: "service_account" } = { type: "service_account", serviceAccountId: code.id };
+    const keyOfThirdBook = await keyOf((await book([[mia, "admin"]])).id);
+    const signedInAs = async (principal: Principal & { type: "user" }): Promise<RequestAuthority> => {
+      const user = await accounts.users.get({ id: principal.userId });
+      if (!user) throw new Error("Missing fixture user");
+      return { actor: { kind: "user", user }, accessSubject: principal, credentialKind: "session", scopes: [] };
+    };
+    const everybody: Record<string, RequestAuthority | null> = {
+      "a person": await signedInAs(anna),
+      "a person without an entry": await signedInAs(ben),
+      "somebody in a group": await signedInAs(inGroup),
+      "somebody in a nested group": await signedInAs(inNestedGroup),
+      "a Code account": {
+        actor: { kind: "service_account", serviceAccount: code, delegatedUser: null, scopes: ["write"] },
+        accessSubject: codeAccount,
+        credentialKind: "invocation",
+        scopes: ["write"],
+      },
+      "a key of a third book": await keyOfThirdBook.signIn(),
+    };
+    const rights = async (authority: RequestAuthority | null, { id }: Book) => {
+      if (!authority) return "none";
+      const permissions = createPermissionContext(authority);
+      const [write, read] = await Promise.all([
+        permissions.require(contactBook, id, "write"),
+        permissions.require(contactBook, id, "read"),
+      ]);
+      return write.ok ? "write" : read.ok ? "read" : "none";
+    };
+
+    const results: { pair: number; changed: string[]; hidden: boolean; ask: CapabilityActionCallReview["ask"] }[] = [];
+    for (let pair = 0; pair < 40; pair += 1) {
+      const [from, to] = await Promise.all([book([[mia, "admin"]]), book([[mia, "admin"]])]);
+      const [oldKey, newKey, revokedKey] = await Promise.all([keyOf(from.id), keyOf(to.id), keyOf(from.id)]);
+      await revokedKey.revoke();
+      const keys: Principal[] = [oldKey.principal, newKey.principal, revokedKey.principal];
+      const principals: Principal[] = [
+        { type: "public" },
+        { type: "authenticated" },
+        anna,
+        inner,
+        outer,
+        codeAccount,
+        keyOfThirdBook.principal,
+        ...keys,
+      ];
+      // Most entries are the same in both books, because otherwise every pair would differ at the first look.
+      const other = below(2) === 0 ? below(principals.length) : -1;
+      const grants = principals.map((principal, position) => {
+        // Half of the keys lost their entry, so that in some pairs nothing but the rights of such a key changes.
+        if (keys.includes(principal) && below(2) === 0) return [[], []] as const;
+        const before = entry(principal);
+        return [before, position === other ? entry(principal) : before] as const;
+      });
+      await Promise.all([
+        share(
+          from.id,
+          grants.flatMap(([before]) => before),
+        ),
+        share(
+          to.id,
+          grants.flatMap(([, after]) => after),
+        ),
+      ]);
+      const all = { ...everybody, "a key of the old book": await oldKey.signIn(), "a key of the new book": await newKey.signIn() };
+      expect(await revokedKey.signIn()).toBeNull();
+      const changed = await Promise.all(
+        Object.entries(all).map(async ([name, authority]) => {
+          const [before, after] = await Promise.all([rights(authority, from), rights(authority, to)]);
+          return before === after ? [] : [name];
+        }),
+      );
+      const hidden = other === -1 && grants.slice(-keys.length).every(([before]) => before.length === 0);
+      results.push({ pair, changed: changed.flat(), hidden, ask: (await question(from, to)).ask });
+    }
+
+    expect(results.filter(({ changed, ask }) => changed.length > 0 && ask !== "changes_access")).toEqual([]);
+    // The pairs reach every kind of account whose rights a move can change, and some pairs change nothing.
+    expect(new Set(results.flatMap(({ changed }) => changed))).toEqual(
+      new Set([
+        ...Object.keys(everybody).filter((name) => name !== "a key of a third book"),
+        "a key of the old book",
+        "a key of the new book",
+      ]),
+    );
+    expect(results.some(({ ask }) => ask === undefined)).toBe(true);
+    // Here the entries of both books are the same, and only a key without an entry has other rights.
+    expect(results.some(({ changed, hidden }) => hidden && changed.length > 0)).toBe(true);
+  }, 60_000);
 
   test("names a book that everybody can read, and a service account", async () => {
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)

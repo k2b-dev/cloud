@@ -92,8 +92,10 @@ arguments for a move, `{ book, targetBookId, contactId, expectedUpdatedAt }`.
 If the two books are shared with different people, the question says with whom
 the contact is newly shared and with whom it is no longer shared. If it is no
 longer shared with somebody, the question also names everyone it is shared with
-after the move. An agent then always asks, whatever is set
-for it.
+after the move. An API key that lost its entry in its own address book still
+reads that book while it is public, but no other one. If access changes for such
+a key, the question says that access may change, without the name of the key. In
+all these cases an agent asks, whatever is set for it.
 See [Action targets](/en/docs/platform/capabilities#name-the-resource-an-operation-acts-on).
 
 ## Connect automations to an address book

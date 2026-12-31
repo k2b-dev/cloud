@@ -117,7 +117,8 @@ const moveTexts = {
 /**
  * The question before a move, or only that access changes if `who` is missing. It says with whom the contact is shared and
  * not who has access: somebody in a group that is no longer named can keep access in another way. When somebody is no
- * longer named, it therefore also says with whom the contact is shared afterwards.
+ * longer named, it therefore also says with whom the contact is shared afterwards. If access changes for somebody whom it
+ * may not name, it says that access may change.
  */
 export const contactMoveReview = (
   locale: string | undefined,
@@ -158,7 +159,7 @@ export const contactMoveReview = (
       book: { kind: "place", title: line(move.book.title), ref: { type: "contacts.book", id: move.book.id } },
     },
     ...(differs ? { ask: "changes_access" as const } : {}),
-    consequences: [...(named.length > 0 ? named : differs ? [{ text: t.differs }] : []), { text: t.loses }],
+    consequences: [...named, ...(differs && (named.length === 0 || who?.unnamed) ? [{ text: t.differs }] : []), { text: t.loses }],
     // Nobody can remember this action. The value makes Cloud ask again if the readers change after the question.
     ...(who ? { scope: `readers:${who.revision}` } : {}),
     links: move.links,
