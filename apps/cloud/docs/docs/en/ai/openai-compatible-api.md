@@ -3,7 +3,7 @@ title: OpenAI-compatible API
 navTitle: OpenAI-compatible API
 section: AI
 order: 1025
-description: Connect external text clients to your allowed Assistant models with a models-only API key.
+description: Use your allowed Assistant models in external text clients that have a models-only API key. No new keys of this kind can be created.
 tags: [ai, models, api, authentication, streaming]
 updated: 2026-12-30
 ---
@@ -22,11 +22,12 @@ An administrator must enable **OpenAI-compatible API** in AI settings
 (`ai.openai_api_enabled`, off by default). You also need
 [access to a chat model](/en/docs/ai/models-and-providers#add-models-and-variants).
 
-Under **My account → API keys**, create a key with the access
-**AI models only**. Cloud asks you to confirm your sign-in first, so `cld` cannot create
-the key.
+This API accepts only a key with the access **AI models only**. Nobody can create such a
+key any more, neither on the page **Service accounts** nor with `cld`, and the
+[changeover to one account for each API key](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+ended the older ones. Until the API accepts the keys of service accounts, no new client
+can connect.
 
-Store the token when it is shown; Cloud returns it only once.
 **Assistant settings → API access** shows the base URL and your model IDs.
 Configure the client with:
 
@@ -57,13 +58,9 @@ EOF
 
 ## Connect a machine account
 
-A new key only for AI models belongs to a person. The administration no longer creates such
-keys for a [service account of the organization](/en/docs/identity/service-accounts), and a
+The administration does not create keys only for AI models for a [service account of the organization](/en/docs/identity/service-accounts), and a
 usual key or an OAuth access token of such an account cannot call this API. The changeover to
 one account for each API key has ended the older ones; they stay in the list of keys as ended.
-
-A program without a person therefore needs the personal models-only key of someone who
-answers for its costs.
 
 ## Request fields
 
@@ -197,8 +194,8 @@ turns AI off during the request.
 
 ## Key isolation and revocation
 
-Models-only keys carry the reserved `ai:inference` purpose. Only the creation of a
-personal key issues it, through `access: "models"`. The Models API accepts exactly that purpose, with
+Models-only keys carry the reserved `ai:inference` purpose. No page, route or command
+creates a key with it any more. The Models API accepts exactly that purpose, with
 no other scopes. Resource-bound credentials cannot receive it.
 Central authentication rejects it on every other Cloud surface; only this
 endpoint authenticates it directly. Other scopes alongside it do not bypass
@@ -206,7 +203,7 @@ the rejection. Its secret is stored with a separate hash, so applications on
 an older `@k2b/cloud` version, which do not know the scope, reject the key
 instead of granting full access.
 
-Revoke the key like any personal key in your profile. In a terminal,
+Delete the key like any other key on the page **Service accounts**. In a terminal,
 `cld account service-accounts list` shows the account of the key, and
 `cld account service-accounts remove-key <account-id> --yes` ends the key.
 For machines, revoke the key in Accounts or disable its service account.

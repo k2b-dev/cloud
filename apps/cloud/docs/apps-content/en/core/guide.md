@@ -41,19 +41,13 @@ your account.
 
 ## Review devices and recent sign-ins
 
-Open **Security & devices** (`/me/security`) to review passkeys, paired
-devices, and personal API keys. **Paired devices** lists authenticators such
+Open **Security & devices** (`/me/security`) to review passkeys and paired
+devices. **Paired devices** lists authenticators such
 as [Cloud Login](/en/apps/cloud-login). Phones running the Cloud app have
 separate sessions. See [Pair and manage devices](/en/docs/accounts/devices).
 
-To add a passkey or create an API key, use a browser and sign in again if
-prompted. Before removing a sign-in method, make sure another one works.
-Apps that use a revoked API key immediately lose access through that key.
-
-Choose what a new API key may do. **Everything you may do** reads and changes
-data in your name, in every app; a few steps, such as creating another key,
-still need you in the browser. **AI models only** asks the AI and sees none of
-your data.
+To add a passkey, use a browser and sign in again if prompted. Before removing a
+sign-in method, make sure another one works.
 
 **Connect a tool** asks what you work with: the terminal, Codex, or Claude Code.
 It then shows the two commands for it. **Another tool, or with an API key** shows
@@ -62,6 +56,13 @@ the address for other tools and the commands that use a key.
 Open **Activity** and set **Kind** to **Sign-ins and changes**. Widen
 the time range to **Last 90 days** if an older event is missing. To review
 a request that is waiting for your decision, choose **Open approvals**.
+
+## Give a program access
+
+Open **Service accounts** (`/me/service-accounts`) to create an account for a
+form, a backup or a script, together with its API key. You decide whether it
+reaches only what you add it to, or everything you may do. See
+[Let a program work for you](/en/docs/accounts#let-a-program-work-for-you).
 
 ## Find a missing notification
 

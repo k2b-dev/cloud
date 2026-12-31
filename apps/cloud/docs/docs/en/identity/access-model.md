@@ -19,7 +19,7 @@ Cloud uses five words and three rules to explain access.
 | **Account** | A person or a service account. A service account belongs to a program. The organization, an object such as a mailbox, or a person owns it. A person can also own an account [with rights of its own](#give-a-program-less-than-you-have). |
 | **Group** | Many accounts together. |
 | **Permission** (German: **Recht**) | An account or group, a level, and an object. The levels are **View**, **Edit**, and **Manage** (German: **Ansehen**, **Bearbeiten**, **Verwalten**). |
-| **API key** | On an account, another sign-in that may do what that account may do. A personal key only for AI models reaches nothing else. For an account of the organization, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no other account. The key can also enter other apps that are open to all signed-in people, but there it can only read what is public, and gets what is shared with its account. Cloud stores it on a resource-bound account of that object. |
+| **API key** | On an account, another sign-in that may do what that account may do. An older key only for AI models reaches nothing else, and nobody can create one any more. For an account of the organization, an OAuth client ID and secret are the other form. On an object, a key may do one thing on that object and acts for no other account. The key can also enter other apps that are open to all signed-in people, but there it can only read what is public, and gets what is shared with its account. Cloud stores it on a resource-bound account of that object. |
 | **Manifest** | The app's declaration (`defineApp`): what it offers and needs from the platform. Deploying the app grants its declared platform permissions; a few, such as reading other apps' mail, also need an operator's grant. |
 
 ## Three rules
@@ -82,8 +82,9 @@ The account is not the person. It cannot open their drafts, chats, or settings,
 it is in no group, it gets nothing from "all signed-in people", and it cannot
 create an object at the top level, such as a Space.
 
-There is no dialog yet to create such an account or to add it to an object. For
-the route that creates one and the functions that add it to an object, see
+A person creates such an account under
+[**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you).
+For the functions with which your application adds it to an object, see
 [An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 
 ## Groups inside groups

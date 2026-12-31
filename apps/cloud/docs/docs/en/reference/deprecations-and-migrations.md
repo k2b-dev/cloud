@@ -10,6 +10,29 @@ updated: 2026-12-30
 
 # Deprecations and migrations
 
+## The page and the routes for personal API keys
+
+**Breaking:** The page **API keys** in a person's own account is gone. Each API key belongs to
+a service account, and the page **Service accounts** (`/me/service-accounts`) shows the
+accounts with their keys. `/me/security?view=keys` and `/me/developer` lead there.
+
+| Before | Now |
+| --- | --- |
+| `GET /api/me/api-keys` | `GET /api/me/service-accounts` |
+| `POST /api/me/api-keys` | `POST /api/me/service-accounts` with `"access": "owner"` for a key that opens everything the person may do |
+| `DELETE /api/me/api-keys/<key>` | `DELETE /api/me/service-accounts/<account>/keys/<key>` ends the key, `DELETE /api/me/service-accounts/<account>` deletes the account too |
+
+- **The old routes answer `410`** with the code `API_KEYS_MOVED` and a message that names the
+  page. An older account plugin of `cld` shows this message when somebody runs
+  `cld account api-keys`. Updating `cld` alone does not change it: see
+  [Commands for your own service accounts](#commands-for-your-own-service-accounts).
+- **Nobody can create a key only for AI models any more.** `POST /api/me/service-accounts` has
+  no such choice. A new key for an account whose last key was only for AI models opens
+  everything that the account may do.
+- **`@k2b/cloud/contracts`** no longer exports `CreateUserApiKeySchema`, `CreateUserApiKey`,
+  `CreateUserApiKeyResponseSchema` and `CreateUserApiKeyResponse`. Use
+  `CreatePersonServiceAccountSchema` and `CreatePersonServiceAccountResponseSchema`.
+
 ## Metrics tokens are service accounts
 
 **Breaking:** The routes `/api/gateway/metrics/tokens` and the commands `cld admin metrics tokens`
@@ -21,6 +44,9 @@ to the metrics.
 | `cld admin metrics tokens list` | `cld service-accounts ls gateway-ops.metrics cloud` |
 | `cld admin metrics tokens create <name>` | `cld service-accounts add gateway-ops.metrics cloud --name <name>`. The key ends after 90 days; `--expires never` creates one without an end |
 | `cld admin metrics tokens revoke <id> --yes` | `cld service-accounts rm gateway-ops.metrics cloud <account-id> --yes` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version.
 
 The old routes answer `410` and name the new command. In your own program, use the
 [routes for the service accounts of an object](/en/docs/identity/resource-api-keys)
@@ -35,11 +61,14 @@ no scopes. See [Scrape platform metrics](/en/docs/operations/observability#scrap
 **Breaking:** `cld account api-keys` is gone. `cld account service-accounts` lists the
 service accounts that you created, those with rights of their own too.
 
+These commands come with the account plugin, and a new `cld` leaves an installed plugin as it
+is. Update it for each profile with `cld plugins update account`.
+
 | Before | Now |
 | --- | --- |
 | `cld account api-keys list` | `cld account service-accounts list` |
 | `cld account api-keys revoke <key> --yes` | `cld account service-accounts remove-key <account-id> --yes` ends the key and keeps the account. Nobody can sign in with it until it gets a new key. `cld account service-accounts delete <account-id> --yes` deletes both |
-| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → API keys** (`/me/security?view=keys`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
+| `cld account api-keys create <name>` | Create an account with its key in the browser, under **My account → Service accounts** (`/me/service-accounts`). `list` prints the address of your Cloud. The old command had stopped working with every sign-in of `cld`, because a new key needs a confirmed browser sign-in |
 
 The new commands take the ID of the account, not the ID, the prefix, or the name of the key.
 With `--json`, `list` answers `items` and `pagination`. Each item is an account with its
@@ -61,7 +90,8 @@ See [Service accounts of a person](/en/docs/identity/service-accounts#service-ac
 
 **Breaking:** The accounts of the kinds `agent` and `standalone` are one sort now: service
 accounts of the organization. No command, page, or administrator route asks for the kind any
-more.
+more. The new commands come with the admin plugin. Update it for each profile with
+`cld plugins update admin`.
 
 | Before | Now |
 | --- | --- |
@@ -185,7 +215,7 @@ A person creates an account with rights of its own over
   an error in every application except Core. So do
   `serviceAccountCredentials.createApiToken()` and
   `serviceAccountCredentials.replaceApiKey()` for an account of a person. There is no
-  replacement. Send the person to the page **API keys** in their settings, or keep an
+  replacement. Send the person to the page **Service accounts** in their settings, or keep an
   account at an object of your application with
   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
 - **Your application stores work for an account of a person with rights of its own.**
@@ -727,8 +757,8 @@ Cloud app sessions receive `403 BROWSER_SIGN_IN_REQUIRED` for those writes.
 An older browser sign-in receives `403 REAUTHENTICATE`.
 
 Automation that created personal API keys using an OAuth token or another API
-key must stop doing so. Create the key in **My account → API keys**
-(`/me/security?view=keys`) after signing in again in the browser, then provide it to the
+key must stop doing so. Create the key in **My account → Service accounts**
+(`/me/service-accounts`) after signing in again in the browser, then provide it to the
 integration through its credential store. Resource and standalone
 service-account keys keep their existing rules.
 
