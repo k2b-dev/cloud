@@ -11581,6 +11581,7 @@
    (`--k2-lines`, setting-room.ts) and opens over the next rows on focus. */
 .k2-ui .k2-field[data-setting] {
   --k2-spare: 0px;
+  --k2-lines: 1;
   position: relative;
   grid-template-columns: minmax(0, 1fr) 300px;
   grid-template-rows: 1fr auto auto 1fr;
@@ -11625,8 +11626,8 @@
   max-width: 100%;
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--k2-lines, 1);
-  line-clamp: var(--k2-lines, 1);
+  -webkit-line-clamp: var(--k2-lines);
+  line-clamp: var(--k2-lines);
   overflow: hidden;
   overflow-wrap: anywhere;
 }
@@ -11719,13 +11720,8 @@
   width: 168px;
   max-width: 100%;
 }
-/* Typing never makes a row taller: a text of several lines keeps the height it starts with (setting-room.ts), then it
-   scrolls. */
-.k2-ui .k2-field[data-setting] .k2-input[data-multiline] > textarea {
-  min-height: var(--k2-text-height, calc(var(--k2-rows) * 20px));
-  max-height: var(--k2-text-height, 200px);
-}
-/* so do tags: two lines of them, then they scroll */
+/* Typing never makes a row taller: tags have room for two lines, then they scroll. A text of several lines keeps the
+   height it starts with (setting-room.ts). */
 .k2-ui .k2-field[data-setting] > .k2-input[data-tags] {
   height: 64px;
   align-content: flex-start;

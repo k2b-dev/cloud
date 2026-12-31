@@ -9,8 +9,7 @@ const texts = ":scope > .k2-field-message[data-error] > span, :scope > .k2-field
 /** Gives a row's texts as many whole lines as their place has, and makes those that are cut readable. */
 export const fitRoom = (row: HTMLElement) => {
   const field = row.querySelector("textarea");
-  if (field?.offsetHeight && !row.style.getPropertyValue("--k2-text-height"))
-    row.style.setProperty("--k2-text-height", `${field.offsetHeight}px`);
+  if (field?.offsetHeight && !field.style.maxHeight) field.style.minHeight = field.style.maxHeight = `${field.offsetHeight}px`;
   const found = row.querySelectorAll<HTMLElement>(texts);
   if (!found.length || !row.clientWidth) return;
   const style = getComputedStyle(row);
