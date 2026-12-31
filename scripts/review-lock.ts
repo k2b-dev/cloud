@@ -8,8 +8,9 @@
  *
  * ci.yml runs it only in the merge queue: before the tests, and again before `gate` turns green. The queue tests a
  * commit of its own, so the statuses are on the head commit of each pull request. The critical paths come from
- * `factory.json` on main, also for a line, so a pull request cannot loosen its own check. Whatever this script cannot
- * read counts as not allowed.
+ * `factory.json` on main. For a line, those of `factory.json` on that line count as well: the two lists add up, so a
+ * line can add paths and never remove one of main. Both are read from the branches, so a pull request cannot loosen its
+ * own check. Whatever this script cannot read counts as not allowed.
  *
  * The workflow and this script are those of the queue entry. That lets a revert of the lock land the normal way. It
  * also means the lock is no protection against somebody who may write here and removes it on purpose.
@@ -72,10 +73,11 @@ const request = async <T>({ apiUrl, token, retryMs = 2000 }: Landing, path: stri
   }
 };
 
-const criticalPaths = async (landing: Landing): Promise<Bun.Glob[]> => {
-  const file = await request<{ content: string }>(landing, `repos/${landing.repo}/contents/factory.json?ref=refs/heads/main`).catch(
+/** The list on one branch. Every problem names the branch, so that the reader knows which list to repair. */
+const criticalPaths = async (landing: Landing, branch: string): Promise<Bun.Glob[]> => {
+  const file = await request<{ content: string }>(landing, `repos/${landing.repo}/contents/factory.json?ref=refs/heads/${branch}`).catch(
     (error: Error) => {
-      throw error.cause === 404 ? new Error("main has no factory.json, which names the critical paths") : error;
+      throw error.cause === 404 ? new Error(`${branch} has no factory.json, which names the critical paths`) : error;
     },
   );
   let critical: unknown;
@@ -85,7 +87,7 @@ const criticalPaths = async (landing: Landing): Promise<Bun.Glob[]> => {
     // The check below reports a file that is no JSON object.
   }
   if (!Array.isArray(critical) || !critical.every((pattern) => typeof pattern === "string"))
-    throw new Error('factory.json on main has no list "critical" of paths');
+    throw new Error(`factory.json on ${branch} has no list "critical" of paths`);
   return critical.map((pattern) => new Bun.Glob(pattern));
 };
 
@@ -151,7 +153,9 @@ export const reviewLock = async (landing: Landing): Promise<string[]> => {
   const [, branch, own] = queueRef.exec(landing.ref) ?? [];
   if (!branch || !own) throw new Error(`${landing.ref || "this run"} is no branch of the merge queue`);
   const numbers = new Set([Number(own), ...(landing.carried ? await carriedPulls(landing, branch) : [])]);
-  const critical = await criticalPaths(landing);
+  const critical: Bun.Glob[] = [];
+  // One after the other, so that the message is about main when both lists are broken.
+  for (const source of new Set(["main", branch])) critical.push(...(await criticalPaths(landing, source)));
   return (await Promise.all([...numbers].map((number) => finding(landing, branch, number, critical)))).flat();
 };
 
