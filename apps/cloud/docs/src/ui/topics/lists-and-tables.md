@@ -390,7 +390,7 @@ Use `Pending` above a table or a list for work that needs attention first. Each 
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
 - Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
-- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away, and the column headings stay in view.
+- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away.
 
 ```tsx
 <Pending
@@ -472,6 +472,8 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
 
+**Headings.** The column headings and the current group stay in view while the rows of a table scroll, wherever it stands in a `Pane`: directly, in a `Section`, or in elements of your own. They stand below what stays at the top of the column. An element of yours with `overflow: hidden` around the table takes them along, so use `overflow: clip` there. A browser without scroll timelines lets the headings of a table scroll away when the table scrolls sideways inside an element of yours. A table in the open details of a row keeps its headings below those of the table around it, unless that table scrolls sideways inside a `Section` or an element of yours: there they scroll away.
+
 **Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
 
 - With the keyboard, Tab reaches the line. The left and right arrow keys move it 8 px, with Shift 64 px. Home and End go to the limits, and Enter resets both columns.
@@ -479,6 +481,8 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - In a pane narrower than 480 px only a table with `createTableLayout` has lines to drag.
 - There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
 - Without `createTableLayout` the new widths last until the page loads again.
+
+**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows. A right-click, a long press and Shift+F10 open the same menu. The column keeps its room also while no row shown has entries, so nothing moves when one gets them. Leave `menu` out where no row ever has entries: the table then has no such column.
 
 **Selection.** Create one `createCollectionSelection({ ids, isDisabled, scope })` and pass `[...selection.selected()]` and `selection.replace` to the table. Tiles of the same data can share it.
 
@@ -502,7 +506,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - Add `lines: 2` to `virtual` when cells have two texts, and `initialKey` to open at one row.
 - On the phone every row is 56 px high, and a longer line is cut. With `phoneRowHeight: "auto"` in `virtual` the lines wrap, and each row is as high as its text. A number, such as `phoneRowHeight: 76` for a third line, is the exact height of every row.
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
-- Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.
+- Content above the table, such as a summary, goes into the same `Pane` and scrolls away.
 
 **Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it. An open list, or a field of yours that calls `event.preventDefault()` in its `onKeyDown`, takes the key first, in the row and in the details.
 

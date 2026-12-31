@@ -527,6 +527,12 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
       void import("./pane-head-scroll").then(({ watchHeadScroll }) => {
         if (!stopped) for (const pane of rolling) stops.push(watchHeadScroll(pane));
       });
+    // a table's headings stay in view by what its place has room for; loaded only for such a page
+    const tables = own<HTMLElement>(element, ".k2-table-scroll");
+    if (tables.length > 0)
+      void import("./table-room").then(({ watchTableRoom }) => {
+        if (!stopped) for (const table of tables) stops.push(watchTableRoom(table).stop);
+      });
     // a ProgressTray in the server's markup takes its place on the floating stack; loaded only for such a page
     const working = own<HTMLElement>(element, ".k2-tray");
     if (working.length > 0)
