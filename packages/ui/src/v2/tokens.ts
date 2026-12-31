@@ -17,8 +17,8 @@ export const typeRoles = {
   /** The one main statement or name. */
   lead: { size: 18, lineHeight: 24, weight: 600 },
   /**
-   * The one hero of a screen: the figure that answers a page's question (`Figures`), or the title of an error page
-   * (`ErrorScreen`).
+   * The number that people open a page to read (`Figures`), or the title of an error page (`ErrorScreen`). Most screens
+   * have neither.
    */
   figure: { size: 30, lineHeight: 34, weight: 600 },
 } as const;
