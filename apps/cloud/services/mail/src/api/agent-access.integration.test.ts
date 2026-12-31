@@ -16,6 +16,7 @@ import { MailboxListInputSchema } from "../capability-contracts";
 import { newShortId } from "../lib/short-id";
 import { withAuthority } from "../permissions.test-fixture";
 import { getMailboxAccess, grantMailboxAccess, updateMailboxAccess } from "../service/access";
+import { accountSorts, type Caller } from "../service/account-sorts.test-fixture";
 import type { MailRequestContext } from "../service/auth";
 import { loadAssignmentReviewChange } from "../service/capability-review-readers";
 import { listLapsedAssignees } from "../service/collaborators";
@@ -55,6 +56,7 @@ suite("Mail REST access for service-account credentials", () => {
   let mailboxId = "";
   let mailboxShortId = "";
   let owner: User;
+  const { addCaller, cleanUp } = accountSorts("mail-assignee");
 
   const insertAccount = async (name: string, boundMailboxId?: string, kind: "agent" | "standalone" = "agent") => {
     const [row] = boundMailboxId
@@ -161,6 +163,7 @@ suite("Mail REST access for service-account credentials", () => {
 
   afterAll(async () => {
     if (mailboxId) await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
+    await cleanUp();
     const delegated = await sql<{ id: string }[]>`
       SELECT id FROM auth.service_accounts WHERE delegated_user_id IN ${sql(userIds.length ? userIds : [crypto.randomUUID()])}`;
     for (const id of [...accountIds, ...delegated.map((account) => account.id)]) {
@@ -466,6 +469,137 @@ suite("Mail REST access for service-account credentials", () => {
       expect(after.map((row) => row.principal_id)).toEqual(Array(left).fill(owner.id));
       if (mode === "replace") expect(after).toEqual(before);
     });
+
+  const ownerContext = (): MailRequestContext => ({
+    actor: { kind: "user", user: owner },
+    accessSubject: { type: "user", userId: owner.id },
+    requestId: `mail-assignee-${suffix}`,
+  });
+  const asOwner = async <T>(path: string, method: string, body?: unknown) => {
+    const response = await call("owner-session", `/mailboxes/${mailboxShortId}${path}`, { method, body });
+    return { status: response.status, body: (await response.json()) as T };
+  };
+  type Page = { items: { id: string; conversationId?: string }[] };
+  type View = { id: string; revision: number; filter: { expression: unknown } };
+  const asking = (userId: string) => ({ expression: { type: "assignee" as const, userId }, sort: "newest" as const });
+  const share = async (caller: Caller, scope: "mailbox" | "assigned") => {
+    const granted = await grantMailboxAccess({
+      context: ownerContext(),
+      mailboxId,
+      principal: caller.principal,
+      permission: "write",
+      scope,
+    });
+    if (!granted.ok) throw new Error(granted.error.message);
+  };
+
+  // Everybody to whom a conversation can be assigned goes the whole way: preview, assign, find, keep as a view, remove, undo.
+  for (const sort of ["person", "own", "object", "other object", "organization", "agent"] as const)
+    for (const scope of ["mailbox", "assigned"] as const)
+      test(`an assignee can be assigned, found and kept in a view, in both spellings of the ID: ${sort}, ${scope}`, async () => {
+        const caller = await addCaller(
+          sort,
+          { shortId: mailboxShortId },
+          sort === "person" ? {} : { person: { id: owner.id, context: ownerContext() } },
+        );
+        await share(caller, scope);
+        const { shortId } = await conversationFixture(`Way ${sort} ${scope}`);
+        const name = caller.account?.name ?? "Anna Example";
+        const people = { people: [{ name, ...(caller.account ? {} : { userId: caller.id }) }] };
+        const offered = await asOwner<{ id: string }[]>(`/assignable-users?search=${encodeURIComponent(name)}`, "GET");
+        expect(offered.body.map(({ id }) => id)).toContain(caller.id);
+
+        const single = mailCapabilities.actions["conversation.assign"];
+        const batch = mailCapabilities.actions["conversation.assign.batch"];
+        const path = `/conversations/${shortId}/collaboration`;
+        const state = async () => (await asOwner<{ revision: number; assignees: { id: string }[] }>(path, "GET")).body;
+        const assigned = async () => (await state()).assignees.map(({ id }) => id);
+        const change = async (assigneeUserIds: string[]) =>
+          (await asOwner(path, "PATCH", { expectedRevision: (await state()).revision, assigneeUserIds })).status;
+
+        for (const ids of [[caller.id], [caller.id.toUpperCase()], [caller.id.toUpperCase(), caller.id]]) {
+          for (const mode of ["add", "replace"] as const) {
+            const one = single.input.parse({ conversationId: shortId, assigneeUserIds: ids, mode });
+            const many = batch.input.parse({ conversationIds: [shortId], assigneeUserIds: ids, mode });
+            for (const review of [await single.review(one, ownerCapability()), await batch.review(many, ownerCapability())])
+              expect(review).toMatchObject({ ok: true, data: { slots: { people } } });
+            const runs = [() => single.run(one, ownerCapability()), () => batch.run(many, ownerCapability())];
+            for (const run of runs) {
+              expect(await run()).toMatchObject({ ok: true, data: { receipt: { slots: { people } } } });
+              expect(await assigned()).toEqual([caller.id]);
+              expect(await change([])).toBe(200);
+              expect(await assigned()).toEqual([]);
+            }
+          }
+          // The change of one conversation, and undoing its removal.
+          expect(await change(ids)).toBe(200);
+          expect(await assigned()).toEqual([caller.id]);
+
+          for (const id of ids) {
+            const found = await asOwner<Page>("/search", "POST", asking(id));
+            expect(found.body.items.map((item) => item.conversationId)).toEqual([shortId]);
+            const search = mailCapabilities.queries["conversation.search"];
+            const asked = await search.run(search.input.parse(asking(id)), ownerCapability());
+            expect(asked.ok && asked.data.data.map((item) => item.ref.id)).toEqual([shortId]);
+            for (const viewScope of ["private", "mailbox"] as const) {
+              const view = { name: `View ${crypto.randomUUID()}`, scope: viewScope, filter: asking(id) };
+              const created = await asOwner<View>("/saved-views", "POST", view);
+              expect([created.status, created.body.filter]).toEqual([200, asking(caller.id)]);
+              const updated = await asOwner<View>(`/saved-views/${created.body.id}`, "PATCH", {
+                expectedRevision: created.body.revision,
+                filter: asking(id),
+              });
+              expect([updated.status, updated.body.filter]).toEqual([200, asking(caller.id)]);
+              const listed = await asOwner<Page>(`/saved-views/${created.body.id}/conversations`, "GET");
+              expect(listed.body.items.map((item) => item.id)).toEqual([shortId]);
+            }
+          }
+
+          const removal = { assigneeUserIds: ids, mode: "remove" as const };
+          const removed = await batch.run(batch.input.parse({ ...removal, conversationIds: [shortId] }), ownerCapability());
+          expect(removed).toMatchObject({ ok: true, data: { receipt: { slots: { people } } } });
+          expect(await assigned()).toEqual([]);
+        }
+      });
+
+  test("a view asks only for somebody to whom a conversation can be assigned, and does not say why it refuses", async () => {
+    const mailbox = { shortId: mailboxShortId };
+    const code = await addCaller("code", mailbox);
+    await share(code, "mailbox");
+    const refused = [code.id, (await addCaller("organization", mailbox)).id, (await addCaller("person", mailbox)).id, crypto.randomUUID()];
+    const good = await asOwner<View>("/saved-views", "POST", { name: `Good ${suffix}`, scope: "mailbox", filter: asking(owner.id) });
+    const { shortId } = await conversationFixture("Refused");
+    const answers = new Set<string>();
+    for (const id of refused) {
+      const assigned = await asOwner("/conversations/assign", "POST", { conversationIds: [shortId], assigneeUserIds: [id], mode: "add" });
+      expect(assigned.status).toBe(400);
+      for (const scope of ["private", "mailbox"] as const)
+        answers.add(JSON.stringify(await asOwner("/saved-views", "POST", { name: `Bad ${suffix}`, scope, filter: asking(id) })));
+      answers.add(
+        JSON.stringify(
+          await asOwner(`/saved-views/${good.body.id}`, "PATCH", { expectedRevision: good.body.revision, filter: asking(id) }),
+        ),
+      );
+    }
+    expect([...answers]).toEqual([expect.stringContaining('"status":400')]);
+  });
+
+  test("an answer that names nobody does not call an unknown ID a person", async () => {
+    const { shortId } = await conversationFixture("Nobody named");
+    const batch = mailCapabilities.actions["conversation.assign.batch"];
+    const id = crypto.randomUUID();
+    const input = batch.input.parse({ conversationIds: [shortId], assigneeUserIds: [id], mode: "remove" });
+    for (const [locale, name] of [
+      ["en", "Unknown"],
+      ["de", "Unbekannt"],
+    ] as const) {
+      const run = await batch.run(input, { ...ownerCapability(), locale });
+      if (!run.ok) throw new Error(run.error.message);
+      expect(run.data.receipt?.slots?.["people"]).toMatchObject({ people: [{ name }] });
+      expect(run.data.summary).toContain(`(${name})`);
+      expect(JSON.stringify([run.data.receipt, run.data.summary])).not.toContain(id);
+    }
+  });
 
   for (const kind of ["agent", "standalone"] as const) {
     test(`${kind}: a person grants and assigns the named account; its token accesses only assigned conversations, within scopes and until revoked`, async () => {

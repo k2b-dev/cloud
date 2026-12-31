@@ -684,7 +684,7 @@ cld --json mail reminder cancel <conversation-id> --revision <revision>
 
 ## Save filtered views
 
-Saved-view filters use the same bounded collaboration filter contract as the Mail app. Pass JSON or YAML through a file or stdin:
+Saved-view filters use the same bounded collaboration filter contract as the Mail app. An `assignee` in a filter can be any person or service account to whom a conversation in this mailbox can be assigned. Pass JSON or YAML through a file or stdin:
 
 ```bash
 cld --json mail saved-view create "My action queue" --scope private --filter-file filter.yml

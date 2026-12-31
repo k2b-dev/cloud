@@ -3237,7 +3237,7 @@ describe("mail capabilities", () => {
     );
     expect(reviewed).toMatchObject({ ok: false, error: { code: "BAD_INPUT", status: 400 } });
     if (reviewed.ok) throw new Error("Expected assignment review rejection");
-    expect(reviewed.error.message).toContain("Zuständige müssen aktive Benutzer");
+    expect(reviewed.error.message).toContain("Zuständige müssen aktive Personen oder Dienstkonten");
     // the action itself marks its German rejection as localized (`localizedRejection`), so the localizer keeps it
     expect(reviewed.error).toMatchObject({ localized: true });
     spyOn(conversationAssignments, "assignConversation").mockResolvedValue(

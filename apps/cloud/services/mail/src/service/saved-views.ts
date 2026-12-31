@@ -15,7 +15,7 @@ import { MAIL_SEARCH_MATCHES_NOTHING, mailSearchReferences, replaceMailSearchRef
 import { mailboxStillOpen, requireMailboxPermission } from "./access";
 import { type MailRequestContext, type PersonalPrincipal, personalPrincipal } from "./auth";
 import { lockMailboxForCollaboration } from "./collaboration";
-import { hasCurrentMailboxUserPermission } from "./collaborators";
+import { currentEligibleAssigneeIds } from "./collaborators";
 import * as messages from "./messages";
 import * as publicResources from "./public-resources";
 import * as search from "./search";
@@ -179,16 +179,11 @@ const validateFilterReferences = async (params: {
     `;
     if (!folder) return fail(err.badInput("Saved view folder must belong to this mailbox"));
   }
-  for (const userId of userIds) {
-    const allowed = await hasCurrentMailboxUserPermission({
-      mailboxId: params.mailboxId,
-      db: params.db,
-      userId,
-      minimumPermission: "write",
-    });
-    if (!allowed) return fail(err.badInput("Saved view assignee must have current write access to this mailbox"));
-  }
-  return ok();
+  // Whoever can be assigned here can stand in a view.
+  const eligible = await currentEligibleAssigneeIds({ mailboxId: params.mailboxId, userIds: [...userIds], db: params.db });
+  return userIds.isSubsetOf(eligible)
+    ? ok()
+    : fail(err.badInput("Saved view assignee must be a person or service account that can be assigned in this mailbox"));
 };
 
 /** Views for the whole mailbox, and the private ones of this person or account. */

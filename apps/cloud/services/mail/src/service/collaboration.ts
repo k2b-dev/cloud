@@ -346,7 +346,7 @@ export const listAssignmentPeople = async (
   `;
   const ids = new Set(assigned.map((row) => row.id));
   return listAssigneeCollaborators(
-    params.userIds.map((id) => id.toLowerCase()).filter((id) => ids.has(id)),
+    params.userIds.filter((id) => ids.has(id)),
     db,
   );
 };
@@ -939,8 +939,7 @@ export const applyConversationAssignments = async (params: {
       params.expectedRevision === undefined)
   )
     return fail(err.badInput("Unassigned-only assignment requires one conversation, a revision, and a nonempty add"));
-  // An assignee ID counts the same in capital and small letters.
-  const userIds = [...new Set(params.assigneeUserIds.map((id) => id.toLowerCase()))];
+  const userIds = [...new Set(params.assigneeUserIds)];
   if (params.mode !== "replace" && userIds.length === 0) return fail(err.badInput("Add and remove require at least one user"));
   const requestedIds = [...new Set(params.conversationIds)];
   type ChangeEvent = NonNullable<CollaborationMutation<ConversationCollaboration>["event"]>;

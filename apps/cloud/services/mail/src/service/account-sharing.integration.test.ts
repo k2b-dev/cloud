@@ -427,7 +427,7 @@ suiteFor(
     ]);
   });
 
-  test("only its owner is offered an own account when a conversation is assigned", async () => {
+  test("the account of a person is offered only to its owner, to a program with all rights of the owner, and to the account itself", async () => {
     const { mailbox, colleague: manager, own, anna } = await shared();
     const program = await addCaller("owner", mailbox, { person: anna });
     const [editor, reader] = [await addCaller("person", mailbox), await addCaller("person", mailbox)];

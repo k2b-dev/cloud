@@ -38,7 +38,7 @@ const catalog = i18n.define({
       add: "Add",
       remove: "Remove",
       assignee: "Assignees",
-      invalidAssignees: "Assignees must be active users with mailbox write access or assigned access.",
+      invalidAssignees: "Assignees must be active people or service accounts with mailbox write access or assigned access.",
       assignmentModeLabel: "Mode",
       assignmentMode: ({ mode }: { mode: "add" | "remove" | "replace" }) => ({ add: "Add", remove: "Remove", replace: "Replace" })[mode],
       assignmentReview: ({ mode, users }: { mode: string; users: string }) => `${mode} assignees: ${users}.`,
@@ -286,7 +286,7 @@ const catalog = i18n.define({
       remove: "Entfernen",
       assignee: "Zuständige",
       invalidAssignees:
-        "Zuständige müssen aktive Benutzer mit Schreibzugriff auf das Postfach oder Zugriff auf zugewiesene Unterhaltungen sein.",
+        "Zuständige müssen aktive Personen oder Dienstkonten mit Schreibzugriff auf das Postfach oder Zugriff auf zugewiesene Unterhaltungen sein.",
       assignmentModeLabel: "Modus",
       assignmentMode: ({ mode }: { mode: "add" | "remove" | "replace" }) =>
         ({ add: "Hinzufügen", remove: "Entfernen", replace: "Ersetzen" })[mode],

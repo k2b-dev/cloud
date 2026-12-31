@@ -31,7 +31,7 @@ import {
 import { AppEventEnvelopeSchema } from "@k2b/cloud/events";
 import { coreSettings, logger } from "@k2b/cloud/services";
 import { get as settingsGet } from "@k2b/cloud/services/settings";
-import { normalizeTimeZone, principalLabel } from "@k2b/cloud/shared";
+import { normalizeTimeZone } from "@k2b/cloud/shared";
 import { dates, err, fail, i18n, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { z } from "zod";
@@ -3143,11 +3143,17 @@ const requireCommentForReview = async (
 const draftSlot = (id: string | undefined, subject: string, locale?: string) =>
   reviewObject(subject || mailCapabilityMessages(locale).noSubject, id ? draftRef(id) : undefined);
 const conversationSlot = (id: string, subject: string) => reviewObject(subject, conversationRef(id));
-const assignmentPeople = (ids: string[], known: { id: string; displayName: string; type?: "user" | "service_account" }[]) =>
+/** Whom a receipt names. An ID without a name can belong to a person or an account, and the answer does not say which. */
+const assignmentPeople = (
+  ids: string[],
+  known: { id: string; displayName: string; type?: "user" | "service_account" }[],
+  locale?: string,
+) =>
   reviewPeople(
     ids.map((id) => {
       const principal = known.find((p) => p.id === id);
-      return { ...(principal?.type === "service_account" ? {} : { userId: id }), name: reviewLine(principal?.displayName ?? id) };
+      if (!principal) return { name: mailCapabilityMessages(locale).unknown };
+      return { ...(principal.type === "service_account" ? {} : { userId: id }), name: reviewLine(principal.displayName) };
     }),
   );
 const tagSlot = (id: string | undefined, name: string) =>
@@ -5131,13 +5137,13 @@ const actionDefinitions = {
         (item) => ({ ...item, conversationId: input.conversationId }),
         (item) => ({
           receipt: mailReceipt(
-            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, item.assignees)),
+            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, item.assignees, context.locale)),
             context.locale,
             {
               conversation: conversationSlot(input.conversationId, conversation.data.subject),
               ...(input.mode === "replace" && !input.assigneeUserIds.length
                 ? {}
-                : { people: assignmentPeople(input.assigneeUserIds, item.assignees) }),
+                : { people: assignmentPeople(input.assigneeUserIds, item.assignees, context.locale) }),
             },
           ),
           summary: capabilitySummary(
@@ -5252,24 +5258,20 @@ const actionDefinitions = {
               .map((item) => conversationRef(item.conversationId, undefined, undefined, context.locale)),
             links: [openLink(mailboxHref(mailboxId))],
             receipt: batchReceipt(
-              assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, result.assignees), true),
+              assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, result.assignees, context.locale), true),
               count,
               result.results.length,
               context.locale,
               input.mode === "replace" && !input.assigneeUserIds.length
                 ? {}
-                : { people: assignmentPeople(input.assigneeUserIds, result.assignees) },
+                : { people: assignmentPeople(input.assigneeUserIds, result.assignees, context.locale) },
             ),
             summary: capabilitySummary(
               input.assigneeUserIds.length > 0
                 ? t.assignmentSummary({
                     count,
                     mode: t.assignmentMode({ mode: input.mode }),
-                    users:
-                      result.assignees.map((user) => user.displayName).join(", ") ||
-                      input.assigneeUserIds
-                        .map((userId) => principalLabel({ principal: { type: "user", userId } }, context.locale))
-                        .join(", "),
+                    users: result.assignees.map((user) => user.displayName).join(", ") || t.unknown,
                     missing,
                   })
                 : t.unassignedConversations({ count, missing }),

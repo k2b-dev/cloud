@@ -7,6 +7,7 @@ import type { User } from "@k2b/cloud/contracts";
 import { encryptSecret } from "@k2b/cloud/services";
 import { testFor } from "../../../../../scripts/fixtures/test-infra";
 import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
+import type { MailRequestContext } from "./service/auth";
 
 /** The mail module as a package plugin in a private config home; cld loads it like any installed module. */
 const cliHome = await mkdtemp(join(tmpdir(), "cld-mail-cli-"));
@@ -58,6 +59,7 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
   const mailboxName = `CLI Support ${suffix}`;
   let home = "";
   let serverUrl = "";
+  let owner: MailRequestContext;
   let cleanup: () => Promise<void> = async () => undefined;
   const ids = {
     mailbox: "",
@@ -130,6 +132,7 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
       requestId: `mail-cli-${suffix}`,
     };
 
+    owner = context;
     const mailbox = await createMailbox(context, { name: mailboxName, description: null });
     if (!mailbox.ok) throw new Error(mailbox.error.message);
     internal.mailbox = mailbox.data.id;
@@ -344,6 +347,68 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
       expect(draft).toMatchObject({ intent: "reply", subject: "Re: Invoice question", to: [{ address: "ada@customer.test" }] });
       expect(draft.permalink).toBe(`${serverUrl}/open/mail.draft/~${draft.id}`);
     });
+
+    for (const sort of ["own"] as const)
+      test(`a service account is assigned, found and kept in a view, in both spellings of its ID: ${sort}`, async () => {
+        const { accountSorts } = await import("./service/account-sorts.test-fixture");
+        const { grantMailboxAccess } = await import("./service/access");
+        if (owner.actor.kind !== "user") throw new Error("Missing person");
+        const { addCaller, cleanUp } = accountSorts("mail-cli-assignee");
+        try {
+          const person = { id: owner.actor.user.id, context: owner };
+          const account = await addCaller(sort, { shortId: ids.mailbox }, { person });
+          const granted = await grantMailboxAccess({
+            context: owner,
+            mailboxId: internal.mailbox,
+            principal: account.principal,
+            permission: "write",
+          });
+          if (!granted.ok) throw new Error(granted.error.message);
+          const conversation = conversations[2]!;
+          const name = account.account!.name;
+          const [capital, both] = [account.id.toUpperCase(), `${account.id.toUpperCase()},${account.id}`];
+          const mail = async (...args: string[]) => {
+            const result = await cld(["mail", ...args, "--mailbox", ids.mailbox]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            return result.stdout;
+          };
+          const json = <T>(...args: string[]) => cldJson<T>(["mail", ...args, "--mailbox", ids.mailbox]);
+
+          for (const spelling of [account.id, capital, both]) {
+            expect(await mail("assign", conversation, "--to", spelling)).toContain(
+              `Added assignees: ${name} (${name}); 1 conversation(s).`,
+            );
+            expect(await mail("assign", conversation, "--remove", spelling)).toContain(`Removed assignees: ${name} (${name}); 1`);
+          }
+          const { revision } = await json<{ revision: number }>("conversation", "collaboration", conversation);
+          const updated = await json<{ assignees: { id: string }[] }>(
+            "conversation",
+            "update",
+            conversation,
+            "--revision",
+            String(revision),
+            "--assignee",
+            both,
+          );
+          expect(updated.assignees.map(({ id }) => id)).toEqual([account.id]);
+
+          const expression = { type: "assignee", userId: capital };
+          const [expressionFile, filterFile] = [join(home, "expression.json"), join(home, "filter.json")];
+          await Promise.all([Bun.write(expressionFile, JSON.stringify(expression)), Bun.write(filterFile, JSON.stringify({ expression }))]);
+          const found = await json<{ items: { conversationId: string }[] }>("search", "--expression-file", expressionFile);
+          expect(found.items.map((item) => item.conversationId)).toEqual([conversation]);
+          const view = await json<{ id: string }>("saved-view", "create", `Of ${sort}`, "--scope", "mailbox", "--filter-file", filterFile);
+          const listed = await json<{ items: { id: string }[] }>("saved-view", "conversations", view.id);
+          expect(listed.items.map((item) => item.id)).toEqual([conversation]);
+          // Nobody is named here, and the ID could belong to an account as well as to a person.
+          expect(await mail("assign", conversation, "--remove", crypto.randomUUID())).toContain(
+            "Removed assignees: unknown; 1 conversation(s).",
+          );
+          await mail("assign", conversation, "--to", "none");
+        } finally {
+          await cleanUp();
+        }
+      }, 120_000);
 
     test("draft create returns an absolute resource permalink", async () => {
       const draft = await cldJson<{ id: string; permalink: string }>([

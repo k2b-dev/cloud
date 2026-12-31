@@ -98,16 +98,6 @@ export const currentMailboxUserIds = async (params: {
   return result;
 };
 
-export const hasCurrentMailboxUserPermission = async (params: {
-  mailboxId: string;
-  userId: string;
-  minimumPermission: "read" | "write" | "admin";
-  db?: SqlClient;
-}): Promise<boolean> => {
-  const users = await currentMailboxUserIds({ ...params, userIds: [params.userId] });
-  return users.has(params.userId);
-};
-
 /**
  * Whether conversations can be assigned to account `account`: it has rights of its own. An account with all rights of its
  * person never does, because the person is assigned. Code reads through its triggers and is no recipient of work. Whether

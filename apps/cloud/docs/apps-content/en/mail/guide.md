@@ -183,7 +183,7 @@ Done and Archive when you want to close work and clear the Inbox.
 | --- | --- |
 | Hide work until a date | **Show later**; it returns with its status at that time, or earlier on new incoming mail |
 | Remind only yourself | A personal reminder sends you a Cloud notification without changing shared status |
-| Reuse filters | A saved view under **Settings → Organization**, combining folders, tags, assignment, and status |
+| Reuse filters | A saved view under **Settings → Organization**, combining folders, tags, assignment, and status. The assignee can be anyone to whom a conversation in this mailbox can be assigned |
 
 Done conversations cannot be snoozed. For a shared mailbox, take new work from
 Unassigned and continue from Assigned to me. For a personal mailbox, work from
@@ -225,8 +225,9 @@ continues to apply.
 
 You can also share a mailbox that you manage with your own service account that
 has rights of its own, with **View** or **Edit**, for the whole mailbox or for
-assigned conversations only. The account sees exactly what you share. Only its
-owner is offered the account when a conversation is assigned. Its access
+assigned conversations only. The account sees exactly what you share. When a
+conversation is assigned, the account of a person is offered only to its owner,
+to a program with all rights of the owner, and to the account itself. Its access
 stops while you do not manage the whole mailbox: with **Edit** or with assigned
 conversations only, it reads nothing. If you manage the mailbox again through the
 same entry, the access comes back. If you manage it in another way, for example
