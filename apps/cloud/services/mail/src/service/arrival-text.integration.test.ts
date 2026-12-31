@@ -21,6 +21,7 @@ import { createActorCommand } from "./commands";
 import { type ConnectorEnvelope, imapSmtpConnector, MAX_IMAP_LITERAL_BYTES } from "./connectors";
 import { mergeConversations } from "./conversations";
 import { prepareDraftSeed } from "./drafts";
+import * as inlineStyles from "./email-inline-style-policy";
 import { createMailbox } from "./mailboxes";
 import * as messageBlobs from "./message-blobs";
 import { requestMessageBody } from "./message-body-request";
@@ -1017,16 +1018,17 @@ suiteFor(
 
   test("a message with more than 256 KB of HTML appears first, takes no room from the others, and gets its text next", async () => {
     const fixture = await createFixture("html");
+    // The newest message is counted first, so the eight that would fill the room arrive last.
+    const others = [mail("html-0", { html: htmlOf("html-0", HTML_LIMIT) }), mail("html-1")];
     const above = Array.from({ length: 8 }, (_, index) =>
-      mail(`html-${index}`, { html: htmlOf(`html-${index}`, HTML_LIMIT + 1), size: 1024 * 1024 }),
+      mail(`html-${index + 2}`, { html: htmlOf(`html-${index + 2}`, HTML_LIMIT + 1), size: 1024 * 1024 }),
     );
-    const others = [mail("html-8", { html: htmlOf("html-8", HTML_LIMIT) }), mail("html-9")];
-    expect(await arrive(fixture.folders.INBOX, ...above, ...others)).toMatchObject({ imported: 10, withoutText: 8 });
-    expect(requested.toSorted((left, right) => left - right)).toEqual([9, 10]);
+    expect(await arrive(fixture.folders.INBOX, ...others, ...above)).toMatchObject({ imported: 10, withoutText: 8 });
+    expect(requested.toSorted((left, right) => left - right)).toEqual([1, 2]);
     const rows = await stored(fixture);
     expect(rows.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual([
-      ...above.map(() => ["envelope", 0, 1]),
       ...others.map(() => ["complete", 1, 1]),
+      ...above.map(() => ["envelope", 0, 1]),
     ]);
     const events = await received(fixture);
     expect(events.toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
@@ -1034,7 +1036,7 @@ suiteFor(
 
     const loaded = await loadAll(fixture);
     expect(loaded.map((row) => [row.id, row.hydration_status, row.hydration_attempt, row.plain_text?.trim()])).toEqual(
-      rows.map((row, index) => [row.id, "complete", 1, index === 9 ? "Text of html-9" : `HTML of html-${index}`]),
+      rows.map((row, index) => [row.id, "complete", 1, index === 1 ? "Text of html-1" : `HTML of html-${index}`]),
     );
     expect(await received(fixture)).toEqual(events);
   });
@@ -1095,19 +1097,22 @@ suiteFor(
       Array.from({ length: 2 }, (_, index) => largeMail(`${label}-${index}`, { html: htmlOf(`${label}-${index}`, 1_000) })),
   };
   for (const [size, mails] of Object.entries(readAtOnce)) {
-    test.each(["the parser converts", "the text is taken from", "Mail stores"] as const)(
+    test.each(["the parser converts", "the text is taken from", "Mail stores", "Mail cleans"] as const)(
       `no further step for the text of ${size} messages begins once the three seconds end while %s the first HTML`,
       async (moment) => {
         const label = `clock-${size}-${moment.split(" ").at(-1)}`;
         const fixture = await createFixture(label);
         let now = performance.now();
-        const steps = { parsed: 0, derived: 0, kept: 0 };
+        const steps = { begun: 0, parsed: 0, derived: 0, kept: 0, cleaned: 0 };
         const timeEnds = (at: typeof moment): void => {
           if (at === moment) now += arrivalText.ARRIVAL_TEXT_WAIT_MS;
         };
-        const asked: number[] = [];
-        beforeEnds = async ({ uid }) => void asked.push(uid);
+        // Mail begins a large message with its command, and a small one by storing its source, whose size it does not name.
+        beforeEnds = async () => {
+          steps.begun += 1;
+        };
         const { htmlToText: parse } = htmlToText;
+        const { allowedEmailInlineStyles } = inlineStyles;
         const { deriveMessageText } = textProjection;
         const { storeReadableBlob } = messageBlobs;
         const mocks = [
@@ -1123,6 +1128,7 @@ suiteFor(
             return deriveMessageText(...input);
           }),
           spyOn(messageBlobs, "storeReadableBlob").mockImplementation(async (stream, expectedSize, signal) => {
+            if (expectedSize === undefined) steps.begun += 1;
             const blob = await storeReadableBlob(stream, expectedSize, signal);
             // Only the HTML is that long. The parser puts a line break between it and the text before.
             if ((expectedSize ?? 0) >= 1_000) {
@@ -1131,19 +1137,28 @@ suiteFor(
             }
             return blob;
           }),
+          // The cleaning asks for these styles first.
+          spyOn(inlineStyles, "allowedEmailInlineStyles").mockImplementation((...input) => {
+            steps.cleaned += 1;
+            timeEnds("Mail cleans");
+            return allowedEmailInlineStyles(...input);
+          }),
         ];
         try {
           const all = mails(label);
-          expect(await arrive(fixture.folders.INBOX, ...all)).toMatchObject({ imported: all.length, withoutText: all.length });
+          const arrived = await arrive(fixture.folders.INBOX, ...all);
+          expect(arrived.imported).toBe(all.length);
+          // A step that began before the time was over may still bring its text.
+          expect(arrived.withoutText).toBeGreaterThanOrEqual(moment === "Mail cleans" ? all.length - 1 : all.length);
         } finally {
           for (const mock of mocks) mock.mockRestore();
         }
-        if (moment === "the parser converts") expect(steps).toEqual({ parsed: 1, derived: 0, kept: 0 });
+        // Four small messages are read at once and may be further than the first. No step begins after it.
+        expect(steps.begun).toBe(size === "small" ? 4 : 1);
+        if (moment === "the parser converts") expect(steps).toMatchObject({ parsed: 1, derived: 0, kept: 0 });
         if (moment === "the text is taken from") expect(steps.derived).toBe(1);
         if (moment === "Mail stores") expect(steps.kept).toBeGreaterThan(0);
-        // The fifth small message is not begun, and neither is the second large one.
-        expect(steps.parsed).toBeLessThanOrEqual(size === "small" ? 4 : 1);
-        expect(asked).toHaveLength(size === "small" ? 0 : 1);
+        expect(steps.cleaned).toBe(moment === "Mail cleans" ? 1 : 0);
         const events = await received(fixture);
         expect(events).toHaveLength((await stored(fixture)).length);
 
