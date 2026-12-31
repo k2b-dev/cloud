@@ -24,7 +24,7 @@ import { Dynamic } from "solid-js/web";
 import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
+import { BarTabs, type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { useTip } from "./behavior/tip";
 import { ActionButton, CopyButton } from "./button";
@@ -651,6 +651,7 @@ export const Tabs = (props: TabsProps) => {
   const [kept, setKept] = createSignal(-1);
   let row: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
+  const holdBar = useContext(BarTabs);
   // A tab that holds the focus and hides for lack of room hands it to the menu tab ("Mehr" or the views' own), so it
   // never falls to the page; a "Mehr" that holds it and goes, as every tab has room again, hands it to the last tab.
   const place = (next: number, keep = -1) => {
@@ -669,6 +670,9 @@ export const Tabs = (props: TabsProps) => {
   };
   onMount(() => {
     if (!row) return;
+    // the bar around them folds from before they first measure (below)
+    const leave = holdBar?.();
+    if (leave) onCleanup(leave);
     // The page's script showed the tabs before the first paint (fold-prepaint.ts). Where the page hydrates, Solid keeps
     // what it found and writes only what changes, so the marks go back to the state's start (every tab, "Mehr" hidden
     // with no count, the views' own menu tab with its own) before the first measure, in the same task: nothing shows in

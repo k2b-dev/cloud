@@ -7,6 +7,12 @@ import { wordsOf } from "./words";
 export const InBarStart = createContext(false);
 
 /**
+ * `Tabs` made in the start of a `Bar` say that they stand there (the function returns their leaving): a bar with only
+ * tabs and no end is then measured too, so its page no longer draws them as before a fold (v2.css).
+ */
+export const BarTabs = createContext<(() => () => void) | undefined>(undefined);
+
+/**
  * The fold of a bar's end: the buttons of the end that do not fit beside the whole start move into a menu "…" at the
  * end, in their order, the last first. The start keeps its whole width while a button can still fold; only then does
  * it shorten, down to its least (the stylesheet's: the name at its least width, or the open tab and "Mehr"), never to
