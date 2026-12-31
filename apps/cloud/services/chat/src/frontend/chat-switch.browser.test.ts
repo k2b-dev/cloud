@@ -304,6 +304,38 @@ for (const [form, path] of [
         await close();
       }, 60_000);
 
+// A row is a link, so the browser drags it. WebKit then sends no `pointerup`, `click` or `pointercancel`, only `dragend`.
+test("the list goes on after a chat was dragged with the mouse and let go, though the mouse rests", async () => {
+  harness.reset();
+  const chats = addChats(5);
+  const [, , c, d] = chats as [Chat, Chat, Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await settledAway(page);
+  const box = (await row(page, c).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.evaluate(() => {
+    for (const type of ["dragstart", "dragend"])
+      window.addEventListener(type, () => document.documentElement.setAttribute(`data-${type}`, ""));
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await page.locator("html[data-dragstart][data-dragend]").waitFor();
+  harness.receive(d.id, nora, "Written after the drag");
+  const top = harness.addChat({ members: [nora, tobias], name: "Team New", count: 1, end: harness.now() });
+  harness.receive(top, nora, "Welcome");
+  await row(page, { id: top, name: "Team New" }).waitFor();
+  await page
+    .locator('[data-k2-part="Row"]')
+    .filter({ has: row(page, d) })
+    .getByText("Written after the drag")
+    .waitFor();
+  expect((await listed(page)).toSorted()).toEqual([top, ...chats.map((chat) => chat.id)].toSorted());
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
 test("in the phone app a chat opens although the threads of the one before it unfold above it between press and release", async () => {
   harness.reset();
   const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
