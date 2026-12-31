@@ -549,8 +549,8 @@ and can list all keys that end beforehand.
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
-was used. For monitoring and data collection, see
-[Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
+was used. For the programs that send data to Pulse, see
+[Replace the source keys of Pulse](/en/docs/operations/deployment-upgrades#replace-the-source-keys-of-pulse).
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 

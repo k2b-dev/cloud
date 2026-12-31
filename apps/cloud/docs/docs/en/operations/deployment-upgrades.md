@@ -271,7 +271,8 @@ end.
    docker compose -f compose.prod.yml up -d
    ```
 
-6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
+6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+   needs no new key, because [metrics tokens go on by themselves](#metrics-tokens-go-on-by-themselves).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
@@ -403,18 +404,21 @@ Do not grant write access to `auth.deleted_service_accounts` and
 that enables accounts itself with `serviceAccounts.setStatus()` also needs
 `GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
 
-### Replace metrics tokens and source keys
+### Metrics tokens go on by themselves
 
-Metrics tokens go on by themselves, and Pulse refuses the old source keys after the update:
+When Gateway operations starts, each valid metrics token with the scope `metrics:read` gets a
+service account of its own with the name of the token. Your monitoring goes on with the same
+token, and so does a metrics source of Pulse that reads `/metrics`.
 
-- **Metrics token:** when Gateway operations starts, each valid token with the scope
-  `metrics:read` gets a service account of its own with the name of the token. Your
-  monitoring goes on with the same token. Every other metrics token ends, because it
-  could not read the metrics. [Part 3 of the counting](#find-the-keys-that-end) lists these
-  tokens before the update. To replace one, see
-  [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
-- **Source key of Pulse:** open the source in Pulse and create an API key in its
-  details. Enter it in the program that sends the data.
+Every other metrics token ends, because it could not read the metrics.
+[Part 3 of the counting](#find-the-keys-that-end) lists these tokens before the update. If you
+need a new key, see
+[Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
+
+### Replace the source keys of Pulse
+
+After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
+key in its details. Enter it in the program that sends the data.
 
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.

@@ -495,7 +495,7 @@ signs in as this account gets `403`.
 To replace a key, open its account and choose **Replace**, or run
 `cld service-accounts replace-key`. The old key stops at once. Accounts of metrics tokens from
 before stand in the same list, see
-[Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
+[Metrics tokens go on by themselves](/en/docs/operations/deployment-upgrades#metrics-tokens-go-on-by-themselves).
 
 If Pulse reaches `/metrics` through an internal address, a Cloud admin releases
 the host or `host:port` for that base under **Administration → Pulse → Internal
