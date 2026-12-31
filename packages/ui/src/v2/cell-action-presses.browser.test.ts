@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../test/browser";
+import { launchHookMs, settled } from "../../test/browser";
 import type {} from "../../test/v2-cell-actions.client";
 import type { CellsLook } from "../../test/v2-cell-actions.fixture";
 import { cellPages, log, type OpenOptions, row } from "../../test/v2-cell-actions.page";
@@ -27,6 +27,7 @@ const within = async (look: Partial<CellsLook>, run: (page: Page) => Promise<voi
 const cell = (page: Page, name: string) => row(page, name).locator("td[data-actions]").first();
 /** A place in the first half of the cell with two words: the first action, and the whole result later. */
 const place = async (page: Page, name: string) => {
+  await settled(page);
   const box = (await cell(page, name).boundingBox())!;
   return { x: Math.round(box.x + 30), y: Math.round(box.y + box.height / 2) };
 };
@@ -88,6 +89,7 @@ test("a failure under quick clicks does not try again by itself; the whole cell 
     const at = await place(page, "Oak shelf");
     await hurry(page, at, 24);
     expect(await log(page)).toEqual(["approve o1"]);
+    await settled(page);
     const box = (await cell(page, "Oak shelf").boundingBox())!;
     await away(page);
     // at the far end of the cell, where the second word stood
@@ -186,11 +188,13 @@ test("a switch can be pressed again at once, and a symbol beside it as well", ()
 test("no press in a cell of actions opens the row, wherever it begins and ends", () =>
   within({ scene: "states" }, async (page) => {
     // every state, the blocked symbol and the empty place among them; two pixels from each edge and in the middle
-    for (const name of ["Oak shelf", "Walnut table", "Ash bench", "Maple chair", "Pine door", "Birch frame"])
+    for (const name of ["Oak shelf", "Walnut table", "Ash bench", "Maple chair", "Pine door", "Birch frame"]) {
+      await settled(page);
       for (const box of await row(page, name)
         .locator("td[data-actions]")
         .evaluateAll((cells) => cells.map((element) => element.getBoundingClientRect().toJSON() as DOMRect)))
         for (const x of [box.left + 0.5, box.left + 2, box.left + box.width / 2, box.right - 1]) await page.mouse.click(x, box.top + 5);
+    }
     expect((await log(page)).filter((line) => line.startsWith("open"))).toEqual([]);
     // a press that begins on an action and ends on the row's text, and the other way round
     const { x, y } = await place(page, "Cedar box");

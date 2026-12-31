@@ -78,6 +78,7 @@ for (const [height, scale] of [
           const rest = await paint(page, across);
           for (let index = 0; index < 7; index += 1) {
             const part = parts.nth(index);
+            await settled(page);
             const at = (await part.boundingBox())!;
             await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
             await settled(page);
@@ -247,10 +248,13 @@ for (const theme of ["light", "dark"] as const)
           // white, each state, the chosen row and the open row
           for (const name of ["Oak shelf", "Walnut table", "Ash bench", "Maple chair", "Pine door", "Cedar box", "Elm desk"]) {
             const parts = row(page, name).locator(".k2-act, td[data-row-menu] > button");
+            await settled(page);
             for (const box of await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().toJSON() as DOMRect))) {
               await page.mouse.move(box.left + box.width / 2, box.top + 8);
+              await settled(page);
               await check(`${name} under the pointer`);
               await page.mouse.down();
+              await settled(page);
               await check(`${name} pressed`);
               await page.mouse.move(1439, 519);
               await page.mouse.up();
@@ -283,6 +287,7 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
     expect(parts).toEqual([44, 44, 44]);
     const before = await boxes(page);
     await cells.first().locator(".k2-act").first().click();
+    // settled: the moment right after the press is the subject, before the answer is there.
     expect(await boxes(page)).toEqual(before);
     await cells.first().getByRole("button", { name: "Approved, 14:20. Undo: Oak shelf" }).waitFor();
     expect(await boxes(page)).toEqual(before);
@@ -298,6 +303,13 @@ for (const locale of ["en", "de"] as const)
           await page.evaluate(() => Reflect.set(window, "__k2Sent", document.getElementById("root")!.cloneNode(true)));
           const sent = await page.screenshot();
           await live();
+          // what the row menu, as every context menu, marks its area with once it is live
+          await page.evaluate(() => {
+            for (const area of document.querySelectorAll<HTMLElement>('[data-slot="menu-context-trigger"]')) {
+              area.style.removeProperty("--hold-delay");
+              for (const name of ["data-slot", "data-k2-context", ...(area.style.length ? [] : ["style"])]) area.removeAttribute(name);
+            }
+          });
           expect({ scene, width, differs: await page.evaluate(sentVsLive) }).toEqual({ scene, width, differs: [] });
           expect({ scene, width, same: sent.equals(await page.screenshot()) }).toEqual({ scene, width, same: true });
           // the phone shows the rows as before, without the column

@@ -98,6 +98,7 @@ test("1440: a row's '…' always shows and fills its own cell, its menu keeps th
     expect(await page.evaluate(() => document.querySelectorAll('tbody [id^="k2-context-"], tbody [aria-haspopup]').length)).toBe(0);
     expect(await page.evaluate(() => document.querySelectorAll('[id^="k2-context-"]').length)).toBeLessThanOrEqual(2);
     await hoverInPlace(row(page, "Angebot"));
+    await settled(page);
     expect(await cells(page)).toEqual(before);
     // the "…" is the pointer's only: no Tab stop and hidden from assistive technology, its row names Shift+F10
     expect(await dots(page, "Angebot").getAttribute("tabindex")).toBe("-1");
@@ -105,6 +106,7 @@ test("1440: a row's '…' always shows and fills its own cell, its menu keeps th
     const link = row(page, "Angebot").locator(".k2-row-open");
     expect(await link.getAttribute("aria-keyshortcuts")).toBe("Shift+F10");
     expect(await link.getAttribute("aria-description")).toBe("Aktionen: lange drücken oder Umschalt+F10");
+    await settled(page);
     // the button fills its cell: from the line before it to the row's end, and as high as the row above its line
     const [button, line] = await Promise.all([dots(page, "Angebot").boundingBox(), row(page, "Angebot").boundingBox()]);
     if (!button || !line) throw new Error("no row");

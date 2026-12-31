@@ -5240,7 +5240,7 @@
   .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
     background: color-mix(in srgb, var(--k2-act-tint, var(--k2-app, var(--k2-blue))) 14%, transparent);
   }
-  .k2-ui td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state]):hover {
+  .k2-ui td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"]):hover {
     color: var(--k2-act-ink);
   }
   .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {

@@ -8,6 +8,8 @@
  * is drawn again, moves or goes needs no word to anybody.
  */
 export const REST_MS = 800;
+/** A long list draws the rows a person scrolled to a moment after the scroll. */
+const DRAWN_MS = 200;
 
 /** One action of a cell, and the cell. The styles and the tests know them by the same names. */
 const PART = ".k2-act";
@@ -33,6 +35,7 @@ export function restPresses(table: HTMLElement): () => void {
   let pointerRest: ReturnType<typeof setTimeout> | undefined;
   let keyRest: ReturnType<typeof setTimeout> | undefined;
   let marked: Element | undefined;
+  let scrolled = Number.NEGATIVE_INFINITY;
 
   const unmark = () => {
     marked?.removeAttribute("data-resting");
@@ -78,8 +81,10 @@ export function restPresses(table: HTMLElement): () => void {
       const part = partOf(document.elementFromPoint(x, y));
       const sign = signOf(part);
       if (sign !== place.sign || (part !== place.part && !(part && place.part && part.closest("tr") === place.part.closest("tr")))) {
-        place = { part, sign, x, y, box: part ? roomOf(part) : place.box };
-        restPointer();
+        const drawn = pointerRest === undefined && performance.now() - scrolled < DRAWN_MS;
+        place = { part, sign, x, y, box: part ? (drawn ? part.getBoundingClientRect() : roomOf(part)) : place.box };
+        if (drawn && !part) place = undefined;
+        else if (!drawn) restPointer();
       }
     }
     if (held) {
@@ -122,10 +127,13 @@ export function restPresses(table: HTMLElement): () => void {
   };
   // the page moves on under a pointer that rests: what comes there comes by the person's own doing
   const wheel = () => {
+    scrolled = performance.now();
     if (place) forget();
   };
   const scroll = () => {
-    if (pointerRest === undefined) place = undefined;
+    if (pointerRest !== undefined) return;
+    scrolled = performance.now();
+    place = undefined;
   };
 
   const hold = (part: Element | null) => {
@@ -159,6 +167,8 @@ export function restPresses(table: HTMLElement): () => void {
     } else {
       resting = pointerRest !== undefined && place !== undefined && within(place.box, event.clientX, event.clientY);
       if (resting) restPointer();
+      // from here on a change is the answer to this press
+      else if (part) scrolled = Number.NEGATIVE_INFINITY;
     }
     if (!resting) return;
     event.preventDefault();

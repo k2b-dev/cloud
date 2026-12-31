@@ -185,10 +185,12 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
   // work whose promise has not ended yet: its action does not start once more
   const working = new Set<number>();
   const press = (index: number, part: Part) => {
-    if (!part.run || (working.has(index) && part.pressed === undefined)) return;
+    if (!part.run || working.has(index)) return;
+    // a switch says its own state, and may be pressed again at once
+    if (part.pressed !== undefined) return void part.run();
     waits = index;
     const work = part.run();
-    if (!(work instanceof Promise) || part.pressed !== undefined) return;
+    if (!(work instanceof Promise)) return;
     working.add(index);
     const end = () => working.delete(index);
     work.then(end, end);
