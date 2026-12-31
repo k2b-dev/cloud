@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { aiConversations, aiMemories, aiProjects, aiProjectsRoutes, createAiApprovalPreferenceRoutes } from "@k2b/cloud/ai";
-import { createAccess } from "@k2b/cloud/server";
+import { type AuthContext, auth, createAccess } from "@k2b/cloud/server";
 import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { aiRoutes } from "../../../../../scripts/fixtures/code-platform";
 import { asCore } from "../../../../../scripts/fixtures/platform";
@@ -11,6 +12,7 @@ import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import "../../../../../packages/ui/test/solid-ssr-preload";
 import assistantApi from "./api";
+import { chatCodeToolRoutes } from "./chat-code/code-tool-routes";
 import { migrateChatCode } from "./chat-code/migrate";
 
 type Ask = (app: { request: typeof aiRoutes.request }, path: string, method?: string, body?: unknown) => Promise<Response>;
@@ -209,6 +211,46 @@ suiteFor(
         expect(await page.text()).not.toContain(TITLE);
       },
     );
+
+    test("a Code tool of a chat runs for Anna in the browser only, not in a program with all her rights", async () => {
+      // The signature of a tool call has tests of its own. Here the normal sign-in takes its place, and the access to the chat counts.
+      const invocation = chatCodeToolRoutes.routes.filter((route) => route.path === "/code_files")[1];
+      if (!invocation) throw new Error("The tool has no check of its signature");
+      const signed = spyOn(invocation, "handler").mockImplementation(auth.requireRole("*"));
+      try {
+        const tools = new Hono<AuthContext>().route("/", chatCodeToolRoutes);
+        const files = { conversationId: chat.id, input: { scope: "chat", id: chat.id } };
+        expect(await json(await anna.browser(tools, "/code_files", "POST", files))).toMatchObject({ ok: true });
+        const refused = await programs.owner(tools, "/code_files", "POST", files);
+        expect(refused.status).toBe(403);
+        expect(await refused.json()).toEqual({ ok: false, error: { code: "ACCESS_DENIED", message: "Conversation access denied." } });
+        for (const ask of [programs.ownerWithLimit, programs.own, ben.browser])
+          expect((await ask(tools, "/code_files", "POST", files)).status).toBe(403);
+      } finally {
+        signed.mockRestore();
+      }
+      const view = { view: "table", title: "Rows", columns: [{ id: "n", type: "number" }], rows: [{ n: 42 }] };
+      const stored = { conversationId: chat.id, turnId: "Turn23", runId: "call", index: 0, view };
+      const notStored = await programs.owner(assistantApi, "/chat-code/runtime/views", "POST", stored);
+      expect(notStored.status).toBe(403);
+      expect(await notStored.json()).toMatchObject({ code: "ACCESS_DENIED" });
+    });
+
+    test("a secret that Gustav asks for in the chat needs the rights of its person", async () => {
+      const call = {
+        conversationId: chat.id,
+        turnId: "Turn23",
+        callId: "call",
+        clientId: crypto.randomUUID(),
+        input: { operation: "secret", name: "crm", origin: "https://crm.example.com" },
+      };
+      const claim = async (ask: Ask) => (await ask(assistantApi, "/chat-code/runtime/claim", "POST", call)).status;
+      // No answer runs in this chat, so whoever may open it learns only that nothing waits.
+      expect(await claim(anna.browser)).toBe(409);
+      expect(await claim(programs.owner)).toBe(409);
+      expect(await claim(programs.own)).toBe(403);
+      expect(await claim(ben.browser)).toBe(404);
+    });
 
     test("neither the ID of the chat nor access to its Project opens it for somebody else", async () => {
       const [entry] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, permission)

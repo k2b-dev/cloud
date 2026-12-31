@@ -565,7 +565,7 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
         if (code === "sender_refused")
-          return "Der Absender dieser Nachricht darf diesen Chat nicht mehr nutzen, oder der API Key ist abgelaufen. Mit einem neuen Versuch wird sie für dich beantwortet.";
+          return "Der Absender dieser Nachricht darf diesen Chat nicht mehr nutzen, oder der API Key ist abgelaufen oder widerrufen. Mit einem neuen Versuch wird sie für dich beantwortet.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",
