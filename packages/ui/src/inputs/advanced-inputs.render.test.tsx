@@ -312,7 +312,7 @@ describe("@k2b/ui complete advanced input migrations", () => {
     expect(fillAutocomplete).toContain('class="k2b-autocomplete"');
     expect(fillAutocomplete).toContain('data-fill="true"');
     expect(fillMarkdown).toContain('class="k2b-field " data-fill="true"');
-    expect(fillMarkdown).toContain('class="k2b-markdown-editor"');
+    expect(fillMarkdown).toContain('class="k2b-markdown-editor "');
     expect(fillMarkdown).toContain('data-fill="true"');
     const optionsRule = editorCss.match(/\.k2b-ui \.k2b-autocomplete__options \{([^}]*)\}/)?.[1] ?? "";
     expect(optionsRule).toContain("transition: none");
