@@ -57,12 +57,27 @@ const areaOf = (place: HTMLElement) => {
 // One observer for every table: all are read before the first one changes.
 const watched = new Map<Element, HTMLElement>();
 let sizes: ResizeObserver | undefined;
+/** The tables to measure in the next frame. */
+const due = new Set<HTMLElement>();
 
 /** Follows the size of a table and its place. `rows` measures once more, after the rows changed. */
 export const watchTableRoom = (place: HTMLElement) => {
   const parts = [place, ...place.querySelectorAll(":scope > .k2-table")];
   if (typeof ResizeObserver !== "undefined") {
-    sizes ??= new ResizeObserver((entries) => measure(new Set(entries.flatMap(({ target }) => watched.get(target) ?? []))));
+    // in the next frame: a table that gives up its area inside this delivery changes sizes that then stay undelivered
+    sizes ??= new ResizeObserver((entries) => {
+      const waiting = due.size > 0;
+      for (const { target } of entries) {
+        const resized = watched.get(target);
+        if (resized) due.add(resized);
+      }
+      if (waiting) return;
+      requestAnimationFrame(() => {
+        const places = [...due];
+        due.clear();
+        measure(places);
+      });
+    });
     for (const part of parts) {
       watched.set(part, place);
       sizes.observe(part);
