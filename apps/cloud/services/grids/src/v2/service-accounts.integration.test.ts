@@ -576,14 +576,24 @@ describe("Service accounts in Grids", () => {
         expect(status(await releaseHold(open.id, hold.id, release, manager))).toBe(409);
       }
 
-      // An upload from before this rule carries the account and its subject in its key. The same request still finds it.
-      const old = contextOf(program(), open.id);
-      const before = must(await upload.run(scan, old));
-      const digest = createHash("sha256")
-        .update(JSON.stringify(["file.upload", old.target, `service_account:${script.id}`, old.accessSubject, old.idempotencyKey]))
-        .digest("hex");
-      await sql`UPDATE grids.file_uploads SET operation_key=${digest} WHERE id=${before.data.uploadId}::uuid`;
-      expect(must(await upload.run(scan, contextOf(program(), open.id, old.idempotencyKey))).data.uploadId).toBe(before.data.uploadId);
+      // An upload from before this rule carries who began it and their subject in its key. The same request still finds it.
+      for (const [begins, goesOn, id] of [
+        [program, browser, `service_account:${script.id}`],
+        [browser, program, `account:${ben.id}`],
+        [alone, alone, `service_account:${own.id}`],
+      ] as const) {
+        const old = contextOf(begins(), open.id);
+        const before = must(await upload.run(scan, old)).data.uploadId;
+        const key = createHash("sha256")
+          .update(JSON.stringify(["file.upload", old.target, id, old.accessSubject, old.idempotencyKey]))
+          .digest("hex");
+        await sql`UPDATE grids.file_uploads SET operation_key=${key} WHERE id=${before}::uuid`;
+        const again = async (by: () => BaseCaller) =>
+          must(await upload.run(scan, contextOf(by(), open.id, old.idempotencyKey))).data.uploadId;
+        expect([await again(begins), await again(goesOn)]).toEqual([before, before]);
+        // An account with rights of its own never meets the upload of its person, nor the person that of the account.
+        expect(await again(begins === alone ? browser : alone)).not.toBe(before);
+      }
 
       const query = must(await saveSql(open.id, { name: "Both", sql: "SELECT 1" }, program()));
       must(await saveSql(open.id, { name: "Alone", sql: "SELECT 2" }, alone()));
