@@ -40,7 +40,7 @@ test("the month's first picture keeps what a crowded cell can draw and counts th
     const route = { view, date: "2026-10-21" };
     expect(planCloudFirstPicture(items, route, viewWindow(route, "2026-10-21", dateConfig), dateConfig)).toEqual({ items });
   }
-  // an entry to keep, such as the one the status row names, stays and leaves its day's count
+  // an entry to keep, such as one of an app that was not read in full, stays and leaves its day's count
   const left = crowded.find((item) => !picture.items.includes(item));
   if (!left) throw new Error("The crowded day kept every entry");
   const kept = planCloudFirstPicture(items, month, range, dateConfig, [left]);
