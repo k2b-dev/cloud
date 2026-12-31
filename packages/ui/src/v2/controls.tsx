@@ -740,7 +740,7 @@ export const Input = (incoming: InputProps) => {
     placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
-    "aria-labelledby": unit?.() && `${field?.label} ${unit()}`,
+    "aria-labelledby": unit?.() ? `${field?.label} ${unit()}` : undefined,
     "aria-invalid": invalid() ? ("true" as const) : undefined,
     "aria-describedby": [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined,
     required: field?.required || undefined,
@@ -861,7 +861,7 @@ export const Input = (incoming: InputProps) => {
           class="k2-input-end"
           id={unit?.()}
           // heard once, with the name
-          aria-hidden={unit?.() && "true"}
+          aria-hidden={unit?.() ? "true" : undefined}
           data-unit={props.variant === "subtle" && typeof end() === "string" ? "" : undefined}
         >
           {/* in the server's markup already, so the field keeps its width when the page comes alive */}
