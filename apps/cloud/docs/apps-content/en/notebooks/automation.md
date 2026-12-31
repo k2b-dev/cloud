@@ -5,7 +5,7 @@ section: Work
 order: 122
 description: Use the CLI and capabilities to edit notes safely, react to discussions, and configure integrations.
 tags: [notebooks, automation, cli, capabilities, code]
-updated: 2026-12-27
+updated: 2026-12-31
 ---
 
 # Automate Notebooks
@@ -81,9 +81,38 @@ Moving notes between notebooks is unsupported; copying and deleting are
 separate operations. Run `cld --profile work notebooks help` and the command's
 `--help` for the full options and bundled Markdown references.
 
+## Connect a program to one notebook
+
+A script that works in one notebook gets a service account of this notebook, with an
+API key of its own. As a manager, open **Settings → Sharing → Service accounts** and create
+one. Choose the lowest level that works:
+
+| Level | What the program can do |
+| --- | --- |
+| **View** | Read notes, comments, and attachments |
+| **Edit** | Also write notes and comment on passages |
+| **Manage** | Also change access and notebook defaults, and delete the notebook |
+
+Cloud shows the key once, so store it at once. The list also shows the Code of the notebook.
+Deleting the notebook deletes its service accounts, and their keys stop working. A new
+notebook from a template starts without service accounts.
+
+In a terminal, use the plugin `service-accounts`. It needs the ID of the notebook from
+`cld notebooks ls` and a sign-in with the `admin` scope:
+
+```bash
+cld plugins install service-accounts
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+cld service-accounts add notebooks.notebook <notebook-id> --name "Nightly import" --level write --out import.key
+```
+
+The key ends after 90 days unless you pass `--expires never` or a date. Only a person can
+manage these accounts. A service account cannot, also with **Manage**.
+
 ## Share a notebook with a service account
 
-A manager grants the account access under **Settings → Sharing → Access**.
+Share a notebook with an account that exists already if one program works in several
+notebooks. A manager grants the account access under **Settings → Sharing → Access**.
 Use View for reads and Edit for writes. The lower of this access and the limit
 of the sign-in counts, so a program that signed in only to read never changes
 anything.
@@ -92,26 +121,44 @@ An account sees the notebooks that were shared with it and those that are
 public, in every list, search, backlink, query and capability. Without such
 access it learns neither the title of a notebook nor how many there are.
 
+In a public notebook, an account of the organization can do what the entry **Public** allows.
+Every other account with rights of its own only reads there, also if **Public** allows Edit.
+
 | Account | What it reaches |
 | --- | --- |
 | Has all your rights | What you reach, with your name |
-| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When you lose Manage, its access stops; when you get Manage back, it goes on |
-| Of a notebook, such as an API key | Its notebook up to Manage, and others that were shared with it up to Edit |
+| Yours, with rights of its own | What you share with it, up to Edit. You need Manage at the notebook. When you lose Manage, its access stops |
+| Of a notebook | Its notebook up to Manage, and others that were shared with it up to Edit |
 | Of the organization | What was shared with it, up to Manage |
+
+The search under **Access** does not find your own service accounts yet, so share the
+notebook with them in the terminal. Copy the ID of the account from the list:
+
+```bash
+cld account service-accounts list
+cld notebooks access grant "Team handbook" --service-account <account-id> --permission write
+```
+
+If you no longer manage the notebook, the entry of your account says **Paused** for the other
+managers. They can still change or remove it. It counts again if the same entry lets you manage
+the notebook again. If you manage it in another way, for example through a group, share the
+notebook with your account once more. If somebody removes the entry that let you manage the
+notebook, the one of your account goes with it.
 
 Only a person, or a program with all their rights, creates, copies or imports a
 notebook and writes in the page discussion.
 
 Managing access requires Manage and an `admin` credential scope. Grant another
-manager before removing the last one (`LAST_MANAGER`, 409). Creating an API key
-of a notebook requires a user-backed identity.
+manager before removing the last one (`LAST_MANAGER`, 409).
 Revoking the grant removes the access its existing tokens obtained from it.
 
 Activity, versions, comments and decisions about suggestions name the program
 that acted, such as "Anna via Backup script". The name stays after the account
 was deleted.
 
-Use the [HTTP reference](/en/apps/notebooks/api) for access and API-key operations.
+Use the [HTTP reference](/en/apps/notebooks/api) for access operations, and
+[the routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes)
+for service accounts.
 
 Managers can reserve note deletion and permanent locking for admins:
 

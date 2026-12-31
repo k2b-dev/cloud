@@ -5,7 +5,7 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Deprecations and migrations
@@ -85,6 +85,72 @@ With `--json`, `list` answers `items` and `pagination`. Each item is an account 
   `SELECT` on `auth.deleted_service_accounts`. Without it, the functions fail with an error.
 
 See [Service accounts of a person](/en/docs/identity/service-accounts#service-accounts-of-a-person).
+
+## Service accounts of a notebook
+
+**Breaking:** The API keys of a notebook are service accounts now, one for each key. The
+settings of a notebook show them under **Sharing → Service accounts**. `cld notebooks api-keys`
+and the routes under `/api/notebooks/<id>/api-keys` are gone. An older `cld` gets `410` with the
+code `API_KEYS_MOVED` and reads which commands to use.
+
+| Before | Now |
+| --- | --- |
+| `cld notebooks api-keys list <notebook>` | `cld service-accounts ls notebooks.notebook <notebook-id>` |
+| `cld notebooks api-keys create <notebook> <name> --permission <level>` | `cld service-accounts add notebooks.notebook <notebook-id> --name <name> --level <level> --expires never` |
+| `cld notebooks api-keys revoke <notebook> <key-id> --yes` | `cld service-accounts rm notebooks.notebook <notebook-id> <account-id> --yes`. This deletes the whole account. To end only the key, use the route in the last row |
+| `GET` and `POST` at `/api/notebooks/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/notebooks/_cloud/service-accounts/notebook/<id>` |
+| `DELETE /api/notebooks/<id>/api-keys/<key-id>` | `DELETE /api/notebooks/_cloud/service-accounts/notebook/<id>/<account-id>/key/<key-id>` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands.
+
+The new commands need the ID of the notebook from `cld notebooks ls`, not its name.
+
+Only a person who manages the notebook can use them. Sign in as this person with the `admin`
+scope, which a plain `cld login` does not ask for:
+
+```bash
+cld login <profile> --scope 'openid profile email offline_access read write admin'
+```
+
+A service account gets `403`, also with **Manage**. A
+[personal API key](/en/docs/identity/resource-api-keys#the-routes) of the person can list the
+accounts, change their name and level, and create one with `--no-key`. It cannot create,
+replace or delete a key, and it cannot delete an account.
+
+If a script reads the output, change two things:
+
+- **A new key stands in `key.token`.** The JSON of `cld notebooks api-keys create` and of the old
+  route had it in `token`. In a script, `add … --out <file>` is better: it writes the key
+  to a new file that only you can read, and shows it nowhere else.
+- **The list comes in pages.** The old list returned all keys at once. Now the command
+  returns 50 accounts and the route 20. `--per-page` and `per_page` raise this to at most 100.
+  As long as `pagination.has_next` is `true`, the script has to ask for the next page, with
+  `--page` or `page`.
+
+What else changes:
+
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first
+  key of an account, it is 90 days too.
+- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the
+  table. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
+- **The valid keys from before work on.** Notebooks
+  [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
+  when it starts. A key keeps the lower of its two levels, the one of its access and the one of
+  its scopes.
+- **Most keys have a new account.** All keys of a notebook shared one account before. Now each
+  key has its own, with the name of the key. The key that was used last keeps the account with
+  its ID, unless an OAuth client signs in with it. Then the client keeps it. A script that stored
+  the ID of the account finds the right one by the ID of the key:
+  `cld service-accounts ls --json` shows it in `key.id`.
+- **`GET /api/notebooks/<id>/access?ownAccounts=false`** leaves out the service accounts of the
+  notebook itself. Without this filter the list is as before.
+- **Deleting a notebook** also deletes its service accounts, everywhere they have access.
 
 ## One kind of service account in the administration
 

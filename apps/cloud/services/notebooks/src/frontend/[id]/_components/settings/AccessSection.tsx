@@ -1,74 +1,12 @@
-import { AccessEditor, type ResourceApiKey, ResourceApiKeys } from "@k2b/cloud/access/v2";
-import type { AccessEntry } from "@k2b/cloud/contracts";
-import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { createDraft, Failed, Loading, Section, Select, Setting, type Settings, useLocale } from "@k2b/ui/v2";
-import { createSignal, onCleanup, Show } from "solid-js";
-import { isServer } from "solid-js/web";
+import { AccessEditor } from "@k2b/cloud/access/v2";
+import { mutation as mutations } from "@k2b/stdlib/solid";
+import { createDraft, Section, Select, Setting, type Settings, useLocale } from "@k2b/ui/v2";
+import { onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import { isNoteDeletePermission, type NoteDeletePermission } from "@/lib/note-delete-permission";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
 import { readErrorMessage } from "./utils";
-
-export function ApiKeysSection(props: { settings: Settings; notebook: Notebook }) {
-  const locale = useLocale();
-  const t = () => notebookSettingsMessages.resolve([locale()]).t;
-  // client-only: this panel mounts when the user opens settings or visits its tab.
-  const apiKeys = query.create({
-    enabled: () => !isServer,
-    source: () => props.notebook.id,
-    load: async (notebookId, { abortSignal }): Promise<ResourceApiKey[]> => {
-      const response = await apiClient[":id"]["api-keys"].$get({ param: { id: notebookId } }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().apiKeysLoadFailed));
-      return ((await response.json()) as { items: ResourceApiKey[] }).items;
-    },
-  });
-  const [reconcileError, setReconcileError] = createSignal<string | null>(null);
-  const reconcile = () => {
-    setReconcileError(null);
-    void apiKeys.invalidate().catch(() => setReconcileError(t().apiKeysReconcileFailed));
-  };
-
-  return (
-    <>
-      <Show
-        when={apiKeys.data()}
-        fallback={
-          <Show when={apiKeys.error()} fallback={<Loading rows={3} />}>
-            <Failed text={t().apiKeysNotLoaded} onRetry={() => void apiKeys.refresh()} />
-          </Show>
-        }
-      >
-        {(items) => (
-          <ResourceApiKeys
-            title={t().apiKeys}
-            description={t().apiKeysPanelDescription}
-            settings={props.settings}
-            initialKeys={items()}
-            createKey={async (input) => {
-              const response = await apiClient[":id"]["api-keys"].$post({
-                param: { id: props.notebook.id },
-                json: input,
-              });
-              if (!response.ok) throw new Error(await readErrorMessage(response, t().createApiKeyFailed));
-              const created = (await response.json()) as { credential: ResourceApiKey; token: string };
-              reconcile();
-              return created;
-            }}
-            revokeKey={async (credentialId) => {
-              const response = await apiClient[":id"]["api-keys"][":credentialId"].$delete({
-                param: { id: props.notebook.id, credentialId },
-              });
-              if (!response.ok) throw new Error(await readErrorMessage(response, t().revokeApiKeyFailed));
-              reconcile();
-            }}
-          />
-        )}
-      </Show>
-      <Show when={reconcileError()}>{(message) => <Failed text={message()} retryLabel={t().reloadList} onRetry={reconcile} />}</Show>
-    </>
-  );
-}
 
 export function PermissionsSection(props: { settings: Settings; notebook: Notebook }) {
   const locale = useLocale();
@@ -83,10 +21,10 @@ export function PermissionsSection(props: { settings: Settings; notebook: Notebo
       target={{ type: "notebooks.notebook", id }}
       resourceName={props.notebook.name}
       loadEntries={async (signal) => {
-        const response = await apiClient[":id"].access.$get({ param: { id } }, { init: { signal } });
+        // The accounts of the notebook itself stand under "Service accounts".
+        const response = await apiClient[":id"].access.$get({ param: { id }, query: { ownAccounts: "false" } }, { init: { signal } });
         if (!response.ok) throw new Error(await readErrorMessage(response, t().permissionsLoadFailed));
-        const entries: AccessEntry[] = await response.json();
-        return entries.filter((entry) => entry.serviceAccountKind !== "resource_bound");
+        return response.json();
       }}
       grantAccess={async (principal, permission) => {
         const response = await apiClient[":id"].access.$post({ param: { id }, json: { principal, permission } }, options);

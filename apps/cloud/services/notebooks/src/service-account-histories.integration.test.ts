@@ -251,6 +251,10 @@ suite("Who stands in a history of Notebooks", () => {
 
       await json(await reject(decider, true));
       expect((await reject(own, false)).status).toBe(403);
+      // Whoever approves the call first gets the same answer.
+      const call = { noteId: page, annotationId: id };
+      expect(await reporter.review("annotation.reject", { ...call, rejected: false })).toBe(403);
+      expect(await reporter.review("annotation.reject", { ...call, rejected: true })).toBe(200);
       expect(await remark(bea.api, page, id)).toMatchObject({ suggestionState: "rejected" });
       await json(await reject(undoer, false));
     }

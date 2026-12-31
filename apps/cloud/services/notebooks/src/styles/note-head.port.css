@@ -302,6 +302,19 @@
 .nb-panel .nb-event b {
   font-weight: 500;
 }
+/* A long name gets shorter, so that what happened and when stay readable. */
+.nb-panel .nb-event .nb-nm:has(> b) {
+  display: flex;
+}
+.nb-panel .nb-event .nb-nm > :is(b, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.nb-panel .nb-event .nb-nm > span {
+  flex: none;
+  max-width: 60%;
+}
 .nb-panel .nb-event time {
   flex: none;
   font: var(--k2-t-meta);

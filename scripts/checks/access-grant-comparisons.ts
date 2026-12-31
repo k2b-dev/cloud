@@ -49,6 +49,10 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
   },
   "apps/cloud/services/grids/src/v2/access.ts": { count: 1, why: "finds the row at rest that a new grant wakes" },
   "apps/cloud/services/mail/src/service/access.ts": { count: 1, why: "finds the row to change" },
+  "apps/cloud/services/notebooks/src/service/service-accounts.ts": {
+    count: 2,
+    why: "lists the grants of the accounts of a notebook, and finds the rows to change",
+  },
   "apps/cloud/services/spaces/src/service/items.ts": {
     count: 1,
     why: "names the source of a grant that the shared condition already let through",

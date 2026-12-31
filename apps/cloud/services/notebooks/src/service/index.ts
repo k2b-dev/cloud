@@ -4,7 +4,6 @@ import { type PageParams, type Paginated, paginate } from "@k2b/stdlib";
 import * as access from "./access";
 import * as activity from "./activity";
 import * as annotations from "./annotations";
-import * as apiKeys from "./api-keys";
 import * as attachments from "./attachments";
 import * as backup from "./backup";
 import * as comments from "./comments";
@@ -116,6 +115,7 @@ export const notebooksService = {
       list: async (config: {
         notebookId: string;
         display?: CodeAccountDisplayContext;
+        withoutOwnAccounts?: boolean;
         pagination?: PageParams;
         filter?: {
           query?: string;
@@ -126,6 +126,7 @@ export const notebooksService = {
         const result = await access.listNotebookAccessPage({
           notebookId: config.notebookId,
           display: config.display,
+          withoutOwnAccounts: config.withoutOwnAccounts,
           query: config.filter?.query,
           principalType: config.filter?.principalType,
           pagination: pageInfo ? { limit: pageInfo.perPage, offset: pageInfo.offset } : undefined,
@@ -141,18 +142,12 @@ export const notebooksService = {
         };
       },
       grant: access.grantNotebookAccess,
-      ensureServiceAccount: access.ensureNotebookServiceAccountAccess,
       update: access.updateNotebookAccess,
       remove: access.revokeNotebookAccess,
       add: (config: { notebookId: string; accessId: string }) => access.addNotebookAccess(config.notebookId, config.accessId),
       count: (config: { notebookId: string }) => access.countNotebookAccess(config.notebookId),
       getPermission: access.getNotebookPermission,
       memberPermission: access.getNotebookMemberPermission,
-      apiKeys: {
-        list: apiKeys.list,
-        create: apiKeys.create,
-        revoke: apiKeys.revoke,
-      },
     },
   },
   pageTemplate: {

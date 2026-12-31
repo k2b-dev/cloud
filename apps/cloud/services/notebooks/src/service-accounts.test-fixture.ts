@@ -3,12 +3,15 @@ import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
+import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
+import { objectServiceAccountsHttp } from "../../../../../scripts/fixtures/object-service-accounts-http";
 import { asCore, initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import notebooksApi from "./api";
 import { notebooksCapabilities } from "./capabilities";
+import { app } from "./config";
 import { testUser, withAuthority } from "./permissions.test-fixture";
 import { notebooksService } from "./service";
 
@@ -32,10 +35,16 @@ export const must = <T>(result: { ok: true; data: T } | { ok: false; error: unkn
   return result.data;
 };
 
+/** Notebooks with the routes for service accounts that Cloud adds to it, as people and programs reach both. */
+const router = new Hono().route("/", objectServiceAccountsHttp(app.meta, notebooksCapabilities)).route("/api/notebooks", notebooksApi);
+/** The routes of the section "Service accounts" of a notebook. */
+export const accountsAt = (notebook: Pick<Notebook, "shortId">) => `/_cloud/service-accounts/notebook/${notebook.shortId}`;
+
 const askWith =
   (credential: Record<string, string>): Ask =>
   async (path, method = "GET", body) =>
-    notebooksApi.request(path, {
+    // The list of notebooks has no slash at its end.
+    router.request(`/api/notebooks${path.replace(/^\/(?=\?|$)/, "")}`, {
       method,
       headers: {
         ...credential,
@@ -84,9 +93,12 @@ export const accountWorld = () => {
     return id;
   };
 
-  const addNotebook = async (manager: Person, name: string, text = ""): Promise<Notebook> => {
-    const id = crypto.randomUUID();
-    const shortId = testShortId();
+  const addNotebook = async (
+    manager: Person,
+    name: string,
+    text = "",
+    { id, shortId } = { id: crypto.randomUUID() as string, shortId: testShortId() },
+  ): Promise<Notebook> => {
     await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES (${id}::uuid, ${shortId}, ${name})`;
     notebooks.push(id);
     const [entry] = await sql<{ id: string }[]>`
@@ -110,7 +122,7 @@ export const accountWorld = () => {
           name,
           appId: "notebooks",
           resourceType: "notebook",
-          resourceId: params.notebook.id,
+          resourceId: params.notebook.shortId,
         }),
       "of the organization": () =>
         serviceAccounts.createStandalone({ name: params.name ?? `Nightly ${crypto.randomUUID()}`, kind: "agent" }),
@@ -209,5 +221,15 @@ export const accountWorld = () => {
   /** Only the process of Notebooks ends what belongs to a notebook. */
   const open = () => initializeTestPlatform("notebooks");
 
-  return { open, addPerson, addGroup, addNotebook, addAccount, share, signIn, close };
+  return {
+    open,
+    withKey: (token: string) => askWith({ authorization: `Bearer ${token}` }),
+    addPerson,
+    addGroup,
+    addNotebook,
+    addAccount,
+    share,
+    signIn,
+    close,
+  };
 };

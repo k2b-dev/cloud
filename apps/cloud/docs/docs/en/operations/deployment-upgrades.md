@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Coordinate deployment upgrades
@@ -104,7 +104,7 @@ before the update brings the accounts and keys back.
 A program that still uses such a key stops working with the update.
 
 This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
-application that never ran in your installation, remove the line that begins with `UNION ALL`
+application that never ran in your installation, remove every line that begins with `UNION ALL`
 and has its name:
 
 ```sql
@@ -119,10 +119,12 @@ LEFT JOIN (
   UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
   UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
   UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'notebooks', notebook.short_id FROM notebooks.notebooks notebook
   UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
   UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
   UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
-) object ON object.app = account.app_id AND object.id = account.resource_id
+) object ON object.app = account.app_id AND object.id = CASE
+  WHEN account.resource_id ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN lower(account.resource_id) ELSE account.resource_id END
 WHERE account.kind = 'resource_bound' AND object.id IS NULL
   AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
     ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))

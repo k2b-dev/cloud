@@ -47,7 +47,7 @@ import { historyNames } from "./history-names";
 import { dataPropertiesForContent } from "./note-properties";
 import { reindexNoteRefsSafe } from "./note-refs";
 import { buildTextQuery } from "./search";
-import { invalidated, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
+import { invalidated, notebookTransaction, noteCreated, noteDeleted, noteUpdated, workspaceTransaction } from "./workspace-events";
 import {
   applyYjsTopicEvent,
   compareStreamCursor,
@@ -1361,7 +1361,7 @@ export const save = async (params: SaveNoteParams): Promise<MutationResult<{ ver
   const requestedAtSeconds = (requestedAt ?? Date.now()) / 1000;
 
   // The note and its version commit together.
-  const { result, versionId } = await workspaceTransaction(async (tx) => {
+  const { result, versionId } = await notebookTransaction(async (tx) => {
     // Take the parent before the note so projection FKs cannot deadlock with
     // notebook deletion cascading down to this note.
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
@@ -2234,7 +2234,7 @@ export const restoreFromSnapshot = async (params: {
   const legacyTopic = await legacyYjsTopicInfo(noteId);
 
   let pendingRestoreMarker: { cursor: string; revision: string } | undefined;
-  const restored = await workspaceTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
+  const restored = await notebookTransaction(async (tx): Promise<MutationResult<{ versionId: string }>> => {
     await tx`SELECT id FROM notebooks.notebooks WHERE id = ${existing.notebookId}::uuid FOR KEY SHARE`;
     const [current] = await tx<(DbYjsState & { locked_at: Date | null })[]>`
       SELECT yjs_snapshot, yjs_stream_cursor, content_md, yjs_restore_revision::text,

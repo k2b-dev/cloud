@@ -81,6 +81,7 @@ import type { Note, NotePlacement } from "./service/notes";
 import * as noteStore from "./service/notes";
 import * as pageTemplateStore from "./service/page-templates";
 import * as noteSearch from "./service/search";
+import { notebookServiceAccounts } from "./service/service-accounts";
 import * as noteTags from "./service/tags";
 
 const encodePageCursor = (page: number): string => Buffer.from(JSON.stringify({ v: 1, page }), "utf8").toString("base64url");
@@ -1269,6 +1270,7 @@ export const notebooksCapabilities = defineCapabilities({
       reader: "notebook.read",
       access: { readable: readableNotebook, managers: (input) => listNotebookManagers(input) },
       pages: ["/app/notebooks/:id"],
+      serviceAccounts: notebookServiceAccounts,
     },
     note: {
       title: "Note",

@@ -31,13 +31,25 @@ const Who = (props: { ui: CommentsUi; person: Person; at: string; via: Annotatio
         <b>{mine() ? t().you : props.person.name}</b>
         <span class="notebook-comment__time">
           {shortWhen(props.at, { locale: locale(), timeZone: timeZone() })}
-          <Show when={props.via}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
+          <Via ui={props.ui} via={props.via} />
         </span>
       </span>
       {props.actions}
     </div>
   );
 };
+
+/** That somebody acted through the Assistant or MCP. The words never break in the middle. */
+const Via = (props: { ui: CommentsUi; via: Annotation["via"] }) => (
+  <Show when={props.via}>
+    {(via) => (
+      <>
+        {" "}
+        <span class="notebook-comment__via">· {via() === "assistant" ? props.ui.t().viaAssistant : props.ui.t().viaMcp}</span>
+      </>
+    )}
+  </Show>
+);
 
 /** Minutes left to change a comment, counted down while the card shows it. */
 const useMinutesLeft = (createdAt: string) => {
@@ -152,7 +164,7 @@ const Suggestion = (props: {
           <Show when={props.by}>
             {(by) => <> {t().byName({ name: by().kind === "user" && by().id === props.ui.me.id ? t().byYou : by().name })}</>}
           </Show>
-          <Show when={props.via}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
+          <Via ui={props.ui} via={props.via} />
         </Show>
       </span>
       <SuggestionDiff from={props.item.quote} to={props.text} />
@@ -322,14 +334,16 @@ export function CommentCard(props: { ui: CommentsUi; item: Annotation; ref?: (el
       <Show when={resolved()}>
         <p class="notebook-comment__state">
           <i class="ti ti-check" aria-hidden="true" />
-          {item().state === "accepted" ? t().acceptedBy({ name: stateBy() }) : t().resolvedBy({ name: stateBy() })}
-          <Show when={item().stateVia}>{(via) => <> · {via() === "assistant" ? t().viaAssistant : t().viaMcp}</>}</Show>
-          <Show when={writer() && item().state === "resolved"}>
-            {" · "}
-            <button type="button" class="notebook-comment__link" onClick={() => void props.ui.resolve(item(), false)}>
-              {t().reopen}
-            </button>
-          </Show>
+          <span>
+            {item().state === "accepted" ? t().acceptedBy({ name: stateBy() }) : t().resolvedBy({ name: stateBy() })}
+            <Via ui={props.ui} via={item().stateVia} />
+            <Show when={writer() && item().state === "resolved"}>
+              {" · "}
+              <button type="button" class="notebook-comment__link" onClick={() => void props.ui.resolve(item(), false)}>
+                {t().reopen}
+              </button>
+            </Show>
+          </span>
         </p>
       </Show>
       <Show

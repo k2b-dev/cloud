@@ -750,6 +750,26 @@ const loadSuggestion = async (root: RootRow, replyId: string | undefined) => {
     WHERE id = ${replyId}::uuid AND annotation_id = ${root.id}::uuid AND deleted_at IS NULL`;
   return row ?? null;
 };
+type Rejection = z.output<typeof AnnotationRejectSchema>;
+/** The suggestion that this call may reject or open again, or why it may not. The review of the call asks the same. */
+const rejectable = async (root: RootRow | null, { replyId, rejected }: Rejection, context: AnnotationContext) => {
+  if (!root || root.deleted_at) return notFound(context);
+  const selected = await loadSuggestion(root, replyId);
+  if (!selected) return notFound(context);
+  if (selected.suggestion === null || selected.suggestion_state === "accepted") return conflict(words(context).suggestion);
+  const [pending] =
+    await sql`SELECT id FROM notebooks.annotation_operations WHERE annotation_id = ${root.id}::uuid AND status = 'pending' LIMIT 1`;
+  if (pending) return conflict(words(context).pending, { operationId: pending.id, status: "pending" });
+  if (!rejected && selected.suggestion_state === "rejected" && !(await mayUndo(context, suggestionDecidedBy(selected))))
+    return fail(err.forbidden(words(context).ownDecision));
+  return ok(selected);
+};
+export const previewReject = async (noteId: string, id: string, input: Rejection, context: AnnotationContext) => {
+  if (!AnnotationIdSchema.safeParse(id).success) return notFound(context);
+  const access = await authorize(noteId, context, true);
+  if (!access.ok) return access;
+  return rejectable(await loadRoot(access.data.note.id, id), input, context);
+};
 export const reject = async (noteId: string, id: string, input: z.input<typeof AnnotationRejectSchema>, context: AnnotationContext) => {
   const parsed = AnnotationRejectSchema.safeParse(input);
   if (!parsed.success) return fail(err.badInput(words(context).invalid));
@@ -757,18 +777,11 @@ export const reject = async (noteId: string, id: string, input: z.input<typeof A
   const access = await authorize(noteId, context, true);
   if (!access.ok) return access;
   return withNoteLock(access.data, context, async (tx) => {
-    const root = await loadRoot(access.data.note.id, id);
-    if (!root || root.deleted_at) return notFound(context);
-    const selected = await loadSuggestion(root, parsed.data.replyId);
-    if (!selected) return notFound(context);
-    if (selected.suggestion === null || selected.suggestion_state === "accepted") return conflict(words(context).suggestion);
-    const [pending] =
-      await sql`SELECT id FROM notebooks.annotation_operations WHERE annotation_id = ${id}::uuid AND status = 'pending' LIMIT 1`;
-    if (pending) return conflict(words(context).pending, { operationId: pending.id, status: "pending" });
+    const allowed = await rejectable(await loadRoot(access.data.note.id, id), parsed.data, context);
+    if (!allowed.ok) return allowed;
+    const selected = allowed.data;
     const state = parsed.data.rejected ? "rejected" : "open";
     if (selected.suggestion_state !== state) {
-      if (state === "open" && !(await mayUndo(context, suggestionDecidedBy(selected))))
-        return fail(err.forbidden(words(context).ownDecision));
       const identity = actor(context);
       const table = parsed.data.replyId ? "notebooks.annotation_replies" : "notebooks.annotations";
       await tx`UPDATE ${sql(table)} SET suggestion_state = ${state}, suggestion_state_by_kind = ${identity.kind},
