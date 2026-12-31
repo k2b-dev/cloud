@@ -24,6 +24,7 @@ const message: MessageDetail = {
   flags: [],
   keywords: [],
   hydrationStatus: "complete",
+  attachmentsState: "complete",
   remoteAvailable: true,
   folderId: "Fold01",
   deletedOnServer: false,

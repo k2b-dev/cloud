@@ -177,6 +177,7 @@ export type {
   MapViewTone,
 } from "./map-view-types";
 export {
+  findMarkdownInfoBlocks,
   MARKDOWN_CALLOUT_CLASSES,
   MARKDOWN_CALLOUT_ICON_ATTRIBUTES,
   type MarkdownInfoBlock,

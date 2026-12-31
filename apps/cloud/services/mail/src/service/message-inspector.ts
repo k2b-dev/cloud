@@ -9,6 +9,7 @@ import { isUnbuildableSource, MESSAGE_SOURCE_UNBUILDABLE } from "./compact-sourc
 import { mailingListMetadata } from "./list-subscriptions";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { type MessageSource, messageSourceId, openMessageSourceBytes } from "./message-source";
+import { areAttachmentsStored, attachmentsNotLoaded, messageAttachmentsState } from "./message-text-state";
 import type { AttachmentDownload } from "./messages";
 import { decodeRemoteMessageAddress } from "./remote-message-ref";
 import { attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -44,6 +45,8 @@ type InspectorMessageRow = {
   sent_at: Date | string | null;
   size_bytes: string | number;
   hydration_status: string;
+  hydration_attempt: number;
+  attachments_stored: boolean;
   hydration_error_code: string | null;
   content_hash: string;
   source_hash: string | null;
@@ -195,6 +198,8 @@ const loadMessage = async (mailboxId: string, messageId: string): Promise<Inspec
       message.sent_at,
       message.size_bytes,
       message.hydration_status,
+      message.hydration_attempt,
+      ${areAttachmentsStored(sql`message`)} AS attachments_stored,
       message.hydration_error_code,
       message.content_hash,
       message.source_hash,
@@ -439,6 +444,17 @@ export const inspectMessage = async ({
   return parsed.success ? ok(parsed.data) : fail(err.internal("Message inspection data is invalid"));
 };
 
+/** The original of a message that is still loading follows with its attachments. */
+const missingSource = (message: InspectorMessageRow) => {
+  const state = messageAttachmentsState({
+    attachmentsStored: message.attachments_stored,
+    hydrationStatus: message.hydration_status,
+    hydrationAttempt: message.hydration_attempt,
+    hydrationErrorCode: message.hydration_error_code,
+  });
+  return state === "complete" ? fail(err.notFound("Exact message source")) : attachmentsNotLoaded(state);
+};
+
 export const previewMessageSource = async ({
   ...params
 }: {
@@ -448,7 +464,7 @@ export const previewMessageSource = async ({
 }): Promise<Result<MessageSourcePreview>> => {
   const loaded = await requireMessageRead(params.context, params.mailboxId, params.messageId);
   if (!loaded.ok) return loaded;
-  if (!messageSourceId(loaded.data)) return fail(err.notFound("Exact message source"));
+  if (!messageSourceId(loaded.data)) return missingSource(loaded.data);
   // The exact source carries the attachments: a message whose links a policy turns off keeps it closed as well.
   const blocked = await messageLinksDisabled(params.mailboxId, params.messageId);
   if (!blocked.ok) return blocked;
@@ -491,7 +507,7 @@ export const openMessageSource = async (params: {
   const loaded = await requireMessageRead(params.context, params.mailboxId, params.messageId);
   if (!loaded.ok) return loaded;
   const message = loaded.data;
-  if (!messageSourceId(message)) return fail(err.notFound("Exact message source"));
+  if (!messageSourceId(message)) return missingSource(message);
   // as the preview: the exact source of a message whose links a policy turns off stays closed
   if (params.assess !== false) {
     const blocked = await messageLinksDisabled(params.mailboxId, params.messageId);

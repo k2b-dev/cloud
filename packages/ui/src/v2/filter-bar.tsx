@@ -19,7 +19,8 @@ import {
 import { isServer } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useListbox } from "./behavior/lists";
-import { useDialog, usePopover } from "./behavior/overlays";
+import { useDialog } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
