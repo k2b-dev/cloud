@@ -418,6 +418,7 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
       statements?: never;
       /** Fields kept as worded buttons alongside search, including unset fields, with the usual editors. */
       fields?: readonly (keyof F & string)[];
+      onOpenChange?: never;
     }
   | {
       /** A single row of search, Filter and display choices. Only active conditions take room below. */
@@ -426,6 +427,29 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
       fields?: never;
       variant?: never;
       compact?: never;
+      onOpenChange?: never;
+    }
+  | {
+      /**
+       * Only what is set, for a page that offers its filters elsewhere, such as in the head of a calendar: the statements,
+       * Reset and `results`, without a search and without a button that adds a filter. At every width
+       * they are parts of the page's own row, a flex box that wraps, so the page can put words of its own beside them.
+       * With nothing set the bar is empty. The page says to assistive technology how many matches there are
+       * (`announce`), because a row that comes and goes is no live region. `results=""` keeps the room of a count that is
+       * not known yet.
+       */
+      statements: "only";
+      /** An editor of the bar opens or closes. The page keeps the bar while one is open, also when nothing is set any more. */
+      onOpenChange?: (open: boolean) => void;
+      search?: undefined;
+      fields?: never;
+      variant?: never;
+      compact?: never;
+      quick?: never;
+      note?: never;
+      end?: never;
+      display?: never;
+      views?: never;
     }
   | {
       /** A row without `search` inside a host toolbar. The host supplies the frame and edge padding. */
@@ -435,6 +459,7 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
       search?: undefined;
       fields?: never;
       statements?: never;
+      onOpenChange?: never;
     }
   | {
       /** Without a compact override the host may switch between the standard bar and a toolbar. */
@@ -443,6 +468,7 @@ export type FilterBarProps<F extends Fields, S extends string, G extends string>
       search?: undefined;
       fields?: never;
       statements?: never;
+      onOpenChange?: never;
     }
 );
 
@@ -468,6 +494,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const filters = (): Readonly<Record<string, unknown>> => props.state.filters;
   const search = resolveChildren(() => props.search);
   const below = () => props.statements === "below";
+  const only = () => props.statements === "only";
   // Use the container's actual CSS layout for the editors as well, including narrow panes on a wide screen.
   const compact = () => {
     if (props.variant === "toolbar") return props.compact || phone();
@@ -545,6 +572,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     return definition && { key, definition };
   });
   const filterSheet = createMemo(() => (dateInSheet() ? undefined : sheet()));
+  const editing = createMemo(() => open() !== undefined || sheet() !== undefined);
+  createEffect(on(editing, (now) => props.onOpenChange?.(now), { defer: true }));
   const periodSheet = useDialog(() => ({
     open: !!dateInSheet(),
     presentation: phone() ? "sheet" : "dialog",
@@ -609,7 +638,10 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   // Both × and the editor's Remove can take their own trigger out of the page. Remember the next
   // statement before the change, then fall back to the filter button the current layout shows.
   const removeField = (key: string) => {
-    const next = root?.querySelectorAll<HTMLElement>(".k2-fbar-item .k2-stmt-b")[displayed().indexOf(key) + 1];
+    const words = root?.querySelectorAll<HTMLElement>(".k2-fbar-item .k2-stmt-b");
+    const at = displayed().indexOf(key);
+    // without a button of its own the bar goes back to the statement before
+    const next = words?.[at + 1] ?? (only() ? words?.[at - 1] : undefined);
     if (!apply((params) => params.delete(key))) return false;
     queueMicrotask(() => {
       const buttons = root?.querySelectorAll<HTMLElement>(
@@ -745,7 +777,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const quietOrder = () => !props.fields?.length && shown().length === 0;
   const quiet = () => search() === undefined && quietOrder();
   const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
-  useStatusToolbar({ quiet, filter: true, ownRow: below });
+  useStatusToolbar({ quiet, filter: true, ownRow: () => below() || only() });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -764,7 +796,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     tail() !== undefined ||
     quick() !== undefined ||
     Boolean(props.display?.length) ||
-    ((props.variant === "toolbar" || quiet() || search() !== undefined) && count() !== undefined);
+    ((props.variant === "toolbar" || only() || quiet() || search() !== undefined) && count() !== undefined);
   // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
   // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
   // tree. Nothing here moves a part.
@@ -848,7 +880,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   let root: HTMLDivElement | undefined;
   const fit = () => {
     if (!root) return;
-    if (search() !== undefined) return;
+    if (search() !== undefined || only()) return;
     root.removeAttribute("data-tight");
     root.removeAttribute("data-crowded");
     if (!isPhone() || quiet() || props.variant === "toolbar" || shown().length === 0) return;
@@ -1018,7 +1050,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           );
         }}
       </For>
-      <Show when={!below() && (props.fields === undefined || fields().some(([key]) => !props.fields?.includes(key)))}>
+      <Show when={!below() && !only() && (props.fields === undefined || fields().some(([key]) => !props.fields?.includes(key)))}>
         <span class="k2-fbar-add">
           {/* an action menu: in a head whose row has no room even for its symbol it folds into the "…" with its fields */}
           <ActionMenu variant={quiet() ? "text" : undefined} icon="plus" items={addEntries()}>
@@ -1051,8 +1083,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           <Show when={search() === undefined && props.variant !== "toolbar" && quick()}>
             {(chip) => <span class="k2-fbar-quick">{chip()}</span>}
           </Show>
-          <Show when={!below() && count()}>
-            <span class="k2-fbar-results" role="status">
+          <Show when={only() ? count() !== undefined : !below() && count()}>
+            <span class="k2-fbar-results" role={only() ? undefined : "status"}>
               {count()}
             </span>
           </Show>
@@ -1073,7 +1105,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
           </For>
           {/* in a head's row (quiet) the end keeps one line: once a part has no room, one menu holds the order, the
               grouping and the display; until then the end's last piece covers it (v2.css) */}
-          <Show when={quiet() && viewSections().length > 0}>
+          <Show when={!only() && quiet() && viewSections().length > 0}>
             <span class="k2-fbar-gap" aria-hidden="true" />
             <span class="k2-fbar-more">
               <ActionMenu icon="adjustments-horizontal" label={t().view} items={viewSections()} />
@@ -1130,7 +1162,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
             {/* the phone's way to the filters, the funnel: while none is set a symbol at the end of the row, beside the head's
           own deeds (Valentin 03.12.); once one is set, with the count, where the statements have no room. The sliders
           are the menu "Ansicht" (order, grouping, display), so the line never shows the same symbol twice */}
-            <Show when={search() === undefined && props.variant !== "toolbar"}>
+            <Show when={search() === undefined && props.variant !== "toolbar" && !only()}>
               <Show
                 when={quiet()}
                 fallback={
@@ -1162,8 +1194,10 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
               <span class="k2-fbar-shortcut">{quick()}</span>
             </Show>
             {/* on the phone: the order opens the sheet at its place; the grouping and the display wait in "Ansicht" */}
-            <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
-            <Show when={phoneSections().length > 0}>
+            <Show when={!only()}>
+              <OrderButtons query={props.query} state={props.state} onOpen={(display) => openSheet({ display })} />
+            </Show>
+            <Show when={!only() && phoneSections().length > 0}>
               <span class="k2-fbar-view">
                 <Menu icon="adjustments-horizontal" label={t().view} items={phoneSections()} />
               </span>

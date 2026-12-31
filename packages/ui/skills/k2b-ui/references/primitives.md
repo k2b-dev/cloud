@@ -2545,7 +2545,11 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
 `onChange`. See [list queries](list-queries.md) for search, counts, statement
 placement, ordering, history and view choices. `fields` and
-`statements="below"` are mutually exclusive. `variant="toolbar"` takes
+`statements="below"` are mutually exclusive. `statements="only"` shows what
+is set, Reset and `results` for a page that offers its filters elsewhere:
+its parts stand in the page's own wrapping flex row. Keep that row while
+`onOpenChange` reports an open editor, tell the count with `announce`, and
+pass `results=""` while it is unknown. `variant="toolbar"` takes
 external search. `base` supplies the filters for Reset. `names` holds
 resolved labels per field. `note` holds quiet supporting text. A field with
   `required` and `quiet: true` is the list's scope at

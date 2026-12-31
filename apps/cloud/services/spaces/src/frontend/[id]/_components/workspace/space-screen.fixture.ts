@@ -14,7 +14,7 @@ import type {
   SpaceWormhole,
 } from "@/contracts";
 import type { EventInvitationContext } from "@/integration";
-import { defaultCalendarFilter, parseCalendarRoute } from "../calendar/filter";
+import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { calendarWindow } from "../calendar/range";
 import type { KanbanBucketInitial } from "../kanban/types";
 import type { SpaceScreenProps } from "./SpaceScreen";
@@ -298,6 +298,13 @@ const calendarItemOf = (space: Pick<SpaceDetail, "id" | "name" | "color">, sourc
   activeBlockerCount: source.activeBlockerCount,
 });
 
+/** What the server leaves of the entries under a filter of the calendar; whose they are is not told apart here. */
+export const keptByCalendarFilter = (entry: CalendarItem, { type, priorities, columnIds, tagIds }: CalendarFilter): boolean =>
+  (type === "all" || (type === "event") === (entry.startsAt !== null)) &&
+  (priorities.length === 0 || (entry.priority !== null && priorities.includes(entry.priority))) &&
+  (columnIds.length === 0 || columnIds.includes(entry.columnId)) &&
+  (tagIds.length === 0 || (entry.tags ?? []).some((tag) => tagIds.includes(tag.id)));
+
 /** What `GET …/items/:id/invitation-context` answers: verified senders, earlier attendees and the last draft. */
 export const invitationContext = (state: SpaceFixtureState = "usual"): EventInvitationContext => {
   const worst = state === "worst";
@@ -525,10 +532,17 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     kanbanBuckets: buckets(items),
     calendarView,
     calendarDate: calendarRoute.date,
-    calendarFilter: defaultCalendarFilter,
+    calendarFilter: calendarRoute.filter,
     calendarRange,
-    calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
+    calendarItems: calendarSource
+      .filter((entry) => entry.startsAt ?? entry.deadline)
+      .map((entry) => calendarItemOf(space, entry))
+      .filter((entry) => keptByCalendarFilter(entry, calendarRoute.filter)),
     calendarTray: null,
+    // `?overdue=3` for a Space with so many overdue tasks; a calendar of events alone counts none.
+    ...(url.searchParams.has("overdue") && calendarRoute.filter.type !== "event"
+      ? { calendarOverdue: { total: Number(url.searchParams.get("overdue")), firstTitle: "Ask the film supplier for a quote" } }
+      : {}),
     selectedItemDetail: open
       ? {
           ...itemDetail({
