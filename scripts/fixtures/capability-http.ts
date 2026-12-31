@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import {
   compileCapabilities,
   invokeCompiledCapability,
+  reviewCompiledCapability,
   serializeCapabilityProviderResult,
 } from "../../packages/cloud/src/_internal/capabilities";
 import { invokeCapabilityStream } from "../../packages/cloud/src/_internal/capability-streams";
@@ -22,14 +23,16 @@ export const capabilityHttp = (appId: string, definitions: CapabilityDefinitions
   const provider = new Hono<AuthContext>();
   for (const kind of ["actions", "queries"] as const) {
     const signIn = kind === "queries" ? auth.readOnly : auth.requireOAuthScope("write", "admin");
-    const invocation = requireInvocation(
-      (c) => ({
-        targetAppId: appId,
-        operation: capabilityInvocationOperation(kind, c.req.param("id") ?? ""),
-        schemaHash: compiled[kind].get(c.req.param("id") ?? "")?.manifest.schemaHash ?? null,
-      }),
-      { getApp: async () => ({ id: appId }) },
-    );
+    const invocationFor = (review: boolean) =>
+      requireInvocation(
+        (c) => ({
+          targetAppId: appId,
+          operation: capabilityInvocationOperation(kind, c.req.param("id") ?? "", review),
+          schemaHash: compiled[kind].get(c.req.param("id") ?? "")?.manifest.schemaHash ?? null,
+        }),
+        { getApp: async () => ({ id: appId }) },
+      );
+    const invocation = invocationFor(false);
     const contextOf = (c: Context<AuthContext>): CapabilityExecutionContext => {
       const actor = c.get("actor");
       return {
@@ -70,6 +73,18 @@ export const capabilityHttp = (appId: string, definitions: CapabilityDefinitions
       });
       return new Response(serialized.body, { status: serialized.status, headers: { "content-type": "application/json" } });
     });
+    if (kind === "actions")
+      provider.post("/api/_internal/capabilities/v1/actions/:id/review", auth.readOnly, invocationFor(true), async (c) => {
+        const result = await reviewCompiledCapability({
+          compiled,
+          localId: c.req.param("id") ?? "",
+          ...CapabilityInvocationBodySchema.parse(await c.req.json()),
+          expectedSchemaHash: c.req.header("x-cloud-capability-schema-hash") ?? null,
+          context: contextOf(c),
+        });
+        const serialized = serializeCapabilityProviderResult(result, { review: true, locale: "en" });
+        return new Response(serialized.body, { status: serialized.status, headers: { "content-type": "application/json" } });
+      });
   }
   return new Hono().route(
     "/api",

@@ -8,6 +8,7 @@ import {
   type AccessSubject,
   accessAtRest,
   buildAccessPrincipalCondition,
+  checkNewAccess,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -504,6 +505,14 @@ const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promi
   return entry;
 };
 
+type SkillGrant = { principal: Principal; permission: AiSkillPermission };
+
+/** What the grant itself and its preview ask about an account of a person. */
+const ownAccountAtSkill = (skillId: string, requestedBy: AccessSubject | null) => ({
+  resourceAccess: { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null },
+  requestedBy,
+});
+
 /**
  * Every way to share a Skill ends here. The grant of an account of a person with rights of its own rests on the entry
  * through which that person manages this Skill. A Project gives only "View" on its Skills, so managing one is no reason to
@@ -511,15 +520,12 @@ const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promi
  */
 export const createSkillAccess = async (
   skillId: string,
-  input: { principal: Principal; permission: AiSkillPermission },
+  input: SkillGrant,
   requestedBy: AccessSubject | null,
   db: SQL,
 ): Promise<AiSkillAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
-  const ownAccount = {
-    resourceAccess: { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null },
-    requestedBy,
-  };
+  const ownAccount = ownAccountAtSkill(skillId, requestedBy);
   if (input.principal.type === "service_account") {
     const [known] = await db<{ id: string; short_id: string }[]>`
       SELECT a.id, skill_access.short_id FROM ai.skill_access skill_access JOIN auth.access a ON a.id = skill_access.access_id
@@ -1004,6 +1010,12 @@ export const aiSkills = {
       return listSkillAccess(skill.id, tx);
     });
     return entries === null ? null : resolveDisplayNames(entries, { canManageTarget: true, locale });
+  },
+
+  /** For a preview: why `grantAccess()` would refuse this recipient with this level, or null. */
+  async grantRefusal(skillId: string, subject: AiResourceContext, input: SkillGrant) {
+    const checked = await checkNewAccess({ ...input, ...ownAccountAtSkill(skillId, subject.accessSubject) });
+    return checked.ok ? null : checked;
   },
 
   async grantAccess(

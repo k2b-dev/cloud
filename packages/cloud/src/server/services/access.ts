@@ -355,6 +355,38 @@ export type OwnAccountGrant = {
   requestedBy: AccessSubject | null;
 };
 
+type NewAccess = { principal: Principal; permission: PermissionLevel; object?: CloudResourceRef } & (
+  | OwnAccountGrant
+  | { resourceAccess?: undefined; requestedBy?: undefined }
+);
+
+/**
+ * What `createAccess()` decides before it writes: the refusal, or the account that gets the entry, `null` for every other
+ * recipient. A preview of a grant asks this with the parameters of the grant and returns the refusal unchanged.
+ */
+export const checkNewAccess = async (params: NewAccess, db: AccessDb = sql): Promise<Result<AccountOwnerRow | null>> => {
+  const { principal, permission } = params;
+  if (principal.type === "user") {
+    const [user] = await db<{ id: string }[]>`
+      SELECT id FROM auth.users WHERE id = ${principal.userId}::uuid
+    `;
+    return user ? ok(null) : fail(err.notFound("User"));
+  }
+  if (principal.type === "group") {
+    const [group] = await db<{ id: string }[]>`
+      SELECT id FROM auth.groups WHERE id = ${principal.groupId}::uuid
+    `;
+    return group ? ok(null) : fail(err.notFound("Group"));
+  }
+  if (principal.type !== "service_account") return ok(null);
+  const account = await lockActiveAccount(principal.serviceAccountId, db);
+  if (!account) return accountNotAvailable();
+  // Before every other answer about the account, because those say something about it.
+  const refusal = ownerRefusal(account, params.requestedBy) ?? grantRefusal(account, permission, params.object);
+  if (refusal) return refusal;
+  return account.own_of_person && !params.resourceAccess ? accountNotAvailable() : ok(account);
+};
+
 /**
  * Create a new access entry.
  * Returns the created entry ID.
@@ -375,64 +407,28 @@ export type OwnAccountGrant = {
  * The account with which an app itself signs in gets nothing through shares. Every level except `none` is refused with
  * `ACCOUNT_ONLY_SIGNS_APP_IN`, here, in `renewAccess()` and in `updateAccess()`.
  */
-export const createAccess = async (
-  params: { principal: Principal; permission: PermissionLevel; object?: CloudResourceRef } & (
-    | OwnAccountGrant
-    | { resourceAccess?: undefined; requestedBy?: undefined }
-  ),
-  db: AccessDb = sql,
-): Promise<Result<{ id: string }>> => {
-  const { principal, permission } = params;
+export const createAccess = async (params: NewAccess, db: AccessDb = sql): Promise<Result<{ id: string }>> => {
+  const { principal, permission, resourceAccess } = params;
+  const checked = await checkNewAccess(params, db);
+  if (!checked.ok) return checked;
 
-  let userId: string | null = null;
-  let groupId: string | null = null;
-  let serviceAccountId: string | null = null;
-  let authenticatedOnly = false;
+  const userId = principal.type === "user" ? principal.userId : null;
+  const groupId = principal.type === "group" ? principal.groupId : null;
+  const serviceAccountId = principal.type === "service_account" ? principal.serviceAccountId : null;
+  const authenticatedOnly = principal.type === "authenticated";
 
-  if (principal.type === "user") {
-    userId = principal.userId;
-    // Verify user exists
-    const [user] = await db<{ id: string }[]>`
-      SELECT id FROM auth.users WHERE id = ${userId}::uuid
-    `;
-    if (!user) {
-      return fail(err.notFound("User"));
-    }
-  } else if (principal.type === "group") {
-    groupId = principal.groupId;
-    // Verify group exists
-    const [group] = await db<{ id: string }[]>`
-      SELECT id FROM auth.groups WHERE id = ${groupId}::uuid
-    `;
-    if (!group) {
-      return fail(err.notFound("Group"));
-    }
-  } else if (principal.type === "service_account") {
-    serviceAccountId = principal.serviceAccountId;
-    const serviceAccount = await lockActiveAccount(serviceAccountId, db);
-    if (!serviceAccount) return accountNotAvailable();
-    // Before every other answer about the account, because those say something about it.
-    const notByThisPerson = ownerRefusal(serviceAccount, params.requestedBy);
-    if (notByThisPerson) return notByThisPerson;
-    const refusal = grantRefusal(serviceAccount, permission, params.object);
-    if (refusal) return refusal;
-    if (serviceAccount.own_of_person) {
-      const { resourceAccess } = params;
-      if (!resourceAccess) return accountNotAvailable();
-      const account = sql`${serviceAccountId}::uuid`;
-      const granted = await writeWithBasis(
-        db,
-        (tx) => tx<{ id: string }[]>`
+  if (checked.data?.own_of_person && resourceAccess) {
+    const account = sql`${serviceAccountId}::uuid`;
+    const granted = await writeWithBasis(
+      db,
+      (tx) => tx<{ id: string }[]>`
         WITH ${chosenBasis(account, resourceAccess)}
         INSERT INTO auth.access (service_account_id, permission, basis_id)
         SELECT ${account}, ${permission}::auth.permission_level, chosen.id FROM chosen CROSS JOIN named WHERE named.own_rows IS NOT NULL
         RETURNING id
       `,
-      );
-      return granted?.[0] ? ok({ id: granted[0].id }) : ownerDoesNotManage();
-    }
-  } else if (principal.type === "authenticated") {
-    authenticatedOnly = true;
+    );
+    return granted?.[0] ? ok({ id: granted[0].id }) : ownerDoesNotManage();
   }
   // public: user/group null, authenticated_only false
 
