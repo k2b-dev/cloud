@@ -1437,7 +1437,9 @@ export const defineApp = <
         (shutdownPromise ??= (async () => {
           log.info(`Stopping: ${meta.id}`);
           // Nobody can undo a deletion, so none begins or commits while the open requests finish. The cleanup waits for its end.
-          void stopEndingServiceAccounts();
+          stopEndingServiceAccounts().catch((error: unknown) =>
+            log.error("The end of service accounts from before could not be stopped", { appId: meta.id, error }),
+          );
           try {
             // Bun's stop waits for open WebSockets, so they close first. Live delivery and every
             // dependency stay up until the accepted requests have finished.

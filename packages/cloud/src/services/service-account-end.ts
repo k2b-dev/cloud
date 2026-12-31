@@ -69,6 +69,16 @@ const packagesOf = (accounts: readonly MissingAccount[]): MissingAccount[][] => 
 };
 
 /**
+ * Until the commit, somebody can stop the application, and this process can take over another type, which can fail. Another
+ * process knows its own takeovers, so it can delete although one failed here.
+ */
+const requireStillAllowed = (appId: string, stopped: () => boolean): void => {
+  if (stopped()) throw new Error("the application is stopping");
+  const why = whyUnknown(appId);
+  if (why) throw new Error(why);
+};
+
+/**
  * Deletes these accounts if their object is still missing, everything in one transaction. Returns how many it deleted.
  *
  * An object that comes back after the lookup and before the commit loses these accounts, as if it came back right after.
@@ -90,8 +100,11 @@ const endPackage = async (
   // if it hangs here. An object that it finds stays locked until the package is over, also while the next lookup runs: whoever
   // changes this object waits. PostgreSQL ends a package without a statement, but never a slow statement.
   let missing = accounts;
+  // The package can have waited for its connection. No lookup of a takeover that Cloud refused may answer either.
+  requireStillAllowed(takeover.appId, stopped);
   for (const known of takeoversLike(takeover)) {
     const objects = await objectsToday(tx, known, attempt, [...new Set(missing.map((account) => account.object_before))]);
+    requireStillAllowed(takeover.appId, stopped);
     missing = missing.filter((account) => objects.get(account.object_before) === null);
     if (!missing.length) return 0;
   }
@@ -106,6 +119,7 @@ const endPackage = async (
       SELECT id, object FROM unnest(${toPgUuidArray(missing.map(({ id }) => id))}::uuid[],
         ${toPgTextArray(missing.map((account) => account.object_before))}::text[]) read(id, object))
     ORDER BY a.id FOR UPDATE OF a NOWAIT`;
+  requireStillAllowed(takeover.appId, stopped);
   if (!locked.length) return 0;
   const ending = (await withBelongings(tx, locked)).map((account) => ({ ...account, name: nameOf(account) }));
   const ids = toPgUuidArray(ending.map(({ id }) => id));
@@ -127,11 +141,8 @@ const endPackage = async (
   );
   // Keys, access and memberships go with it.
   await tx`DELETE FROM auth.service_accounts WHERE id = ANY(${ids}::uuid[])`;
-  // Asked last, because only the commit follows: until then somebody can stop the application, and this process can take over
-  // another type, which can fail. Another process knows its own takeovers, so it can delete although one failed here.
-  if (stopped()) throw new Error("the application is stopping");
-  const why = whyUnknown(takeover.appId);
-  if (why) throw new Error(why);
+  // This one decides, because only the commit follows. The others before only spare people work that would be taken back.
+  requireStillAllowed(takeover.appId, stopped);
   return ending.length;
 };
 
@@ -208,8 +219,9 @@ export const endMissingAccounts = async (
 /**
  * Ends the accounts from before whose object is gone or in the trash, with their keys, as when an object is deleted.
  * `app.start()` calls it once the application is ready. It says at once how many there are, and the first pass comes later, so
- * an operator can still stop the application. Nothing depends on it, so a failure is only logged and tried again. The
- * returned function stops it, and the next start begins again. Only a test passes another time.
+ * an operator can still stop the application, with all its containers: each one has a time of its own, and the first one ends
+ * them. Nothing depends on it, so a failure is only logged and tried again. The returned function stops it, and the next start
+ * begins again. Only a test passes another time.
  */
 export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => Promise<void>) => {
   for (const appId of new Set(takeovers.map((takeover) => takeover.appId))) {
@@ -224,14 +236,15 @@ export const startEndingServiceAccounts = (passEveryMs = PASS_EVERY_MS): (() => 
   if (!left.length) return async () => {};
   for (const task of left)
     log.warn(
-      `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. If this number cannot be right, stop the application before that`,
+      `The object of these service accounts from before no longer exists. They end with their keys in ${MINUTES} minutes. Another container that started earlier ends them earlier. If this number cannot be right, stop all containers of the application now`,
       { type: typesOf(task.takeover), accounts: task.accounts.length },
     );
   const job = startRuntimeInterval({
     run: async (signal) => {
       left = await endMissingAccounts(left, () => signal.aborted || backgroundWork.paused());
       // Not awaited, because it waits for this pass.
-      if (!left.length) void job.stop();
+      if (!left.length)
+        job.stop().catch((error: unknown) => log.error("The end of service accounts from before could not be stopped", { error }));
     },
     intervalMs: passEveryMs,
     runNow: false,

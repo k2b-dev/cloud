@@ -486,7 +486,7 @@ await app.start({
 | Field | Required | What it says |
 | --- | --- | --- |
 | `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts are then deleted. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts end if it is still missing 10 minutes after the start. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
@@ -494,11 +494,12 @@ The function throws before it changes anything if `type` names another one of th
 because it cannot tell whose the accounts are.
 
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. `null` is final. Cloud deletes the accounts of this object with their
-keys, as [`resourceEnded()`](#end-the-accounts-with-the-object) does today, and an object that
-somebody restores later needs new keys. A missing answer stops the takeover.
+does in the example. One `null` is not the end yet: Cloud asks once more right before the deletion.
+Only if the object is missing then too, Cloud deletes its accounts with their keys, as
+[`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
+later needs new keys. A missing answer stops the takeover.
 
-**A wrong `null` ends the keys of an object that is still there, and only a backup brings them
+**A wrong `null` can end the keys of an object that is still there, and only a backup brings them
 back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
 
 **Only accounts from before the changeover are deleted.** An account that was created since then,
@@ -516,10 +517,11 @@ key of one object can open another one. This can happen with numbers, for exampl
 tell which object such an ID means, and Cloud cannot either: search only for the old ID.
 
 The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
-few accounts at a time. The log says at the start how many accounts will end, so an operator
-can stop the application if this number cannot be right. Cloud calls `objects` once more in the
-transaction that deletes, so it can run at any time while your application works. An object
-that is back by then keeps its accounts, and the next start takes them over.
+few accounts at a time. The log says at the start how many accounts will end. If this number cannot
+be right, an operator has to stop all containers of the application within 10 minutes after the
+first of them became ready, because each container has its own 10 minutes. Cloud calls `objects`
+once more in the transaction that deletes, so it can run at any time while your application works.
+An object that is back by then keeps its accounts, and the next start takes them over.
 
 An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
 after. All accounts from before with the same old `type` and the same stored ID end in one
@@ -562,7 +564,7 @@ You can make these calls one after the other or at the same time.
 
 ### The number of accounts that end
 
-As soon as your application is ready, a warning in its log says how many accounts from before end
+As soon as your application is ready, a warning in its log says how many accounts from before will end
 because their object is gone or in the trash, once for each old name. An account counts if none of
 the calls for this name knows its object. An account that was created since the changeover does
 not count, because it stays.

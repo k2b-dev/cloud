@@ -407,14 +407,13 @@ Each table is needed for something else:
   it does not start.
 - **`auth.service_account_groups`** exists already and holds the groups of the service
   accounts. An application that takes over its accounts needs the grant only to delete those
-  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. `INSERT`
-  or `UPDATE` on this table is enough as well, so a role that has one of them does not need the
-  grant. The deletion also needs `DELETE` on `auth.service_accounts`.
+  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. The
+  deletion also needs `DELETE` on `auth.service_accounts`. If PostgreSQL refuses the deletion, the
+  application works all the same. Its log names the table, and it tries again every 10 minutes.
 
-  If a role has none of the three rights on `auth.service_account_groups`, or no `DELETE` on
-  `auth.service_accounts`, the application starts and works, and those accounts stay. Its log names
-  the table, and it tries again every 10 minutes. This is no safe way to keep the accounts, because
-  a role can have one of these rights already. To keep them, stop the application in time.
+  A missing grant is no way to keep these accounts, because other rights of the role can be enough.
+  To keep them, [stop all containers of the application in
+  time](#when-an-application-takes-over-its-accounts).
 
   The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, and
   `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `auth.access`. Your roles may have these rights from
@@ -508,10 +507,12 @@ stays, because its key works.
 
 The application deletes them 10 minutes after its start, so this holds up neither its start nor
 another application. As soon as it is ready, a warning in its log says how many accounts of a
-type will end (`accounts`). **If this number cannot be right, stop the application within these
-10 minutes, with all its containers.** Nothing is deleted then. The number is wrong, for example,
-if a table of the application is empty because its data is not restored yet. Find the cause before
-you start the application again: each start warns again and waits another 10 minutes.
+type will end (`accounts`). **If this number cannot be right, stop all containers of the
+application within 10 minutes after the first of them became ready.** Nothing is deleted then. Each
+container has its own 10 minutes, so one that started earlier deletes the accounts earlier than the
+log of a later one says. The number is wrong, for example, if a table of the application is empty
+because its data is not restored yet. Find the cause before you start the application again: each
+container then warns again and waits another 10 minutes.
 
 Right before the deletion, the application looks once more: an account whose object is back by
 then stays, and the next start takes it over. An object that comes back while its accounts are
@@ -536,9 +537,11 @@ The application is not ready until it has taken over all its accounts. In our me
 made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred keys, and
 up to eight and a half minutes for 20,000. Your installation can be faster or slower. The log
 says at the start how many accounts there are, then twice a minute how far it is. Its last line
-says how long it took, how many permissions it removed (`removedGrants`), and how many accounts
-have no object any more (`objectMissing`). Those from before the update end 10 minutes after the
-start.
+says how long it took, how many permissions it removed (`removedGrants`), and for how many accounts
+it found no object (`objectMissing`). Not all of these end: another takeover of the application can
+know the object, and an account that was created after the update stays. [The warning after the
+start](#when-an-application-takes-over-its-accounts) says how many will end, and the last line of
+the deletion says how many have ended.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

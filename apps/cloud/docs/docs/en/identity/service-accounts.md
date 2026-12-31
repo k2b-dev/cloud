@@ -580,9 +580,9 @@ Administrators can
 before the update.
 
 An account whose object is gone or in the trash is deleted with its keys, 10 minutes after the
-start of the application that takes over its accounts. This also holds if it is disabled or has
-no valid key. If somebody restores the object later, also while the accounts are being deleted,
-create new keys there. Administrators can [find these
+start of the application that takes over its accounts, if the object is still missing then. This
+also holds if it is disabled or has no valid key. If somebody restores the object later, also while
+the accounts are being deleted, create new keys there. Administrators can [find these
 accounts](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
 before the update.
 

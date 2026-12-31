@@ -113,7 +113,12 @@ spyOn(watcher, "stopRuntimeWatcher").mockImplementation(async () => report("stop
 spyOn(watcher, "getCurrentRuntime").mockReturnValue({ apps: [] });
 spyOn(links, "startLinksRuntime").mockResolvedValue(async () => report("stop-links"));
 spyOn(notifications, "startNotificationDefinitionRegistration").mockResolvedValue(() => report("stop-notifications"));
-spyOn(serviceAccountEnd, "startEndingServiceAccounts").mockReturnValue(async () => report("stop-ending-accounts"));
+// The first stop fails. That must neither end the process while a request runs nor keep the clean-up from trying again.
+let endingStops = 0;
+spyOn(serviceAccountEnd, "startEndingServiceAccounts").mockReturnValue(async () => {
+  report("stop-ending-accounts");
+  if (++endingStops === 1) throw new Error("The first stop failed");
+});
 spyOn(settings, "loadCache").mockResolvedValue(undefined);
 spyOn(settings, "get").mockResolvedValue("en");
 spyOn(delivery, "liveTopic").mockReturnValue(topic);

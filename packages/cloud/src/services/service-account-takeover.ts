@@ -27,13 +27,14 @@ export type ServiceAccountsBefore = {
    */
   type: string;
   /**
-   * The public id of each object today, or `null` for one that is gone or in the trash. `null` is final: Cloud deletes the
-   * accounts of this object with their keys ten minutes after the start, and asks once more right before. A wrong `null` ends
-   * the keys of a living object for good, so throw if you cannot know the answer. It also receives ids of today, if a key was
-   * created under the old type with one: find these objects too, or throw. An object that `resourceEnded()` reported counts as
-   * gone until `resourceRestored()`, whatever this answers. Answer every id that it receives, because a missing answer stops
-   * the takeover. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of
-   * an object then waits, instead of meeting this transaction in a deadlock.
+   * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: ten
+   * minutes after the start, Cloud asks every takeover under this old name once more. If none of them knows the object then,
+   * its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a wrong `null` can
+   * end the keys of a living object. It also receives ids of today, if a key was created under the old type with one: find
+   * these objects too, or throw. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever
+   * this answers. Answer every id that it receives, because a missing answer stops the takeover. An id can be any text. Read
+   * with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting
+   * this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**

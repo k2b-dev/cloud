@@ -222,7 +222,7 @@ suiteFor(
     return lines.filter(([prefix]) => String(prefix).includes("service-account-end")).map((line) => line.slice(1));
   };
   const ANNOUNCED = expect.stringMatching(
-    /no longer exists\. They end with their keys in 10 minutes\. If this number cannot be right, stop the application/,
+    /no longer exists\. They end with their keys in 10 minutes\. Another container .* earlier\. If .*, stop all containers of the application now$/,
   );
   const DONE = "Ended service accounts from before whose object no longer exists";
   const until = async (condition: () => boolean | Promise<boolean>) => {
@@ -415,23 +415,19 @@ suiteFor(
     const accounts: Account[] = [];
     for (const { oldId } of shelves) accounts.push(await addAccount(oldId, { status: "waiting" }));
     let restored = false;
-    const askedAgain = Promise.withResolvers<void>();
     const before: ServiceAccountsBefore = {
       ...shelvesBefore,
       objects: async (tx, ids) => {
         if (!restored) return ids.map((id) => ({ before: id, id: null }));
-        askedAgain.resolve();
         return shelvesBefore.objects(tx, ids);
       },
     };
     await startLibrary(before);
     const all = await living();
     const lines = await logged(async () => {
-      const stop = startEndingServiceAccounts(20);
+      await startEndingServiceAccounts()();
       restored = true;
-      await askedAgain.promise;
-      // It waits for the pass.
-      await stop();
+      await pass();
     });
     expect(lines).toEqual([
       [ANNOUNCED, { type: "library.shelf", accounts: 3 }],
@@ -656,13 +652,16 @@ suiteFor(
       },
     );
 
-    test("nothing ends either if a takeover fails after the start, and the log says why", async () => {
+    test.each(["knows", "does not know"])("nothing ends either if a takeover that %s the object fails after the start", async (what) => {
       const account = await addAccount("drawer-4");
       await start(takeOver.shelf);
+      if (what === "knows") drawers.set("drawer-4", "today-4");
       expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[account.id]]);
       await as(LIBRARY, async () => {
         await expect(takeOver.drawer({ ...drawersBefore, scopes: undefined })).rejects.toThrow("Without grants name the scopes");
       });
+      let asked = 0;
+      hooks.before = () => void asked++;
       expect(await logged(pass)).toEqual([
         [
           expect.stringMatching(/could be ended: the takeover of library\.drawer failed: .*tries again in 10 minutes$/),
@@ -670,6 +669,7 @@ suiteFor(
         ],
         [DONE, { type: "library.shelf, library.drawer", accounts: 0, left: 1, seconds: expect.any(Number) }],
       ]);
+      expect(asked).toBe(0);
       expect(await existing([account])).toBe(1);
     });
   });
@@ -951,8 +951,33 @@ suiteFor(
       stopping = stop();
       asked.resolve();
     };
-    await asked.promise;
-    await stopping;
+    // A sequence keeps what it counted, also if the transaction is taken back.
+    await sql`CREATE SEQUENCE public.deletions`.simple();
+    try {
+      await duringDeletion("PERFORM nextval('public.deletions');", async () => {
+        await asked.promise;
+        await stopping;
+      });
+      expect((await sql`SELECT is_called FROM public.deletions`)[0]).toEqual({ is_called: false });
+    } finally {
+      await sql`DROP SEQUENCE public.deletions`.simple();
+    }
+    expect(await existing(accounts)).toBe(3);
+  });
+
+  test("a stop while a package waits for its connection asks the application nothing any more", async () => {
+    const accounts = await addMissing(3);
+    await startLibrary();
+    let asked = 0;
+    hooks.before = () => void asked++;
+    // The pass begins the package before the stop, and the package begins after it.
+    let begun = false;
+    await endMissingAccounts(left, () => {
+      const stopped = begun;
+      begun = true;
+      return stopped;
+    });
+    expect(asked).toBe(0);
     expect(await existing(accounts)).toBe(3);
   });
 
