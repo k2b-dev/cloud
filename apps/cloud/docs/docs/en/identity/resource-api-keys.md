@@ -461,7 +461,7 @@ export const takeOverItemAccounts = () =>
       const today = new Map(items.map((item) => [item.old_id, item.id]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
-    // Only for scopes that Cloud does not know.
+    // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
   });
 ```
@@ -485,7 +485,7 @@ await app.start({
 | --- | --- | --- |
 | `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
 | `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
-| `scopes` | Without `grants` | The level that a scope of your own gave |
+| `scopes` | Without `grants`, and for every scope besides `read`, `write` and `admin` | The level that the scope gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
 The function throws before it changes anything if `type` names another one of them,
@@ -500,10 +500,17 @@ If your application gives the ID of a deleted object to a new one, answer `null`
 accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
 to use an ID again.
 
-Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
-`<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
-scope that opened the object, and give each one the level of the declaration. All other
-keys end.
+A converted key never allows more than its application allowed before. If your
+application accepted scopes with its own name in front, name them in `scopes`.
+
+With `grants`, only `read`, `write` and `admin` count without being named. If your
+application also accepted `<app>:read`, `<app>:write`, `<app>:admin` or `<app>:*`, give
+each of them its level in `scopes`, `admin` for `<app>:*`. Without `grants`, no scope counts
+by itself: name every scope that opened the object, and give each one the level of the
+declaration. All other keys end.
+
+If your old IDs are UUIDs, also find one that is stored in capitals. Return `before` exactly
+as you received it.
 
 ### Types with the same old name
 

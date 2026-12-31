@@ -102,6 +102,6 @@ export const takeOverItemAccounts = () =>
       const today = new Map(items.map((item) => [item.old_id, item.id]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
-    // Only for scopes that Cloud does not know.
+    // Every scope that your application accepted besides `read`, `write` and `admin`.
     scopes: { "inventory:import": "write" },
   });
