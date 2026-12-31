@@ -115,7 +115,7 @@ test.each(["users", "models"])("every German heading of the %s comparison is who
 test.each(["users", "models"])("the %s comparison stands as a table in a window of 1280 px, not as the phone's rows", async (compare) => {
   await goto(`sec=usage&view=comparisons&compare=${compare}`, 1280);
   expect(await main().locator("thead th").allInnerTexts()).toContain("Tokens");
-  expect(await main().getByRole("table").isVisible()).toBe(true);
+  await main().getByRole("table").waitFor({ state: "visible" });
   expect(errors).toEqual([]);
 });
 
