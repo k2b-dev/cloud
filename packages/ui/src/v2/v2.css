@@ -4334,12 +4334,11 @@
 .k2-ui .k2-row-badge > .k2-icon {
   font-size: 11px;
 }
-/* an end that shows on hover (Row endOnHover, and a Table row's "…", Table menu): it keeps its place unseen until the
+/* an end that shows on hover (Row endOnHover): it keeps its place unseen until the
    pointer is over the row, the focus is in it or its menu is open; a touch screen does not draw it (the row's deeds are
    a long press away) */
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end,
-  .k2-ui .k2-table tr:not(:hover, :focus-within, [data-menu-open]) > td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover]:not(:hover, :focus-within, [data-menu-open], :has(> .k2-row-end [aria-expanded="true"])) > .k2-row-end {
     opacity: 0;
   }
 }
@@ -4360,8 +4359,7 @@
   box-shadow: inset 0 0 0 2px var(--k2-blue);
 }
 @media not all and (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-row[data-end-hover] > .k2-row-end,
-  .k2-ui .k2-table td[data-row-menu] > .k2-btn {
+  .k2-ui .k2-row[data-end-hover] > .k2-row-end {
     display: none;
   }
   /* the end is not drawn there, so the second line takes its column too (as in a row without an end) */
@@ -5010,7 +5008,7 @@
 .k2-ui .k2-table[data-marks]:not([data-lines="2"]) > tbody > :where(tr:not([data-group])) > td {
   height: var(--k2-h-row-mark);
 }
-.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td {
+.k2-ui .k2-table[data-marks]:not([data-lines="2"], [data-grid]) > tbody > :where(tr:not([data-group])) > td:not([data-row-menu]) {
   padding-top: calc((var(--k2-h-row-mark) - 20px - 1px) / 2);
 }
 /* the mark keeps its 24 in a cell, and 32 in a table that shows pictures of its things, as a list does */
@@ -5128,7 +5126,7 @@
     color: var(--k2-text);
   }
 }
-/* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
+/* the column of the rows' "…" (Table menu): as wide on every row; its button stands
    in the middle of the row and reaches into its padding instead of growing it, its icon on the table's edge */
 .k2-ui .k2-table col[data-row-menu] {
   width: 44px;
@@ -5157,6 +5155,15 @@
   display: flex;
   margin: -8px 0 -8px auto;
   color: var(--k2-subtle);
+}
+/* the "…" always shows in the quiet colour; it gets darker under the pointer and while its menu is open */
+.k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn {
+  color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
+    color: var(--k2-text);
+  }
 }
 .k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])):not([data-group]) > td {
   border-bottom: 0;
@@ -27372,4 +27379,148 @@
       align-self: end;
     }
   }
+}
+
+/* ── Two texts of a cell (Table `{ lines: [first, second] }`, #7371) ─────────────────────────────────────────
+   A table with column widths stands them beside each other as soon as it is 80 px wider than its columns, else under each
+   other. It asks its own width by a rule of its own (cell-pairs.ts), which switches these properties for all rows at
+   once; here stand their values for the texts under each other. A table without that rule keeps the form it has above.
+   Every table sets them for itself and each rule names only the cells of its own table, so a table in the details of a
+   row takes nothing from the one around it. */
+.k2-ui .k2-table-scroll[data-pairs] {
+  container: k2-columns / inline-size;
+  contain-intrinsic-inline-size: var(--k2-table-own);
+}
+.k2-ui .k2-table {
+  --k2-pair-on: 0;
+  --k2-pair: block;
+  --k2-pair-row: var(--k2-h-row2);
+  --k2-pair-cell: var(--k2-h-row2);
+  --k2-pair-top: 8px;
+  --k2-pair-end: 7px;
+  --k2-pair-align: top;
+  --k2-pair-high: auto;
+  --k2-pair-clip: visible;
+  --k2-pair-most: 100%;
+  /* what a row is higher than with the texts beside each other */
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row));
+  --k2-pair-under: block;
+  --k2-pair-words: auto;
+  --k2-pair-mark: 0px;
+  --k2-pair-strut: none;
+  /* where the first text has its middle */
+  --k2-pair-middle: 18px;
+}
+.k2-ui .k2-table[data-pairs][data-marks] {
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row-mark));
+}
+.k2-ui :where(.k2-group) .k2-table[data-pairs] {
+  --k2-pair-top: 6px;
+  --k2-pair-end: 6px;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-pairs][data-lines] {
+  --k2-virtual-row: var(--k2-pair-row);
+}
+/* Beside each other the row alone holds the height. WebKit adds to it what one baseline lies lower than another when the
+   cells declare it too: a row was a fraction higher until the fonts had loaded. */
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) {
+  height: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) > td {
+  height: var(--k2-pair-cell);
+}
+.k2-ui
+  .k2-table[data-pairs][data-lines]
+  > tbody
+  > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap)
+  > td:not([data-select], [data-row-action], [data-row-menu]) {
+  padding-block: var(--k2-pair-top) var(--k2-pair-end);
+  vertical-align: var(--k2-pair-align);
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-loading] > td > .k2-cell-line[data-under],
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-row-l2 {
+  display: var(--k2-pair-under);
+}
+/* loading rows with a face take their least height from the rows of a list: here it is the height of the table's rows */
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-loading {
+  --k2-h-row2: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr > td[data-expand-cell] > .k2-row-expand {
+  top: var(--k2-pair-middle);
+}
+/* Beside each other they share one baseline, and the second text gives way first: it ends with "…" where the room ends,
+   and where less than 48 px are left it falls to the next line, out of sight, so no single letter stays. The first text is
+   cut only then. The box clips 9 px above and below its line, which leaves the marks and rings of the texts whole. */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  display: var(--k2-pair);
+  box-sizing: content-box;
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 12px 8px;
+  height: var(--k2-pair-high);
+  overflow: var(--k2-pair-clip);
+  contain: inline-size;
+  padding: 9px 4px;
+  margin: -9px -4px;
+}
+/* An empty text has no baseline, so a cell without words would stand lower and make its row higher. A sign without width
+   gives the box the baseline of its type; its margins take back the gap to the text beside it. */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair]::before {
+  content: var(--k2-pair-strut);
+  flex: none;
+  width: 0;
+  margin-inline: -4px;
+}
+/* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column and
+   also inside the link of the row */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-text,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-text {
+  align-self: var(--k2-pair-words);
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-mk,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-mk {
+  margin-block: var(--k2-pair-mark);
+}
+/* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  flex-direction: row-reverse;
+}
+.k2-ui .k2-table[data-pairs]:dir(rtl) > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
+  flex-direction: row;
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line {
+  contain: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line[data-second] {
+  flex: 1 1 48px;
+  max-width: var(--k2-pair-most);
+}
+/* a name that opens its row without an address is a button, which a line cuts without "…": it cuts its own words */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line > button.k2-row-open {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+/* the name gives way to the marks beside it, as in a cell with one text */
+.k2-ui .k2-table .k2-cell-lines[data-pair] > .k2-cell-line .k2-inline > .k2-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui
+  .k2-table[data-sized]
+  > tbody
+  > tr
+  > td
+  > .k2-cell-lead
+  > .k2-cell-lines[data-pair]
+  > .k2-cell-line:not([data-wrap])
+  .k2-inline
+  > .k2-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
