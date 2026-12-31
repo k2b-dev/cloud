@@ -59,14 +59,13 @@ success or failure.
 
 ## Release gate
 
-The `Grids certification` workflow runs the same command and an unfiltered Grids
-typecheck on pull requests affecting Grids or its shared dependencies. It retains
-reports and logs as a workflow artifact. The full runner rejects skipped tests.
-
-The Docker workflow calls certification from the same commit whenever its image
-selection contains Grids. No image in that selection is published unless
-certification succeeds. A failed, cancelled or unexpectedly skipped certification
-blocks that release. Releases selecting only other applications do not run it.
+The `grids` job of `ci.yml` runs the same command. In the merge queue it runs when a
+change touches Grids or a shared path, so a failed or cancelled certification
+keeps such a change off `main`. A pull request runs it only when it changes Grids
+or needs everything, see
+[Which tests run when](../../../docs/docs/en/contributing/testing-ci.md#which-tests-run-when).
+The nightly run repeats it. A failed job keeps its reports and logs as a workflow
+artifact. The full runner rejects skipped tests.
 
 `bun test` without `CLOUD_TEST_*` is the fast subset, not proof that integrations
 pass. With `CLOUD_TEST_DATABASE_URL` set, `bun test` uses that database directly;

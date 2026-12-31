@@ -5,7 +5,7 @@ section: Operations
 order: 1130
 description: Build a standalone application image and connect it to a Cloud deployment.
 tags: [build, docker, deployment]
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Build and deploy
@@ -426,7 +426,7 @@ file.
 | Tag | Meaning | Use |
 | --- | --- | --- |
 | `vX.Y.Z` | One released Cloud version; the same tag on every image in the set | Production |
-| `sha-<12 commit>` | A main-branch build after the pull request gate; not a release | Staging and pre-release verification |
+| `sha-<12 commit>` | A build of a commit on `main`, after the merge queue tested it; not a release | Staging and pre-release verification |
 
 `main` and `latest` tags do not exist. The former `cloud-<image>-v*` per-app
 tags are gone; all images of one installation carry the same Cloud version.
@@ -435,10 +435,15 @@ The Cloud platform's production Compose requires one `CLOUD_IMAGE_TAG` for its
 runtime image set. A separately released application uses its own immutable
 image tag while remaining on the same private network.
 
-The pull request gate runs Grids certification before any change reaches
-`main`: the full Grids and shared workflow tests with PostgreSQL, NATS
-JetStream, Valkey and real PDF rendering, plus an unfiltered Grids typecheck.
-This gate does not replace the operator's backup restoration and process
+The merge queue runs Grids certification before a change to Grids or to a shared
+path, such as `packages/cloud/`, reaches `main`: the full Grids and shared workflow
+tests with PostgreSQL, NATS JetStream, Valkey and real PDF rendering. A change only
+to `packages/ui`, which Grids also uses, does not start it there. The nightly run
+repeats the certification on `main`. A pull request runs it only when it changes
+Grids or needs everything, so a green pull request alone does not prove that the
+certification passed. See
+[Which tests run when](/en/docs/contributing/testing-ci#which-tests-run-when).
+The certification does not replace the operator's backup restoration and process
 recovery checks.
 
 See [Release process](/en/docs/contributing/release-process) for how versions

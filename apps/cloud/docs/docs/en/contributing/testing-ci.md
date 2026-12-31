@@ -397,9 +397,9 @@ system fails with `ENOSPC: no space left on device`. Run locally, the tests use
 your usual temporary directory and need no setup.
 
 The path-filtered `ui` job builds and typechecks `@k2b/ui` and its standalone
-fixture. UI tests run in the existing unfiltered `unit` shards, including the
-package's test parts, behavior suite, standalone fixture render test, and
-packed-consumer check. The `ui` job does not repeat them. `gate` requires both
+fixture. UI tests run in the `unit` shards when the selection holds
+`packages/ui`, including the package's test parts, behavior suite, standalone
+fixture render test, and packed-consumer check. The `ui` job does not repeat them. `gate` requires both
 `unit` and, when `changes.outputs.ui` is true, `ui`.
 
 The unit, WebKit, integration, and Grids jobs run on the runner that the
@@ -886,8 +886,8 @@ and in WebKit. It scrolls a list and a table of 10,000 rows, each at 1440 and
 
 - It checks the limits of the current state in 2,000 steps for each list and
   width: rows in the page, rows drawn in each step, no gaps while scrolling, and
-  growth of the page and of memory. The pull request gate checks the same limits
-  without real frames.
+  growth of the page and of memory. The browser tests of `packages/ui` check the
+  same limits without real frames.
 - It compares the time of a step with the reference, one fixed commit, on the
   same machine. The reference has its own folder with its own packages and its
   own build. One test file scrolls both states and reads the clock.
@@ -1082,7 +1082,7 @@ issue of the job. An issue a person wrote under the same title stays as it is.
 When GitHub does not answer the lookup, the job fails and writes nothing. A run
 on another branch only prints its red jobs.
 
-Timing budgets run nightly, not in the pull request gate, which checks
+Timing budgets run nightly, not in `ci.yml`, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state
 with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
@@ -1113,7 +1113,7 @@ move, and each kind of block still reads the note.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
-when certification fails, as the pull request Grids job does. Read these
+when certification fails, as the `grids` job of `ci.yml` does. Read these
 reports before attributing a phase failure to a specific test.
 
 The smokes accept pending legal documents using the version
