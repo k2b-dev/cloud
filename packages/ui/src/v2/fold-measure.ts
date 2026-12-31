@@ -350,7 +350,8 @@ export function measureTabs(row: HTMLElement): TabsFound | undefined {
   const tabs = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
   const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
   const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
-  const room = row.getBoundingClientRect().width + 0.5;
+  // the browser wraps a tab that is over by its smallest step (1/64 px), so no more than a float's error counts as room
+  const room = row.getBoundingClientRect().width + 0.01;
   // the room of the first `count` tabs with the gaps between them
   const span = (count: number) => widths.slice(0, count).reduce((sum, width) => sum + width, 0) + gap * Math.max(0, count - 1);
   let count = 0;

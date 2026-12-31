@@ -1368,6 +1368,12 @@
   min-width: auto;
   overflow: clip;
 }
+/* Beside tabs in a pane's head the title takes the whole shortage down to its floor, not all but a share of it: tabs that
+   lose a fraction of a pixel to it cannot be measured, since their "Mehr" would get no room by going. A workspace's head
+   keeps its order (below: the tabs first). */
+.k2-ui .k2-pane > [data-slot="head"] > .k2-bar > .k2-bar-start:has(> .k2-tabs-nav) > .k2-text:is(.k2-t-lead, .k2-strong) {
+  flex-shrink: 1000000;
+}
 .k2-ui .k2-bar[data-k2-part="Bar"] > .k2-bar-start > .k2-btn > .k2-btn-label {
   min-width: 0;
   overflow: hidden;

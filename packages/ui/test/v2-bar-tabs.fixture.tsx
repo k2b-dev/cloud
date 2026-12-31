@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Button, Pane, Tabs, Workspace } from "../src/v2";
+import { Bar, Button, Pane, Tabs, Text, Workspace } from "../src/v2";
 import { labelsOf, type Scene } from "./v2-bar-tabs.labels";
 
 // Heads whose start holds only tabs (src/v2/bar-fold-tabs.browser.test.ts): ten views of a made-up list of orders,
@@ -37,19 +37,22 @@ export function Fixture(props: Scene) {
                 head={
                   <Bar
                     start={
-                      <Show when={tabs()} fallback={<span>Orders</span>}>
-                        <Tabs
-                          label="Orders by state"
-                          items={labelsOf(head)
-                            .slice(0, all() ? 10 : 7)
-                            .map((label, index) => ({
-                              label,
-                              count: head.counts === false ? undefined : index === 1 ? count() : 7 * (index + 1),
-                              href: `#view-${index}`,
-                              current: index === head.current,
-                            }))}
-                        />
-                      </Show>
+                      <>
+                        {head.title && <Text type="lead">Orders of the whole workshop this year</Text>}
+                        <Show when={tabs()} fallback={<span>Orders</span>}>
+                          <Tabs
+                            label="Orders by state"
+                            items={labelsOf(head)
+                              .slice(0, all() ? 10 : 7)
+                              .map((label, index) => ({
+                                label,
+                                count: head.counts === false ? undefined : index === 1 ? count() : 7 * (index + 1),
+                                href: `#view-${index}`,
+                                current: index === head.current,
+                              }))}
+                          />
+                        </Show>
+                      </>
                     }
                     end={head.end ? <Button>New order</Button> : undefined}
                   />

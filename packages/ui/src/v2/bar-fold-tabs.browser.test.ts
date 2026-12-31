@@ -227,3 +227,28 @@ test('"More" of a head without an end opens by touch', async () => {
     await page.close();
   }
 }, 30_000);
+
+// Where a row of tabs is over its room by a fraction of a pixel the browser wraps its last one: the measure must count
+// it as over too (at 989 and 1035 px in WebKit), and a title beside the tabs must take the whole shortage, not leave
+// them a fraction of it (from 1120 px on).
+test("no tab of a head drops out of sight at single widths, also not beside a title", async () => {
+  const scene: Scene = {
+    heads: [
+      { lang: "en", current: 5 },
+      { lang: "en", current: 5, end: true },
+      { lang: "en", current: 5, title: true },
+    ],
+  };
+  const { page, errors, hydrate } = await serverPage(scene, 1060);
+  try {
+    await hydrate();
+    for (const width of [...Array.from({ length: 101 }, (_, step) => 1060 - step), 1120, 1200, 1300]) {
+      await page.setViewportSize({ width, height: 900 });
+      const found = await rows(page);
+      expect({ width, cut: found.map((row) => row.cut) }).toEqual({ width, cut: [[], [], []] });
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);

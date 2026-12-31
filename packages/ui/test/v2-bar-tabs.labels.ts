@@ -5,6 +5,8 @@ export type Head = {
   longest?: number;
   current: number;
   end?: boolean;
+  /** A title before the tabs. */
+  title?: boolean;
 };
 
 export type Scene = { heads: readonly Head[] };
