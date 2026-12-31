@@ -302,7 +302,7 @@ export const gatewayOpsMessages = i18n.define({
       noMatchingMetrics: "No metrics match the current filters.",
       noMetrics: "No metrics reported yet.",
       metricsTokensReplaced:
-        "Monitoring systems now read the metrics with a service account. Update cld and run “cld service-accounts ls gateway-ops.metrics cloud”, or open Administration › Observability › Metrics.",
+        "Monitoring systems now read the metrics with a service account. In the terminal, run “cld plugins install service-accounts” and then “cld service-accounts ls gateway-ops.metrics cloud”. If you choose a profile with --profile, add it to both commands. You can also open Administration › Observability › Metrics.",
       logs: "Logs",
       logsDescription: "Search retained structured logs and inspect how volume changed over time.",
       logStoreUnavailable: "Could not read the log store",
@@ -517,6 +517,7 @@ export const gatewayOpsMessages = i18n.define({
       control: "Control",
       handler: "handler",
       latest: "Latest",
+      lastRun: "Last run",
       traceRun: "trace run",
       runtime: "Runtime",
       averageP99: "avg / p99",
@@ -1244,7 +1245,7 @@ export const gatewayOpsMessages = i18n.define({
       noMatchingMetrics: "Keine Metriken entsprechen den aktuellen Filtern.",
       noMetrics: "Noch keine Metriken gemeldet.",
       metricsTokensReplaced:
-        "Monitoring-Systeme lesen die Metriken jetzt mit einem Dienstkonto. Aktualisiere cld und nutze „cld service-accounts ls gateway-ops.metrics cloud“, oder öffne Administration › Systembeobachtung › Metriken.",
+        "Monitoring-Systeme lesen die Metriken jetzt mit einem Dienstkonto. Im Terminal geht es mit „cld plugins install service-accounts“ und danach „cld service-accounts ls gateway-ops.metrics cloud“. Wenn du mit --profile ein Profil wählst, gib es bei beiden Befehlen an. Du kannst auch Administration › Systembeobachtung › Metriken öffnen.",
       logs: "Protokolle",
       logsDescription: "Aufbewahrte strukturierte Protokolle durchsuchen und ihre Entwicklung im Zeitverlauf prüfen.",
       logStoreUnavailable: "Protokollspeicher konnte nicht gelesen werden",
@@ -1459,6 +1460,7 @@ export const gatewayOpsMessages = i18n.define({
       control: "Steuerung",
       handler: "Handler",
       latest: "Zuletzt",
+      lastRun: "Letzter Lauf",
       traceRun: "Trace-Lauf",
       runtime: "Laufzeit",
       averageP99: "Durchschn. / P99",

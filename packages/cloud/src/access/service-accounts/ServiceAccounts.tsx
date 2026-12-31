@@ -1,11 +1,15 @@
 import { query } from "@k2b/stdlib/solid";
-import { Chip, Empty, Failed, Icon, Illustration, Loading, Notice, Row, Section, useLocale, VirtualList } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, Loading, Section, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import { insideMobileApp } from "../../browser/app-session";
 import type { CloudResourceRef } from "../../contracts/capabilities";
-import { accountImage, accountLine, accountMark } from "./account-words";
-import { type Account, type AccountPage, accepted, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
+import { AccountRows } from "./AccountRows";
+import { accountList } from "./account-list";
+import { accountLine } from "./account-words";
+import { type AccountPage, accepted, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { serviceAccountMessages } from "./messages";
+import { objectAccount, objectHome } from "./object-home";
+import { RetryNotice } from "./RetryNotice";
 import { ServiceAccountDialog } from "./ServiceAccountDialog";
 
 const PAGE_SIZE = 50;
@@ -46,9 +50,10 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
     getNextCursor: ({ pagination }) => (pagination.has_next ? pagination.page + 1 : null),
   });
   // An account that moved up a page since an earlier one was read stands once.
-  const accounts = createMemo<Account[]>(() => [
-    ...new Map(list.pages().flatMap((page) => page.items.map((account) => [account.id, account] as const))).values(),
+  const accounts = createMemo(() => [
+    ...new Map(list.pages().flatMap((page) => page.items.map((account) => [account.id, objectAccount(account)] as const))).values(),
   ]);
+  type Shown = ReturnType<typeof accounts>[number];
   const levels = () => list.pages()[0]?.levels ?? [];
   const known = () => list.pages().length > 0;
   /** The person lost the right, or never had it: rows from before are not theirs to see any more. */
@@ -59,16 +64,20 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   };
 
   /** A dialog belongs to the object it was opened for: it keeps that one, and goes when the section shows another. */
-  const [opened, setOpened] = createSignal<{ object: CloudResourceRef; account: Account | null } | null>(null);
-  const open = (account: Account | null) => setOpened({ object: object(), account });
+  const [opened, setOpened] = createSignal<{ object: CloudResourceRef; account: Shown | null } | null>(null);
+  const open = (account: Shown | null) => setOpened({ object: object(), account });
   createEffect(on(object, () => setOpened(null), { defer: true }));
   const inApp = insideMobileApp();
-  const refresh = async (id: string | undefined) => {
-    await list.refresh();
-    return accounts().find((account) => account.id === id);
-  };
+  const { listed, read, failed } = accountList(list, accounts);
   const add = () => open(null);
   const empty = () => known() && accounts().length === 0;
+  const stale = () => (
+    <Show when={failed() === "list"}>
+      <RetryNotice title={t().refreshFailed} label={t().retry} onRetry={() => void list.refresh()}>
+        {t().refreshFailedText}
+      </RetryNotice>
+    </Show>
+  );
 
   return (
     <>
@@ -86,6 +95,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             <Loading rows={3} lines={2} lead="avatar" />
           </Match>
           <Match when={empty()}>
+            {stale()}
             <Empty
               illustration={<Illustration name="welcome" />}
               text={t().empty}
@@ -93,48 +103,44 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             />
           </Match>
           <Match when={true}>
-            <Show when={list.error() && !list.loadingMore()}>
-              <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
-                {t().refreshFailedText}
-              </Notice>
-            </Show>
-            <VirtualList
+            {stale()}
+            <AccountRows
               label={t().title}
-              items={accounts()}
-              rowKey={(account) => account.id}
-              lines={2}
-              loadingShape={{ lead: "avatar" }}
-              paging={{ hasMore: list.hasMore, loadingMore: list.loadingMore, loadMore: list.loadMore, error: list.error }}
-              row={(account) => (
-                <Row
-                  avatar={{ name: account().name, image: accountImage(account()) }}
-                  lines={[account().name, accountLine(account(), context())]}
-                  end={
-                    <>
-                      <Show when={accountMark(account(), context())}>{(mark) => <Chip status={mark().status}>{mark().label}</Chip>}</Show>
-                      <Icon name="chevron-right" tone="subtle" />
-                    </>
-                  }
-                  onOpen={() => open(account())}
-                />
-              )}
+              accounts={accounts()}
+              line={(account) => accountLine(account, context())}
+              time={context()}
+              paging={
+                failed() === "list"
+                  ? undefined
+                  : { hasMore: list.hasMore, loadingMore: list.loadingMore, loadMore: list.loadMore, error: list.error }
+              }
+              onOpen={open}
             />
           </Match>
         </Switch>
       </Section>
       <Show when={opened()} keyed>
-        {(shown) => (
-          <ServiceAccountDialog
-            object={shown.object}
-            levels={levels()}
-            account={shown.account}
-            t={t()}
-            locale={locale()}
-            refresh={refresh}
-            // An answer that comes late never closes the dialog that somebody opened since.
-            close={() => setOpened((now) => (now === shown ? null : now))}
-          />
-        )}
+        {(shown) => {
+          const home = objectHome({
+            object: shown.object,
+            levels: levels(),
+            get t() {
+              return t();
+            },
+            get locale() {
+              return locale();
+            },
+          });
+          return (
+            <ServiceAccountDialog
+              home={home}
+              account={shown.account}
+              list={{ listed, read }}
+              // An answer that comes late never closes the dialog that somebody opened since.
+              close={() => setOpened((now) => (now === shown ? null : now))}
+            />
+          );
+        }}
       </Show>
     </>
   );

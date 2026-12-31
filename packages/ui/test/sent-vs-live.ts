@@ -23,6 +23,8 @@ export const sentVsLive = (): string[] => {
   const measuredAttribute = (element: Element, name: string) =>
     (measuredAttributes.has(name) && element.getAttribute("role") === "separator") ||
     (foldAttributes.has(name) && element.closest(".k2-bar") !== null) ||
+    // a table marks whether it fits its place (table-room.ts)
+    (name === "data-k2-fits" && element.matches(".k2-table-scroll")) ||
     (name === "inert" && element.matches(".k2-status-acts, .k2-selbar-acts"));
   const sent = Reflect.get(window, "__k2Sent");
   const live = document.getElementById("root");

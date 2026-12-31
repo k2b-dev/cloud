@@ -11,6 +11,7 @@ import {
   encodeWorkCursor,
   type TaskFocusInputSchema,
 } from "./capability-work-contracts";
+import { seenSeries } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import { spacesService } from "./service";
 import { spacesPublicResources } from "./service/public-resources";
@@ -103,6 +104,7 @@ export const runEventAgenda = async (input: z.infer<typeof EventAgendaInputSchem
       location: item.location?.slice(0, 500) ?? null,
       recurrenceId: item.recurrenceId,
       seriesId: item.recurringEventId,
+      recurrence: seenSeries(item.recurrence) ?? null,
       href: `${buildSpaceItemHref(item.spaceId, id)}${item.recurrenceId ? `&occurrence=${encodeURIComponent(item.recurrenceId)}` : ""}`,
     };
   });

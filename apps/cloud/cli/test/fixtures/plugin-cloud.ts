@@ -27,16 +27,20 @@ export const servedEchoPlugin = async (
     echoBundle = new Uint8Array(await result.outputs[0]!.arrayBuffer());
     echoBundles.set(key, echoBundle);
   }
-  const encoder = new TextEncoder();
+  return servedPlugin(config.name, version, new Uint8Array([...echoBundle, ...new TextEncoder().encode(`\n// ${variant}\n`)]), "Echo");
+};
+
+/** A bundled module as a Cloud application serves it. */
+export const servedPlugin = (name: string, version: string, bundle: Uint8Array, title = name): ServedPlugin => {
   const files = new Map<string, Uint8Array<ArrayBuffer>>([
-    ["cli.js", new Uint8Array([...echoBundle, ...encoder.encode(`\n// ${variant}\n`)])],
-    ["references/index.md", encoder.encode(`# Echo ${version}\n`)],
+    ["cli.js", new Uint8Array(bundle)],
+    ["references/index.md", new TextEncoder().encode(`# ${title} ${version}\n`)],
   ]);
   const list = [...files].map(([path, bytes]) => ({ path, size: bytes.byteLength, sha512: sha512Hex(bytes) }));
   return {
     manifest: {
       apiVersion: CLOUD_CLI_API_VERSION,
-      name: config.name,
+      name,
       app: "echo-app",
       version,
       entry: "cli.js",
@@ -56,6 +60,8 @@ export type PluginCloudState = {
   /** Bytes sent instead of a file's content, keyed by path. */
   tampered?: Map<string, Uint8Array<ArrayBuffer>>;
   authorizations: string[];
+  /** Answers requests that are not about plugins, as the applications of a Cloud do. */
+  respond?: (request: Request) => Response | undefined;
   /** Refresh tokens that `/oauth/revoke` received, when set. */
   revoked?: string[];
   /** Status `/oauth/revoke` answers with instead of 200, e.g. 503. */
@@ -82,7 +88,7 @@ export const startPluginCloud = (state: PluginCloudState) =>
           return new Response(null, { status: state.revokeStatus ?? 200 });
         });
       }
-      if (!pathname.startsWith("/cli/plugins")) return new Response("not found", { status: 404 });
+      if (!pathname.startsWith("/cli/plugins")) return state.respond?.(request) ?? new Response("not found", { status: 404 });
       if (!authorization) return Response.json({ message: "Authentication required" }, { status: 401 });
       if (state.status) return Response.json({ message: "denied" }, { status: state.status });
       if (pathname === "/cli/plugins") {

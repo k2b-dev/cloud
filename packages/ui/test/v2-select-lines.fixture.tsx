@@ -5,13 +5,14 @@ const rows = [
   { key: "south", name: "South workshop", note: "Two open tasks", amount: "180.00" },
 ];
 
-export const SelectLinesFixture = () => (
+/** `first`: the width of the first column, which decides whether the two texts have room beside each other. */
+export const SelectLinesFixture = (props: { first: number }) => (
   <Workspace>
     <Pane label="Workshops">
       <Table
         label="Workshops"
         columns={[
-          { title: "Workshop", width: { fixed: 220 }, cell: (row) => ({ lines: [row.name, row.note] }) },
+          { title: "Workshop", width: { fixed: props.first }, cell: (row) => ({ lines: [row.name, row.note] }) },
           { title: "Amount", align: "end", cell: (row) => row.amount },
         ]}
         rows={rows}

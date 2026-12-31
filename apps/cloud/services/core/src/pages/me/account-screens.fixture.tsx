@@ -1,4 +1,4 @@
-import type { NotificationQuietSettings, ServiceAccountCredential, WebAuthnPasskey } from "@k2b/cloud/contracts";
+import type { NotificationQuietSettings, WebAuthnPasskey } from "@k2b/cloud/contracts";
 import type { AccountUserView } from "./account-view";
 import type { SecurityScreenProps } from "./SecurityScreen.island";
 
@@ -26,25 +26,6 @@ export const passkeys: WebAuthnPasskey[] = [
   },
 ];
 
-export const apiKeys: ServiceAccountCredential[] = [
-  {
-    id: "00000000-0000-4000-8000-000000000101",
-    serviceAccountId: "00000000-0000-4000-8000-000000000102",
-    name: "Laptop-Skripte",
-    kind: "api_token",
-    status: "active",
-    state: "active",
-    tokenPrefix: "cld_7f3a",
-    scopes: [],
-    expiresAt: "2026-12-31T00:00:00.000Z",
-    lastUsedAt: NOW,
-    createdBy: null,
-    createdAt: "2026-10-01T09:00:00.000Z",
-    revokedAt: null,
-    revokedBy: null,
-  } as ServiceAccountCredential,
-];
-
 export const securityProps = (): SecurityScreenProps => ({
   user: userView,
   userId: USER_ID,
@@ -54,13 +35,9 @@ export const securityProps = (): SecurityScreenProps => ({
   passkeys,
   devices: null,
   phones: null,
-  apiKeys: {
-    keys: apiKeys,
-    openAiBaseUrl: "https://cloud.example.test/api/ai/openai/v1",
-    mcpEndpoint: "https://cloud.example.test/api/mcp/v1",
-    cloudUrl: "https://cloud.example.test",
-    timeZone: "Europe/Berlin",
-  },
+  serviceAccounts: { count: 2, expiring: false },
+  connect: { mcpEndpoint: "https://cloud.example.test/api/mcp/v1", cloudUrl: "https://cloud.example.test" },
+  timeZone: "Europe/Berlin",
   now: NOW,
   recent: [
     {

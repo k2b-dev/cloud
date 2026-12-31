@@ -5,6 +5,7 @@ import {
   CalendarItemSchema,
   ItemListResultSchema,
   MAX_ITEM_LINKS,
+  RecurrenceSchema,
   ResourceShortIdSchema,
   SpaceActivityRowSchema,
   SpaceCommentSchema,
@@ -115,6 +116,11 @@ export const SpaceItemDetailSchema = z.object({
     recurrenceId: z.string().datetime().nullable(),
   }),
   recurringContext: SpaceItemRecurringContextSchema.nullable(),
+  seriesRecurrence: RecurrenceSchema.nullable()
+    .optional()
+    .describe(
+      "How the series repeats that `item` was changed in on its own, read together with its `recurrenceId`; absent for other items",
+    ),
   references: z.array(SpaceItemResourceReferenceSchema.extend({ resource: CloudResourceViewSchema.nullable() })).max(100),
   links: z.array(SpaceItemLinkSchema).max(MAX_ITEM_LINKS),
   attachments: z.array(SpaceItemAttachmentSchema).max(20),

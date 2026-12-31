@@ -70,7 +70,7 @@ const wormhole: SpaceWormhole = {
   updatedAt: now,
 };
 
-type Detail = Omit<typeof detail, "recurringContext"> & Pick<SpaceItemDetail, "recurringContext">;
+type Detail = Omit<typeof detail, "recurringContext"> & Pick<SpaceItemDetail, "recurringContext" | "seriesRecurrence">;
 /** The item whose menu the next call opens. */
 let shownDetail: Detail = detail;
 let asked = "";
@@ -168,6 +168,7 @@ describe("an item that leaves the Space from its detail", () => {
   });
 
   const recurrenceId = "2026-10-05T09:00:00.000Z";
+  const recurrence = { rrule: "FREQ=WEEKLY", dtstart: "2026-09-28T09:00:00.000Z", exdate: [] };
   /** An event that was changed on its own is an item; one as the series has it opens the series' item with its date. */
   const events = {
     "changed on its own": {
@@ -179,6 +180,7 @@ describe("an item that leaves the Space from its detail", () => {
         recurringEventId: "Series",
         recurrenceId,
       },
+      seriesRecurrence: recurrence,
     },
     "as the series has it": {
       ...detail,
@@ -187,7 +189,7 @@ describe("an item that leaves the Space from its detail", () => {
         id: "Series",
         startsAt: "2026-09-28T09:00:00.000Z",
         endsAt: "2026-09-28T10:00:00.000Z",
-        recurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-09-28T09:00:00.000Z", exdate: [] },
+        recurrence,
       },
       recurringContext: {
         seriesItemId: "Series",
@@ -202,8 +204,15 @@ describe("an item that leaves the Space from its detail", () => {
   const param = { id: "Space1", itemId: "Series" };
   for (const [kind, shown] of Object.entries(events))
     for (const { choice, request } of [
-      { choice: "This occurrence", request: { param, json: { recurrenceId, scope: "this" } } },
-      { choice: "This and future", request: { param, json: { recurrenceId, scope: "following" } } },
+      {
+        choice: "This occurrence",
+        // An event with an item of its own goes by that. Every other request says which series the person saw.
+        request:
+          kind === "changed on its own"
+            ? { param: { ...param, itemId: "Item01" } }
+            : { param, json: { recurrenceId, scope: "this", expectedRecurrence: recurrence } },
+      },
+      { choice: "This and future", request: { param, json: { recurrenceId, scope: "following", expectedRecurrence: recurrence } } },
       { choice: "Entire series", request: { param } },
       { choice: "Cancel", request: undefined },
     ])
@@ -220,6 +229,16 @@ describe("an item that leaves the Space from its detail", () => {
           shownDetail = detail;
         }
       });
+
+  test("a series that was changed while the detail was read: nothing is sent, the detail stays open and shows the new state", async () => {
+    shownDetail = { ...events["changed on its own"], seriesRecurrence: null };
+    try {
+      expect(await leave("Delete item", "This and future")).toEqual(["view+detail"]);
+      expect(sent).toEqual([]);
+    } finally {
+      shownDetail = detail;
+    }
+  });
 
   test("an event that the server does not know any more stays open", async () => {
     shownDetail = events["as the series has it"];

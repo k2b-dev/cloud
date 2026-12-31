@@ -103,6 +103,12 @@ export const EventAgendaDataSchema = z
         location: z.string().max(500).nullable(),
         recurrenceId: z.string().nullable(),
         seriesId: ResourceShortIdSchema.nullable(),
+        recurrence: z
+          .strictObject({ rrule: z.string(), dtstart: z.string().nullable().optional(), exdate: z.array(z.string()) })
+          .nullable()
+          .describe(
+            "How the series of the event repeats, for expectedRecurrence of spaces.item.delete; of the deleted dates only those up to its start. null for a single event and for one that was changed on its own.",
+          ),
         href: z.string(),
       })
       .strict(),

@@ -262,7 +262,7 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
                       width: { min: 140, default: 150 },
                       cell: (entry) => <StatusChip t={t()} status={entry.status} />,
                     },
-                    { title: t().columnProblem, drop: true, cell: problemLine },
+                    { title: t().columnProblem, rest: true, drop: true, cell: problemLine },
                   ]}
                 />
                 <Show when={ok().unchecked > 0}>

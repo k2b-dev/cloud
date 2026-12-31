@@ -92,6 +92,13 @@ export const RecurrenceSchema = z.object({
 });
 export type Recurrence = z.infer<typeof RecurrenceSchema>;
 
+/** The series somebody saw when they chose one of its events by its time. */
+export const SeenSeriesSchema = RecurrenceSchema.extend({
+  exdate: z.array(z.string().datetime()).optional().describe("Excluded recurrence instance timestamps (ISO), as read"),
+}).describe(
+  "Recurrence of the series as read together with the time of the event. If the series repeats in another way or starts at another time by now, that time can be another event's: RECURRENCE_CONFLICT (409), and nothing changes. Unlike an item update, this also refuses a series that only moved. Events deleted since do not count. Leave out to skip the check.",
+);
+
 /** A changed repetition. The server moves the excluded dates with their series, so a client leaves them out. */
 const RecurrenceUpdateSchema = RecurrenceSchema.extend({
   exdate: z
@@ -767,6 +774,7 @@ export const CreateItemSchema = z
     recurrence: RecurrenceSchema.optional().describe("Recurring event series data"),
     recurringEventId: ResourceShortIdSchema.optional().describe("Parent recurring event ID for overrides"),
     recurrenceId: z.string().datetime().optional().describe("Original occurrence timestamp (ISO) for overrides"),
+    expectedRecurrence: SeenSeriesSchema.optional(),
     assigneeIds: z.array(UuidSchema).max(100).optional().describe("Assigned person or service account UUIDs"),
     tagIds: z.array(ResourceShortIdSchema).max(100).optional().describe("Tag IDs"),
     references: z
@@ -798,6 +806,10 @@ export const CreateItemSchema = z
   .refine((data) => !data.checklist?.length || (!data.startsAt && !data.endsAt), {
     message: "A checklist is only available for tasks",
     path: ["checklist"],
+  })
+  .refine((data) => data.expectedRecurrence === undefined || data.recurringEventId !== undefined, {
+    message: "expectedRecurrence describes the series of recurringEventId",
+    path: ["expectedRecurrence"],
   });
 export type CreateItem = z.infer<typeof CreateItemSchema>;
 
@@ -857,6 +869,7 @@ export const SplitRecurringItemSchema = z
     startsAt: z.string().datetime().describe("New start time for the first occurrence"),
     endsAt: z.string().datetime().describe("New end time for the first occurrence"),
     allDay: z.boolean().describe("Whether the new series is all-day"),
+    expectedRecurrence: SeenSeriesSchema.optional(),
   })
   .refine((data) => new Date(data.endsAt) > new Date(data.startsAt), {
     message: "End time must be after start time",

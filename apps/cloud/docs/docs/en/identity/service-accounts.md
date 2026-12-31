@@ -17,7 +17,7 @@ owner:
 
 | Owner | Example | Who creates it |
 | --- | --- | --- |
-| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under **My account** or over a [route of Core](#service-accounts-of-a-person) |
+| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under [**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you) or over a [route of Core](#service-accounts-of-a-person) |
 | An object of an application | The account of an API key at a Space | A person who manages the object |
 | The organization | The account of a nightly export or a coding agent | An administrator |
 
@@ -60,6 +60,8 @@ account of a program. An account of the organization authenticates as a
 - `code` is a service account for Code.
 - `null` is an account of a person with rights of its own. None of the other
   cases fits it, so ask for `owner` and `access` instead of the kind.
+  `actsForPersonId(account)` from `@k2b/cloud/services` returns the person whose rights
+  an account uses, or null for an account with rights of its own.
 
 A third-party app shows `agent` and `standalone` the same way, as "Service account"
 with the robot icon: use `isAgentServiceAccountKind(kind)` from
@@ -129,11 +131,13 @@ access once, and it never changes:
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
-These routes of Core are for both:
+The person looks after them on the page
+[**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you)
+(`/me/service-accounts`). These routes of Core are for both:
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/me/service-accounts` | Lists the accounts, the oldest first, with `page` and `per_page` |
+| `GET /api/me/service-accounts` | Lists the accounts, first those with `own`, then those with `owner`, both oldest first, with `page` and `per_page` |
 | `POST /api/me/service-accounts` | Creates an account, with or without an API key |
 | `PATCH /api/me/service-accounts/<account>` | Changes the `name` |
 | `GET`, `PUT` and `DELETE /api/me/service-accounts/<account>/avatar` | Reads, changes and clears the picture |
@@ -179,7 +183,10 @@ key. A key that has reached its end stays there with the `state` `expired`.
   `write` or `admin` it can change the name and the picture, remove a key and delete an
   account. `cld` signs in this way. The Cloud app can read the accounts and change the name
   and the picture, but it cannot remove a key or delete an account.
-- No API key can use these routes, also not one of the person.
+- No API key can use these routes, also not one of the person. The pages **Service
+  accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
+  an account with `owner` can read the activity of the person, which names service
+  accounts that the person created or changed.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -197,8 +204,10 @@ An account has one key at most.
   account keeps its access everywhere. Without `expiresAt`, the new key ends when the old
   one would have ended. If the key was replaced or removed meanwhile, the answer is `409`.
 - **Remove** ends the key. The account keeps its access, and it can get a new key later.
-  A key only for AI models is followed by another key only for AI models.
 - **Create** answers `409` if the account has a valid key already. Replace that one.
+
+A new key opens everything that `access` allows, also when the last key of the
+account was only for AI models.
 
 The next request with an old key is refused, and its live connections close.
 
@@ -233,6 +242,9 @@ an account. They remove its key instead.
 
 ### From the terminal
 
+These commands need the current account plugin. Update it for each profile with
+`cld plugins update account`.
+
 ```bash
 cld account service-accounts list
 cld account service-accounts remove-key <account-id> --yes
@@ -240,7 +252,7 @@ cld account service-accounts delete <account-id> --yes
 ```
 
 `list` also says when an administrator disabled an account, and prints the address of the
-page where the person creates an account with a key. `cld` creates neither an account nor a
+page where the person creates an account or a key. `cld` creates neither an account nor a
 key, because both need the confirmed browser sign-in.
 
 ### In your application
@@ -253,8 +265,8 @@ Core. In every other application, they throw an error:
 - `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
   also when its old key has expired
 
-The error says what your application does instead: send the person to **API
-keys** in their settings, or use
+The error says what your application does instead: send the person to **Service
+accounts** in their settings (`/me/service-accounts`), or use
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
 for the work of the application itself.
 
@@ -295,10 +307,10 @@ The person [creates it](#create-one) with `access: "own"`.
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- **API keys** in the settings lists only the keys that act with all rights of the
-  person, so its key is not among them.
-- The audit log has the entry `service_account_credential.create` with
-  `access: "own"`. The key of a person with all their rights has `access: "full"`.
+- When a person creates an account, the audit log has the entry
+  `service_account.create` with `access: "own"` or `access: "owner"`. A key has its
+  own entry `service_account_credential.create` with `access: "own"`. The key of a
+  person with all their rights has `access: "full"`.
 
 ### Add it to an object
 
@@ -487,7 +499,10 @@ covers:
 
 - repeated requests with the same idempotency key, see
   [Retry an Action safely](/en/docs/platform/capabilities#retry-an-action-safely)
-- saved SQL queries and runs in Grids
+- saved SQL queries and runs in Grids, imports that are not finished yet, and
+  the permanent removals that one of them confirmed
+- file uploads in Grids that are not finished yet. To go on with one, send the request again with
+  the same idempotency key. The stream reference of the first sign-in does not work in another one
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -508,8 +523,6 @@ Some things do not follow this rule yet:
   keys cannot undo each other's moves.
 - A repeated request that saves an alert rule in Pulse is found across the keys,
   but not between the browser and a key.
-- Only the key that confirmed a permanent removal in Grids can retry it. Only the
-  key that began a file upload in Grids can finish it.
 
 An application that stores who acted stores two values: `kind` is `user` or
 `service_account`, and `id` is the id of the person or the account. Do not compare
@@ -553,10 +566,12 @@ such a key.
 
 ## Accounts and keys from before the changeover
 
-Earlier, a person had one account for all their API keys, and a key could limit its
-account. The new Core converts what is there at its first start. Administrators
-[prepare the update](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
-and can list all keys that end beforehand.
+Earlier, a person had one account for all their API keys, and a key could limit its account. The
+new Core converts what is there at its first start. Administrators [prepare the
+update](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key) and
+can list beforehand which keys end. The keys of [objects that are gone or in the
+trash](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+have a list of their own.
 
 | Before | After |
 | --- | --- |
@@ -564,10 +579,10 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an account of the organization with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an account of the organization, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object, also a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| Key of a Space, a notebook or another object, also a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away. If the object is gone or in the trash, the key ends |
 | Metrics token with the scope `metrics:read` | Works again as soon as Gateway operations has started |
 | Any other metrics token | Ended, because it could not read the metrics |
-| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
+| OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key. If the object is gone or in the trash, the client loses its account |
 | Key of an application | Works as before |
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
@@ -590,9 +605,9 @@ application passes on and no order in the background works with it. Its access s
 as it is. Until a version of the application takes it over, a new key at the object works,
 because it gets an account of its own.
 
-Afterwards the old keys work again. Every valid key has an account of its own at the
-object. The access of this account is at most what the key opened before. A key whose
-scopes did not open the object gets an account without access or ends, and an account
+Afterwards the old keys work again if their object is there. Every valid key has an account of
+its own at the object. The access of this account is at most what the key opened before. A key
+whose scopes did not open the object gets an account without access or ends, and an account
 without a valid key or an OAuth client is disabled.
 
 Like every account of an object, it only reads what is public. So an old key that could
@@ -602,12 +617,17 @@ Administrators can
 [find the public shares that allow more](/en/docs/operations/deployment-upgrades#find-what-is-shared-publicly-with-edit-or-manage)
 before the update.
 
-An account whose object is gone or in the trash goes on waiting. If somebody restores the
-object, the application takes the account over at its next start.
+An account whose object is gone or in the trash is deleted with its keys, at the earliest 10
+minutes after the application that takes over its accounts is ready, if the object is still missing
+then. This also holds if it is disabled or has no valid key. If somebody restores the object after
+that, also while the accounts are being deleted, create new keys there. Administrators can [find these
+accounts](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash)
+before the update.
 
 Application authors find the
 [complete rules](/en/docs/identity/resource-api-keys#what-happens-to-each-account).
-Administrators can still show, disable and enable these accounts with the commands below.
+Administrators can still show, disable and enable the accounts that were taken over with the
+commands below.
 An account whose keys have all ended opens nothing, also after somebody enables it. Create
 a new account with a key at the object instead.
 
@@ -617,9 +637,12 @@ waits again.
 
 ### Accounts that the changeover disabled
 
-An account without a valid key and without an OAuth client is disabled. It is not
-deleted, so older entries still show its name. The
-[command that counts](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
+An account without a valid key and without an OAuth client is disabled. Core does not delete it.
+There is one exception: if it belongs to an object that is [gone or in the
+trash](/en/docs/operations/deployment-upgrades#find-the-keys-of-objects-that-are-gone-or-in-the-trash),
+the application of the object deletes it later, also if somebody has enabled it. Older entries
+still show the name of the account in both cases. The [command that
+counts](/en/docs/operations/deployment-upgrades#change-over-to-one-account-for-each-api-key)
 lists these accounts with their ids. Administrators enable one again:
 
 ```bash
@@ -858,9 +881,9 @@ resources where the account is eligible. The API refuses `access` and `scopes` w
 A new key never changes an existing one.
 
 A key of the organization does not work with the
-[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which so far accepts only keys
-that are limited to AI models. The administration no longer creates such keys for an account
-of the organization.
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which accepts only keys that are
+limited to AI models. Nobody can create such a key any more, neither for an account of the
+organization nor for one of a person.
 
 ## See every key and its owner
 
@@ -906,9 +929,10 @@ first one from the top of this table:
 `status` still says only whether the key was revoked, and `expiresAt` only when it ends. Do
 not decide from them whether a key works.
 
-People see the state of their own keys too, under **My account → API keys**, in
+People see the state of their own keys too, under
+**My account → Service accounts**, in
 `GET /api/me/service-accounts` and in `cld account service-accounts list`. If an
-administrator disabled the account of a key, the person reads "Account disabled". They can
+administrator disabled the account of a key, the person reads "Disabled". They can
 remove the key or delete the account, but only an administrator can enable the account. They do not learn which administrator it was.
 
 `state` does not know the [account categories](/en/docs/operations/account-categories): if

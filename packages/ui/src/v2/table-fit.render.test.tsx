@@ -49,6 +49,12 @@ test("the declared widths and the rows' … make the rule, and the table and its
   expect(html).toMatch(/<\/table><style data-k2-rule[^>]*>[^]*?<\/style><\/div><div class="k2-table-phone"/);
 });
 
+test("a column without a width adds nothing to the rule: it gets narrower before the table turns into rows", () => {
+  const open = columns.map(({ width, ...column }) => (column.title === "Subject" ? column : { ...column, width }));
+  // 220 + 3 × 120 + 44 for the "…"
+  expect(markup({ ...base, columns: open })).toContain("@container k2-pane (width < 624px)");
+});
+
 test("a personal layout switches to phone rows at the same width, regardless of saved widths", () => {
   const layout = createTableLayout<Order>({
     key: "orders",

@@ -70,15 +70,15 @@ describe("models-only credential boundary", () => {
       }
     });
   }
-  test("models-only keys fail before the real direct-user guards on personal-key mutation routes", async () => {
+  test("models-only keys fail before the real direct-user guards on the routes that change service accounts", async () => {
     const connections = stubConnections();
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(authenticated);
     const readSettings = spyOn(settings, "get").mockResolvedValue(1000);
     const valkey = spyOn(redis, "send").mockResolvedValue([1, 0, "1"]);
     try {
       for (const [method, path] of [
-        ["POST", "/api-keys"],
-        ["DELETE", `/api-keys/${authenticated.credential.id}`],
+        ["POST", "/service-accounts"],
+        ["DELETE", `/service-accounts/${authenticated.credential.id}`],
       ] as const) {
         const response = await meRoutes.request(path, {
           method,
@@ -88,7 +88,9 @@ describe("models-only credential boundary", () => {
         expect(response.status).toBe(401);
       }
       lookup.mockResolvedValue({ ...authenticated, credential: { ...authenticated.credential, scopes: null } });
-      expect((await meRoutes.request("/api-keys", { method: "POST", headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
+      expect((await meRoutes.request("/service-accounts", { method: "POST", headers: { authorization: `Bearer ${token}` } })).status).toBe(
+        403,
+      );
     } finally {
       lookup.mockRestore();
       readSettings.mockRestore();

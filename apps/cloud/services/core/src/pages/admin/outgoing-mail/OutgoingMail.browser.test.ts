@@ -72,6 +72,37 @@ test("the SSR send log makes no hydration GET and keeps its rows during confirma
   expect(errors).toEqual([]);
 }, 30_000);
 
+test("the German send log shows each state and date whole", async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${fixture.url}/admin/outgoing-mail/log?locale=de`);
+  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  const failed = page.locator("tbody td").filter({ hasText: "Fehlgeschlagen" }).first();
+  await failed.waitFor();
+  const cut = await failed.locator("xpath=ancestor::table").evaluate((table) =>
+    ["Status", "Erstellt"].map((title) => {
+      const at = [...table.querySelectorAll("thead th")].findIndex((cell) => cell.textContent?.trim() === title);
+      const cells = [...table.querySelectorAll<HTMLTableRowElement>("tbody tr")].flatMap((row) => row.cells[at] ?? []);
+      return {
+        title,
+        cells: cells.length > 0,
+        cut: cells
+          .filter((cell) =>
+            [cell, ...cell.querySelectorAll("*")].some(
+              (part) => getComputedStyle(part).overflowX !== "visible" && part.scrollWidth > part.clientWidth,
+            ),
+          )
+          .map((cell) => cell.textContent),
+      };
+    }),
+  );
+  expect(cut).toEqual([
+    { title: "Status", cells: true, cut: [] },
+    { title: "Erstellt", cells: true, cut: [] },
+  ]);
+  expect(errors).toEqual([]);
+});
+
 test("the send log keeps rows, strip height and keyboard focus while a failed read retries", async () => {
   await goto("/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000002");
   const row = page.locator("table tbody tr").first();

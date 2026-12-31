@@ -469,6 +469,7 @@ system an account of its own, so that you can stop one without the others.
    which writes the key to a new file that only you can read:
 
    ```bash
+   cld plugins install service-accounts
    cld service-accounts add gateway-ops.metrics cloud --name "Prometheus" --out ./metrics.key
    ```
 

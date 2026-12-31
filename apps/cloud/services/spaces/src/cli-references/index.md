@@ -91,6 +91,7 @@ cld spaces due Item01 2026-10-20
 cld spaces due Item01 none
 cld spaces rm Item01 --yes
 cld spaces rm Item01 --occurrence 2027-03-09T09:00:00Z --yes
+cld spaces rm Item01 --occurrence 2027-03-09T09:00:00Z --expected-recurrence "FREQ=WEEKLY" --expected-start 2027-03-02T09:00:00Z --yes
 cld spaces create "Hiring" --description "Open roles"
 ```
 
@@ -100,7 +101,7 @@ cld spaces create "Hiring" --description "Open roles"
 - Task deadlines default to all-day: `--deadline YYYY-MM-DD` and `due <item> YYYY-MM-DD` keep that calendar date without a timezone conversion. An ISO date-time sets a timed deadline; offset-free date-times keep their local wall-clock interpretation (`TZ` overrides the system timezone). Responses include `deadlineAllDay`: true only for an all-day deadline, false for timed or absent deadlines. `due <item> none` clears it. `--due-before` keeps its instant comparison and excludes an all-day deadline on the named date. Date-only event bounds still use local midnight, with the end including its whole day; two date-only bounds make an all-day event.
 - `mv` moves an item to another column of its own space and puts it at the top of that column; it does not reorder items within a column. Moving between spaces is done with wormholes in the web interface.
 - `done` fails while the task has an active blocker. `rm` needs `--yes`.
-- `rm` of a repeating series deletes all its events, also the ones changed on their own. To delete one event, give the series with `--occurrence <time>`, the event's original time in the series; add `--following` for that event and all later ones. `rm` of a changed event (address it by ID) deletes only that event.
+- `rm` of a repeating series deletes all its events, also the ones changed on their own. To delete one event, give the series with `--occurrence <time>`, the event's original time in the series; add `--following` for that event and all later ones. When you read the event earlier, pass the `recurrence.rrule` and `recurrence.dtstart` of its series from that read with `--expected-recurrence <rule>` and `--expected-start <time>`: if somebody moved the series or changed how it repeats since then, the time can belong to another event, so the command fails with `RECURRENCE_CONFLICT` and deletes nothing. Without these flags, `rm` compares with what it reads immediately before it deletes. `rm` of a changed event (address it by ID) deletes only that event.
 
 ## Templates
 

@@ -646,6 +646,13 @@ export const ItemDeleteInputSchema = z
       .object({
         recurrenceId: TimestampSchema.describe("recurrenceId of the event as spaces.event.agenda returns it."),
         scope: z.enum(["this", "following"]).describe("this deletes only that event; following deletes it and all later ones."),
+        expectedRecurrence: RecurrenceDataSchema.extend({
+          exdate: z.array(TimestampSchema).max(1000).optional().describe("Excluded recurrence timestamps, as read."),
+        })
+          .optional()
+          .describe(
+            "Recurrence of the series, unchanged as spaces.event.agenda returned it with the event, or as spaces.item.read returns it for the series. If the series repeats in another way or starts at another time by now, also when it only moved, nothing is deleted: RECURRENCE_CONFLICT. Then read the events again and review.",
+          ),
       })
       .strict()
       .optional()

@@ -833,12 +833,17 @@ export const spacesCapabilityPresentation: CapabilityPresentationCatalog = {
         "item.delete": {
           title: "Element Space löschen",
           description:
-            "Eine Aufgabe oder einen Termin eines beschreibbaren Space endgültig löschen. Die itemId einer Serie ohne occurrence löscht alle ihre Termine. Für ein Datum oder den Rest einer Serie occurrence mit der recurrenceId des Termins aus spaces.event.agenda übergeben; eine Bitte um einen Termin an einem Tag ist scope this. Ein einzeln geänderter Termin löscht nur sich selbst.",
+            "Eine Aufgabe oder einen Termin eines beschreibbaren Space endgültig löschen. Die itemId einer Serie ohne occurrence löscht alle ihre Termine. Für ein Datum oder den Rest einer Serie occurrence mit der recurrenceId des Termins aus spaces.event.agenda übergeben und dessen recurrence als expectedRecurrence; bei RECURRENCE_CONFLICT die Termine neu lesen. Eine Bitte um einen Termin an einem Tag ist scope this. Ein einzeln geänderter Termin löscht nur sich selbst.",
           input: {
             itemId: "Aufgabe oder Ereignis ID, zurückgegeben durch Elementsuche/Liste/Lesen oder ein spaces.item ref.",
             occurrence: "Termine einer Serie, die gelöscht werden. Weglassen für Aufgaben, einzelne Termine oder die ganze Serie.",
             "occurrence.recurrenceId": "recurrenceId des Termins, wie spaces.event.agenda sie liefert.",
             "occurrence.scope": "this löscht nur diesen Termin, following diesen und alle späteren.",
+            "occurrence.expectedRecurrence":
+              "Wiederholung der Serie, unverändert wie spaces.event.agenda sie mit dem Termin liefert oder spaces.item.read für die Serie. Wiederholt sich die Serie inzwischen anders oder beginnt sie zu einer anderen Zeit, auch nach bloßem Verschieben, wird nichts gelöscht: RECURRENCE_CONFLICT. Dann die Termine neu lesen und prüfen.",
+            "occurrence.expectedRecurrence.rrule": "Zuvor gelesene Regel.",
+            "occurrence.expectedRecurrence.dtstart": "Zuvor gelesener Beginn der Serie.",
+            "occurrence.expectedRecurrence.exdate": "Ausgeschlossene Zeitstempel, wie gelesen.",
           },
         },
         "item.reference.add": {
