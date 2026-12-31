@@ -20,8 +20,9 @@ const dateConfig = { locale, timeZone: TIME_ZONE };
 /** An empty Space with the dialog for a new item; it saves through the app's own requests, which the test answers. */
 function Stage() {
   const [open, setOpen] = createSignal(!scene.item);
+  const requestKey = crypto.randomUUID();
   const submit = async (data: ItemFormData, signal: AbortSignal | undefined) => {
-    await createSpaceItem(space.id, data, "The item could not be created", signal);
+    await createSpaceItem(space.id, { ...data, requestKey }, "The item could not be created", signal);
     setOpen(false);
   };
   return (

@@ -1,4 +1,5 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Icon } from "../../icon";
 import { BAND_ROWS, type Band, createBand, MIDDLE_ROW } from "../band";
 import type { Calendar } from "../calendar";
 import { type Day, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
@@ -292,7 +293,15 @@ const DayEntries = (props: { calendar: Calendar }) => {
   );
   return (
     <section class="k2-tcal-chosen" aria-label={words().date(calendar.day(), { weekday: "long", year: false })}>
-      <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
+      <div class="k2-tcal-chosen-head">
+        <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
+        <Show when={calendar.props.onCreate}>
+          <button type="button" data-new-on={keyOfDay(calendar.day())}>
+            <Icon name="plus" />
+            {calendar.props.createKinds?.[0] === "task" ? words().messages.newTask : words().messages.newEvent}
+          </button>
+        </Show>
+      </div>
       <div ref={list} class="k2-tcal-chosen-list" style={timeWidths(words())}>
         <EntryRows entries={entries()} when={(entry) => dayWhen(words(), entry, calendar.day())} />
         <Show when={omitted() > 0}>

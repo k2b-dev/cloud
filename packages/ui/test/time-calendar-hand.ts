@@ -120,6 +120,8 @@ export const leftovers = (page: Page): Promise<string[]> =>
     return left;
   });
 export const toast = (page: Page) => page.locator(".k2-toast");
+/** Only the messages that stand. One that was replaced is inert, and leaves the page once its motion has ended. */
+export const standingToast = (page: Page) => page.locator(".k2-toast:not([inert])");
 
 /** The window for something new: what is typed into it, for when, and what its button allows. */
 export const newWindow = (page: Page) =>

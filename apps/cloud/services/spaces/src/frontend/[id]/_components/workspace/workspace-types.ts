@@ -48,17 +48,18 @@ const CalendarTrayListSchema = z.object({
 const CalendarTraySchema = z.object({ overdue: CalendarTrayListSchema, undated: CalendarTrayListSchema }).nullable();
 export type CalendarTray = NonNullable<z.infer<typeof CalendarTraySchema>>;
 /**
- * The overdue line of every view but the day and the year: how many open tasks of the calendar's filter are past their
- * day, and the one due longest ago. Null in those two and while the calendar shows only events.
+ * What is overdue, for the line above the calendar: how many open tasks of its filter are past their day, and the one
+ * due longest ago. Null while the calendar shows only events.
  */
 const CalendarOverdueSchema = z.object({ total: z.number().int().nonnegative(), firstTitle: z.string().nullable() }).nullable();
 export type CalendarOverdue = NonNullable<z.infer<typeof CalendarOverdueSchema>>;
 /**
- * Set when the first HTML of any view but the year carries only the entries of the days it shows (#4487), and of a
- * crowded day in the month only those its cell can draw, with the rest counted per `YYYY-MM-DD` day. The
- * browser loads the whole window once it took over.
+ * Set when the first HTML carries only the entries of the days it shows (#4487), which `range` names, and of a crowded
+ * day in the month only those its cell can draw, with the rest counted per `YYYY-MM-DD` day. The browser reads the
+ * days around them once it took over.
  */
 const CalendarFirstPictureSchema = z.object({
+  range: CalendarRangeSchema,
   omittedByDay: z.record(z.string(), z.number().int().positive()).optional(),
 });
 export type CalendarFirstPicture = z.infer<typeof CalendarFirstPictureSchema>;
@@ -171,6 +172,8 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     calendarRange: CalendarRangeSchema,
     calendarItems: z.array(CalendarItemSchema),
     calendarFirstPicture: CalendarFirstPictureSchema.optional(),
+    /** How tall an hour is drawn on this device; without it the calendar uses its own height. */
+    calendarHourHeight: z.number().optional(),
     calendarTray: CalendarTraySchema,
     /** Left out by fixtures and older snapshots, as null. */
     calendarOverdue: CalendarOverdueSchema.optional(),

@@ -1,5 +1,4 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import type { CalendarEventTimeChange } from "@k2b/ui";
 import { Button, DateInput, Dialog, Field, Input, TimeInput } from "@k2b/ui/v2";
 import { createSignal, createUniqueId } from "solid-js";
 import type { CalendarItem, SpaceItem } from "@/contracts";
@@ -11,7 +10,7 @@ type Props = {
   date: Date;
   items: CalendarItem[];
   dateConfig?: DateContext;
-  save: (slot: CalendarEventTimeChange) => Promise<boolean>;
+  save: (slot: { start: Date; end: Date }) => Promise<boolean>;
   close: () => void;
 };
 
