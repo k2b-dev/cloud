@@ -87,10 +87,16 @@ const finish = async (page: Page) => {
   await page.waitForFunction(() => !document.querySelector("[data-k2-seg-glide], [data-k2-seg-gliding]"));
 };
 
+/** A value that carries the mark; the stylesheet names the same marks. */
+const marked =
+  '[aria-checked="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-selected="true"], :has(> input:checked)';
+
 /** A choice from `from` to `to`: at the start the field stands at the old value, on the way between, at the end at the new. */
 const glides = async (page: Page, from: Locator, to: Locator, choose: () => Promise<unknown>, label: string) => {
   const old = await rectOf(from);
   await choose();
+  // an address link marks its value in a view transition, which may start after the click has returned
+  await to.and(page.locator(marked)).waitFor();
   const next = await rectOf(to);
   near(await fieldAt(to, 0), old, `${label} start`);
   const middle = await fieldAt(to, 40);
