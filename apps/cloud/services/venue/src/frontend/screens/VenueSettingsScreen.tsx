@@ -94,7 +94,7 @@ const timeZones = (current: string) => {
 
 /**
  * The settings of one venue as a page of its own, for admins: what the venue is and shows (general), who works with
- * it (access, API keys), when it opens and which shifts it plans (schedule), and deleting it. Each area is a tab in
+ * it (access, service accounts), when it opens and which shifts it plans (schedule), and deleting it. Each area is a tab in
  * the address; every change reads the settings again, and a failed read blocks the next change until it worked.
  */
 export default function VenueSettingsScreen(props: VenueSettingsProps) {

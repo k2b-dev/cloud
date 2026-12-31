@@ -196,7 +196,6 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
       userId: user.id,
       calendarUrl,
       accessEntries: accessEntries.data,
-      // API keys live on the settings page now (settings.page.tsx).
       initialView: resolved.initialView,
       initialSectionId,
       initialPublicPreview: publicPreview,

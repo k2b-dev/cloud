@@ -288,7 +288,6 @@ export default defineCliCommands({
   summary: "Manage venues.",
   groupSummaries: {
     access: "Manage direct access to venues",
-    "api-keys": "Create, inspect, and revoke venue API keys",
     "opening-rules": "Manage recurring venue opening rules",
     sections: "Manage public venue sections",
     shifts: "Inspect and cancel venue shift assignments",
