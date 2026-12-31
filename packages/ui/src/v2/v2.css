@@ -19048,6 +19048,18 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* An entry with a submenu keeps its name: the value set in there, which can be any length, gives way first. On the phone
+   the entry is the head of its open submenu too. */
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label {
+  flex: 1 1 auto;
+}
+.k2-ui .k2-mi[aria-haspopup="menu"] > .k2-mi-label + .k2-mi-meta {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* the keys of an entry (MenuItem keys), as words or keycaps, and a status row's shortcuts: a touch screen without a
    pointer that hovers has no keyboard to speak of (after the status row's own rule, which this one overrules) */
 @media (hover: none) and (pointer: coarse) {
@@ -24804,6 +24816,21 @@
   .k2-ui .k2-pop.k2-fpop {
     width: calc(100vw - 16px);
   }
+}
+
+/* Only what is set (`statements="only"`): its parts stand in the row of the page, which wraps between them. */
+.k2-ui .k2-fbar[data-statements="only"],
+.k2-ui .k2-fbar[data-statements="only"] > :is(.k2-fbar-flow, .k2-fbar-tail) {
+  display: contents;
+}
+.k2-ui .k2-fbar[data-statements="only"] :is(.k2-fbar-and, .k2-fbar-reset) {
+  display: inline-flex;
+}
+.k2-ui .k2-fbar[data-statements="only"] > .k2-fbar-tail > .k2-fbar-results {
+  display: block;
+  flex: none;
+  /* a count that comes, goes or gets another digit moves no line */
+  min-width: 12ch;
 }
 
 /* Search and count share the first line. Only applied values start a second row.
