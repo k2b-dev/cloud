@@ -177,7 +177,7 @@ Use one category per topic of a settings page. It shows the title and one senten
 
 **Narrow columns.** The title stands beside the card when the column has 900 px or more, and above it otherwise. The width of the column counts, not that of the window.
 
-**Rarely needed settings.** While the fold is closed, it says how many of its settings have an unsaved change (`was`). It opens by itself when one of them has an `error`. If the error comes back from a save, the field with the error takes the focus. The fold is called “More settings”; pass `rareTitle` for another name.
+**Rarely needed settings.** While the fold is closed, it says how many of its settings have an unsaved change (`was`). It opens by itself when one of them has an `error`. After a save, the first field of the page with an error then takes the focus, inside or outside the fold. While a person fills in a field or chooses from a list, the focus stays there.
 
 ```tsx
 <SettingsCategory
@@ -229,7 +229,7 @@ Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/
 
 **Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
 
-**Long values.** A text of several lines keeps the height it starts with, then it scrolls. Tags have room for two lines.
+**Long values.** A text of several lines starts with three lines at least and keeps its height, then it scrolls. Tags have room for two lines.
 
 <Props of="Setting" />
 

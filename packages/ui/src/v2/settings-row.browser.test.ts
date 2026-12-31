@@ -95,13 +95,14 @@ for (const { name, width, scene } of columns)
     test(`no row moves another at ${name} in ${locale}`, async () => {
       await withRows(`${locale}${scene}`, width, async (page) => {
         const rest = await places(page);
-        expect(rest.length).toBe(9);
-        // an empty text of several lines starts with the three lines of every Input
-        expect(
-          await row(page, "About")
-            .locator("textarea")
-            .evaluate((text) => text.getBoundingClientRect().height),
-        ).toBe(60);
+        expect(rest.length).toBe(10);
+        // an empty text of several lines has the three lines of every Input, also one that asks for a single line
+        for (const several of ["About", "Motto"])
+          expect(
+            await row(page, several)
+              .locator("textarea")
+              .evaluate((text) => [text.getBoundingClientRect().height, text.parentElement!.getBoundingClientRect().height]),
+          ).toEqual([60, 80]);
         const still = async (step: string) => {
           await settled(page);
           expect({ step, places: await places(page) }).toEqual({ step, places: rest });
@@ -295,6 +296,65 @@ for (const scene of ["en", "en:dialog"])
       expect(await fold.getAttribute("aria-expanded")).toBe("true");
     });
   }, 15_000);
+
+const foldOpen = (page: Page) => page.getByRole("button", { name: /^More settings/ }).getAttribute("aria-expanded");
+const inFocus = (page: Page) =>
+  page.evaluate(() => document.activeElement?.closest("[data-k2-part='Setting']")?.querySelector(".k2-field-name")?.textContent);
+/** Gives the folded setting a value that the server refuses, and folds it again. */
+const tooMany = async (page: Page) => {
+  const fold = page.getByRole("button", { name: /^More settings/ });
+  await fold.click();
+  await row(page, "Devices").locator("input").fill("30");
+  await fold.click();
+  await row(page, "Devices").waitFor({ state: "hidden" });
+};
+
+for (const scene of ["en", "en:dialog"]) {
+  test(`with an error in sight and one in the fold, the first of them takes the focus (${scene})`, async () => {
+    await withRows(scene, 1440, async (page) => {
+      await tooMany(page);
+      await row(page, "Name").locator("input").fill("");
+      await page.getByRole("button", { name: "Save" }).click();
+      await row(page, "Devices").locator("[data-error]").waitFor();
+      await settled(page);
+      expect([await foldOpen(page), await inFocus(page)]).toEqual(["true", "Name"]);
+    });
+  }, 15_000);
+
+  test(`an answer that comes between two key presses takes the focus from nobody (${scene})`, async () => {
+    await withRows(scene, 1440, async (page) => {
+      await tooMany(page);
+      await tell(page, { hold: true });
+      await page.getByRole("button", { name: "Save" }).click();
+      const short = row(page, "Short name").locator("input");
+      await short.click();
+      await page.keyboard.type("7");
+      await tell(page, { hold: false });
+      await row(page, "Devices").locator("[data-error]").waitFor();
+      await settled(page);
+      await page.keyboard.type("7");
+      expect([await foldOpen(page), await inFocus(page)]).toEqual(["true", "Short name"]);
+      expect([await short.inputValue(), await row(page, "Devices").locator("input").inputValue()]).toEqual(["77", "30"]);
+    });
+  }, 15_000);
+
+  test(`an error that a choice or a switch causes in the fold takes the focus from nobody (${scene})`, async () => {
+    await withRows(scene, 1440, async (page) => {
+      await row(page, "Language").getByRole("combobox").click();
+      await page.getByRole("option", { name: "Deutsch" }).click();
+      await row(page, "Devices").locator("[data-error]").waitFor();
+      await settled(page);
+      expect([await foldOpen(page), await inFocus(page)]).toEqual(["true", "Language"]);
+    });
+    // Safari gives a pressed switch no focus
+    await withRows(scene, 1440, async (page) => {
+      await row(page, "Alerts").getByRole("switch").click();
+      await tell(page, { devices: oneLine });
+      expect(await foldOpen(page)).toBe("true");
+      expect(await inFocus(page)).not.toBe("Devices");
+    });
+  }, 15_000);
+}
 
 test("an error that typing elsewhere causes in the fold opens it and leaves the focus where the person types", async () => {
   await withRows("de", 1440, async (page) => {

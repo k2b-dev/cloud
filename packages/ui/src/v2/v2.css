@@ -11727,6 +11727,13 @@
   align-content: flex-start;
   overflow-y: auto;
 }
+/* So it starts with the three lines of every Input at least, also where a form lets it start with one (`rows`). */
+.k2-ui .k2-field[data-setting] > .k2-input[data-multiline] {
+  padding-block: 8px 10px;
+}
+.k2-ui .k2-field[data-setting] > .k2-input[data-multiline] > textarea {
+  min-height: max(60px, calc(var(--k2-rows) * 20px));
+}
 .k2-ui .k2-sec > .k2-field[data-setting] + .k2-field[data-setting] {
   margin-top: 0;
 }

@@ -17,8 +17,8 @@ import {
   Workspace,
 } from "../src/v2";
 
-/** What the test tells the page: the error of the name, or of a folded setting that the server refuses. */
-export type Told = { name?: string; hours?: string; fresh?: string; devices?: string };
+/** What the test tells the page: the error of a setting, also of a folded one, and `hold` while a save has no answer. */
+export type Told = { name?: string; hours?: string; fresh?: string; devices?: string; hold?: boolean };
 declare global {
   interface WindowEventMap {
     tell: CustomEvent<Told>;
@@ -27,8 +27,8 @@ declare global {
 
 const longAddress = `https://cloud.example.org/${"sign-in/".repeat(21)}start/`;
 const text = {
-  en: { hint: "Shown on every page.", refused: "The server allows 20 devices at most." },
-  de: { hint: "Steht auf jeder Seite.", refused: "Der Server erlaubt höchstens 20 Geräte." },
+  en: { hint: "Shown on every page.", refused: "The server allows 20 devices at most.", nameless: "Enter a name." },
+  de: { hint: "Steht auf jeder Seite.", refused: "Der Server erlaubt höchstens 20 Geräte.", nameless: "Gib einen Namen ein." },
 };
 
 /** A page of settings with every place in use: `scene` is "<locale>", then ":failed", ":side" or ":dialog". */
@@ -49,6 +49,7 @@ const Rows = ({ locale, state }: { locale: "en" | "de"; state?: string }) => {
     hours: "12",
     address: longAddress,
     about: "",
+    motto: "",
     alerts: true,
     secret: "",
     devices: "5",
@@ -114,15 +115,27 @@ const Rows = ({ locale, state }: { locale: "en" | "de"; state?: string }) => {
           was={undefined}
           action={draft.changed("name") ? { label: "Use mine", onClick: () => draft.set("name", "North") } : undefined}
         >
-          <Select options={["English", "Deutsch"]} value="English" onChange={() => {}} />
+          {/* its choice makes a folded setting wrong */}
+          <Select options={["English", "Deutsch"]} value="English" onChange={() => setTold((now) => ({ ...now, devices: t.refused }))} />
+        </Setting>
+        <Setting label="Motto" was={was("motto")}>
+          <Input multiline rows={1} value={draft.value().motto} onInput={(value) => draft.set("motto", value)} />
         </Setting>
       </SettingsCategory>
     </>
   );
   const save = async (value: typeof stored) => {
-    await Promise.resolve();
-    if (Number(value.devices) <= 20) return value;
-    setTold({ devices: t.refused });
+    await new Promise<void>((resolve) => {
+      if (!told().hold) return resolve();
+      const answer = (event: CustomEvent<Told>) => {
+        if (event.detail.hold !== false) return;
+        window.removeEventListener("tell", answer);
+        resolve();
+      };
+      window.addEventListener("tell", answer);
+    });
+    if (Number(value.devices) <= 20 && value.name) return value;
+    setTold({ name: value.name ? undefined : t.nameless, devices: Number(value.devices) > 20 ? t.refused : undefined });
     throw new Error(t.refused);
   };
   const settings = createSettings();

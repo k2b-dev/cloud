@@ -24,10 +24,6 @@ export type SettingsCategoryProps = {
   summary?: string;
   /** A warning that concerns the whole category: one sentence at the top of the card. */
   warning?: string;
-  /** The level of its heading: 2 on a page by default, one more inside a dialog or `SettingsContent`. */
-  level?: 2 | 3 | 4;
-  /** An anchor for a link to this category, such as `sessions` for `/settings#sessions`; unique on the page. */
-  id?: string;
   /** The category's `Setting`s, one under the other. */
   children: JSX.Element;
   /**
@@ -35,8 +31,6 @@ export type SettingsCategoryProps = {
    * unsaved change, and it opens by itself when one has an error, also one that comes back from the server.
    */
   rare?: JSX.Element;
-  /** The name of the fold; "More settings" without it. */
-  rareTitle?: string;
 };
 
 /**
@@ -44,12 +38,13 @@ export type SettingsCategoryProps = {
  * column, above each other in a narrow one. The page or its `SettingsDialog` saves; the category only shows.
  */
 export const SettingsCategory = (props: SettingsCategoryProps) => {
-  const context = useContext(SectionLevel);
+  // a page has an h2 here, a dialog or `SettingsContent` one level more
+  const level = useContext(SectionLevel);
   const title = createUniqueId();
   return (
-    <section class="k2-setcat" data-k2-part="SettingsCategory" id={props.id} aria-labelledby={title}>
+    <section class="k2-setcat" data-k2-part="SettingsCategory" aria-labelledby={title}>
       <div class="k2-setcat-head">
-        <Dynamic component={`h${props.level ?? context}`} id={title}>
+        <Dynamic component={`h${level}`} id={title}>
           {props.title}
         </Dynamic>
         <Show when={props.summary}>
@@ -65,14 +60,19 @@ export const SettingsCategory = (props: SettingsCategoryProps) => {
         <div class="k2-setcat-rows">
           <Show when={props.warning}>{(warning) => <Notice tone="warn">{warning()}</Notice>}</Show>
           {props.children}
-          <RareSettings title={props.rareTitle}>{props.rare}</RareSettings>
+          <RareSettings>{props.rare}</RareSettings>
         </div>
       </div>
     </section>
   );
 };
 
-const RareSettings = (props: { title?: string; children: JSX.Element }) => {
+/** Where a person fills something in: a field with all its parts, and the list, the menu or the calendar that it opens. */
+const workplace = ".k2-field, input, textarea, select, [contenteditable], .k2-pop, .k2-menu";
+const acts = ["pointerdown", "keydown", "input", "click", "focusin"] as const;
+const isAtWork = (target: EventTarget | null) => target instanceof Element && target.closest(workplace) !== null;
+
+const RareSettings = (props: { children: JSX.Element }) => {
   const t = useSettingMessages();
   const [settings, setSettings] = createSignal<readonly FoldedSetting[]>([]);
   const [wanted, setWanted] = createSignal(false);
@@ -90,17 +90,18 @@ const RareSettings = (props: { title?: string; children: JSX.Element }) => {
   const failed = createMemo(() => settings().some((setting) => setting.failed()));
   const changed = () => settings().filter((setting) => setting.changed()).length;
   let body: HTMLDivElement | undefined;
-  // whether a person is typing right now: an error that a key press causes elsewhere never takes the focus away
-  let typing = false;
+  // Whether the last thing a person did was in a field or in its open list. The focus alone does not say it: Safari
+  // gives a pressed switch none, and between the choice in a list and its end nothing has it.
+  let atWork = false;
   onMount(() => {
-    const note = () => {
-      typing = true;
-      setTimeout(() => {
-        typing = false;
-      });
+    atWork = isAtWork(document.activeElement);
+    const note = (event: Event) => {
+      atWork = isAtWork(event.target);
     };
-    document.addEventListener("input", note, true);
-    onCleanup(() => document.removeEventListener("input", note, true));
+    for (const act of acts) document.addEventListener(act, note, true);
+    onCleanup(() => {
+      for (const act of acts) document.removeEventListener(act, note, true);
+    });
   });
   createEffect((first: boolean) => {
     if (!failed()) return false;
@@ -108,10 +109,14 @@ const RareSettings = (props: { title?: string; children: JSX.Element }) => {
     const shut = !wanted();
     setWanted(true);
     // after the save has ended, when its fields can take the focus again
-    if (!first && shut && !typing)
+    if (!first && shut)
       requestAnimationFrame(() => {
+        // an error never takes the focus from a person who fills in another field meanwhile
+        if (atWork) return;
+        // the first wrong field that shows, on the whole page or in the whole dialog: it can stand before the fold
+        const room = body?.closest("[role=dialog], .k2-pane") ?? document;
+        const wrong = [...room.querySelectorAll(".k2-field:has(> .k2-field-message[data-error])")].find((field) => field.checkVisibility());
         // a picture or a group of choices marks no single control: its first one takes the focus
-        const wrong = body?.querySelector(".k2-field:has(> .k2-field-message[data-error])");
         const control =
           wrong?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? wrong?.querySelector<HTMLElement>("input, textarea, button");
         control?.focus();
@@ -121,7 +126,7 @@ const RareSettings = (props: { title?: string; children: JSX.Element }) => {
   return (
     <Show when={rows.toArray().some(Boolean)}>
       <DisclosureFrame
-        title={props.title ?? t().moreSettings}
+        title={t().moreSettings}
         note={changed() ? t().changedInside({ count: changed() }) : undefined}
         keep
         open={wanted() || failed()}
