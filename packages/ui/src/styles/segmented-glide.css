@@ -2,16 +2,17 @@
  * sets these attributes, for as long as the glide lasts; a page at rest has none of them. The file ships like
  * segmented-tokens.css, in the v1 sheet and with v2.css, and also in base.css, for every place that draws the control. */
 
+/* the script sets the old place; without it the fallbacks move and scale nothing: the field stands at its place */
 @keyframes k2-seg-glide-move {
   from {
-    transform: translate(var(--k2-seg-from-x), var(--k2-seg-from-y)) scale(var(--k2-seg-from-w), var(--k2-seg-from-h));
+    transform: translate(var(--k2-seg-from-x, 0px), var(--k2-seg-from-y, 0px)) scale(var(--k2-seg-from-w, 1), var(--k2-seg-from-h, 1));
   }
 }
 
 /* the scale would bend the corners: they keep their size while the width changes */
 @keyframes k2-seg-glide-corner {
   from {
-    border-radius: calc(var(--k2-seg-value-radius) / var(--k2-seg-from-w)) / calc(var(--k2-seg-value-radius) / var(--k2-seg-from-h));
+    border-radius: calc(var(--k2-seg-value-radius) / var(--k2-seg-from-w, 1)) / calc(var(--k2-seg-value-radius) / var(--k2-seg-from-h, 1));
   }
 }
 

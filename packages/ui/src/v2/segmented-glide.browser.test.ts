@@ -58,7 +58,9 @@ const rectOf = (value: Locator): Promise<Rect> =>
 /** Where the field of a gliding value is drawn at `time`; fails when the value has no field of its own. */
 const fieldAt = (value: Locator, time: number): Promise<Rect> =>
   value.evaluate((element, time) => {
-    const glides = element.getAnimations({ subtree: true }).filter((animation) => animation instanceof CSSAnimation);
+    const glides = element
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.timeline === document.timeline && animation instanceof CSSAnimation);
     if (glides.length !== 2) throw new Error(`no field glides here: ${glides.length} animations`);
     for (const glide of glides) glide.currentTime = time;
     // the field is as large as its value, never as large as something around it
@@ -79,7 +81,8 @@ const near = (got: Rect, want: Rect, label: string) => {
 const gliding = (page: Page) => page.locator("[data-k2-seg-glide], [data-k2-seg-gliding]").count();
 const finish = async (page: Page) => {
   await page.evaluate(() => {
-    for (const animation of document.getAnimations()) if (animation instanceof CSSAnimation) animation.finish();
+    for (const animation of document.getAnimations())
+      if (animation.timeline === document.timeline && animation instanceof CSSAnimation) animation.finish();
   });
   await page.waitForFunction(() => !document.querySelector("[data-k2-seg-glide], [data-k2-seg-gliding]"));
 };
@@ -236,7 +239,11 @@ test("a value the program sets, a new width and a new font move nothing", async 
     await page.evaluate(() => document.fonts.ready);
     await settled(page);
     expect(await gliding(page)).toBe(0);
-    expect(await page.evaluate(() => document.getAnimations().filter((each) => each instanceof CSSAnimation).length)).toBe(0);
+    expect(
+      await page.evaluate(
+        () => document.getAnimations().filter((each) => each.timeline === document.timeline && each instanceof CSSAnimation).length,
+      ),
+    ).toBe(0);
   });
 }, 20_000);
 

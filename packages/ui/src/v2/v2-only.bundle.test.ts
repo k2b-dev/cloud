@@ -46,6 +46,8 @@ const allowed: Record<string, number> = {
   "internal/last-touch.ts": 285, // 228 B: whether a finger opened a list, shared with the v1 `Select`, measured 24.12.2026
   "internal/typed-validity.ts": 1_123, // 898 B: a typed field says that it refuses its text, and `createTypedFields` asks all of them what they still hold, measured 24.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
+  // The white field of a segmented control: one glide for the controls of both entry points, neither draws it for the other.
+  "internal/segmented-glide.ts": 3_683, // 2,946 B, measured 31.12.2026
   "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
   "internal/reveal-in-scroller.ts": 790, // 631 B, measured 16.12.2026
