@@ -1052,7 +1052,7 @@ export const readThroughRows = async <Value, Arg = undefined>(
   const start = await scroller.evaluate((view) => view.scrollTop);
   /**
    * Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. `send`
-   * scrolls there once more, and `stood` says where the table stood instead when that was needed.
+   * scrolls there once more, and `stood` says where the table stood instead, if the last look found it elsewhere.
    */
   const scrollTo = (top: number) =>
     scroller.evaluateHandle((view, top) => {
@@ -1103,7 +1103,17 @@ export const readThroughRows = async <Value, Arg = undefined>(
             const rect = gap.getBoundingClientRect();
             return Math.min(rect.bottom, to) - Math.max(rect.top, from) > 1;
           });
-          if (gap) return false;
+          const atEnd = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
+          // The end of the scrolling is as far as the browser lets the table go, so it is not elsewhere than it was sent.
+          const elsewhere = Math.abs(view.scrollTop - frame.top) > 1 && !(atEnd && view.scrollTop < frame.top);
+          // what this look finds, so that a return which has ended is not blamed later
+          frame.stood = elsewhere ? view.scrollTop : undefined;
+          /** Waits for more to show, after sending a table that stands elsewhere there again. */
+          const wait = (): false => {
+            if (elsewhere) frame.send();
+            return false;
+          };
+          if (gap) return wait();
           if (!view.clientHeight) return { failure: "the table has no view to scroll" };
           const first = (head?.querySelectorAll("tr").length ?? 0) + 1;
           let next = wanted ?? first;
@@ -1121,7 +1131,6 @@ export const readThroughRows = async <Value, Arg = undefined>(
           const beyond = [...drawn.keys()].find((index) => count > 0 && index > count);
           if (beyond) return { failure: `row ${beyond} of the table lies beyond its aria-rowcount of ${count}` };
           const half = Math.ceil(view.clientHeight / 2);
-          const atEnd = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
           if (drawn.has(next)) {
             const read = Array.from(drawn, ([index, row]) => [index, reader.row(row)] as const);
             while (drawn.has(next)) next++;
@@ -1139,13 +1148,8 @@ export const readThroughRows = async <Value, Arg = undefined>(
           const place = `${view.scrollTop} ${seen.join()}`;
           if (seen.some((index) => index < next) && seen.some((index) => index > next))
             return { failure: `row ${next} of the table was not seen` };
-          // Elsewhere than it was sent, the rows in view say nothing about that place. The end of the scrolling is as far
-          // as the browser lets it go, so it is not elsewhere.
-          if (Math.abs(view.scrollTop - frame.top) > 1 && !(atEnd && view.scrollTop < frame.top)) {
-            frame.stood = view.scrollTop;
-            frame.send();
-            return false;
-          }
+          // elsewhere, the rows in view say nothing about the place the table was sent to
+          if (elsewhere) return wait();
           if (view.scrollTop > 0 && seen.length && seen[0]! > next) return { place, next, to: Math.max(0, view.scrollTop - half) };
           if (!atEnd && seen.length && seen[0]! < next) return { place, next, to: view.scrollTop + half };
           return false;

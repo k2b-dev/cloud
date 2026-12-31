@@ -14,6 +14,8 @@ type Table = {
    * that still settles on the place it was last seen at.
    */
   back?: number;
+  /** After going back, the table draws nothing but a spacer: until it is scrolled away from the start, or for good. */
+  blank?: "until the next scroll" | "for good";
   /** Every frame the page asks for comes this many ms late, as on a busy engine. */
   slow?: number;
   /** Rows drawn before and after the ones in view. */
@@ -32,6 +34,7 @@ type Table = {
 const table = ({
   draws = "frame",
   back = 0,
+  blank,
   slow = 0,
   overscan = 0,
   passed = HEIGHT,
@@ -52,7 +55,12 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
   const sum = (from, to) => heights.slice(from, to).reduce((all, height) => all + height, 0);
   const gap = (height) => '<tr class="k2-virtual-gap" aria-hidden="true" style="--h:' + height + 'px"><td></td></tr>';
   let above = 0;
+  let blank = false;
   const draw = () => {
+    if (blank) {
+      view.querySelector("tbody").innerHTML = gap(sum(0, ${ROWS}));
+      return;
+    }
     for (let at = 0; at < above; at++) heights[at] = ${passed};
     let inView = 0;
     while (inView < ${ROWS} - 1 && sum(0, inView + 1) <= view.scrollTop) inView++;
@@ -68,12 +76,16 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
     }
     view.querySelector("tbody").innerHTML = rows + gap(sum(last, ${ROWS}));
   };
-  view.addEventListener("scroll", () => ${draws === "late" ? "setTimeout(draw, 200)" : "requestAnimationFrame(draw)"});
+  view.addEventListener("scroll", () => {
+    if (${blank === "until the next scroll"} && view.scrollTop) blank = false;
+    ${draws === "late" ? "setTimeout(draw, 200)" : "requestAnimationFrame(draw)"};
+  });
   draw();
   let back = ${back};
   const goBack = () => {
     view.scrollTop = 0;
     if (--back > 0) requestAnimationFrame(goBack);
+    else blank = ${blank !== undefined};
   };
   const leave = () => {
     if (!view.scrollTop) return;
@@ -205,11 +217,32 @@ test(`${browserName}: reading through a table that goes back to its start for so
   });
 }, 30_000);
 
-test(`${browserName}: reading through a table that always goes back fails and says where it stood`, async () => {
+test(`${browserName}: reading through a table sends it on again when it went back to a spacer`, async () => {
+  await open({ back: 1, blank: "until the next scroll" }, async (view) => {
+    expect(await notes(view)).toEqual(NOTES);
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table that always goes back fails after the page's time limit`, async () => {
   await open({ back: Number.POSITIVE_INFINITY }, async (view, tab) => {
     tab.setDefaultTimeout(1000);
-    expect(await failure(notes(view))).toMatch(
+    const error = await notes(view).then(
+      () => new Error("no failure"),
+      (error: Error) => error,
+    );
+    expect(error.message).toMatch(
       /^readThroughRows: row \d+ of the table was not seen: the table went back: it was sent to offset \d+ and stood at offset 0$/,
+    );
+    // the page's time limit ended the wait, no other one
+    expect(String(error.cause)).toContain("Timeout 1000ms exceeded");
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table does not blame a return that ended for a row that never shows`, async () => {
+  await open({ back: 10, blank: "for good" }, async (view, tab) => {
+    tab.setDefaultTimeout(1000);
+    expect(await failure(notes(view))).toMatch(
+      /^readThroughRows: row \d+ of the table was not seen: no window with it stood at offset [1-9]\d*$/,
     );
   });
 }, 30_000);
