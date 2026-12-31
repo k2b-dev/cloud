@@ -192,7 +192,7 @@ describe("Service accounts in Spaces", () => {
     const counted = today.ok ? (today.data.data as { openTasks: number }).openTasks : status(today);
     if (claimed.ok) must(await act("task.release", { itemId: open.task.shortId, claimId }, caller, open));
     const doomed = await open.add(`${open.name} doomed`);
-    return {
+    const got = {
       list: await lists("space.list", {}),
       search: await lists("space.search", { query: "", tags: [], limit: 20 }),
       items: await lists("item.search", { query: "task", tags: [], limit: 20 }),
@@ -225,6 +225,9 @@ describe("Service accounts in Spaces", () => {
       ),
       wormholes: status(await wormholes.listDestinations({ sourceSpaceId: open.id, actor: { authority: caller, permissions } })),
     };
+    // Whoever may not delete it leaves it behind, and the next caller would count it.
+    await sql`DELETE FROM spaces.items WHERE id = ${doomed.id}::uuid`;
+    return got;
   };
   const columnOf = async (space: Fixture) =>
     (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.columns WHERE id = ${space.columnId}::uuid`)[0]!.short_id;
