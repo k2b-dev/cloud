@@ -80,7 +80,7 @@ export type Announcement = {
   expiresAt: string | null;
 };
 
-export const parseExpiresAt = (value: string | undefined): string | null | undefined => {
+const parseExpiresAt = (value: string | undefined): string | null | undefined => {
   if (value === undefined) return undefined;
   if (value === "never" || value === "null") return null;
   const date = new Date(value);

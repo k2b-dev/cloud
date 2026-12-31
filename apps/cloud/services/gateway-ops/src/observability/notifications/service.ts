@@ -1,4 +1,11 @@
-import { authorizedId, createPermissionContext, defineFactLoader, defineRule, type RequestAuthority } from "@k2b/cloud/server";
+import {
+  authorizedId,
+  createPermissionContext,
+  defineFactLoader,
+  defineRule,
+  type RequestAuthority,
+  requestCaller,
+} from "@k2b/cloud/server";
 import { notifications } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, tryCatch } from "@k2b/stdlib";
 
@@ -21,11 +28,11 @@ const senders = defineFactLoader<string, string | null, NotificationItem>({
 const messageRule = defineRule({
   name: "gateway-ops.notification",
   loader: senders,
-  decide: (sender, { actor, accessSubject }) => {
-    const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-    if (!user || accessSubject.type !== "user" || accessSubject.userId !== user.id) return "none";
-    if (user.roles.includes("admin")) return "admin";
-    return sender === user.id ? "write" : "none";
+  decide: (sender, authority) => {
+    const { person } = requestCaller(authority);
+    if (!person || authority.accessSubject.type !== "user" || authority.accessSubject.userId !== person.id) return "none";
+    if (person.roles.includes("admin")) return "admin";
+    return sender === person.id ? "write" : "none";
   },
 });
 

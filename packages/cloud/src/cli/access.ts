@@ -1,3 +1,4 @@
+import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
 import type { AccessEntry, EntityListItem, PermissionLevel, Principal } from "../contracts";
 import type { CloudResourceRef } from "../contracts/capabilities";
@@ -124,6 +125,8 @@ const principalKey = (principal: Principal): string => {
       return "public";
   }
 };
+
+const restMessages = (locale?: string) => accessMessages.resolve(locale ? [locale] : []).t;
 
 const entryDisplayName = (entry: AccessEntry, locale?: string): string => principalLabel(entry, locale);
 
@@ -263,14 +266,9 @@ const entryTypeLabel = (entry: AccessEntry): string => {
   return "service account";
 };
 
-// Resource-bound service accounts back resource API keys, which are managed with those keys.
-const accessRows = (
-  entries: AccessEntry[],
-  options: { includeServiceAccounts?: boolean; scopes?: readonly string[]; locale?: string } = {},
-) =>
+const accessRows = (entries: AccessEntry[], options: { scopes?: readonly string[]; locale?: string } = {}) =>
   entries
-    .filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound")
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const rank = permissionRank(b.permission) - permissionRank(a.permission);
       if (rank !== 0) return rank;
       return entryDisplayName(a, options.locale).localeCompare(entryDisplayName(b, options.locale));
@@ -279,7 +277,7 @@ const accessRows = (
       accessId: entry.id,
       principal: entryDisplayName(entry, options.locale),
       type: entryTypeLabel(entry),
-      permission: entry.permission,
+      permission: entry.atRest ? `${entry.permission} (paused)` : entry.permission,
       ...(options.scopes ? { scope: entry.scope ?? options.scopes[0] } : {}),
       createdAt: entry.createdAt,
     }));
@@ -297,7 +295,9 @@ export const printAccessEntries = (
   options: { includeServiceAccounts?: boolean; jsonValue?: unknown; scopes?: readonly string[] } = {},
 ) => {
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
-  const rows = accessRows(entries, { ...options, locale: ctx.options.locale });
+  // Resource-bound service accounts back resource API keys, which are managed with those keys.
+  const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound");
+  const rows = accessRows(shown, { scopes: options.scopes, locale: ctx.options.locale });
   if (rows.length === 0) {
     ctx.print("No direct grants.");
     return;
@@ -309,6 +309,7 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
+  if (shown.some((entry) => entry.atRest)) ctx.print(restMessages(ctx.options.locale).atRest);
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -464,16 +465,21 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
       const scope = scopeOf(flags);
 
       if (flags.accessId) {
+        // A new level does not make a paused entry count again, so a plain success would be wrong.
+        const paused = (await adapter.list(ctx, resource)).some((entry) => entry.id === flags.accessId && entry.atRest);
         await adapter.update(ctx, resource, flags.accessId, permission, scope);
-        if (!printStructured(ctx, { resource, accessId: flags.accessId, permission, scope, action: "updated" })) {
+        const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
+        if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
+          if (paused) ctx.print(restMessages(ctx.options.locale).stillAtRest);
         }
         return;
       }
 
       const principal = await resolveAccessPrincipal(ctx, flags as PrincipalFlags, { ...adapter, target: resource.target });
       const entries = await adapter.list(ctx, resource);
-      const existing = entries.find((entry) => principalKey(entry.principal) === principalKey(principal));
+      const same = entries.filter((entry) => principalKey(entry.principal) === principalKey(principal));
+      const existing = same.find((entry) => !entry.atRest);
       if (existing) {
         await adapter.update(ctx, resource, existing.id, permission, scope);
         if (!printStructured(ctx, { resource, accessId: existing.id, permission, scope, action: "updated" })) {
@@ -483,9 +489,13 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         }
         return;
       }
-      const entry = await adapter.grant(ctx, resource, principal, permission, scope);
+      // An entry that is paused counts as not there: only a new grant makes it count again. It keeps the part it covers.
+      const grantScope = scope ?? same[0]?.scope;
+      const entry = await adapter.grant(ctx, resource, principal, permission, grantScope);
       if (!printStructured(ctx, { resource, entry, action: "created" })) {
-        ctx.print(`Granted ${permission}${scopeSuffix(scope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`);
+        ctx.print(
+          `Granted ${permission}${scopeSuffix(grantScope)} on ${resource.label} to ${entryDisplayName(entry, ctx.options.locale)}.`,
+        );
       }
     },
   });

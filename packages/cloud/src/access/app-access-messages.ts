@@ -32,6 +32,10 @@ export const appAccessMessages = i18n.define({
       savedRefreshFailed: "Saved. The list could not be refreshed. Reload before making another change.",
       lastManager: "At least one person must manage access. Add another manager first.",
       forbidden: "You are not allowed to manage this list.",
+      ownerDoesNotManage: "This service account belongs to a person who does not manage access here. Give that person Manage access first.",
+      onlySignsAppIn:
+        "An app only signs in with this service account, so nothing can be shared with it. The app gives the work that needs access an account of its own.",
+      accountCannotManage: "This service account can use the app, but not manage access.",
       removeSelfTitle: "Remove your own access?",
       changeSelfTitle: "Change your own access?",
       removeAudienceTitle: "Remove access for all signed-in people?",
@@ -114,6 +118,11 @@ export const appAccessMessages = i18n.define({
       savedRefreshFailed: "Gespeichert. Die Liste konnte nicht aktualisiert werden. Vor einer weiteren Änderung die Liste neu laden.",
       lastManager: "Mindestens eine Person muss den Zugriff verwalten. Zuerst eine weitere Person hinzufügen.",
       forbidden: "Keine Berechtigung, diese Liste zu verwalten.",
+      ownerDoesNotManage:
+        "Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet. Zuerst dieser Person „Zugriff verwalten“ geben.",
+      onlySignsAppIn:
+        "Mit diesem Dienstkonto meldet sich nur eine App an, deshalb lässt sich nichts mit ihm teilen. Für Arbeit, die Zugriff braucht, legt die App ein eigenes Konto an.",
+      accountCannotManage: "Dieses Dienstkonto kann die App nutzen, aber den Zugriff nicht verwalten.",
       removeSelfTitle: "Eigenen Zugriff entfernen?",
       changeSelfTitle: "Eigenen Zugriff ändern?",
       removeAudienceTitle: "Zugriff für alle angemeldeten Personen entfernen?",

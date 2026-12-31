@@ -12,9 +12,10 @@ import {
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { respond } from "../server/api/respond";
-import type { AuthContext, RequestActor } from "../server/middleware/auth";
+import type { AuthContext } from "../server/middleware/auth";
 import { v } from "../server/middleware/validator";
-import { type AuditActor, audit } from "./audit";
+import { audit } from "./audit";
+import { auditActorOf } from "./audit/actor";
 
 export type SyncDeadLetterKind = "queue" | "job" | "topic";
 
@@ -123,13 +124,6 @@ const toScheduleDefinition = (schedulerId: string, info: ScheduleInfo, content: 
   updatedAt: iso(info.updatedAt),
   meta: content ? (info.meta ?? null) : null,
 });
-
-const auditActor = (actor: RequestActor | undefined): AuditActor | null => {
-  if (!actor) return null;
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
-  if (user) return { userId: user.id, uid: user.uid, provider: user.provider, roles: user.roles };
-  return actor.kind === "service_account" ? { uid: actor.serviceAccount.name, roles: [] } : null;
-};
 
 const asFailure = <T>(error: unknown, notFoundLabel: string, content = true): Result<T> => {
   if (error instanceof NotFoundError) return fail(err.notFound(notFoundLabel));
@@ -318,7 +312,7 @@ export const createSyncOpsRoutes = (getSync: () => Sync, dependencies: SyncOpsRo
           .catch((error: unknown) => asFailure<{ receipt: PublishReceipt; idempotencyKey: string }>(error, "Dead letter"));
         await auditLog.recordResultAfterSideEffect({
           action: "sync.dead_letter.requeue",
-          actor: auditActor(c.get("actor")),
+          actor: auditActorOf(c.get("actor")),
           target: { type: "sync_dead_letter", id: messageId, label: name },
           metadata: { kind: store.kind, idempotencyKey },
           requestId: c.req.header("x-request-id") ?? null,
@@ -345,7 +339,7 @@ export const createSyncOpsRoutes = (getSync: () => Sync, dependencies: SyncOpsRo
             );
           await auditLog.recordResultAfterSideEffect({
             action: "sync.dead_letter.replay",
-            actor: auditActor(c.get("actor")),
+            actor: auditActorOf(c.get("actor")),
             target: { type: "sync_dead_letter", id: input.messageId, label: name },
             metadata: { kind: "topic", consumer: input.consumer, tenantId: input.tenantId },
             requestId: c.req.header("x-request-id") ?? null,
@@ -366,7 +360,7 @@ export const createSyncOpsRoutes = (getSync: () => Sync, dependencies: SyncOpsRo
           .catch((error: unknown) => asFailure<{ deleted: boolean }>(error, "Dead letter"));
         await auditLog.recordResultAfterSideEffect({
           action: "sync.dead_letter.delete",
-          actor: auditActor(c.get("actor")),
+          actor: auditActorOf(c.get("actor")),
           target: { type: "sync_dead_letter", id: messageId, label: name },
           metadata: { kind: store.kind },
           requestId: c.req.header("x-request-id") ?? null,
@@ -409,7 +403,7 @@ export const createSyncOpsRoutes = (getSync: () => Sync, dependencies: SyncOpsRo
           .catch((error: unknown) => asFailure<{ runId: string; requestId: string }>(error, "Schedule"));
         await auditLog.recordResultAfterSideEffect({
           action: "sync.schedule.run_now",
-          actor: auditActor(c.get("actor")),
+          actor: auditActorOf(c.get("actor")),
           target: { type: "sync_schedule", id, label: schedulerId },
           metadata: { requestId, runId: result.ok ? result.data.runId : null },
           requestId: c.req.header("x-request-id") ?? null,

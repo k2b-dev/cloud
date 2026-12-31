@@ -210,8 +210,8 @@ accounts, within this audience. An administrator can still give a specific
 person, group, or service account access; such a grant does not depend on the
 app's audience. Like every Skill, an app Skill can be turned off personally.
 
-A Skill does not need a user. A service account without a user
-with kind `standalone` or `agent` counts as signed in but has no roles: it can
+A Skill does not need a user. A service account of the organization
+counts as signed in but has no roles: it can
 use the Skills of apps without either declaration, and other app Skills only through a direct grant. Its
 credential must allow at least `read`; write and administration also require
 the corresponding scope and grant. App-prefixed scopes also permit app Skill

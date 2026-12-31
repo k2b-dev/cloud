@@ -1,7 +1,7 @@
 // An application takes over the service accounts that it gave its objects before Cloud kept one account for each key. The
 // database is one of cloud-v0.102.0 that the new Core has converted.
 
-import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { ok } from "@k2b/stdlib";
 import type { SQL, TransactionSQL } from "bun";
@@ -34,7 +34,12 @@ import { ensureManagedServiceAccount } from "../../../packages/cloud/src/service
 import { toPgTextArray } from "../../../packages/cloud/src/services/postgres";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
-import { type ServiceAccountsBefore, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
+import {
+  reportAccountsWithoutObject,
+  type ServiceAccountsBefore,
+  takeOverServiceAccounts,
+  takeovers,
+} from "../../../packages/cloud/src/services/service-account-takeover";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
 import { loadCurrentUser } from "../../../packages/cloud/src/services/session/user";
@@ -45,6 +50,7 @@ import {
   hooks,
   LIBRARY,
   library,
+  libraryProcess,
   METERS,
   meters,
   sensorsBefore,
@@ -65,7 +71,6 @@ const TITLE = "Salaries";
 const PAST = "2001-02-03T04:05:00Z";
 const day = (n: number) => `2026-05-${String(n).padStart(2, "0")}T08:00:00Z`;
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
-const fixture = new URL("./service-account-takeover.test-fixture.ts", import.meta.url).pathname;
 
 /** Only what stands in the database, for an account whose keys a test measures itself. */
 type StoredKey = Pick<KeyBefore, "scopes" | "used" | "expires" | "revoked">;
@@ -1094,16 +1099,10 @@ suiteFor(
     expect(own.map((line) => line.slice(1))).toEqual([
       [expect.stringMatching(/can take minutes\. A restart does no harm/), { type: "library.shelf", accounts: 3 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 3, accounts: 3 }],
-      [
-        "Took over service accounts from before",
-        { type: "library.shelf", accounts: 1, removedGrants: 3, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
-      ],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 1, removedGrants: 3, objectMissing: 2, seconds: 40 }],
       [expect.stringMatching(/can take minutes/), { type: "library.shelf", accounts: 2 }],
       ["Still taking over service accounts from before", { type: "library.shelf", done: 2, accounts: 2 }],
-      [
-        "Took over service accounts from before",
-        { type: "library.shelf", accounts: 0, removedGrants: 0, stillWaitingBecauseObjectIsMissing: 2, seconds: 40 },
-      ],
+      ["Took over service accounts from before", { type: "library.shelf", accounts: 0, removedGrants: 0, objectMissing: 2, seconds: 40 }],
     ]);
     const [entry] = await sql<{ metadata: Record<string, unknown> }[]>`SELECT metadata FROM audit.events
       WHERE target_id = ${accountId} AND action = 'service_account.update' AND metadata->>'service' = ${LIBRARY}`;
@@ -1460,6 +1459,194 @@ suiteFor(
         expect(await enters(token, LIBRARY)).toBe(false);
       }
     }, 30_000);
+  });
+
+  describe("the number of accounts from before whose object is gone", () => {
+    /** The drawers that are there, by their old id. */
+    const drawers = new Map<string, string>();
+    const drawer = {
+      title: "Drawer",
+      description: "A drawer of the library",
+      serviceAccounts: { levels: ["write"], authorize: async (_tx, { id }) => ok({ id, level: "admin" }) },
+    } satisfies NonNullable<CapabilityDefinitions["types"]>[string];
+    const both = { ...library, types: { ...library.types, drawer } };
+    const drawersBefore: ServiceAccountsBefore = {
+      type: "bookcase",
+      objects: async (_tx, ids) => ids.map((before) => ({ before, id: drawers.get(before) ?? null })),
+      scopes: { write: "write" },
+    };
+    const takeOverShelves = () => takeOverServiceAccounts(both, "shelf", shelvesBefore);
+    const takeOverDrawers = (before = drawersBefore) => takeOverServiceAccounts(both, "drawer", before);
+
+    /** What the start of an application says about these accounts. */
+    const reported = () => {
+      const lines: unknown[][] = [];
+      const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void lines.push(line));
+      try {
+        reportAccountsWithoutObject();
+      } finally {
+        warn.mockRestore();
+      }
+      return lines.map((line) => line.slice(1));
+    };
+    const WAITING = expect.stringMatching(/is gone or in the trash\. They wait, and their keys are refused/);
+    const unknownBecause = (why: string) => [
+      `Cloud cannot say how many service accounts from before have lost their object, because the takeover of ${why}`,
+      { app: LIBRARY },
+    ];
+    const key = { keys: { Import: { scopes: ["write"] } } };
+    const addWaiting = async (oldId: string = crypto.randomUUID()) => {
+      const account = await addAccount([LIBRARY, "bookcase", oldId], key);
+      await wait([account.id]);
+      return account;
+    };
+
+    beforeEach(async () => {
+      takeovers.length = 0;
+      drawers.clear();
+      await forgetWaiting();
+    });
+    afterAll(() => {
+      takeovers.length = 0;
+    });
+
+    test("counts only those that wait since the conversion, and changes nothing", async () => {
+      const gone = [await addWaiting(), await addWaiting()];
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${gone[1]!.id}::uuid`;
+      // Somebody created this one the old way since then, so its key works although its object is gone.
+      const works = await addAccount([LIBRARY, "bookcase", crypto.randomUUID()], key);
+      const id = await addShelf();
+      const living = await addShelfAccount(id, { grant: "write", ...key });
+      await wait([living.id]);
+      await startLibrary();
+      expect(await levelAtShelf(living.keys.Import!.token, id)).toBe("write");
+      const before = await snapshot();
+      const lines = reported();
+      expect(lines).toEqual([[WAITING, { type: "library.shelf", accounts: 2 }]]);
+      expect(await snapshot()).toEqual(before);
+      for (const { keys } of gone) expect(await signIn(keys.Import!.token)).toBeNull();
+      expect(await signIn(works.keys.Import!.token)).not.toBeNull();
+    });
+
+    test("says nothing if every object is there, or if nobody took over anything", async () => {
+      expect(reported()).toEqual([]);
+      await addShelfAccount(await addShelf(), { grant: "write", ...key });
+      await startLibrary();
+      expect(reported()).toEqual([]);
+    });
+
+    test.each([
+      ["library.shelf, library.drawer", async () => [await takeOverShelves(), await takeOverDrawers()]],
+      ["library.drawer, library.shelf", async () => [await takeOverDrawers(), await takeOverShelves()]],
+      ["library.shelf, library.drawer", () => Promise.all([takeOverShelves(), takeOverDrawers()])],
+    ] as const)(
+      "counts each account once if two types had the same old name: %s",
+      async (type, start) => {
+        // More objects than one package takes, so each takeover meets accounts that the other one has not reached yet.
+        for (let i = 0; i < 65; i++) {
+          const old = crypto.randomUUID();
+          drawers.set(old, `today-${old}`);
+          await addWaiting(old);
+          await wait([(await addShelfAccount(await addShelf(), key)).id]);
+        }
+        await addWaiting();
+        await as(LIBRARY, start);
+        expect(reported()).toEqual([[WAITING, { type, accounts: 1 }]]);
+      },
+      30_000,
+    );
+
+    /** Every way in which Cloud refuses a takeover, and two in which it fails later. */
+    const failing: Record<string, [run: () => Promise<void>, why: string]> = {
+      "without a declaration": [
+        () =>
+          takeOverServiceAccounts(
+            { types: { ...library.types, drawer: { title: "Drawer", description: "A drawer" } } },
+            "drawer",
+            drawersBefore,
+          ),
+        "library.drawer failed: The type library.drawer declares no serviceAccounts",
+      ],
+      "with the name of a type of today": [
+        () => takeOverDrawers({ ...drawersBefore, type: "shelf" }),
+        'library.drawer failed: The accounts of library.drawer cannot come from "shelf", because that is another type of library today. Check `type`: it is the resourceType with which library created the accounts of library.drawer',
+      ],
+      "with a scope of another level": [
+        () => takeOverDrawers({ ...drawersBefore, scopes: { write: "admin" } }),
+        "library.drawer failed: Without grants every scope of library.drawer has to give write, the level that the type declares",
+      ],
+      "without scopes": [
+        () => takeOverDrawers({ ...drawersBefore, scopes: undefined }),
+        "library.drawer failed: Without grants name the scopes that opened library.drawer. All other keys end.",
+      ],
+      "with a lookup that throws": [
+        () => takeOverDrawers({ ...drawersBefore, objects: async () => Promise.reject(new Error("The drawers cannot be read")) }),
+        "library.drawer failed: The objects of library.bookcase could not be looked up: The drawers cannot be read",
+      ],
+      "with a lookup that leaves out an id": [
+        () => takeOverDrawers({ ...drawersBefore, objects: async () => [] }),
+        "library.drawer failed: The application did not say what became of library.bookcase/gone-1",
+      ],
+    };
+    for (const [name, [run, why]] of Object.entries(failing))
+      test.each(["before", "after"])(
+        `counts nothing if the application starts although a takeover ${name} failed %s another one`,
+        async (when) => {
+          await addWaiting("gone-1");
+          const fails = () => expect(run()).rejects.toThrow();
+          await as(LIBRARY, async () => {
+            if (when === "before") await fails();
+            await takeOverShelves();
+            if (when === "after") await fails();
+          });
+          expect(reported()).toEqual([unknownBecause(why)]);
+          // A later call that goes well does not say what the failed one would have found.
+          await as(LIBRARY, () => takeOverDrawers());
+          expect(reported()).toEqual([unknownBecause(why)]);
+        },
+      );
+
+    test("counts nothing while a takeover is not done, and another application counts all the same", async () => {
+      await addWaiting();
+      const probe = await addAccount([METERS, "meters_probe", crypto.randomUUID()], key);
+      await wait([probe.id]);
+      const asked = Promise.withResolvers<void>();
+      const answer = Promise.withResolvers<void>();
+      await startLibrary();
+      const open = as(LIBRARY, () =>
+        takeOverDrawers(
+          withoutIdleLimit({
+            ...drawersBefore,
+            objects: async (tx, ids) => {
+              asked.resolve();
+              await answer.promise;
+              return drawersBefore.objects(tx, ids);
+            },
+          }),
+        ),
+      );
+      await asked.promise;
+      const meanwhile = reported();
+      answer.resolve();
+      await open;
+      expect(meanwhile).toEqual([unknownBecause("library.drawer is not done")]);
+      await startMeters();
+      expect(reported()).toEqual([
+        [WAITING, { type: "library.shelf, library.drawer", accounts: 1 }],
+        [WAITING, { type: "meters.sensor", accounts: 1 }],
+      ]);
+    });
+
+    test("stands in the log of a real start", async () => {
+      await addWaiting();
+      const { stop, output } = await libraryProcess(
+        { DATABASE_URL: database!.url, NATS_SERVERS: requireInfraUrl("nats"), REDIS_URL: requireInfraUrl("valkey") },
+        ["write", "0", "start"],
+        ["ready", "They wait, and their keys are refused"],
+      );
+      await stop();
+      expect(output).toMatch(/They wait, and their keys are refused[^\n]*(\n[^\n]*){0,6}accounts"?: 1/);
+    }, 60_000);
   });
 
   describe("an object that is gone", () => {
@@ -1857,38 +2044,10 @@ suiteFor(
   });
 
   /** One start of the library in a process of its own, which hangs in the middle until it is killed. */
-  const hangingAt = async (...stop: [what: string, nth: string]) => {
-    const child = Bun.spawn({
-      cmd: [process.execPath, "--no-env-file", fixture, ...stop],
-      env: {
-        ...process.env,
-        BUN_OPTIONS: "",
-        DATABASE_URL: database!.url,
-        NATS_SERVERS: requireInfraUrl("nats"),
-        REDIS_URL: requireInfraUrl("valkey"),
-      },
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "inherit",
-    });
-    const kill = async () => {
-      child.kill("SIGKILL");
-      await child.exited;
-      // PostgreSQL ends the transaction when it notices.
-      for (let open = 1; open; await Bun.sleep(20)) {
-        const [row] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE datname = current_database() AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
-        open = row!.n;
-      }
-    };
-    let output = "";
-    for await (const chunk of child.stdout) {
-      output += new TextDecoder().decode(chunk);
-      if (output.includes("stopped here")) return { kill };
-    }
-    await kill();
-    throw new Error(`The library did not stop where it should: ${output}`);
-  };
+  const hangingAt = (...stop: [what: string, nth: string]) =>
+    libraryProcess({ DATABASE_URL: database!.url, NATS_SERVERS: requireInfraUrl("nats"), REDIS_URL: requireInfraUrl("valkey") }, stop, [
+      "stopped here",
+    ]);
 
   describe("an application that hangs in the middle of a package", () => {
     test("holds up no other application, and a second container of it stops with an error that says so", async () => {

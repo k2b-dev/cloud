@@ -1,8 +1,9 @@
 import type { AccessEntry, Principal, ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
-import { type AccessSubject, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
+import { type AccessSubject, accessAtRest, buildAccessPrincipalCondition, createAccess } from "../server/services/access";
 import { toPgTextArray } from "../services/postgres";
 import type { AiModelAccessDraft } from "../shared/ai-models";
+import { AiAccessRefusedError } from "./projects-authorization";
 import type { AiSettingsError } from "./types";
 
 export type AiModelAccessState = { entries: AccessEntry[]; revision: number };
@@ -28,7 +29,7 @@ const principalKey = (principal: Principal): string => {
 
 const grant = async (modelId: string, principal: Principal, db: typeof sql): Promise<void> => {
   const result = await createAccess({ principal, permission: "read" }, db);
-  if (!result.ok) throw new AiModelAccessInvalid(result.error.message);
+  if (!result.ok) throw new AiAccessRefusedError(result.error);
   await db`INSERT INTO ai.model_access (model_id, access_id) VALUES (${modelId}, ${result.data.id}::uuid)`;
 };
 
@@ -85,18 +86,20 @@ export const aiModelAccess = {
         display_name: string | null;
         avatar_hash: string | null;
         service_account_kind: ServiceAccountKind | null;
+        at_rest: boolean | null;
       }[]
     >`
-      SELECT resource.model_id, resource.revision, access.id, access.created_at,
-        access.user_id, access.group_id, access.service_account_id, access.authenticated_only,
+      SELECT resource.model_id, resource.revision, a.id, a.created_at,
+        a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
+        ${accessAtRest()} AS at_rest,
         COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name, service_accounts.name) AS display_name,
         users.avatar_hash, service_accounts.kind AS service_account_kind
       FROM ai.model_access_resources resource LEFT JOIN ai.model_access model ON model.model_id = resource.model_id
-      LEFT JOIN auth.access access ON access.id = model.access_id
-      LEFT JOIN auth.users users ON users.id = access.user_id
-      LEFT JOIN auth.groups groups ON groups.id = access.group_id
-      LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = access.service_account_id
-      ORDER BY resource.model_id, access.created_at, access.id
+      LEFT JOIN auth.access a ON a.id = model.access_id
+      LEFT JOIN auth.users users ON users.id = a.user_id
+      LEFT JOIN auth.groups groups ON groups.id = a.group_id
+      LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = a.service_account_id
+      ORDER BY resource.model_id, a.created_at, a.id
     `;
     const result = new Map<string, AiModelAccessState>();
     for (const row of rows) {
@@ -120,6 +123,7 @@ export const aiModelAccess = {
         ...(row.display_name ? { displayName: row.display_name } : {}),
         ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
         ...(row.service_account_kind ? { serviceAccountKind: row.service_account_kind } : {}),
+        ...(row.at_rest ? { atRest: true as const } : {}),
       });
     }
     return Object.fromEntries(result);

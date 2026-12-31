@@ -28,18 +28,16 @@ remain complete.
 
 ```ts
 import { audit } from "@k2b/cloud/services";
-import { expectUserBackedActor } from "@k2b/cloud/server";
+import { auth } from "@k2b/cloud/server";
 
-const user = expectUserBackedActor(c);
+const { account, person } = auth.getCaller(c);
 await audit.record({
   action: "inventory.item.permission.update",
   outcome: "allowed",
-  actor: {
-    userId: user.id,
-    uid: user.uid,
-    provider: user.provider,
-    roles: user.roles,
-  },
+  // The person whose rights applied, or else the account by its ID. Never store a name.
+  actor: person
+    ? { userId: person.id, uid: person.uid, provider: person.provider, roles: person.roles }
+    : { uid: account.id },
   target: {
     type: "inventory_item",
     id: itemId,
