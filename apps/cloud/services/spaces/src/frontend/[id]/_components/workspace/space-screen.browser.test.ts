@@ -30,9 +30,11 @@ describe("a Space on v2", () => {
           const scroll = state.closest(".k2-scroll")!.getBoundingClientRect();
           const icon = state.querySelector(".k2-ill")!.getBoundingClientRect();
           const text = state.querySelector(".k2-state-text")!.getBoundingClientRect();
+          // the pane below its search
+          const top = state.closest(".k2-scroll")!.querySelector(":scope > .k2-filters")!.getBoundingClientRect().bottom;
           return {
             x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
-            y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
+            y: (icon.top + text.bottom - top - scroll.bottom) / 2,
             line: getComputedStyle(button).textDecorationLine,
             motif: state.querySelector<SVGElement>(".k2-ill")!.dataset.name,
             words: state.textContent,
@@ -526,11 +528,11 @@ describe("a Space on v2", () => {
         expect(await problem.textContent()).toContain("Service unavailable");
         expect(await problem.getByRole("button", { name: "Retry" }).count()).toBe(1);
         expect(await rows.count()).toBe(0);
-        // One statement of the problem, directly under the pane's filter row, not a second block above the rows.
+        // One statement of the problem, directly above the pane's filter row, not a second block above the rows.
         expect(await pane.locator('[data-k2-part="Failed"]').count()).toBe(0);
         const bar = await pane.locator('[data-k2-part="FilterBar"]').first().boundingBox();
         const box = await problem.boundingBox();
-        expect(bar && box && box.y >= bar.y + bar.height - 1 && box.y - (bar.y + bar.height) < 32).toBe(true);
+        expect(bar && box && box.y + box.height <= bar.y + 1 && bar.y - (box.y + box.height) < 32).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

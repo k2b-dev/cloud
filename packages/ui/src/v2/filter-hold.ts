@@ -113,8 +113,10 @@ export const holdFilters = (
     const next = scrollerOf(column);
     if (next !== scroller) {
       scroller.removeEventListener("scroll", scrolled);
+      scroller.style.overflowAnchor = "";
       sizes.unobserve(scroller);
       scroller = next;
+      scroller.style.overflowAnchor = "none";
       scroller.addEventListener("scroll", scrolled, { passive: true });
       sizes.observe(scroller);
       last = scroller.scrollTop;
@@ -136,11 +138,6 @@ export const holdFilters = (
     // over the rows, a line more or less of the bar would move them
     if (height !== before.height && offset > natural() - moved) moved += height - before.height;
     if (!moved) return;
-    // the browser held the rows itself (scroll anchoring): their place in the view is the same as before
-    if (Math.abs(offset - last - moved) < 1) {
-      last = offset;
-      return;
-    }
     const top = offset === 0 || (pushed > 0 && Math.abs(offset - pushed) < 1);
     scrollTo(Math.max(0, offset + moved));
     if (top) pushed = scroller.scrollTop;
@@ -195,6 +192,9 @@ export const holdFilters = (
   const menus = new MutationObserver(update);
 
   write();
+  // Some browsers hold the rows on their place themselves while something above them changes (scroll anchoring), at a
+  // moment nobody can tell. This module does it alone, so no change counts twice.
+  scroller.style.overflowAnchor = "none";
   if (options.set()) needed = true;
   if (needed) view();
   sizes.observe(box);
@@ -220,6 +220,7 @@ export const holdFilters = (
       sizes.disconnect();
       menus.disconnect();
       scroller.removeEventListener("scroll", scrolled);
+      scroller.style.overflowAnchor = "";
       column.removeEventListener("wheel", byHand);
       column.removeEventListener("touchmove", byHand);
       document.removeEventListener("pointerdown", press, true);

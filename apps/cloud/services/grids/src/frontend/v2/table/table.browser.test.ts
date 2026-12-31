@@ -91,15 +91,17 @@ const held = async (tab: Page) => {
   }
 };
 /**
- * Whether the column heads stand at the top of the pane's scroll (sticky), and the values that end in "…" in the rows
+ * Whether the column heads stand at the top of the pane's scroll (sticky) or right under its search, and the values that end in "…" in the rows
  * drawn, a customer's name or any cell: every value of the fixture fits its column at 1440 px and wider, as in the mockup.
  */
 const heads = (tab: Page) =>
   table(tab).evaluate((element) => {
     const scroller = element.closest(".k2-scroll")!;
     const head = element.querySelector("thead th")!;
+    const search = scroller.querySelector(":scope > .k2-filters")!;
+    const top = Math.max(scroller.getBoundingClientRect().top, search.getBoundingClientRect().bottom);
     return {
-      stuck: Math.round(head.getBoundingClientRect().top) === Math.round(scroller.getBoundingClientRect().top),
+      stuck: Math.round(head.getBoundingClientRect().top) === Math.round(top),
       cut: [...element.querySelectorAll<HTMLElement>("tbody .k2-cell-lines, tbody td:not([data-row-action])")]
         .filter((value) => value.scrollWidth > value.clientWidth)
         .map((value) => value.innerText),

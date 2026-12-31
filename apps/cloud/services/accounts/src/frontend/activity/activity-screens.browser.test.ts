@@ -344,7 +344,13 @@ describe("the activity page on v2", () => {
           });
           // A recipient table scrolls together with the delivery summary above it.
           const viewport = tab
-            .locator(view.touch ? ".k2-ws-main > .k2-split" : ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)")
+            .locator(
+              view.touch
+                ? ".k2-ws-main > .k2-split"
+                : recipients
+                  ? ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)"
+                  : ".k2-table-scroll:visible",
+            )
             .first();
           const toEnd = () =>
             viewport.evaluate((el) => {

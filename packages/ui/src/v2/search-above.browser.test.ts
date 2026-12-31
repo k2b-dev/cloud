@@ -194,11 +194,13 @@ for (const width of [1440, 390]) {
       }
       for (let step = 0; step < 12; step++) await page.keyboard.press("Shift+Tab");
       await settled(page);
-      const focused = await page.evaluate(
-        () => /A-\d{4}/.exec(document.activeElement?.closest("[data-virtual-index]")?.textContent ?? "")?.[0],
-      );
-      expect(focused).toBeDefined();
-      expect((await look(page)).rows[0]!.name <= focused!).toBe(true);
+      const covered = await page.evaluate(() => {
+        const link = document.activeElement!;
+        const box = link.getBoundingClientRect();
+        if (!link.closest("[data-virtual-index]")) return "no row has the focus";
+        return [box.top + 1, box.bottom - 1].some((y) => !link.contains(document.elementFromPoint(box.left + 4, y)));
+      });
+      expect(covered).toBe(false);
     });
   }, 30_000);
 
@@ -259,7 +261,8 @@ for (const width of [1440, 390]) {
       expect(focused).toMatchObject({ offset: before.offset, held: true, searchInView: true });
       expectSameRows(before, focused);
       await wheel(page, 500);
-      expect(await look(page)).toMatchObject({ searchInView: true, search: focused.search });
+      const scrolled = await look(page);
+      expect(scrolled).toMatchObject({ searchInView: true, search: focused.search });
       // the menu of the filters, or their sheet on the phone, is drawn outside the bar
       await press(page, /Filter/);
       const open = await look(page);
@@ -269,7 +272,7 @@ for (const width of [1440, 390]) {
       await leave(page);
       const closed = await look(page);
       expect(closed).toMatchObject({ searchInView: true, search: focused.search });
-      expectSameRows(open, closed);
+      expectSameRows(scrolled, closed);
       await wheel(page, 500);
       expect(await look(page)).toMatchObject({ held: false, searchInView: false });
     });

@@ -97,7 +97,7 @@ export function SearchAbove(props: SearchAboveScene) {
           above={
             <>
               <Show when={problem()}>
-                <Notice tone="bad" title="The totals could not be loaded" />
+                <Notice tone="bad">The totals could not be loaded.</Notice>
               </Show>
               <Pending
                 label="Upcoming work"
