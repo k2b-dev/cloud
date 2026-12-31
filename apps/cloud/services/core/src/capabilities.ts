@@ -552,6 +552,12 @@ const readableSkill = (skillId: string, context: CapabilityExecutionContext, per
   aiSkills.getByShortId(skillId, context, permission, skillAuthority(context));
 
 const chatHref = (chatId: string): string => `/app/assistant?conversation=${encodeURIComponent(chatId)}`;
+/** A name as a slot of a review holds it: one line without control characters. */
+const reviewLine = (text: string): string =>
+  text
+    .replace(/[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029]/gu, " ")
+    .slice(0, 200)
+    .toWellFormed() || "—";
 const skillHref = (skillId: string): string => `/app/assistant?skill=${encodeURIComponent(skillId)}`;
 
 const chatSummary = (chat: AiConversation) => ({
@@ -1720,6 +1726,7 @@ export const aiCapabilities = defineCapabilities({
       destructive: true,
       openWorld: false,
       idempotency: "required",
+      policy: { ask: "changes_access" },
       async review(input, context) {
         try {
           const skill = await readableSkill(skillTargetId(context), context, "admin");
@@ -1732,16 +1739,42 @@ export const aiCapabilities = defineCapabilities({
           const principal = previous?.principal ?? input.principal;
           if (!principal) return fail(err.badInput("Recipient is required."));
           const [recipient] = await resolveDisplayNames([{ principal }]);
-          const { t } = coreCapabilityMessages(context.locale);
-          const level = (permission: "read" | "write" | "admin") => t[permission];
+          const { t, locale } = coreCapabilityMessages(context.locale);
+          const name = reviewLine(principalLabel(recipient!, locale));
+          const person =
+            principal.type === "user"
+              ? { name, userId: principal.userId }
+              : principal.type === "group"
+                ? { name: reviewLine(t.recipientGroup({ name })) }
+                : { name: principal.type === "authenticated" ? t.recipientEveryone : reviewLine(t.recipientAccount({ name })) };
+          const level = (permission: "read" | "write" | "admin") => ({ kind: "text" as const, value: t[permission] });
+          const slots = {
+            recipient: { kind: "person" as const, people: [person] },
+            ...(previous ? { before: level(previous.permission) } : {}),
+            ...(input.permission ? { after: level(input.permission) } : {}),
+          };
           return ok({
-            message: t.skillAccessChange({ name: skill.name, id: skillTargetId(context) }),
-            details: [
-              { label: t.recipient, value: `${principalLabel(recipient!, context.locale)} — ${JSON.stringify(principal)}` },
-              { label: t.before, value: previous ? level(previous.permission) : t.noAccess },
-              { label: t.after, value: input.permission ? level(input.permission) : t.removeAccess },
-              { label: t.appAccess, value: t.appAccessUnchanged },
+            locale,
+            ask: "changes_access" as const,
+            slots: {
+              skill: {
+                kind: "object" as const,
+                title: reviewLine(skill.name),
+                ref: { type: "core.ai.skill", id: skillTargetId(context) },
+              },
+            },
+            sentence: {
+              action: t.skillAccessAction,
+              running: t.skillAccessRunning,
+              done: t.skillAccessDone,
+              confirm: t.skillAccessConfirm,
+              decline: t.skillAccessDecline,
+            },
+            consequences: [
+              { text: !previous ? t.skillAccessGranted : input.permission ? t.skillAccessUpdated : t.skillAccessRemoved, slots },
+              { text: t.appAccessUnchanged },
             ],
+            links: [{ rel: "open" as const, href: skillHref(skillTargetId(context)) }],
           });
         } catch (error) {
           if (error instanceof AiSkillAppForbiddenError) return fail(err.forbidden(error.message));

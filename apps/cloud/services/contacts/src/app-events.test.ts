@@ -25,8 +25,9 @@ test("Contacts events name only public contact/book references and changed field
     expect(contactsCapabilities.events["contact.updated"].schema.safeParse({ changed }).success).toBe(false);
 });
 
-test("tag changes and note creation gain shared policies without changing delete or move", () => {
+test("tag changes and note creation are shared, and a move asks because nobody can take it back", () => {
   const manifest = compileCapabilityManifest("contacts", contactsCapabilities);
   for (const name of ["tag.change", "note.create"]) expect(manifest.policies?.[name]).toEqual({ silent: "shared" });
-  for (const name of ["contact.delete", "contact.move"]) expect(manifest.policies?.[name]).toBeUndefined();
+  expect(manifest.policies?.["contact.move"]).toEqual({ ask: "cannot_undo" });
+  expect(manifest.policies?.["contact.delete"]).toBeUndefined();
 });

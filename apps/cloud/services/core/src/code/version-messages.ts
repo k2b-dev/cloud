@@ -27,7 +27,8 @@ export const codeVersionMessages = i18n.define({
       revokeAlreadyRevoked: "Already revoked",
       revokeApproved: "Approved by an administrator",
       revokeEffect:
-        "Runs, tests and activations of this version are cancelled. If it is active, Code is paused and its event subscriptions are cancelled. Its pages become unavailable. This version cannot run again. Submit a new version for approval.",
+        "Runs, tests and activations of this version are cancelled. If it is active, Code is paused and its event subscriptions are cancelled. Its pages become unavailable.",
+      revokeFinal: "This version cannot run again. Submit a new version for approval.",
       submitEffect:
         "The active version keeps running. A successful submission cancels older pending version requests and asks for any required admin approval.",
       pauseAction: "Pause automations of {code}",
@@ -40,6 +41,9 @@ export const codeVersionMessages = i18n.define({
       resumeRunning: "Resuming automations of {code}",
       resumeDone: "Resumed automations of {code}",
       resumeConfirm: "Resume automations",
+      resumeOpens: "This pause closed the pages and routes of this version. They can be opened again.",
+      resumeOpensPublic:
+        "This pause closed the pages and routes of this version. They can be opened again, at least one of them by everyone, even without signing in.",
       resumeEffect:
         "Future events run the active version under the current policy and approval. Events missed during the pause are not replayed.",
       conflict: "A newer version exists. Review the difference and submit against that version.",
@@ -104,7 +108,8 @@ export const codeVersionMessages = i18n.define({
       revokeAlreadyRevoked: "Bereits widerrufen",
       revokeApproved: "Von einem Administrator freigegeben",
       revokeEffect:
-        "Ausführungen, Tests und Aktivierungen dieser Version werden abgebrochen. Ist sie aktiv, wird Code pausiert und seine Ereignisabonnements werden beendet. Ihre Seiten sind nicht mehr erreichbar. Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
+        "Ausführungen, Tests und Aktivierungen dieser Version werden abgebrochen. Ist sie aktiv, wird Code pausiert und seine Ereignisabonnements werden beendet. Ihre Seiten sind nicht mehr erreichbar.",
+      revokeFinal: "Diese Version kann nicht erneut laufen. Reiche eine neue Version zur Freigabe ein.",
       submitEffect:
         "Die aktive Version läuft weiter. Eine erfolgreiche Einreichung beendet ältere offene Versionsanfragen und fragt nötige Admin-Freigaben an.",
       pauseAction: "Automationen von {code} pausieren",
@@ -117,6 +122,9 @@ export const codeVersionMessages = i18n.define({
       resumeRunning: "Automationen von {code} werden fortgesetzt",
       resumeDone: "Automationen von {code} fortgesetzt",
       resumeConfirm: "Automationen fortsetzen",
+      resumeOpens: "Diese Pause hat die Seiten und Routen dieser Version geschlossen. Sie können wieder geöffnet werden.",
+      resumeOpensPublic:
+        "Diese Pause hat die Seiten und Routen dieser Version geschlossen. Sie können wieder geöffnet werden, mindestens eine davon von allen, auch ohne Anmeldung.",
       resumeEffect:
         "Künftige Ereignisse führen die aktive Version unter der aktuellen Richtlinie und Freigabe aus. Verpasste Ereignisse werden nicht nachgeholt.",
       conflict: "Neuere Version vorhanden. Prüfe den Unterschied und reiche gegen diese Version ein.",

@@ -459,13 +459,16 @@ chat under the same chat policy and budget checks; automation runs cannot.
 Only a pause with `pauseReason: "manual"` permits this; policy
 pauses and revoked active versions keep pages unavailable.
 `core.code.resume` at the same target checks current policy and live approval evidence
-before resuming that version's automations. Events arriving during the pause are not
+before resuming that version's automations. After any pause that is not manual,
+it also opens the pages and routes again. Events arriving during the pause are not
 replayed. Event runs already queued when automations are paused fail and can be
 retried from the delivery list after resume. A pending newer version remains pending.
 Cloud administrators and Code editors may pause or resume with write authority;
 phone sessions cannot.
 Their reviews name the Code and exact active version, show the state change and
-explain how future events are handled. Resume also checks current approval and
+explain how future events are handled. If a resume opens pages or routes again,
+the review gives the reason `changes_access` and says whether one of them needs
+no sign-in. An agent then always asks. Resume also checks current approval and
 policy before presenting that change.
 Activate a version before using either operation.
 

@@ -30,7 +30,14 @@ export type ExampleAppVersion = (typeof EXAMPLE_APP_VERSIONS)[number];
 export type Bed = { id: string; name: string };
 export type Plant = { id: string; bed: string; name: string; waterings: number };
 /** What the app holds, in memory, so nothing is left after a test. Only who may do what with a bed stands in tables. */
-export type Garden = { beds: Bed[]; plants: Plant[]; helpers: string[] };
+export type Garden = {
+  beds: Bed[];
+  plants: Plant[];
+  /** Who looks after a bed sees the plants in it. */
+  helpers: { bed: string; name: string }[];
+  /** Who was asked to help. This alone shows nothing to anybody. */
+  invited: string[];
+};
 const newGarden = (): Garden => ({
   beds: [
     { id: "bed-south", name: "South bed" },
@@ -41,7 +48,8 @@ const newGarden = (): Garden => ({
     { id: "plant-basil", bed: "bed-south", name: "Basil in the corner", waterings: 0 },
     { id: "plant-fern", bed: "bed-north", name: "Old fern", waterings: 0 },
   ],
-  helpers: [],
+  helpers: [{ bed: "bed-north", name: "Nora Beispiel" }],
+  invited: [],
 });
 
 type Declared<Kind extends "types" | "events"> = NonNullable<CapabilityDefinitions[Kind]>[string];
@@ -90,6 +98,7 @@ export const exampleApp = (
 
   const garden = newGarden();
   const bedOf = (plant: Plant) => garden.beds.find((bed) => bed.id === plant.bed)!;
+  const helpersOf = (bedId: string) => garden.helpers.filter((helper) => helper.bed === bedId).map(({ name }) => name);
   const findPlant = (plantId: string) => {
     const plant = garden.plants.find((candidate) => candidate.id === plantId);
     return plant ? ok(plant) : fail(err.notFound("Plant"));
@@ -144,6 +153,10 @@ export const exampleApp = (
       extra,
     );
   };
+
+  /** What a question says about helpers, by name. Nothing if there are none. */
+  const aboutHelpers = (text: string, names: string[]) =>
+    names.length ? [{ text, slots: { helpers: { kind: "person" as const, people: names.map((name) => ({ name })) } } }] : [];
 
   const plantInput = z.strictObject({ id: z.string().describe("Id of the plant.") });
   const plantData = z.strictObject({ id: z.string(), name: z.string(), bed: z.string(), waterings: z.number() });
@@ -332,7 +345,7 @@ export const exampleApp = (
             ),
         }),
         run: async (input: { name: string }) => {
-          garden.helpers.push(input.name);
+          garden.invited.push(input.name);
           return ok({ data: { name: input.name } });
         },
       },
@@ -374,7 +387,8 @@ export const exampleApp = (
           return ok({ data: { id: plant.data.id } });
         },
       },
-      // Shared, but not in a chat alone. Helpers look after the north bed, so whoever moves a plant there shows it to them.
+      // Shared, but not in a chat alone. The helpers of a bed see its plants. A plant that moves to a bed with other helpers
+      // is therefore shown to some of them or hidden from them, and only then the review says so.
       "plant.move": {
         title: "Move a plant",
         description: "Move one plant to another bed of the greenhouse.",
@@ -389,7 +403,18 @@ export const exampleApp = (
             const plant = findPlant(input.id);
             if (!plant.ok) return plant;
             const words = { action: "Move", running: "Moving", done: "Moved", confirm: "Move" };
-            return ok(thingReview(words, plant.data, input.bed === "bed-north" ? { ask: "changes_access" } : {}));
+            const [before, after] = [helpersOf(plant.data.bed), helpersOf(input.bed)];
+            const consequences = [
+              ...aboutHelpers(
+                "New access to the plant: {helpers}.",
+                after.filter((name) => !before.includes(name)),
+              ),
+              ...aboutHelpers(
+                "No more access to the plant: {helpers}.",
+                before.filter((name) => !after.includes(name)),
+              ),
+            ];
+            return ok(thingReview(words, plant.data, consequences.length ? { ask: "changes_access", consequences } : {}));
           },
         }),
         run: async (input: z.output<typeof moveInput>) => {
@@ -431,11 +456,15 @@ export const exampleApp = (
           review: async (input: z.output<typeof shareInput>) => {
             const bed = garden.beds.find((candidate) => candidate.id === input.id);
             if (!bed) return fail(err.notFound("Bed"));
-            return ok(thingReview({ action: "Share", running: "Sharing", done: "Shared", confirm: "Share" }, bed));
+            return ok(
+              thingReview({ action: "Share", running: "Sharing", done: "Shared", confirm: "Share" }, bed, {
+                consequences: aboutHelpers("New access to the bed: {helpers}.", [input.helper]),
+              }),
+            );
           },
         }),
         run: async (input: z.output<typeof shareInput>) => {
-          garden.helpers.push(input.helper);
+          garden.helpers.push({ bed: input.id, name: input.helper });
           return ok({ data: input });
         },
       },

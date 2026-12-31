@@ -2,6 +2,7 @@ import { type Authorized, authorizedId } from "@k2b/cloud/server";
 import { bookMembership, contactBook } from "../permissions";
 import { listBookAccessMembers } from "./access";
 import * as apiKeys from "./api-keys";
+import { compareBookReaders } from "./book-readers";
 import * as books from "./books";
 import * as contacts from "./contacts";
 import * as favorites from "./favorites";
@@ -12,6 +13,8 @@ import * as tags from "./tags";
 // Application-private operations derive every resource target from its authorization proof.
 export const authorizedDomain = {
   members: (proof: Authorized<typeof bookMembership, "read">) => listBookAccessMembers(authorizedId(proof, bookMembership, "read")),
+  compareReaders: (source: Authorized<typeof contactBook, "write">, target: Authorized<typeof contactBook, "write">) =>
+    compareBookReaders(authorizedId(source, contactBook, "write"), authorizedId(target, contactBook, "write")),
   booksGet: (proof: Authorized<typeof contactBook, "read">, input: Omit<Parameters<typeof books.get>[0], "id">) =>
     books.get({ ...input, id: authorizedId(proof, contactBook, "read") }),
   booksUpdate: (proof: Authorized<typeof contactBook, "admin">, input: Omit<Parameters<typeof books.update>[0], "id">) =>

@@ -7,6 +7,6 @@ apps/cloud/services/contacts/src/frontend/[bookId]/e/[contactId]/page.tsx | 1
 apps/cloud/services/contacts/src/frontend/[bookId]/e/page.tsx | 1
 apps/cloud/services/contacts/src/frontend/_components/BookSettingsForm.tsx | 2
 apps/cloud/services/contacts/src/frontend/page.tsx | 1
-apps/cloud/services/contacts/src/service/access.ts | 16
+apps/cloud/services/contacts/src/service/access.ts | 15
 apps/cloud/services/contacts/src/service/directory.ts | 2
 apps/cloud/services/contacts/src/service/index.ts | 15
