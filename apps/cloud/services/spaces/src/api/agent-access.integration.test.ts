@@ -6,8 +6,7 @@ import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
-import { bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
-import { databaseSuite, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { databaseSuite, initializeTestPlatform, suiteFor, testInfra } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { app } from "../config";
 import { newShortId } from "../lib/short-id";
@@ -16,6 +15,9 @@ import spacesApi from ".";
 const gatedApi = new Hono<AuthContext>()
   .use(requireAppAccess(app.meta, async () => new Response("denied", { status: 403 })))
   .route("/api/spaces", spacesApi);
+
+// Only the application itself can end its objects.
+if (testInfra.database) await initializeTestPlatform("spaces");
 
 const suite = databaseSuite();
 setDefaultTimeout(30_000);
@@ -160,13 +162,8 @@ suite("Spaces REST access for standalone agents", () => {
       expect(await remark.json()).toMatchObject({ userId: null, userName: bound.name, content: "Done." });
       await sql`UPDATE auth.access SET permission = 'admin' WHERE service_account_id = ${bound.id}::uuid`;
       expect((await boundWriter(`/${granted.short_id}`, { method: "DELETE" })).status).toBe(403);
-      // Only Spaces itself may end the accounts of a Space.
-      clearProcessApplicationId();
-      bindProcessApplicationId("spaces");
       expect((await boundManager(`/${granted.short_id}`, { method: "DELETE" })).status).toBe(200);
     } finally {
-      clearProcessApplicationId();
-      bindProcessApplicationId("core");
       await sql`DELETE FROM spaces.spaces WHERE id IN (${granted.id}::uuid, ${other.id}::uuid)`;
       for (const id of accountIds) {
         await sql`DELETE FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`;

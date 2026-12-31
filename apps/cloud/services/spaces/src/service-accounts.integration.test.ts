@@ -6,7 +6,7 @@ import { type ServiceAccount, serviceAccounts } from "@k2b/cloud/services";
 import type { ServiceError } from "@k2b/stdlib";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../scripts/fixtures/platform";
-import { testFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { initializeTestPlatform, testFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { spacesCapabilities } from "./capabilities";
 import { ItemFilterSchema } from "./contracts";
 import { newShortId } from "./lib/short-id";
@@ -41,12 +41,6 @@ const status = (result: { ok: boolean; error?: ServiceError | string; status?: n
 type Level = "none" | "read" | "write" | "admin";
 type SignIn = { scopes: string[]; unscoped?: true };
 const EVERYTHING: SignIn = { scopes: [], unscoped: true };
-/** Only Spaces itself may end the accounts of a Space. */
-const asSpaces = async <T>(run: () => Promise<T>): Promise<T> => {
-  clearProcessApplicationId();
-  bindProcessApplicationId("spaces");
-  return run();
-};
 const LEVELS = ["none", "read", "write", "admin"] as const;
 const dateConfig = { locale: "en", timeZone: "UTC" };
 
@@ -100,6 +94,8 @@ describe("Service accounts in Spaces", () => {
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.nats || !testInfra.valkey) return;
     database = await useMigratedDatabase("spaces_accounts");
+    // Only the application itself can end its objects.
+    await initializeTestPlatform("spaces");
     clearProcessApplicationId();
     bindProcessApplicationId("spaces");
     for (const user of [anna, ben, cleo])
@@ -376,7 +372,7 @@ describe("Service accounts in Spaces", () => {
           comment: asPerson[expected].comment,
         });
       }
-      must(await asSpaces(() => spacesService.space.remove({ id: open.id })));
+      must(await spacesService.space.remove({ id: open.id }));
     },
     120_000,
   );
@@ -703,7 +699,7 @@ describe("Service accounts in Spaces", () => {
       expect(await spacePermissions(programOf(account, null)).level(spaceRule, open.id)).toBe("admin");
       accounts.push(account);
     }
-    must(await asSpaces(() => spacesService.space.remove({ id: open.id })));
+    must(await spacesService.space.remove({ id: open.id }));
     for (const account of accounts) expect(await serviceAccounts.get({ id: account.id })).toBeNull();
   });
 
