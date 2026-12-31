@@ -976,6 +976,9 @@ turns grey, a chosen row and the open row keep their tint. The first column has
 weight 500, because it names the row. An app sets none of this. Inside a `Group`
 a table has a small head and no lines.
 
+The "…" of `menu` always shows. Leave `menu` out where no row ever has entries;
+the table then has no such column.
+
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
 (`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.
