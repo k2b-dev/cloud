@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { aiModelCatalog } from "../ai/model-catalog";
+import { AiAccessRefusedError } from "../ai/projects-authorization";
 import { ConfigConflict } from "../services/config-conflict";
 import { ImageMetadataError } from "../services/image-metadata";
 import { buildProjectedUser } from "../services/session/user";
@@ -36,6 +37,22 @@ test("PATCH requires revision and rejects removed connection/profile fields", as
       body: JSON.stringify(input),
     });
     expect(response.status).toBe(400);
+  }
+});
+
+test("a refused model grant answers with its reason", async () => {
+  const refusal = { code: "ACCOUNT_NOT_AVAILABLE", status: 403, message: "This service account cannot be added here." } as const;
+  const update = spyOn(aiModelCatalog, "updateModel").mockRejectedValue(new AiAccessRefusedError(refusal));
+  try {
+    const response = await app().request("/models/chat", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ revision: 1, access: { expectedRevision: 1, entries: [] } }),
+    });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: refusal.code, message: refusal.message });
+  } finally {
+    update.mockRestore();
   }
 });
 

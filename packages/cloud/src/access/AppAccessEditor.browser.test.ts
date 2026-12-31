@@ -42,7 +42,17 @@ type Transport = {
   readDenied?: boolean;
   change?: (
     change: AppAccessChange,
-  ) => Promise<"reject" | "bad-input" | "last-manager" | "owner-does-not-manage" | "lost" | "lost-applied" | undefined>;
+  ) => Promise<
+    | "reject"
+    | "bad-input"
+    | "last-manager"
+    | "owner-does-not-manage"
+    | "account-not-available"
+    | "account-needs-no-access"
+    | "lost"
+    | "lost-applied"
+    | undefined
+  >;
 };
 const open = async (
   width = 1440,
@@ -80,6 +90,10 @@ const open = async (
       return route.fulfill({ status: 409, json: { code: "LAST_MANAGER", message: "At least one person must manage access." } });
     if (result === "owner-does-not-manage")
       return route.fulfill({ status: 400, json: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE", message: "This account cannot be added." } });
+    if (result === "account-not-available")
+      return route.fulfill({ status: 400, json: { code: "ACCOUNT_NOT_AVAILABLE", message: "This account cannot be added." } });
+    if (result === "account-needs-no-access")
+      return route.fulfill({ status: 400, json: { code: "ACCOUNT_USES_RIGHTS_OF_ITS_PERSON", message: "This account needs no share." } });
     if (result === "lost") return route.abort("failed");
     let entry: AccessEntry | undefined;
     const resting = transport.state.entries.find((entry) => entry.atRest);
@@ -1069,21 +1083,26 @@ test("a lost answer does not show a paused account as added while its entry is s
   }
 }, 20_000);
 
-test("the account of a person who does not manage the list is refused with the reason", async () => {
-  const { page, errors } = await open(1440, "normal", (transport) => {
-    transport.change = async () => "owner-does-not-manage";
-  });
-  try {
-    await pickProgram(page);
-    await page.getByText("Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet.", { exact: false }).first().waitFor();
-    expect(await row(page, "Nachtlauf").count()).toBe(0);
-    // The refusal is about this account, so the viewer keeps the list.
-    expect(await row(page, "Buchhaltung").count()).toBe(1);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-}, 20_000);
+for (const [refusal, reason] of [
+  ["owner-does-not-manage", "Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet."],
+  ["account-not-available", "Dieses Dienstkonto lässt sich hier nicht hinzufügen."],
+  ["account-needs-no-access", "Dieses Dienstkonto hat schon alle Rechte der Person, der es gehört"],
+] as const)
+  test(`a service account that is refused with ${refusal} says the reason`, async () => {
+    const { page, errors } = await open(1440, "normal", (transport) => {
+      transport.change = async () => refusal;
+    });
+    try {
+      await pickProgram(page);
+      await page.getByText(reason, { exact: false }).first().waitFor();
+      expect(await row(page, "Nachtlauf").count()).toBe(0);
+      // The refusal is about this account, so the viewer keeps the list.
+      expect(await row(page, "Buchhaltung").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 20_000);
 
 test("a service account that cannot manage says so instead of only not saving", async () => {
   const { page } = await open(1440, "at-rest", (transport) => {

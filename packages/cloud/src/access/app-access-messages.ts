@@ -33,6 +33,9 @@ export const appAccessMessages = i18n.define({
       lastManager: "At least one person must manage access. Add another manager first.",
       forbidden: "You are not allowed to manage this list.",
       ownerDoesNotManage: "This service account belongs to a person who does not manage access here. Give that person Manage access first.",
+      accountNotAvailable:
+        "This service account cannot be added here. It may be disabled, or it belongs to a person, and only that person can add it.",
+      accountNeedsNoAccess: "This service account already has all rights of the person who owns it, so it gets no access of its own.",
       accountCannotManage: "This service account can use the app, but not manage access.",
       removeSelfTitle: "Remove your own access?",
       changeSelfTitle: "Change your own access?",
@@ -118,6 +121,10 @@ export const appAccessMessages = i18n.define({
       forbidden: "Keine Berechtigung, diese Liste zu verwalten.",
       ownerDoesNotManage:
         "Dieses Dienstkonto gehört einer Person, die hier keinen Zugriff verwaltet. Zuerst dieser Person „Zugriff verwalten“ geben.",
+      accountNotAvailable:
+        "Dieses Dienstkonto lässt sich hier nicht hinzufügen. Vielleicht ist es deaktiviert, oder es gehört einer Person. Dann kann nur sie es hinzufügen.",
+      accountNeedsNoAccess:
+        "Dieses Dienstkonto hat schon alle Rechte der Person, der es gehört, und bekommt deshalb keinen eigenen Zugriff.",
       accountCannotManage: "Dieses Dienstkonto kann die App nutzen, aber den Zugriff nicht verwalten.",
       removeSelfTitle: "Eigenen Zugriff entfernen?",
       changeSelfTitle: "Eigenen Zugriff ändern?",
