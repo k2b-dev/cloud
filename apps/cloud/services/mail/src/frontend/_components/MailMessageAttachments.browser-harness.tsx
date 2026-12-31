@@ -17,7 +17,7 @@ window.mountAttachments = (attachments) => {
   render(
     () => (
       <LocaleProvider locale="en">
-        <MailMessageAttachments mailboxId="Box001" messageId="Msg001" attachments={attachments} />
+        <MailMessageAttachments mailboxId="Box001" messageId="Msg001" attachments={attachments} state="complete" />
       </LocaleProvider>
     ),
     host,

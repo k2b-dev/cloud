@@ -4177,6 +4177,9 @@ html[data-k2b-mobile-shell] .k2b-ui,
   flex: none;
 }
 
+/* A rule for what follows the content or the sidebar names the shell as the parent, `:where(.k2b-mobile-shell > *)`.
+   With a bare `*` the browser tries it on every element of the page, and a row that goes styles its whole list again. */
+
 /* The frame stands still in a view transition, within the document and
    between documents: the header, the sidebar, and the footer, such as a tab
    bar, are groups of their own that show the next page's frame at once, so
@@ -4192,7 +4195,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   view-transition-name: k2b-mobile-shell-sidebar;
 }
 
-html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__main + * {
+html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__main + :where(.k2b-mobile-shell > *) {
   view-transition-name: k2b-mobile-shell-footer;
 }
 
@@ -4303,7 +4306,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
 
 /* A screen of its own, such as an open chat on a phone, reaches the bottom
    edge: the footer steps aside. Beside the sidebar there is no footer. */
-.k2b-ui .k2b-mobile-shell[data-k2b-screen] > .k2b-mobile-shell__main ~ * {
+.k2b-ui .k2b-mobile-shell[data-k2b-screen] > .k2b-mobile-shell__main ~ :where(.k2b-mobile-shell > *) {
   display: none;
 }
 
@@ -4311,7 +4314,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
    content that owns the bottom edge and asks for it ("keyboard") stands above
    the keyboard. Content that follows the visual viewport itself, such as a
    chat's frame, keeps its own place. */
-.k2b-ui .k2b-mobile-shell[data-k2b-keyboard] > .k2b-mobile-shell__main ~ * {
+.k2b-ui .k2b-mobile-shell[data-k2b-keyboard] > .k2b-mobile-shell__main ~ :where(.k2b-mobile-shell > *) {
   display: none;
 }
 
@@ -4372,7 +4375,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
     grid-column: 1;
   }
 
-  .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__sidebar ~ :not(.k2b-mobile-shell__sidebar) {
+  .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__sidebar ~ :where(.k2b-mobile-shell > *):not(.k2b-mobile-shell__sidebar) {
     grid-column: 2;
     min-width: 0;
   }
@@ -4382,7 +4385,7 @@ html:not([data-k2b-mobile-shell-modal]) .k2b-ui .k2b-mobile-shell > .k2b-mobile-
   }
 
   /* The sidebar replaces the footer, such as a tab bar. */
-  .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__sidebar ~ .k2b-mobile-shell__main ~ * {
+  .k2b-ui .k2b-mobile-shell > .k2b-mobile-shell__sidebar ~ .k2b-mobile-shell__main ~ :where(.k2b-mobile-shell > *) {
     display: none;
   }
 

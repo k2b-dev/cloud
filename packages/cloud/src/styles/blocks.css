@@ -721,7 +721,9 @@
   padding: 0;
 }
 
-.k2b-ui .cloud-blocks__form-fields + :not(.cloud-blocks__choice-foot) {
+/* The approval in the foot's place, further from the fields than the foot. A grid of its own keeps the card's width. */
+.k2b-ui .cloud-blocks__form-approval {
+  display: grid;
   margin-top: 0.5rem;
 }
 
