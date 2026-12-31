@@ -1,7 +1,7 @@
 import { For } from "solid-js";
 import { render } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, type Fact, Facts, Inline, Pane, Section, Text, Workspace } from "../src/v2";
+import { Button, Chip, type Fact, Facts, Inline, Pane, Section, Text, Workspace } from "../src/v2";
 
 // Linked values among facts (src/v2/facts-links.browser.test.ts): the same rows in every form of `Facts`, some values
 // links and some words, each one line, two lines, under a long name, with a copy button and with an end.
@@ -43,12 +43,37 @@ const amounts = (): Fact[] => [
   { label: "Steuer", value: "19,00 €", sign: "+" },
   { label: "Gutschrift", value: <Text href="#gutschrift">5,00 €</Text>, sign: "−" },
 ];
+// a button that is a link stands like the same button without one
+const buttons = (): Fact[] => [
+  { label: "Auftrag", value: "2026-114" },
+  {
+    label: "Taste",
+    value: (
+      <Button variant="text" flush>
+        Einstellungen
+      </Button>
+    ),
+  },
+  {
+    label: "Linktaste",
+    value: (
+      <Button variant="text" flush href="#einstellungen">
+        Einstellungen
+      </Button>
+    ),
+  },
+  { label: "Linkmarke", value: <Chip href="#offen">Offen</Chip> },
+];
 const forms = {
   fixed: () => <Facts fixedLabels items={items()} />,
   plain: () => <Facts items={items()} />,
   ends: () => <Facts fixedLabels items={ends()} />,
   lines: () => <Facts fixedLabels lines items={items()} />,
   inline: () => <Facts inline items={items().slice(0, 3)} />,
+  buttons: () => <Facts fixedLabels items={buttons()} />,
+  "buttons-plain": () => <Facts items={buttons()} />,
+  "buttons-lines": () => <Facts fixedLabels lines items={buttons()} />,
+  "buttons-inline": () => <Facts inline items={buttons().slice(1)} />,
   total: () => <Facts items={amounts()} total={{ label: "Summe", value: "114,00 €" }} />,
 };
 

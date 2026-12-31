@@ -24,7 +24,7 @@ afterAll(async () => {
 });
 
 const read = async (width: number, touch: boolean, zoom = 1) => {
-  const page = await browser.newPage({ viewport: { width, height: 1600 }, hasTouch: touch });
+  const page = await browser.newPage({ viewport: { width, height: 4000 }, hasTouch: touch });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
   try {
@@ -62,12 +62,21 @@ const read = async (width: number, touch: boolean, zoom = 1) => {
         const box = part.getBoundingClientRect();
         return box.top + box.height / 2;
       };
+      /** How many pixels take a press on a control, down the line through its middle. */
+      const tall = (control: Element) => {
+        const box = control.getBoundingClientRect();
+        let pixels = 0;
+        for (let y = Math.round(box.top) - 30; y < box.bottom + 30; y += 1)
+          if (control.contains(document.elementFromPoint(box.left + box.width / 2, y + 0.5))) pixels += 1;
+        return pixels;
+      };
       return [...document.querySelectorAll<HTMLElement>("[data-case]")].flatMap((each) =>
         [...each.querySelectorAll<HTMLElement>(".k2-fact-pair")].map((pair) => {
           const [name, cell] = [pair.querySelector("dt")!, pair.querySelector("dd")!];
           const value = pair.querySelector(".k2-fact-value")!;
           // a link that is the whole value; one among other parts of an `Inline` keeps the height of its line
           const link = pair.querySelector(".k2-held > a");
+          const button = pair.querySelector(".k2-held > .k2-btn");
           const line = baseline(value)!;
           const boxes = [name, cell].map((part) => part.getBoundingClientRect());
           const beside = [...pair.querySelectorAll(".k2-fact-main > .k2-btn, .k2-fact-end > .k2-btn")].map((part) => middle(part) - line);
@@ -81,7 +90,8 @@ const read = async (width: number, touch: boolean, zoom = 1) => {
             beside,
             words: words.map((at) => at - wordsMiddle(value)!),
             height: Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top)),
-            link: link ? link.getBoundingClientRect().height : undefined,
+            link: link && !link.matches(".k2-btn") ? link.getBoundingClientRect().height : undefined,
+            area: button ? tall(button) : undefined,
           };
         }),
       );
@@ -100,12 +110,18 @@ for (const [width, zoom] of [
 ] as const)
   test(`${width} px for a finger${zoom === 1 ? "" : ", large text"}: name, value and what stands beside them share one line`, async () => {
     const rows = await read(width, true, zoom);
-    expect(rows.length).toBe(8 * 4 + 3 + 4);
+    expect(rows.length).toBe(8 * 4 + 3 + 4 + 4 * 4 - 1);
     for (const row of rows) {
       if (!row.stacked) expect([row.row, Math.abs(row.off) <= 1]).toEqual([row.row, true]);
       expect([row.row, row.words.every((off) => Math.abs(off) <= 1)]).toEqual([row.row, true]);
       expect([row.row, row.beside.every((off) => off <= -2 && off >= -7)]).toEqual([row.row, true]);
       if (row.link !== undefined) expect([row.row, row.link >= 44 - 0.01]).toEqual([row.row, true]);
+    }
+    // a button with a link stands like the same button without one, and a finger has 44 px of it
+    for (const form of ["buttons", "buttons-plain", "buttons-lines", "buttons-inline"]) {
+      const [plain, linked] = ["Taste", "Linktaste"].map((name) => rows.find((row) => row.row === `${form}/${name}`)!);
+      expect([form, linked!.height, linked!.off]).toEqual([form, plain!.height, plain!.off]);
+      expect([form, linked!.area! >= 44]).toEqual([form, true]);
     }
     // a link of one line beside its name keeps the row at 44 px
     if (zoom === 1) expect(rows.find((row) => row.row === "fixed/Kunde")!.height).toBe(44);
@@ -115,5 +131,7 @@ test("with a mouse a row with a link stands like a row of words", async () => {
   const rows = await read(1440, false);
   const row = (name: string) => rows.find((each) => each.row === name)!;
   expect(row("fixed/Kunde").height).toBe(row("fixed/Auftrag").height);
-  for (const each of rows) expect([each.row, Math.abs(each.off) <= 1]).toEqual([each.row, true]);
+  // (a chip is higher than a line of words, with a link or without one)
+  for (const each of rows.filter(({ row }) => !row.endsWith("Linkmarke")))
+    expect([each.row, Math.abs(each.off) <= 1]).toEqual([each.row, true]);
 }, 20_000);
