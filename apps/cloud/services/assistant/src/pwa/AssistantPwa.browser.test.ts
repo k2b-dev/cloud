@@ -553,8 +553,11 @@ describe("The Assistant part on a phone", () => {
       await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
       await page.waitForSelector("body[data-ready]", { state: "attached" });
       await failed.getByRole("button", { name: "Erneut senden" }).click();
+      // The message counts as failed no more while the app still asks whether it arrived.
+      await waitInPage(page, "the message is sent with its quote", () =>
+        sessionStorage.getItem("harness-sent")?.includes("nur trocken bürsten"),
+      );
       await failed.waitFor({ state: "detached" });
-      expect(await page.evaluate(() => sessionStorage.getItem("harness-sent"))).toContain("nur trocken bürsten");
     } finally {
       await page.context().close();
     }

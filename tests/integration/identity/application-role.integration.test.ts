@@ -155,9 +155,10 @@ databaseSuite()("an application with a database role of its own", () => {
     const before = new Set(await tables());
     await migrateAuth();
     await migrateRoomAccess();
-    await migrateCloudAgents();
+    // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
     await migrateMessageDrafts(sql);
     await migrateFormerChatDrafts(sql);
+    await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
     await migrateEvents();
