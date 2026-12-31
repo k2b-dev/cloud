@@ -504,6 +504,7 @@ const SkillAccessData = z.object({
       principal: PrincipalSchema,
       permission: z.enum(["read", "write", "admin"]),
       displayName: z.string().optional(),
+      atRest: z.literal(true).optional(),
     }),
   ),
 });

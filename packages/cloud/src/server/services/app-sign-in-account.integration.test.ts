@@ -7,6 +7,8 @@ import "../../../../../scripts/fixtures/authorization-preload";
 import { compileCapabilities, invokeCompiledCapability } from "../../_internal/capabilities";
 import { isSignInAccountOfApp } from "../../access/service-account-facts";
 import { aiModelAccess } from "../../ai/model-access";
+import { aiProjects } from "../../ai/projects";
+import { aiSkills } from "../../ai/skills";
 import { appAccess, compileAppAccess } from "../../contracts/app-access";
 import { defineCapabilities, type ResourcePrincipal } from "../../contracts/capabilities";
 import type { PermissionLevel } from "../../contracts/shared";
@@ -338,6 +340,33 @@ suiteFor(
     }
     const models = [{ id: "listed", modelId: MODEL }];
     expect(await aiModelAccess.filterModels(models, principal)).toEqual(models);
+  });
+
+  test("the lists of AI models, Projects and Skills say which entry does not count", async () => {
+    const project = idOf(await sql`INSERT INTO ai.projects (short_id, name) VALUES ('SgnPrj', 'Watering plan') RETURNING id`);
+    const skill = idOf(
+      await sql`INSERT INTO ai.skills (short_id, name, description, instructions)
+        VALUES ('SgnSkl', 'watering', 'Watering', 'Water the beds.') RETURNING id`,
+    );
+    for (const [index, account] of Object.values(accounts).entries()) {
+      const shortId = `Sgn${index}aa`;
+      await sql`INSERT INTO ai.project_access (project_id, access_id, short_id) VALUES (${project}::uuid, ${await addEntry(account, "read")}::uuid, ${shortId})`;
+      await sql`INSERT INTO ai.skill_access (skill_id, access_id, short_id) VALUES (${skill}::uuid, ${await addEntry(account, "read")}::uuid, ${shortId})`;
+    }
+    const paused = SIGN_IN.map((name) => accounts[name]).sort();
+    const lists = {
+      models: (await aiModelAccess.listForAdmin())[MODEL]?.entries,
+      projects: await aiProjects.admin.listAccess(project),
+      skills: await aiSkills.admin.listAccess(skill),
+    };
+    for (const [list, entries] of Object.entries(lists)) {
+      expect(entries, list).toHaveLength(SIGN_IN.length + OTHERS.length);
+      const resting = (entries ?? []).filter((entry) => entry.atRest === true);
+      expect(
+        resting.flatMap(({ principal }) => (principal.type === "service_account" ? [principal.serviceAccountId] : [])).sort(),
+        list,
+      ).toEqual(paused);
+    }
   });
 
   test("another account at an app opens what is shared with it with its key, through two apps, and in the list of an app", async () => {

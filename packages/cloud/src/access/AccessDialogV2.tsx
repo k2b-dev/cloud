@@ -329,9 +329,10 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
     // The wide settings window has room for a name and a short detail on one line. Keep the warning in view
     // even when a long name leaves little space for the address.
     const grouped = () => !!props.settings && rowProps.grouped;
-    const inline = () => grouped() && !phone();
+    // The sentence of a paused entry needs a line of its own.
+    const inline = () => grouped() && !phone() && !row().entry?.atRest;
     const description = () => {
-      if (isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
+      if (!row().entry?.atRest && isCodeAccount(row().display.serviceAccountKind) && state.canEdit() && row().next)
         return row().display.serviceAccountDescription ?? t().serviceAccount;
       return state.kindLine(row(), { grouped: grouped() });
     };

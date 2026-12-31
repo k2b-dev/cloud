@@ -266,7 +266,7 @@ export function AccessDialog(
           </>
         }
         line={kindLine(row())}
-        wrapLine={isCodeAccount(row().display.serviceAccountKind)}
+        wrapLine={row().entry?.atRest || isCodeAccount(row().display.serviceAccountKind)}
         end={
           <Show
             when={row().next && canEdit()}

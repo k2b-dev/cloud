@@ -1,4 +1,4 @@
-import { PrincipalPicker } from "@k2b/cloud/access/v2";
+import { accessMessages, PrincipalPicker } from "@k2b/cloud/access/v2";
 import type { AccessEntry, Principal } from "@k2b/cloud/contracts";
 import { AccessEntrySchema } from "@k2b/cloud/contracts";
 import {
@@ -55,7 +55,7 @@ const DetailSchema = AiModelSchema.extend({
   variants: z.array(AiVariantSchema),
   access: z.object({ entries: z.array(AccessEntrySchema), revision: z.number() }).optional(),
 });
-type Grant = { principal: Principal; displayName?: string; avatarHash?: string | null };
+type Grant = { principal: Principal; displayName?: string; avatarHash?: string | null; atRest?: true };
 
 type Draft = ReturnType<typeof tokenDraft> & {
   enabled: boolean;
@@ -101,7 +101,12 @@ const toDraft = (model: AiModelDetailData): Draft => {
     restricted: !entries.some((entry) => entry.principal.type === "authenticated"),
     grants: entries
       .filter((entry) => entry.principal.type !== "authenticated")
-      .map((entry) => ({ principal: entry.principal, displayName: entry.displayName, avatarHash: entry.avatarHash })),
+      .map((entry) => ({
+        principal: entry.principal,
+        displayName: entry.displayName,
+        avatarHash: entry.avatarHash,
+        ...(entry.atRest ? { atRest: entry.atRest } : {}),
+      })),
   };
 };
 
@@ -712,7 +717,11 @@ export default function ModelDetail(props: {
               {(grant, index) => (
                 <Row
                   avatar={{ name: principalLabel(grant, locale()) }}
-                  lines={[principalLabel(grant, locale())]}
+                  lines={
+                    grant.atRest
+                      ? [principalLabel(grant, locale()), accessMessages.resolve([locale()]).t.atRest]
+                      : [principalLabel(grant, locale())]
+                  }
                   end={
                     <Button
                       danger

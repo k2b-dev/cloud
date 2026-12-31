@@ -101,7 +101,9 @@ for AI models.
 
 `createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
 `none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
-for it counts nowhere, and `AccessEntry.atRest` is `true`. You can still delete the entry.
+for it counts nowhere, and you can still delete it. The access lists of Cloud for apps, AI
+models, Projects and Skills return `atRest: true` for it. A list of your own gets the value
+from [`accessAtRest()`](#show-what-is-at-rest).
 
 If your app does work that needs access, give the work an account of its own with
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
