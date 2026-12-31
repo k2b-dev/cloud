@@ -107,6 +107,10 @@ for (const file of await readdir(icons)) {
 `tabler-icons-complete.woff2` is the complete font. A browser asks for it only
 when one of the other files is missing. This happens to a page that stays open
 while you publish a new version of your site, so keep the name of this file.
+Because the name never changes, serve this file with `Cache-Control: no-cache`,
+also when browsers may keep other files of the folder for good. A browser that
+keeps an old copy shows an empty place for every newer icon. The names of the
+other icon files contain a hash of their content, so browsers may keep those.
 
 The stylesheet itself contains a small `data:` font that keeps the place of an
 icon empty until its file is there. If your page has a content security policy,

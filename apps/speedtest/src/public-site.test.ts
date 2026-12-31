@@ -90,6 +90,9 @@ test("standalone production page serves localized SSR and local assets without c
         const font = await local(`/assets/${icon}`);
         expect(font.status, icon).toBe(200);
         expect(font.headers.get("content-type"), icon).toBe("font/woff2");
+        // Only a name with a hash of the content may stay in a browser. The complete font has the same name in every version.
+        const hashed = /-[0-9a-f]{16}\.woff2$/.test(icon);
+        expect(font.headers.get("cache-control"), icon).toBe(hashed ? "public, max-age=3600" : "no-cache");
         await font.body?.cancel();
       }
       const prefix = html.match(/data-ssr-assets="([^"<>]+)"/)?.[1];

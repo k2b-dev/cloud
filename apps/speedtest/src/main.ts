@@ -38,9 +38,16 @@ if (Bun.argv.includes("--help")) {
           if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return new Response("Not found", { status: 404 });
           const file = Bun.file(`${dirname(Bun.main)}/assets/${filename}`);
           if (!(await file.exists())) return new Response("Not found", { status: 404 });
+          // The complete icon font keeps its address in every version, so a browser must not use a copy from before an update.
+          const cache =
+            filename === stylesheet
+              ? "public, max-age=31536000, immutable"
+              : filename === "tabler-icons-complete.woff2"
+                ? "no-cache"
+                : "public, max-age=3600";
           return new Response(file, {
             headers: {
-              "Cache-Control": filename === stylesheet ? "public, max-age=31536000, immutable" : "public, max-age=3600",
+              "Cache-Control": cache,
               "X-Content-Type-Options": "nosniff",
             },
           });

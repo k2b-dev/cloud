@@ -98,6 +98,16 @@ test("the folder has every file that its code loads by name, such as a font", as
   }
 });
 
+test("the README names every file that keeps its address when its content changes", async () => {
+  // A server may let browsers keep `_ssr/` and `assets/` for a year, so any other name there needs the exception.
+  // The icon font has its own longer hash: "complete" would pass for one of Bun's, which have eight characters.
+  const hashed = /^_ssr\/[a-z0-9]{8,}\/|\/tabler-icons-.*-[0-9a-f]{16}\.woff2$|\/(?!tabler-icons-)[^/]*-[a-z0-9]{8}\.\w+$/;
+  const fixed = files().filter((file) => /^(?:_ssr|assets)\//.test(file) && !hashed.test(file));
+  expect(fixed).toEqual(["assets/tabler-icons-complete.woff2"]);
+  const readme = await Bun.file(join(import.meta.dir, "../README.md")).text();
+  for (const file of fixed) expect(readme).toContain(`\`${file}\` keeps its address`);
+});
+
 test("only a tool with a decoder may compile WebAssembly and start a worker, and no page may send anything", async () => {
   const allowed = new Set(tools.filter((tool) => tool.wasmWorker).map((tool) => tool.id));
   expect([...allowed]).toContain("image-converter");
