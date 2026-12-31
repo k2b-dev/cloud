@@ -1031,8 +1031,10 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
  *
  * It goes by the rows and not by a distance: each place holds the first row not read yet, or leads back or on to it. A
  * place waits for the frame the table draws it in, for no spacer in view and for that row, as long as the page's time
- * limit, and then fails with the row's number. It fails at once on a row that the rows in view leave out, on rows without
- * `aria-rowindex` and on a row beyond a positive `aria-rowcount`. The reading ends at the end of the scrolling, with
+ * limit, and then fails with the row's number. A place without that row counts only while the table stands where it was
+ * sent: a list that still goes back to its own place, as one does right after "Back", is sent there again within the same
+ * time limit. It fails at once on a row that the rows in view leave out, on rows without `aria-rowindex` and on a row
+ * beyond a positive `aria-rowcount`. The reading ends at the end of the scrolling, with
  * every row up to the count, or, without one (-1 or none), up to the last row drawn there. The table stands where it
  * stood afterwards.
  */
@@ -1048,22 +1050,32 @@ export const readThroughRows = async <Value, Arg = undefined>(
     `({ row: (row) => (${read})(row, ${JSON.stringify(arg ?? null)}) })`,
   );
   const start = await scroller.evaluate((view) => view.scrollTop);
-  /** Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. */
+  /**
+   * Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. `send`
+   * scrolls there once more, and `stood` says where the table stood instead when that was needed.
+   */
   const scrollTo = (top: number) =>
     scroller.evaluateHandle((view, top) => {
-      const frame = { drawn: false };
-      const before = view.scrollTop;
-      const scrolled = () =>
-        requestAnimationFrame(() => {
-          frame.drawn = true;
-        });
-      view.addEventListener("scroll", scrolled, { once: true });
-      view.scrollTop = top;
-      // an offset that stays as it was brings no scroll event and no new window
-      if (view.scrollTop === before) {
-        view.removeEventListener("scroll", scrolled);
-        frame.drawn = true;
-      }
+      const frame: { top: number; drawn: boolean; stood?: number; send: () => void } = {
+        top,
+        drawn: false,
+        send: () => {
+          frame.drawn = false;
+          const before = view.scrollTop;
+          const scrolled = () =>
+            requestAnimationFrame(() => {
+              frame.drawn = true;
+            });
+          view.addEventListener("scroll", scrolled, { once: true });
+          view.scrollTop = top;
+          // an offset that stays as it was brings no scroll event and no new window
+          if (view.scrollTop === before) {
+            view.removeEventListener("scroll", scrolled);
+            frame.drawn = true;
+          }
+        },
+      };
+      frame.send();
       return frame;
     }, top);
   /** What one look at a standing window says: the end, a failure, or where to look next, with the rows read there. */
@@ -1127,6 +1139,13 @@ export const readThroughRows = async <Value, Arg = undefined>(
           const place = `${view.scrollTop} ${seen.join()}`;
           if (seen.some((index) => index < next) && seen.some((index) => index > next))
             return { failure: `row ${next} of the table was not seen` };
+          // Elsewhere than it was sent, the rows in view say nothing about that place. The end of the scrolling is as far
+          // as the browser lets it go, so it is not elsewhere.
+          if (Math.abs(view.scrollTop - frame.top) > 1 && !(atEnd && view.scrollTop < frame.top)) {
+            frame.stood = view.scrollTop;
+            frame.send();
+            return false;
+          }
           if (view.scrollTop > 0 && seen.length && seen[0]! > next) return { place, next, to: Math.max(0, view.scrollTop - half) };
           if (!atEnd && seen.length && seen[0]! < next) return { place, next, to: view.scrollTop + half };
           return false;
@@ -1134,11 +1153,14 @@ export const readThroughRows = async <Value, Arg = undefined>(
         { view: element, frame, reader, wanted: next },
         { polling: "raf" },
       )
-      .catch((cause: unknown) => {
+      .catch(async (cause: unknown) => {
         if (!(cause instanceof errors.TimeoutError)) throw cause;
-        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: no window with it stood at offset ${top}`, {
-          cause,
-        });
+        const stood = await frame.evaluate((frame) => frame.stood);
+        const why =
+          stood === undefined
+            ? `no window with it stood at offset ${top}`
+            : `the table went back: it was sent to offset ${top} and stood at offset ${stood}`;
+        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: ${why}`, { cause });
       });
     const place = await stood.jsonValue();
     await frame.dispose();

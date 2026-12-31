@@ -9,6 +9,11 @@ const NOTES = Array.from({ length: ROWS }, (_, at) => `Note ${at + 1}`);
 type Table = {
   /** `late`: on a timer long after the scroll. `frame`: in a frame that its scroll listener asks for, as `Table` does. */
   draws?: "late" | "frame";
+  /**
+   * After the first scroll away from the start, the table goes back to it in each of this many frames, as a list does
+   * that still settles on the place it was last seen at.
+   */
+  back?: number;
   /** Every frame the page asks for comes this many ms late, as on a busy engine. */
   slow?: number;
   /** Rows drawn before and after the ones in view. */
@@ -26,6 +31,7 @@ type Table = {
 /** A table that draws only the rows in and near its view. */
 const table = ({
   draws = "frame",
+  back = 0,
   slow = 0,
   overscan = 0,
   passed = HEIGHT,
@@ -64,6 +70,17 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
   };
   view.addEventListener("scroll", () => ${draws === "late" ? "setTimeout(draw, 200)" : "requestAnimationFrame(draw)"});
   draw();
+  let back = ${back};
+  const goBack = () => {
+    view.scrollTop = 0;
+    if (--back > 0) requestAnimationFrame(goBack);
+  };
+  const leave = () => {
+    if (!view.scrollTop) return;
+    view.removeEventListener("scroll", leave);
+    requestAnimationFrame(goBack);
+  };
+  if (back) view.addEventListener("scroll", leave);
 </script>`;
 
 let browser: Browser;
@@ -179,6 +196,21 @@ test(`${browserName}: reading through a table waits for rows that go out between
     await frames(view);
     await view.evaluate(() => window.putBack!());
     expect([...(await reading).values()]).toEqual(NOTES);
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table that goes back to its start for some frames reads every row`, async () => {
+  await open({ back: 30 }, async (view) => {
+    expect(await notes(view)).toEqual(NOTES);
+  });
+}, 30_000);
+
+test(`${browserName}: reading through a table that always goes back fails and says where it stood`, async () => {
+  await open({ back: Number.POSITIVE_INFINITY }, async (view, tab) => {
+    tab.setDefaultTimeout(1000);
+    expect(await failure(notes(view))).toMatch(
+      /^readThroughRows: row \d+ of the table was not seen: the table went back: it was sent to offset \d+ and stood at offset 0$/,
+    );
   });
 }, 30_000);
 
