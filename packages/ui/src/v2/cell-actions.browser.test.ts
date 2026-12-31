@@ -106,9 +106,12 @@ for (const [height, scale] of [
                 ),
               { lines, scale },
             );
-            // A browser finds what stands at half a CSS pixel by rounding, so there an edge may lie one device pixel beside
-            // the painted one, for every element. At whole CSS pixels both are the same.
-            const spare = scale === 1 ? 0 : 1;
+            // The browser rounds twice, for every element: it finds what stands at a place in whole CSS pixels, and it may paint
+            // a scrolled layer half a device pixel aside. At 100 % both areas are the same. Elsewhere an edge may lie one device
+            // pixel beside the painted one, and two at 150 %, where Chromium does both: a plain box in the place of "Reject",
+            // from 1459.5 to 1653, is painted from 1460 to 1653 and found from 1459 on. What a pointer meets does not differ:
+            // the next test allows nothing.
+            const spare = scale === 1 ? 0 : scale === 1.5 ? 2 : 1;
             for (const [line, [from, to, count]] of reached.map(runs).entries()) {
               const [first, last, seen] = tinted[line]!;
               const off = Math.max(Math.abs(first! - from!), Math.abs(last! - to!));
@@ -129,6 +132,57 @@ for (const [height, scale] of [
       ),
     60_000,
   );
+
+for (const scale of [1, 1.1, 1.25, 1.5, 2])
+  test(`at ${Math.round(scale * 100)} % of the pixels a press beside an edge goes to the part that is tinted, never to its neighbour`, () =>
+    within(
+      { scene: "heights", row: 52 },
+      async (page) => {
+        await page.addStyleTag({ content: "* { transition: none !important; }" });
+        const target = row(page, "Walnut table");
+        const box = (await target.boundingBox())!;
+        const parts = target.locator(".k2-act, td[data-row-menu] > button");
+        const places = await parts.evaluateAll((all) => all.map((part) => part.getBoundingClientRect().toJSON() as DOMRect));
+        expect(places).toHaveLength(7);
+        await page.mouse.move(box.x + 20, box.y + 20);
+        await settled(page);
+        // a press only says where it lands: nothing runs, so each one meets the same row
+        await parts.evaluateAll((all) => {
+          const state = window as unknown as { landed: number; tinted: () => number[] };
+          const colours = all.map((part) => getComputedStyle(part).backgroundColor);
+          state.tinted = () => all.flatMap((part, index) => (getComputedStyle(part).backgroundColor === colours[index] ? [] : [index]));
+          for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+            window.addEventListener(
+              type,
+              (event) => {
+                if (type === "pointerdown") state.landed = all.findIndex((part) => part.contains(event.target as Node));
+                event.preventDefault();
+                event.stopImmediatePropagation();
+              },
+              true,
+            );
+        });
+        // two device pixels to each side of every edge
+        const pixels = new Set(
+          places.flatMap(({ left, right }) =>
+            [left, right].flatMap((edge) => [-2, -1, 0, 1, 2].map((step) => Math.round(edge * scale) + step)),
+          ),
+        );
+        const met = new Set<number>();
+        for (const pixel of pixels) {
+          await page.mouse.move(pixel / scale, box.y + 4);
+          await settled(page);
+          const tinted = await page.evaluate(() => (window as unknown as { tinted: () => number[] }).tinted());
+          await page.mouse.down();
+          await page.mouse.up();
+          const landed = await page.evaluate(() => (window as unknown as { landed: number }).landed);
+          expect({ pixel, tinted }).toEqual({ pixel, tinted: landed === -1 ? [] : [landed] });
+          met.add(landed);
+        }
+        expect([...met].sort((a, b) => a - b)).toEqual([-1, 0, 1, 2, 3, 4, 5, 6]);
+      },
+      { scale, height: 420 },
+    ));
 
 test("every pixel between the first and the last part of a cell belongs to one of them", () =>
   within({ scene: "work" }, async (page) => {
