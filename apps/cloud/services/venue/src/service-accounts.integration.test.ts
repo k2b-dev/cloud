@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
 import { registerNotificationDefinitions } from "@k2b/cloud/services/notifications/catalog";
 import { withAdminOAuth } from "../../../../../scripts/fixtures/admin-oauth";
@@ -159,14 +160,44 @@ suiteFor(
         await share(venues[level]!, { type: "service_account", serviceAccountId: robot.id }, level);
       expect(await table(async () => robot)).toEqual(asAccount({ publicly: "write", admin: true }));
     });
+    /** Writes an entry as it stands in the database, past everything that would refuse to give it. */
+    const store = async (at: Venue, { id }: { id: string }, level: "read" | "write" | "admin") => {
+      const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+        VALUES (${id}::uuid, ${level}) RETURNING id`;
+      await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
+    };
+    test("the account with which an application signs in gets only what is public, also with entries that name it", async () => {
+      const signIn = await serviceAccounts.getOrCreateResourceBound({
+        name: "Venue",
+        appId: "venue",
+        resourceType: "cloud.app",
+        resourceId: "venue",
+      });
+      if (!signIn.ok) throw new Error(signIn.error.message);
+      const { id } = signIn.data;
+      const key = await serviceAccountCredentials.createApiToken({
+        serviceAccountId: id,
+        name: "Venue",
+        scopes: ["read", "write", "admin"],
+      });
+      if (!key.ok) throw new Error(key.error.message);
+      // The database itself refuses an entry with "Manage" for this account.
+      for (const level of ["read", "write"] as const) await store(venues[level]!, { id }, level);
+      const publicly = asAccount({ publicly: "write" });
+      const headers = { authorization: `Bearer ${key.data.token}` };
+      expect(await table(async (_, level) => (level === "admin" ? null : { headers }))).toEqual({
+        ...publicly,
+        read: publicly["public page"]!,
+        write: publicly.none!,
+      });
+      const body = { principal: { type: "service_account", serviceAccountId: id }, permission: "read" };
+      const refused = await api(anna.headers, "POST", `/venues/${venues.none!.shortId}/access`, body);
+      expect({ status: refused.status, code: await codeOf(refused) }).toEqual({ status: 403, code: "ACCOUNT_ONLY_SIGNS_APP_IN" });
+    });
     test("an account of the venue and one of another object", async () => {
       const here = async (at: Venue, level: "read" | "write" | "admin" | null) => {
         const made = await account(ofObject(anna.user, "venue", "venue", at.shortId), "Display");
-        if (level) {
-          const [access] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
-            VALUES (${made.id}::uuid, ${level}) RETURNING id`;
-          await sql`INSERT INTO venue.venue_access (venue_id, access_id) VALUES (${at.id}::uuid, ${access!.id}::uuid)`;
-        }
+        if (level) await store(at, made, level);
         return made;
       };
       expect(await table(here)).toEqual(asAccount({ publicly: "read", admin: true }));
