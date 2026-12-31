@@ -123,15 +123,14 @@ A template has a name and an optional icon, and stores defaults for new tasks or
 
 ## Write Markdown
 
-Descriptions, comments, progress notes, and completion results are Markdown: headings, emphasis, strikethrough, lists, task lists, tables, links, images, inline code, code blocks, and info blocks. Task list boxes are display-only; use `checklist` for steps that people tick off. Raw HTML is shown as text. Math and diagrams do not render and stay text or a code block; `> [!NOTE]` is an ordinary quote.
+Descriptions, comments, progress notes, and completion results are Markdown: headings, emphasis, strikethrough, lists, task lists, tables, links, images, inline code, code blocks, and info blocks. Task list boxes are display-only; use `checklist` for steps that people tick off. Raw HTML is shown as text. Math and diagrams do not render and stay text or a code block.
 
 ```markdown
-:::warning Before the release
-Run the migration on a **copy** first.
-:::
+> [!warning] Before the release
+> Run the migration on a **copy** first.
 ```
 
-Info blocks look the same as in Notebooks. The types are `note`, `info`, `success`, `warning`, and `danger`. The opening line holds `:::`, the type, and an optional plain-text title; close the block with `:::` on its own line. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
+Info blocks look the same as in Notebooks. The first line holds `[!word]` and an optional plain-text title; start every line of the block with `>`. `note`, `info`, `success`, `warning`, `danger`, `tip`, `important`, and `caution` have their own icon and color; any other word, such as `> [!recipe]`, is gray with a bookmark. Existing text may hold the older form (`:::warning Title`, the text, and a line with only `:::`), which looks the same. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
 
 ## Track implementation work and handoffs
 

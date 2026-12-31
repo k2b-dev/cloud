@@ -934,29 +934,28 @@ const claimedMatch = () => sql`EXISTS (SELECT 1 FROM spaces.task_work tw WHERE t
 const claimAccount = () => sql`(tw.claim->'actor'->>'id')::uuid`;
 const claimHolder = () => holderSql(sql`(tw.claim->'actor'->>'kind')`, claimAccount());
 
-/**
- * The claims of these tasks as readers see them: a task that a program with all rights of a person took over is held by
- * this person, and the name says through which program.
- */
-const getClaimsByItemIds = async (
-  itemIds: string[],
-  locale: string | null,
-  db: SqlExecutor = sql,
-): Promise<Map<string, SpaceItemClaim>> => {
-  if (itemIds.length === 0) return new Map();
-  const rows = await db<
-    {
-      item_id: string;
-      claim: NonNullable<TaskWork["claim"]>;
-      holder: SpaceAccount;
-      service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
-    }[]
-  >`
+type DbClaim = {
+  item_id: string;
+  claim: NonNullable<TaskWork["claim"]>;
+  holder: SpaceAccount;
+  service_account_kind: SpaceItemAssignee["serviceAccountKind"] | null;
+};
+
+const readClaims = async (itemIds: string[], db: SqlExecutor = sql): Promise<DbClaim[]> =>
+  itemIds.length === 0
+    ? []
+    : db<DbClaim[]>`
     SELECT tw.item_id, tw.claim, jsonb_build_object('kind', holder.kind, 'id', holder.id) AS holder, sa.kind AS service_account_kind
     FROM spaces.task_work tw CROSS JOIN ${claimHolder()} holder
     LEFT JOIN auth.service_accounts sa ON holder.kind = 'service_account' AND sa.id = holder.id
     WHERE tw.item_id = ANY(${toPgUuidArray(itemIds)}::uuid[]) AND tw.claim IS NOT NULL
   `;
+
+/**
+ * Claims as readers see them: a task that a program with all rights of a person took over is held by this person, and
+ * the name says through which program. The names take a connection of their own, so never call this in a transaction.
+ */
+const nameClaims = async (rows: readonly DbClaim[], locale: string | null): Promise<Map<string, SpaceItemClaim>> => {
   const names = await nameAccounts(
     rows.map((row) => row.claim.actor),
     locale,
@@ -985,7 +984,7 @@ const hydrateRelations = async (items: SpaceItem[], viewer?: ReactionViewer): Pr
       getTagsByItemIds(itemIds),
       getActiveBlockerCountsByItemIds(itemIds),
       getLastActivityByItemIds(itemIds),
-      getClaimsByItemIds(itemIds, viewer?.locale ?? null),
+      readClaims(itemIds).then((claims) => nameClaims(claims, viewer?.locale ?? null)),
       viewer ? getReactionsByItemIds(itemIds, viewer) : null,
     ]);
   for (const item of items) {
@@ -1835,6 +1834,8 @@ const expandedToCalendarItem = (event: ExpandedRecurringEvent & { calendarItem?:
 
   return {
     ...source,
+    // A client can leave the start out. Its reader needs it to see that someone moved the series.
+    recurrence: source.recurrence && { ...source.recurrence, dtstart: source.recurrence.dtstart ?? source.startsAt },
     id: event.id,
     startsAt: new Date(event.start).toISOString(),
     endsAt: event.end ? new Date(event.end).toISOString() : null,
@@ -1980,8 +1981,10 @@ export const findByTitle = async (params: { spaceId: string; title: string; limi
 /** An item to read: for a viewer with their reactions, or with the name of the claim in a language. */
 export type ItemReading = { viewer: ReactionViewer; locale?: undefined } | { viewer?: undefined; locale: string | null };
 
-/** Without a viewer and a language the item is only checked, and nobody reads the name in its claim. */
-export const get = async (params: { id: string } & Partial<ItemReading>, db: SqlExecutor = sql): Promise<SpaceItem | null> => {
+/** An item before the account in its claim has a name. A transaction reads this, and `named()` follows after it. */
+type UnnamedItem = { item: SpaceItem; claims: DbClaim[] };
+
+const read = async (id: string, db: SqlExecutor = sql): Promise<UnnamedItem | null> => {
   const [row] = await db<DbItem[]>`
     SELECT
       i.id,
@@ -2009,25 +2012,36 @@ export const get = async (params: { id: string } & Partial<ItemReading>, db: Sql
       i.created_at,
       i.updated_at
     FROM spaces.items i
-    WHERE i.id = ${params.id}
+    WHERE i.id = ${id}
   `;
 
   if (!row) return null;
 
   const item = mapToItem(row);
-  const [assignees, tags, blockerCounts, claims, reactions] = await Promise.all([
+  const [assignees, tags, blockerCounts, claims] = await Promise.all([
     getAssignees(item.id, db),
     getTags(item.id, db),
     getActiveBlockerCountsByItemIds([item.id], db),
-    getClaimsByItemIds([item.id], params.viewer?.locale ?? params.locale ?? null, db),
-    params.viewer ? getReactionsByItemIds([item.id], params.viewer) : null,
+    readClaims([item.id], db),
   ]);
   item.assignees = assignees;
   item.tags = tags;
   item.activeBlockerCount = blockerCounts.get(item.id) ?? 0;
-  item.claim = claims.get(item.id) ?? null;
-  if (reactions) item.reactions = reactions.get(item.id) ?? [];
+  item.claim = null;
+  return { item, claims };
+};
 
+const named = async ({ item, claims }: UnnamedItem, locale: string | null): Promise<SpaceItem> => ({
+  ...item,
+  claim: (await nameClaims(claims, locale)).get(item.id) ?? null,
+});
+
+/** Without a viewer and a language the item is only checked, and nobody reads the name in its claim. */
+export const get = async (params: { id: string } & Partial<ItemReading>): Promise<SpaceItem | null> => {
+  const [found, reactions] = await Promise.all([read(params.id), params.viewer ? getReactionsByItemIds([params.id], params.viewer) : null]);
+  if (!found) return null;
+  const item = await named(found, params.viewer?.locale ?? params.locale ?? null);
+  if (reactions) item.reactions = reactions.get(item.id) ?? [];
   return item;
 };
 
@@ -2268,7 +2282,8 @@ export const create = async (params: {
       await publishItemEvent(tx, "item.created", created.id, spaceId);
       await publishSpaceChange(tx, { type: "item.created", spaceId, itemId: created.id });
 
-      const item = await get({ id: created.id }, tx);
+      // Nobody holds a claim on a new item, so it needs no name.
+      const item = (await read(created.id, tx))?.item;
       if (!item) throw new Error("Failed to load created item");
       const publicItem = requestKey !== undefined || params.publicRequest ? (await projectItems([item], tx))[0]! : null;
       if (requestKey !== undefined)
@@ -2317,7 +2332,7 @@ export const update = async (params: {
   }
   // Before the transaction: on a cold cache the setting would take a second connection.
   const zones = await seriesZones(params.dateConfig);
-  const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
+  const result = await sql.begin(async (tx): Promise<MutationResult<UnnamedItem>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
     const leaving =
@@ -2651,17 +2666,15 @@ export const update = async (params: {
     if (completes && completed) await publishItemEvent(tx, "item.completed", id, current.spaceId);
     await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.updated", spaceId: current.spaceId, itemId: id });
     if (completes) await publishDependentsChange(tx, { spaceId: current.spaceId, blockerItemId: id });
-    return { ok: true, data: updated };
+    // The answer is what this change left, before anyone else can go on from it.
+    const item = await read(updated.id, tx);
+    if (!item) throw new Error("Failed to load updated item");
+    return { ok: true, data: item };
   });
   if (!result.ok) return result;
 
-  const item = await get({ id: result.data.id, locale: params.locale ?? null });
-  if (!item) {
-    return { ok: false, error: "Failed to load updated item", status: 500 };
-  }
-
   spacesLive.wake();
-  return { ok: true, data: item };
+  return { ok: true, data: await named(result.data, params.locale ?? null) };
 };
 
 /**
@@ -2676,7 +2689,14 @@ export const splitRecurring = async (params: {
 }): Promise<MutationResult<SpaceItem>> => {
   const zones = await seriesZones(params.dateConfig);
   const result = await withShortId("item", (shortId) =>
-    sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
+    sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
+      // The answer is what this change left, before anyone else can go on from it.
+      const load = async (id: string): Promise<MutationResult<SpaceItem>> => {
+        // An event never has a claim, so it needs no name.
+        const item = (await read(id, tx))?.item;
+        if (!item) throw new Error("Failed to load split series");
+        return { ok: true, data: item };
+      };
       const [source] = await tx<DbItem[]>`
       SELECT
         id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date, estimated_duration_minutes, priority,
@@ -2763,7 +2783,7 @@ export const splitRecurring = async (params: {
       `;
         await moveSeriesRows(tx, { seriesId: source.id, targetId: source.id, moved: plan.moved });
         await publishSpaceChange(tx, { type: "item.updated", spaceId: source.space_id, itemId: source.id });
-        return { ok: true, data: { id: source.id } };
+        return load(source.id);
       }
 
       await tx`
@@ -2835,16 +2855,11 @@ export const splitRecurring = async (params: {
       await publishItemEvent(tx, "item.created", created.id, source.space_id);
       await publishSpaceChange(tx, { type: "item.created", spaceId: source.space_id, itemId: created.id });
 
-      return { ok: true, data: { id: created.id } };
+      return load(created.id);
     }),
   );
-  if (!result.ok) return result;
-
-  const item = await get({ id: result.data.id });
-  if (!item) return { ok: false, error: "Failed to load split series", status: 500 };
-
-  spacesLive.wake();
-  return { ok: true, data: item };
+  if (result.ok) spacesLive.wake();
+  return result;
 };
 
 /** The series an event belongs to, locked for a change of its events. */

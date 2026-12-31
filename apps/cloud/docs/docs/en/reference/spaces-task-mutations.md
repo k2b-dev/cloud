@@ -128,8 +128,10 @@ Unkeyed REST requests retain their existing behavior and may duplicate on retry.
 
 CLI: `cld spaces add "Roadmap:Write notes" --request-key <stable-key>`.
 Without that flag, each CLI invocation generates a new key. Web create forms
-keep the key for a retry of unchanged input. The `spaces.task.create` Action
-uses the invocation's required idempotency key; repeat the same key and input.
+keep the key for every retry. If the person changed the input and the item of an
+earlier try is there, the form changes nothing and offers to open that item. The
+`spaces.task.create` Action uses the invocation's required idempotency key;
+repeat the same key and input.
 
 ## Read what changed
 

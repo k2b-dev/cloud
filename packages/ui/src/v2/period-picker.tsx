@@ -4,7 +4,7 @@ import { dateInputPattern, formatDateInput, parseDateInput } from "../inputs/dat
 import { isPeriodDay, periodKind } from "../inputs/period";
 import { useLocale } from "../intl/locale";
 import { addMonths, formatDate, formatDateRange, isISODate } from "./behavior/dates";
-import { type PopoverParts, usePopover } from "./behavior/overlays";
+import { type PopoverParts, usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { useDateMessages } from "./date-messages";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";

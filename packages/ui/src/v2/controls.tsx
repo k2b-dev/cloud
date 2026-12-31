@@ -17,10 +17,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
-import { dateInputWeekday, formatDateInput, parseDateInput } from "../inputs/date-input";
-import { dateKey, isCalendarDay, isDateKey } from "../inputs/date-picker";
 import { noteTouch } from "../internal/last-touch";
-import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { addressKey, scanAddresses } from "./addresses";
@@ -28,16 +25,17 @@ import { useCode } from "./behavior/code";
 import { useRating } from "./behavior/controls";
 import { useFilePick } from "./behavior/files";
 import { useListbox } from "./behavior/lists";
-import { usePopover } from "./behavior/overlays";
 import { colorCode, useColor, useRange } from "./behavior/pickers";
+import { usePopover } from "./behavior/popover";
 import { isModifier } from "./behavior/presses";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
-import { hourCycleOf, readTime, timeExample } from "./behavior/time-text";
 import { useTip } from "./behavior/tip";
 import { ActionButton, Button } from "./button";
+
+export type { ChoiceEnd, ChoiceLine } from "./choice-lines";
+
+import { type ChoiceEnd, ChoiceEnds, type ChoiceLine, ChoiceLines, detailed, lineIds } from "./choice-lines";
 import { useControlMessages } from "./control-messages";
-import { useDateMessages } from "./date-messages";
-import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
 import type { LookupFace, LookupItem } from "./list-query";
 import type { LookupLoad, LookupResolve } from "./lookup-search";
@@ -83,7 +81,7 @@ export type FieldIds = {
  * Why a field refused its text. Once the text is corrected the words are `settled`: they leave but keep their room, or
  * the button would move away from under the pointer that is about to press it.
  */
-type Refusal = { words: string; settled: boolean };
+export type Refusal = { words: string; settled: boolean };
 /** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
 export const FieldContext = createContext<FieldIds>();
 
@@ -2155,554 +2153,8 @@ const areaPercents = (attrs: Record<string, unknown>) => {
   return { saturation: Math.round(fraction("x") * 100), brightness: Math.round(fraction("y") * 100) };
 };
 
-/** What a `ref` of a `DateInput`, `TimeInput` or `DateTimeInput` can do. */
-export type TypedFieldHandle = {
-  /**
-   * Shows `value` again, in place of text the field did not take. Call it where a button of your own sets the value:
-   * the field cannot see that the page set the one it already had. A button of `Presets` does this by itself.
-   */
-  reset: () => void;
-};
-
-type TypedFieldRef = TypedFieldHandle | ((handle: TypedFieldHandle) => void);
-
 /** Counts the quick values pressed in the `Presets` around a control. */
-const PickedContext = createContext<() => number>();
-
-/**
- * What keeps a typed control from being saved, in `words`. Once the page asked, a control in a `Field` says it there;
- * without one, the browser says it at the focused control. Words that no longer apply leave and only hold their room,
- * and nothing is said again before the page asks again.
- */
-const createRefusal = (field: FieldIds | undefined, words: () => string | undefined, input: () => HTMLInputElement | undefined) => {
-  const [said, setSaid] = createSignal<Refusal>();
-  field?.refusal?.(said);
-  createRenderEffect(() => {
-    const now = words();
-    setSaid((last) => (last && last.words !== now ? { ...last, settled: true } : last));
-  });
-  return {
-    /** The words stand at the field now, so the control is marked with them. */
-    stands: () => said()?.settled === false,
-    say: (refused: boolean) => {
-      const now = refused ? words() : undefined;
-      setSaid(now === undefined ? undefined : { words: now, settled: false });
-      if (now && !field?.refusal && input() === document.activeElement) input()?.reportValidity();
-    },
-  };
-};
-
-/** The two ways a page says that its `value` counts although it is the one from before: a quick value, and the `ref`. */
-const hearReset = (ref: TypedFieldRef | undefined, reset: () => void) => {
-  if (typeof ref === "function") ref({ reset });
-  const picked = useContext(PickedContext);
-  if (picked) createEffect(on(picked, reset, { defer: true }));
-};
-
-export type DateInputProps = {
-  /** The id of the visible text input, for links and validation targets. */
-  id?: string;
-  /** The date as a date key ("2026-12-15") or as the locale writes it ("15/12/2026" in en-GB); the field shows the second. */
-  value?: string;
-  /**
-   * A picked or typed date as a date key ("2026-12-15"), or "" when the field was emptied. Typed text applies on Enter
-   * or when the field is left; text that is no date marks the field and applies nothing.
-   */
-  onInput?: (value: string) => void;
-  /**
-   * `false` when typed text is no date and is therefore not applied, `true` once it is right again: a date was typed or
-   * picked, the field was emptied, another `value` or `reset` of the `ref` replaced the text, or the field went away. It
-   * comes with Enter or when the field is left, before the click on a button acts. An empty field is right, also a
-   * required one.
-   */
-  onValidityChange?: (valid: boolean) => void;
-  /** The field's `reset`, for a button that sets the value the field already has. */
-  ref?: TypedFieldRef;
-  /** Show the short weekday beside a valid date. Editing and form submission stay numeric. */
-  weekday?: boolean;
-  /** A quiet example date while the field is empty. */
-  placeholder?: string;
-  /** The name a form sends the date key under; the field's name by default. */
-  name?: string;
-  /** A name when the date stands without a Field. */
-  label?: string;
-  /**
-   * The zone that says which day today is, for words such as "today" or "+3" and the calendar's today; "UTC" by
-   * default. Give the person's zone, the same on the server and in the island, as for `FilterBar`.
-   */
-  timeZone?: string;
-};
-
-/**
- * A date field: the date typed in the order of the locale ("24/11/2026" in en-GB, also "today", "+3", "Wed"), and the calendar
- * symbol at its end opens `DatePicker` below it. Picking a day fills the field and gives the focus back to it.
- */
-export const DateInput = (incoming: DateInputProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
-  const field = useField();
-  const locale = useLocale();
-  const t = useDateMessages();
-  // today in one zone on the server and in the browser, so "heute" names the same day on both sides
-  const today = () => dateKey(new Date(), { timeZone: props.timeZone ?? "UTC" });
-  /** A date key for a value, or `undefined` when it is no readable date (also a key of a day that does not exist). */
-  const keyOf = (value: string | undefined): string | undefined => {
-    if (!value) return undefined;
-    if (isDateKey(value)) return isCalendarDay(value) ? value : undefined;
-    const read = parseDateInput(value, { today: today(), locale: locale() });
-    return read.kind === "date" ? read.date : undefined;
-  };
-  const shown = (value: string | undefined) => (value && isCalendarDay(value) ? formatDateInput(value, locale()) : (value ?? ""));
-  // Without `onInput` the field keeps what was picked or typed itself, so it always shows the date it holds.
-  const [own, setOwn] = createSignal(props.value);
-  createRenderEffect(() => setOwn(props.value));
-  const [text, setText] = createSignal(shown(props.value));
-  const [unreadable, setUnreadable] = createSignal(false);
-  /** Someone changed the text and has not left the field yet. */
-  const [typing, setTyping] = createSignal(false);
-  // Another date takes the place of the text, also of one that was no date.
-  createRenderEffect(() => {
-    setText(shown(own()));
-    setUnreadable(false);
-    setTyping(false);
-  });
-  hearReset(props.ref, () => {
-    setOwn(props.value);
-    setText(shown(props.value));
-    setUnreadable(false);
-    setTyping(false);
-  });
-  // Keep the weekday outside the editable value so focus and selection never rewrite the input.
-  const weekdayId = createUniqueId();
-  const weekday = createMemo(() => {
-    if (!props.weekday || !text().trim() || text() !== shown(own())) return;
-    const key = keyOf(own());
-    return key ? dateInputWeekday(key, locale()) : undefined;
-  });
-  const [open, setOpen] = createSignal(false);
-  let input: HTMLInputElement | undefined;
-  // Keep native label activation for both authored and generated ids, even without browser code.
-  field?.labelFor?.(() => props.id ?? field.control);
-  const take = (key: string) =>
-    handover.now(() => {
-      setTyping(false);
-      setUnreadable(false);
-      setOwn(key);
-      setText(shown(key));
-      props.onInput?.(key);
-    });
-  const commit = (typed: string) => handover.now(() => read(typed));
-  const read = (typed: string) => {
-    setTyping(false);
-    if (!typed.trim()) {
-      // emptied, also from text that was no date
-      if (own() || unreadable()) take("");
-      return;
-    }
-    const key = keyOf(typed);
-    if (key === undefined) {
-      setUnreadable(true);
-      return;
-    }
-    if (key !== keyOf(own())) take(key);
-    else {
-      setUnreadable(false);
-      setText(shown(key));
-    }
-  };
-  /** What keeps a save from taking the field; the example is a date as this field shows it. */
-  const problem = () => (unreadable() ? t().unreadable({ example: formatDateInput("2026-11-24", locale()) }) : field?.missing?.());
-  const handover = createHandover(() => typing() || problem() !== undefined);
-  const refusal = createRefusal(field, problem, () => input);
-  reportValidity(
-    () => !unreadable(),
-    () => props.onValidityChange,
-    {
-      input: () => input,
-      settle: () => {
-        // a refused text may since say again what the field holds
-        if (unreadable() || text() !== shown(own())) commit(text());
-      },
-      accepts: () => !problem(),
-      say: refusal.say,
-      pending: handover.pending,
-    },
-  );
-  const popover = usePopover(() => ({ open: open(), onOpenChange: setOpen }));
-  const invalid = () => field?.invalid || unreadable() || refusal.stands();
-  // it makes the form invalid too, so it never sends the date the field held before, or none for half a moment
-  createEffect(() => input?.setCustomValidity(problem() ?? ""));
-  return (
-    <span class="k2-input" data-k2-part="DateInput" data-invalid={invalid() ? "" : undefined}>
-      <Show when={weekday()}>{(day) => <span id={weekdayId}>{day()},</span>}</Show>
-      <input
-        ref={input}
-        id={props.id ?? field?.control}
-        type="text"
-        inputmode="numeric"
-        autocomplete="off"
-        value={text()}
-        placeholder={props.placeholder}
-        aria-label={field?.label ? undefined : props.label}
-        aria-labelledby={field?.label}
-        aria-invalid={invalid() ? "true" : undefined}
-        aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
-        title={invalid() ? problem() : undefined}
-        required={field?.required || undefined}
-        onInput={(event) => {
-          setText(event.currentTarget.value);
-          setTyping(text() !== shown(own()));
-        }}
-        onChange={(event) => commit(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !isComposingKey(event)) commit(event.currentTarget.value);
-          if (event.key === "ArrowDown" && event.altKey) {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-      />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={keyOf(own()) ?? own() ?? ""} />}</Show>
-      <span class="k2-input-end">
-        <popover.Trigger
-          class="k2-btn"
-          data-k2-part="Button"
-          data-variant="ghost"
-          data-icon-only=""
-          aria-label={t().openCalendar}
-          data-k2-tip={tipText()}
-        >
-          <Icon name="calendar" />
-        </popover.Trigger>
-      </span>
-      <popover.Popup class="k2-pop k2-dpop" data-k2-part="Popover" side="bottom" align="end" sideOffset={4} collisionPadding={8}>
-        <DatePicker
-          value={keyOf(own())}
-          timeZone={props.timeZone ?? "UTC"}
-          label={props.label}
-          autoFocus
-          onPick={(key) => {
-            take(key);
-            setOpen(false);
-            input?.focus({ preventScroll: true });
-          }}
-        />
-      </popover.Popup>
-    </span>
-  );
-};
-
-export type TimeInputProps = {
-  /** The time of day as "HH:MM" on the 24-hour clock ("09:30"); "" or left out while there is none. */
-  value?: string;
-  /**
-   * A typed time as "HH:MM", or "" when the field was emptied. Typed text applies on Enter or when the field is left;
-   * an arrow key applies at once. Text that is no time marks the field and applies nothing.
-   */
-  onInput?: (value: string) => void;
-  /**
-   * `false` when typed text is no time and is therefore not applied, `true` once it is right again, as in `DateInput`.
-   * A disabled field is right.
-   */
-  onValidityChange?: (valid: boolean) => void;
-  /** The field's `reset`, for a button that sets the value the field already has. */
-  ref?: TypedFieldRef;
-  /**
-   * The end of a span of a day, such as opening hours until midnight: "24" or "24:00" is the midnight that ends the
-   * day and applies as "24:00". Without it a time runs from 00:00 to 23:59.
-   */
-  dayEnd?: boolean;
-  /** The minutes the Up and Down keys move the time, on a grid of them; 15 by default. */
-  step?: number;
-  /** A quiet example time while the field is empty, such as "09:00". */
-  placeholder?: string;
-  /** The name a form sends the "HH:MM" value under; the field's name by default. */
-  name?: string;
-  /** A name when the time stands without a Field. */
-  label?: string;
-  disabled?: boolean;
-};
-
-const DAY_MINUTES = 24 * 60;
-const minutesOf = (value: string) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
-const hhmm = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-/** "24", "24:00", "2400": the midnight that ends a day. */
-const dayEndText = /^24(?:\s*[:.h]?\s*0{1,2})?(?:\s*uhr)?$/i;
-
-/**
- * A time of day: typed as people write it ("9", "930", "9:30", "2:30 pm"), shown as the locale writes it
- * ("09:30", "9:30 AM"), sent as "HH:MM". Up and Down move it by `step` minutes. It has the metrics of `Input`, and the
- * phone offers digits where the locale's clock needs none of its words.
- */
-export const TimeInput = (incoming: TimeInputProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
-  const field = useField();
-  const locale = useLocale();
-  const t = useDateMessages();
-  /** The "HH:MM" a text means, or `undefined` when it is no time. */
-  const keyOf = (text: string): string | undefined => {
-    const typed = text.trim();
-    if (!typed) return undefined;
-    if (props.dayEnd && dayEndText.test(typed)) return "24:00";
-    return readTime(typed, locale());
-  };
-  const shown = (value: string | undefined) => {
-    if (!value || !/^\d{2}:\d{2}$/.test(value)) return value ?? "";
-    if (value === "24:00") return value;
-    const [hour = 0, minute = 0] = value.split(":").map(Number);
-    return new Intl.DateTimeFormat(locale(), {
-      hour: hourCycleOf(locale()) === 12 ? "numeric" : "2-digit",
-      minute: "2-digit",
-      hourCycle: hourCycleOf(locale()) === 12 ? "h12" : "h23",
-      numberingSystem: "latn",
-      timeZone: "UTC",
-    }).format(Date.UTC(2000, 0, 1, hour, minute));
-  };
-  // Without `onInput` the field keeps what was typed itself, so it always shows the time it holds.
-  const [own, setOwn] = createSignal(props.value ?? "");
-  createRenderEffect(() => setOwn(props.value ?? ""));
-  const [text, setText] = createSignal(shown(props.value));
-  const [unreadable, setUnreadable] = createSignal(false);
-  /** Someone changed the text and has not left the field yet. */
-  const [typing, setTyping] = createSignal(false);
-  // Another time takes the place of the text, also of one that was no time.
-  createRenderEffect(() => {
-    setText(shown(own()));
-    setUnreadable(false);
-    setTyping(false);
-  });
-  hearReset(props.ref, () => {
-    setOwn(props.value ?? "");
-    setText(shown(props.value));
-    setUnreadable(false);
-    setTyping(false);
-  });
-  let input: HTMLInputElement | undefined;
-  const take = (value: string) =>
-    handover.now(() => {
-      setTyping(false);
-      setUnreadable(false);
-      setOwn(value);
-      setText(shown(value));
-      props.onInput?.(value);
-    });
-  const commit = (typed: string) => handover.now(() => read(typed));
-  const read = (typed: string) => {
-    setTyping(false);
-    if (!typed.trim()) {
-      if (own()) take("");
-      setUnreadable(false);
-      return;
-    }
-    const value = keyOf(typed);
-    if (value === undefined) return setUnreadable(true);
-    if (value !== own()) take(value);
-    else {
-      setUnreadable(false);
-      setText(shown(value));
-    }
-  };
-  /** Up and Down: the next line of the grid of `step` minutes, within the day; the end of the day only with `dayEnd`. */
-  const move = (direction: 1 | -1) => {
-    const from = keyOf(text()) ?? (own() || undefined);
-    if (from === undefined) return;
-    const step = Math.max(1, props.step ?? 15);
-    const minutes = minutesOf(from);
-    const next = direction > 0 ? Math.floor(minutes / step) * step + step : Math.ceil(minutes / step) * step - step;
-    if (next < 0 || next > (props.dayEnd ? DAY_MINUTES : DAY_MINUTES - 1)) return;
-    take(hhmm(next));
-  };
-  /** What keeps a save from taking the field. */
-  const problem = () => (unreadable() ? t().timeUnreadable({ example: timeExample(locale()) }) : field?.missing?.());
-  const handover = createHandover(() => !props.disabled && (typing() || problem() !== undefined));
-  const refusal = createRefusal(field, problem, () => input);
-  reportValidity(
-    () => Boolean(props.disabled) || !unreadable(),
-    () => props.onValidityChange,
-    {
-      input: () => input,
-      settle: () => {
-        // a refused text may since say again what the field holds
-        if (unreadable() || text() !== shown(own())) commit(text());
-      },
-      accepts: () => Boolean(props.disabled) || !problem(),
-      say: refusal.say,
-      pending: handover.pending,
-    },
-  );
-  const invalid = () => field?.invalid || unreadable() || refusal.stands();
-  // it makes the form invalid too, so it never sends the time the field held before, or none for half a moment
-  createEffect(() => input?.setCustomValidity(problem() ?? ""));
-  return (
-    <span
-      class="k2-input"
-      data-k2-part="TimeInput"
-      data-invalid={invalid() ? "" : undefined}
-      data-disabled={props.disabled ? "" : undefined}
-    >
-      <input
-        ref={input}
-        id={field?.control}
-        type="text"
-        // a 24-hour clock needs only digits; a 12-hour one also its "am" and "pm"
-        inputmode={hourCycleOf(locale()) === 12 ? "text" : "numeric"}
-        autocomplete="off"
-        value={text()}
-        placeholder={props.placeholder}
-        disabled={props.disabled}
-        aria-label={field?.label ? undefined : props.label}
-        aria-invalid={invalid() ? "true" : undefined}
-        aria-describedby={field?.described}
-        title={invalid() ? problem() : undefined}
-        required={field?.required || undefined}
-        onInput={(event) => {
-          setText(event.currentTarget.value);
-          setTyping(text() !== shown(own()));
-        }}
-        onChange={(event) => commit(event.currentTarget.value)}
-        onKeyDown={(event) => {
-          if (isComposingKey(event)) return;
-          if (event.key === "Enter") commit(event.currentTarget.value);
-          if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.altKey && !props.disabled) {
-            event.preventDefault();
-            move(event.key === "ArrowUp" ? 1 : -1);
-          }
-        }}
-      />
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={own()} />}</Show>
-    </span>
-  );
-};
-
-export type DateTimeInputProps = {
-  /** The moment as a wall time "YYYY-MM-DDTHH:MM" ("2026-12-01T09:30"); "" or left out while there is none. */
-  value?: string;
-  /**
-   * The day and the time as "YYYY-MM-DDTHH:MM" once both are there, "" while one of them is missing. With only one part
-   * a `<form>` is not sent and `createTypedFields().check()` says `false`: the field asks for the other part. With both
-   * parts empty "" means that there is no moment.
-   */
-  onInput?: (value: string) => void;
-  /**
-   * `false` while the day or the time holds typed text that is none and is therefore not applied, `true` once both are
-   * right again, as in `DateInput`. A part that is missing is not wrong: `onInput` says "" for it.
-   */
-  onValidityChange?: (valid: boolean) => void;
-  /** The field's `reset`, for a button that sets the value the field already has, also "" while a part is missing. */
-  ref?: TypedFieldRef;
-  /**
-   * The time may stay open, as in a deadline: a day alone is a value too, "YYYY-MM-DD", and the empty time says "Time".
-   * A time typed without a day takes today; without its day a time goes too.
-   */
-  timeOptional?: boolean;
-  /** The zone that says which day "today" is in the day's field; "UTC" by default, as for `DateInput`. */
-  timeZone?: string;
-  /** The name a form sends the "YYYY-MM-DDTHH:MM" value under; the field's name by default. */
-  name?: string;
-  /** A name when it stands without a Field. */
-  label?: string;
-};
-
-/**
- * A moment as a day and a time side by side under one label, such as "From" of a span: a `DateInput` and a `TimeInput`
- * that the field's label names as one group ("Date" and "Time" name each part), also side by side on the phone.
- */
-export const DateTimeInput = (incoming: DateTimeInputProps) => {
-  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
-  const props = safeProps(incoming);
-  const field = useField();
-  field?.group();
-  const t = useDateMessages();
-  const split = (value: string | undefined) => {
-    const [date = "", time = ""] = (value ?? "").split("T");
-    return { date, time: time.slice(0, 5) };
-  };
-  const [parts, setParts] = createSignal(split(props.value));
-  const joined = () => {
-    const { date, time } = parts();
-    if (date && time) return `${date}T${time}`;
-    return props.timeOptional ? date : "";
-  };
-  // a value from outside replaces the parts, but not the "" that only says one part is still missing
-  createRenderEffect(() => {
-    const value = props.value ?? "";
-    if (value !== untrack(joined)) setParts(split(value));
-  });
-  let dayField: TypedFieldHandle | undefined;
-  let timeField: TypedFieldHandle | undefined;
-  hearReset(props.ref, () => {
-    setParts(split(props.value));
-    dayField?.reset();
-    timeField?.reset();
-  });
-  const [dayRight, setDayRight] = createSignal(true);
-  const [timeRight, setTimeRight] = createSignal(true);
-  const set = (next: { date?: string; time?: string }) => {
-    const now = { ...parts(), ...next };
-    // a day that is no date is not missing: today would take the place of what was typed
-    if (props.timeOptional && !now.date && dayRight())
-      setParts(next.time ? { date: dateKey(new Date(), { timeZone: props.timeZone ?? "UTC" }), time: next.time } : { date: "", time: "" });
-    else setParts(now);
-    props.onInput?.(joined());
-  };
-  reportValidity(
-    () => dayRight() && timeRight(),
-    () => props.onValidityChange,
-  );
-  /** The part that is empty beside a filled one. While a part holds text that is none, that text comes first. */
-  const missing = () => {
-    const { date, time } = parts();
-    if (props.timeOptional || !dayRight() || !timeRight() || !date === !time) return undefined;
-    return date ? "time" : "day";
-  };
-  // Each part is named by its own word, as the field's label names the pair: of the field it takes only the error.
-  const part = (words: () => string | undefined): FieldIds => ({
-    control: createUniqueId(),
-    get invalid() {
-      return field?.invalid ?? false;
-    },
-    required: false,
-    group: () => {},
-    named: () => {},
-    refusal: field?.refusal,
-    missing: words,
-  });
-  const day = part(() => (missing() === "day" ? t().dayMissing : undefined));
-  const time = part(() => (missing() === "time" ? t().timeMissing : undefined));
-  return (
-    <span
-      class="k2-dtinput"
-      data-k2-part="DateTimeInput"
-      role="group"
-      aria-labelledby={field?.label}
-      aria-label={field?.label ? undefined : props.label}
-      aria-describedby={field?.described}
-    >
-      <FieldContext.Provider value={day}>
-        <DateInput
-          ref={dayField}
-          value={parts().date}
-          onInput={(date) => set({ date })}
-          onValidityChange={setDayRight}
-          timeZone={props.timeZone}
-          label={t().day}
-        />
-      </FieldContext.Provider>
-      <FieldContext.Provider value={time}>
-        <TimeInput
-          ref={timeField}
-          value={parts().time}
-          onInput={(time) => set({ time })}
-          onValidityChange={setTimeRight}
-          label={t().time}
-          placeholder={props.timeOptional ? t().time : undefined}
-        />
-      </FieldContext.Provider>
-      <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>
-    </span>
-  );
-};
+export const PickedContext = createContext<() => number>();
 
 export type CheckProps = {
   /** The words beside the box; they say what is turned on. */
@@ -2926,10 +2378,10 @@ export type ChoiceOption =
       short?: string;
       /** The sign of the option in a `cards` choice, before its words, such as a template's symbol in its colour. */
       mark?: Pick<MarkProps, "icon" | "color">;
-      /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
+      /** One quiet line under the words, not in a row of chips: what the option holds, such as a template's tables. */
       meta?: string;
       /**
-       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * The other line `meta` can show, such as when an option below changes what the choice does: the option keeps the
        * height of the longer one, so nothing below it moves. Only the line shown is heard.
        */
       reserve?: string;
@@ -2939,6 +2391,8 @@ export type ChoiceOption =
        * same. Every option has one, or none has; it takes the place of `mark`.
        */
       picture?: JSX.Element;
+      // an option that holds more is a ChoiceDetailedOption
+      end?: never;
     };
 
 export type ChoiceProps = {
@@ -2946,7 +2400,10 @@ export type ChoiceProps = {
   id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
-  /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
+  /**
+   * The few options, all visible: words, a value with its words (and a `person` whose face leads them), or, without
+   * `inline`, a `ChoiceDetailedOption` with an amount or stronger words.
+   */
   options: readonly ChoiceOption[];
   /**
    * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
@@ -2992,12 +2449,58 @@ export type ChoiceProps = {
 );
 
 /**
+ * An option that shows more than its words and one quiet line: what people compare, or what they should notice. As
+ * points, as boxes and as `cards`; a row of `inline` chips has no room for it.
+ */
+export type ChoiceDetailedOption = {
+  /** What the form sends and `onChange` gets. */
+  value: string;
+  /** The words of the option, which also name it. */
+  label: string;
+  /** A person whose face leads the words, not on `cards`. */
+  person?: Person;
+  /** The sign of the option in a `cards` choice, before its words. */
+  mark?: Pick<MarkProps, "icon" | "color">;
+  /**
+   * One quiet line under the words. Where people should notice something in it, such as another address,
+   * `{ icon, strong, text }` leads the line with stronger words that say what is different.
+   */
+  meta?: ChoiceLine;
+  /** The other line `meta` can show: the option keeps the height of the longer one. Only the line shown is heard. */
+  reserve?: ChoiceLine;
+} & (
+  | {
+      /**
+       * What people compare before they choose, at the end of the option, such as an amount, with a quiet line below it.
+       * Where one option has no room for it beside its words, it stands below them in every option.
+       */
+      end?: ChoiceEnd;
+      picture?: never;
+    }
+  | {
+      /** A picture above the words in a `cards` choice, as in a `ChoiceOption`; it takes the place of an `end`. */
+      picture?: JSX.Element;
+      end?: never;
+    }
+);
+
+type WithDetails<Props> = Props extends unknown
+  ? Omit<Props, "options" | "inline"> & { options: readonly (ChoiceOption | ChoiceDetailedOption)[]; inline?: false }
+  : never;
+/** The props of a `Choice` with a `ChoiceDetailedOption` among its options: those of every choice, but no `inline`. */
+export type ChoiceDetailedProps = WithDetails<ChoiceProps>;
+
+/**
  * A few visible options, one of which is chosen: round points, each on one 20 px text line; with `multiple` boxes,
  * several of which are chosen. An option for a person leads with their face (20 px), and is named by its words alone.
  * With a `label` and no Field around it, it stands in a field of its own, so its question is visible and names the
  * group.
  */
-export const Choice = (incoming: ChoiceProps) => {
+export const Choice: {
+  // the last one is what a wrapper reads (`ComponentProps`) and what the documentation lists
+  (props: ChoiceDetailedProps): JSX.Element;
+  (props: ChoiceProps): JSX.Element;
+} = (incoming: ChoiceProps | ChoiceDetailedProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   if (!useField() && props.label !== undefined)
@@ -3009,7 +2512,7 @@ export const Choice = (incoming: ChoiceProps) => {
   return <ChoiceGroup {...props} />;
 };
 
-const ChoiceGroup = (props: ChoiceProps) => {
+const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
   const field = useField();
   field?.group();
   const t = useControlMessages();
@@ -3018,8 +2521,15 @@ const ChoiceGroup = (props: ChoiceProps) => {
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
   // read once: an option may bring JSX, its picture
-  const options = createMemo(() => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option)));
-  const pictures = () => cards() && options().some((option) => "picture" in option && option.picture !== undefined);
+  const options = createMemo(() =>
+    props.options.map((option): ChoiceDetailedOption & { short?: string } =>
+      typeof option === "string" ? { value: option, label: option } : option,
+    ),
+  );
+  const pictures = () => cards() && options().some((option) => option.picture !== undefined);
+  const ends = createMemo(() => !inline() && options().some((option) => option.end !== undefined));
+  /** The options hold more than their words, so each needs its own room. */
+  const lines = () => !inline() && options().some((option) => detailed(option) || (!cards() && !!option.meta));
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -3039,6 +2549,20 @@ const ChoiceGroup = (props: ChoiceProps) => {
     }
   };
   let group: HTMLDivElement | undefined;
+  // A browser keeps one mark among points of one name. When the list and the value change at once, the new point can
+  // come in with its mark, then the old one is moved, takes the mark and gives it up. With the rows in place, the
+  // chosen point gets it back. A mark that is there stays: a person may have pressed that point.
+  createEffect(
+    on(
+      chosen,
+      ([value]) => {
+        if (props.multiple || !group || group.querySelector("input.k2-mark-input:checked")) return;
+        for (const input of group.querySelectorAll<HTMLInputElement>("input.k2-mark-input"))
+          if (input.value === value) input.checked = true;
+      },
+      { defer: true },
+    ),
+  );
   const onReset = (event: Event) => {
     if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
     setOwn(initial);
@@ -3057,6 +2581,105 @@ const ChoiceGroup = (props: ChoiceProps) => {
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
   });
+  // new rows for each of the two places below: a browser takes the mark off a point that moves while another one has it
+  const rows = () => (
+    <For each={options()}>
+      {(option, index) => {
+        const on = () => chosen().includes(option.value);
+        const lineId = createUniqueId();
+        /** Its name is its words alone: what stands with them describes it. */
+        const described = () => cards() || detailed(option) || (!inline() && !!option.meta);
+        const box = (id: string) => (
+          <input
+            class="k2-mark-input"
+            type={props.multiple ? "checkbox" : "radio"}
+            name={props.name}
+            value={option.value}
+            checked={on()}
+            aria-invalid={field?.invalid ? "true" : undefined}
+            aria-label={described() ? option.label : undefined}
+            aria-describedby={[...(described() ? lineIds(option, id) : []), field?.described].filter(Boolean).join(" ") || undefined}
+            // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
+            // so the form asks for one, and no box sounds mandatory on its own
+            required={(field?.required && !props.multiple) || undefined}
+            ref={(input: HTMLInputElement) => {
+              input.defaultChecked = initial.includes(option.value);
+              // the box that is first now: options that change their order hand the sentence on
+              if (props.multiple)
+                createRenderEffect(() =>
+                  input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
+                );
+            }}
+            disabled={props.disabled}
+            onChange={(event) => choose(option.value, event.currentTarget.checked)}
+          />
+        );
+        if (cards()) {
+          const { mark, picture } = option;
+          const content = {
+            // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+            ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
+            label: option.label,
+            get description() {
+              return !detailed(option) && typeof option.meta === "string" ? option.meta : undefined;
+            },
+            reserve: typeof option.reserve === "string" ? option.reserve : undefined,
+            get disabled() {
+              return props.disabled;
+            },
+          };
+          return (
+            <TileOption
+              checked={on()}
+              content={content}
+              lines={(id) => (
+                <Show when={detailed(option)}>
+                  <ChoiceLines option={option} id={id} />
+                </Show>
+              )}
+              input={box}
+            />
+          );
+        }
+        return (
+          <Show
+            when={inline()}
+            fallback={
+              // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
+              <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
+                <ChoiceMark checked={on()} checkbox={props.multiple}>
+                  {box(lineId)}
+                </ChoiceMark>
+                <Show when={option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
+                <Show when={described()} fallback={<span class="k2-choice-text">{option.label}</span>}>
+                  <span class="k2-choice-copy">
+                    <span class="k2-choice-text">{option.label}</span>
+                    <ChoiceLines option={option} id={lineId} />
+                  </span>
+                </Show>
+              </label>
+            }
+          >
+            {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
+            {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
+            <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
+              {box(lineId)}
+              <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
+                <Show when={option.short} fallback={option.label}>
+                  {(short) => (
+                    <>
+                      <span aria-hidden="true">{short()}</span>
+                      <span class="k2-hidden-text">{option.label}</span>
+                    </>
+                  )}
+                </Show>
+              </span>
+            </label>
+          </Show>
+        );
+      }}
+    </For>
+  );
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
@@ -3073,85 +2696,14 @@ const ChoiceGroup = (props: ChoiceProps) => {
       data-wide={inline() && props.wide ? "" : undefined}
       data-cards={cards() ? String(options().length) : undefined}
       data-pictures={pictures() ? String(options().length) : undefined}
+      data-lines={lines() ? "" : undefined}
+      data-ends={ends() ? (options().some((option) => (cards() ? option.mark : option.person)) ? "lead" : "") : undefined}
     >
-      <For each={options()}>
-        {(option, index) => {
-          const on = () => chosen().includes(option.value);
-          const box = (description?: string) => (
-            <input
-              class="k2-mark-input"
-              type={props.multiple ? "checkbox" : "radio"}
-              name={props.name}
-              value={option.value}
-              checked={on()}
-              aria-invalid={field?.invalid ? "true" : undefined}
-              aria-label={cards() ? option.label : undefined}
-              aria-describedby={
-                ["meta" in option && option.meta ? description : undefined, field?.described].filter(Boolean).join(" ") || undefined
-              }
-              // points: the group is required; boxes: while none is chosen the first one says "choose at least one",
-              // so the form asks for one, and no box sounds mandatory on its own
-              required={(field?.required && !props.multiple) || undefined}
-              ref={(input: HTMLInputElement) => {
-                input.defaultChecked = initial.includes(option.value);
-                // the box that is first now: options that change their order hand the sentence on
-                if (props.multiple)
-                  createRenderEffect(() =>
-                    input.setCustomValidity(index() === 0 && field?.required && chosen().length === 0 ? t().chooseOne : ""),
-                  );
-              }}
-              disabled={props.disabled}
-              onChange={(event) => choose(option.value, event.currentTarget.checked)}
-            />
-          );
-          if (cards()) {
-            const mark = "mark" in option ? option.mark : undefined;
-            const picture = "picture" in option ? option.picture : undefined;
-            const content = {
-              // a card without a sign brings no empty place for one, so its words keep the distance to the edge
-              ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
-              label: option.label,
-              description: "meta" in option ? option.meta : undefined,
-              reserve: "reserve" in option ? option.reserve : undefined,
-              get disabled() {
-                return props.disabled;
-              },
-            };
-            return <TileOption checked={on()} content={content} input={box} />;
-          }
-          return (
-            <Show
-              when={inline()}
-              fallback={
-                // biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label
-                <label class="k2-choice" data-disabled={props.disabled ? "" : undefined}>
-                  <ChoiceMark checked={on()} checkbox={props.multiple}>
-                    {box()}
-                  </ChoiceMark>
-                  <Show when={"person" in option && option.person}>{(person) => <Avatar {...person()} decorative />}</Show>
-                  <span class="k2-choice-text">{option.label}</span>
-                </label>
-              }
-            >
-              {/* a chip to press: the box lies over it unseen, so keys, the form and assistive technology keep the box */}
-              {/* biome-ignore lint/a11y/noLabelWithoutControl: box() renders the input inside the label */}
-              <label class="k2-choice-chip" data-disabled={props.disabled ? "" : undefined}>
-                {box()}
-                <span class="k2-chip" data-kind="control" data-pressed={on() ? "" : undefined}>
-                  <Show when={"short" in option && option.short} fallback={option.label}>
-                    {(short) => (
-                      <>
-                        <span aria-hidden="true">{short()}</span>
-                        <span class="k2-hidden-text">{option.label}</span>
-                      </>
-                    )}
-                  </Show>
-                </span>
-              </label>
-            </Show>
-          );
-        }}
-      </For>
+      <Show when={ends()} fallback={rows()}>
+        <ChoiceEnds options={options()} cards={cards()}>
+          {rows()}
+        </ChoiceEnds>
+      </Show>
     </div>
   );
 };

@@ -14,6 +14,7 @@ import {
   formatFileViewSize,
   getFileViewPreviewKind,
   lightboxRenderers,
+  Placeholder,
   prompts,
   toast,
   useLocale,
@@ -22,6 +23,7 @@ import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, lazy, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { CreateAttachmentLinkInput, CreatedAttachmentLink } from "../../contracts";
+import type { MessageAttachmentsState } from "../../service/message-text-state";
 import { readApiError } from "./api-response";
 import { promptAttachmentLinkOptions } from "./attachment-link-ui";
 import { mailMessageMessages } from "./mail-message-messages";
@@ -148,6 +150,10 @@ export default function MailMessageAttachments(props: {
   mailboxId: string;
   messageId: string;
   attachments: Attachment[];
+  /** Until the attachments are loaded, their tiles name them and say so, and offer nothing that needs the file. */
+  state: MessageAttachmentsState;
+  /** Loads failed attachments again; without it, the failure stands without a way to repeat it. */
+  onRetry?: { run: () => void; busy: boolean; unavailable: boolean };
   canShare?: boolean;
   /** The name of the ZIP with all attachments, such as the conversation's subject. */
   archiveName?: string;
@@ -162,11 +168,13 @@ export default function MailMessageAttachments(props: {
   const baseUrl = (attachment: Attachment) =>
     `/api/mail/mailboxes/${props.mailboxId}/messages/${props.messageId}/attachments/${attachment.id}`;
   const fileName = (attachment: Attachment) => attachment.filename ?? messages().attachment;
-  const meta = (attachment: Attachment) =>
-    [
-      fileKindLabel({ name: fileName(attachment), mediaType: attachment.contentType }, locale()),
-      formatFileViewSize(attachment.sizeBytes, locale()),
-    ].join(" · ");
+  // The tile has room for two facts: the state of a file that is not there matters more than its type.
+  const meta = (attachment: Attachment) => {
+    const size = formatFileViewSize(attachment.sizeBytes, locale());
+    if (props.state !== "complete")
+      return `${size} · ${props.state === "loading" ? messages().attachmentLoading : messages().attachmentMissing}`;
+    return `${fileKindLabel({ name: fileName(attachment), mediaType: attachment.contentType }, locale())} · ${size}`;
+  };
   // Without a conversation Lightbox, the message's attachments open in their own, so the arrow keys step through them.
   const [shown, setShown] = createSignal<number | null>(null);
   const lightboxItems = createMemo(() =>
@@ -279,8 +287,9 @@ export default function MailMessageAttachments(props: {
               <button
                 type="button"
                 class="mail-attachment-tile__open"
+                disabled={props.state !== "complete"}
                 aria-busy={opening() === attachment.id ? "true" : undefined}
-                aria-label={`${reader().openAttachment({ name: fileName(attachment) })}, ${meta(attachment)}`}
+                aria-label={`${props.state === "complete" ? reader().openAttachment({ name: fileName(attachment) }) : fileName(attachment)}, ${meta(attachment)}`}
                 onClick={() => openAttachment(attachment)}
                 onPointerEnter={() => canPreviewAttachment(attachment) && preloadAttachmentLightbox()}
                 onFocus={() => canPreviewAttachment(attachment) && preloadAttachmentLightbox()}
@@ -299,22 +308,24 @@ export default function MailMessageAttachments(props: {
                   <span class="mail-attachment-tile__meta">{meta(attachment)}</span>
                 </span>
               </button>
-              <Dropdown.Root position="bottom-left" width="15rem" items={tileMenu(attachment)}>
-                <Dropdown.Trigger
-                  iconOnly
-                  size="xs"
-                  type="button"
-                  variant="ghost"
-                  class="mail-attachment-tile__menu"
-                  label={reader().attachmentActions({ name: fileName(attachment) })}
-                >
-                  <i class="ti ti-dots" aria-hidden="true" />
-                </Dropdown.Trigger>
-              </Dropdown.Root>
+              <Show when={props.state === "complete"}>
+                <Dropdown.Root position="bottom-left" width="15rem" items={tileMenu(attachment)}>
+                  <Dropdown.Trigger
+                    iconOnly
+                    size="xs"
+                    type="button"
+                    variant="ghost"
+                    class="mail-attachment-tile__menu"
+                    label={reader().attachmentActions({ name: fileName(attachment) })}
+                  >
+                    <i class="ti ti-dots" aria-hidden="true" />
+                  </Dropdown.Trigger>
+                </Dropdown.Root>
+              </Show>
             </li>
           )}
         </For>
-        <Show when={props.attachments.length > 1}>
+        <Show when={props.state === "complete" && props.attachments.length > 1}>
           <li class="mail-attachment-tiles__all">
             <Button
               type="button"
@@ -337,6 +348,28 @@ export default function MailMessageAttachments(props: {
           </li>
         </Show>
       </ul>
+      <Show when={props.state !== "complete"}>
+        <div role="status" data-mail-attachments-state={props.state}>
+          <Placeholder
+            variant="inline"
+            state={props.state === "failed" ? "error" : props.state === "loading" ? "loading" : "empty"}
+            description={
+              props.state === "loading"
+                ? messages().attachmentsLoading
+                : props.state === "too_large"
+                  ? messages().attachmentsTooLarge
+                  : props.onRetry?.unavailable
+                    ? messages().attachmentsUnavailable
+                    : messages().attachmentsLoadFailed
+            }
+            inlineAction={
+              props.state === "failed" && props.onRetry
+                ? { label: messages().retryBody, busy: props.onRetry.busy, onClick: props.onRetry.run }
+                : undefined
+            }
+          />
+        </div>
+      </Show>
       <Show when={shown() !== null && lightboxItems().length > 0}>
         <AttachmentLightbox
           renderers={lightboxRenderers}

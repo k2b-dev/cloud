@@ -383,6 +383,9 @@ describe("Markdown PDF renderer", () => {
       expect(html).toContain('.k2b-notice-card[data-tone="warning"] { --notice-tint:');
     }
     expect(buildMarkdownPdfHtml({ markdown: ":::note\nPlain\n:::" })).toContain('<span class="k2b-sr-only">Note: </span>');
+    const important = buildMarkdownPdfHtml({ markdown: "> [!important]\n> Bring <the> list." });
+    expect(important).toContain(renderMarkdownInfoBlock({ type: "note", word: "important", bodyHtml: "<p>Bring &lt;the&gt; list.</p>\n" }));
+    expect(important).toContain('.k2b-notice-card[data-tone="important"] { --notice-tint:');
   });
 
   test("rejects empty input, invalid CSS, remote CSS resources, and oversized CSS", () => {

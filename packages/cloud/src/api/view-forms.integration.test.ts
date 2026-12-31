@@ -3,7 +3,8 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { valkeySuite } from "../../../../scripts/fixtures/test-infra";
 import { person } from "../_internal/define-app.test-fixture";
-import type { ViewForm } from "../blocks";
+import type { FormFieldError, ViewForm } from "../blocks";
+import { resultForViewLevel } from "../blocks/view-level";
 import type { CapabilityActionManifest } from "../contracts/capabilities";
 import type { CapabilityActionPolicy } from "../contracts/capability-calls";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
@@ -157,6 +158,67 @@ suite("issued view submissions", () => {
       target: { type: "demo.item", id: "i1" },
     });
     expect(calls[0]?.request.headers.has("idempotency-key")).toBe(false);
+  });
+  test("a page that names no level gets a form with a date as text; days and moments reach the app in one form each", async () => {
+    const asked: (number | undefined)[] = [];
+    const dated: ViewForm = {
+      ...form,
+      input: {},
+      fields: [
+        { kind: "date", name: "day", label: "Day", required: true, min: "2027-02-01", max: "2027-02-28" },
+        { kind: "datetime", name: "pickup", label: "Pick-up", min: "2027-02-01T09:00+01:00", max: "2027-02-28T17:00Z" },
+      ],
+    };
+    const routes = createSearchPreviewRoutes(
+      {
+        authenticate,
+        getCapability: async () => app,
+        getApp,
+        dispatch: async ({ viewLevel }) => {
+          asked.push(viewLevel);
+          return Response.json(resultForViewLevel({ data: {}, view: { version: 1, blocks: [dated] } }, viewLevel ?? 1));
+        },
+      },
+      8000,
+    );
+    const preview = async (level?: string) =>
+      (await routes.request("/search/preview?type=demo.item&id=i1", { headers: level ? { "x-cloud-view-level": level } : {} })).json();
+    const older = await preview();
+    expect(older).toMatchObject({ view: { blocks: [{ kind: "Text", text: expect.stringContaining("Pick-up (datetime): —") }] } });
+    expect(older).not.toHaveProperty("formId");
+    const { formId: id } = z.object({ formId: z.uuid() }).parse(await preview("3"));
+    expect(asked).toEqual([2, 3]);
+
+    const { submit, calls } = fixture(changed({ silent: "shared" }, { approval: "rememberable" }));
+    // what no browser sends: Core says which field, and nothing reaches the app
+    const refused: [Record<string, unknown>, Record<string, FormFieldError>][] = [
+      [{}, { day: "required" }],
+      [
+        { day: "2027-02-10T00:00:00.000Z", pickup: "2027-02-10T09:00" },
+        { day: "type", pickup: "type" },
+      ],
+      [
+        { day: "2027-02-30", pickup: "2027-02-30T09:00Z" },
+        { day: "type", pickup: "type" },
+      ],
+      [
+        { day: 20270210, pickup: 1_802_682_000_000 },
+        { day: "type", pickup: "type" },
+      ],
+      [
+        { day: "2027-02-10".repeat(500), pickup: "2027-02-10T09:00Z".repeat(500) },
+        { day: "type", pickup: "type" },
+      ],
+      [
+        { day: "2027-01-31", pickup: "2027-02-28T17:01Z" },
+        { day: "too_small", pickup: "too_large" },
+      ],
+    ];
+    for (const [values, errors] of refused) expect(await submit({ id, values })).toEqual({ status: "invalid", errors });
+    expect(calls).toHaveLength(0);
+    expect(await submit({ id, values: { day: "2027-02-01", pickup: "2027-02-01T09:00:00+01:00" } })).toMatchObject({ status: "done" });
+    for (const call of calls) expect(call.input).toEqual({ day: "2027-02-01", pickup: "2027-02-01T08:00:00.000Z" });
+    expect(calls.map((call) => Boolean(call.review))).toEqual([true, false]);
   });
   test("confirmation is bound to the reviewed values and action, and a double click has one winner", async () => {
     const { calls, submit } = fixture();

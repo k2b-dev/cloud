@@ -14,6 +14,15 @@ const hours = (value: number): string => {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 };
 
+/** The zone a time is written in, with its offset at that moment, so a reader elsewhere never takes it for its own. */
+export const zoneAt = (at: string, timeZone: string): string => {
+  if (timeZone === "UTC") return timeZone;
+  const offset = new Intl.DateTimeFormat("en", { timeZone, timeZoneName: "shortOffset" })
+    .formatToParts(new Date(at))
+    .find((part) => part.type === "timeZoneName")?.value;
+  return offset ? `${timeZone}, ${offset}` : timeZone;
+};
+
 /** Plain text for terminals and MCP. The caller applies terminal control-character escaping. */
 export function blocksText(blocks: readonly Block[], options: TextOptions = {}): string {
   const locale = options.locale ?? "en";
@@ -172,11 +181,18 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
               const selected = (value: string) =>
                 field.kind === "choice" ? (field.options.find((option) => option.value === value)?.label ?? value) : value;
               const value =
-                field.kind === "choice" && field.value !== undefined
-                  ? Array.isArray(field.value)
-                    ? field.value.map(selected)
-                    : selected(field.value)
-                  : field.value;
+                field.value === undefined
+                  ? undefined
+                  : field.kind === "choice"
+                    ? Array.isArray(field.value)
+                      ? field.value.map(selected)
+                      : selected(field.value)
+                    : field.kind === "date"
+                      ? // A day is the same in every zone.
+                        new Intl.DateTimeFormat(locale, { timeZone: "UTC", dateStyle: "medium" }).format(new Date(field.value))
+                      : field.kind === "datetime"
+                        ? `${format(field.value, undefined, "datetime")} (${zoneAt(field.value, options.timeZone ?? "UTC")})`
+                        : field.value;
               return `${field.label} (${field.kind}): ${plain(value)}`;
             }),
             node.submit,

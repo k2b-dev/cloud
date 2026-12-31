@@ -251,10 +251,14 @@ databaseSuite()("Skill broker routes (integration)", () => {
         }
       }
       // The key of an object with an ordinary scope also reads the Skill that another app shares with it, and nothing more.
-      for (const scopes of [["read"], ["admin"]]) {
+      // It uses the Skill of a person like any other account, but never manages it.
+      for (const [scopes, shared] of [
+        [["read"], "read"],
+        [["admin"], "write"],
+      ] as const) {
         resolved.actor = {
           ...machine,
-          scopes,
+          scopes: [...scopes],
           serviceAccount: {
             ...machine.serviceAccount,
             kind: "resource_bound",
@@ -263,11 +267,14 @@ databaseSuite()("Skill broker routes (integration)", () => {
             resourceId: suffix,
           },
         };
-        resolved.scopes = scopes;
+        resolved.scopes = [...scopes];
         registered.mockResolvedValue([core, ownApp, { ...otherApp, access: { kind: "signedIn" } }]);
-        for (const shared of [own!, other!])
-          expect(await aiSkills.get(shared.id, resolved, "read", resolved)).toMatchObject({ id: shared.id, permission: "read" });
-        for (const closed of [ungranted!, privateSkill]) expect(await aiSkills.get(closed.id, resolved, "read", resolved)).toBeNull();
+        for (const ofApp of [own!, other!])
+          expect(await aiSkills.get(ofApp.id, resolved, "read", resolved)).toMatchObject({ id: ofApp.id, permission: "read" });
+        expect(await aiSkills.get(ungranted!.id, resolved, "read", resolved)).toBeNull();
+        expect(await aiSkills.get(privateSkill.id, resolved, "read", resolved)).toMatchObject({ permission: shared });
+        expect(await aiSkills.get(privateSkill.id, resolved, "admin", resolved)).toBeNull();
+        expect(await aiSkills.delete(privateSkill.id, resolved, resolved)).toBe(false);
         await expect(aiSkills.get(other!.id, resolved, "write", resolved)).rejects.toThrow(AiSkillAppForbiddenError);
         expect(await aiProjects.list(resolved)).toEqual([]);
       }
@@ -277,10 +284,15 @@ databaseSuite()("Skill broker routes (integration)", () => {
 
       registered.mockResolvedValue([core, { ...ownApp, access: { kind: "roles", roles: ["admin"] } }, otherApp]);
       expect((await routes.request(`/api/ai/skills/${own!.shortId}`)).status).toBe(404);
-      expect(await (await routes.request("/api/ai/skills")).json()).toEqual({ skills: [] });
+      // The Skill of the person stays, because no app decides about it.
+      expect(await (await routes.request("/api/ai/skills")).json()).toEqual({
+        skills: [expect.objectContaining({ id: privateSkill.shortId, permission: "write" })],
+      });
       registered.mockRejectedValue(new Error("Registry unavailable"));
       expect((await routes.request(`/api/ai/skills/${own!.shortId}`)).status).toBe(404);
-      expect(await (await routes.request("/api/ai/skills")).json()).toEqual({ skills: [] });
+      expect(await (await routes.request("/api/ai/skills")).json()).toEqual({
+        skills: [expect.objectContaining({ id: privateSkill.shortId, permission: "write" })],
+      });
     } finally {
       audience.mockRestore();
       metrics.mockRestore();

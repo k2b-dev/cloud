@@ -5,7 +5,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Sho
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
 import { buildSpaceItemHref } from "@/routes";
-import { overviewMessages } from "../frontend/overview-messages";
+import { workMessages } from "../frontend/work-messages";
 import { saveCompletion } from "./completion";
 import { createRetryToasts } from "./feedback";
 import type { WorkItem } from "./MyTasks";
@@ -55,7 +55,7 @@ type EntryState = { saving: boolean; failed: boolean };
 export default function TaskDetail(props: Props) {
   const locale = useLocale();
   const t = () => myTasksMessages.resolve([locale()]).t;
-  const o = () => overviewMessages.resolve([locale()]).t;
+  const o = () => workMessages.resolve([locale()]).t;
   const retryToast = createRetryToasts();
 
   const summary = createMemo(() => {

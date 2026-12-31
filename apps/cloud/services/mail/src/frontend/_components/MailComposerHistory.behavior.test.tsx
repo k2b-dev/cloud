@@ -23,6 +23,7 @@ const summary = (id: string, subject: string, internalDate: string): MessageSumm
   flags: [],
   keywords: [],
   hydrationStatus: "complete",
+  attachmentsState: "complete",
   remoteAvailable: true,
   folderId: "Fold01",
 });

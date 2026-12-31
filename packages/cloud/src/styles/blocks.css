@@ -668,6 +668,11 @@
   color: var(--k2b-danger-text);
 }
 
+/* Words that no longer hold keep their room, so the button beside them stays under the press. */
+.k2b-ui .cloud-blocks__choice-state[data-held] {
+  visibility: hidden;
+}
+
 /* A view's form: its question and hint as a choice has them, the shared fields with their labels above, then the same
    foot. The fields keep a readable width in a wide chat. Cloud's approval of the Action it sends takes the foot's
    place at the full width, so the fields above it never move. */
@@ -695,6 +700,12 @@
   grid-column: 1 / -1;
 }
 
+/* In a label, a hint or an error a word longer than a narrow tile breaks, so it is read whole and no field grows past the
+   tile. Not in the controls: parts that share a line, such as the counts below Markdown, would shrink below their words. */
+.k2b-ui .cloud-blocks__form-field :is(.k2b-field__label, .k2b-field__description, .k2b-field__error, .k2-field-message, .cloud-blocks__form-clocks) {
+  overflow-wrap: anywhere;
+}
+
 /* The two fields of a pair are the grid's own children: the shared field rows then keep both inputs level, also when
    one hint wraps. */
 .k2b-ui .cloud-blocks__form-field[data-paired] {
@@ -706,6 +717,127 @@
   font-family: inherit;
   font-weight: 400;
   text-align: left;
+}
+
+/* A date field is v2's, in a scope of its own, with the label and the letters of the fields around it. What the change of
+   the clocks did to a time stands below it as a hint. */
+.k2b-ui .cloud-blocks__form-date {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field {
+  grid-template-rows: none;
+  row-gap: 0.375rem;
+}
+
+/* The label is one text with its star and shows all its lines, as in the other fields of a form. */
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label {
+  display: block;
+  min-height: 0;
+  white-space: normal;
+  color: var(--k2b-text-secondary);
+  /* v2-field-type: allow the other fields of a view's form are not v2 yet, and one form has one size of labels */
+  font: 600 0.8125rem / 1.125rem var(--k2-font);
+}
+
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-label {
+  /* v2-field-type: allow the labels of the other fields grow on the phone, too */
+  font: 600 0.875rem / 1.25rem var(--k2-font);
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label > .k2-field-name {
+  display: inline;
+}
+
+/* The star of the other required fields, which v2 only has as a word on touch screens. */
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label > .k2-field-required {
+  display: inline;
+  margin-inline-start: 0.2rem;
+  color: var(--k2b-danger-text);
+  /* v2-field-type: allow the star has the size of its label, as in the other fields of the form */
+  font: inherit;
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-label > .k2-field-required::before {
+  content: "*";
+}
+
+/* A day and its time stand beside each other where both are whole, and else below each other: the row breaks by itself.
+   A day needs 6em for its widest text and 3.5rem for the edges and the calendar button, a time 120px. The day takes the
+   room that is left over. */
+.k2b-ui .cloud-blocks__form-date .k2-dtinput {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.k2b-ui .cloud-blocks__form-date .k2-dtinput > .k2-input {
+  flex: 1 1 120px;
+}
+
+.k2b-ui .cloud-blocks__form-date .k2-dtinput > .k2-input:first-child {
+  flex: 999 1 9.5rem;
+}
+
+/* In the narrowest tile of a phone a whole day leaves no room for the calendar button, so the button gets a line below. */
+.k2b-ui .cloud-blocks__form-date .k2-input {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--k2-h-control);
+  row-gap: 0;
+}
+
+.k2b-ui .cloud-blocks__form-date .k2-input > input {
+  flex-basis: 6em;
+  height: calc(var(--k2-h-control) - 2px);
+}
+
+.k2b-ui .cloud-blocks__form-date .k2-input > .k2-input-end {
+  margin-block: 3px;
+}
+
+@container (max-width: 15rem) {
+  .k2b-ui .cloud-blocks__form-date .k2-input {
+    /* 4 px in a tile of 138 px, the narrowest one, where a finger's day of 16 px letters just fits */
+    --cloud-date-inset: min(6px, 4cqi);
+    column-gap: 0;
+    padding-inline: var(--cloud-date-inset);
+  }
+
+  .k2b-ui .cloud-blocks__form-date .k2-input > .k2-input-end {
+    margin-right: calc(-1 * var(--cloud-date-inset));
+  }
+}
+
+@media (pointer: fine) {
+  .k2b-ui .cloud-blocks__form-date .k2-input > input {
+    /* v2-field-type: allow what a person enters has the size of the fields beside it, which are not v2 yet */
+    font-size: 0.875rem;
+  }
+}
+
+/* Hints and errors have the size and the colours of the other fields. */
+.k2b-ui .cloud-blocks__form-clocks,
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-message {
+  margin: 0;
+  color: var(--k2b-text-secondary);
+  /* v2-field-type: allow the other fields of a view's form are not v2 yet, and one form has one size of hints */
+  font: 400 0.75rem / 0.9625rem var(--k2-font);
+}
+
+.k2b-ui .cloud-blocks__form-date > .k2-field > .k2-field-message[data-error] {
+  color: var(--k2b-danger-text);
+}
+
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .cloud-blocks__form-clocks,
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .cloud-blocks__form-date > .k2-field > .k2-field-message {
+  /* v2-field-type: allow the hints of the other fields grow on the phone, too */
+  font: 400 0.875rem / 1.25rem var(--k2-font);
+}
+
+.k2b-ui .cloud-blocks__form-clocks:not(:empty) {
+  margin-top: 0.25rem;
 }
 
 .k2b-ui .cloud-blocks__form-group {
@@ -721,7 +853,9 @@
   padding: 0;
 }
 
-.k2b-ui .cloud-blocks__form-fields + :not(.cloud-blocks__choice-foot) {
+/* The approval in the foot's place, further from the fields than the foot. A grid of its own keeps the card's width. */
+.k2b-ui .cloud-blocks__form-approval {
+  display: grid;
   margin-top: 0.5rem;
 }
 

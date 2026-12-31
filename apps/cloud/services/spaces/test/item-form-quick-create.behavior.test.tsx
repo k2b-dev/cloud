@@ -160,7 +160,7 @@ describe("Spaces item quick create", () => {
     dom.cleanup();
   });
 
-  test("retains the create key for unchanged retries and replaces it for new intent", async () => {
+  test("keeps the words after a lost answer, and sends what stands there on the next try", async () => {
     const dom = createDomTestHarness();
     installV2Globals(dom);
     const { default: ItemForm } = await import("../src/frontend/[id]/_components/shared/ItemForm");
@@ -195,12 +195,11 @@ describe("Spaces item quick create", () => {
       await submit();
       await submit();
       expect(attempts).toHaveLength(2);
-      expect(attempts[0]?.requestKey).toBeString();
-      expect(attempts[1]?.requestKey).toBe(attempts[0]?.requestKey);
+      expect(attempts[1]).toEqual(attempts[0]!);
       expect(dom.document.body.textContent).toContain("Response lost");
       type("Prepare another launch");
       await submit();
-      expect(attempts[2]?.requestKey).not.toBe(attempts[0]?.requestKey);
+      expect(attempts[2]).toEqual({ ...attempts[0]!, title: "Prepare another launch" });
     } finally {
       dispose();
       // A closing v2 dialog finishes its focus work a moment later, while the window still exists.

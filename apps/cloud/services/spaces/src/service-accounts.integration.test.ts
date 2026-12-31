@@ -7,6 +7,7 @@ import type { ServiceError } from "@k2b/stdlib";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../scripts/fixtures/platform";
 import { initializeTestPlatform, testFor, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
+import { bindTransactionPoolGuard, expectNoSecondPoolConnection } from "../../../../../scripts/fixtures/transaction-pool-guard";
 import { spacesCapabilities } from "./capabilities";
 import { ItemFilterSchema, MAX_ITEM_REACTION_EMOJI } from "./contracts";
 import { newShortId } from "./lib/short-id";
@@ -575,6 +576,8 @@ describe("Service accounts in Spaces", () => {
     const script = programOf(await program(ben, "Backup script"), ben);
     must(await taskWork.change({ ...work(open, script), operation: "claim", claimId: crypto.randomUUID() }));
     const { id } = open.task;
+    // A name is read over a connection of its own, so never while the change still holds one.
+    const unguard = bindTransactionPoolGuard();
     for (const [locale, name] of [
       ["en", "Ben Test via Backup script"],
       ["de", "Ben Test über Backup script"],
@@ -595,6 +598,8 @@ describe("Service accounts in Spaces", () => {
       };
       for (const [way, task] of Object.entries(opened)) expect({ way, name: task?.claim?.displayName }).toEqual({ way, name });
     }
+    unguard();
+    expectNoSecondPoolConnection();
   });
 
   accountTest("an own account claims, comments and reacts for itself", async () => {

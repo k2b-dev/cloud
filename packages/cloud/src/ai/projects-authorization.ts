@@ -1,6 +1,8 @@
 import type { Result, ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
-import type { AccessSubject, RequestActor, RequestAuthority } from "../server";
+import { canBecomeFirstManager } from "../access/managers";
+import { isAccountOfObject, isCodeAccount, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
+import type { AccessSubject, RequestActor, RequestAuthority, ServiceAccountRequestActor } from "../server";
 import { actorCredentialScopeCeiling } from "../server/credential-scope";
 import { hasPermission, type PermissionLevel } from "../server/services/access";
 import { createPermissionContext, freezeSnapshot, type PermissionContext } from "../server/services/permission-context";
@@ -58,7 +60,11 @@ export const aiPermissions = (subject: AiResourceContext, db?: SQL) =>
 
 export const aiResourceAccessSubject = (subject: AiResourceContext | null): AccessSubject | null => subject?.accessSubject ?? null;
 
-/** Projects and Skills have no supported resource-bound credential contract. */
+/** The account of an object, or of a person who gave it rights of its own: it uses what others share with it. */
+const onlyUsesShares = ({ serviceAccount }: ServiceAccountRequestActor): boolean =>
+  isAccountOfObject(serviceAccount) || isOwnAccountOfPerson(serviceAccount);
+
+/** The most that this sign-in may do with a Skill. An account that only uses what others share never manages one. */
 export const aiResourcePermissionCap = (subject: AiResourceContext | null): PermissionLevel => {
   if (!subject?.actor || !subject.accessSubject) return "none";
   const { actor, accessSubject } = subject;
@@ -67,22 +73,21 @@ export const aiResourcePermissionCap = (subject: AiResourceContext | null): Perm
       ? actorCredentialScopeCeiling(authorityFor(subject), aiResourceApp(subject) ?? null)
       : "none";
   }
-  if (actor.serviceAccount.kind === "resource_bound") return "none";
   if (actor.delegatedUser) {
-    return actor.serviceAccount.kind === "user_delegated" &&
-      accessSubject.type === "user" &&
-      accessSubject.userId === actor.delegatedUser.id
+    return accessSubject.type === "user" && accessSubject.userId === actor.delegatedUser.id
       ? actorCredentialScopeCeiling(authorityFor(subject), aiResourceApp(subject) ?? null)
       : "none";
   }
-  if (
-    (actor.serviceAccount.kind !== "standalone" && actor.serviceAccount.kind !== "agent" && actor.serviceAccount.kind !== "code") ||
-    accessSubject.type !== "service_account" ||
-    accessSubject.serviceAccountId !== actor.serviceAccount.id
-  )
-    return "none";
-  return actorCredentialScopeCeiling(authorityFor(subject), null);
+  const account = actor.serviceAccount;
+  if (accessSubject.type !== "service_account" || accessSubject.serviceAccountId !== account.id) return "none";
+  const ceiling = actorCredentialScopeCeiling(authorityFor(subject), null);
+  if (onlyUsesShares(actor)) return ceiling === "admin" ? "write" : ceiling;
+  return isOrganizationAccount(account) || isCodeAccount(account) ? ceiling : "none";
 };
+
+/** Projects stay closed to the accounts that only use what others share with them. */
+export const aiProjectPermissionCap = (subject: AiResourceContext | null): PermissionLevel =>
+  subject?.actor?.kind === "service_account" && onlyUsesShares(subject.actor) ? "none" : aiResourcePermissionCap(subject);
 
 export const capAiResourcePermission = (granted: PermissionLevel, subject: AiResourceContext | null): PermissionLevel => {
   const cap = aiResourcePermissionCap(subject);
@@ -111,9 +116,6 @@ export const accessChanged = (result: Result<unknown>): boolean => {
 };
 
 export const requireAiResourceCreation = (subject: AiResourceContext): void => {
-  if (
-    !hasPermission(aiResourcePermissionCap(subject), "write") ||
-    (subject.actor.kind === "service_account" && subject.actor.serviceAccount.kind === "code")
-  )
+  if (!hasPermission(aiResourcePermissionCap(subject), "write") || !canBecomeFirstManager(subject.actor))
     throw new AiResourceCredentialError();
 };

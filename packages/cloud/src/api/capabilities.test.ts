@@ -643,7 +643,7 @@ describe("capability API", () => {
     expect(await sent("nonsense")).toBe("1");
     expect(await sent("0")).toBe("1");
     expect(await sent("2")).toBe("2");
-    expect(await sent("99")).toBe("2");
+    expect(await sent("99")).toBe("3");
   });
 
   test("exchanges the source credential for one exact target invocation in jwt mode", async () => {

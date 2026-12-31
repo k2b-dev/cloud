@@ -18,7 +18,7 @@ import { localizedIconOptions } from "../inputs/icon-texts";
 import { revealInScroller } from "../internal/reveal-in-scroller";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { useSegmented } from "./behavior/segmented";
 import { Button } from "./button";
 import { FieldContext, Input, useField } from "./controls";

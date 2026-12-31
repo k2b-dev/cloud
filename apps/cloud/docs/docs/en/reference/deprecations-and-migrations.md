@@ -1377,8 +1377,9 @@ or list option on Skill calls so app-entry checks retain the credential's scope
 and effective roles. Anonymous read paths may pass `null`.
 
 Credentials of the organization use their own grants within their credential
-scopes. Resource-bound credentials are unsupported for Projects and Skills.
-See [Projects and Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
+scopes. The account of an object uses a Skill that is shared with it, with `write` at most.
+Projects stay closed to it. The account with which an app itself signs in uses only the
+Skills that apps bring along, and no Project. See [Projects and Skills](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 
 ## Code account name lookup
 
