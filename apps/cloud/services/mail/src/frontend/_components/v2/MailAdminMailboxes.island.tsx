@@ -287,7 +287,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().health,
-              width: { min: 150, default: 150 },
+              width: { min: 150, default: 155 },
               // the longest state ("Verbunden neu") stands whole as its chip
               // a mailbox that runs says so in plain words; colour only for trouble (identity B, rule 7)
               cell: (row) =>
@@ -305,7 +305,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
                   <Text muted>{t().never}</Text>
                 ),
             },
-            { title: t().storage, width: { min: 90, default: 94 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
+            { title: t().storage, width: { min: 90, default: 99 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
             {
               title: t().attentionShort,
               width: { min: 90, default: 94 },

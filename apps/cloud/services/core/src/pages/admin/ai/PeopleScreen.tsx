@@ -319,12 +319,12 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 },
                 {
                   title: t().costShort,
-                  width: { min: 100, default: 112 },
+                  width: { min: 90, default: 90 },
                   align: "end",
                   sort: sorted("cost"),
                   cell: (row) => amount(row.cost),
                 },
-                { title: t().current, width: { min: 240, default: 300 }, drop: true, cell: (row) => <Allowance row={row} /> },
+                { title: t().current, width: { min: 240, default: 286 }, drop: true, cell: (row) => <Allowance row={row} /> },
                 {
                   title: t().lastUsed,
                   width: { min: 130, default: 150 },
@@ -334,7 +334,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 },
                 {
                   title: t().tokens,
-                  width: { min: 130, default: 164 },
+                  width: { min: 130, default: 199 },
                   drop: true,
                   align: "end",
                   cell: (row) => `${n(row.input)} / ${n(row.output)}`,

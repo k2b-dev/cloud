@@ -21,7 +21,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-// a badge with its arrow needs more than the 160 px of a column without a width
+// a badge with its arrow needs a column that declares its width
 const amountWidth = { min: 100, default: 200 };
 const markup = (locale: string, variant?: "mark" | "mixed" | "ledger") =>
   renderToString(() =>

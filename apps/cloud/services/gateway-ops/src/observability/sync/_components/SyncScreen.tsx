@@ -269,7 +269,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                   width: { min: 200, default: 284 },
                   cell: (row) => ({ lines: [row.reason, `${row.appName} · ${row.store} · ${row.kind}`] }),
                 },
-                { title: t().syncFailedAt, width: { min: 120, default: 160 }, cell: (row) => row.failedAt },
+                { title: t().syncFailedAt, width: { min: 120, default: 168 }, cell: (row) => row.failedAt },
                 ...(props.entry
                   ? []
                   : [
@@ -313,9 +313,9 @@ export default function SyncScreen(props: SyncScreenProps) {
                   { title: t().app, width: { min: 120, default: 160 }, cell: (row) => row.name },
                   { title: t().status, width: { min: 150, default: 170 }, cell: (row) => worded(row.state) },
                   { title: t().syncConnection, width: { min: 110, default: 120 }, cell: (row) => row.connection, drop: true },
-                  { title: t().syncWorkers, width: { min: 70, default: 72 }, align: "end", cell: (row) => row.workers, drop: true },
-                  { title: t().syncDrifted, width: { min: 70, default: 97 }, align: "end", cell: (row) => row.drifted, drop: true },
-                  { title: t().syncDroppedEvents, width: { min: 90, default: 154 }, align: "end", cell: (row) => row.dropped, drop: true },
+                  { title: t().syncWorkers, width: { min: 70, default: 76 }, align: "end", cell: (row) => row.workers, drop: true },
+                  { title: t().syncDrifted, width: { min: 70, default: 99 }, align: "end", cell: (row) => row.drifted, drop: true },
+                  { title: t().syncDroppedEvents, width: { min: 90, default: 164 }, align: "end", cell: (row) => row.dropped, drop: true },
                 ] satisfies Column<SyncAppView>[]
               ).filter((_, index) => !props.entry || index < 2)}
             />

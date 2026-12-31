@@ -219,8 +219,8 @@ export default function NatsScreen(props: NatsScreenProps) {
                 props.stream
                   ? [
                       { title: t().name, width: { min: 120, default: 160 }, cell: (row) => row.name },
-                      { title: t().metadataStatus, width: { min: 140, default: 162 }, cell: (row) => worded(row.state) },
-                      { title: t().storage, width: { min: 120, default: 189 }, cell: (row) => row.storage },
+                      { title: t().metadataStatus, width: { min: 140, default: 170 }, cell: (row) => worded(row.state) },
+                      { title: t().storage, rest: true, cell: (row) => row.storage },
                     ]
                   : [
                       { title: t().name, width: { min: 110, default: 140 }, cell: (row) => ({ lines: [row.name, row.version] }) },
@@ -285,7 +285,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                       },
                       {
                         title: t().replicas,
-                        width: { min: 120, default: 180 },
+                        rest: true,
                         cell: (row) => (row.replicaState ? toned(row.replicaState) : row.replicas),
                       },
                     ]
@@ -305,7 +305,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                       { title: t().retention, width: { min: 80, default: 112 }, cell: (row) => row.retention, drop: true },
                       {
                         title: t().replicas,
-                        width: { min: 150, default: 166 },
+                        width: { min: 150, default: 182 },
                         cell: (row) => (row.replicaState ? worded(row.replicaState) : row.replicas),
                         drop: true,
                       },

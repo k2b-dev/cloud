@@ -921,7 +921,7 @@ export default function RunsScreen(props: RunsScreenProps) {
               marks: <Chip status="ok">{number(row.count)}</Chip>,
             })}
             columns={[
-              { title: t().minute, width: { min: 110, default: 130 }, cell: (row) => minuteAt(row.at) },
+              { title: t().minute, width: { min: 110, default: 145 }, cell: (row) => minuteAt(row.at) },
               { title: t().name, width: { min: 220, default: 340 }, rest: true, cell: (row) => ({ lines: [row.name, row.source] }) },
               { title: t().app, width: { min: 100, default: 130 }, cell: (row) => appChip(row.appId), drop: true },
               { title: t().count, width: { min: 80, default: 96 }, align: "end", cell: (row) => number(row.count) },

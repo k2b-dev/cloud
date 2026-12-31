@@ -448,7 +448,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | All widths are `{ fixed }` | The first column. |
 | That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
 
-- A column without a `width` is 160 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
+- A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
 

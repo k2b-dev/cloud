@@ -13,8 +13,8 @@ export type SizedColumn = {
 /** Widths that people gave columns, by the column's id. */
 export type Widths = Readonly<Record<string, number>>;
 
-/** A column that declares no width: as wide as this, and narrower only where the table has no room for it. */
-export const OPEN_WIDTH: Width = { min: 52, default: 160 };
+/** A column that declares no width: room for a date with its time or two words, and narrower only where the table has no room for it. */
+export const OPEN_WIDTH: Width = { min: 52, default: 184 };
 /** The last column holds a row's button in many tables, so it never gets narrower than one can press. */
 export const LAST_MIN_PX = 52;
 

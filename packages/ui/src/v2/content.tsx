@@ -1613,7 +1613,7 @@ export type Column<T> = {
   avatar?: (row: T) => Person | undefined;
   /**
    * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
-   * drag. The column is exactly that wide; cut text never widens it. Without a width it is 160 px wide, and narrower
+   * drag. The column is exactly that wide; cut text never widens it. Without a width it is 184 px wide, and narrower
    * (down to 52 px) where the table has no room. The last column never gets narrower than 52 px.
    */
   width?: ColumnWidth;

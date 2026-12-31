@@ -212,7 +212,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
               { title: t().last24h, width: { min: 90, default: 100 }, align: "end", cell: (row) => count(row.usedLast24h) },
               {
                 title: t().state,
-                width: { min: 180, default: 200 },
+                width: { min: 180, default: 208 },
                 drop: true,
                 cell: (row) => (row.bounceFailed ? <Chip status="bad">{t().bounceProblem}</Chip> : ""),
               },
