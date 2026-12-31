@@ -1,4 +1,4 @@
-import { type AuthContext, getLocale, jsonResponse, middleware, requiresAuth } from "@k2b/cloud/server";
+import { type AuthContext, auth, getLocale, jsonResponse, middleware, requiresAuth } from "@k2b/cloud/server";
 import type { Result } from "@k2b/stdlib";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -24,6 +24,7 @@ const context = (c: Context<AuthContext>): annotations.AnnotationContext => ({
   permissions: c.get("notebookPermissions"),
   actor: c.get("actor"),
   accessSubject: c.get("accessSubject"),
+  authority: auth.getAuthority(c),
   locale: getLocale(c),
   requestId: c.req.raw.headers.get("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
   signal: c.req.raw.signal,
