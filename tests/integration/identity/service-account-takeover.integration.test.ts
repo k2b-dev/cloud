@@ -611,6 +611,16 @@ suiteFor(
     expect((await failure(() => startLibrary({ ...shelvesBefore, objects }))).message).toMatch(
       /^The application did not say what became of library\.bookcase\/[0-9a-f-]{36}$/,
     );
+    // The last answer does not win, whichever it is.
+    for (const answers of [
+      ["today", null],
+      [null, "today"],
+    ]) {
+      const twice: ServiceAccountsBefore["objects"] = async (_tx, ids) => ids.flatMap((before) => answers.map((id) => ({ before, id })));
+      expect((await failure(() => startLibrary({ ...shelvesBefore, objects: twice }))).message).toMatch(
+        /^The application gave different answers for library\.bookcase\/[0-9a-f-]{36}$/,
+      );
+    }
     const invalid: ServiceAccountsBefore["objects"] = async (_tx, ids) => ids.map((id) => ({ before: id, id: "" }));
     expect((await failure(() => startLibrary({ ...shelvesBefore, objects: invalid }))).message).toContain("is no reference to an object");
     expect(await snapshot()).toEqual(before);

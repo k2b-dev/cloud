@@ -499,7 +499,8 @@ Answer `null` for an object that is gone, and also for one in the trash, as `del
 does in the example. One `null` is not the end yet: Cloud asks once more right before the deletion.
 Only if the object is missing then too, Cloud deletes its accounts with their keys, as
 [`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
-later needs new keys. A missing answer stops the takeover.
+later needs new keys. A missing answer stops the takeover, and so do two different answers for the
+same stored ID, for example if your query finds a living and a deleted object with it.
 
 **A wrong `null` can end the keys of an object that is still there, and only a backup brings them
 back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.

@@ -590,6 +590,21 @@ suiteFor(
       },
     );
 
+    test("keep the accounts of an object that comes back, also if both takeovers get the same options object", async () => {
+      const shelf = await addShelf();
+      const account = await addAccount(shelf.oldId);
+      await removeShelf(shelf.id);
+      await start(async () => {
+        const options = { ...shelvesBefore };
+        await takeOverServiceAccounts(both, "shelf", options);
+        Object.assign(options, drawersBefore);
+        await takeOverServiceAccounts(both, "drawer", options);
+      });
+      await addShelf(shelf.id, shelf.oldId);
+      await pass();
+      expect(await existing([account])).toBe(1);
+    });
+
     test("are counted right if both are taken over at the same time", async () => {
       // More objects than one package takes, so each takeover meets accounts that the other one has not reached yet.
       for (let i = 0; i < 65; i++) {
@@ -772,8 +787,8 @@ suiteFor(
 
   test("an application that answers wrong or fails ends nothing, says so and tries again", async () => {
     const accounts = await addMissing(35);
-    const forgetful: ServiceAccountsBefore = { ...shelvesBefore };
-    await startLibrary(forgetful);
+    let answer = shelvesBefore.objects;
+    await startLibrary({ ...shelvesBefore, objects: (tx, ids) => answer(tx, ids) });
     const before = await living();
     const wrong: [ServiceAccountsBefore["objects"], RegExp][] = [
       [
@@ -781,10 +796,18 @@ suiteFor(
         /could not be looked up: The table of the shelves is locked/,
       ],
       [async (tx, ids) => (await shelvesBefore.objects(tx, ids)).slice(1), /did not say what became of/],
+      // The last answer does not win, whichever it is.
+      ...[
+        ["today", null],
+        [null, "today"],
+      ].map((answers): [ServiceAccountsBefore["objects"], RegExp] => [
+        async (_tx, ids) => ids.flatMap((before) => answers.map((id) => ({ before, id }))),
+        /gave different answers for library\.bookcase\//,
+      ]),
     ];
     for (const [objects, message] of wrong) {
       let asked = 0;
-      forgetful.objects = (tx, ids) => {
+      answer = (tx, ids) => {
         asked++;
         return objects(tx, ids);
       };
@@ -797,13 +820,14 @@ suiteFor(
     }
     // One object that always fails does not keep the others from ending.
     const [failing] = left[0]!.accounts;
-    forgetful.objects = async (tx, ids) => {
+    answer = async (tx, ids) => {
       if (ids.includes(failing!.object_before)) throw new Error("This one fails");
       return shelvesBefore.objects(tx, ids);
     };
     await pass();
     expect(await existing(accounts)).toBe(10);
-    forgetful.objects = shelvesBefore.objects;
+    // The same answer twice does no harm.
+    answer = async (tx, ids) => [...(await shelvesBefore.objects(tx, ids)), ...(await shelvesBefore.objects(tx, ids))];
     await pass();
     expect(await existing(accounts)).toBe(0);
   }, 30_000);

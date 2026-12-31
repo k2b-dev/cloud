@@ -25,14 +25,16 @@ is described for the people who use them. For you, four things matter:
 - **Four sorts of keys end:** keys that only open AI models, keys of people and
   of the organization with limited scopes, metrics tokens without the scope
   `metrics:read`, which could not read the metrics, and [keys of objects that are gone or in
-  the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends when
-  the application of the object takes over its accounts.
+  the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends later: at
+  the earliest 10 minutes after the application of the object is ready, if it still does not find
+  the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. The source keys of Pulse are such keys
   too. You do not have to wait: a key that you create after the update works right away.
-  Metrics tokens go on by themselves as soon as Gateway operations has started. An OAuth
-  client that signs in as the account of an object is refused as well, until the
-  application takes this account over or you link the client to another one.
+  Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
+  operations has started. An OAuth client that signs in as the account of an object is
+  refused as well, until the application takes this account over or you link the client to
+  another one.
 
 ### Find the keys that end
 
@@ -44,8 +46,8 @@ from the new release:
 docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
-Part 3 lists every key of a person or of the organization and every metrics token that ends, with
-its owner and its last use. Tell the owners to create a new key after the update. It does not list
+Part 3 lists every valid key that ends of people, of the organization and of the metrics, with its
+owner and its last use. Tell the owners to create a new key after the update. It does not list
 [the keys of objects that are gone or in the
 trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash), which have a query of their own. Part 5 says how many OAuth clients use the account of an object. Part
 6 says how many accounts Core disables. The output contains names of people, so only
@@ -276,8 +278,14 @@ end.
    docker compose -f compose.prod.yml up -d
    ```
 
+   Look at the log of each application as soon as it is ready. A warning says how many old
+   accounts end 10 minutes later because their object is gone. **If this number cannot be right,
+   stop all containers of the application at once.** You can keep these accounts
+   [only in these 10 minutes](#when-an-application-takes-over-its-accounts).
+
 6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
-   needs no new key, because [metrics tokens go on by themselves](#metrics-tokens-go-on-by-themselves).
+   needs no new key, because [metrics tokens with the scope `metrics:read` go on by
+   themselves](#metrics-tokens-go-on-by-themselves).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
@@ -433,7 +441,7 @@ service account of its own with the name of the token. Your monitoring goes on w
 token, and so does a metrics source of Pulse that reads `/metrics`.
 
 Every other metrics token ends, because it could not read the metrics.
-[Part 3 of the counting](#find-the-keys-that-end) lists these tokens before the update. If you
+[Part 3 of the counting](#find-the-keys-that-end) lists the valid ones before the update. If you
 need a new key, see
 [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
 

@@ -9,9 +9,9 @@
 import { SQL } from "bun";
 
 const help = `Counts the service accounts and API keys of a Cloud. Before the changeover to one account
-for each API key it lists the keys of people, of the organization, and of the metrics that
-end. Afterward it says when the changeover ran, how many accounts wait for their app, and
-which accounts it disabled. It only reads: the database refuses every write.
+for each API key it lists the valid keys of people, of the organization, and of the metrics
+that end. Afterward it says when the changeover ran, how many accounts wait for their app,
+and which accounts it disabled. It only reads: the database refuses every write.
 
 The output contains names of people. Only administrators may see it.
 

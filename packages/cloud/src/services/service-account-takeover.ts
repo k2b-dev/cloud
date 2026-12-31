@@ -32,9 +32,9 @@ export type ServiceAccountsBefore = {
    * its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a wrong `null` can
    * end the keys of a living object. It also receives ids of today, if a key was created under the old type with one: find
    * these objects too, or throw. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever
-   * this answers. Answer every id that it receives, because a missing answer stops the takeover. An id can be any text. Read
-   * with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an object then waits, instead of meeting
-   * this transaction in a deadlock.
+   * this answers. Answer every id that it receives: a missing answer stops the takeover, and so do two different ones for the
+   * same id. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an
+   * object then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
@@ -274,12 +274,17 @@ export const objectsToday = async (
 ): Promise<Map<string, string | null>> => {
   const typeBefore = `${source.appId}.${source.before.type}`;
   const answers = await naming(attempt, `The objects of ${typeBefore} could not be looked up`, () => source.before.objects(tx, ids));
-  const objects = new Map(answers.map(({ before, id }) => [before, id]));
+  const answersFor = Map.groupBy(answers, ({ before }) => before);
+  const objects = new Map<string, string | null>();
   const type = `${source.appId}.${source.type}`;
   for (const id of ids) {
-    const found = objects.get(id);
+    const different = new Set(answersFor.get(id)?.map((answer) => answer.id));
+    // For example a living and a deleted object with the same old id. The last one must not decide about the keys of the other.
+    if (different.size > 1) throw new Error(`The application gave different answers for ${typeBefore}/${id}`);
+    const [found] = different;
     // Nobody may delete its accounts without a word about it.
     if (found === undefined) throw new Error(`The application did not say what became of ${typeBefore}/${id}`);
+    objects.set(id, found);
     if (found !== null && !CloudResourceRefSchema.safeParse({ type, id: found }).success)
       throw new Error(`${type}/${found} is no reference to an object`);
   }
@@ -614,9 +619,11 @@ const takeOver = async (source: Source): Promise<MissingAccount[]> => {
 export const takeOverServiceAccounts = async <const Definitions extends Pick<CapabilityDefinitions, "types">>(
   capabilities: Definitions,
   type: Extract<keyof NonNullable<Definitions["types"]>, string>,
-  before: ServiceAccountsBefore,
+  options: ServiceAccountsBefore,
 ): Promise<void> => {
   const { appId } = connections();
+  // The deletion asks again minutes later. The application may use its object for another type by then.
+  const before = { ...options };
   const takeover: Takeover = { appId, type, before };
   takeovers.push(takeover);
   try {
