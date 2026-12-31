@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Comparison, compare, formatReport, type Graph, parseJobLog, reachedBy, type Verdict } from "./compare-slow-job";
+import { alsoRead, type Comparison, compare, formatReport, type Graph, parseJobLog, reachedBy, type Verdict } from "./compare-slow-job";
 import { stoppedNotice, type TestWeights } from "./run-tests";
 import { parseCutSuites } from "./test-weights";
 
@@ -58,7 +58,7 @@ const jobLog = ({ start = "2026-12-30T03:00:00Z", shard = "4/9", suites, cut, en
       at += cut.after * 1000;
       print(`##[error]Time budget exhausted during ${suite.name}; stopping the suite and its descendants`);
       at += 5000;
-      print(...(cut.ending ?? [stoppedNotice(suite.name, undefined)]), "error: test run exceeded its time budget");
+      print(...(cut.ending ?? [stoppedNotice(suite.name, "stopped")]), "error: test run exceeded its time budget");
       print("##[error]Process completed with exit code 1.");
       return lines.join("\n");
     }
@@ -254,8 +254,8 @@ describe("the change", () => {
     ["the own package", "packages/a/README.md", "is its own package"],
     ["a dependency", "packages/b/src/x.ts", "is a dependency of its package"],
     ["a dependency over two steps", "packages/c/src/x.ts", "is a dependency of packages/b"],
-    ["a package that is read without a declared dependency", "packages/d/x.ts", "without a declared dependency"],
-    ["a dependency of a package that is only read", "packages/e/x.ts", "is a dependency of packages/d"],
+    ["a package that is only read", "packages/d/x.ts", undefined],
+    ["a dependency of a package that is only read", "packages/e/x.ts", undefined],
     ["a file outside every package", "bun.lock", "outside every package"],
     ["a package without a tie", "packages/f/src/x.ts", undefined],
     ["a release entry", ".changeset/quiet-cat.md", undefined],
@@ -267,6 +267,17 @@ describe("the change", () => {
     else expect(how).toContain(reason);
     const report = judge(slow(), [green()], { change: { files: [file], graph } });
     expect(report.verdict).toBe(reason === undefined ? "met" : "not met");
+  });
+
+  test("a package that is only read decides nothing, and the person is told to look", () => {
+    const files = ["packages/d/x.ts", "packages/f/x.ts"];
+    const own = "packages/a also reads packages/d without declaring it, and the change is there";
+    expect(alsoRead(["@x/a one", "@x/a two"], files, graph)).toEqual([own]);
+    // What a dependency reads is the matter of its own tests.
+    expect(alsoRead(["@x/a one"], ["packages/f/x.ts"], graph)).toEqual([]);
+    const reach = point(judge(slow(), [green()], { change: { files, graph } }), "The change touches neither");
+    expect(reach.verdict).toBe("met");
+    expect(reach.details).toEqual([`Note: ${own}. Look whether the red test is the one that reads it.`]);
   });
 
   test("a suite of the workspace root can read every file", () => {
@@ -370,6 +381,14 @@ describe("a job that reached its limit", () => {
     expect(lost.details.at(-1)).toContain("With the lost 0.0 min");
   });
 
+  test("a suite that only reads a changed package counts, with a note", () => {
+    const report = judge(cutJob(30), greens, { change: { files: ["packages/d/src/x.ts"], graph } });
+    expect(report.verdict).toBe("met");
+    expect(point(report, lostTitle).details.at(-2)).toBe(
+      "Note: packages/a also reads packages/d without declaring it, and the change is there. Look whether a test that reads it took the time.",
+    );
+  });
+
   test("too little lost time is not met", () => {
     const text = jobLog({
       suites: [
@@ -386,7 +405,7 @@ describe("a job that reached its limit", () => {
     ["a log that does not say what was stopped", cutJob(30, []), "not met"],
     [
       "a stopped test that had printed an error",
-      cutJob(30, ["error: expect(received).toBe(expected)", stoppedNotice("@x/a two", undefined)]),
+      cutJob(30, ["error: expect(received).toBe(expected)", stoppedNotice("@x/a two", "stopped")]),
       "not met",
     ],
   ];
@@ -400,8 +419,15 @@ describe("a job that reached its limit", () => {
     expect(point(report, "Nothing is red beside").details).toContain("The suite @x/a two failed without a red test.");
   });
 
+  test("a suite that was crashing when it was stopped is not stopped", () => {
+    const line = stoppedNotice("@x/a two", "crashing");
+    const report = judge(cutJob(30, [line]), greens);
+    expect(report.verdict).toBe("not met");
+    expect(point(report, "Nothing is red beside").details[0]).toEndWith(line);
+  });
+
   test("a test that failed before the end stays red", () => {
-    const late = ["error: expect(received).toBe(expected)", "(fail) case 29 [31000.00ms]", stoppedNotice("@x/a two", undefined)];
+    const late = ["error: expect(received).toBe(expected)", "(fail) case 29 [31000.00ms]", stoppedNotice("@x/a two", "stopped")];
     const report = judge(cutJob(30, late), greens);
     expect(point(report, '"case 29"').verdict).toBe("not met");
   });

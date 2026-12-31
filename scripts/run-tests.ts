@@ -528,12 +528,26 @@ export const stopLeftovers = (suite: string, session: number): number[] => {
 
 /**
  * What became of a suite whose time was up, in one line that `scripts/compare-slow-job.ts` reads too. Only a suite that the
- * runner killed was stopped. One that ended by itself, also in a crash, keeps its own result.
+ * runner killed was stopped. One that ended by itself keeps its own result, and one that was crashing counts as failed.
  */
-export const stoppedNotice = (name: string, code: number | undefined): string =>
-  code === undefined
-    ? `(stopped) ${name}: the test that was running has no result. It counts as stopped, not as failed.`
-    : `${name} ended by itself with exit code ${code} after its time was up; ${code === 0 ? "nothing was stopped" : "it counts as failed"}.`;
+export const stoppedNotice = (name: string, end: "stopped" | "crashing" | number): string => {
+  if (end === "stopped") return `(stopped) ${name}: the test that was running has no result. It counts as stopped, not as failed.`;
+  if (end === "crashing") return `${name} was crashing when the runner stopped it; it counts as failed.`;
+  return `${name} ended by itself with exit code ${end} after its time was up; ${end === 0 ? "nothing was stopped" : "it counts as failed"}.`;
+};
+
+/**
+ * Whether a process has crashed and the kernel is still writing its core dump, which takes seconds on GitHub. A SIGKILL in
+ * that time replaces the signal of the crash, so afterwards the crash looks like a stop.
+ */
+const isCrashing = (pid: number): boolean => {
+  try {
+    return /^CoreDumping:\s*1$/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+  } catch {
+    // The process is gone, or the system has no /proc.
+    return false;
+  }
+};
 
 /**
  * How long a suite still runs after its time is up. A test that failed just before finishes its cleanup in this time and
@@ -562,6 +576,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
   if (timeoutMs === undefined) return child.exited;
   let expired = false;
   let killed = false;
+  let crashing = false;
   let interrupted: "SIGINT" | "SIGTERM" | undefined;
   let force: ReturnType<typeof setTimeout> | undefined;
   // Playwright starts browsers in their own sessions. Remember descendants before
@@ -601,6 +616,7 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     const targets = signal === "SIGKILL" ? [...descendants] : [...descendants].reverse();
     for (const [pid, started] of targets) {
       if (!processes.some((entry) => entry.pid === pid && entry.started === started)) continue;
+      if (signal === "SIGKILL" && isCrashing(pid)) crashing = true;
       try {
         process.kill(pid, signal);
       } catch (error) {
@@ -657,7 +673,10 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
   try {
     const code = await child.exited;
     // The signal that ended it, not the intent: the suite can end by itself while the runner is about to kill it.
-    if (expired && !interrupted) console.error(stoppedNotice(suite.name, killed && child.signalCode === "SIGKILL" ? undefined : code));
+    if (expired && !interrupted) {
+      const stopped = crashing ? "crashing" : "stopped";
+      console.error(stoppedNotice(suite.name, killed && child.signalCode === "SIGKILL" ? stopped : code));
+    }
     if (expired || interrupted) {
       // The direct child can exit before its descendants.
       kill("SIGKILL");

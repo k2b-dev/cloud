@@ -96,7 +96,7 @@ these five cases:
   3. Every one of these tests took at least three times as long, from the start
      of the job to its end.
   4. The pull request changes neither the package of the test nor one of its
-     dependencies, also over several steps.
+     declared dependencies, also over several steps.
 
   If the job ran into its limit too, the lost time must also explain that.
 
@@ -117,7 +117,7 @@ job did not end. If it is not, look for a hang in the change first.
   counts when the change cannot affect it. Its usual time is what the same step
   took in recent green runs, not an estimate.
 - **A test suite** counts when the pull request changes neither its package nor
-  one of its dependencies. Its usual time is the median of at least two green
+  one of its declared dependencies. Its usual time is the median of at least two green
   runs of the same day. If the parts were cut in a new way that day, it is the
   weight in `scripts/test-weights.json`.
 - **Any other step that runs code or checks of the repository** does not count.
@@ -157,12 +157,14 @@ The script is strict where the logs leave a doubt:
 - A test that reached its limit and has a second error is not met. One thing is
   no second error: Bun ends the browser of a test at its limit, and the step that
   was waiting for it fails right after. A hook at its limit is always not met.
-- The dependencies include what the source of a package reads without declaring
-  it. Some packages have a test that reads every package, such as
-  `packages/cloud`, Core and Mail. For all their suites, a change in any package
-  means `not met`.
 - Fewer than 20 tests to compare give no answer.
 - The test that was stopped must not have run longer than the slowdown explains.
+
+Only the package of a test and its declared dependencies decide whether the change
+can reach it. Some packages also read the source of others without declaring it.
+If the change is in one of those, the script prints a `Note`. Look whether the red
+test, or a slow test in the lost time, is the one that reads it. If it is, the
+change can reach this test after all, and the job does not start again.
 
 #### Start it once
 
@@ -399,7 +401,7 @@ job limit. The suite gets 5 more seconds, so that a test that failed just before
 can still print its failure. Then the runner ends all its processes, the tests
 before their browsers and servers. The test that was running has no result: the
 runner reports it as `(stopped)`, not as failed. A suite that ends by itself in
-these 5 seconds, also in a crash, keeps its own result. A shard that finishes above its target (11 minutes for
+these 5 seconds keeps its own result, and one that is crashing counts as failed. A shard that finishes above its target (11 minutes for
 WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.

@@ -1010,12 +1010,16 @@ test("an active command fails at its budget instead of waiting for the job timeo
 }, 30_000);
 
 /** Runs one made-up test file until its time is up and returns everything that it and the runner printed. */
-const runOutOfTime = async (source: string, budgetMs: number): Promise<{ code: number; output: string }> => {
+const runOutOfTime = async (
+  source: string,
+  budgetMs: number,
+  command = ["test", "./made-up.test.ts"],
+): Promise<{ code: number; output: string }> => {
   const cwd = mkdtempSync(join(tmpdir(), "run-out-of-time-"));
   try {
-    writeFileSync(join(cwd, "package.json"), "{}");
+    writeFileSync(join(cwd, "package.json"), JSON.stringify({ scripts: { inner: "bun --no-env-file test ./made-up.test.ts" } }));
     writeFileSync(join(cwd, "made-up.test.ts"), `import { afterEach, expect, test } from "bun:test";\n${source}`);
-    const suite: TestSuite = { name: "made-up suite", cwd, command: [process.execPath, "--no-env-file", "test", "./made-up.test.ts"] };
+    const suite: TestSuite = { name: "made-up suite", cwd, command: [process.execPath, "--no-env-file", ...command] };
     const run = Bun.spawn(
       [
         process.execPath,
@@ -1093,15 +1097,26 @@ describe("a suite whose time is up (#7412)", () => {
     }, 60_000);
   }
 
-  test.concurrent("a process that crashes after the time was up is not stopped", async () => {
-    const { code, output } = await runOutOfTime(
-      `test("crashes", async () => { await Bun.sleep(3_000); process.kill(process.pid, "SIGABRT"); await Bun.sleep(60_000); }, 60_000);`,
-      1_500,
-    );
-    expect(code).toBe(1);
-    expect(output).toMatch(/made-up suite ended by itself with exit code \d+ after its time was up; it counts as failed\./);
-    expect(output).not.toContain("(stopped)");
-  }, 60_000);
+  // Where the kernel hands a core dump to a program, as on GitHub, the crashed process still exists when the runner kills it.
+  // Elsewhere it is gone by then. It counts as failed in both cases, also below the `bun run` of a package script.
+  const crashes: [string, string[] | undefined][] = [
+    ["the process of the suite", undefined],
+    ["a process below it", ["run", "inner"]],
+  ];
+  for (const [which, command] of crashes) {
+    test.concurrent(`${which} that crashes after the time was up is not stopped`, async () => {
+      const { code, output } = await runOutOfTime(
+        `test("crashes", async () => { await Bun.sleep(3_000); process.kill(process.pid, "SIGABRT"); await Bun.sleep(60_000); }, 60_000);`,
+        1_500,
+        command,
+      );
+      expect(code).toBe(1);
+      expect(output).toMatch(
+        /made-up suite (ended by itself with exit code \d+ after its time was up|was crashing when the runner stopped it); it counts as failed\./,
+      );
+      expect(output).not.toContain("(stopped)");
+    }, 60_000);
+  }
 });
 
 test("deadline cleanup also stops descendants that start a separate session", async () => {

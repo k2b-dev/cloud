@@ -144,10 +144,15 @@ export const parseJobLog = (text: string): JobLog => {
       job.budget = { suite: suite.name, at, doubts: [], endedItself: false };
       continue;
     }
-    if (job.budget && line === stoppedNotice(job.budget.suite, undefined)) {
+    if (job.budget && line === stoppedNotice(job.budget.suite, "stopped")) {
       job.budget.stoppedAt = at;
       job.budget.doubts = doubts;
       doubts = [];
+      continue;
+    }
+    if (job.budget && line === stoppedNotice(job.budget.suite, "crashing")) {
+      job.budget.endedItself = true;
+      job.others.push(raw);
       continue;
     }
     const itself = / ended by itself with exit code (\d+) after its time was up/.exec(line);
@@ -241,18 +246,24 @@ export type Graph = ReturnType<typeof workspaceGraph>;
 /** Files outside every package that no test of a package can notice: a release entry, and the plan of the shards. */
 const unread = /^(?:\.changeset\/[^/]+\.md|scripts\/test-weights\.json)$/;
 
+/** The folder of the package that a suite belongs to. */
+const packageOf = (suite: string, graph: Graph): string | undefined =>
+  [...graph]
+    .filter(([, { name }]) => suite === name || suite.startsWith(`${name} `))
+    .toSorted(([, a], [, b]) => b.name.length - a.name.length)[0]?.[0];
+
+/** The folder of the package that a file belongs to. */
+const folderOf = (file: string, graph: Graph): string | undefined =>
+  [...graph.keys()].toSorted((a, b) => b.length - a.length).find((dir) => file.startsWith(`${dir}/`));
+
 /**
- * How the change reaches a suite, or `undefined` when it cannot: the suite's own package, what that package depends on over
- * any number of steps, and what its source reads without declaring it (`references`), again with everything below. The
- * references of a dependency stay out, as in the selection of CI: they are mostly files that its own tests read.
+ * How the change reaches a suite, or `undefined` when it cannot: the suite's own package, and what that package declares as
+ * a dependency over any number of steps.
  */
 export const reachedBy = (suite: string, changed: readonly string[], graph: Graph): string | undefined => {
   const files = changed.filter((file) => !unread.test(file));
-  const own = [...graph]
-    .filter(([, { name }]) => suite === name || suite.startsWith(`${name} `))
-    .toSorted(([, a], [, b]) => b.name.length - a.name.length)[0]?.[0];
+  const own = packageOf(suite, graph);
   if (!own) return changed.length > 0 ? `${suite} belongs to no package, so it can read every file` : undefined;
-  const dirs = [...graph.keys()].toSorted((a, b) => b.length - a.length);
   const reached = new Map([[own, "is its own package"]]);
   const add = (dir: string, how: string) => {
     if (reached.has(dir)) return;
@@ -260,14 +271,25 @@ export const reachedBy = (suite: string, changed: readonly string[], graph: Grap
     for (const target of graph.get(dir)?.dependsOn ?? []) add(target, `is a dependency of ${dir}`);
   };
   for (const target of graph.get(own)!.dependsOn) add(target, "is a dependency of its package");
-  for (const target of graph.get(own)!.references) add(target, "is read by its package without a declared dependency");
   for (const file of files) {
-    const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
+    const dir = folderOf(file, graph);
     if (!dir) return `${file} lies outside every package, so it can reach each of them`;
     const how = reached.get(dir);
     if (how) return `${file} is changed, and ${dir} ${how}`;
   }
   return undefined;
+};
+
+/**
+ * For the person who decides: the packages of these suites whose source reads a changed package without declaring it. This
+ * decides nothing. Mostly a single test of the package reads the other one, and the log does not show which.
+ */
+export const alsoRead = (suites: readonly string[], changed: readonly string[], graph: Graph): string[] => {
+  const touched = new Set(changed.flatMap((file) => folderOf(file, graph) ?? []));
+  return [...new Set(suites.flatMap((suite) => packageOf(suite, graph) ?? []))].flatMap((own) => {
+    const read = graph.get(own)!.references.filter((dir) => touched.has(dir));
+    return read.length > 0 ? [`${own} also reads ${read.toSorted().join(", ")} without declaring it, and the change is there`] : [];
+  });
 };
 
 export type Verdict = "met" | "not met" | "no answer";
@@ -411,7 +433,10 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       const how = reach(suite);
       return how ? [`${suite}: ${how}.`] : [];
     });
-    points.push({ verdict: found.length > 0 ? "not met" : "met", title, details: found });
+    const notes = alsoRead(suites, change.files, change.graph).map(
+      (note) => `Note: ${note}. Look whether the red test is the one that reads it.`,
+    );
+    points.push({ verdict: found.length > 0 ? "not met" : "met", title, details: [...found, ...notes] });
   };
 
   if (red.red.length === 0 && !red.budget && red.others.length === 0)
@@ -481,7 +506,10 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
         details: [...details, ...wrong, ...unknown],
       });
     }
-    changePoint([...new Set(red.red.map((test) => test.suite))], "The change reaches no package that a red test uses");
+    changePoint(
+      [...new Set(red.red.map((test) => test.suite))],
+      "The change touches neither the package of a red test nor one of its dependencies",
+    );
   }
 
   if (!red.budget) return report();
@@ -554,6 +582,7 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       : `The usual time is the weight in scripts/test-weights.json: ${newCut} shows that the parts were cut in a new way that day.`,
   ];
   const reachable: string[] = [];
+  const counted: string[] = [];
   let lost = 0;
   for (const entry of red.suites) {
     const cut = entry === suite;
@@ -588,12 +617,17 @@ export const compare = ({ commit, red, greens, change, weights }: Comparison): R
       continue;
     }
     lost += part.here - part.usual;
+    counted.push(entry.name);
     details.push(
       `${entry.name}, ${part.what}: ${part.here.toFixed(0)} s, usually ${part.usual.toFixed(0)} s, lost ${(part.here - part.usual).toFixed(0)} s.`,
     );
   }
   details.push(...reachable.slice(0, 3));
   if (reachable.length > 3) details.push(`${reachable.length - 3} more suites are not counted, because the change can reach them too.`);
+  if (typeof change !== "string")
+    details.push(
+      ...alsoRead(counted, change.files, change.graph).map((note) => `Note: ${note}. Look whether a test that reads it took the time.`),
+    );
   const usualJob = byRuns ? median(usable.map(({ log }) => log.minutes ?? 0)) : (red.planned?.minutes ?? 0);
   const together = usualJob + lost / 60;
   details.push(
