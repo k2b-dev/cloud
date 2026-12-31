@@ -9,6 +9,7 @@ import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
+import { type UnsavedRoom, watchUnsavedRoom } from "./unsaved-room";
 
 /**
  * Changes that are not fields of one form, such as a list of grants that is edited and saved as a whole: how many
@@ -58,9 +59,10 @@ const ownedEscape = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
 /**
  * The floating bar of a settings form with unsaved changes: the number in a blue circle, "changes open · Discard ·
  * Save", a small white pill at the bottom of its pane, in the middle; on the phone above the safe area. It is there while the
- * draft differs from what is stored and renders nothing otherwise (also on the server). While it shows, the pane keeps
- * a room of its own at its bottom and its column ends above it, so the bar covers no field, scrolled or not, and
- * nothing moves when it comes. Put it last in the `Pane` of the form.
+ * draft differs from what is stored and renders nothing otherwise (also on the server). It floats over the page, which
+ * goes on behind it to the bottom of its column; scrolled to the end, the last field stands whole above it. The field
+ * with the focus always does, in a long text the line with the caret (unsaved-room.ts). Apart from that nothing moves
+ * when it comes or goes. Put it last in the `Pane` of the form.
  *
  * - Speichern runs `onSave`; while it runs the button is busy. A failed save keeps the bar, with a red sign in the
  *   number's place and the reason on a line above the buttons; the bar keeps its width, so Speichern turns Erneut
@@ -92,12 +94,18 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
+  /** The field with the focus, also while a list or a calendar that opened at it has it. */
+  let field: HTMLElement | undefined;
+  /** Whether a pointer is down: the page never moves under it. */
+  let pressed = false;
+  let room: UnsavedRoom | undefined;
 
   /** Runs `change`, which may take the bar away: the focus it held goes back to where it was before. */
   const leaving = (change: () => void) => {
     const held = bar?.contains(document.activeElement) === true;
     change();
-    if (held && !bar?.isConnected && before?.isConnected) before.focus();
+    // the page stays where the person has it
+    if (held && !bar?.isConnected && before?.isConnected) before.focus({ preventScroll: true });
   };
   const discard = () =>
     leaving(() => {
@@ -189,15 +197,30 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     }),
   );
 
-  // the room around the bar follows its real height, while it is there
+  // the room around the bar follows its real height, while it is there, and the field with the focus stands above it
   createEffect(() => {
-    if (shown() && bar) onCleanup(barsRoom(bar));
+    if (!shown() || !bar) return;
+    onCleanup(barsRoom(bar));
+    const watch = watchUnsavedRoom(
+      bar,
+      () => field,
+      () => pressed,
+    );
+    room = watch;
+    onCleanup(watch.stop);
   });
 
   onMount(() => {
     const remember = (event: FocusEvent) => {
-      if (event.target instanceof HTMLElement && !bar?.contains(event.target)) before = event.target;
+      if (!(event.target instanceof HTMLElement)) return;
+      if (!bar?.contains(event.target)) before = event.target;
+      if (!event.target.closest("[popover]")) field = event.target;
     };
+    if (document.activeElement instanceof HTMLElement) field = document.activeElement;
+    const press = (event: PointerEvent) => {
+      pressed = event.type === "pointerdown";
+    };
+    const presses = ["pointerdown", "pointerup", "pointercancel"] as const;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dirty() || saving()) return;
       if (event.target instanceof Element && event.target.closest(ownedEscape)) return;
@@ -207,10 +230,12 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         if (yes) discard();
       });
     };
-    document.addEventListener("focusin", remember);
+    document.addEventListener("focusin", remember, true);
     document.addEventListener("keydown", escape);
+    for (const type of presses) document.addEventListener(type, press, true);
     onCleanup(() => {
-      document.removeEventListener("focusin", remember);
+      for (const type of presses) document.removeEventListener(type, press, true);
+      document.removeEventListener("focusin", remember, true);
       document.removeEventListener("keydown", escape);
     });
     protectUnsavedInput({
@@ -227,7 +252,11 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   return (
     <Show when={shown()}>
       <section
-        ref={bar}
+        ref={(element) => {
+          bar = element;
+          // before it leaves the page, so nothing jumps in between
+          onCleanup(() => room?.hold());
+        }}
         class="k2-unsaved"
         data-k2-part="UnsavedBar"
         aria-label={t().region}
