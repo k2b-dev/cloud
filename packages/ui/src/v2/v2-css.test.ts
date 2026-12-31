@@ -268,7 +268,8 @@ const foreignVariables = new Set([
   "--k2-slider-zero",
   "--k2-table-least", // the widths of the columns, which a table writes in its style (table-distribution.ts)
   "--k2-table-own",
-  "--k2-table-group-at", // how far down its table a group's heading stands (table-room.ts)
+  "--k2-table-group-at", // how far down its table a group's heading and the next one stand (table-room.ts)
+  "--k2-table-group-next",
   "--k2-grip-show",
   "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
   "--k2-filters-h", // the height of a list's search and of its scroll area, which the search stays in (filter-hold.ts)
@@ -387,6 +388,19 @@ test("what follows a named scroll timeline does so only where the browser knows 
     if (!at) open.push((declaration.parent as postcss.Rule).selector);
   });
   expect(open).toEqual([]);
+});
+
+// Headings that stick count from inside the padding of what scrolls, a scroll timeline from its edge (#7554).
+test("a column with a padding at its top tells its tables", () => {
+  const silent: string[] = [];
+  root.walkRules((rule) => {
+    if (!rule.selectors.some((selector) => /(^|[\s>])[^\s>]*\.k2-(scroll|table-scroll)[^\s>]*$/.test(selector))) return;
+    const pads = rule.nodes.some(
+      (node) => node.type === "decl" && /^padding(-top|-block|-block-start)?$/.test(node.prop) && !/^0( |$)/.test(node.value),
+    );
+    if (pads && !rule.nodes.some((node) => node.type === "decl" && node.prop === "--k2-table-pad")) silent.push(rule.selector);
+  });
+  expect(silent).toEqual([]);
 });
 
 test("every custom property v2.css reads is one it defines", () => {
