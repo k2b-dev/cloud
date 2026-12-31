@@ -18,7 +18,7 @@ Follow [the approval process](mockups.md#from-brief-to-approved-screen).
 - Prefer few pages that do their job. Leave out an overview when the switcher
   in the navigation already leads to every item. Open the last used item instead.
 - A head never holds only an action. Put it at the end of the [title line](primitives.md#section).
-- Never [sum up a list above it](#numbers-above-a-list).
+- Never [count the entries of a list above it](#numbers-above-a-list).
   Show the [exception on its row](recipes.md#frametsx-the-frame-of-an-app).
 - Never name a [group](primitives.md#group) like its only row.
 - Draw no line under a toolbar or between things that [belong together](look.md#6-two-line-weights).
@@ -140,6 +140,8 @@ claiming parity.
 
 ### Numbers above a list
 
+On a page that people open for its entries:
+
 - Never put a large number, alone or in a row, above a list, a table or the
   content of a tab. The count belongs on the tab or on the entry in the
   sidebar. Only the filter bar may add, in quiet text,
@@ -147,8 +149,12 @@ claiming parity.
 - Make a value that reports work or sets a filter an item in
   [`Pending`](primitives.md#pending). Leave out any other value.
 - Draw no line between `Pending`, the filter bar and the table.
-- Use [`Figures`](primitives.md#figures) only when the number itself is
-  the content of the page, such as an account balance or a report.
+
+[`Figures`](primitives.md#figures) stands at the top of a page that people open
+to read this number, such as the balance of an account or the result of a
+report. What the number is made of, such as the bookings, may follow below it.
+A count of the entries below, or of those that wait, are new or are wrong, is
+never such a number.
 
 ## What to use for what
 
@@ -162,7 +168,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | conversations in the sidebar and a chat thread (bubbles, events, day divider, internal note, anchored history, composer slot) | `Nav list phone="page"`; `Canvas` drawing with `Avatar`, `Text`, `Notice`, `Input` (thread/bubble/composer gaps) | `conversations.tsx` |
 | views of the page, or areas of a record | `Tabs` in the head `Bar` or `Pane head`; link tabs go in `links` (after the views, behind one quiet line) with `href` + `endIcon` (normally `arrow-up-right`, choose another if that means something else); see [primitives](primitives.md) | `mail.tsx`, `record.tsx` |
 | a hierarchy that matters | `Path` in the head `Bar start` | – |
-| a number that is itself the content of the page, such as an account balance | `Figures`, [never above a list](#numbers-above-a-list) | – |
+| the number that people open the page to read, such as the balance of an account | [`Figures`](#numbers-above-a-list) | – |
 | a live connection state | `StatusRow` | – |
 | an exception on a row | `Row marks` with a `Chip status quiet` | `frame.tsx` |
 | many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, no checkbox or border, and [no ink in the quiet lines beside it](look.md#6-two-line-weights); distinct from `current` (open) and `tick` (done) | `mail.tsx` |

@@ -307,7 +307,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `closeSide(event.currentTarget)` or pass a ref inside the context column.
   This leaves a column beside the main pane in place.
 - A detail that grows on a large screen is the same part: under the
-  detail's one `head` (and what spans both, such as a hero band), a
+  detail's one `head` (and what spans both, such as a `Cover`), a
   `Pane.Split` of what it is (a `Pane`) and who and what happened (a `Pane
   side`, `width={{ min: 280, default: 320 }}`). It stands in two columns
   from 720 px of the detail (a window of ~1680 px beside a list of 640 px)
@@ -447,7 +447,7 @@ cuts, from its start, until the fold takes over.
 
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
-it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
+it, such as the name of a place without a `Cover`) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
 fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
 without the page around it and without a script, such as a legal text.
 
@@ -475,8 +475,8 @@ never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
-The head of a page whose content is the number itself ("€48,310.20", the
-balance of an account), [never above a list](rules.md#numbers-above-a-list):
+The head of a page that people open [to read this number](rules.md#numbers-above-a-list),
+such as "€48,310.20", the balance of an account:
 `value`, `label` and `meta` (under it), `tone="app"`,
 `trend` ([bar geometry](look.md#1-figures), `label` between `from` and `to` under
 them, `status`), `figures`
@@ -1323,7 +1323,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
-`app`: the app's ink at 4.5:1, such as the hero's state), `href`
+`app`: the app's ink at 4.5:1, for what belongs to the app), `href`
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px

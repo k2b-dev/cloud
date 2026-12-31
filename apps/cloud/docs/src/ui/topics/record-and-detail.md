@@ -107,7 +107,7 @@ A record with a [RecordHead](/en/ui/v2/record-and-detail/record-head) does not n
 
 ### Cells
 
-Use it at the top of a record for the two to four statements people open it for: what is due, what is active, until when a contract runs. For more values use a [Section](/en/ui/v2/record-and-detail/section) with [Facts](/en/ui/v2/record-and-detail/facts). If one number is the content of the page, use [Figures](/en/ui/v2/record-and-detail/figures).
+Use it at the top of a record for the two to four statements people open it for: what is due, what is active, until when a contract runs. For more values use a [Section](/en/ui/v2/record-and-detail/section) with [Facts](/en/ui/v2/record-and-detail/facts). If people open the page to read one number, use [Figures](/en/ui/v2/record-and-detail/figures).
 
 Write each `value` so that it makes sense on its own: “2 requests”, not “2”.
 
@@ -123,7 +123,7 @@ Write each `value` so that it makes sense on its own: “2 requests”, not “2
 
 ### Figures
 
-Use it when the number itself is the content of the page, such as the balance of an account or the result of a report. Put it once, at the top of the page, and [never above a list](/en/ui/v2/rules#numbers). For the key statements of a record use [Cells](/en/ui/v2/record-and-detail/cells), and for a page without such a question start with its first [Section](/en/ui/v2/record-and-detail/section).
+Use it once, at the top of a page that people open [to read this number](/en/ui/v2/rules#numbers), such as the balance of an account or the result of a report. For the key statements of a record use [Cells](/en/ui/v2/record-and-detail/cells), and for a page without such a question start with its first [Section](/en/ui/v2/record-and-detail/section).
 
 #### Details
 

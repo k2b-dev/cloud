@@ -162,14 +162,15 @@ const rules: readonly Rule[] = [
     text: (
       <>
         <p>
-          A large number above a list, a table or the content of a tab repeats what the tab already says and pushes the list down. Put the
-          count on the tab or on the entry in the sidebar. A value that reports work or sets a filter is an item in{" "}
-          <a href={`${uiHome}/v2/lists-and-tables/pending`}>Pending</a>. Leave out any other value. No line stands between{" "}
-          <code>Pending</code>, the filter bar and the table.
+          On a page that people open for its entries, a large number above a list, a table or the content of a tab repeats what the tab
+          already says and pushes the list down. Put the count on the tab or on the entry in the sidebar. A value that reports work or sets
+          a filter is an item in <a href={`${uiHome}/v2/lists-and-tables/pending`}>Pending</a>. Leave out any other value. No line stands
+          between <code>Pending</code>, the filter bar and the table.
         </p>
         <p>
-          <a href={`${uiHome}/v2/record-and-detail/figures`}>Figures</a> is for a page whose content is the number itself, such as the
-          balance of an account or a report.
+          <a href={`${uiHome}/v2/record-and-detail/figures`}>Figures</a> stands at the top of a page that people open to read this number,
+          such as the balance of an account or the result of a report. What the number is made of, such as the bookings, may follow below
+          it. A count of the entries below, or of those that wait, are new or are wrong, is never such a number.
         </p>
       </>
     ),

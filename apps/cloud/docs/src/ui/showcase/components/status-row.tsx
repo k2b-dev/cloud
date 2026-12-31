@@ -42,7 +42,7 @@ export default showcase(StatusRow, {
         label="Invoices"
         status={
           <StatusRow
-            lead={p.status === "bad" ? "2 invoices not sent" : "Synced 09:42"}
+            lead={p.status === "bad" ? "Sync failed at 09:42" : "Synced 09:42"}
             status={p.status || undefined}
             loading={p.loading}
             facts={p.facts ? [{ before: "Next sync", value: "10:00" }] : undefined}
