@@ -35,7 +35,7 @@ After a choice with a press, a tap or a key, the white field glides from the old
 
 Where the options do not fit, the widest labels give way first. A cut label ends with "…", and a tooltip shows it in full. Prefer short labels: a phone shows no tooltip. Keyboard focus is a 2 px blue ring around the option, plum in an AI [primary scope](../primary-scope).
 
-If you have to draw the same control yourself, for example with native radios that a form sends, read the look from the custom properties `--k2-seg-*` on the `.k2b-ui` or `.k2-ui` scope instead of copying values. `--k2-seg-shadow` belongs to the chosen option only. For the same glide, pass `segmentedGlide` from `@k2b/ui/v2` as the `ref` of your track:
+If you have to draw the same control yourself, for example with native radios that a form sends, read the look from the custom properties `--k2-seg-*` on the `.k2b-ui` or `.k2-ui` scope instead of copying values. `--k2-seg-shadow` belongs to the chosen option only. For the same glide, pass `segmentedGlide` from `@k2b/ui` as the `ref` of your track:
 
 ```tsx
 <fieldset ref={segmentedGlide} class="account-kind">

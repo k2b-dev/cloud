@@ -2,7 +2,8 @@ import { createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
 import { Dropdown } from "../src/actions/Dropdown";
 import { SegmentedControl as V1 } from "../src/actions/SegmentedControl";
-import { Bar, type BoardSize, BoardSizes, Button, IconInput, segmentedGlide, Tools, SegmentedControl as V2 } from "../src/v2";
+import { segmentedGlide } from "../src/internal/segmented-glide";
+import { Bar, type BoardSize, BoardSizes, Button, IconInput, Tools, SegmentedControl as V2 } from "../src/v2";
 
 // Every place of @k2b/ui that draws a segmented control, for the glide of its field (segmented-glide.browser.test.ts).
 

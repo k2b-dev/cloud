@@ -1,4 +1,4 @@
-import { segmentedGlide } from "@k2b/ui/v2";
+import { segmentedGlide } from "@k2b/ui";
 
 /*
  * The browser half of the landing page. The server renders every choice; this only moves it:
