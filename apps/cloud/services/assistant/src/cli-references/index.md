@@ -65,9 +65,8 @@ and the credential's `read`, `write`, or `admin` scopes. Creating a Project requ
 Skill access commands and other Skill writes require a user-backed caller
 with Core access, even when a machine account has an `admin` grant and scope.
 The account of an object uses a shared Skill with `write` at most, and no Projects. The
-account with which an app itself signs in only reads the Skills of apps it may enter:
-Cloud refuses to share a Skill with it, and `skills access search-principals` leaves it
-out. Service accounts of kind
+account with which an app itself signs in only reads the Skills of apps it may enter, and
+nothing can be shared with it. Service accounts of kind
 `user_delegated` or `resource_bound` cannot replace the last eligible manager.
 Public grants are rejected. Grant changes require `admin` permission.
 

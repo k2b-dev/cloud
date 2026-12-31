@@ -1485,8 +1485,8 @@ export const accountsAppService = {
       /** Only service accounts that the organization owns. */
       serviceAccountOwner?: "organization";
       serviceAccountStatus?: ServiceAccountStatus;
-      /** Leaves out the accounts with which apps sign in, for a target that cannot be shared with them. */
-      excludeSignInAccountsOfApps?: boolean;
+      /** Also the accounts with which apps sign in, for a page that only looks accounts up. Only an administrator gets them. */
+      signInAccountsOfApps?: boolean;
       excludeUserIds?: string[];
       excludeGroupIds?: string[];
       excludeServiceAccountIds?: string[];
@@ -1514,6 +1514,7 @@ export const accountsAppService = {
           ? {
               type: "directory",
               personalAccounts: isAdminActor(config.actor) && config.serviceAccountKinds?.includes("user_delegated") === true,
+              signInAccountsOfApps: isAdminActor(config.actor) && config.signInAccountsOfApps === true,
             }
           : { type: "self_and_effective_groups", userId: config.actor.userId },
         ownAccountsOf: config.actor.userId,
@@ -1529,7 +1530,6 @@ export const accountsAppService = {
         serviceAccountKinds: config.serviceAccountKinds,
         serviceAccountOwner: config.serviceAccountOwner,
         serviceAccountStatus: config.serviceAccountStatus,
-        excludeSignInAccountsOfApps: config.excludeSignInAccountsOfApps,
         excludeUserIds: config.excludeUserIds,
         excludeGroupIds: config.excludeGroupIds,
         excludeServiceAccountIds: config.excludeServiceAccountIds,

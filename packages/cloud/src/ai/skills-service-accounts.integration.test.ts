@@ -6,7 +6,7 @@ import * as registry from "../_internal/registry";
 import type { AppRegistryEntry } from "../contracts/registry";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
-import { createAccess, type PermissionLevel } from "../server/services/access";
+import type { PermissionLevel } from "../server/services/access";
 import { type ServiceAccount, serviceAccounts } from "../services/service-accounts";
 import { buildProjectedUser } from "../services/session/user";
 import { migrateCloudAi } from "./migrate";
@@ -154,6 +154,17 @@ databaseSuite()("Skills and service accounts", () => {
     expect(await aiSkills.linkProject(skillId, project.id, true, owner, owner)).toBe(true);
     return project;
   };
+  /** Written past `createAccess()`: the question is what an entry gives, not whether it can be made. */
+  const addEntry = async (
+    principal: { type: "user"; userId: string } | { type: "service_account"; serviceAccountId: string },
+    permission: "read" | "write" | "admin",
+  ) => {
+    const [user, account] = principal.type === "user" ? [principal.userId, null] : [null, principal.serviceAccountId];
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access (user_id, service_account_id, permission)
+      VALUES (${user}::uuid, ${account}::uuid, ${permission}) RETURNING id`;
+    if (!row) throw new Error("Missing entry");
+    return row.id;
+  };
   const level = async (skillId: string, caller: RequestAuthority): Promise<PermissionLevel> => {
     const found = (await aiSkills.get(skillId, caller, "read", caller))?.permission ?? "none";
     // The list and the single read decide alike.
@@ -191,19 +202,16 @@ databaseSuite()("Skills and service accounts", () => {
             : ({ type: "service_account", serviceAccountId: account.id } as const);
         if (via === "app") await aiSkills.admin.grantAccess(skill.id, { principal: { type: "authenticated" }, permission: "read" });
         else {
-          // Nobody can give "Manage" to the account of an object, so the test writes it.
-          const manage = via === "manage";
-          const access = await createAccess({ principal, permission: via === "project" ? "read" : manage ? "write" : via });
-          if (!access.ok) throw new Error(access.error.message);
-          if (manage) await sql`UPDATE auth.access SET permission = 'admin' WHERE id = ${access.data.id}::uuid`;
+          // Nobody can give "Manage" to the account of an object, or anything to that of an app, so the test writes it.
+          const accessId = await addEntry(principal, via === "project" ? "read" : via === "manage" ? "admin" : via);
           const shortId = testShortId();
           if (via === "project") {
             const project = await addProject(person.authority, skill.id);
             await sql`INSERT INTO ai.project_access (project_id, access_id, short_id)
-              VALUES (${project.id}::uuid, ${access.data.id}::uuid, ${shortId})`;
+              VALUES (${project.id}::uuid, ${accessId}::uuid, ${shortId})`;
           } else
             await sql`INSERT INTO ai.skill_access (skill_id, access_id, short_id)
-              VALUES (${skill.id}::uuid, ${access.data.id}::uuid, ${shortId})`;
+              VALUES (${skill.id}::uuid, ${accessId}::uuid, ${shortId})`;
         }
         row[via] = (await Promise.all(Object.values(SIGN_INS).map((scopes) => level(skill.id, caller(scopes))))).join(" ");
       }
@@ -219,6 +227,7 @@ databaseSuite()("Skills and service accounts", () => {
     };
     const onlyReads = { ...byShare, write: byShare.read };
     const mandate = "none read read read none none";
+    const nothing = "none none none none none none";
     expect(answers).toEqual({
       standalone: byShare,
       agent: byShare,
@@ -230,10 +239,11 @@ databaseSuite()("Skills and service accounts", () => {
         manage: "admin read write admin none none",
       },
       object: { ...onlyReads, manage: byShare.read },
-      app: { app: onlyReads.app, project: onlyReads.project, read: onlyReads.read, write: onlyReads.write },
+      // Nothing can be shared with it, so an entry for it at the Skill or at a Project gives nothing.
+      app: { app: byShare.app, project: nothing, read: nothing, write: nothing },
       // A mandate always names its scopes, so the first sign-in opens nothing.
       code: { app: mandate, project: mandate, read: mandate, write: "none read write write none none" },
-      own: { app: "none none none none none none" },
+      own: { app: nothing },
     });
   });
 
@@ -322,17 +332,15 @@ databaseSuite()("Skills and service accounts", () => {
     const skill = await addSkill(anna.authority);
     // An app can have several of these accounts. Only the first one belongs to those that the app looks after.
     for (const account of [await addAccount("app", anna.id), await addAccount("app", anna.id)]) {
-      const refusal = { status: 403, code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS" } as const;
+      const refusal = { status: 403, code: "ACCOUNT_ONLY_SIGNS_APP_IN" } as const;
       expect(await refusedWith(share(skill.id, anna.authority, account, "read"))).toMatchObject(refusal);
       expect(await refusedWith(aiSkills.admin.grantAccess(skill.id, { principal: toAccount(account), permission: "read" }))).toMatchObject(
         refusal,
       );
       expect((await aiSkills.admin.listAccess(skill.id)).map((entry) => entry.principal)).not.toContainEqual(toAccount(account));
 
-      const entry = await createAccess({ principal: toAccount(account), permission: "write" });
-      if (!entry.ok) throw new Error(entry.error.message);
       await sql`INSERT INTO ai.skill_access (skill_id, access_id, short_id)
-        VALUES (${skill.id}::uuid, ${entry.data.id}::uuid, ${testShortId()})`;
+        VALUES (${skill.id}::uuid, ${await addEntry(toAccount(account), "write")}::uuid, ${testShortId()})`;
       for (const scopes of Object.values(SIGN_INS)) expect(await level(skill.id, signIn(account, anna.authority, scopes))).toBe("none");
     }
   });

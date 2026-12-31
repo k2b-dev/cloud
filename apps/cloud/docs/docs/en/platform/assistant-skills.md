@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Ship Assistant Skills
@@ -216,8 +216,8 @@ with `403` for two sorts of accounts:
 - **An account of a person that has rights of its own**, unless its owner manages the
   Skill through a grant. Being an administrator is not enough. See
   [Share a Skill with a service account of a person](/en/docs/ai/files-projects-and-personalization#share-a-skill-with-a-service-account-of-a-person).
-- **The account with which an app itself signs in.** It uses only the Skills
-  that apps bring along.
+- **The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in).**
+  It uses only the Skills that apps bring along.
 
 Like every Skill, an app Skill can be turned off personally.
 

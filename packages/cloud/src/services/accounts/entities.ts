@@ -29,8 +29,11 @@ export type EntityListParams = {
   visibility: /**
    * `personalAccounts`: also the accounts that act with all rights of a person, such as that of a personal API key. They
    * carry a name the person chose, so only an administrator who asks for this kind may get them.
+   *
+   * Nothing can be shared with the account with which an app signs in, so only the administration asks for these, with
+   * `signInAccountsOfApps`.
    */
-    | { type: "directory"; personalAccounts?: boolean }
+    | { type: "directory"; personalAccounts?: boolean; signInAccountsOfApps?: boolean }
     | { type: "self_and_effective_groups"; userId: string }
     | { type: "directory_shares"; serviceAccountId: string };
   /** The person who asks. Only they find their own accounts with rights of their own; nobody finds those of others. */
@@ -49,8 +52,6 @@ export type EntityListParams = {
   /** Only service accounts that the organization owns. */
   serviceAccountOwner?: "organization";
   serviceAccountStatus?: ServiceAccountStatus;
-  /** Leaves out the accounts with which apps sign in, for a target that cannot be shared with them. */
-  excludeSignInAccountsOfApps?: boolean;
   excludeUserIds?: string[];
   excludeGroupIds?: string[];
   excludeServiceAccountIds?: string[];
@@ -711,7 +712,7 @@ export const list = async (
             ELSE TRUE
           END AND (${personalAccounts} OR sa.account_access <> 'owner') AND NOT ${otherRelation} AND ${machineRelation}
             AND ${params.serviceAccountOwner ? organizationAccountSql() : sql`TRUE`}
-            AND ${params.excludeSignInAccountsOfApps ? sql`NOT ${signInAccountOfAppSql()}` : sql`TRUE`}
+            AND ${params.visibility.type === "directory" && params.visibility.signInAccountsOfApps ? sql`TRUE` : sql`NOT ${signInAccountOfAppSql()}`}
       ),
       entity_rows AS (
         SELECT * FROM user_rows

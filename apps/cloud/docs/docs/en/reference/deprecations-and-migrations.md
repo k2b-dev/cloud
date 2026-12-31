@@ -207,6 +207,16 @@ among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`, and `SELEC
 four columns of `code.runs`. Without the first, it cannot delete an object. Without the second, it
 cannot show the service accounts of an object.
 
+## Work that needs access has an account of its own
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+`cloud.app/<appId>`, gets nothing through shares. If your app shares objects with this account:
+
+1. Create an account for the work with
+   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
+2. Share the objects with the account that it returns, `write` at most.
+3. Use this account as the `accessSubject` when the work reads or changes the objects.
+
 ## A shared query names the basis of a grant
 
 `columns` of `buildAccessPrincipalCondition()`, `buildAccessPrincipalPermission()`,

@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Files, Projects, Skills, and personalization
@@ -262,12 +262,10 @@ administrators can use their existing access-recovery authority. Excessive
 lookups return a rate-limit error; the dialog keeps the handle for retry.
 Code accounts can receive View or Edit, never Manage.
 
-The accounts behind the API keys of objects and apps have no handle, so they cannot
-be added through this field. Their existing grants remain editable. To share a Skill
-with the account of an object, pass its UUID to the API or CLI. Cloud refuses to share
-a Skill with the account with which an app itself signs in, see
-[Reuse shared Skills](#reuse-shared-skills). Neither of these accounts can open a
-Project, also when somebody grants it access there.
+The accounts behind the API keys of objects have no handle, so they cannot be added
+through this field. Their existing grants remain editable. To share a Skill with such
+an account, pass its UUID to the API or CLI. It cannot open a Project, also when
+somebody grants it access there.
 
 ## Reuse shared Skills
 
@@ -297,11 +295,9 @@ An account of a person that has rights of its own gets no Skill through a Projec
 The account of an object gets only the app Skills in a Project that is shared with it,
 and only if it may enter their apps.
 
-The account with which an app itself signs in uses only the Skills that apps bring along.
-A Skill cannot be shared with it. Cloud refuses the grant with
-`ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS`, and the search for recipients of a Skill does not
-offer such an account in the browser or with `cld`. The Code of an app is a different
-account, and a Skill can be shared with it.
+The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+uses only the Skills that apps bring along. Neither a Skill nor a Project can be shared
+with it. The Code of an app is a different account, and a Skill can be shared with it.
 
 The account of an object can read an app Skill of its own app or of
 another app when app access, credential scopes, and a Skill grant all allow it.

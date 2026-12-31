@@ -122,6 +122,23 @@ test("a stored Skill's editor shows the server's read at once, with no read of i
   expect(h.text()).toContain("Manage access");
 });
 
+test("the list of who has access marks a paused entry instead of naming a level it does not give", () => {
+  const entry = (id: string, displayName: string) => ({
+    id,
+    shortId: id,
+    principal: { type: "service_account" as const, serviceAccountId: `00000000-0000-4000-8000-0000000000${id}` },
+    permission: "write" as const,
+    displayName,
+    createdAt: new Date(0).toISOString(),
+  });
+  const access = [entry("01", "Month end"), { ...entry("02", "Night run"), atRest: true as const }];
+  const h = mount({ skillId: "SkL123", seed: { skill: stored(), access, projects: [] }, onSaved: () => {}, onDeleted: () => {} });
+  const row = (name: string) => [...h.root.querySelectorAll("li")].find((item) => item.textContent?.includes(name))?.textContent;
+  expect(row("Month end")).toContain("Can edit");
+  expect(row("Night run")).toContain("Paused: this entry gives no access now.");
+  expect(row("Night run")).not.toContain("Can edit");
+});
+
 test("a Skill the person only reads shows its text and one switch that applies at once", async () => {
   const setSkillEnabled = spyOn(assistantApi, "setSkillEnabled").mockResolvedValue(undefined);
   cleanups.push(() => setSkillEnabled.mockRestore());

@@ -117,8 +117,9 @@ export const organizationAccountSql = () =>
 /** An account to which a person gave rights of its own, for a query that calls `auth.service_accounts` `sa`. */
 export const ownAccountOfPersonSql = () => sql`(sa.owned_by_user_id IS NOT NULL AND sa.account_access = 'own')`;
 
-/** `isSignInAccountOfApp()` for a query that calls `auth.service_accounts` `sa`. */
-export const signInAccountOfAppSql = () => sql`(sa.resource_type = 'cloud.app' AND sa.resource_id = sa.app_id) IS TRUE`;
+/** `isSignInAccountOfApp()` for a query that calls `auth.service_accounts` `sa`, or passes the alias it uses instead. */
+export const signInAccountOfAppSql = (account: SqlFragment = sql`sa`) =>
+  sql`(${account}.resource_type = 'cloud.app' AND ${account}.resource_id = ${account}.app_id) IS TRUE`;
 
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`

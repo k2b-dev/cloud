@@ -134,7 +134,6 @@ const writeSkillFiles = async (dir: string, files: { path: string; content: stri
 
 const skillAccessCommands = createAccessCommands({
   resourceLabel: "Skill",
-  searchTargetType: "core.ai.skill",
   resourceArgLabel: "skill-id-or-name",
   async resolveResource(ctx, args) {
     if (args.length !== 1) throw new Error("Pass one Skill name or ID.");

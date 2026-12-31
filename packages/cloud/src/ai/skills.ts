@@ -19,7 +19,6 @@ import {
 import { resolveDisplayNames } from "../server/services/access-display";
 import { accessRevision } from "../server/services/access-revision";
 import { authorizedId, createPermissionContext, defineFactLoader, defineRule } from "../server/services/permission-context";
-import { signInAccountOfAppSql } from "../services/accounts/group-sql";
 import { evaluateAppAccess, usableAppIds } from "../services/app-access";
 import { logger } from "../services/logging";
 import { toPgTextArray, toPgUuidArray } from "../services/postgres";
@@ -90,7 +89,7 @@ export type AiSkillAccess = {
   avatarHash?: string | null;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
-  /** The person who owns this account does not manage the Skill through the entry's basis now, so it gives nothing until they do. */
+  /** The entry gives nothing now, see `AccessEntry.atRest`. */
   atRest?: true;
   createdAt: string;
 };
@@ -504,16 +503,10 @@ const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promi
   return entry;
 };
 
-const appUsesOnlyAppSkills = {
-  code: "ACCOUNT_OF_APP_USES_ONLY_APP_SKILLS",
-  status: 403 as const,
-  message: "An app signs in with this account, so it uses only the Skills that apps bring along. A Skill cannot be shared with it.",
-};
-
 /**
- * Every way to share a Skill ends here. The account with which an app signs in is refused. The grant of an account of a
- * person with rights of its own rests on the entry through which that person manages this Skill. A Project gives only
- * "View" on its Skills, so managing one is no reason to share them.
+ * Every way to share a Skill ends here. The grant of an account of a person with rights of its own rests on the entry
+ * through which that person manages this Skill. A Project gives only "View" on its Skills, so managing one is no reason to
+ * share them.
  */
 export const createSkillAccess = async (
   skillId: string,
@@ -523,10 +516,6 @@ export const createSkillAccess = async (
   AuthenticatedPrincipalSchema.parse(input.principal);
   const resourceAccess = { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null };
   if (input.principal.type === "service_account") {
-    const [ofApp] = await db`
-      SELECT 1 FROM auth.service_accounts sa
-      WHERE sa.id = ${input.principal.serviceAccountId}::uuid AND ${signInAccountOfAppSql()}`;
-    if (ofApp) throw new AiAccessRefusedError(appUsesOnlyAppSkills);
     const [known] = await db<{ id: string; short_id: string }[]>`
       SELECT a.id, skill_access.short_id FROM ai.skill_access skill_access JOIN auth.access a ON a.id = skill_access.access_id
       WHERE skill_access.skill_id = ${skillId}::uuid AND a.service_account_id = ${input.principal.serviceAccountId}::uuid

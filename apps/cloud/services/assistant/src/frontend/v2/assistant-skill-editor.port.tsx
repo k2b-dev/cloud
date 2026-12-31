@@ -1,4 +1,4 @@
-import { AccessEditor } from "@k2b/cloud/access/v2";
+import { AccessEditor, accessMessages } from "@k2b/cloud/access/v2";
 import type { AiSkill, AiSkillAccess, AiSkillExtraFrontmatter, AiSkillReferenceInput } from "@k2b/cloud/ai";
 import { isAiSkillManualOnly } from "@k2b/cloud/ai/browser";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
@@ -676,9 +676,9 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                       <span class="gs-mark" aria-hidden="true">
                         <i class={entry.principal.type === "group" ? "ti ti-users" : "ti ti-user"} />
                       </span>
-                      <span class="gs-main gs-main--line">
+                      <span class="gs-main" classList={{ "gs-main--line": !entry.atRest }}>
                         <span class="gs-nm">{entry.displayName ?? text("Unknown")}</span>
-                        <span class="gs-meta">{permissionWord(entry)}</span>
+                        <span class="gs-meta">{entry.atRest ? accessMessages.resolve([locale()]).t.atRest : permissionWord(entry)}</span>
                       </span>
                     </li>
                   )}
