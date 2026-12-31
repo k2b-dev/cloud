@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-pairs.client";
 import type { PairsScene } from "../../test/v2-table-pairs.fixture";
@@ -96,10 +96,12 @@ const pictures = (page: Page) =>
             rows: [...new Set(rows.filter(shows).map((row) => round(row.getBoundingClientRect().height)))],
             forms: [
               ...new Set(
-                seconds.map((second) => {
+                seconds.flatMap((second) => {
                   if (!shows(second)) return "hidden";
-                  const first = second.previousElementSibling?.getBoundingClientRect();
-                  return first && second.getBoundingClientRect().top >= first.bottom - 1 ? "under" : "beside";
+                  const { top } = second.getBoundingClientRect();
+                  // beside a long first text the second one has left the line, out of sight
+                  if (top >= (second.parentElement?.getBoundingClientRect().bottom ?? 0) - 1) return [];
+                  return top >= (second.previousElementSibling?.getBoundingClientRect().bottom ?? 0) - 1 ? "under" : "beside";
                 }),
               ),
             ],
@@ -137,8 +139,8 @@ const judge = (found: Awaited<ReturnType<typeof pictures>>, wanted: Record<strin
   );
   // the texts stand as the height says; without a text of its own a loading row hides the second bar
   for (const [label, { forms }] of Object.entries(found)) {
-    const texts = label === "one text" ? [] : [(wanted[label] ?? 52) >= 52 ? "under" : label === "loading" ? "hidden" : "beside"];
-    expect({ label, forms }).toEqual({ label, forms: texts });
+    const texts = label === "one text" ? "" : (wanted[label] ?? 52) >= 52 ? "under" : label === "loading" ? "hidden" : "beside";
+    expect({ label, texts: forms.join() }).toEqual({ label, texts });
   }
 };
 
@@ -177,10 +179,11 @@ const texts = (page: Page, table: string, column: number) =>
         const { left, right, top, bottom } = element.getBoundingClientRect();
         return { left, right, top, bottom, width: right - left };
       };
-      /** Where the letters of this text stand: an empty box on the baseline tells it. */
+      /** Where the words of this text stand, after its symbol or face: an empty box on the baseline tells it. */
       const line = (element: Element) => {
         const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-        const parent = texts.nextNode()?.parentElement ?? element;
+        let parent = element;
+        while (texts.nextNode()) if (texts.currentNode.textContent?.trim()) parent = texts.currentNode.parentElement ?? parent;
         const probe = document.createElement("span");
         probe.style.cssText = "display:inline-block;width:0;height:0";
         parent.prepend(probe);
@@ -200,6 +203,7 @@ const texts = (page: Page, table: string, column: number) =>
         type: style ? `${style.fontSize}/${style.lineHeight} ${style.color}` : undefined,
         /** The words of a cell with one text. */
         words: box(range),
+        base: line(cell),
       };
     }),
   );
@@ -207,13 +211,18 @@ const texts = (page: Page, table: string, column: number) =>
 test("the second text stands 8 px after the first on its baseline, whatever the first one holds", () =>
   withPage("texts", "hydrate", async (page) => {
     await place(page, 1000);
+    const kinds = await texts(page, "texts", 1);
     for (const column of [2, 3, 4])
-      for (const [row, { first, second, type }] of (await texts(page, "texts", column)).entries()) {
+      for (const [row, { own, first, second, type }] of (await texts(page, "texts", column)).entries()) {
         const where = `column ${column}, row ${row}`;
         if (!first || !second) throw new Error(`${where}: no two texts`);
         expect({ where, gap: Math.round((second.left - first.right) * 10) / 10 }).toEqual({ where, gap: 8 });
         expect({ where, off: Math.abs(second.base - first.base) <= 0.5 }).toEqual({ where, off: true });
         expect(type).toBe("12px/16px rgb(98, 102, 111)");
+        // what cuts the texts leaves their letters, chips and rings whole above and below
+        expect({ where, whole: own.top <= first.top - 4 && own.bottom >= first.bottom + 4 }).toEqual({ where, whole: true });
+        // the cells beside it stand on the same baseline
+        expect({ where, level: Math.abs(first.base - (kinds[row]?.base ?? 0)) <= 0.5 }).toEqual({ where, level: true });
       }
     await page.evaluate(() => document.body.setAttribute("data-theme", "dark"));
     expect((await texts(page, "texts", 2))[0]?.type).toBe("12px/16px rgb(141, 141, 152)");
@@ -257,7 +266,7 @@ test("the second text is cut first and then leaves, the hint shows both in full 
     const pair = cell.locator(".k2-cell-lines");
     const hint = async () => {
       await page.mouse.move(2, 690);
-      await pair.hover({ position: { x: 20, y: 14 } });
+      await hoverInPlace(pair, { x: 20, y: 14 });
       return pair.getAttribute("data-k2-tip");
     };
     const words = "Alexandra Countess of Hohenstein-Wittelsbach";
@@ -274,16 +283,19 @@ test("the second text is cut first and then leaves, the hint shows both in full 
     expect(await hint()).toBeNull();
     // the first stays whole while the second gives way
     await set("Mia Muster", "People, training and development of the whole company");
+    await settled(page);
     let now = await look();
     expect([now.first?.cut, now.second?.cut]).toEqual([false, true]);
     expect(await hint()).toBe("Mia Muster · People, training and development of the whole company");
     // nothing of the second is left before the first is cut
     await set(words, "Sales");
+    await settled(page);
     now = await look();
     expect(now.first?.cut).toBe(true);
     expect((now.second?.top ?? 0) >= now.own.bottom).toBe(true);
     expect(await hint()).toBe(`${words} · Sales`);
     // never a single letter with "…": what stays of the second text is at least 48 px, or all of it
+    await settled(page);
     const narrow = await pair.evaluate((element) => {
       const [one, two] = element.children;
       if (!(one instanceof HTMLElement) || !two) return [];

@@ -113,6 +113,16 @@ const firsts: Record<string, () => JSX.Element> = {
       <Dot status="warn" /> Confirm today
     </Text>
   ),
+  person: () => (
+    <Inline>
+      <Avatar name="Mia Muster" decorative /> <Text>Mia Muster</Text>
+    </Inline>
+  ),
+  mark: () => (
+    <Inline>
+      <Mark icon="robot" /> <Text>Planner</Text>
+    </Inline>
+  ),
   "text button": () => (
     <Button variant="text" onClick={() => {}}>
       Try again

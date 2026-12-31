@@ -58,8 +58,9 @@ async function hydrate(page: Page) {
 
 async function example(scene: keyof typeof states | "", width: number, exercise: (page: Page) => Promise<void>) {
   const phone = width < 660;
-  // At 700 px no row of the first page ends right behind the sticky headings, where its covered line counts as a double.
-  const page = await browser.newPage({ viewport: { width, height: 700 }, hasTouch: width < 1024, reducedMotion: "reduce" });
+  // At these heights no row of the first page ends right behind the sticky headings, where its covered line counts as a
+  // double. The rows are 40 px high with their two texts beside each other, and 56 px on the phone.
+  const page = await browser.newPage({ viewport: { width, height: phone ? 700 : 720 }, hasTouch: width < 1024, reducedMotion: "reduce" });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
   try {

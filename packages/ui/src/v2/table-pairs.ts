@@ -19,7 +19,8 @@ export function pairRules(id: string, columns: readonly SizedColumn[], reserved:
   const beside =
     `.k2-ui .k2-table-scroll>.k2-table[data-pairs="${id}"]{--k2-pair-on:1;--k2-pair:flex;--k2-pair-row:${row};` +
     `--k2-pair-top:calc((${row} - 21px)/2);--k2-pair-end:0px;--k2-pair-align:baseline;--k2-pair-high:1lh;--k2-pair-clip:clip;` +
-    `--k2-pair-most:max-content;--k2-pair-more:0px;--k2-pair-under:none;--k2-pair-middle:50%}`;
+    `--k2-pair-most:max-content;--k2-pair-more:0px;--k2-pair-under:none;--k2-pair-words:first baseline;` +
+    `--k2-pair-mark:-2px;--k2-pair-middle:50%}`;
   const from = (below: number) => {
     const sum = columns.reduce(
       (px, column) => px + ((column.from ?? 0) >= below ? 0 : column.width ? columnPx(column.width) : OPEN_PX),

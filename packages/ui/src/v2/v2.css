@@ -27118,6 +27118,8 @@
   /* what a row is higher than with the texts beside each other */
   --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row));
   --k2-pair-under: block;
+  --k2-pair-words: auto;
+  --k2-pair-mark: 0px;
   /* where the first text has its middle */
   --k2-pair-middle: 18px;
 }
@@ -27154,6 +27156,7 @@
    cut only then. The box clips 6 px above and below its line, which leaves the marks and rings of the texts whole. */
 .k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] {
   display: var(--k2-pair);
+  box-sizing: content-box;
   flex-flow: row wrap;
   align-items: baseline;
   gap: 12px 8px;
@@ -27162,6 +27165,13 @@
   contain: inline-size;
   padding: 6px 4px;
   margin: -6px -4px;
+}
+/* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column */
+.k2-ui .k2-table[data-pairs] td .k2-cell-line > .k2-inline > .k2-text {
+  align-self: var(--k2-pair-words);
+}
+.k2-ui .k2-table[data-pairs] td .k2-cell-line > .k2-inline > .k2-mk {
+  margin-block: var(--k2-pair-mark);
 }
 /* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
 .k2-ui .k2-table[data-pairs] td[data-align="end"] .k2-cell-lines[data-pair] {
