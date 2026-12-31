@@ -1125,8 +1125,8 @@ describe("the service pages of Observability on v2", () => {
     for (const locale of ["de", "en"] as const)
       test(`the service accounts of the metrics stand on their page at ${view.width}px in ${locale}, and a new one shows its key once`, async () => {
         const words = {
-          de: { section: "Dienstkonten", add: "Neues Dienstkonto", name: "Name", key: "API-Schlüssel erstellen" },
-          en: { section: "Service accounts", add: "New service account", name: "Name", key: "Create an API key" },
+          de: { section: "Dienstkonten", add: "Neues Dienstkonto", name: "Name", create: "Erstellen" },
+          en: { section: "Service accounts", add: "New service account", name: "Name", create: "Create" },
         }[locale];
         const created: unknown[] = [];
         const { context, tab, errors } = await open(view, "metrics", "/admin/observability/metrics", {
@@ -1157,7 +1157,7 @@ describe("the service pages of Observability on v2", () => {
           await dialog.getByRole("textbox", { name: words.name }).fill("Alerting");
           await settled(tab);
           await picture("new");
-          await dialog.getByRole("button", { name: words.add }).click();
+          await dialog.getByRole("button", { name: words.create, exact: true }).click();
           await dialog.getByText("cld_fixture_key").waitFor();
           await picture("key");
           // The metrics offer one level, so there is nothing to choose.

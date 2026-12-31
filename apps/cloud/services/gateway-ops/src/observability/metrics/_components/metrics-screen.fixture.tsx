@@ -53,7 +53,7 @@ export const MetricsScreenFixture = (props: { search?: string; worst?: boolean; 
         state={state}
         ignored={null}
         cells={[
-          { icon: "plug", label: "Scrape-Endpunkt", value: "/api/gateway/metrics", meta: "1.207 Reihen, API-Schlüssel erforderlich" },
+          { icon: "plug", label: "Scrape-Endpunkt", value: "/metrics", meta: "1.207 Reihen, API-Schlüssel erforderlich" },
           { icon: "check", label: "Collector", value: props.worst ? "1/2" : "2/2", meta: "Gesund", tone: props.worst ? "warn" : undefined },
           { icon: "chart-dots", label: "Reihen", value: "1.207", meta: "letzte Antwort" },
         ]}
