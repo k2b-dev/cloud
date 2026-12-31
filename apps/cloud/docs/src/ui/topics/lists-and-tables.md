@@ -173,7 +173,7 @@ Use `rowAction` for a shortcut such as an article preview. Give each button a la
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.
-- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A width that a grip or a kept width gave a column does not count, so dragging a grip never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
+- On the phone it becomes two-line rows (`phone`). A table with `phone` takes those rows in any pane narrower than 480 px or than its columns' declared widths (with the rows' "…"), so it never scrolls sideways and cuts its last columns. A column without a declared width counts 52 px. A width that a person gave a column does not count, so a drag never turns the table into rows in the middle of the move; a large table (`select`, `sticky`) keeps scrolling sideways.
 
 `Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
@@ -431,12 +431,34 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - Always pass `phone`. It returns the lines a row shows in a narrow pane. Without it the table scrolls sideways.
 - Always pass `rowKey` when the data can refresh. Rows then keep their focus, their selection and their place.
 - Open a row with `open={(row) => ({ href })}`, so people can open it in a new tab. `current` marks the row that is open.
-- Set `align: "end"` on amounts and `rest: true` on the column that takes the free width, usually the name.
+- Set `align: "end"` on amounts. Give every column after the first a `width`, so its values fit and the first column gets the free width.
 - For a long table add `virtual`, and `paging` when more rows load at the end.
 
 #### Details
 
 **Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+
+**The free width.** The column that opens the row takes the free width. All other columns keep the width you declare. These rules decide in every table, already in the first picture from the server:
+
+| Your columns | Column with the free width |
+| --- | --- |
+| One has `rest: true` | That column. Use it when a long text does not open the row, such as a log message after its time. |
+| None has `rest`, one or more have `wrap` | The first one with `wrap`. |
+| None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
+| All widths are `{ fixed }` | The first column. |
+| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+
+- A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
+- The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
+- When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
+
+**Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
+
+- With the keyboard, Tab reaches the line. The left and right arrow keys move it 8 px, with Shift 64 px. Home and End go to the limits, and Enter resets both columns.
+- On a touch screen a short line between the headings shows where to drag. Its target is 42 px wide and as high as the heading. A tap within 7 px of the line only selects the line. A tap farther away goes to the heading under it, so a narrow column still sorts. A finger that moves down scrolls the page.
+- In a pane narrower than 480 px only a table with `createTableLayout` has lines to drag.
+- There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
+- Without `createTableLayout` the new widths last until the page loads again.
 
 **Selection.** Create one `createCollectionSelection({ ids, isDisabled, scope })` and pass `[...selection.selected()]` and `selection.replace` to the table. Tiles of the same data can share it.
 
@@ -495,7 +517,7 @@ const layout = createTableLayout<Item>({
 - Define only the columns the person may read. `hideable: false` keeps a column visible.
 - With `key`, the choice is kept in a cookie of this browser. To keep it in the person's account, pass `value` and `onChange` instead of `key` and `initial`. Then saving and errors are up to you.
 - If saving fails, the choice stays on screen and the menu offers a retry. A control of your own can use `layout.unsaved()`, `layout.retry()` and `layout.reset()`.
-- Between the columns, a drag or the arrow keys change the width. Enter or a double click goes back to the automatic width.
+- Widths that people change are saved once, when they let go. A saved width that no longer fits stays saved, and the table shows as much of it as it has room for.
 
 **Edit cells.** Give the column an `id` and an `editor`, and the table a `rowKey`. People start with a double click, the pencil, Enter or F2, save with Enter and leave with Escape.
 
