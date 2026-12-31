@@ -66,6 +66,9 @@ with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
 `@k2b/cloud/services` on the server.
 
+`isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
+the account rights of its own.
+
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
 such as `inventory.item`, and its ID. See
@@ -1038,8 +1041,8 @@ that scope; existing clients keep their previous limits.
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is
 [decided by the application](/en/docs/identity/authorization#limit-resource-bound-credentials):
-in Venue it can. In another application it cannot create a resource at the top level and has
-no personal views.
+in Notebooks and Venue it can. In these two as elsewhere, it cannot create a resource at the
+top level and has no personal views.
 
 ## Use a service account from the CLI
 

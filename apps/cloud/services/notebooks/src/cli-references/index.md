@@ -38,7 +38,7 @@ Notebooks can be collaborative. Read current state before changing it and use ed
 
 ## Markdown knowledge conventions
 
-Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`:::warning`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
+Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`> [!warning]`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
 
 - Headings use normal Markdown (`#`, `##`, and deeper levels).
 - Tasks use `- [ ]` and `- [x]`.
@@ -417,7 +417,7 @@ cld notebooks snapshots run Docs
 cld notebooks snapshots logs Docs --json
 ```
 
-Permissions are `read`, `write`, or `admin`. `--service-account` takes a service account ID or exact name, and `search-principals --kind service_account` finds service accounts of the organization. The `access list` table shows their grants and hides grants of resource-bound service accounts behind notebook API keys unless you pass `--include-service-accounts`, which lists them with type `resource-bound`. A service account of the organization with a grant lists, reads, and writes notes under its own identity like a person with the same grant; its token's scopes cap that grant. Creating notebooks, comments, favorites, and access or API-key management stay limited to people. The token from `api-keys create` is shown once; store it in the intended secret manager and never in a note or log. Snapshot reads are redacted; pass secrets through shell variables, not literals.
+Permissions are `read`, `write`, or `admin`. `--service-account` takes a service account ID or exact name, and `search-principals --kind service_account` finds service accounts of the organization. The `access list` table shows their grants and hides grants of resource-bound service accounts behind notebook API keys unless you pass `--include-service-accounts`, which lists them with type `resource-bound`. A service account of the organization with a grant lists, reads, and writes notes under its own identity like a person with the same grant; its token's scopes cap that grant. Your own service accounts with rights of their own work the same way up to `write`, while you manage the notebook. The account behind a notebook API key also reaches other notebooks that were shared with it. Creating notebooks, comments, favorites, and access or API-key management stay limited to people. The token from `api-keys create` is shown once; store it in the intended secret manager and never in a note or log. Snapshot reads are redacted; pass secrets through shell variables, not literals.
 
 ## Command reference
 

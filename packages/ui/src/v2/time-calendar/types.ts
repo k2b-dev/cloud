@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js";
 import type { MenuEntry } from "../menu";
 import type { DataColor } from "../palette";
 
@@ -125,6 +126,11 @@ export type TimeCalendarNewAnswer = Promise<{ readonly id: string } | boolean | 
 
 /** What the small window for creating sends. */
 export type TimeCalendarDraft = TimeCalendarTimes & {
+  /**
+   * Stays the same while its window is open, so another try after a failure can be told from another entry. "More details"
+   * has it too. Only this calendar knows it: it is no id to store.
+   */
+  id: string;
   title: string;
   kind: "event" | "task";
 };
@@ -169,6 +175,8 @@ export type TimeCalendarController = {
 export type TimeCalendarProps = {
   /** The name of the calendar for a screen reader. Defaults to "Calendar". */
   label?: string;
+  /** The hex color of what the calendar belongs to, for the mark of today. Defaults to blue. */
+  accent?: string;
   /**
    * Entries of the loaded days, in any order. A new array with the same contents draws nothing again.
    *
@@ -246,6 +254,17 @@ export type TimeCalendarProps = {
   onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarNewAnswer;
   onResize?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   onCheck?: (event: TimeCalendarEvent, done: boolean) => TimeCalendarAnswer;
+
+  /**
+   * The page's own controls, in the head before "Today", such as a `Menu` that chooses what the calendar shows. A button
+   * without words looks like the calendar's own beside it. Without it the head has no such place.
+   */
+  headControls?: JSX.Element;
+  /**
+   * Stands in place of the days while it is there, such as an `Empty` that says why there is nothing to show. The head
+   * stays and works, so a menu in `headControls` stays open.
+   */
+  instead?: JSX.Element;
 
   /** Entries of the menu on an event. Without any, the browser's own menu opens. */
   eventMenu?: (event: TimeCalendarEvent) => readonly MenuEntry[];

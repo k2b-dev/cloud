@@ -3,24 +3,37 @@ import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
+import * as htmlToText from "html-to-text";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { base64Lines, buildMimeMessage, type MimePart, serveSource } from "../../test/fixtures/mime-message";
+import { mailCapabilities } from "../capabilities";
 import { type ConnectorVerification, unavailableProviderLimitSnapshot } from "../contracts";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import * as arrivalText from "./arrival-text";
 import type { KilledTurn } from "./arrival-text.test-fixture";
+import { createPublicAttachmentLink } from "./attachment-links";
 import type { MailRequestContext } from "./auth";
 import { sha256Json } from "./canonical";
 import { createActorCommand } from "./commands";
-import { type ConnectorEnvelope, imapSmtpConnector } from "./connectors";
+import { type ConnectorEnvelope, imapSmtpConnector, MAX_IMAP_LITERAL_BYTES } from "./connectors";
 import { mergeConversations } from "./conversations";
+import { prepareDraftSeed } from "./drafts";
+import * as inlineStyles from "./email-inline-style-policy";
 import { createMailbox } from "./mailboxes";
-import { hydrateMessageFromSource, recordMissingMessageSources } from "./message-hydration";
+import * as messageBlobs from "./message-blobs";
+import { requestMessageBody } from "./message-body-request";
+import { hydrateMessageFromSource, readMessageText, recordMissingMessageSources } from "./message-hydration";
+import { openMessageSource } from "./message-inspector";
+import * as textProjection from "./message-text-projection";
+import { getMessage, openAttachment } from "./messages";
 import { materializeOutboundMessage } from "./outbound-message-projection";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import { acquireProviderLease, releaseProviderLease } from "./provider-operation-lock";
-import { syncFolderBatch } from "./sync-runtime";
+import { hydrateMessageBatch, runSyncFolderJob, syncFolderBatch } from "./sync-runtime";
 
 const DATE = new Date("2026-11-01T12:00:00Z");
 const noHeartbeat = async (): Promise<void> => undefined;
@@ -46,7 +59,14 @@ const verification = (account: string): ConnectorVerification => ({
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
 });
 
-type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer };
+/** HTML of exactly `bytes` bytes that shows one line. */
+const htmlOf = (label: string, bytes: number): string => {
+  const [start, end] = [`<p>HTML of ${label}</p><!--`, "-->"];
+  return `${start}${"x".repeat(bytes - start.length - end.length)}${end}`;
+};
+
+/** `padding`: so many bytes of its file are only announced. */
+type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer; padding?: number };
 type Folder = { id: string; path: string; mails: Mail[] };
 type Fixture = {
   account: string;
@@ -68,6 +88,11 @@ suiteFor(
   let context: MailRequestContext;
   /** Every UID the turns asked the server a text for, in order. */
   let requested: number[] = [];
+  /** The pieces that the jobs asked for, and what the server does before it answers one. */
+  let pieces: { uid: number; start: number; maxBytes: number }[] = [];
+  /** What the server does before it answers a request for the text of one large message. */
+  let beforeEnds: ((request: { uid: number }, signal?: AbortSignal) => Promise<void>) | null = null;
+  let beforePiece: ((piece: { uid: number; start: number }) => Promise<void>) | null = null;
   /** How the server answers the one command for small sources; the default delivers all of them. */
   let answer: ((deliver: SourceStep, sources: Map<number, Buffer>, signal?: AbortSignal) => Promise<void>) | null = null;
 
@@ -147,6 +172,9 @@ suiteFor(
       from?: string;
       answers?: string;
       size?: number;
+      /** The body is this HTML instead of a plain text. */
+      html?: string;
+      structure?: Record<string, unknown>;
     } = {},
   ): Mail => {
     const messageId = options.messageId === undefined ? `<${label}-${suffix}@example.test>` : options.messageId;
@@ -160,8 +188,9 @@ suiteFor(
         `Subject: ${subject}`,
         "Date: Sun, 01 Nov 2026 12:00:00 +0000",
         ...(options.answers ? [`In-Reply-To: ${options.answers}`] : []),
+        ...(options.html === undefined ? [] : ["Content-Type: text/html; charset=utf-8"]),
         "",
-        options.body ?? `Text of ${label}`,
+        options.html ?? options.body ?? `Text of ${label}`,
       ].join("\r\n"),
     );
     return {
@@ -185,10 +214,72 @@ suiteFor(
           cc: [],
           bcc: [],
         },
-        mimeStructure: { type: "text/plain", part: "1", size: source.length },
+        mimeStructure:
+          options.structure ??
+          (options.html === undefined
+            ? { type: "text/plain", part: "1", size: source.length }
+            : { type: "text/html", part: "1", size: options.html.length }),
       },
     };
   };
+
+  /** A message above 1 MB: a text and a file of `fileBytes`, generated. */
+  const largeMail = (
+    label: string,
+    options: {
+      text?: string;
+      html?: string;
+      files?: string[];
+      fileBytes?: number;
+      size?: number;
+      structure?: Record<string, unknown>;
+    } = {},
+  ): Mail => {
+    const messageId = `<${label}-${suffix}@example.test>`;
+    const files = (options.files ?? [`${label}.pdf`]).map(
+      (filename): MimePart => ({
+        type: "application/pdf",
+        disposition: "attachment",
+        filename,
+        encoding: "base64",
+        content: base64Lines(Buffer.alloc(options.fileBytes ?? 900_000, label)),
+      }),
+    );
+    const text: MimePart = {
+      type: "text/plain",
+      parameters: { charset: "utf-8" },
+      encoding: "8bit",
+      content: options.text ?? `Text of ${label}`,
+    };
+    const texts: MimePart[] = [text, ...(options.html === undefined ? [] : [{ ...text, type: "text/html", content: options.html }])];
+    const built = buildMimeMessage(
+      [`Message-ID: ${messageId}`, "From: sender@example.test", "To: owner@example.test", `Subject: Subject ${label}`],
+      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [...texts, ...files] },
+    );
+    const padding = (options.size ?? built.source.length) - built.source.length;
+    const listed = (built.structure.childNodes as Record<string, unknown>[])[texts.length];
+    listed!.size = Number(listed!.size) + padding;
+    return {
+      source: built.source,
+      padding,
+      envelope: {
+        ...mail(label).envelope,
+        sizeBytes: built.source.length + padding,
+        mimeStructure: options.structure ?? built.structure,
+      },
+    };
+  };
+  const runJob = (fixture: Fixture, attempt = 1) =>
+    hydrateMessageBatch({ input: { mailboxId: fixture.mailboxId }, heartbeat: async () => undefined, resubmit: () => undefined, attempt });
+  const attachmentsOf = async (messageId: string) => [
+    ...(await sql<{ id: string; short_id: string; filename: string; loaded: boolean; status: string }[]>`
+      SELECT attachment.id, attachment.short_id, attachment.filename, blob.complete AS loaded, part.hydration_status AS status
+      FROM mail.attachments attachment JOIN mail.message_parts part ON part.id = attachment.part_id
+      JOIN mail.message_part_blobs blob ON blob.id = attachment.blob_id
+      WHERE attachment.message_id = ${messageId}::uuid
+      ORDER BY part.part_path
+    `),
+  ];
 
   type Stored = {
     id: string;
@@ -334,12 +425,32 @@ suiteFor(
         if (answer) return answer(deliver, sources, signal);
         for (const [uid, source] of sources) deliver(uid, source);
       }),
+      spyOn(imapSmtpConnector, "fetchMessageEnds").mockImplementation(async (config, path, request, signal) => {
+        await beforeEnds?.(request, signal);
+        const found = folderOf(config.username, path).mails[request.uid - 1];
+        return found ? serveSource(found.source, found.padding).ends(request) : null;
+      }),
+      spyOn(imapSmtpConnector, "downloadSourceBatch").mockImplementation(async (config, path, requests, consume) => {
+        for (const request of requests) {
+          const { source } = folderOf(config.username, path).mails[request.uid - 1]!;
+          if ((await consume({ ...request, expectedSize: source.length, stream: Readable.from([source]) })) === "stop") return;
+        }
+      }),
+      spyOn(imapSmtpConnector, "fetchSourcePiece").mockImplementation(async (config, path, request) => {
+        pieces.push({ uid: request.uid, start: request.start, maxBytes: request.maxBytes });
+        await beforePiece?.(request);
+        const source = folderOf(config.username, path).mails[request.uid - 1]?.source;
+        return source ? { bytes: source.subarray(request.start, request.start + request.maxBytes), size: source.length } : null;
+      }),
     );
   });
 
   afterEach(() => {
     answer = null;
     requested = [];
+    beforeEnds = null;
+    beforePiece = null;
+    pieces = [];
   });
 
   afterAll(async () => {
@@ -399,6 +510,696 @@ suiteFor(
     expect((await stored(fixture)).map((row) => row.hydration_status)).toEqual(["envelope", "complete"]);
     expect(await arrive(fixture.folders.Sent, mail("sent"))).toMatchObject({ withoutText: 1 });
     expect(requested).toEqual([2]);
+  });
+
+  test("a large message appears with its text, and its attachment follows under the same ID", async () => {
+    const fixture = await createFixture("first-text");
+    expect(await arrive(fixture.folders.INBOX, largeMail("first-text"))).toMatchObject({
+      imported: 1,
+      withoutText: 0,
+      attachmentsFollow: 1,
+    });
+    const [first] = await stored(fixture);
+    expect(first).toMatchObject({ hydration_status: "body", hydration_attempt: 0, work_status: "needs_action" });
+    expect(first!.plain_text?.trim()).toBe("Text of first-text");
+    expect(await received(fixture)).toEqual([first!.short_id]);
+    expect(await hydrationRequested(fixture)).toBe(true);
+    const [pending] = await attachmentsOf(first!.id);
+    expect(pending).toMatchObject({ filename: "first-text.pdf", loaded: false, status: "pending" });
+    const read = () => getMessage({ context, mailboxId: fixture.mailboxId, messageId: first!.id });
+    expect(await read()).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "body", attachmentsState: "loading", attachments: [{ id: pending!.id }] },
+    });
+
+    // Cleanup leaves what the message waits with.
+    await sql`UPDATE mail.message_part_blobs SET created_at = created_at - interval '10 days' WHERE complete`;
+    await messageBlobs.deleteAbandonedBlobUploads();
+    await messageBlobs.deleteOrphanedBlobs();
+    expect(await attachmentsOf(first!.id)).toHaveLength(1);
+
+    // Someone finishes the conversation while the attachment loads: it stays finished.
+    await sql`UPDATE mail.conversations SET work_status = 'done' WHERE id = (SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${first!.id}::uuid)`;
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(await stored(fixture)).toMatchObject([
+      { id: first!.id, hydration_status: "complete", hydration_attempt: 1, work_status: "done" },
+    ]);
+    expect(await attachmentsOf(first!.id)).toMatchObject([
+      { id: pending!.id, short_id: pending!.short_id, loaded: true, status: "complete" },
+    ]);
+    expect(await read()).toMatchObject({ ok: true, data: { hydrationStatus: "complete", attachmentsState: "complete" } });
+    expect(await received(fixture)).toHaveLength(1);
+  });
+
+  test("a large message without any text stays the same once its attachment is there", async () => {
+    const fixture = await createFixture("no-text");
+    expect(await arrive(fixture.folders.INBOX, largeMail("no-text", { text: "" }))).toMatchObject({ withoutText: 0, attachmentsFollow: 1 });
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "body", plain_text: "" }]);
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", plain_text: "" }]);
+  });
+
+  test("nothing goes out without an attachment that still loads", async () => {
+    const fixture = await createFixture("held");
+    await arrive(fixture.folders.INBOX, largeMail("held"));
+    const [message] = await stored(fixture);
+    const [attachment] = await attachmentsOf(message!.id);
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    const loading = { ok: false, error: { code: "ATTACHMENTS_LOADING", status: 409 } };
+    const [mailbox] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.mailboxes WHERE id = ${fixture.mailboxId}::uuid`;
+    expect(mailbox).toBeTruthy();
+    const identity = crypto.randomUUID();
+    await sql`
+      INSERT INTO mail.sender_identities (id, short_id, mailbox_id, label, from_address, status, is_default)
+      VALUES (${identity}::uuid, ${newShortId()}, ${fixture.mailboxId}::uuid, 'Sender', ${fixture.account}, 'verified', true)
+    `;
+    const [conversation] = await sql<
+      { conversation_id: string }[]
+    >`SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${message!.id}::uuid`;
+    const forward = (includeSourceAttachments: boolean) =>
+      prepareDraftSeed({
+        context,
+        mailboxId: fixture.mailboxId,
+        origin: {
+          kind: "compose",
+          input: {
+            senderIdentityId: identity,
+            to: [],
+            cc: [],
+            bcc: [],
+            subject: "Fwd: held",
+            body: "",
+            conversationId: conversation!.conversation_id,
+            intent: "forward",
+            sourceMessageId: message!.id,
+            includeSourceAttachments,
+            quoteSource: null,
+          },
+        },
+      });
+    const derive = (includeAttachments: boolean) =>
+      prepareDraftSeed({
+        context,
+        mailboxId: fixture.mailboxId,
+        origin: { kind: "derive", messageId: message!.id, input: { kind: "edit_as_new", senderIdentityId: identity, includeAttachments } },
+      });
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject(loading);
+    expect(await openMessageSource(parent)).toMatchObject(loading);
+    expect(await forward(true)).toMatchObject(loading);
+    expect(await derive(true)).toMatchObject(loading);
+    expect(
+      await createPublicAttachmentLink({
+        context,
+        mailboxId: fixture.mailboxId,
+        sourceKind: "message",
+        sourceId: message!.id,
+        attachmentId: attachment!.id,
+        input: { expiresAt: new Date(DATE.getTime() + 86_400_000 * 3650).toISOString() },
+      }),
+    ).toMatchObject(loading);
+    expect(await forward(false)).toMatchObject({ ok: true, data: { attachments: [] } });
+
+    await runJob(fixture);
+    expect(await forward(true)).toMatchObject({ ok: true, data: { attachments: [{ filename: "held.pdf" }] } });
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({ ok: true });
+  });
+
+  test("an agent reads the text at once and learns that the attachment still loads", async () => {
+    const fixture = await createFixture("agent");
+    await arrive(fixture.folders.INBOX, largeMail("agent"));
+    const [message] = await stored(fixture);
+    const [attachment] = await attachmentsOf(message!.id);
+    const agent = withAuthority({
+      actor: { kind: "user", user: { id: userId } },
+      accessSubject: { type: "user", userId },
+      user: { id: userId },
+      locale: "en",
+      requestId: "arrival-agent",
+      origin: "assistant",
+      signal: new AbortController().signal,
+      target: { type: "mail.message", id: message!.short_id },
+    } as CapabilityExecutionContext);
+    const queries = mailCapabilities.queries;
+    const file = { id: attachment!.short_id };
+    const loading = { ok: false, error: { code: "ATTACHMENTS_LOADING", status: 409 } };
+
+    expect(await queries["message.read"].run({ id: message!.short_id, waitForText: true }, agent)).toMatchObject({
+      ok: true,
+      data: {
+        data: {
+          hydrationStatus: "body",
+          attachmentsState: "loading",
+          text: expect.stringContaining("Text of agent"),
+          attachments: [{ id: attachment!.short_id, filename: "agent.pdf" }],
+        },
+      },
+    });
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({
+      ok: true,
+      data: { data: { state: "loading", extraction: { status: "pending", errorCode: null } } },
+    });
+    expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject(loading);
+    expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).toMatchObject(loading);
+
+    // A file that waits for a person, and one that Mail never loads, are not "pending".
+    for (const [state, error, code] of [
+      ["failed", "MAIL_SYNC_FAILED", "ATTACHMENTS_LOAD_FAILED"],
+      ["too_large", "MESSAGE_TOO_LARGE", "ATTACHMENTS_TOO_LARGE"],
+    ] as const) {
+      await sql`UPDATE mail.message_contents SET hydration_status = 'failed', hydration_attempt = 5, hydration_error_code = ${error}
+        WHERE id = ${message!.id}::uuid`;
+      expect(await queries["attachment.read"].run(file, agent)).toMatchObject({
+        ok: true,
+        data: { data: { state, extraction: { status: "failed", available: false, errorCode: code } } },
+      });
+      expect(await queries["attachment.content.read"].run(file, agent)).toMatchObject({ ok: false, error: { code } });
+      const advice = {
+        failed: { en: "Load the attachments again", de: "Lade die Anhänge in Mail erneut" },
+        too_large: { en: "never loads them", de: "lädt sie nie" },
+      }[state];
+      for (const locale of ["en", "de"] as const) {
+        const waited = await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, { ...agent, locale });
+        expect(waited).toMatchObject({ ok: false, error: { code: "MAIL_MESSAGE_HYDRATION_FAILED" } });
+        const text = waited.ok ? "" : waited.error.message;
+        expect(text).toContain(advice[locale]);
+        expect(text).toContain(
+          locale === "en" ? "Its text can be read without waitForHydration" : "Ihr Text lässt sich ohne waitForHydration lesen",
+        );
+      }
+    }
+    await sql`UPDATE mail.message_contents SET hydration_status = 'body', hydration_attempt = 0, hydration_error_code = NULL
+      WHERE id = ${message!.id}::uuid`;
+
+    await runJob(fixture);
+    expect(await queries["attachment.read"].run(file, agent)).toMatchObject({ ok: true, data: { data: { state: "complete" } } });
+    expect(await queries["message.read"].run({ id: message!.short_id, waitForHydration: true }, agent)).toMatchObject({
+      ok: true,
+      data: { data: { hydrationStatus: "complete", attachmentsState: "complete", attachments: [{ id: attachment!.short_id }] } },
+    });
+    expect(await queries["attachment.text.read"].run({ ...file, offset: 0, length: 1_000 }, agent)).not.toMatchObject(loading);
+  });
+
+  test("a large message without its structure is loaded as a whole", async () => {
+    const fixture = await createFixture("unstructured");
+    const large = largeMail("unstructured", { structure: {} });
+    expect(await arrive(fixture.folders.INBOX, large)).toMatchObject({ withoutText: 1, attachmentsFollow: 0 });
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "envelope", plain_text: null });
+    // Its attachments are unknown, which a reader must not take for "none".
+    expect(await getMessage({ context, mailboxId: fixture.mailboxId, messageId: message!.id })).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "envelope", attachmentsState: "loading", attachments: [] },
+    });
+    await runJob(fixture);
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "complete" });
+    expect((await stored(fixture))[0]!.plain_text?.trim()).toBe("Text of unstructured");
+    expect(await attachmentsOf(message!.id)).toMatchObject([{ filename: "unstructured.pdf", loaded: true }]);
+    const original = await openMessageSource({ context, mailboxId: fixture.mailboxId, messageId: message!.id });
+    expect(original).toMatchObject({ ok: true, data: { total: large.source.length } });
+  });
+
+  test("a message above the limit shows its text and is never downloaded", async () => {
+    const fixture = await createFixture("too-large");
+    const size = MAX_IMAP_LITERAL_BYTES + 1;
+    expect(await arrive(fixture.folders.INBOX, largeMail("too-large", { size }))).toMatchObject({ withoutText: 0, attachmentsFollow: 0 });
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "failed", hydration_attempt: 5, work_status: "needs_action" });
+    expect(message!.plain_text?.trim()).toBe("Text of too-large");
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "too_large" } });
+    const [attachment] = await attachmentsOf(message!.id);
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({
+      ok: false,
+      error: { code: "ATTACHMENTS_TOO_LARGE" },
+    });
+    expect(await hydrationRequested(fixture)).toBe(false);
+    expect(await requestMessageBody({ ...parent, retry: true })).toMatchObject({ ok: true, data: { state: "unavailable" } });
+    await runJob(fixture);
+    expect(pieces).toEqual([]);
+
+    // One that appeared without its text gets it from the job, and nothing more.
+    const older = await createFixture("too-large-later");
+    const parts = spyOn(imapSmtpConnector, "fetchMessageEnds").mockResolvedValueOnce(null);
+    await arrive(older.folders.INBOX, largeMail("too-large-later", { size }));
+    expect(parts).toHaveBeenCalled();
+    expect(await stored(older)).toMatchObject([{ hydration_status: "envelope", plain_text: null }]);
+    await runJob(older);
+    expect(await stored(older)).toMatchObject([{ hydration_status: "failed", hydration_attempt: 5 }]);
+    expect((await stored(older))[0]!.plain_text?.trim()).toBe("Text of too-large-later");
+    expect(pieces).toEqual([]);
+  });
+
+  test("the texts of several large messages come before the first attachment", async () => {
+    const fixture = await createFixture("several");
+    const mails = [largeMail("several-1"), largeMail("several-2"), largeMail("several-3")];
+    const parts = spyOn(imapSmtpConnector, "fetchMessageEnds")
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ withoutText: 3 });
+    expect(parts).toHaveBeenCalled();
+    let texts: (string | null)[] | undefined;
+    beforePiece = async () => {
+      texts ??= (await stored(fixture)).map((row) => row.plain_text?.trim() ?? null);
+    };
+    await runJob(fixture);
+    expect(texts).toEqual(["Text of several-1", "Text of several-2", "Text of several-3"]);
+    expect((await stored(fixture)).filter((row) => row.hydration_status === "complete")).toHaveLength(1);
+    expect(new Set(pieces.map((piece) => piece.uid)).size).toBe(1);
+  });
+
+  const providerErrors = {
+    "closes the connection": () => Object.assign(new Error("Connection not available"), { code: "NoConnection" }),
+    "does not answer": () => Object.assign(new Error("Socket timeout"), { code: "ETIMEOUT" }),
+    "refuses the command": () => Object.assign(new Error("Command failed"), { responseStatus: "NO" }),
+  };
+  for (const [failure, error] of Object.entries(providerErrors)) {
+    test(`a server that ${failure} for the text parts alone holds back no message`, async () => {
+      const label = `parts-${Object.keys(providerErrors).indexOf(failure)}`;
+      const fixture = await createFixture(label);
+      let asked = 0;
+      beforeEnds = async () => {
+        asked += 1;
+        throw error();
+      };
+      answer = async () => undefined;
+      const mails = [largeMail(`${label}-large-1`), largeMail(`${label}-large-2`), mail(`${label}-small-1`), mail(`${label}-small-2`)];
+      // The folder sync reads first texts too, and all four appear.
+      expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ imported: 4, withoutText: 4 });
+      expect(asked).toBeGreaterThan(0);
+      for (let jobs = 0; jobs < 3; jobs += 1) await runJob(fixture);
+      const messages = await stored(fixture);
+      expect(messages.map((message) => message.hydration_status)).toEqual(["complete", "complete", "complete", "complete"]);
+      expect(messages.map((message) => message.hydration_attempt)).toEqual([1, 1, 1, 1]);
+      expect(messages[0]!.plain_text?.trim()).toBe(`Text of ${label}-large-1`);
+    });
+  }
+
+  test("a server that never answers for the text loses its turn after 15 seconds", async () => {
+    const fixture = await createFixture("silent");
+    spyOn(imapSmtpConnector, "fetchMessageEnds").mockResolvedValueOnce(null);
+    await arrive(fixture.folders.INBOX, largeMail("silent"));
+    let gaveUp = false;
+    beforeEnds = async (_request, signal) => {
+      await new Promise((resolve) => signal!.addEventListener("abort", resolve, { once: true }));
+      gaveUp = true;
+      signal!.throwIfAborted();
+    };
+    // Those 15 seconds pass at once here. Another limit would keep this test waiting.
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const clock = spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms === 15_000 ? 10 : ms));
+    try {
+      expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(gaveUp).toBe(true);
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", hydration_attempt: 1 }]);
+  });
+
+  test("an attachment ID never moves to another file", async () => {
+    const fixture = await createFixture("moved-id");
+    // What the whole message has in place of the file that was listed first.
+    const changes = {
+      name: sql`filename = 'other.pdf'`,
+      type: sql`content_type = 'image/png'`,
+      size: sql`size_bytes = size_bytes / 2`,
+      "content ID": sql`content_id = '<other@example.test>'`,
+    };
+    for (const [index, [name, change]] of Object.entries(changes).entries()) {
+      await arrive(fixture.folders.INBOX, largeMail(`moved-${index}`, { files: ["a.pdf", "b.pdf"] }));
+      const message = (await stored(fixture)).find((row) => row.message_id?.includes(`moved-${index}`))!;
+      expect(message.hydration_status).toBe("body");
+      const before = await attachmentsOf(message.id);
+      expect(before).toHaveLength(2);
+      await sql`UPDATE mail.attachments SET ${change} WHERE id = ${before[0]!.id}::uuid`;
+      await runJob(fixture);
+      const after = await attachmentsOf(message.id);
+      expect(after.map((attachment) => attachment.filename)).toEqual(["a.pdf", "b.pdf"]);
+      // One that differs makes the place of every other one uncertain.
+      const ids = new Set(before.flatMap((attachment) => [attachment.id, attachment.short_id]));
+      for (const attachment of after) expect([name, ids.has(attachment.id), ids.has(attachment.short_id)]).toEqual([name, false, false]);
+      const parent = { context, mailboxId: fixture.mailboxId, messageId: message.id };
+      for (const { id } of before)
+        expect(await openAttachment({ ...parent, attachmentId: id })).toMatchObject({ ok: false, error: { status: 404 } });
+    }
+  });
+
+  test("a connection that breaks once for the text parts leaves the text ahead of the attachment", async () => {
+    const fixture = await createFixture("parts-once");
+    let failures = 1;
+    beforeEnds = async () => {
+      if (failures === 0) return;
+      failures -= 1;
+      throw providerErrors["closes the connection"]();
+    };
+    expect(await arrive(fixture.folders.INBOX, largeMail("parts-once"))).toMatchObject({ withoutText: 1 });
+    let early: string | null | undefined;
+    beforePiece = async () => {
+      early ??= (await stored(fixture))[0]!.plain_text;
+    };
+    await runJob(fixture);
+    expect(early?.trim()).toBe("Text of parts-once");
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete" }]);
+  });
+
+  test("a message above the limit counts each failed attempt to fetch its text, and gets it when one works", async () => {
+    const size = MAX_IMAP_LITERAL_BYTES + 1;
+    const broken = await createFixture("limit-broken");
+    const once = await createFixture("limit-once");
+    beforeEnds = async () => {
+      throw providerErrors["closes the connection"]();
+    };
+    for (const fixture of [broken, once]) {
+      await arrive(fixture.folders.INBOX, largeMail(fixture.account.split("@")[0]!, { size }), mail(`${fixture.account}-small`));
+      await runJob(fixture);
+      const [large] = (await stored(fixture)).filter((message) => message.message_id?.startsWith("<limit"));
+      expect(large).toMatchObject({ hydration_attempt: 1, plain_text: null });
+    }
+    for (let attempt = 2; attempt <= 5; attempt += 1) await runJob(broken);
+    const messages = await stored(broken);
+    const given = messages.find((message) => message.hydration_status !== "complete")!;
+    expect(given).toMatchObject({ hydration_status: "failed", hydration_attempt: 5 });
+    expect(await getMessage({ context, mailboxId: broken.mailboxId, messageId: given.id })).toMatchObject({
+      ok: true,
+      data: { attachmentsState: "too_large" },
+    });
+    // A job that this step ended twice fetches no text and still counts.
+    await runJob(once, 3);
+    expect((await stored(once)).map((message) => message.hydration_attempt).toSorted()).toEqual([1, 2]);
+    beforeEnds = null;
+    await runJob(once);
+    expect((await stored(once)).map((message) => message.plain_text?.trim()).toSorted()).toEqual(
+      [`Text of ${once.account}-small`, `Text of ${once.account.split("@")[0]}`].toSorted(),
+    );
+    expect(pieces).toEqual([]);
+  });
+
+  test("a text that ends the job or its turn does not hold back the message", async () => {
+    // Its process stopped twice: the third delivery goes straight to the whole message.
+    const stopped = await createFixture("parts-stopped");
+    beforeEnds = async () => {
+      throw Object.assign(new Error("Mail sync lease was lost"), { code: "SYNC_LEASE_LOST" });
+    };
+    const { INBOX } = stopped.folders;
+    INBOX.mails.push(largeMail("parts-stopped"));
+    const asked = spyOn(imapSmtpConnector, "fetchMessageEnds");
+    asked.mockClear();
+    const ctx = { input: { folderId: INBOX.id }, heartbeat: async () => undefined, resubmit: () => undefined };
+    expect(await runSyncFolderJob({ ...ctx, attempt: 3 })).toMatchObject({ imported: 1, withoutText: 1 });
+    expect(asked).not.toHaveBeenCalled();
+    // A turn that is lost during this step counts, as one that is lost during a download does.
+    await expect(runJob(stopped)).rejects.toMatchObject({ code: "SYNC_LEASE_LOST" });
+    expect(await stored(stopped)).toMatchObject([{ hydration_attempt: 1, plain_text: null }]);
+    asked.mockClear();
+    await runJob(stopped, 3);
+    expect(asked).not.toHaveBeenCalled();
+    expect(await stored(stopped)).toMatchObject([{ hydration_status: "complete" }]);
+  });
+
+  test("a piece that fails is loaded again, not the whole message", async () => {
+    const fixture = await createFixture("piece");
+    const large = largeMail("piece", { fileBytes: 3_000_000 });
+    await arrive(fixture.folders.INBOX, large);
+    let failures = 1;
+    beforePiece = async ({ start }) => {
+      if (start === 0 || failures === 0) return;
+      failures -= 1;
+      throw Object.assign(new Error("Connection not available"), { code: "NoConnection" });
+    };
+    expect(await runJob(fixture)).toMatchObject({ hydrated: true });
+    expect(failures).toBe(0);
+    expect(pieces.filter((piece) => piece.start === 0)).toHaveLength(1);
+    const [message] = await stored(fixture);
+    expect(message).toMatchObject({ hydration_status: "complete", hydration_attempt: 1 });
+    const [source] = await sql<{ source_hash: string }[]>`SELECT source_hash FROM mail.message_contents WHERE id = ${message!.id}::uuid`;
+    expect(source!.source_hash).toBe(createHash("sha256").update(large.source).digest("hex"));
+  });
+
+  test("attachments that failed say so, keep the text, and can be loaded again", async () => {
+    const fixture = await createFixture("failed");
+    await arrive(fixture.folders.INBOX, largeMail("failed"));
+    const [message] = await stored(fixture);
+    const parent = { context, mailboxId: fixture.mailboxId, messageId: message!.id };
+    await sql`UPDATE mail.message_contents SET hydration_attempt = 4 WHERE id = ${message!.id}::uuid`;
+    await recordMissingMessageSources([message!.id], { remoteResourceId: fixture.resourceId, generation: 1 });
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "failed", hydration_attempt: 5, work_status: "needs_action" });
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "failed" } });
+    const [attachment] = await attachmentsOf(message!.id);
+    expect(await openAttachment({ ...parent, attachmentId: attachment!.id })).toMatchObject({
+      ok: false,
+      error: { code: "ATTACHMENTS_LOAD_FAILED" },
+    });
+    expect(await requestMessageBody({ ...parent, retry: false })).toMatchObject({ ok: true, data: { state: "loaded" } });
+    expect(await requestMessageBody({ ...parent, retry: true })).toMatchObject({ ok: true, data: { state: "requested" } });
+    expect(await getMessage(parent)).toMatchObject({ ok: true, data: { hydrationStatus: "body", attachmentsState: "loading" } });
+    await runJob(fixture);
+    expect(await getMessage(parent)).toMatchObject({
+      ok: true,
+      data: { attachmentsState: "complete", attachments: [{ id: attachment!.id }] },
+    });
+  });
+
+  test("a person's action gets the mailbox between two pieces, and the download goes on where it was", async () => {
+    const fixture = await createFixture("turns");
+    await arrive(fixture.folders.INBOX, largeMail("turns", { fileBytes: 3_000_000 }));
+    const waiter = `command:${crypto.randomUUID()}`;
+    const lineUp = () => acquireProviderLease({ resource: fixture.resourceId, waiter, priority: "command", ttlMs: 10_000 });
+    const loading = Promise.withResolvers<void>();
+    beforePiece = async ({ start }) => {
+      if (start > 0) return;
+      expect((await lineUp()).lock).toBeFalsy();
+      loading.resolve();
+    };
+    const job = runJob(fixture);
+    await loading.promise;
+    let action = await lineUp();
+    while (!action.lock) {
+      await Bun.sleep(20);
+      action = await lineUp();
+    }
+    const before = pieces.length;
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "hydrating" });
+    expect(await getMessage({ context, mailboxId: fixture.mailboxId, messageId: (await stored(fixture))[0]!.id })).toMatchObject({
+      ok: true,
+      data: { hydrationStatus: "body", attachmentsState: "loading" },
+    });
+    await Bun.sleep(300);
+    // The download waits for its turn.
+    expect(pieces).toHaveLength(before);
+    await releaseProviderLease(action.lock);
+    expect(await job).toMatchObject({ hydrated: true });
+    expect(pieces.filter((piece) => piece.start === 0)).toHaveLength(1);
+    expect((await stored(fixture))[0]).toMatchObject({ hydration_status: "complete", hydration_attempt: 1 });
+    // The lease is free again.
+    const after = await lineUp();
+    expect(after.lock).toBeTruthy();
+    if (after.lock) await releaseProviderLease(after.lock);
+  });
+
+  test("a large copy of a known message shows no second text", async () => {
+    const fixture = await createFixture("copy");
+    const large = largeMail("copy");
+    await arrive(fixture.folders.INBOX, large);
+    await runJob(fixture);
+    await arrive(fixture.folders.Archive, large);
+    expect((await stored(fixture)).filter((row) => row.plain_text !== null)).toHaveLength(1);
+    await runJob(fixture);
+    expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", placements: 2 }]);
+  });
+
+  const HTML_LIMIT = 256 * 1024;
+  /** Runs the hydration job until every message has its text. */
+  const loadAll = async (fixture: Fixture): Promise<Stored[]> => {
+    for (let jobs = 0; jobs < 5 && (await stored(fixture)).some((row) => row.hydration_status !== "complete"); jobs += 1)
+      await runJob(fixture);
+    return stored(fixture);
+  };
+
+  test("a message with more than 256 KB of HTML appears first, takes no room from the others, and gets its text next", async () => {
+    const fixture = await createFixture("html");
+    // The newest message is counted first, so the eight that would fill the room arrive last.
+    const others = [mail("html-0", { html: htmlOf("html-0", HTML_LIMIT) }), mail("html-1")];
+    const above = Array.from({ length: 8 }, (_, index) =>
+      mail(`html-${index + 2}`, { html: htmlOf(`html-${index + 2}`, HTML_LIMIT + 1), size: 1024 * 1024 }),
+    );
+    expect(await arrive(fixture.folders.INBOX, ...others, ...above)).toMatchObject({ imported: 10, withoutText: 8 });
+    expect(requested.toSorted((left, right) => left - right)).toEqual([1, 2]);
+    const rows = await stored(fixture);
+    expect(rows.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual([
+      ...others.map(() => ["complete", 1, 1]),
+      ...above.map(() => ["envelope", 0, 1]),
+    ]);
+    const events = await received(fixture);
+    expect(events.toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
+    expect(await hydrationRequested(fixture)).toBe(true);
+
+    const loaded = await loadAll(fixture);
+    expect(loaded.map((row) => [row.id, row.hydration_status, row.hydration_attempt, row.plain_text?.trim()])).toEqual(
+      rows.map((row, index) => [row.id, "complete", 1, index === 1 ? "Text of html-1" : `HTML of html-${index}`]),
+    );
+    expect(await received(fixture)).toEqual(events);
+  });
+
+  test("the same holds for a large message whose text comes before its attachment", async () => {
+    const fixture = await createFixture("html-large");
+    const asked: number[] = [];
+    beforeEnds = async ({ uid }) => void asked.push(uid);
+    const mails = [HTML_LIMIT + 1, HTML_LIMIT, undefined].map((bytes, index) =>
+      largeMail(`html-large-${index}`, bytes === undefined ? {} : { html: htmlOf(`html-large-${index}`, bytes) }),
+    );
+    expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ imported: 3, withoutText: 1, attachmentsFollow: 2 });
+    expect(asked.toSorted()).toEqual([2, 3]);
+    const rows = await stored(fixture);
+    expect(rows.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual([
+      ["envelope", 0, 1],
+      ["body", 0, 1],
+      ["body", 0, 1],
+    ]);
+    const events = await received(fixture);
+    expect(events.toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
+
+    const loaded = await loadAll(fixture);
+    expect(loaded.map((row) => [row.id, row.hydration_attempt, row.plain_text?.trim().split(/\n+/u)])).toEqual([
+      [rows[0]!.id, 1, ["Text of html-large-0", "HTML of html-large-0"]],
+      [rows[1]!.id, 1, ["Text of html-large-1", "HTML of html-large-1"]],
+      [rows[2]!.id, 1, ["Text of html-large-2"]],
+    ]);
+    expect(await received(fixture)).toEqual(events);
+  });
+
+  test("several HTML parts count together, and a part without a size counts as the whole message", async () => {
+    const fixture = await createFixture("html-parts");
+    const html = (size?: number) => ({ type: "text/html", ...(size === undefined ? {} : { size }) });
+    const parts = (...childNodes: Record<string, unknown>[]) => ({ type: "multipart/mixed", childNodes });
+    const announced = (label: string, size: number, structure: Record<string, unknown>) => mail(label, { size, structure });
+    expect(
+      await arrive(
+        fixture.folders.INBOX,
+        announced("html-parts-1", HTML_LIMIT * 2, parts(html(HTML_LIMIT / 2), html(HTML_LIMIT / 2))),
+        announced("html-parts-2", HTML_LIMIT * 2, parts(html(HTML_LIMIT / 2), html(HTML_LIMIT / 2 + 1))),
+        announced("html-parts-3", HTML_LIMIT, parts({ type: "text/plain", size: 10 }, html())),
+        announced("html-parts-4", HTML_LIMIT + 1, parts({ type: "text/plain", size: 10 }, html())),
+        announced("html-parts-5", HTML_LIMIT * 2, parts({ type: "text/plain", size: HTML_LIMIT * 2 })),
+      ),
+    ).toMatchObject({ imported: 5, withoutText: 2 });
+    expect(requested.toSorted()).toEqual([1, 3, 5]);
+    expect((await loadAll(fixture)).map((row) => [row.hydration_attempt, row.plain_text?.trim()])).toEqual(
+      [1, 2, 3, 4, 5].map((index) => [1, `Text of html-parts-${index}`]),
+    );
+  });
+
+  /** Six small messages, of which four are read at once, and two large ones, which are read one after the other. */
+  const readAtOnce = {
+    small: (label: string) =>
+      Array.from({ length: 6 }, (_, index) => mail(`${label}-${index}`, { html: htmlOf(`${label}-${index}`, 1_000) })),
+    large: (label: string) =>
+      Array.from({ length: 2 }, (_, index) => largeMail(`${label}-${index}`, { html: htmlOf(`${label}-${index}`, 1_000) })),
+  };
+  for (const [size, mails] of Object.entries(readAtOnce)) {
+    test.each(["the parser converts", "the text is taken from", "Mail stores", "Mail cleans"] as const)(
+      `no further step for the text of ${size} messages begins once the three seconds end while %s the first HTML`,
+      async (moment) => {
+        const label = `clock-${size}-${moment.split(" ").at(-1)}`;
+        const fixture = await createFixture(label);
+        let now = performance.now();
+        const steps = { begun: 0, parsed: 0, derived: 0, kept: 0, cleaned: 0 };
+        const timeEnds = (at: typeof moment): void => {
+          if (at === moment) now += arrivalText.ARRIVAL_TEXT_WAIT_MS;
+        };
+        // Mail begins a large message with its command, and a small one by storing its source, whose size it does not name.
+        beforeEnds = async () => {
+          steps.begun += 1;
+        };
+        const { htmlToText: parse } = htmlToText;
+        const { allowedEmailInlineStyles } = inlineStyles;
+        const { deriveMessageText } = textProjection;
+        const { storeReadableBlob } = messageBlobs;
+        const mocks = [
+          spyOn(performance, "now").mockImplementation(() => now),
+          spyOn(htmlToText, "htmlToText").mockImplementation((...input) => {
+            steps.parsed += 1;
+            timeEnds("the parser converts");
+            return parse(...input);
+          }),
+          spyOn(textProjection, "deriveMessageText").mockImplementation((...input) => {
+            steps.derived += 1;
+            timeEnds("the text is taken from");
+            return deriveMessageText(...input);
+          }),
+          spyOn(messageBlobs, "storeReadableBlob").mockImplementation(async (stream, expectedSize, signal) => {
+            if (expectedSize === undefined) steps.begun += 1;
+            const blob = await storeReadableBlob(stream, expectedSize, signal);
+            // Only the HTML is that long. The parser puts a line break between it and the text before.
+            if ((expectedSize ?? 0) >= 1_000) {
+              steps.kept += 1;
+              timeEnds("Mail stores");
+            }
+            return blob;
+          }),
+          // The cleaning asks for these styles first.
+          spyOn(inlineStyles, "allowedEmailInlineStyles").mockImplementation((...input) => {
+            steps.cleaned += 1;
+            timeEnds("Mail cleans");
+            return allowedEmailInlineStyles(...input);
+          }),
+        ];
+        try {
+          const all = mails(label);
+          const arrived = await arrive(fixture.folders.INBOX, ...all);
+          expect(arrived.imported).toBe(all.length);
+          // A step that began before the time was over may still bring its text.
+          expect(arrived.withoutText).toBeGreaterThanOrEqual(moment === "Mail cleans" ? all.length - 1 : all.length);
+        } finally {
+          for (const mock of mocks) mock.mockRestore();
+        }
+        // Four small messages are read at once and may be further than the first. No step begins after it.
+        expect(steps.begun).toBe(size === "small" ? 4 : 1);
+        if (moment === "the parser converts") expect(steps).toMatchObject({ parsed: 1, derived: 0, kept: 0 });
+        if (moment === "the text is taken from") expect(steps.derived).toBe(1);
+        if (moment === "Mail stores") expect(steps.kept).toBeGreaterThan(0);
+        expect(steps.cleaned).toBe(moment === "Mail cleans" ? 1 : 0);
+        const events = await received(fixture);
+        expect(events).toHaveLength((await stored(fixture)).length);
+
+        const loaded = await loadAll(fixture);
+        expect(loaded.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual(
+          loaded.map(() => ["complete", 1, 1]),
+        );
+        expect(loaded.map((row) => row.plain_text?.trim().split(/\n+/u).at(-1))).toEqual(
+          loaded.map((_, index) => `HTML of ${label}-${index}`),
+        );
+        expect(await received(fixture)).toEqual(events);
+      },
+    );
+  }
+
+  test("the parts of one message are converted one by one, and none after the time is over", async () => {
+    const source = buildMimeMessage(["From: sender@example.test", "To: owner@example.test"], {
+      type: "multipart/mixed",
+      parameters: { boundary: "parts" },
+      children: [
+        { type: "text/plain", content: "Before" },
+        ...["one", "two", "three"].map((label): MimePart => ({ type: "text/html", content: htmlOf(label, 100) })),
+      ],
+    });
+    const { htmlToText: parse } = htmlToText;
+    let converted = 0;
+    const parser = spyOn(htmlToText, "htmlToText").mockImplementation((...input) => {
+      converted += 1;
+      return parse(...input);
+    });
+    const read = (mayConvert?: () => boolean) =>
+      readMessageText({ source: Readable.from([source.source]), mimeStructure: source.structure, mayConvert });
+    try {
+      await expect(read(() => converted < 2)).rejects.toMatchObject({ code: "TEXT_READ_STOPPED" });
+      expect(converted).toBe(2);
+      const [whole, asked] = [await read(), await read(() => true)];
+      expect(whole.plainText.trim().split(/\n+/u)).toEqual(["Before", "HTML of one", "HTML of two", "HTML of three"]);
+      expect([asked.plainText, asked.sanitizedHtml]).toEqual([whole.plainText, whole.sanitizedHtml]);
+    } finally {
+      parser.mockRestore();
+    }
   });
 
   test("texts that do not come within three seconds leave their messages visible", async () => {
@@ -492,7 +1293,8 @@ suiteFor(
     const real = arrivalText.loadArrivalTexts;
     const damaged = spyOn(arrivalText, "loadArrivalTexts").mockImplementation(async (params) => {
       const texts = new Map(await real(params));
-      const text = texts.get("1")!;
+      const text = texts.get("1");
+      if (!text?.source) throw new Error("The small message arrives whole");
       texts.set("1", { ...text, source: { ...text.source, id: crypto.randomUUID() } });
       return texts;
     });

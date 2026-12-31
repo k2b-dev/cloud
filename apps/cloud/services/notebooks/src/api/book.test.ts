@@ -176,6 +176,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
         tag: "team",
         offset: 50,
         limit: 50,
+        locale: "de",
       });
       expect(favorites).not.toHaveBeenCalled();
       permission.mockResolvedValue(["none", "none"]);
@@ -328,7 +329,6 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
           noteShortId: "note01",
           userId: user.id,
           serviceAccountId: null,
-          boundNotebookId: null,
           bypassAccess: false,
           locale: "de",
         },
@@ -368,7 +368,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
       const markdown = ":::query\nsource: notes\n:::";
       expect((await pdf({ markdown })).status).toBe(200);
       expect(renderPdf).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: null, serviceAccountId: printBot.id, boundNotebookId: notebook.id, bypassAccess: false }),
+        expect.objectContaining({ userId: null, serviceAccountId: printBot.id, bypassAccess: false }),
         expect.anything(),
       );
     });

@@ -7,6 +7,7 @@ import { getApp, listCapabilities } from "../_internal/registry";
 import { ErrorResponseSchema } from "../contracts";
 import { APPROVAL_CLIENT_HEADER } from "../contracts/approvals";
 import { capabilityActionPolicy } from "../contracts/capabilities";
+import { pageViewLevel } from "../contracts/capability-view-level";
 import {
   type AuthContext,
   auth,
@@ -94,6 +95,7 @@ import {
   updateQueuedMessage,
 } from "./message-queue";
 import { dismissAiNextMessage } from "./next-message-store";
+import { type AiPageReader, aiMessagesForPage, aiTurnForPage } from "./page-view-level";
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
@@ -355,10 +357,14 @@ const rememberLastUsedModel = (actor: RequestActor, model: import("../shared/ai-
   void aiUserPrefs.update(userId, { selection: model }).catch(() => undefined);
 };
 
+/** The chat page that asks: it draws up to the level it names and reads newer blocks as text. */
+const pageReader = (c: Context<AuthContext>): AiPageReader => ({ viewLevel: pageViewLevel(c.req.raw.headers), locale: getLocale(c) });
+
 const conversationDetail = async (
   conversation: AiConversation,
   subject: AiResourceContext,
   originViewer: AiOriginViewer & { locale: string },
+  page: AiPageReader,
 ) => {
   const [state, timeline, publicView] = await Promise.all([
     loadAiStreamState(conversation, subject.actor?.kind === "user" ? subject.actor.user.id : null, originViewer),
@@ -367,9 +373,9 @@ const conversationDetail = async (
   ]);
   return {
     conversation: publicView,
-    messages: state.messages.map((message) => ({ ...message, id: message.shortId })),
+    messages: aiMessagesForPage(state.messages, page).map((message) => ({ ...message, id: message.shortId })),
     hasMoreMessages: state.hasMoreMessages ?? false,
-    activeTurn: state.activeTurn,
+    activeTurn: state.activeTurn && aiTurnForPage(state.activeTurn, page),
     timeline,
   };
 };
@@ -931,11 +937,16 @@ export const aiRoutes = (() => {
         return respond(
           c,
           ok(
-            await conversationDetail(conversation, resourceContext(c), {
-              userId: ctx.ownerUserId,
-              authority: appAccessAuthority(c),
-              locale: getLocale(c),
-            }),
+            await conversationDetail(
+              conversation,
+              resourceContext(c),
+              {
+                userId: ctx.ownerUserId,
+                authority: appAccessAuthority(c),
+                locale: getLocale(c),
+              },
+              pageReader(c),
+            ),
           ),
         );
       })
@@ -972,11 +983,14 @@ export const aiRoutes = (() => {
           c,
           ok({
             ...page,
-            messages: await publicAiStoredMessages(page.messages, conversation, ctx.actor.kind === "user" ? ctx.actor.user.id : null, {
-              userId: ctx.ownerUserId,
-              authority: appAccessAuthority(c),
-              locale: getLocale(c),
-            }),
+            messages: aiMessagesForPage(
+              await publicAiStoredMessages(page.messages, conversation, ctx.actor.kind === "user" ? ctx.actor.user.id : null, {
+                userId: ctx.ownerUserId,
+                authority: appAccessAuthority(c),
+                locale: getLocale(c),
+              }),
+              pageReader(c),
+            ),
           }),
         );
       })
@@ -996,11 +1010,14 @@ export const aiRoutes = (() => {
           c,
           ok({
             ...page,
-            messages: await publicAiStoredMessages(page.messages, conversation, undefined, {
-              userId: ctx.ownerUserId,
-              authority: appAccessAuthority(c),
-              locale: getLocale(c),
-            }),
+            messages: aiMessagesForPage(
+              await publicAiStoredMessages(page.messages, conversation, undefined, {
+                userId: ctx.ownerUserId,
+                authority: appAccessAuthority(c),
+                locale: getLocale(c),
+              }),
+              pageReader(c),
+            ),
           }),
         );
       })
@@ -1617,11 +1634,16 @@ export const aiRoutes = (() => {
         return respond(
           c,
           ok(
-            await conversationDetail(forked, resourceContext(c), {
-              userId: ctx.ownerUserId,
-              authority: appAccessAuthority(c),
-              locale: getLocale(c),
-            }),
+            await conversationDetail(
+              forked,
+              resourceContext(c),
+              {
+                userId: ctx.ownerUserId,
+                authority: appAccessAuthority(c),
+                locale: getLocale(c),
+              },
+              pageReader(c),
+            ),
           ),
         );
       })
@@ -1889,6 +1911,7 @@ export const aiRoutes = (() => {
           originViewer: { userId: ctx.ownerUserId, authority: appAccessAuthority(c), locale: getLocale(c) },
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
+          page: pageReader(c),
           signal: c.req.raw.signal,
           subscribeAccess: (changed, close) => {
             const stopAccess = subscribeAiConversationAccess({

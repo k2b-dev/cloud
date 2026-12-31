@@ -156,7 +156,7 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
       intent: { action: "completeColumns", table: { headerBreak: expect.any(Uint8Array), separatorHyphen: expect.any(Uint8Array) } },
     });
   });
-  test("caps service-account access by credential scopes and enforces notebook binding", async () => {
+  test("lets a service account change a table where the entries of the notebook and its sign-in allow it", async () => {
     const account: ServiceAccount = {
       id: "55555555-5555-4555-8555-555555555555",
       name: "Table agent",
@@ -178,15 +178,6 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
       scopes: ["read"],
     });
     expect((await post()).status).toBe(403);
-    token.mockResolvedValue({
-      kind: "service_account",
-      payload: {},
-      serviceAccount: { ...account, resourceId: note.id },
-      oauthClientId: "table-test-client",
-      delegatedUser: null,
-      scopes: ["write"],
-    });
-    expect((await post()).status).toBe(403);
     expect(action).not.toHaveBeenCalled();
     token.mockResolvedValue({
       kind: "service_account",
@@ -196,6 +187,12 @@ if (process.env.NOTEBOOKS_TABLE_ACTION_API_TEST !== "1") {
       delegatedUser: null,
       scopes: ["write"],
     });
+    for (const entry of ["none", "read"] as const) {
+      permission.mockResolvedValue([entry, entry]);
+      expect((await post()).status).toBe(403);
+    }
+    expect(action).not.toHaveBeenCalled();
+    permission.mockResolvedValue(["write", "write"]);
     expect((await post()).status).toBe(200);
     expect(action).toHaveBeenLastCalledWith(
       expect.objectContaining({ createdBy: null, actor: { kind: "service_account", id: account.id } }),

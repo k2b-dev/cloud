@@ -138,6 +138,7 @@ const detailFor = (item: MailListItem | undefined, deletedOnServer = false, plai
     flags: [],
     keywords: [],
     hydrationStatus: "complete",
+    attachmentsState: "complete",
     remoteAvailable: true,
     folderId: "Fold01",
     deletedOnServer: deletedOnServer && item.kept,

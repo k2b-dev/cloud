@@ -13,6 +13,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { default: SpacesOverview } = await import("./SpacesOverview.island.tsx");
 const { overviewMessages } = await import("./overview-messages");
+const { workMessages } = await import("./work-messages");
 const { toWorkPage } = await import("./overview-rows");
 const { LocaleProvider } = await import("@k2b/ui");
 
@@ -115,6 +116,7 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
 describe("Spaces overview", () => {
   test("keeps the catalog complete and renders regional German locales", () => {
     expect(overviewMessages.check()).toEqual([]);
+    expect(workMessages.check()).toEqual([]);
     const html = render(null, "de-CH");
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");

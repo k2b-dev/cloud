@@ -86,10 +86,12 @@ export const loadNoteHead = async (params: {
   canWrite: boolean;
   userId: string;
   bypassAccess: boolean;
+  /** The language of the reader, for the names of those who wrote. */
+  locale: string;
   /** Book's page of the note: the places of its headings, by their source line, and what it drew. Else the editor draws it. */
   book?: { headings: readonly { id: string; line?: number }[]; parts: NoteParts };
 }): Promise<NoteHeadData> => {
-  const { note } = params;
+  const { note, locale } = params;
   const { note: notes, attachment, activity } = notebooksService;
   const reader = { userId: params.userId, bypassAccess: params.bypassAccess };
   /** A part that fails leaves the note open and says so in its own place. */
@@ -102,10 +104,12 @@ export const loadNoteHead = async (params: {
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
     notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds.slice(0, LINKED_NOTES_MAX), ...reader, limit: LINKED_NOTES_MAX }),
-    activity.noteAuthors({ noteId: note.id }).catch(failed("authors")),
-    activity.list({ notebookId: note.notebookId, noteId: note.id, ...reader, limit: NOTE_ACTIVITY_PAGE }).catch(failed("activity")),
+    activity.noteAuthors({ noteId: note.id, locale }).catch(failed("authors")),
+    activity.list({ notebookId: note.notebookId, noteId: note.id, ...reader, limit: NOTE_ACTIVITY_PAGE, locale }).catch(failed("activity")),
     params.canWrite
-      ? notes.versions.list({ noteId: note.id, pagination: { page: 1, perPage: NOTE_VERSIONS_SHOWN, offset: 0 } }).catch(failed("versions"))
+      ? notes.versions
+          .list({ noteId: note.id, pagination: { page: 1, perPage: NOTE_VERSIONS_SHOWN, offset: 0 }, locale })
+          .catch(failed("versions"))
       : null,
     notes.versions
       .latestBefore({ noteId: note.id, before: new Date(Date.now() - CHANGED_SINCE_MS) })

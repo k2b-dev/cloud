@@ -279,7 +279,11 @@ export default function MailReplyBox(props: {
             // with a quoted selection carries that instead.
             quoteSource: intent === "forward" || quoted ? null : { locale: locale(), timeZone: props.dateConfig.timeZone ?? "UTC" },
             sourceMessageId: message.id,
-            includeSourceAttachments: intent === "forward" && message.attachments.length > 0 && !leavesAttachmentsOut,
+            // Without its whole message, Mail may not know all attachments yet: the server then says why the forward waits.
+            includeSourceAttachments:
+              intent === "forward" &&
+              !leavesAttachmentsOut &&
+              (message.attachments.length > 0 || (message.attachmentsState === "loading" && !message.security?.linksDisabled)),
           },
         },
       },

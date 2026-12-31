@@ -62,6 +62,7 @@ const message = (overrides: Partial<MessageDetail> = {}): MessageDetail => ({
   cc: [],
   flags: [],
   hydrationStatus: "body",
+  attachmentsState: "loading",
   remoteAvailable: true,
   folderId: null,
   deletedOnServer: false,

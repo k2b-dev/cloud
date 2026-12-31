@@ -66,3 +66,34 @@ test("a grip stands in the middle of the part of its line in sight, and follows 
     expect(Math.abs(after.grip - after.middle)).toBeLessThanOrEqual(1);
   });
 });
+
+// Guard: a grip was measured again for every scroll on the page, which laid out the whole page in each frame of a calendar.
+test("only what scrolls the line of a grip makes it measure again", async () => {
+  await withPage(async (page) => {
+    const measured = await page.evaluate(async () => {
+      const line = document.querySelector<HTMLElement>(".k2-split > .k2-seam")!;
+      const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      let count = 0;
+      const box = line.getBoundingClientRect.bind(line);
+      line.getBoundingClientRect = () => {
+        count++;
+        return box();
+      };
+      const after = async (scroller: Element, top: number) => {
+        count = 0;
+        const heard = new Promise((done) => scroller.addEventListener("scroll", done, { once: true }));
+        scroller.scrollTop = top;
+        await heard;
+        await frames();
+        return count;
+      };
+      const beside = document.createElement("div");
+      beside.style.cssText = "position: fixed; width: 50px; height: 50px; overflow: auto";
+      beside.innerHTML = '<div style="height: 500px"></div>';
+      document.body.append(beside);
+      await frames();
+      return [await after(beside, 40), await after(document.querySelector('.k2-pane[aria-label="Akte"] > .k2-scroll')!, 100)];
+    });
+    expect(measured).toEqual([0, 1]);
+  });
+});

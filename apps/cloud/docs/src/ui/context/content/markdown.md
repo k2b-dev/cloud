@@ -18,7 +18,13 @@ Renderers with their own Markdown pipeline import the info-block and link
 helpers:
 
 ```ts
-import { MARKDOWN_CALLOUT_CLASSES, markdownInfoBlocks, renderMarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
+import {
+  findMarkdownInfoBlocks,
+  MARKDOWN_CALLOUT_CLASSES,
+  markdownInfoBlocks,
+  renderMarkdownInfoBlock,
+  scanMarkdownInfoBlock,
+} from "@k2b/ui";
 import { markdownLinkReference, markStandaloneLinks, renderMarkdownLink } from "@k2b/ui";
 ```
 
@@ -60,25 +66,64 @@ title use the tone colour; body text stays neutral. The
 neutral text and no icon. Callout icons are inline SVG, so they print without
 an icon font.
 
+Write a block as a quote whose first line starts with a word in `[!…]`, as on
+GitHub and in Obsidian. Any word works:
+
+```md
+> [!warning] Before deleting
+> Export the data first. **Deleting cannot be undone.**
+
+> [!recipe] Pancakes
+> Mix flour, milk, and eggs.
+```
+
+| Word | Icon | Colour | Shows its name without a title |
+| --- | --- | --- | --- |
+| `note`, `info`, `success`, `warning`, `danger` | one each | gray, blue, green, amber, red | No |
+| `tip` | light bulb | green | Yes |
+| `important` | message with an exclamation mark | violet | Yes |
+| `caution` | octagon with an exclamation mark | red | Yes |
+| any other word | bookmark | gray | Yes |
+
+- A word has up to 60 characters: letters and digits of any language, spaces,
+  `-`, and `_`. It starts with a letter or a digit. Letter case makes no
+  difference.
+- The rest of the line is an optional plain-text title, after a space. The
+  title is the visible heading. Without a title, `tip`, `important`, and
+  `caution` show their name in the render locale, such as "Tip" or German
+  "Tipp", and any other word shows itself. For the first five words, only
+  screen readers hear the name; sighted readers see the icon and tint only.
+  Add a title when the word matters.
+- What follows a `|` behind the word, such as `[!info|50]`, and a `+` or `-`
+  behind the brackets are not part of the word. They stay in the source, do
+  not show, and change nothing.
+- The block goes as far as the quote. Two blocks need a blank line between
+  them.
+- Every other quote stays a quote, such as one that starts with a link
+  `[!word](…)` or a linked picture.
+
+The older form with `:::` knows only the first five words. It looks the same
+and stays readable, so stored text needs no change:
+
 ```md
 :::warning Before deleting
 Export the data first. **Deleting cannot be undone.**
 :::
 ```
 
-- The types are `note`, `info`, `success`, `warning`, and `danger`, in any
-  letter case.
-- The opening line holds `:::`, the type, and an optional plain-text title.
-  The title is the visible heading. Without a title, screen readers hear the
-  type name in the render locale, such as "Warning" or German "Warnung"; sighted
-  readers see the icon and tint only. Add a title when the type matters.
+- The opening line holds `:::`, the type in any letter case, and an optional
+  plain-text title.
 - The block ends at a line holding only `:::`, indented no deeper than the
   opener. A `:::` inside code, a list, a quote, or an HTML block does not end
   it.
+
+For both forms:
+
 - The body is ordinary Markdown with the same escaping and link rules as the
   rest of the view. Raw HTML stays text.
 - Blocks work at the top level of a document. Inside a list, a quote, or
-  another block, and without a closing line, the text stays as written.
+  another block, the text stays as written. So does a `:::` block without its
+  closing line.
 
 This grammar and markup are one implementation: `MarkdownView` and every
 renderer built on the exports below produce the same blocks. A renderer may be
@@ -90,10 +135,14 @@ its body still runs through that instance's renderer and sanitizer. Locales
 that share a UI message catalog get the same extension object, so a server
 that caches one `marked` instance per extension keeps a bounded cache whatever
 locale a request sends. A renderer that scans source lines itself uses
-`scanMarkdownInfoBlock(source)` for the block's type, title, body, and extent,
-and `renderMarkdownInfoBlock({ type, title, bodyHtml, locale })` for the
-markup. The scanner accepts any line endings; `length` counts the source as
-given, and `body` uses `\n`. `bodyHtml` crosses a trust boundary: the caller
+`scanMarkdownInfoBlock(source)` for the block's type, word, title, body, and
+extent, and `renderMarkdownInfoBlock({ type, word, title, bodyHtml, locale })`
+for the markup. Pass `word` on: it decides the look of a quote's block, whose
+`type` is `note` for every word beyond the five. `findMarkdownInfoBlocks(source)`
+returns every block of a whole document with its offset `from`; use it when only
+the document can tell whether a quote stands at the top level. Both accept any
+line endings; `from` and `length` count the source as given, and `body` uses
+`\n` and has no `>`. `bodyHtml` crosses a trust boundary: the caller
 sanitizes it. `renderSafeMarkdown(source, { locale })` names untitled blocks
 in that locale; `MarkdownView` passes the inherited render locale.
 

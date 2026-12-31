@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs } from "../../../test/browser";
+import { browserName, launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   atRest,
@@ -263,6 +263,36 @@ test("the window stays with what was typed when the application refuses it", asy
   });
 }, 20_000);
 
+test("every try from one window has the same id, also with another title and for more details, and the next window has its own", async () => {
+  await pages.open(scene({ edits: "wait", more: true }), WIDE, async (page) => {
+    const open = async (day: string) => {
+      const at = await inDay(page, day);
+      await page.mouse.dblclick(at.x, at.y);
+    };
+    const refused = async (nr: number) => {
+      await page.keyboard.press("Enter");
+      await page.evaluate((nr) => window.calendarPage.changes[nr]!.refuse("Der Tag ist gesperrt."), nr);
+      await nextFrames(page);
+    };
+    await open("2027-03-23");
+    await page.keyboard.type("Regale");
+    await refused(0);
+    await page.keyboard.type(" liefern");
+    await refused(1);
+    await page.getByRole("button", { name: "Mehr Angaben" }).click();
+    await open("2027-03-24");
+    await page.keyboard.type("Messe");
+    await refused(2);
+    await page.keyboard.press("Escape");
+    await open("2027-03-24");
+    await page.keyboard.type("Messe");
+    await refused(3);
+    const drafts = await page.evaluate(() => window.calendarPage.drafts);
+    expect(drafts.map((id) => drafts.indexOf(id))).toEqual([0, 0, 0, 3, 4]);
+    await page.keyboard.press("Escape");
+  });
+}, 20_000);
+
 test("an application adds tasks and more details, and its page can open the window", async () => {
   await pages.open(week({ createKinds: ["event", "task"], more: true }), WIDE, async (page) => {
     const at = await atTime(page, "2027-03-11", 17.2);
@@ -278,6 +308,8 @@ test("an application adds tasks and more details, and its page can open the wind
     await page.getByRole("button", { name: "Mehr Angaben" }).click();
     expect(await page.evaluate(() => window.calendarPage.heard)).toEqual(["more Lang event 2027-03-11T17:00:00.000Z"]);
     expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
+    // a form of the page gives the focus back to where it was when it opened
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area [data-day]") !== null)).toBe(true);
     await page.evaluate(() => window.calendarPage.controller!.create("task"));
     expect(await page.locator(".k2-tcal-new-title").getAttribute("placeholder")).toBe("Neue Aufgabe");
     // the choice is there on a phone as well
@@ -392,6 +424,31 @@ test("the page creates on the day someone tapped, also when no click of the brow
     expect((await newWindow(page))?.when).toBe("Di, 23. März");
   });
 }, 20_000);
+
+test("on a phone the list of the chosen day has a button for something new, and only where something can be created", async () => {
+  const phone = { width: 390, height: 844, touch: true };
+  await pages.open(scene(), phone, async (page) => {
+    await page.locator('[data-day="2027-03-23"]').tap();
+    const button = page.getByRole("button", { name: "Neuer Termin" });
+    await settled(page);
+    const { width, height } = await button.evaluate((one) => {
+      const [box, more] = [one.getBoundingClientRect(), Number.parseFloat(getComputedStyle(one, "::after").top)];
+      return { width: box.width, height: box.height - 2 * more };
+    });
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(44);
+    await button.tap();
+    expect((await newWindow(page))?.when).toBe("Di, 23. März");
+    await page.keyboard.type("Chorprobe");
+    await page.keyboard.press("Enter");
+    await nextFrames(page);
+    expect(await changes(page)).toEqual(["create Chorprobe 2027-03-22T23:00 2027-03-23T23:00 all day"]);
+  });
+  await pages.open(scene({ edits: undefined }), phone, async (page) => {
+    await page.locator(".k2-tcal-chosen h3").waitFor();
+    expect(await page.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+  });
+}, 30_000);
 
 test("the window for something new and the menu pass axe, light and dark", async () => {
   await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {

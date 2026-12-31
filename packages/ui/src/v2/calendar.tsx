@@ -3,7 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { addDays, addMonths, firstDayOfWeek, formatDate, monthGrid, startOfWeek, weekday, weekdayNames } from "./behavior/dates";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { type CalendarEntry, type CalendarEvent, calendarEvents } from "./calendar-events";
 import { useDateMessages } from "./date-messages";

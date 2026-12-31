@@ -60,6 +60,7 @@ export const ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: "admin rows of accounts of the organization, which have no basis",
   },
+  "packages/cloud/src/ai/skills.ts": { count: 1, why: "finds the row to renew, also one that does not count" },
   "packages/cloud/src/server/services/access.ts": { count: 1, why: "loads the account of a row whose level changes" },
   "packages/cloud/src/services/app-access-management.ts": {
     count: 1,

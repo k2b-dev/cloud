@@ -483,7 +483,7 @@ describe("notebooks capabilities", () => {
       agent,
     );
     expect(listed.ok).toBeTrue();
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null, serviceAccountId: agentId, boundNotebookId: null }));
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null, serviceAccountId: agentId }));
     expect(
       (await notebooksCapabilities.queries["note.read"].run({ id: note.shortId, contentOffset: 0, contentLimit: 1000 }, agent)).ok,
     ).toBeTrue();
@@ -670,8 +670,9 @@ describe("notebooks capabilities", () => {
       expect(deleted.data.refs?.map(({ type, id }) => ({ type, id }))).toEqual([{ type: "notebooks.note", id: note.shortId }]);
     if (edited.ok) expect(capabilityResultSchema(edit.data).safeParse(edited.data).success).toBeTrue();
     if (deleted.ok) capabilityResultSchema(deletion.data).parse(deleted.data);
-    expect(update).toHaveBeenCalledWith({ notebookId, noteId, commentId: input.commentId, authorUserId: userId, content: input.content });
-    expect(remove).toHaveBeenCalledWith({ notebookId, noteId, commentId: input.commentId, authorUserId: userId });
+    const author = { authorUserId: userId, actor: { kind: "user", id: userId }, locale: "en" };
+    expect(update).toHaveBeenCalledWith({ notebookId, noteId, commentId: input.commentId, ...author, content: input.content });
+    expect(remove).toHaveBeenCalledWith({ notebookId, noteId, commentId: input.commentId, ...author });
   });
 
   test("comment mutations reject foreign, expired, inaccessible and service-account actors", async () => {
@@ -960,16 +961,18 @@ describe("notebooks capabilities", () => {
     ]);
   });
 
-  test("confines resource accounts and caps writes by scope", async () => {
+  test("lets the account of a notebook read where it has an entry and caps writes by scope", async () => {
     const getPermission = trackedSpy(spyOn(notebookStore, "getPermission"));
     trackedSpy(spyOn(notebookStore, "getByShortId")).mockResolvedValue({
       ...notebook,
       id: otherNotebookId,
       shortId: otherNotebookShortId,
     });
-    const outside = await notebooksCapabilities.queries["notebook.read"].run({ id: otherNotebookShortId }, resourceContext(["read"]));
-    expect(outside.ok).toBeFalse();
-    expect(getPermission).not.toHaveBeenCalled();
+    const readOther = () => notebooksCapabilities.queries["notebook.read"].run({ id: otherNotebookShortId }, resourceContext(["read"]));
+    getPermission.mockResolvedValue("none");
+    expect((await readOther()).ok).toBeFalse();
+    getPermission.mockResolvedValue("read");
+    expect((await readOther()).ok).toBeTrue();
 
     trackedSpy(spyOn(noteStore, "getByShortId")).mockResolvedValue(note);
     getPermission.mockResolvedValue("admin");
@@ -1147,6 +1150,8 @@ describe("notebooks capabilities", () => {
       notebookId,
       noteId,
       authorUserId: userId,
+      actor: { kind: "user", id: userId },
+      locale: "en",
       authorDisplayName: user.displayName,
       content: createdComment.content,
     });
@@ -1266,10 +1271,9 @@ test("note search enforces the requested notebook and rejects inaccessible conte
   const search = trackedSpy(spyOn(noteSearch, "searchAcross")).mockResolvedValue({ hits: [], total: 0 });
   const input = { query: "Knowledge", tags: [], limit: 10, scope: { type: "notebooks.notebook", id: notebook.shortId } };
   expect((await notebooksCapabilities.queries["note.search"].run(input, userContext)).ok).toBe(true);
-  expect(search.mock.calls[0]?.[0].boundNotebookId).toBe(notebook.id);
+  expect(search.mock.calls[0]?.[0].notebookId).toBe(notebook.id);
   permission.mockResolvedValue("none");
   expect((await notebooksCapabilities.queries["note.search"].run(input, userContext)).ok).toBe(false);
-  permission.mockResolvedValue("admin");
   getNotebook.mockResolvedValue({ ...notebook, id: otherNotebookId, shortId: otherNotebookShortId });
   expect(
     (

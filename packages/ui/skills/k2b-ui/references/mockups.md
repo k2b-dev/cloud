@@ -107,8 +107,7 @@ existing screen. A draft can start from the nearest [recipe](recipes.md).
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
   name. A short hint uses `Nav.Hint`. Supply navigation through `Nav`
   items. `Nav.Item`, `Nav.Count` and `Nav.Hint` are measurement roles.
-  The shooter warns on visible `Nav.Count` and repeated names, even
-  when a duplicate is hidden.
+  The shooter warns on repeated names, even when a duplicate is hidden.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
   inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it
   warns; table amounts default to plain tabular numbers. An app with an

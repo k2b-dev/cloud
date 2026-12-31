@@ -174,8 +174,8 @@
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
 }
-.filesv2-detail-section__head + *,
-.filesv2-detail-section__meta + * {
+.filesv2-detail-section__head + :where(.filesv2-detail-section > *),
+.filesv2-detail-section__meta + :where(.filesv2-detail-section > *) {
   margin-top: 8px;
 }
 .filesv2-item-history [role="group"] {
