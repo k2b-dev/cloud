@@ -588,8 +588,9 @@ Each way of payment has one. Among the states only "Paid" and "Overdue" have one
 - All words of a column start on one line: a row without a sign keeps the
   place. A sign never replaces the word, and a cell without words shows none.
 - The place takes 22 px of the column: include them in its `width`.
-- The sign takes the tone of the cell's first word (`Text tone`, a
-  `Chip status` that is not quiet, a danger `Button`).
+- The sign takes the tone of the cell's first word (`Text tone`, a `Chip`
+  with coloured words, a danger `Button`). Of the quiet chips only `warn` and
+  `bad` colour their words.
 - On the phone the app gives the sign with `Text icon` in its own lines.
 
 ## table-without-head.tsx: a short table without its head

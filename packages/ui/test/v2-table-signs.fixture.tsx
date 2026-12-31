@@ -156,6 +156,22 @@ const mixed: readonly Column<Case>[] = [
     ),
   },
   { title: "Chip", icon: sign, cell: () => <Chip status="ok">Fine</Chip> },
+  ...(["ok", "warn", "bad", "running", "neutral", "open"] as const).map((status) => ({
+    title: `Quiet ${status}`,
+    icon: sign,
+    cell: () => (
+      <Chip status={status} quiet>
+        Word
+      </Chip>
+    ),
+  })),
+  ...(["warn", "bad", "running", "neutral", "open"] as const).map((status) => ({
+    title: `Chip ${status}`,
+    icon: sign,
+    cell: () => <Chip status={status}>Word</Chip>,
+  })),
+  { title: "Proposed", icon: sign, cell: () => <Chip ai>Word</Chip> },
+  { title: "Yours", icon: sign, cell: () => <Chip yours>Word</Chip> },
   {
     title: "Suffix",
     icon: sign,

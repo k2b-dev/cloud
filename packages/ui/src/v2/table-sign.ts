@@ -18,17 +18,25 @@ type Attributes = (name: string) => string | null;
 
 const has = (attributes: Attributes, name: string) => (attributes("class") ?? "").split(/\s+/).includes(name);
 
-/** The tone an element gives its words: a `Text tone`, a `Chip status` with coloured words, a `Button danger`. */
+/**
+ * The colour of a chip's words, where it is not the ordinary ink. A quiet chip colours them only for a warning and a
+ * failure; its other states have the colour in the dot alone.
+ */
+const chipTone = (attributes: Attributes) => {
+  const status = attributes("data-status");
+  if (attributes("data-quiet") !== null) return status === "warn" ? "warn-ink" : status === "bad" ? "bad" : undefined;
+  if (status === "ok" || status === "warn" || status === "bad") return status;
+  const kind = attributes("data-kind");
+  return status === "running" || kind === "yours" ? "blue-ink" : kind === "ai" ? "ai" : undefined;
+};
+
+/** The tone an element gives its words: a `Text tone`, a `Chip` with coloured words, a `Button danger`. */
 const toneOf = (attributes: Attributes): string | undefined => {
   if (has(attributes, "k2-text")) {
     const tone = attributes("data-tone");
     return tone === "warn" ? "warn-ink" : tone === "app" ? "app-text" : (tone ?? undefined);
   }
-  if (has(attributes, "k2-chip")) {
-    // a quiet chip's words are in the ordinary ink, only its dot has the colour
-    const status = attributes("data-quiet") === null ? attributes("data-status") : null;
-    return status === "running" ? "blue-ink" : status === "neutral" ? undefined : (status ?? undefined);
-  }
+  if (has(attributes, "k2-chip")) return chipTone(attributes);
   const danger = has(attributes, "k2-btn") && attributes("data-danger") !== null;
   return danger && attributes("disabled") === null && attributes("aria-disabled") !== "true" ? "button-danger" : undefined;
 };
@@ -122,7 +130,17 @@ export const createCellSign = (value: () => unknown, name: () => string | undefi
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "hidden", "disabled", "aria-disabled", "data-tone", "data-status", "data-quiet", "data-danger"],
+      attributeFilter: [
+        "class",
+        "hidden",
+        "disabled",
+        "aria-disabled",
+        "data-tone",
+        "data-status",
+        "data-kind",
+        "data-quiet",
+        "data-danger",
+      ],
     });
     onCleanup(() => observer.disconnect());
   };

@@ -1651,8 +1651,8 @@ export type Column<T> = {
       /**
        * A small sign before the cell's word, such as the way of a payment: a Tabler icon name without the `ti-`
        * prefix, or `undefined` for a row without one. The sign is quiet and takes the tone of the cell's first word
-       * (a toned `Text`, a `Chip status` that is not quiet, a danger `Button`). It is decoration, so the word says the
-       * same; a cell without words shows none. Every row of the column keeps the sign's place, 22 px of its width, so
+       * (a toned `Text`, a `Chip` with coloured words, a danger `Button`; of the quiet chips only `warn` and `bad`
+       * colour their words). It is decoration, so the word says the same; a cell without words shows none. Every row of the column keeps the sign's place, 22 px of its width, so
        * all words start on one line: declare a `width` that includes them. The head starts where the signs stand. Not
        * together with `mark` or `avatar`. The phone form draws the app's own lines: give the sign there with
        * `Text icon`, where a row without one leaves no gap.
