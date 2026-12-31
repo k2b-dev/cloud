@@ -35,6 +35,28 @@ test("five counts leave a time at the end whole", () => {
   expect(widths(...counts, ["last_seen", "DateTime('UTC')", time])[5]!.px).toBeGreaterThanOrEqual(163);
 });
 
+test("a last column has room for a long number, for capitals and for other scripts", () => {
+  // measured in the browser at 13 px, where each letter may be rounded up to whole pixels; 32 px stand beside the text
+  for (const [type, value, px] of [
+    ["UInt64", "123456", 54],
+    ["UInt64", 17179869184, 99],
+    ["UInt64", "18446744073709551615", 180],
+    ["String", "WARNING MAXIMUM MEMORY", 190],
+    ["String", "Насосная станция Южная", 175],
+    ["String", "日本語漢字カタひらが中文", 156],
+  ] as const) {
+    const [host, last] = widths(["host", "String", "node-1"], ["x", type, value]);
+    expect(host!.px + last!.px).toBeLessThanOrEqual(719);
+    expect(last!.px).toBeGreaterThanOrEqual(px + 32);
+  }
+});
+
+test("a long expression without an alias keeps its heading whole while there is room", () => {
+  // measured in the browser: 367.9 px
+  const [, last] = widths(["host", "String", "node-1"], ["uniqExact(dimensions_device_identifier, dimensions_region)", "UInt64", 5]);
+  expect(last!.px).toBeGreaterThanOrEqual(367.9);
+});
+
 test("long values share the room, and the longest gives way first", () => {
   const list = widths(["message", "String", "x".repeat(300)], ["dimensions", "JSON", dimensions], ["note", "String", "x".repeat(200)]);
   expect(list[0]).toEqual({ px: 240, rest: true });
