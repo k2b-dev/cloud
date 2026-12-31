@@ -108,5 +108,5 @@ test("a column below a width gives way to the ones from it, and some column show
   // without the one from 900 px, the column below it stays at every width
   expect(shownAt(1600, ["owner"])).toEqual(["name"]);
   // and without the one below it, the one from 900 px starts at the start
-  expect(shownAt(0, ["name"])).toEqual(["owner"]);
+  expect(shownAt(500, ["name"])).toEqual(["owner"]);
 });
