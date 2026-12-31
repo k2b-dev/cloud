@@ -7,7 +7,7 @@ If your application created API keys for its objects with `createResourceApiToke
 
 An old key that could write only through a public share can only read after the takeover, and needs a permission of its own at the object. Every old key can read what is public, also one whose scopes opened nothing.
 
-If an object is gone or in the trash, its accounts go on waiting and their keys stay refused. The application starts all the same, and its log says how many such accounts there are. Once somebody restores the object, the next start of the application takes them over.
+If an object is gone or in the trash, its accounts go on waiting and their keys stay refused. The application starts all the same. As soon as it is ready, its log says how many such accounts from before the changeover there are, or why Cloud cannot know it: one of the takeovers failed. If several of your types had the same old name, take all of them over in the same start. Once somebody restores the object, the next start of the application takes the accounts over. The update notes have a query that finds these accounts before the update.
 
 If an administrator enables or disables an account at the moment when its application takes it over, the answer is now `409`. Each key then has an account of its own, so check them and try again.
 
