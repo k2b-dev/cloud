@@ -243,7 +243,7 @@ const open = async (query: string, options: Options = {}) => {
     if (url.pathname === "/me/activity") {
       asked.push(url.search);
       if (request.resourceType() !== "document") await gate?.promise;
-      // WebKit does not name its cookies on a request that a test answers
+      // cookie-store: WebKit leaves the header out of an intercepted request; the test and the server set these cookies, not the page
       const cookie = (await context.cookies(SHELL_ORIGIN)).map(({ name, value }) => `${name}=${value}`).join("; ");
       const response = await pages.request(url.href, { headers: { ...(await request.allHeaders()), cookie } });
       return route.fulfill({
