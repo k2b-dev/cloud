@@ -186,7 +186,7 @@ const openBook = async (width: number, tab: string) => {
       get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
     });
   }, Date.parse("2026-08-10T10:00:00.000Z"));
-  await page.route("**/api/notebooks/Book01/access", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/notebooks/Book01/access?*", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/notebooks/Book01/snapshots/**", (route) =>
     route.fulfill({
       json: route.request().url().includes("/logs")
