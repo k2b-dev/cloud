@@ -220,6 +220,24 @@ suiteFor(
     });
   });
 
+  test.each([
+    ["is locked", (_chatId: string) => sql`UPDATE auth.users SET status='locked' WHERE id=${owner}::uuid`],
+    ["is expired", (_chatId: string) => sql`UPDATE auth.users SET account_expires='2000-01-01' WHERE id=${owner}::uuid`],
+    ["lost the chat", (chatId: string) => sql`UPDATE ai.conversations SET created_by_user_id=${other}::uuid WHERE id=${chatId}::uuid`],
+  ])("a due alarm of a person who %s sends nothing and stays to catch up", async (_, change) => {
+    const own = await chat();
+    const alarm = await aiWakeups.create(own.shortId, note, subject, "de", now);
+    try {
+      await change(own.id);
+      expect(await tick()).toMatchObject({ queued: 0 });
+      const [row] = await sql`SELECT status,missed_reason FROM ai.wakeups WHERE id=${alarm.id}::uuid`;
+      expect(row).toEqual({ status: "missed", missed_reason: "access" });
+      expect(await sql`SELECT id FROM ai.queued_messages WHERE conversation_id=${own.id}::uuid`).toHaveLength(0);
+    } finally {
+      await sql`UPDATE auth.users SET status='active',account_expires=NULL WHERE id=${owner}::uuid`;
+    }
+  });
+
   test("downtime coalesces recurrence, pending source stays unique, archive pauses", async () => {
     const own = await chat();
     const alarm = await aiWakeups.create(own.shortId, { ...note, cron: "*/15 * * * *" }, subject, "de", now);

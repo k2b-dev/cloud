@@ -13,6 +13,7 @@ import {
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import { toPgTextArray } from "../services/postgres";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
 import type { AiMessageOrigin, AiStoredMessageOrigin } from "./queue-contracts";
 import { addCloudResourceHrefs } from "./resource-refs";
 import { aiWakeupMessages } from "./wakeup-messages";
@@ -97,6 +98,8 @@ export const loadAiMessageOrigins = async (
   const chats = idsOf("chat", false);
   const turnIds = [...new Set(turns?.turnIds.filter((id) => UUID.test(id)) ?? [])];
   const doneMessages = turns?.doneMessages?.filter((message) => UUID.test(message.conversationId)) ?? [];
+  // A link only leads somewhere for whoever may read the chat.
+  const viewerReads = (alias: string) => storedPersonChatAccessSql(viewer.userId ?? null, { atLeast: "read", alias });
   type NameRow = {
     id: string;
     name: string;
@@ -113,8 +116,8 @@ export const loadAiMessageOrigins = async (
     UNION ALL
     SELECT id::text, name, 'automation', NULL::text, NULL::int, NULL::text FROM auth.service_accounts WHERE id = ANY(${toPgTextArray(automations)}::uuid[])
     UNION ALL
-    SELECT short_id, title, 'chat', CASE WHEN created_by_user_id=${viewer.userId ?? null}::uuid AND archived_at IS NULL
-      THEN '/app/assistant?conversation=' || short_id ELSE NULL END, NULL::int, NULL::text FROM ai.conversations WHERE short_id=ANY(${toPgTextArray(chats)}::text[])
+    SELECT chat.short_id, chat.title, 'chat', CASE WHEN ${viewerReads("chat")} AND chat.archived_at IS NULL
+      THEN '/app/assistant?conversation=' || chat.short_id ELSE NULL END, NULL::int, NULL::text FROM ai.conversations chat WHERE chat.short_id=ANY(${toPgTextArray(chats)}::text[])
     UNION ALL
     SELECT id::text, short_id, 'turn', NULL::text, NULL::int, NULL::text FROM ai.turns
     WHERE conversation_id = ${turns?.conversationId ?? null}::uuid AND id = ANY(${toPgTextArray(turnIds)}::uuid[])
@@ -124,7 +127,7 @@ export const loadAiMessageOrigins = async (
     FROM jsonb_to_recordset(${JSON.stringify(doneMessages)}::text::jsonb)
       AS requested(id text,"conversationId" uuid,"turnId" text,"messageSeq" int)
     JOIN ai.conversations target ON target.id=requested."conversationId"
-      AND target.created_by_user_id=${viewer.userId ?? null}::uuid AND target.archived_at IS NULL
+      AND ${viewerReads("target")} AND target.archived_at IS NULL
     LEFT JOIN ai.turns target_turn ON target_turn.conversation_id=target.id AND target_turn.short_id=requested."turnId"
     LEFT JOIN ai.messages answer ON answer.conversation_id=target.id AND answer.seq=requested."messageSeq"
       AND answer.loop_id=target_turn.id::text

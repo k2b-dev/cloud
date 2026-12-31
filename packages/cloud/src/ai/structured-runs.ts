@@ -2,6 +2,7 @@ import type { Usage } from "@k2b/nessi";
 import { sql } from "../runtime/clients";
 
 import { logger } from "../services/logging";
+import { chatCountsForPersonSql } from "./agents/chat-access";
 
 export type AiUsageAttribution = {
   userId?: string;
@@ -36,6 +37,11 @@ const usageNumber = (usage: Usage | undefined, key: "input" | "output" | "total"
 
 /** Metadata-only durable accounting. Prompt, input, and output content never enter this ledger. */
 export const recordAiStructuredRun = async (record: AiStructuredRunRecord): Promise<void> => {
+  const { userId, conversationId = null } = record.attribution ?? {};
+  // Whoever is named already is not looked up again.
+  const person = userId
+    ? sql`${userId}::uuid`
+    : sql`(SELECT ${chatCountsForPersonSql("chat")} FROM ai.conversations chat WHERE chat.id = ${conversationId}::uuid)`;
   await sql`
     INSERT INTO ai.structured_runs (
       task, app_id, model_profile_id, provider_model, status, duration_ms, audio_ms,
@@ -48,9 +54,8 @@ export const recordAiStructuredRun = async (record: AiStructuredRunRecord): Prom
       ${usageNumber(record.usage, "total")},
       ${record.mode ?? null}, ${record.repaired ?? null}, ${record.attempts ?? null},
       ${record.errorCode ?? null}, ${record.error?.slice(0, 2_000) ?? null},
-      COALESCE(${record.attribution?.userId ?? null}::uuid,
-        (SELECT created_by_user_id FROM ai.conversations WHERE id = ${record.attribution?.conversationId ?? null}::uuid)),
-      ${record.attribution?.conversationId ?? null}::uuid, ${record.attribution?.turnId ?? null}::uuid,
+      ${person},
+      ${conversationId}::uuid, ${record.attribution?.turnId ?? null}::uuid,
       ${record.attribution?.workflowRunId ?? null}::uuid, ${record.traceId ?? null}
     )
   `;

@@ -3,6 +3,7 @@ import { sql } from "../runtime/clients";
 import { recursiveGroupIdsSubquery } from "../services/accounts/group-sql";
 import { toPgTextArray } from "../services/postgres";
 import { hasBillableAiPricing } from "../shared/ai-costs";
+import { chatCountsForPersonSql } from "./agents/chat-access";
 import { readAiSettingsState } from "./settings";
 
 /** One row per rule; identities are deduplicated when several model rules apply. */
@@ -19,8 +20,8 @@ export const aiPeopleAtLimit = async (db = sql): Promise<{ scope: string; people
       AND (r->>'scope'='*' OR r->>'scope'=ANY(${toPgTextArray(priced)}::text[]))
   ), people AS MATERIALIZED (
     SELECT u.id FROM auth.users u WHERE EXISTS(SELECT 1 FROM ai.inference_calls WHERE kind='chat' AND user_id=u.id)
-      OR EXISTS(SELECT 1 FROM ai.conversations c JOIN ai.turns t ON t.conversation_id=c.id
-        WHERE c.created_by_user_id=u.id AND t.run_config->>'assistantChat'='true' AND t.run_config->'mandate' IS NULL)
+      OR EXISTS(SELECT 1 FROM ai.conversations c WHERE ${chatCountsForPersonSql("c")}=u.id AND EXISTS(
+          SELECT 1 FROM ai.turns t WHERE t.conversation_id=c.id AND t.run_config->>'assistantChat'='true' AND t.run_config->'mandate' IS NULL))
   ), allowances AS MATERIALIZED (
     SELECT u.id,r.scope,r.starts,CASE WHEN bool_or(g->>'limit' IS NULL) FILTER(WHERE g IS NOT NULL) THEN NULL ELSE COALESCE(max((g->>'limit')::float8),0) END AS amount
     FROM people u CROSS JOIN rules r LEFT JOIN LATERAL (

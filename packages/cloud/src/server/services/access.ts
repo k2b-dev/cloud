@@ -51,6 +51,9 @@ export type AccessSubject =
   | { type: "user"; userId: string; delegatedByServiceAccountId?: string | null }
   | { type: "service_account"; serviceAccountId: string };
 
+/** A person whose ID is an SQL expression, such as a column of the same query. */
+export type AccessPersonColumn = { type: "user"; userId: SQLQuery };
+
 export type EffectiveGroup = {
   id: string;
   name: string;
@@ -774,7 +777,7 @@ const principalPermission = (
  * `buildAccessPrincipalPermission()`. With `null` they get nothing public.
  */
 export const buildAccessPrincipalTierConditions = (params: {
-  subject: AccessSubject | null;
+  subject: AccessSubject | AccessPersonColumn | null;
   columns: AccessPrincipalColumns;
 }): AccessPrincipalTierConditions =>
   principalTierConditions({
@@ -790,7 +793,7 @@ export const buildAccessPrincipalTierConditions = (params: {
  * wherever a query with `columns.permission` in its predicate returns, compares, or sorts by a level.
  */
 export const buildAccessPrincipalPermission = (params: {
-  subject: AccessSubject | null;
+  subject: AccessSubject | AccessPersonColumn | null;
   columns: AccessPrincipalColumns & { permission: SQLQuery };
 }): SQLQuery =>
   principalPermission({
@@ -802,7 +805,10 @@ const anyPrincipalTier = (tiers: AccessPrincipalTierConditions): SQLQuery =>
   sql`(${tiers.serviceAccount} OR ${tiers.user} OR ${tiers.group} OR ${tiers.authenticated} OR ${tiers.public})`;
 
 /** Build one predicate that matches every principal tier for the subject. */
-export const buildAccessPrincipalCondition = (params: { subject: AccessSubject | null; columns: AccessPrincipalColumns }): SQLQuery => {
+export const buildAccessPrincipalCondition = (params: {
+  subject: AccessSubject | AccessPersonColumn | null;
+  columns: AccessPrincipalColumns;
+}): SQLQuery => {
   const tiers = buildAccessPrincipalTierConditions(params);
   return anyPrincipalTier(tiers);
 };

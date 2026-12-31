@@ -5,6 +5,7 @@ import { accounts } from "../services";
 import { isAccountAllowed } from "../services/account-category-policy";
 import { isAccountExpired } from "../services/account-model";
 import { logger } from "../services/logging";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
 import { enqueueAiChatSend } from "./chat-send";
 import { AiMessageQueueConflict } from "./message-queue";
 import { personalAiModelPolicy } from "./personal-agent";
@@ -56,12 +57,16 @@ export async function tickAiWakeups(
     await options.heartbeat?.();
     try {
       const accepted = await sql.begin(async (db) => {
-        const [chat] = await db<{ short_id: string; created_by_user_id: string | null; allowed_tools: string[] | null }[]>`
-          SELECT short_id,created_by_user_id,allowed_tools FROM ai.conversations
+        const [chat] = await db<{ short_id: string; allowed_tools: string[] | null }[]>`
+          SELECT short_id,allowed_tools FROM ai.conversations
           WHERE id=${candidate.conversation_id}::uuid AND archived_at IS NULL FOR UPDATE SKIP LOCKED`;
         if (!chat) return false;
-        const [row] = await db<AiWakeupRow[]>`SELECT * FROM ai.wakeups WHERE id=${candidate.id}::uuid AND revision=${candidate.revision}
-          AND (status='missed' OR (status='active' AND next_at<=${now})) FOR UPDATE SKIP LOCKED`;
+        // Asked with the alarm, after the chat is locked, so it is about the chat as it is now.
+        const mayUse = storedPersonChatAccessSql(sql`w.created_by`, { atLeast: "use", alias: "chat" });
+        const [row] = await db<(AiWakeupRow & { may_use: boolean })[]>`SELECT w.*,${mayUse} AS may_use
+          FROM ai.wakeups w JOIN ai.conversations chat ON chat.id=w.conversation_id
+          WHERE w.id=${candidate.id}::uuid AND w.revision=${candidate.revision}
+          AND (w.status='missed' OR (w.status='active' AND w.next_at<=${now})) FOR UPDATE OF w SKIP LOCKED`;
         if (!row) return false;
         const locale =
           (await db<{ locale: string | null }[]>`SELECT notification_locale AS locale FROM auth.users WHERE id=${row.created_by}::uuid`)[0]
@@ -91,7 +96,7 @@ export async function tickAiWakeups(
                 !user ||
                 isAccountExpired(user.accountExpires) ||
                 !(await isAccountAllowed(user, db)) ||
-                chat.created_by_user_id !== row.created_by ||
+                !row.may_use ||
                 chat.allowed_tools !== null
               ) {
                 reason = "access";

@@ -1,6 +1,7 @@
 export type { DecisionAnswers, DecisionImage, DecisionQuestions } from "@k2b/nessi/ai";
 export * from "../shared/ai-models";
 export { migrateCloudAgents } from "./agents/agents-migrate";
+export { chatCountsForPersonSql, storedPersonChatAccessSql } from "./agents/chat-access";
 export {
   AGENT_ACCESS_LEVELS,
   AGENT_PLACE_LEVELS,

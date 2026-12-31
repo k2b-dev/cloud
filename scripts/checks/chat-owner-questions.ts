@@ -1,8 +1,10 @@
 /**
- * Who may use a chat is decided by one rule, `chatAccess()` and `chatAccessSql()` in
- * `packages/cloud/src/ai/agents/chat-access.ts` (#7320). Today many places connect a chat with a person themselves: they
- * hold the stored owner of `ai.conversations` against somebody. This rule counts these places, so that the number only
- * goes down until all of them ask the one rule. It reads `packages/cloud` and every app under `apps/`.
+ * Who may use a chat is decided by one rule in `packages/cloud/src/ai/agents/chat-access.ts` (#7320). `chatAccess()` and
+ * `chatAccessSql()` ask it for the caller of a request, and `storedPersonChatAccessSql()` for a stored person.
+ * `chatCountsForPersonSql()` beside it names the person for whom a chat counts in usage and reports. Today many places
+ * connect a chat with a person themselves: they hold the stored owner of `ai.conversations` against somebody. This rule
+ * counts these places, so that the number only goes down until all of them ask the one rule. It reads `packages/cloud` and
+ * every app under `apps/`.
  *
  * What counts, once per place:
  * - SQL (tagged templates and strings) that reads or compares `created_by_user_id` or `created_by_service_account_id` of
@@ -46,7 +48,7 @@ const BASELINE = "scripts/checks/chat-owner-questions.baseline";
 const LISTS = { platform: "packages/cloud/", apps: "apps/" } as const;
 type List = keyof typeof LISTS;
 const MESSAGE =
-  "connects a chat with a person itself (#7320): who may use a chat is decided only by chatAccess() and chatAccessSql() in packages/cloud/src/ai/agents/chat-access.ts";
+  "connects a chat with a person itself (#7320): ask chatAccess(), chatAccessSql(), storedPersonChatAccessSql() or chatCountsForPersonSql() in packages/cloud/src/ai/agents/chat-access.ts";
 
 const TABLE = "ai.conversations";
 const COLUMN = /\bcreated_by_(?:user|service_account)_id\b/g;

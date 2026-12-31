@@ -1,4 +1,4 @@
-total | 134
+total | 114
 # Places in packages/cloud that still connect a chat with a person themselves (#7320): <file> | <count>.
 # The numbers only go down; the rule never raises one or adds an entry.
 # `bun scripts/check.ts chat-owner-questions --fix` lowers or removes entries whose places are gone.
@@ -9,35 +9,22 @@ packages/cloud/src/ai/code-execution.ts | 2
 packages/cloud/src/ai/conversation-owner.ts | 2
 packages/cloud/src/ai/dictation-runtime.ts | 2
 packages/cloud/src/ai/dictations.ts | 4
-packages/cloud/src/ai/draft-edit.ts | 1
 packages/cloud/src/ai/executor.ts | 2
 packages/cloud/src/ai/files-store.ts | 6
-packages/cloud/src/ai/inference-calls.ts | 1
 packages/cloud/src/ai/map-execution.ts | 1
 packages/cloud/src/ai/map-routes.ts | 3
-packages/cloud/src/ai/map-store.ts | 2
 packages/cloud/src/ai/map-tool.ts | 4
 packages/cloud/src/ai/memories.ts | 5
 packages/cloud/src/ai/memory-learning-runs.ts | 3
 packages/cloud/src/ai/memory-learning.ts | 7
 packages/cloud/src/ai/memory-workflow-evidence.ts | 6
-packages/cloud/src/ai/message-origin.ts | 2
 packages/cloud/src/ai/message-queue.ts | 5
-packages/cloud/src/ai/open-questions.ts | 4
+packages/cloud/src/ai/open-questions.ts | 1
 packages/cloud/src/ai/place-assistant.ts | 2
 packages/cloud/src/ai/public-projection.ts | 2
-packages/cloud/src/ai/quota-limits.ts | 1
-packages/cloud/src/ai/quota-report.ts | 1
-packages/cloud/src/ai/quotas.ts | 1
 packages/cloud/src/ai/recent-resources.ts | 1
-packages/cloud/src/ai/review-content.ts | 1
 packages/cloud/src/ai/routes.ts | 16
 packages/cloud/src/ai/store.ts | 24
-packages/cloud/src/ai/structured-runs.ts | 1
-packages/cloud/src/ai/tool-audit.ts | 1
 packages/cloud/src/ai/turn-guidance.ts | 4
-packages/cloud/src/ai/usage.ts | 3
-packages/cloud/src/ai/wakeup-tick.ts | 1
-packages/cloud/src/ai/wakeups.ts | 1
 packages/cloud/src/api/app-approval-actions.ts | 1
 packages/cloud/src/api/approvals.ts | 2

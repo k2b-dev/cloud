@@ -1,0 +1,196 @@
+import { afterAll, beforeAll, expect, mock, spyOn, test } from "bun:test";
+import { databaseSuite, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
+import { sql } from "../runtime/clients";
+import { approvals } from "../services/approvals";
+import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
+import { prepareAgents } from "./agents/agents.test-fixture";
+import { addChat, inBrowser } from "./agents/chat-access.test-fixture";
+import { editAiApprovalDraft } from "./draft-edit";
+import { beginAiCall } from "./inference-calls";
+import { aiMaps } from "./map-store";
+import { loadAiMessageOrigins } from "./message-origin";
+import { aiSettingsFixture } from "./model-fixture";
+import { countAiOpenQuestions } from "./open-questions";
+import { aiPeopleAtLimit } from "./quota-limits";
+import { quotaReport } from "./quota-report";
+import { aiQuotas } from "./quotas";
+import * as settings from "./settings";
+import { createAiShortId } from "./short-id";
+import { recordAiStructuredRun } from "./structured-runs";
+import { aiToolAudit } from "./tool-audit";
+import { aiUsage } from "./usage";
+
+const APP = "owner-answers";
+
+/** The places that ask the one rule for a chat (#7525), each with the person of the chat and with somebody else. */
+databaseSuite()("the answers about a chat for its person and for somebody else", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  const agents = prepareAgents();
+  let owner: string;
+  let stranger: string;
+  /** By the kind of the chat: without an agent, of a personal agent, of a team, and started by an account. */
+  const chats = {} as Record<"own" | "personal" | "team" | "account", string>;
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("chat_owner_answers");
+    [owner, stranger] = [await agents.addPerson("Example owner"), await agents.addPerson("Example stranger")];
+    const personal = await agents.addPersonal(owner);
+    const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: owner }, level: "admin" }] });
+    chats.own = await addChat({ userId: owner });
+    chats.personal = await addChat({ agentId: personal.id, userId: owner });
+    chats.team = await addChat({ agentId: team.id, userId: stranger });
+    chats.account = await addChat({ accountId: team.accountId });
+    spyOn(settings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture());
+  }, 60_000);
+  afterAll(async () => {
+    mock.restore();
+    await settleBackgroundIndexBuilds();
+    await database?.drop();
+  }, 60_000);
+
+  const addTurn = async (chatId: string, runConfig: Record<string, unknown> = {}, status = "completed") => {
+    const [turn] = await sql<{ id: string }[]>`INSERT INTO ai.turns (short_id, conversation_id, status, run_config)
+      VALUES (${createAiShortId()}, ${chatId}::uuid, ${status}, ${JSON.stringify({ kind: "chat", ...runConfig })}::text::jsonb) RETURNING id`;
+    if (!turn) throw new Error("The prepared turn is missing");
+    return turn.id;
+  };
+  /** What a place answers while the account of the owner is in this state. */
+  const whileOwnerIs = async <T>(state: "locked" | "expired", ask: () => Promise<T>): Promise<T> => {
+    await (state === "locked"
+      ? sql`UPDATE auth.users SET status = 'locked' WHERE id = ${owner}::uuid`
+      : sql`UPDATE auth.users SET account_expires = now() - interval '1 minute' WHERE id = ${owner}::uuid`);
+    try {
+      return await ask();
+    } finally {
+      await sql`UPDATE auth.users SET status = 'active', account_expires = NULL WHERE id = ${owner}::uuid`;
+    }
+  };
+
+  test("the draft of an approval is edited only in a chat of one's own", async () => {
+    const attempt = async (chatId: string, approver: string) => {
+      const turnId = await addTurn(chatId, {}, "waiting_for_action");
+      const request = await approvals.request({
+        appId: "mail",
+        action: "draft.send",
+        requester: { kind: "assistant_turn", appId: "assistant", ref: `${turnId}/send` },
+        subjectId: approver,
+        approverUserId: approver,
+        assurance: "standard",
+        sentence: "Send this draft",
+        input: {},
+        expiresInMs: 600_000,
+      });
+      if (!request.ok) throw new Error("The prepared approval is missing");
+      await sql`INSERT INTO ai.pending_actions (conversation_id, turn_id, call_id, kind, status, tool_name, args, approval_scope, approval_id)
+        VALUES (${chatId}::uuid, ${turnId}::uuid, 'send', 'approval', 'pending', 'mail.draft.send', '{}'::jsonb, 'draft', ${request.id}::uuid)`;
+      const digest = "0".repeat(64);
+      const authority = await inBrowser(approver);
+      const answer = await editAiApprovalDraft({ id: request.id, values: {}, digest, authority, signedInSession: true }).catch(
+        (error: unknown) => error,
+      );
+      await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${turnId}::uuid`;
+      return answer;
+    };
+    // Whoever finds the draft learns that it is another version, and everybody else that there is none.
+    expect(await attempt(chats.own, owner)).toMatchObject({ status: 409 });
+    expect(await attempt(chats.personal, owner)).toMatchObject({ status: 409 });
+    expect(await attempt(chats.own, stranger)).toMatchObject({ status: 404 });
+  });
+
+  test("a map, the open questions and a running call are found only by the person of the chat", async () => {
+    const turnId = await addTurn(chats.own, {}, "running");
+    const requestId = crypto.randomUUID();
+    await sql`INSERT INTO ai.tool_calls (turn_id, conversation_id, call_id, tool_name, status, request_id)
+      VALUES (${turnId}::uuid, ${chats.own}::uuid, 'call', 'mail.search', 'running', ${requestId})`;
+    const found = () => aiToolAudit.capabilityConversation(requestId, owner);
+    expect(await found()).toBe(chats.own);
+    expect(await aiToolAudit.capabilityConversation(requestId, stranger)).toBeNull();
+    for (const state of ["locked", "expired"] as const) expect(await whileOwnerIs(state, found)).toBeNull();
+    await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${turnId}::uuid`;
+
+    expect(await countAiOpenQuestions(stranger)).toBe(0);
+    const map = { id: crypto.randomUUID(), revision: 1 } as Parameters<typeof aiMaps.save>[2]["map"];
+    await expect(aiMaps.save(chats.own, stranger, { map })).rejects.toThrow("MAP_FORBIDDEN");
+    await expect(whileOwnerIs("locked", () => aiMaps.save(chats.own, owner, { map }))).rejects.toThrow("MAP_FORBIDDEN");
+  });
+
+  test("the origin of a message links a chat only for whoever may read it", async () => {
+    const [chat] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.conversations WHERE id = ${chats.own}::uuid`;
+    const done = { id: crypto.randomUUID(), conversationId: chats.own, turnId: null, messageSeq: null };
+    const load = async (userId: string | null) => {
+      const { origins, doneChats } = await loadAiMessageOrigins(
+        [{ kind: "chat", id: chat!.short_id, turnId: createAiShortId() }],
+        { userId },
+        { conversationId: chats.own, turnIds: [], doneMessages: [done] },
+      );
+      return { link: "href" in origins[0]! ? (origins[0].href ?? null) : null, done: doneChats.has(done.id) };
+    };
+    const linked = { link: `/app/assistant?conversation=${chat!.short_id}`, done: true };
+    const nothing = { link: null, done: false };
+    expect(await load(owner)).toEqual(linked);
+    expect(await load(stranger)).toEqual(nothing);
+    expect(await load(null)).toEqual(nothing);
+    for (const state of ["locked", "expired"] as const) expect(await whileOwnerIs(state, () => load(owner))).toEqual(nothing);
+  });
+
+  const expectedPersons = () => ({ own: owner, personal: owner, team: null, account: null });
+
+  test("a call and a structured run without a person of their own count for the person of the chat", async () => {
+    const [profile] = aiSettingsFixture().profiles;
+    const task = `answers-${crypto.randomUUID()}`;
+    for (const conversationId of Object.values(chats)) {
+      await beginAiCall(profile!, { requestId: crypto.randomUUID(), kind: "background", task, conversationId });
+      await recordAiStructuredRun({ task, status: "ok", durationMs: 1, attribution: { conversationId } });
+    }
+    const personOf = (rows: { id: string; person: string | null }[]) => {
+      const persons = new Map(rows.map(({ id, person }) => [id, person]));
+      return Object.fromEntries(Object.entries(chats).map(([name, id]) => [name, persons.get(id)]));
+    };
+    expect(personOf(await sql`SELECT conversation_id AS id, user_id AS person FROM ai.inference_calls WHERE task = ${task}`)).toEqual(
+      expectedPersons(),
+    );
+    expect(personOf(await sql`SELECT conversation_id AS id, user_id AS person FROM ai.structured_runs WHERE task = ${task}`)).toEqual(
+      expectedPersons(),
+    );
+  });
+
+  test("the usage report counts the chats that an app started for their person", async () => {
+    const launches = async (userId?: string) =>
+      (await aiUsage.report("30d", { appId: APP, ...(userId ? { userId } : {}) })).launches.items.map(({ chats: count, users }) => [
+        count,
+        users,
+      ]);
+    for (const id of Object.values(chats)) await sql`UPDATE ai.conversations SET launched_by_app_id = ${APP} WHERE id = ${id}::uuid`;
+    expect(await launches()).toEqual([[4, 1]]);
+    expect(await launches(owner)).toEqual([[2, 1]]);
+    expect(await launches(stranger)).toEqual([]);
+    expect(await launches("unassigned")).toEqual([[2, 0]]);
+  });
+
+  // One test each, because these statements are written for large tables and take their time with small ones.
+  test.each([
+    ["the list of accounts", async () => (await aiQuotas.users("", 1)).items.map(({ id }) => id)],
+    ["the report", async () => (await quotaReport({})).items.map(({ id }) => id)],
+    ["the people at their limit", async () => (await aiPeopleAtLimit()).flatMap(({ people }) => people)],
+  ])(
+    "a chat makes its person appear in %s, and nobody else",
+    async (_, list) => {
+      const config = await aiQuotas.config();
+      // Nobody may spend anything, so whoever counts at all is at the limit.
+      const grants = [{ principal: { type: "authenticated" as const }, limit: 0 }];
+      await aiQuotas.save(
+        { ...config, enabled: true, rules: [{ scope: "*", hours: 168, anchor: "1970-01-01T00:00:00.000Z", grants }] },
+        owner,
+      );
+      const turns = [await addTurn(chats.team, { assistantChat: true }), await addTurn(chats.account, { assistantChat: true })];
+      expect(await list()).toEqual([]);
+      turns.push(await addTurn(chats.personal, { assistantChat: true }));
+      // Usage counts for them whatever their account is like now.
+      expect(await whileOwnerIs("locked", list)).toEqual([owner]);
+      turns.push(await addTurn(chats.own, { assistantChat: true }));
+      expect(await list()).toEqual([owner]);
+      await sql`DELETE FROM ai.turns WHERE id IN ${sql(turns)}`;
+    },
+    20_000,
+  );
+});

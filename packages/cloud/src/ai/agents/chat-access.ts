@@ -4,6 +4,7 @@ import { isInPerson } from "../../server/in-person";
 import type { RequestAuthority } from "../../server/middleware/auth";
 import {
   type AccessDb,
+  type AccessPersonColumn,
   type AccessPrincipalColumns,
   type AccessSubject,
   buildAccessPrincipalCondition,
@@ -40,18 +41,23 @@ export const chatLevelReaches = (level: ChatLevel, needed: ChatLevel): boolean =
  */
 export type ChatLevelReason = "only_in_person";
 
+/** A level that a query can ask for. `none` would open every chat. */
+type ReachableLevel = Exclude<ChatLevel, "none">;
+
 /** `reason` is set exactly when only the way of acting holds the level down. */
 export type ChatAccess = { level: ChatLevel; reason: ChatLevelReason | null };
 
 /** What "Use" and "Manage" at a shared agent allow in the chats that its people share. */
 const LEVEL_OF_GRANT = { read: "use", admin: "manage" } as const satisfies Record<AgentAccessLevel, ChatLevel>;
 
-type Asker = { subject: AccessSubject; actingAccountId: string | null; inPerson: boolean };
+type Asker = { subject: AccessSubject | AccessPersonColumn; actingAccountId: string | null; inPerson: boolean };
+/** Somebody who asks with a request, so the ID is known before the query. */
+type RequestAsker = Asker & { subject: AccessSubject };
 type ChatCase = ChatAccess & { holds: SQLQuery };
 type KindFacts = (typeof AGENT_KINDS)[AgentKind];
 
 /** Null when nobody is signed in, and when the acting account and the rights of the request contradict each other. */
-export const askerOf = (authority: RequestAuthority | null): Asker | null => {
+export const askerOf = (authority: RequestAuthority | null): RequestAsker | null => {
   if (!authority) return null;
   const { actor, accessSubject: subject } = authority;
   if (actor.kind === "user") {
@@ -98,7 +104,7 @@ const grantColumns = (): AccessPrincipalColumns & { permission: SQLQuery } => ({
 });
 
 /** The agents of a kind at which the subject has one of the levels. A public entry never counts. */
-export const agentsWithGrant = (subject: AccessSubject, facts: KindFacts, levels: readonly AgentAccessLevel[]) => {
+export const agentsWithGrant = (subject: Asker["subject"], facts: KindFacts, levels: readonly AgentAccessLevel[]) => {
   const grant = { subject, columns: grantColumns() };
   return sql`ARRAY(SELECT agent.id FROM ai.agents agent
     JOIN ai.agent_access entry ON entry.agent_id = agent.id
@@ -157,6 +163,14 @@ const firstCase = (cases: readonly ChatCase[], value: (match: ChatCase, position
     ? otherwise
     : sql`CASE ${cases.reduce((all, match, position) => sql`${all} WHEN ${match.holds} THEN ${value(match, position)}`, sql``)} ELSE ${otherwise} END`;
 
+/** The one place that turns the cases into the condition of a query, for whoever asks. */
+const reachesSql = (asker: Asker, atLeast: ReachableLevel, column: (name: string) => SQLQuery): SQLQuery => {
+  // The type forbids both, and a list must not open when a caller gets past it.
+  if (!chatLevelReaches(atLeast, "read")) throw new Error("A list of chats needs a known level above none");
+  const enough = chatCases(asker, column).filter(({ level }) => chatLevelReaches(level, atLeast));
+  return sql`(${askerCounts(asker)} AND (${enough.reduce((all, { holds }) => sql`${all} OR ${holds}`, sql`FALSE`)}))`;
+};
+
 /**
  * What the caller of a request may do with one chat, or nobody with `null`. One query, also with nested groups; pass the
  * transaction that locked the chat as `db` to decide on what it sees.
@@ -196,19 +210,61 @@ export const chatAccess = async (
  */
 export const chatAccessSql = (
   authority: RequestAuthority | null,
-  { atLeast, alias }: { atLeast: Exclude<ChatLevel, "none">; alias: string },
+  { atLeast, alias }: { atLeast: ReachableLevel; alias: string },
 ): { condition: SQLQuery; level: SQLQuery } => {
   const column = columnsOf(alias);
-  // The type forbids both, and a list must not open when a caller gets past it.
-  if (!chatLevelReaches(atLeast, "read")) throw new Error("A list of chats needs a known level above none");
   const none = sql`${"none" satisfies ChatLevel}::text`;
   const asker = askerOf(authority);
   if (!asker) return { condition: sql`FALSE`, level: none };
-  const cases = chatCases(asker, column);
-  const enough = cases.filter(({ level }) => chatLevelReaches(level, atLeast));
-  const counts = askerCounts(asker);
   return {
-    condition: sql`(${counts} AND (${enough.reduce((all, { holds }) => sql`${all} OR ${holds}`, sql`FALSE`)}))`,
-    level: sql`CASE WHEN ${counts} THEN ${firstCase(cases, ({ level }) => sql`${level}::text`, none)} ELSE ${none} END`,
+    condition: reachesSql(asker, atLeast, column),
+    level: sql`CASE WHEN ${askerCounts(asker)} THEN ${firstCase(chatCases(asker, column), ({ level }) => sql`${level}::text`, none)} ELSE ${none} END`,
   };
+};
+
+/**
+ * Whether a stored person may use a chat, for work without a request: a reminder that is due, or a chat that reports to
+ * another one. It is the rule of `chatAccess()` for somebody who does not act in person at this moment, so in a private chat
+ * it never gives more than `read`. It decides on what holds now: a locked, expired or deleted person gets nothing.
+ *
+ * With a request at hand ask `chatAccess()` or `chatAccessSql()`, which know how the person acts.
+ *
+ * `person` is an ID, or an SQL expression for one, such as a column of the same query. With a column the query has to find
+ * its chats in another way, such as by their ID, because the answer is worked out for each row. `alias` names
+ * `ai.conversations` in the query.
+ *
+ * ```ts
+ * const may = storedPersonChatAccessSql(sql`reminder.created_by`, { atLeast: "use", alias: "chat" });
+ * await db`SELECT reminder.id FROM ai.wakeups reminder JOIN ai.conversations chat ON chat.id = reminder.conversation_id WHERE ${may}`;
+ * ```
+ */
+export const storedPersonChatAccessSql = (
+  person: string | SQLQuery | null,
+  { atLeast, alias }: { atLeast: ReachableLevel; alias: string },
+): SQLQuery => {
+  const ask = (subject: Asker["subject"]) => reachesSql({ subject, actingAccountId: null, inPerson: false }, atLeast, columnsOf(alias));
+  if (person === null) return sql`FALSE`;
+  if (typeof person === "string") return ask({ type: "user", userId: person });
+  // The column gets a name of its own first: `a.user_id` of the caller would otherwise mean the `a` inside the rule.
+  return sql`(SELECT ${ask({ type: "user", userId: sql`stored_person.id` })} FROM (SELECT ${person}::uuid AS id) stored_person)`;
+};
+
+/**
+ * The person for whom a chat counts in usage, limits and reports, as an SQL value, or `NULL` for nobody: the person of a
+ * personal agent, the one person of a private chat, and the person who started a chat without an agent. The chat of a team
+ * counts for nobody, and neither does one that an account started.
+ *
+ * It never decides about access. It names a person also when they are locked or may not open the chat any more, and it names
+ * nobody where many people may use a chat. Who may do something is asked with the functions above.
+ */
+export const chatCountsForPersonSql = (alias: string): SQLQuery => {
+  const column = columnsOf(alias);
+  const [agentId, privateTo] = [column("agent_id"), column("private_to")];
+  const persons = Object.values(AGENT_KINDS).flatMap((facts) => {
+    if (facts.owned) return [sql`WHEN ${isOfKind(facts)} AND ${privateTo} IS NULL THEN agent.owner_user_id`];
+    return facts.privateChats ? [sql`WHEN ${isOfKind(facts)} THEN ${privateTo}`] : [];
+  });
+  return sql`(CASE WHEN ${agentId} IS NOT NULL
+    THEN (SELECT CASE ${persons.reduce((all, each) => sql`${all} ${each}`, sql``)} END FROM ai.agents agent WHERE agent.id = ${agentId})
+    WHEN ${privateTo} IS NULL THEN ${column("created_by_user_id")} END)`;
 };

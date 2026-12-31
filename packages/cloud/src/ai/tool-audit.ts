@@ -1,6 +1,7 @@
 import { sql } from "../runtime/clients";
 
 import type { ApprovalDecisionChannel } from "../services/approvals";
+import { storedPersonChatAccessSql } from "./agents/chat-access";
 
 /**
  * AI-specific tool-call state only: approval, turn linkage, and the request id
@@ -27,7 +28,7 @@ export const aiToolAudit = {
       JOIN ai.conversations conversation ON conversation.id=call.conversation_id
       JOIN ai.turns turn ON turn.id=call.turn_id
       WHERE call.request_id=${requestId} AND call.location='server'
-        AND conversation.created_by_user_id=${userId}::uuid AND conversation.archived_at IS NULL
+        AND ${storedPersonChatAccessSql(userId, { atLeast: "read", alias: "conversation" })} AND conversation.archived_at IS NULL
         AND turn.status IN ('running','waiting_for_action')
       LIMIT 1`;
     return row?.conversation_id ?? null;
