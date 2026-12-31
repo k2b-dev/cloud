@@ -12,14 +12,25 @@ import { serviceAccountKindDisplay } from "./service-account-kind";
  * Who has access to a resource on v2, one row each: the face, the name, what it is ("Gruppe", "Dienstkonto ·
  * code-werkstatt-7f3a") and its level. The same data and the same strongest grant per principal as `AccessSummary`;
  * it stands where a page lists the grants in full, such as a resource's settings, beside the button that opens the
- * access dialog. An object's API keys stay out, as in the summary: their app shows them in their own section.
+ * access dialog. An entry that gives no access now says so instead of its level. Service accounts of objects stay out, as
+ * in the summary: their app shows them in their own section.
  */
-export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
+export function AccessListV2(
+  props: AccessSummaryProps & {
+    label?: string;
+    /**
+     * Lists service accounts of objects as well. An account of another object can have access here, too. Pass `entries`
+     * without those that the page already shows in the section of its own object.
+     */
+    objectAccounts?: boolean;
+  },
+) {
   const locale = useLocale();
   const summary = createAccessSummary(props, locale);
   const words = () => accessDialogMessages.resolve([locale()]).t;
-  const rows = () => summary.strongest().filter((entry) => entry.serviceAccountKind !== "resource_bound");
+  const rows = () => summary.strongest().filter((entry) => props.objectAccounts || entry.serviceAccountKind !== "resource_bound");
   const kindLine = (entry: AccessEntry): string => {
+    if (entry.atRest) return summary.access().atRest;
     const principal = entry.principal;
     if (principal.type === "user") return words().person;
     if (principal.type === "group") return words().group;
@@ -40,7 +51,7 @@ export function AccessListV2(props: AccessSummaryProps & { label?: string }) {
             <Row
               {...principalFace(entry.principal, name(), entry)}
               lines={kindLine(entry) ? [name(), kindLine(entry)] : [name()]}
-              end={<Text type="row">{summary.levelOf(entry)}</Text>}
+              end={entry.atRest ? undefined : <Text type="row">{summary.levelOf(entry)}</Text>}
             />
           );
         }}
