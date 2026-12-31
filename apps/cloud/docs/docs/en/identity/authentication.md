@@ -283,10 +283,11 @@ if (!person) return c.json({ message: "This needs a person" }, 403);
 `person` is null for every service account with rights of its own. Do not ask for the
 kind of the account instead: a new sort of account would then get the wrong answer.
 
-Some accounts belong to one object and never leave it, such as the account of an API key
+Some accounts belong to one object and end with it, such as the account of an API key
 at a mailbox. `objectOfAccount(authority)` from `@k2b/cloud/server` gives the type and ID
-of this object, and null for everybody else. Use it for the
-[`binding` of a grant rule](/en/docs/identity/permission-context#define-a-resource-rule).
+of this object, and null for everybody else. It does not say whether the account may use
+other objects. Your application decides that in the
+[`binding` of its grant rule](/en/docs/identity/permission-context#define-a-resource-rule).
 
 For an API route, apply `auth.requireRole("authenticated")` before
 `auth.requireUser()`. See

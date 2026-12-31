@@ -5,7 +5,7 @@ section: Identity and access
 order: 344
 description: Share permission decisions within one entry and pass resource-specific proofs to private operations.
 tags: [identity, access, permissions, services]
-updated: 2026-12-16
+updated: 2026-12-31
 ---
 
 # Resolve resource permissions
@@ -74,9 +74,21 @@ SQL. A custom `canonicalize` may implement another ID format and returns `null`
 for invalid IDs, which are denied without loading facts.
 
 By default, `grantRule` denies resource-bound accounts even when they have
-a direct or public grant. To admit them, supply a `binding(scope, id)`
-that checks the application, resource type, and canonical ID. A match lets
-the usual grant check proceed. Custom loaders own their binding checks.
+a direct or public grant. To admit them, supply a `binding(scope, id)`. If it
+returns `true`, the usual grant check proceeds. Your application decides what
+it asks:
+
+- **The account stays at its own object.** Compare the application, resource
+  type, and canonical ID with `objectOfAccount(authority)`, as above.
+- **Every grant of the account counts,** also at other objects. Use
+  `binding: () => true`.
+
+`objectOfAccount()` only names the object that the account belongs to. Whatever the
+binding returns,
+[the account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+gets nothing through a grant. See
+[Limit resource-bound credentials](/en/docs/identity/authorization#limit-resource-bound-credentials).
+Custom loaders own their binding checks.
 
 An optional `pre(scope, id)` returns either `{ deny: true }`, which ignores
 grants, or `{ floor: level }`, which lets stronger grants win. The context
