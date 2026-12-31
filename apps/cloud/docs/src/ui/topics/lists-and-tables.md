@@ -284,7 +284,7 @@ let list: RowsHandle | undefined;
 const next = (current: string) => list?.reveal(nextKey(current));
 ```
 
-`reveal` scrolls to the row and focuses it. It returns `false` for a row that is not loaded. A `Table` with a `rowKey` has the same `ref`.
+`reveal` scrolls to the row and focuses it. It returns `false` for a row that is not loaded. A `Table` with a `rowKey` has the same `ref`, and `focus` too: it focuses the row and does not scroll.
 
 **Groups.** `group(row)` returns `{ key, label, count? }`. The rows of a group must follow each other. The heading stays in view while its rows scroll.
 

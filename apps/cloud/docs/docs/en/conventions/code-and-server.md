@@ -5,7 +5,7 @@ section: Conventions
 order: 1282
 description: Look up code structure and HTTP rules with their canonical owners and checks.
 tags: [conventions, code, server, audit]
-updated: 2026-12-24
+updated: 2026-12-28
 ---
 
 # Code and server conventions
@@ -34,7 +34,7 @@ for the complete contract.
 | SRV-02 | Convert service results to JSON with the shared response helpers. | HTTP status and error shape follow the service result. | `bun scripts/check.ts service-api-contracts`; Manual: trace JSON handlers through `respond()` or `respondMessage()` and inspect their statuses. | [Result to HTTP](/en/docs/server/services-and-results#convert-a-result-to-http) |
 | SRV-03 | Return safe public errors and log private diagnostics separately. | Failures do not expose SQL, credentials, paths, or upstream bodies. | Manual: inspect exception mappers and trigger an infrastructure failure with demo data. | [Unexpected failures](/en/docs/server/services-and-results#handle-unexpected-failures) |
 | SRV-04 | Pass `c.req.raw.signal` to costly request work. | Client disconnection stops upstream work. | Manual: trace the request signal into provider calls and cancel a running request. | [Request cancellation](/en/docs/reference/route-conventions) |
-| SRV-05 | Raise the idle timeout with `setRequestTimeout()` for slow handlers and restore it in `finally` when answering. | Slow responses finish without changing later keep-alive requests. | Manual: inspect handlers that need more than 10 idle seconds for a bounded timeout and restoration on success and failure. | [Slow requests](/en/docs/server/http#answer-slow-requests) |
+| SRV-05 | Raise the idle timeout with `setRequestTimeout()` for slow handlers and restore it in `finally` when answering. A download keeps it raised and answers with `Connection: close`. | Slow responses finish without changing later keep-alive requests. | Manual: inspect handlers that need more than 10 idle seconds for a bounded timeout and restoration on success and failure. | [Slow requests](/en/docs/server/http#answer-slow-requests) |
 | SRV-06 | Align served prefixes, Hono mounts, and the live gateway registration. | Declaring a prefix alone does not make a route reachable. | Manual: compare declarations and mounts, verify registration, and request each public prefix through the gateway. | [Route mounts](/en/docs/build/routing#mount-the-same-paths-in-hono) |
 | SRV-07 | Validate request values before passing them to a service. | Invalid wire input never reaches business operations. | Manual: inspect JSON, query, path, header, cookie, and form inputs and send invalid values to each used surface. | [Request validation](/en/docs/server/http#validate-every-request-value) |
 | SRV-08 | Apply search, filters, sorting, access, and pagination on the server before returning a list. | Results and totals describe the same authorized collection. | Manual: trace list inputs into the SQL predicates, sort mapping, count, limit, and offset. | [Server list decisions](/en/docs/server/pagination-and-filtering#apply-every-list-decision-on-the-server) |

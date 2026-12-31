@@ -13,6 +13,7 @@ import {
   type RowsHandle,
   Section,
   Table,
+  type TableHandle,
   Text,
   VirtualList,
   type VirtualListRender,
@@ -123,6 +124,8 @@ declare global {
       update: (index: number, name: string) => void;
       /** The list's or the table's `reveal` (`RowsHandle`). */
       reveal: (rowKey: string) => boolean;
+      /** The table's `focus` (`TableHandle`). */
+      focus: (rowKey: string) => boolean;
       /**
        * Takes the rows with these IDs away and puts `added` new rows ("New 0" …) first, then reveals `rowKey`, all in
        * one batch, as an app does when a refetch lands and it moves to the next row in the same update.
@@ -163,7 +166,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
   const children = range(1, props.pastTree ? 101 : 1);
   const cursors: string[] = [];
   let release = () => {};
-  let rowsHandle: RowsHandle = { reveal: () => false };
+  let rowsHandle: RowsHandle & Partial<TableHandle> = { reveal: () => false };
   const state = {
     calls: 0,
     aborted: 0,
@@ -220,6 +223,7 @@ const VirtualContent = (props: VirtualScene & { remove: () => void }) => {
     duplicate: () => setOverride([rows()[0]!, ...rows()]),
     update: (index: number, name: string) => setPatches((before) => new Map([...before, [index, name]])),
     reveal: (rowKey: string) => rowsHandle.reveal(rowKey),
+    focus: (rowKey: string) => rowsHandle.focus?.(rowKey) ?? false,
     changeAndReveal: (ids: readonly string[], count: number, rowKey: string) =>
       batch(() => {
         const first = added;

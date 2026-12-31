@@ -43,11 +43,12 @@ import {
 } from "./columns-context";
 import { type RowAction, RowOpen } from "./content";
 import { MarkCheck } from "./controls";
+import { FileName } from "./ends";
 import { Failed } from "./failed";
 import { HeadScrollsContext } from "./head-scrolls";
 import { linkOr } from "./link";
 import { Avatar, Chip, custom, Icon, Mark, Spark, type SparkProps } from "./marks";
-import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
+import { entryForKey, FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
@@ -748,6 +749,13 @@ export type PaneProps = {
    */
   status?: JSX.Element;
   /**
+   * A row under the column for what comes and goes by itself, such as files on their way or a list that could not be
+   * read again. It takes its room at the end of the scroller, so nothing in the column moves under the hand. It
+   * stands above a `SelectionBar` and an `UnsavedBar`, on the phone also above a marked foot (`footFixed`) and the
+   * floating main action. Toasts stand above it.
+   */
+  below?: JSX.Element;
+  /**
    * A column that can be dragged wider: its minimum and default width; `narrow`: the default in a split narrower than
    * 1080 px, such as a list of 432 px that gives an open record more room at 340. With `wide: "table"` a list beside
    * a detail starts at 41% of the viewport when the split has 1400 px (clamped to 768–1100 px). `{ fixed }`: one width, no grip. Only
@@ -998,6 +1006,7 @@ const PaneColumn = (incoming: PaneProps) => {
   // the pane's floating bars, never two at once (pane-float.ts): its head, status and content share them
   const float = createPaneFloat();
   const foot = resolveChildren(() => props.foot);
+  const below = resolveChildren(() => props.below);
   // the deeds of the content's own head at the way back's end (`backActions`), resolved once for the check and the row
   const backActions = resolveChildren(() => props.backActions);
   // the foot that stands fixed on the phone (`footFixed`): `unsaved` while an UnsavedBar of this pane shows and stands
@@ -1234,6 +1243,12 @@ const PaneColumn = (incoming: PaneProps) => {
           </div>
         </Show>
       </div>
+      {/* several parts that all show nothing draw no line either */}
+      <Show when={below.toArray().some(rendered)}>
+        <div class="k2-slot" data-slot="below">
+          {below()}
+        </div>
+      </Show>
       {/* beside the column, not in it: the column's own order (its last part, a centred start) stays as it is */}
       <Show when={props.wideOnly}>
         {(note) => (
@@ -1849,7 +1864,12 @@ export type Tile = {
    * what it copies).
    */
   copy?: { label: string; value: string };
-  /** Plain tiles only: the thing's further deeds behind a "…" at the end. */
+  /** Media only: the title is the name of a file, so without room it gives way in its middle and keeps its extension (`FileName`). */
+  fileName?: boolean;
+  /**
+   * Plain and media tiles: the thing's further deeds behind a "…", at the end of a plain tile and beside the name of a
+   * media tile. On a media tile an entry's `key`, such as "F2", runs it while the focus is on the tile.
+   */
   menu?: readonly MenuEntry[];
   /** Cards only: figures and states under the name, such as tables, forms and "8 low in stock". */
   stats?: readonly TileStat[];
@@ -2147,12 +2167,22 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
   const title = createUniqueId();
   const selected = () => props.select?.selected.includes(keyOf(props.tile)) ?? false;
   const owner = () => props.tile.people?.[0];
+  const t = useOverlayMessages();
+  const runKey = (event: KeyboardEvent) => {
+    const menu = props.tile.menu;
+    if (!menu || event.defaultPrevented || !(event.target instanceof Element) || !event.target.closest(".k2-row-open")) return;
+    const entry = entryForKey(event, menu);
+    if (!entry) return;
+    event.preventDefault();
+    entry.onClick?.();
+  };
   return (
     <div
       class="k2-tile"
       role="listitem"
       data-open={props.tile.href !== undefined || props.tile.onOpen ? "" : undefined}
       data-selected={selected() ? "" : undefined}
+      onKeyDown={runKey}
     >
       <span class="k2-tile-media">
         <Mark icon={props.tile.icon} color={props.tile.color} image={props.tile.image} video={props.tile.video} kind={props.tile.kind} />
@@ -2172,17 +2202,20 @@ const TileMedia = (props: { tile: Tile; select?: TilesProps["select"] }) => {
       </span>
       <span class="k2-tile-title" id={title} title={props.tile.title}>
         <RowOpen href={props.tile.href} onNavigate={props.tile.onNavigate} onOpen={props.tile.onOpen}>
-          {props.tile.title}
+          <Show when={props.tile.fileName} fallback={props.tile.title}>
+            <FileName name={props.tile.title} />
+          </Show>
         </RowOpen>
       </span>
       {/* the quiet line only with something in it: a tile of a name alone ends under its name */}
-      <Show when={owner() || props.tile.meta || props.tile.sign}>
+      <Show when={owner() || props.tile.meta || props.tile.sign || props.tile.menu}>
         <span class="k2-tile-line">
           <Show when={owner()}>{(person) => <Avatar {...person()} />}</Show>
           <Show when={props.tile.meta}>
             <span class="k2-tile-meta">{props.tile.meta}</span>
           </Show>
           <Show when={props.tile.sign}>{(sign) => <Icon name={sign().icon} label={sign().label} />}</Show>
+          <Show when={props.tile.menu}>{(items) => <Menu label={`${t().moreActions}: ${props.tile.title}`} items={items()} />}</Show>
         </span>
       </Show>
     </div>

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { createServer, type Socket } from "node:net";
 import { S3Client } from "bun";
 import { objectStoreBackend, testObjectStoreConnection } from "../_internal/object-store-config";
 import { bindProcessApplicationId, clearProcessApplicationId, getProcessApplicationId } from "../_internal/process-identity";
@@ -387,6 +388,107 @@ describe("object-store transport boundary", () => {
 });
 
 describe("object-store call budgets and cancellation", () => {
+  test("a signal ends the request of stat and delete, and not only the wait for it", async () => {
+    // Accepts every connection and never answers.
+    const open = new Map<Socket, string>();
+    const asked: (() => void)[] = [];
+    const silent = createServer((socket) => {
+      open.set(socket, "");
+      socket.on("error", () => {});
+      socket.on("close", () => open.delete(socket));
+      socket.once("data", (data) => {
+        open.set(socket, data.toString("latin1").split(" ", 1)[0]!);
+        asked.shift()?.();
+      });
+    });
+    await new Promise<void>((resolve) => silent.listen(0, "127.0.0.1", resolve));
+    const address = silent.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    config["storage.endpoint"] = `http://127.0.0.1:${address.port}`;
+    const file = storage.file("silent.txt");
+    try {
+      for (const [method, run] of [
+        ["HEAD", (signal: AbortSignal) => file.stat({ signal })],
+        ["DELETE", (signal: AbortSignal) => file.delete({ signal })],
+      ] as const) {
+        const abort = new AbortController();
+        const arrived = new Promise<void>((resolve) => asked.push(resolve));
+        const outcome = run(abort.signal).then(
+          () => "answered",
+          (error: unknown) => error,
+        );
+        await arrived;
+        expect([...open.values()]).toEqual([method]);
+        const closed = new Promise<void>((resolve) => [...open.keys()][0]!.once("close", () => resolve()));
+        const reason = new Error("too long");
+        abort.abort(reason);
+        expect(await outcome).toBe(reason);
+        await closed;
+        expect(open.size).toBe(0);
+        // A signal that is over already sends nothing.
+        await expect(run(abort.signal)).rejects.toBe(reason);
+        expect(open.size).toBe(0);
+      }
+    } finally {
+      for (const socket of open.keys()) socket.destroy();
+      await new Promise<void>((resolve) => silent.close(() => resolve()));
+    }
+  });
+
+  test.each(["stat", "delete"] as const)("%s fails with the same code with a signal as without one", async (operation) => {
+    let answer: { status: number; code: string } | "nothing" = "nothing";
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.once("data", () => {
+        if (answer === "nothing") return socket.destroy();
+        const xml = operation === "stat" ? "" : `<Error><Code>${answer.code}</Code><Message>Refused</Message></Error>`;
+        socket.end(`HTTP/1.1 ${answer.status} Refused\r\nContent-Length: ${xml.length}\r\nConnection: close\r\n\r\n${xml}`);
+      });
+    });
+    const port = await new Promise<number>((resolve, reject) =>
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        if (address && typeof address === "object") resolve(address.port);
+        else reject(new Error("Missing port"));
+      }),
+    );
+    config["storage.endpoint"] = `http://127.0.0.1:${port}`;
+    const file = storage.file("refused.txt");
+    const codes = async () => {
+      const found: unknown[] = [];
+      for (const options of [undefined, { signal: new AbortController().signal }])
+        found.push(
+          await file[operation](options).then(
+            () => "no error",
+            (error: { code?: unknown }) => error.code,
+          ),
+        );
+      return found;
+    };
+    const both = (code: string) => [code, code];
+    // The answer to a HEAD has no body, so the store cannot say more than its status there.
+    const named = (code: string, status: string) => both(operation === "stat" ? status : code);
+    try {
+      answer = { status: 403, code: "InvalidAccessKeyId" };
+      expect(await codes()).toEqual(named("InvalidAccessKeyId", "UnknownError"));
+      answer = { status: 404, code: "NoSuchBucket" };
+      expect(await codes()).toEqual(named("NoSuchBucket", "NoSuchKey"));
+      answer = { status: 503, code: "SlowDown" };
+      expect(await codes()).toEqual(named("SlowDown", "UnknownError"));
+      answer = "nothing";
+      expect(await codes()).toEqual(both("ConnectionClosed"));
+      // The address says https, and the store speaks plain HTTP.
+      answer = { status: 400, code: "BadRequest" };
+      config["storage.endpoint"] = `https://127.0.0.1:${port}`;
+      expect(await codes()).toEqual(both("TLSHandshakeFailed"));
+      config["storage.endpoint"] = `http://127.0.0.1:${port}`;
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    // Nobody listens there any more.
+    expect(await codes()).toEqual(both("ConnectionRefused"));
+  });
+
   test("a call may lower the operator budget and never raise it", async () => {
     const bodies: number[] = [];
     const server = Bun.serve({

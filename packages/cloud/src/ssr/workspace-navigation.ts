@@ -1,4 +1,5 @@
 import { type AppWorkspaceSidebarSwitcherProps, createNavigation, type NavigationController, type NavigationItem } from "@k2b/ui";
+import type { NavSearch } from "@k2b/ui/v2";
 import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
 
 /** The page's menu "…" that the phone bar repeats: its entries as the shell's rows, and how to run an action. */
@@ -19,6 +20,8 @@ export type WorkspaceNavigationState = {
   owner: Element;
   menu?: PageMenu;
   openSearch?: () => boolean;
+  /** The search of the navigation's own entries (`Nav search`), which the page filters itself; the menu shows its field. */
+  filter?: NavSearch;
 };
 const changedEvent = "cloud:workspace-navigation";
 /** The page's menu changed; the phone bar listens without making the navigation's entries (see `listeners`). */
@@ -39,7 +42,7 @@ const [listeners, setListeners] = createSignal(0);
 /** Bind only the outer application's navigation. Nested workspaces do not register. */
 export function provideWorkspaceNavigation(
   navigation: NavigationController,
-  options: { label: () => string; owner: () => Element; menu?: () => PageMenu | undefined },
+  options: { label: () => string; owner: () => Element; menu?: () => PageMenu | undefined; filter?: () => NavSearch | undefined },
 ) {
   onMount(() => {
     const state: WorkspaceNavigationState = { navigation, label: options.label(), owner: options.owner() };
@@ -48,6 +51,7 @@ export function provideWorkspaceNavigation(
       // a long navigation (a base with a thousand tables) is no work for a page whose menu never opens
       if (listeners() > 0) navigation.items();
       state.label = options.label();
+      state.filter = options.filter?.();
       window.dispatchEvent(new Event(changedEvent));
     });
     createEffect(() => {

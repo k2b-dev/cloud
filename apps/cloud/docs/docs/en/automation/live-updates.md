@@ -5,7 +5,7 @@ section: Automation
 order: 645
 description: Write an application's live updates in the transaction that makes the change and serve them to its open tabs over one socket.
 tags: [live, realtime, outbox, transactions, websocket]
-updated: 2026-12-08
+updated: 2026-12-29
 ---
 
 # Live updates
@@ -222,6 +222,16 @@ const inventoryChannels = {
 };
 
 const api = new Hono<AuthContext>().route("/live", inventoryLive.routes(inventoryChannels));
+```
+
+The socket also needs Bun's WebSocket handlers. Export them from the
+application's `src/index.ts`, or every socket fails with status 500:
+
+```ts
+import { websocket } from "hono/bun";
+
+const result = await app.start({ fetch: router.fetch });
+export default { ...result, websocket };
 ```
 
 - `scope` validates the subscription the tab sends, for example one

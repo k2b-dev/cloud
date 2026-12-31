@@ -1205,6 +1205,13 @@ export const useVirtualRows = (options: {
       // The virtualizer still holds the previous window. Syncing it here could detach the row as it takes focus.
       readPosition();
     },
+    /** Draws the row wherever the list stands, as the row with the focus, which it is about to take. */
+    draw: (index: number) =>
+      batch(() => {
+        setFocus({ index, key: options.key?.(index) });
+        // The spacers make room in the same flush, or the browser scrolls to make up for the row that came.
+        sync();
+      }),
     scrollToIndex: (index: number) => {
       setRestore(undefined);
       engine()?.scrollToIndex(index);

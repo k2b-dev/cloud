@@ -271,7 +271,7 @@ toast("Invoice archived", { undo: () => restore(invoice) });
 
 #### Details
 
-- **How long.** A toast stays for five seconds. Hovering or focusing it pauses the time. `keep` holds it until someone closes it or presses its button, but only together with `undo` or `retry`. Use it when the person would lose something they typed.
+- **How long.** A toast stays for five seconds. Hovering or focusing it pauses the time. `keep` holds it until someone closes it or presses its button, but only together with `undo`, `retry` or `status: "bad"`. Use it when the person would lose something they typed, or when only this toast says what failed, such as the names of files that did not arrive.
 - **One button.** A toast shows one action. If you pass several, `retry` wins over `undo`, and `undo` over `action`. Pressing it closes the toast. Closing the toast never runs it.
 - **Links.** `action: { label: "Open folder", href }` is a real link and opens in a new tab as usual.
 - **Title.** Set `title` only when the message needs a second line. Use one to four words without a full stop.

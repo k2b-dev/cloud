@@ -240,9 +240,9 @@ test("a toast's link is reached by keys and followed with Enter, and Undo is the
 });
 
 // `keep` holds a toast whose Retry or Undo carries input that would otherwise be lost (Spaces: a comment's text whose
-// dialog has closed). A report alone is never kept, keys reach and close a kept toast, and it goes with the page.
+// dialog has closed), and a failure that only the toast tells (Files: the names of files that did not arrive). A report alone is never kept, keys reach and close a kept toast, and it goes with the page.
 for (const width of [1440, 390])
-  test(`at ${width} a kept toast with Retry stays past five seconds, F6 reaches it and Escape closes it without Retry; keep without Retry or Undo still goes`, async () => {
+  test(`at ${width} a kept toast with Retry stays past five seconds, F6 reaches it and Escape closes it without Retry; a kept failure stays too, and a kept report still goes`, async () => {
     const page = await open(width);
     try {
       // the page's own clock, so the five seconds pass at once
@@ -256,15 +256,20 @@ for (const width of [1440, 390])
           },
         });
         window.__k2Toast("Bericht gespeichert", { status: "ok", keep: true });
+        window.__k2Toast("Zwei Dateien fehlen", { status: "bad", keep: true });
       });
       const kept = page.locator(".k2-toast", { hasText: "Kommentar nicht gespeichert" });
       const report = page.locator(".k2-toast", { hasText: "Bericht gespeichert" });
+      const failure = page.locator(".k2-toast", { hasText: "Zwei Dateien fehlen" });
       await kept.waitFor();
       await report.waitFor();
       await page.clock.runFor(6_000);
       await report.waitFor({ state: "detached" });
       await page.clock.runFor(60_000);
       await kept.waitFor({ state: "visible" });
+      await failure.waitFor({ state: "visible" });
+      await failure.getByRole("button", { name: "Schließen" }).click();
+      await failure.waitFor({ state: "detached" });
 
       // keys alone: F6 from the page reaches the kept toast, Escape closes it and runs nothing
       await page.getByRole("button", { name: "Verschieben" }).focus();

@@ -348,6 +348,10 @@ parts (see [Object store operations](/en/docs/operations/object-store)).
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
 `stat()` or `await file.size` to inspect metadata without downloading data.
+`stat({ signal })` and `delete({ signal })` end their request to S3 when the
+signal aborts, so a store that never answers does not keep the connection. S3
+may still carry out a delete that was sent before. Other failures have the same
+`code` as without a signal.
 For a preview or a resumable download, request an exact interval. The start
 is zero-based and the end is exclusive. For example, this reads 512 bytes
 in a single S3 request after the app has checked access.
@@ -358,6 +362,9 @@ const preview = file.stream({ range: { start: 1024, endExclusive: 1536 }, signal
 
 An interval must be nonempty and fit both byte budgets. A missing byte, a
 different interval or a full response in place of HTTP 206 fails the read.
+The whole read may take one minute and one more second for each 64 KiB, also
+when the reader is the slow side. See
+[Let a download take its time](/en/docs/server/http#let-a-download-take-its-time).
 Use `file.stream()` for an empty object. Only send range headers to the caller
 after validating the requested interval against the size of the authorized object.
 

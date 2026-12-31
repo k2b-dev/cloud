@@ -874,6 +874,7 @@ test("a package's test parts run every file: the rest part excludes exactly what
     ["packages/cloud", "@k2b/cloud"],
     ["apps/cloud/docs", "@k2b/cloud-docs"],
     ["apps/cloud/services/core", "@k2b/cloud-app-core"],
+    ["apps/cloud/services/files", "@k2b/cloud-app-files"],
     ["apps/cloud/services/grids", "@k2b/cloud-app-grids"],
     ["apps/cloud/services/mail", "@k2b/cloud-app-mail"],
     ["apps/cloud/services/notebooks", "@k2b/cloud-app-notebooks"],
