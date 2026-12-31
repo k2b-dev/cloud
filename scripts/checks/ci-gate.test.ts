@@ -179,7 +179,7 @@ test("a skipped job fails the gate when any output of changes asked for it, in a
     code: 1,
     stderr: "Jobs that did not pass: webkit (skipped)",
   });
-  // An output that is missing says nothing, so it excuses no skip.
+  // An output that is missing says nothing, so it excuses no skip. `bundles` is a list, and an empty one names no application.
   expect(await gate({ grids: "skipped", bundles: "skipped" }, false, "pull_request", {})).toEqual({
     code: 1,
     stderr: "Jobs that did not pass: grids (skipped)",
