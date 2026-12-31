@@ -58,6 +58,7 @@ import { aiProjectFilePathFromMount } from "./file-mount";
 import { AI_FILES_MAX_FILE_BYTES_DEFAULT, aiFileStore, decodeAiFileContent, guessAiMediaType, normalizeAiFilePath } from "./files-store";
 import { createAiFormRoutes } from "./form-routes";
 import { AiFormConflict } from "./forms";
+import { aiGatewayRoutes } from "./gateway-routes";
 import {
   AiCompactionInputSchema,
   AiCreateConversationInputSchema,
@@ -450,6 +451,7 @@ export const aiRoutes = (() => {
       .use(rateLimit())
       .use("*", auth.requireRole("authenticated"))
       .route("/places", placeAssistantRoutes)
+      .route("/gateway", aiGatewayRoutes)
       .route("/conversations", aiMapRoutes)
       .route("/conversations", aiWakeupRoutes)
       .route(

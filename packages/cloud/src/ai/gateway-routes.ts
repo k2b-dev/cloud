@@ -1,0 +1,71 @@
+import { type Context, Hono } from "hono";
+import { describeRoute } from "hono-openapi";
+import { z } from "zod";
+import { AccessEntrySchema } from "../contracts/shared";
+import { type AuthContext, err, fail, getLocale, jsonResponse, ok, respond, v } from "../server";
+import { aiGateway } from "./gateway";
+
+const GatewayAccessSchema = z.object({
+  principal: z.object({ type: z.literal("service_account"), serviceAccountId: z.uuid() }),
+  permission: z.literal("read").describe("The only level: the account may use your AI models."),
+});
+const EntrySchema = z.object({ access: AccessEntrySchema });
+
+const caller = (c: Context<AuthContext>) => ({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
+const refusal = "The caller is not a person, or a program that may do everything the person may do";
+
+/** Who may use the AI models of the person who asks, through the OpenAI-compatible API. Behind the sign-in of `/api/ai`. */
+export const aiGatewayRoutes = new Hono<AuthContext>()
+  .get(
+    "/access",
+    describeRoute({
+      tags: ["AI"],
+      summary: "List the service accounts that may use your AI models",
+      responses: {
+        200: jsonResponse(z.object({ access: z.array(AccessEntrySchema) }), "Your service accounts"),
+        403: { description: refusal },
+      },
+    }),
+    async (c) => {
+      const access = await aiGateway.list(caller(c), getLocale(c));
+      return access.ok ? respond(c, ok({ access: access.data })) : respond(c, access);
+    },
+  )
+  .post(
+    "/access",
+    describeRoute({
+      tags: ["AI"],
+      summary: "Let one of your service accounts use your AI models",
+      description: "For an account of yours that reaches only what you add it to. An account that has access already keeps its entry.",
+      responses: {
+        200: jsonResponse(EntrySchema, "The account had access already"),
+        201: jsonResponse(EntrySchema, "The account may use your AI models"),
+        403: { description: `${refusal}, or the account cannot be added` },
+        409: { description: "Access is being changed at the same moment. Try again" },
+      },
+    }),
+    v("json", GatewayAccessSchema),
+    async (c) => {
+      const added = await aiGateway.add(caller(c), c.req.valid("json").principal.serviceAccountId, getLocale(c));
+      return added.ok ? respond(c, ok({ access: added.data.entry }), added.data.added ? 201 : 200) : respond(c, added);
+    },
+  )
+  .delete(
+    "/access/:accessId",
+    describeRoute({
+      tags: ["AI"],
+      summary: "Stop a service account from using your AI models",
+      responses: {
+        200: jsonResponse(z.object({ deleted: z.literal(true) }), "The next request of the account fails"),
+        403: { description: refusal },
+        404: { description: "You have no such entry" },
+        409: { description: "Access is being changed at the same moment. Try again" },
+      },
+    }),
+    v("param", z.object({ accessId: z.uuid() })),
+    async (c) => {
+      const removed = await aiGateway.remove(caller(c), c.req.valid("param").accessId);
+      if (!removed.ok) return respond(c, removed);
+      return removed.data ? respond(c, ok({ deleted: true as const })) : respond(c, fail(err.notFound("Access entry")));
+    },
+  );

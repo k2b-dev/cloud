@@ -260,7 +260,7 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
         id="gs-connection"
         title={text("Connection")}
         description={text(
-          "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. They get the models only: no chats, files, or personalization.",
+          "Apps with an OpenAI-compatible provider, such as a dictation app, need this address, an API key, and a model ID. At this address they get the models only: no chats, files, or personalization.",
         )}
         wide
       >
@@ -269,8 +269,10 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
             { label: text("Base URL"), value: props.access.baseUrl, mono: true, copy: props.access.baseUrl },
             {
               label: text("API key"),
-              value: text("AI models only"),
-              hint: text("Other keys do not work here. New keys with this access can no longer be created."),
+              value: text("From one of your service accounts"),
+              hint: text(
+                "The access “Everything you may do” works at once, but this key opens more than the models. Any other service account first needs permission to use your AI models.",
+              ),
             },
           ]}
         />

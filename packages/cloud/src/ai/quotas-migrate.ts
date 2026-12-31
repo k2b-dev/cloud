@@ -74,6 +74,8 @@ export async function migrateAiQuotas() {
       reported_currency: "TEXT",
       audio_ms: "INTEGER",
       credential_id: "UUID",
+      // No reference: the usage names the account also after it was deleted.
+      asking_account_id: "UUID",
       estimated: "BOOLEAN NOT NULL DEFAULT false",
       cache_read: "BIGINT CHECK(cache_read IS NULL OR (cache_read>=0 AND cache_read<=input))",
       cache_write: "BIGINT CHECK(cache_write IS NULL OR (cache_write>=0 AND cache_write+COALESCE(cache_read,0)<=input))",

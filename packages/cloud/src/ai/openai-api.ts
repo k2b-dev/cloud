@@ -7,7 +7,7 @@ import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { type AuthContext, getLocale, rateLimit } from "../server";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
-import { authenticateModelsOnlyCredential } from "../services/identity/models-only-auth";
+import { type AiGatewayCaller, authenticateAiGateway } from "../services/identity/ai-gateway-auth";
 import { coreSettings } from "../services/settings/api";
 import { AI_MODEL_CLASSES, AiModelRequestSchema } from "../shared/ai-models";
 import { listAssistantAiModels } from "./assistant-models";
@@ -32,11 +32,19 @@ type ErrorType =
   | "rate_limit_error"
   | "api_error";
 type ErrorStatus = 400 | 401 | 403 | 404 | 413 | 429 | 500 | 502;
-const errorBody = (c: Context<AuthContext>, code: OpenAiErrorCode, type: ErrorType, param: string | null = null) => ({
+/** Holds only whose models and whose limit count. No handler finds a person or an account of a request to Cloud here. */
+type GatewayContext = AuthContext & { Variables: { aiGatewayCaller?: AiGatewayCaller } };
+
+const errorBody = (c: Context<GatewayContext>, code: OpenAiErrorCode, type: ErrorType, param: string | null = null) => ({
   error: { message: openAiApiMessages(getLocale(c))[code], type, param, code },
 });
-const errorResponse = (c: Context<AuthContext>, status: ErrorStatus, code: OpenAiErrorCode, type: ErrorType, param: string | null = null) =>
-  c.json(errorBody(c, code, type, param), status);
+const errorResponse = (
+  c: Context<GatewayContext>,
+  status: ErrorStatus,
+  code: OpenAiErrorCode,
+  type: ErrorType,
+  param: string | null = null,
+) => c.json(errorBody(c, code, type, param), status);
 
 // OpenAI clients often send `null` for fields they leave unset, so every optional field accepts it as absent.
 const completionSchema = z.object({
@@ -73,12 +81,19 @@ const usageBody = (usage: Usage) => ({
   total_tokens: usage.input + usage.output,
 });
 
-class ModelsCredentialRevoked extends AiProviderAdmissionError {}
+/** The key ended, or its account may not use the models any more, while the request was on its way. */
+class AiGatewayAccessEnded extends AiProviderAdmissionError {}
+
+const callerOf = (c: Context<GatewayContext>): AiGatewayCaller => {
+  const caller = c.get("aiGatewayCaller");
+  if (!caller) throw new AiGatewayAccessEnded();
+  return caller;
+};
 
 type Dependencies = {
   limit?: MiddlewareHandler<AuthContext>;
   settings?: Pick<typeof coreSettings, "get">;
-  authenticate?: typeof authenticateModelsOnlyCredential;
+  authenticate?: typeof authenticateAiGateway;
   listModels?: typeof listAssistantAiModels;
   assignments?: typeof aiModelCatalog.assignments;
   resolveModel?: typeof resolveAiModel;
@@ -89,16 +104,15 @@ type Dependencies = {
 };
 
 // Both JSON and SSE need to preserve an admission refusal before sending their first byte.
-function dispatchFailure(c: Context<AuthContext>, cause: unknown) {
+function dispatchFailure(c: Context<GatewayContext>, cause: unknown) {
   const error = aiRequestFailure(cause);
-  if (error instanceof AiQuotaError || error instanceof ModelsCredentialRevoked || (error instanceof Error && "aiError" in error))
-    throw error;
+  if (error instanceof AiQuotaError || error instanceof AiGatewayAccessEnded || (error instanceof Error && "aiError" in error)) throw error;
   return errorResponse(c, 502, "upstream_error", "api_error");
 }
 
 export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
   const settings = dependencies.settings ?? coreSettings;
-  const authenticate = dependencies.authenticate ?? authenticateModelsOnlyCredential;
+  const authenticate = dependencies.authenticate ?? authenticateAiGateway;
   const listModels = dependencies.listModels ?? listAssistantAiModels;
   const assignments = dependencies.assignments ?? (() => aiModelCatalog.assignments());
   const resolveModel = dependencies.resolveModel ?? resolveAiModel;
@@ -106,9 +120,9 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
   const acquireSlot = dependencies.acquire ?? acquire;
   const wrapProvider = dependencies.inferenceProvider ?? inferenceProvider;
   const limit = dependencies.limit ?? rateLimit();
-  const app = new Hono<AuthContext>();
+  const app = new Hono<GatewayContext>();
   app.onError((error, c) => {
-    if (error instanceof ModelsCredentialRevoked) return errorResponse(c, 401, "invalid_api_key", "authentication_error");
+    if (error instanceof AiGatewayAccessEnded) return errorResponse(c, 401, "invalid_api_key", "authentication_error");
     if (error instanceof AiQuotaError && error.code !== "quota_conflict")
       return errorResponse(c, 429, "insufficient_quota", "insufficient_quota");
     if (error instanceof Error && "aiError" in error) {
@@ -130,9 +144,9 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
     .use("*", async (c, next) => {
       if (!(await settings.get<boolean>("ai.openai_api_enabled"))) return errorResponse(c, 403, "openai_api_disabled", "permission_error");
       const token = c.req.header("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
-      const credential = await authenticate(token);
-      if (!credential) return errorResponse(c, 401, "invalid_api_key", "authentication_error");
-      c.set("accessSubject", credential.subject);
+      const caller = await authenticate(token);
+      if (!caller) return errorResponse(c, 401, "invalid_api_key", "authentication_error");
+      c.set("aiGatewayCaller", caller);
       c.header("Cache-Control", "no-store");
       await next();
     })
@@ -141,10 +155,11 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
       describeRoute({
         tags: ["AI"],
         summary: "List OpenAI-compatible models",
-        description: "Models-only OpenAI-compatible surface: lists the Assistant chat models this account may use.",
+        description:
+          "Lists the chat models that the API key may use: those of the person for an account of a person, and those shared with the account for one of the organization. The key opens nothing else of the person here.",
       }),
       async (c) => {
-        const models = await listModels(c.get("accessSubject"));
+        const models = await listModels(callerOf(c).subject);
         return c.json({
           object: "list",
           data: [
@@ -166,10 +181,11 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
         tags: ["AI"],
         summary: "Create an OpenAI-compatible chat completion",
         description:
-          "Models-only OpenAI-compatible text inference using only client messages, without Cloud tools or conversation context. Unknown fields are ignored.",
+          "OpenAI-compatible text inference using only client messages, without Cloud tools or conversation context. Unknown fields are ignored.",
       }),
       async (c) => {
-        const subject = c.get("accessSubject");
+        const caller = callerOf(c);
+        const { subject } = caller;
         const models = (await listModels(subject)).filter((model) => !model.capabilities.includes("transcription"));
         if (models.length === 0) return errorResponse(c, 404, "model_not_found", "invalid_request_error", "model");
         const slot = await acquireSlot({
@@ -254,21 +270,18 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             extraBody: data.top_p == null ? undefined : { top_p: data.top_p },
           };
           const token = c.req.header("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
-          const credential = await authenticate(token);
-          if (!credential) throw new ModelsCredentialRevoked();
+          const assertCaller = async () => {
+            // The account, its key and whose models it uses, so that nothing goes on for somebody else.
+            if (!Bun.deepEquals(await authenticate(token), caller)) throw new AiGatewayAccessEnded();
+          };
+          await assertCaller();
           // Runs inside quota accounting, after admission and immediately before provider dispatch.
           const admit = async () => {
             try {
-              const current = await authenticate(token);
-              if (
-                !current ||
-                current.credentialId !== credential.credentialId ||
-                JSON.stringify(current.subject) !== JSON.stringify(subject)
-              )
-                throw new ModelsCredentialRevoked();
+              await assertCaller();
               await assertModelAccess(resolved.profile.modelId, subject);
             } catch (error) {
-              if (error instanceof ModelsCredentialRevoked) throw error;
+              if (error instanceof AiGatewayAccessEnded) throw error;
               if (error instanceof Error && "aiError" in error)
                 throw Object.assign(new AiProviderAdmissionError(error.message), { aiError: error.aiError });
               throw new AiProviderAdmissionError("Model admission could not be checked");
@@ -287,7 +300,8 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             modelRef: resolved.model,
             task: "openai-api",
             subject,
-            credentialId: credential.credentialId,
+            askingAccountId: caller.serviceAccountId,
+            credentialId: caller.credentialId,
           });
           const id = `chatcmpl-${crypto.randomUUID()}`;
           const created = Math.floor(Date.now() / 1000);
