@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/v2-bar-tabs.client";
-import { type Head, labelsOf, type Scene } from "../../test/v2-bar-tabs.labels";
+import { besides, type Head, labelsOf, type Scene } from "../../test/v2-bar-tabs.labels";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import { foldScript } from "./fold-prepaint";
 
@@ -229,26 +229,49 @@ test('"More" of a head without an end opens by touch', async () => {
 }, 30_000);
 
 // Where a row of tabs is over its room by a fraction of a pixel the browser wraps its last one: the measure must count
-// it as over too (at 989 and 1035 px in WebKit), and a title beside the tabs must take the whole shortage, not leave
-// them a fraction of it (from 1120 px on).
-test("no tab of a head drops out of sight at single widths, also not beside a title", async () => {
+// it as over too (at 989 and 1035 px in WebKit).
+test("no tab of a head drops out of sight at single widths, with and without an end", async () => {
   const scene: Scene = {
     heads: [
       { lang: "en", current: 5 },
       { lang: "en", current: 5, end: true },
-      { lang: "en", current: 5, title: true },
     ],
   };
   const { page, errors, hydrate } = await serverPage(scene, 1060);
   try {
     await hydrate();
-    for (const width of [...Array.from({ length: 101 }, (_, step) => 1060 - step), 1120, 1200, 1300]) {
+    for (let width = 1060; width >= 960; width--) {
       await page.setViewportSize({ width, height: 900 });
       const found = await rows(page);
-      expect({ width, cut: found.map((row) => row.cut) }).toEqual({ width, cut: [[], [], []] });
+      expect({ width, cut: found.map((row) => row.cut) }).toEqual({ width, cut: [[], []] });
     }
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 60_000);
+
+// A part beside the tabs shares the bar's shortage with them, so their row gets less than "More" and its gap back when
+// "More" goes: the measure must read that room. At every width each tab is in the row or in "More", the open one, here
+// the last, in the row.
+test("every tab is in the row or in More beside a title, a button or a text, with and without an end, at every width", async () => {
+  const scene: Scene = {
+    heads: besides.flatMap((part) => [false, true].map((end): Head => ({ lang: "de", current: 9, beside: part, end }))),
+  };
+  const { page, errors, hydrate } = await serverPage(scene, 1300);
+  try {
+    await hydrate();
+    for (let width = 1300; width >= 1100; width--) {
+      await page.setViewportSize({ width, height: 900 });
+      const lost = (await rows(page)).flatMap((row, at) => {
+        const head = scene.heads[at]!;
+        const whole = row.cut.length === 0 && row.shown.length + row.hidden.length === 10 && row.more === row.hidden.length > 0;
+        return whole && row.shown.includes("Archiv") ? [] : [`${head.beside}${head.end ? " with an end" : ""}`];
+      });
+      expect({ width, lost }).toEqual({ width, lost: [] });
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 180_000);

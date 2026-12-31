@@ -1,3 +1,7 @@
+export const besides = ["title", "button", "iconBefore", "iconAfter", "icons", "menu", "popover", "meta", "text"] as const;
+
+export type Beside = (typeof besides)[number];
+
 export type Head = {
   lang: "en" | "de";
   counts?: boolean;
@@ -5,8 +9,8 @@ export type Head = {
   longest?: number;
   current: number;
   end?: boolean;
-  /** A title before the tabs. */
-  title?: boolean;
+  /** What stands beside the tabs in the start and shares the bar's shortage with them. */
+  beside?: Beside;
 };
 
 export type Scene = { heads: readonly Head[] };
