@@ -10,6 +10,7 @@ import {
   accounts,
   audit,
   coreSettings,
+  isOrganizationAccount,
   logger,
   type PreviewVariant,
   previews,
@@ -102,6 +103,7 @@ import { createHomeProvisioning } from "./home-provisioning";
 import { createDirectoryLifecycle, shownEntry } from "./lifecycle";
 import { createListingFactsReader } from "./listing-facts";
 import {
+  actingPerson,
   checkStorage,
   currentLinkActor,
   currentMachine,
@@ -109,7 +111,10 @@ import {
   filesRequestActor,
   filesScope,
   filesSubject,
+  forKeyHolder,
+  forVisitor,
   grantStorage,
+  keyEnded,
   listMachineStorage,
   lookupStorageCandidates,
   machineActor,
@@ -1277,6 +1282,17 @@ export function createFilesService(
       throw error;
     }
   }
+  /** A storage that a program lost answers like a missing one. Whoever holds its link learns that the key stopped working here. */
+  const forLink = <T>(actor: RequestActor, baseId: string, run: () => Promise<T>): Promise<T> =>
+    forKeyHolder(async () => {
+      try {
+        return await run();
+      } catch (error) {
+        if (!(error instanceof FilesError && error.code === "not_found")) throw error;
+        const { candidates } = await context(actor);
+        throw candidates.some((item) => `${item.area}:${item.kind}:${item.identity_id}` === baseId) ? error : keyEnded();
+      }
+    });
   /** WOPI calls carry only the editor token; user, file and rights are resolved fresh on every call. */
   async function wopiFile(token: string, id: string, requestId: string | null) {
     const payload = verifyEditorToken(token);
@@ -1285,11 +1301,9 @@ export function createFilesService(
     let actor: RequestActor;
     if (payload.machine) {
       const account = await serviceAccounts.get({ id: payload.userId });
-      if (!account) throw new FilesError("forbidden", 403);
-      const { delegatedUserId, ...credential } = payload.machine;
-      const delegatedUser = delegatedUserId ? await deps.userById(delegatedUserId) : null;
-      if (delegatedUserId && (!delegatedUser || account.kind !== "user_delegated" || account.delegatedUserId !== delegatedUserId))
-        throw new FilesError("forbidden", 403);
+      const { delegatedUserId: personId, ...credential } = payload.machine;
+      const delegatedUser = personId ? await deps.userById(personId) : null;
+      if (!account || (personId && !delegatedUser)) throw keyEnded();
       actor = await currentLinkActor({ kind: "service_account", serviceAccount: account, delegatedUser, ...credential });
     } else {
       const user = await deps.userById(payload.userId);
@@ -1297,7 +1311,8 @@ export function createFilesService(
       actor = { kind: "user", user };
     }
     actor = filesRequestActor(actor, requestId);
-    const current = await editableFile(actor, payload.baseId, payload.path);
+    const open = () => editableFile(actor, payload.baseId, payload.path);
+    const current = await (payload.machine ? forLink(actor, payload.baseId, open) : open());
     editorConfig(current.state.config);
     const call: UserFilesCall = {
       kind: "user",
@@ -2120,8 +2135,7 @@ export function createFilesService(
     async createMachineStorage(call: UserFilesCall, input: { ownerId: string; area: Area }) {
       await requireAdmin(call.actor);
       const owner = await serviceAccounts.get({ id: input.ownerId });
-      if (!owner || owner.status !== "active" || (owner.kind !== "standalone" && owner.kind !== "agent"))
-        throw new FilesError("forbidden", 403);
+      if (!owner || owner.status !== "active" || !isOrganizationAccount(owner)) throw new FilesError("forbidden", 403);
       if (input.area !== "cloud") throw new FilesError("identity_incomplete", 403);
       const config = await deps.readConfiguration();
       const issue = issueFor(config, "cloud", { localLinuxEnabled: true, freeipaEnabled: false });
@@ -2130,7 +2144,8 @@ export function createFilesService(
       const claimed = await deps.bindings.claim(item);
       const binding = claimed.find((row) => sameBinding(row, item));
       if (!binding || claimed.some((row) => !sameBinding(row, item))) throw new FilesError("binding_conflict", 409);
-      await sql`INSERT INTO filesv2.machine_storage(base_id,owner_id,owner_kind,owner_name,server_url) VALUES(${binding.id}::uuid,${owner.id}::uuid,${owner.kind},${owner.name},${config.url}) ON CONFLICT DO NOTHING`;
+      // Nobody reads owner_kind any more. The column stays filled for a container of the version before.
+      await sql`INSERT INTO filesv2.machine_storage(base_id,owner_id,owner_kind,owner_name,server_url) VALUES(${binding.id}::uuid,${owner.id}::uuid,'agent',${owner.name},${config.url}) ON CONFLICT DO NOTHING`;
       if ((await machineStorage.owner(binding.id)) !== owner.id) throw new FilesError("binding_conflict", 409);
       if ((await machineStorage.server(binding.id)) !== config.url) throw new FilesError("configuration_changed", 409);
       await provisionCandidate(config, item, (await context(call.actor)).self.user.id, owner.name);
@@ -2140,12 +2155,12 @@ export function createFilesService(
         outcome: "allowed",
         requestId: call.requestId,
         target: { type: "filesv2.storage", id: binding.id },
-        metadata: { ...principalMetadata(call.actor), ownerId: owner.id, ownerKind: owner.kind },
+        metadata: { ...principalMetadata(call.actor), ownerId: owner.id },
       });
       return {
         id: binding.id,
         baseId: storageBaseId(binding),
-        owner: { id: owner.id, name: owner.name, kind: owner.kind },
+        owner: { id: owner.id, name: owner.name },
         area: "cloud" as const,
         state: "active",
       };
@@ -2187,7 +2202,8 @@ export function createFilesService(
     async transfer(token: string, request: Request): Promise<Response> {
       if (token === S3_ARCHIVE_TICKET) {
         return s3ArchiveTransfer(request, deps.userById, async (actor, claims) => {
-          const base = await authorizedBase(actor, claims.baseId, undefined, true, undefined, request.signal);
+          const find = () => authorizedBase(actor, claims.baseId, undefined, true, undefined, request.signal);
+          const base = await (claims.delegated ? forLink(actor, claims.baseId, find) : find());
           const { binding, candidate } = base.inspection;
           if (
             candidate.storage ||
@@ -2208,16 +2224,17 @@ export function createFilesService(
       const { ticket, actor, payload } = await readTransferTicket(token);
       const binding = await deps.bindings.byId(ticket.base_id);
       if (!binding || !(await machineStorage.owner(binding.id))) throw new FilesError("forbidden", 403);
-      await checkStorage(actor, binding, ticket.path, ticket.permission, request.headers.get("x-request-id")?.slice(0, 64));
-      const current =
-        payload.kind === "upload"
-          ? await writableParent(actor, storageBaseId(binding), ticket.path)
-          : await authorized(actor, storageBaseId(binding), ticket.path);
-      if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, ticket.path);
-      for (const path of payload.paths ?? []) {
-        await authorized(actor, storageBaseId(binding), path);
-        if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, path);
-      }
+      const admit = async () => {
+        await checkStorage(actor, binding, ticket.path, ticket.permission, request.headers.get("x-request-id")?.slice(0, 64));
+        if (payload.kind === "upload") await writableParent(actor, storageBaseId(binding), ticket.path);
+        else await authorized(actor, storageBaseId(binding), ticket.path);
+        if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, ticket.path);
+        for (const path of payload.paths ?? []) {
+          await authorized(actor, storageBaseId(binding), path);
+          if (ticket.share_id) await sharing.authorizeTransfer(ticket.share_id, actor, path);
+        }
+      };
+      await (ticket.share_id ? forVisitor(admit) : ticket.principal_kind === "service_account" ? forKeyHolder(admit) : admit());
       const config = await deps.readConfiguration();
       if (new URL(payload.url).origin !== new URL(config.url).origin) throw new FilesError("configuration_changed", 409);
       const url = new URL(payload.url);
@@ -2241,7 +2258,6 @@ export function createFilesService(
         headers.delete("content-length");
         headers.set("content-type", "application/x-www-form-urlencoded");
       }
-      void current;
       const response = await deps.transfer(url, { method: request.method, headers, body, signal: request.signal, redirect: "error" });
       const safeHeaders = new Headers();
       for (const key of [
@@ -3043,7 +3059,7 @@ export function createFilesService(
                   credentialId: actor.credentialId ?? null,
                   oauthClientId: actor.oauthClientId ?? null,
                   credentialExpiresAt: actor.credentialExpiresAt ?? null,
-                  delegatedUserId: actor.delegatedUser?.id ?? null,
+                  delegatedUserId: actingPerson(actor)?.id ?? null,
                 },
               }
             : {}),
@@ -3148,12 +3164,9 @@ export function createFilesService(
     },
     async editorFileInfo(token: string, id: string, requestId: string | null = null) {
       const current = await wopiFile(token, id, requestId);
-      const identity =
-        current.actor.kind === "user"
-          ? { id: current.actor.user.id, name: current.actor.user.displayName || current.actor.user.uid }
-          : current.actor.delegatedUser
-            ? { id: current.actor.delegatedUser.id, name: current.actor.delegatedUser.displayName || current.actor.delegatedUser.uid }
-            : { id: current.actor.serviceAccount.id, name: current.actor.serviceAccount.name };
+      const person = actingPerson(current.actor);
+      const account = current.state.self.user;
+      const identity = person ? { id: person.id, name: person.displayName || person.uid } : { id: account.id, name: account.username };
       const modified = wopiTimestamp(current.node.modified);
       if (!modified) throw new FilesError("unavailable", 503);
       return {

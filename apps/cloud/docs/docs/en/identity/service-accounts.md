@@ -503,6 +503,7 @@ covers:
   the permanent removals that one of them confirmed
 - file uploads in Grids that are not finished yet. To go on with one, send the request again with
   the same idempotency key. The stream reference of the first sign-in does not work in another one
+- favorites and recent files in Files, and uploads that are sent again with the same idempotency key
 - drafts and comments in Mail, the lock on a draft, sent messages that count as
   their own, and the events that concern them
 - comments on notes
@@ -1108,8 +1109,8 @@ complete command list.
 
 ## Machine-owned file storage
 
-For independently owned file storage and explicit path grants, see
-[Files machine storage](/en/docs/identity/files-machine-storage).
+An account of the organization can own a storage in Files. An account of a person with rights of its own gets
+nothing there. See [Files machine storage](/en/docs/identity/files-machine-storage) for what each account can use.
 
 ## Local group management
 

@@ -3,9 +3,9 @@ title: Files machine storage
 navTitle: Files machine storage
 section: Identity and access
 order: 354
-description: Give service accounts of the organization independent storage and explicit path permissions.
+description: Give service accounts of the organization independent storage and explicit path permissions, and see which accounts can use Files.
 tags: [identity, files, service-accounts, authorization]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Files machine storage
@@ -16,6 +16,28 @@ Service accounts of the organization can own Cloud storage independently of
 people. Ownership reserves a storage binding; it does not grant access. An
 administrator grants named principals access to that binding and a relative
 file or folder path.
+
+## What each account can use
+
+The owner of a service account and the rights it uses decide what it gets in Files:
+
+| Account | What it can use |
+| --- | --- |
+| Uses the rights of a person, such as a personal API key | Everything the person can use: the personal folder, folders of groups, storages, templates, favorites and recent files |
+| Owned by the organization | The storages, folders and templates shared with it. It can also own a storage |
+| Managed by Core for Code | The storages and folders shared with it, with **View** or **Edit**, and the templates shared with it |
+| Owned by a person, with [rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) | Nothing |
+| Owned by an object, or with which an app itself signs in | Nothing |
+
+An account of a person with rights of its own gets neither the folder of its person nor the folder of a group.
+It gets its access from somebody who manages the target, and nobody manages a storage as a person: the
+administration does. So the search in the Files administration does not offer such an account, and a request that
+names it gets `403` with the code `account_owner_does_not_manage`. For accounts of an object or an app the code
+is `account_not_shareable`. All their own requests get `403`.
+
+A person and the programs with all rights of this person share their favorites and recent files. An upload that one of
+them sends again with the same idempotency key continues the same upload, also when the browser began it. So it
+creates one file.
 
 ## Create storage and grant access
 
@@ -48,6 +70,7 @@ The lower of the current path grant and credential scope applies. Files
 recognizes `read`, `write`, `admin`, `filesv2:read`, `filesv2:write`,
 `filesv2:admin` and `filesv2:*`. A scope never creates a grant. Resource-bound
 accounts do not acquire machine storage through an unrelated application binding.
+A read-only credential of a person's program cannot write or share either.
 
 Administrative OAuth clients need the `admin` scope to create storage or change its access.
 
@@ -82,6 +105,19 @@ current storage grant. Upload publication checks them again. Disabling an
 account or removing its grant denies the next request, including requests made
 with an already issued transfer URL. A revoked public link also denies its
 issued transfer URLs.
+
+The same checks apply to the links of a program that uses the rights of a person,
+to open documents and to downloads as an archive. They fail when the key was
+removed or has ended, when the account or its person is disabled, or when the
+account lost its access. Whoever holds the link then gets `403` with the code
+`key_ended`. The message says that the key no longer works here. It names neither
+the account nor the storage. To go on, sign in with a key that works and request
+a new link. For an upload, send the same request with the same idempotency key:
+it continues the upload that is not finished yet. That works with another key of
+the same account, and with every key of the same person that has all their rights.
+
+Visitors of a public link do not learn that a key ended. They get the same
+answer as for a link that was revoked.
 
 A request already admitted can finish. Transfer expiry controls admission;
 it does not interrupt a response already streaming. Filegate continues to enforce

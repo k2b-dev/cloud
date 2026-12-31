@@ -7,7 +7,7 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { currentLinkActor, storageBaseId } from "./machine-access";
+import { actingPerson, currentLinkActor, forKeyHolder, forVisitor, keyEnded, storageBaseId } from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -64,7 +64,7 @@ export async function s3ArchiveLease(
   paths: string[],
   shareId?: string,
 ): Promise<ArchiveDownload> {
-  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+  const user = actingPerson(actor);
   if (!user || binding.root !== S3_ROOT || binding.lifecycle !== "active") throw new FilesError("forbidden", 403);
   if (!paths.length || paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
   const keys = paths.map((path) => `${nameKey(path)}/`).sort();
@@ -224,17 +224,19 @@ export async function s3ArchiveTransfer(
   if (active >= CAPACITY) throw new FilesError("unavailable", 503);
   active++;
   try {
-    const user = await userById(claims.userId);
-    if (!user) throw new FilesError("forbidden", 403);
-    let actor: RequestActor = { kind: "user", user };
-    if (claims.delegated) {
-      const { id, ...credential } = claims.delegated;
+    const program = claims.delegated;
+    const admit = async () => {
+      const user = await userById(claims.userId);
+      if (!user) throw new FilesError("forbidden", 403);
+      if (!program) return authorize({ kind: "user", user }, claims);
+      const { id, ...credential } = program;
       const serviceAccount = await serviceAccounts.get({ id });
-      if (serviceAccount?.kind !== "user_delegated") throw new FilesError("forbidden", 403);
-      actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
-    }
-    request.signal.throwIfAborted();
-    await authorize(actor, claims);
+      if (!serviceAccount) throw keyEnded();
+      const actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
+      request.signal.throwIfAborted();
+      return authorize(actor, claims);
+    };
+    await (claims.shareId ? forVisitor(admit) : program ? forKeyHolder(admit) : admit());
     request.signal.throwIfAborted();
     const entries = await archiveEntries(claims);
     request.signal.throwIfAborted();
