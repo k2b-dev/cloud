@@ -468,3 +468,23 @@ for (const locale of ["en", "de"] as const)
       await button(words.show).waitFor();
       expect(errors).toEqual([]);
     }, 30_000);
+
+// The log names who sent a mail like every other history: the person, and the account that they used.
+for (const [locale, sender] of [
+  ["en", "Anna Beispiel via Monatsabschluss"],
+  ["de", "Anna Beispiel über Monatsabschluss"],
+] as const)
+  for (const width of [1440, 390])
+    test(`a mail names the person and the service account that sent it, ${locale}, ${width} px`, async () => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fixture.url}/admin/outgoing-mail/log?message=aaaaaaaa-0000-4000-8000-000000000001&locale=${locale}`);
+      await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+      const line = page.getByText(sender, { exact: true }).filter({ visible: true });
+      await line.waitFor();
+      await line.scrollIntoViewIfNeeded();
+      expect((await measureV2Layout(page, { root: "main.k2-ui" })).problems).toEqual([]);
+      await settled(page);
+      const shots = process.env.CLOUD_OUTGOING_MAIL_SHOTS;
+      if (shots) await page.screenshot({ path: `${shots}/sender-${locale}-${width}.png` });
+      expect(errors).toEqual([]);
+    }, 30_000);

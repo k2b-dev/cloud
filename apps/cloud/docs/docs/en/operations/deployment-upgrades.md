@@ -26,9 +26,10 @@ is described for the people who use them. For you, four things matter:
   of the organization with limited scopes.
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. Metrics tokens and the source keys
-  of Pulse are such keys too. You do not have to wait: a new key works right after the
-  update. An OAuth client that signs in as the account of an object is refused as well,
-  until the application takes this account over or you link the client to another one.
+  of Pulse are such keys too. You do not have to wait: a key that you create after the
+  update works right away. An OAuth client that signs in as the account of an object is
+  refused as well, until the application takes this account over or you link the client to
+  another one.
 
 ### Find the keys that end
 
@@ -84,6 +85,55 @@ the people who manage these objects whether a program writes there with a key of
 it does, the account of this key needs **Edit** at the object that it changes, because it can
 write only with a permission of its own. Give it to the account of a new key right after the
 update, or to the account of the old key once its application has taken it over.
+
+### Find the keys of objects that are gone or in the trash
+
+An application that [takes over its accounts](#when-an-application-takes-over-its-accounts) can
+only do so for objects that are there. The accounts of all other objects go on waiting, and
+their keys and OAuth clients stay refused until the object is there again. An object in the
+trash counts as gone.
+
+A program that still uses such a key stops working with the update.
+
+This query lists these accounts. It only reads and runs on Cloud 0.102.0. For each
+application that never ran in your installation, remove the line that begins with `UNION ALL`
+and has its name:
+
+```sql
+SELECT account.app_id AS application, account.resource_type AS type, account.resource_id AS object, account.id AS account_id,
+  account.name, count(key.id)::int AS valid_keys, max(key.last_used_at) AS last_used
+FROM auth.service_accounts account
+LEFT JOIN auth.service_account_credentials key ON key.service_account_id = account.id
+  AND key.status = 'active' AND (key.expires_at IS NULL OR key.expires_at > now())
+LEFT JOIN (
+  SELECT NULL::text AS app, NULL::text AS id WHERE false
+  UNION ALL SELECT 'contacts', book.id::text FROM contacts.books book
+  UNION ALL SELECT 'grids', base.id::text FROM grids.bases base WHERE base.deleted_at IS NULL
+  UNION ALL SELECT 'mail', mailbox.id::text FROM mail.mailboxes mailbox WHERE mailbox.deleted_at IS NULL
+  UNION ALL SELECT 'notebooks', notebook.id::text FROM notebooks.notebooks notebook
+  UNION ALL SELECT 'pulse', source.short_id FROM pulse.sources source JOIN pulse.bases base ON base.id = source.base_id WHERE NOT source.deleted AND base.deletion_started_at IS NULL
+  UNION ALL SELECT 'spaces', space.id::text FROM spaces.spaces space
+  UNION ALL SELECT 'venue', venue.id::text FROM venue.venues venue
+) object ON object.app = account.app_id AND object.id = account.resource_id
+WHERE account.kind = 'resource_bound' AND object.id IS NULL
+  AND (account.app_id, account.resource_type) IN (('contacts', 'contact_book'), ('grids', 'base'), ('mail', 'mailbox'),
+    ('notebooks', 'notebook'), ('pulse', 'pulse_source'), ('spaces', 'space'), ('venue', 'venue'))
+GROUP BY account.id
+ORDER BY account.app_id, account.resource_type, account.resource_id, account.id;
+```
+
+The query knows only the applications that Cloud ships. For an application from elsewhere,
+ask its author. The names can contain the titles of deleted objects, so only administrators
+may see the result.
+
+If a program still needs such a key, you can restore the object from the trash before or after
+the update. The old key works again once the application has taken over its account. If the
+object is deleted, create a key at the object that the program really uses, but only after the
+update. A key that you create before it is refused at first, like every old key of an object.
+
+To find the OAuth clients, compare `account_id` with `serviceAccountId` in
+`cld oauth clients list --json`. Link such a client to
+[another account](#link-oauth-clients-of-objects-to-another-account) after the update, too.
 
 ### Find the scheduled mails that may not go out
 
@@ -162,7 +212,7 @@ loses it, and the query does not show it:
 Ask the people who use these keys whether a program needs the other access. If it does, you
 have two ways:
 
-- Give the program one key for each object. This works right after the update.
+- Right after the update, create a new key at each object and give these keys to the program.
 - After the takeover, [give the account the permission again](#give-an-account-other-access-again).
   It then stays.
 
@@ -313,8 +363,10 @@ Each table is needed for something else:
 - **`auth.deleted_service_accounts`** is new and keeps the
   [name of a deleted service account](/en/docs/identity/service-accounts#after-an-account-is-deleted)
   for histories. Without the grant, Accounts cannot show or search entries of a service
-  account in the audit log, and an application cannot show a history that names one. An
-  application also fails where it looks up what belongs to a person, such as their drafts
+  account in the audit log, and an application cannot show a history that names one. The
+  log of outgoing mail still works in an application, but it shows no names of senders, and
+  a warning in the log of the application says so. The same happens without the right on
+  `auth.service_accounts`. An application also fails where it looks up what belongs to a person, such as their drafts
   and comments, or whether a repeated request ran already. Grids, Mail, Notebooks, Pulse
   and Spaces do this, and so does every application that calls `serviceAccounts.ownActors()`
   or `serviceAccounts.ownActorsSql()`.
@@ -425,16 +477,21 @@ Two more things are different from before:
 An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
 The application starts all the same. If you need such a key, restore the object and start the
 application again. If a program uses the key of a deleted object for another object, create a
-new key there.
+new key there. You can [find these
+accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update.
+
+As soon as the application is ready, a warning in its log says how many accounts of a type wait
+for this reason (`accounts`). If this number cannot be right, look for the cause. A table of the
+application can be empty, for example, because its data is not restored yet. If one of its
+takeovers failed and the application started all the same, the log says why there is no number.
 
 The application is not ready until it has taken over all its accounts. In our measurements
 with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
 keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
 slower. The log says at the start how many accounts there are, then twice a minute how far
 it is. Its last line says how long it took, how many permissions it removed
-(`removedGrants`), and how many accounts still wait because their object is missing
-(`stillWaitingBecauseObjectIsMissing`). These lines come at every start as
-long as such accounts are there.
+(`removedGrants`), and for how many accounts it found no object (`objectMissing`). These lines
+come at every start as long as such accounts are there.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and

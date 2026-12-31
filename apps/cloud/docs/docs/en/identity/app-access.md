@@ -105,6 +105,7 @@ used by your resource service:
 import { appAccess, type ResourceAppAccessAdapter } from "@k2b/cloud";
 import {
   buildAccessPrincipalCondition,
+  objectOfAccount,
   type ResourceAccessAdapter,
 } from "@k2b/cloud/server";
 import { workspaceAccess } from "./service/access";
@@ -113,10 +114,9 @@ const workspace = {
   ...workspaceAccess,
   async hasAnyRight(subject, { authority, db, signal }) {
     signal.throwIfAborted();
-    // The key of a workspace stays at its workspace. An account of another app has no binding here.
-    const bound = authority.actor.kind === "service_account"
-      && authority.actor.serviceAccount.appId === "inventory"
-      ? authority.actor.serviceAccount.resourceId : null;
+    // The key of a workspace stays at its workspace. An account of another app has no binding here, and Code has none at all.
+    const object = objectOfAccount(authority);
+    const bound = object?.type === "inventory.workspace" ? object.id : null;
     const principal = buildAccessPrincipalCondition({
       subject,
       columns: {
@@ -280,18 +280,33 @@ Users, groups, and service accounts may receive **Use** (`read`) or **Manage
 access** (`admin`). The signed-in audience may receive only Use. Public grants
 and a separate Write level are not supported for app access.
 
+A person can also put their own service account
+[with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own)
+on the list, if that person manages the list. Such an account may receive only Use. The
+same rules as at an object apply:
+
+- Its entry rests on the entry through which its person manages the list. While that
+  person does not manage the list, the entry is at rest and the account cannot enter.
+  The editor says so in the row, `access list` in the terminal marks the entry with
+  `(paused)`, and the answer of the API has `atRest: true`.
+- When the person manages the list again, the entry counts again by itself. If they
+  manage it another way now, such as through a group, add the account again.
+- When the entry of the person is removed, the entry of the account goes with it.
+- If the person does not manage the list, the answer is `400` with the code
+  `ACCOUNT_OWNER_DOES_NOT_MANAGE`.
+
 An optional `canManage(authority, { db })` callback adds an application-owned
 restriction to a Manage access grant. For example, an app can limit ordinary
 management to managers whose effective user is a Cloud administrator:
 
 ```ts
 import { appAccess } from "@k2b/cloud";
-import { userFromActor } from "@k2b/cloud/server";
+import { requestCaller } from "@k2b/cloud/server";
 
 export const access = appAccess.grants({
   until: appAccess.signedIn(),
   canManage: (authority) =>
-    userFromActor(authority.actor)?.roles.includes("admin") === true,
+    requestCaller(authority).person?.roles.includes("admin") === true,
 });
 ```
 

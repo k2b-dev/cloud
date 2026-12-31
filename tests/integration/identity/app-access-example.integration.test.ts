@@ -8,10 +8,12 @@ import { sql } from "../../../packages/cloud/src/runtime/clients";
 import {
   buildAccessPrincipalCondition,
   getEffectivePermission,
+  objectOfAccount,
   type PermissionLevel,
   type RequestAuthority,
 } from "../../../packages/cloud/src/server";
 import { canUseApp } from "../../../packages/cloud/src/services/app-access";
+import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
 import { suiteFor, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 const page = new URL("../../../apps/cloud/docs/docs/en/identity/app-access.md", import.meta.url);
@@ -23,9 +25,10 @@ const exampleAccess = async (): Promise<AppAccessDeclaration> => {
   if (!example || others.length) throw new Error("The page needs exactly one example for appAccess.resources()");
   const body = example.replace(/^import [\s\S]*? from ".*";$/gm, "").replace("export const access =", "const access =");
   const code = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false }).transformSync(body);
-  return new Function("appAccess", "buildAccessPrincipalCondition", "workspaceAccess", `${code}\nreturn access;`)(
+  return new Function("appAccess", "buildAccessPrincipalCondition", "objectOfAccount", "workspaceAccess", `${code}\nreturn access;`)(
     appAccess,
     buildAccessPrincipalCondition,
+    objectOfAccount,
     {},
   );
 };
@@ -60,23 +63,15 @@ suiteFor(
         await sql`INSERT INTO inventory.workspace_access VALUES (${workspace!.id}::uuid, ${share!.id}::uuid)`;
       }
       const subject = { type: "service_account" as const, serviceAccountId: account!.id };
+      // As Cloud loads it, with the owner that says at which object it stays.
+      const loaded = await serviceAccounts.get({ id: account!.id });
+      if (!loaded) throw new Error("The account of the workspace is missing");
       const authority: RequestAuthority = {
         actor: {
           kind: "service_account",
           delegatedUser: null,
           scopes: ["read"],
-          serviceAccount: {
-            id: account!.id,
-            name: "Import",
-            kind: "resource_bound",
-            status: "active",
-            delegatedUserId: null,
-            appId: "inventory",
-            resourceType: "workspace",
-            resourceId: workspace!.id,
-            createdBy: null,
-            createdAt: "2026-01-01T00:00:00Z",
-          },
+          serviceAccount: loaded,
         },
         accessSubject: subject,
         credentialKind: "api_key",

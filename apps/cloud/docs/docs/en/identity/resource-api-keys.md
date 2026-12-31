@@ -483,7 +483,7 @@ await app.start({
 
 | Field | Required | What it says |
 | --- | --- | --- |
-| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call: with the old name of another type, your query does not know the IDs, and the accounts of that type go on waiting |
+| `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
 | `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
@@ -504,6 +504,31 @@ Cloud knows the scopes `read`, `write`, `admin`, `<app>:read`, `<app>:write`,
 `<app>:admin` and `<app>:*`. Without `grants`, none of them counts by itself: name every
 scope that opened the object, and give each one the level of the declaration. All other
 keys end.
+
+### Types with the same old name
+
+If several of your types had the same `type` before, take all of them over in the same start,
+with one call for each. You can make these calls one after the other or at the same time. Each
+`objects` knows only the objects of its own type, so the accounts of a type without a call go on
+waiting.
+
+This does not work if one of your types still has the old name, because the function throws for
+the others. Their accounts go on waiting too.
+
+### The number of accounts without an object
+
+As soon as your application is ready, a warning in its log says how many accounts from before
+wait because their object is gone or in the trash, once for each old name. An account counts if
+none of the calls for this name knows its object. An account that was created since the
+changeover does not count, because its key works.
+
+If one of your calls throws and your application starts all the same, Cloud does not know which
+accounts have lost their object. Then it counts none of your application, and the log says why.
+This also holds if Cloud refuses a call, for example because `scopes` is missing, and if a call
+is not done when your application is ready.
+
+The log of each single call has a number of its own, `objectMissing`. It can also count accounts
+that another call takes over, and accounts that were created since the changeover.
 
 ### Lock the objects that you look up
 
@@ -535,8 +560,8 @@ again", but the lock avoids it.
   a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone or in the trash** stays as it is. The last line in
-  the log says how many there are (`stillWaitingBecauseObjectIsMissing`).
+- **An account of an object that is gone or in the trash** stays as it is. The log says [how
+  many there are](#the-number-of-accounts-without-an-object).
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public
@@ -746,10 +771,9 @@ const account = await serviceAccounts.get({ id: serviceAccountId });
 if (
   !account ||
   account.status !== "active" ||
-  account.kind !== "resource_bound" ||
-  account.appId !== "inventory" ||
-  account.resourceType !== "item" ||
-  account.resourceId !== item.id
+  account.owner?.kind !== "resource" ||
+  account.owner.ref.type !== "inventory.item" ||
+  account.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("Resource service account"));
 }
@@ -789,7 +813,6 @@ List keys with resource filters:
 const page = await serviceAccountCredentials.listOverview({
   pagination: { page: 1, perPage: 100 },
   filter: {
-    serviceAccountKind: "resource_bound",
     credentialStatus: "active",
     appId: "inventory",
     resourceType: "item",
@@ -819,10 +842,9 @@ const credential = await serviceAccountCredentials.getOverview({
 
 if (
   !credential ||
-  credential.serviceAccount.kind !== "resource_bound" ||
-  credential.serviceAccount.appId !== "inventory" ||
-  credential.serviceAccount.resourceType !== "item" ||
-  credential.serviceAccount.resourceId !== item.id
+  credential.serviceAccount.owner?.kind !== "resource" ||
+  credential.serviceAccount.owner.ref.type !== "inventory.item" ||
+  credential.serviceAccount.owner.ref.id !== item.id
 ) {
   return fail(err.notFound("API key"));
 }
@@ -895,11 +917,16 @@ one-time token and revoke confirmation appear in place. Keep the token
 out of draft values, change descriptions and logs.
 
 Keep every other grant in `PermissionEditor` next to the key list, and hide
-only the resource-bound entries that `ResourceApiKeys` manages:
+only the entries of the accounts that `ResourceApiKeys` shows. Compare the
+account of each key:
 
 ```tsx
+const keyAccounts = new Set(apiKeys.map((key) => key.serviceAccountId));
+
 <PermissionEditor
-  initialEntries={entries.filter((entry) => entry.serviceAccountKind !== "resource_bound")}
+  initialEntries={entries.filter(
+    ({ principal }) => principal.type !== "service_account" || !keyAccounts.has(principal.serviceAccountId),
+  )}
   grantAccess={grantAccess}
   updateAccess={updateAccess}
   revokeAccess={revokeAccess}

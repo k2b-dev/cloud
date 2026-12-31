@@ -213,6 +213,67 @@ describe("access CLI helper", () => {
     expect(state.updates).toEqual([]);
   });
 
+  describe("set and an entry that is paused", () => {
+    const accountId = "33333333-3333-4333-8333-333333333333";
+    const account = (atRest: boolean, scope?: string): AccessEntry => ({
+      ...serviceAccountEntry(accountId, "Night script", "read", undefined),
+      id: accessId,
+      ...(atRest ? { atRest: true } : {}),
+      ...(scope ? { scope } : {}),
+    });
+    const set = async (entry: AccessEntry, flags: CloudCliFlags, output: CloudCliOutputMode = "text") => {
+      const state = { entries: [entry], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
+      const { ctx, lines } = createContext(
+        ["access", "set", "resource-a"],
+        { permission: "write", ...flags },
+        () => Response.json({}),
+        output,
+      );
+      await createModule(state, { scopes: ["mailbox", "assigned"] }).run(ctx);
+      return { state, lines };
+    };
+
+    test("by its account it is granted again, on the part that it covers", async () => {
+      const { state, lines } = await set(account(true, "assigned"), { "service-account": accountId });
+      expect(state.grants).toEqual([{ type: "service_account", serviceAccountId: accountId }]);
+      expect(state.updates).toEqual([]);
+      expect(state.entries.at(-1)?.scope).toBe("assigned");
+      expect(lines.join("\n")).toStartWith("Granted write (assigned) on resource-a");
+
+      const named = await set(account(true, "assigned"), { "service-account": accountId, scope: "mailbox" });
+      expect(named.state.entries.at(-1)?.scope).toBe("mailbox");
+    });
+
+    test("by its ID it changes only the level, and says that it is still paused", async () => {
+      const { state, lines } = await set(account(true), { "access-id": accessId });
+      expect(state.updates).toEqual([`${accessId}:write`]);
+      expect(state.grants).toEqual([]);
+      expect(lines).toEqual([
+        `Updated ${accessId} to write on resource-a.`,
+        expect.stringMatching(/still paused and gives no access.*`access grant`/),
+      ]);
+      const json = await set(account(true), { "access-id": accessId }, "json");
+      expect(JSON.parse(json.lines.join(""))).toMatchObject({ action: "updated", accessId, atRest: true });
+    });
+
+    test("an entry that counts is updated as before, in both forms", async () => {
+      const forms: CloudCliFlags[] = [{ "service-account": accountId }, { "access-id": accessId }];
+      for (const flags of forms) {
+        const { state, lines } = await set(account(false), flags);
+        expect(state.updates).toEqual([`${accessId}:write`]);
+        expect(state.grants).toEqual([]);
+        expect(lines).toHaveLength(1);
+        const json = await set(account(false), flags, "json");
+        expect(JSON.parse(json.lines.join(""))).toEqual({
+          resource: { id: "resource-a", label: "resource-a" },
+          accessId,
+          permission: "write",
+          action: "updated",
+        });
+      }
+    });
+  });
+
   test("a resource with scopes grants, moves, and lists grants on part of it", async () => {
     const state = { entries: [] as AccessEntry[], grants: [] as Principal[], updates: [] as string[], revokes: [] as string[] };
     const mod = createModule(state, { scopes: ["mailbox", "assigned"] });
