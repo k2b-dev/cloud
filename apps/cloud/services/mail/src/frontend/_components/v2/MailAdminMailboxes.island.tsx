@@ -276,7 +276,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
           columns={[
             {
               title: t().adminMailboxes,
-              width: { min: 180, default: 240 },
+              width: { min: 180, default: 230 },
               cell: (row) => (
                 // the mailbox's face, then its name (the name says it, so the face is decoration)
                 <Inline>

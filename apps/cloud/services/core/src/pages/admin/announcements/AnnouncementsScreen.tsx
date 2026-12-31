@@ -270,7 +270,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               {
                 title: t().title,
                 // four columns fit beside an open entry; the kind is in the entry's form
-                width: { min: 180, default: 220 },
+                width: { min: 160, default: 172 },
                 // one line per row (identity rule 4); the kind has its own column
                 cell: (row) => row.title,
               },
