@@ -125,6 +125,17 @@ export const coreCapabilityPresentation: CapabilityPresentationCatalog = {
           title: "Einstellung des eigenen Kontos finden",
           description:
             "Findet, wo eine Einstellung des eigenen Kontos steht. Antwortet nur einer Person, die im Browser sucht; alle anderen erhalten eine leere Liste.",
+          input: {
+            scope: "Optionaler Ressourcenkontext, der die Suche einschränkt.",
+            "scope.type": "Qualifizierter Ressourcentyp des Suchkontexts.",
+            "scope.id": "Stabile Ressourcen-ID des Suchkontexts.",
+            query: "Vom Benutzer eingegebener Suchtext. Leerer Text ist zulässig, wenn eine Facette die Abfrage einschränkt.",
+            tags: "Von dieser Abfrage unterstützte kanonische Suchfacetten.",
+            refs: "Nur bei einer Abfrage mit lookup: bis zu 20 Ressourcen dieser App, die statt einer Suche beschrieben werden; gelöschte oder nicht lesbare fallen weg.",
+            "refs[].type": "Qualifizierter Ressourcentyp.",
+            "refs[].id": "Stabile Ressourcen-ID.",
+            limit: "Maximale Anzahl der zurückzugebenden Ergebnisse.",
+          },
           searchTags: { profile: { title: "Mein Konto", description: "Eine Einstellung deines Kontos finden." } },
         },
         "code.readable": {
