@@ -629,7 +629,7 @@ suite("Mail attachments as a file-provider source", () => {
     expect(await items(reader, { parent: bobMarch })).toEqual(["contract.txt"]);
   });
 
-  test("hydrating a message again replaces its rows and never doubles them", async () => {
+  test("hydrating a message again keeps the IDs of its attachments and never doubles them", async () => {
     const { contentId, source } = envelopes.get("bob")!;
     const rows = () => sql<{ attachment_id: string; filename: string }[]>`
       SELECT attachment_id, filename FROM mail.attachment_files WHERE message_id = ${contentId}::uuid
@@ -638,8 +638,7 @@ suite("Mail attachments as a file-provider source", () => {
     await sql`UPDATE mail.message_contents SET hydration_status = 'envelope' WHERE id = ${contentId}::uuid`;
     expect(await hydrateMessageFromSource({ messageId: contentId, source: Readable.from([source]) })).toMatchObject({ status: "hydrated" });
     const after = await rows();
-    expect(after.map((row) => row.filename)).toEqual(before.map((row) => row.filename));
-    expect(after.map((row) => row.attachment_id)).not.toEqual(before.map((row) => row.attachment_id));
+    expect(after).toEqual(before);
     expect(await items(reader, { parent: bobMarch })).toEqual(["contract.txt"]);
   });
 

@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import type { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { lazySync, redis, sql } from "@k2b/cloud";
 import {
   createRuntimeLifecycle,
@@ -13,11 +15,12 @@ import {
 import { toPgTextArray, toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, JobFailureDecision, Worker } from "@k2b/sync";
 import { z } from "zod";
+import type { ProviderConnectionInput } from "../contracts";
 import { withShortIdDb } from "../lib/short-id";
 import { truncateUtf8 } from "../lib/utf8";
 import { buildRuntimeHistoryIndexes } from "../migrate";
 import { isStorableMessageAddress, normalizeEmailAddress } from "./address-normalization";
-import { ARRIVAL_TEXT_MESSAGES, type ArrivalTexts, loadArrivalTexts, storeArrivalTexts } from "./arrival-text";
+import { ARRIVAL_TEXT_MESSAGES, type ArrivalTexts, loadArrivalTexts, loadFirstText, storeArrivalTexts } from "./arrival-text";
 import { enqueueAttachmentExtractionsForMessage, logAttachmentExtractionEnqueueFailure } from "./attachment-extraction";
 import { cleanupPublicAttachmentLinks } from "./attachment-links";
 import { type BindingRediscoveryResult, rediscoverProviderBinding } from "./bindings";
@@ -26,7 +29,7 @@ import { runMailTransferBatch } from "./blob-transfer";
 import { sha256Json } from "./canonical";
 import { releaseDueSnoozes } from "./collaboration";
 import type { ConnectorEnvelope, FlagChange, ProjectionEnvelope } from "./connectors";
-import { imapSmtpConnector } from "./connectors";
+import { imapSmtpConnector, MAX_IMAP_LITERAL_BYTES } from "./connectors";
 import { closeReusableImapSessions } from "./connectors/imap-smtp";
 import { readJmapEmailBlobs } from "./connectors/jmap";
 import type { JmapTransportDependencies } from "./connectors/jmap-transport";
@@ -55,6 +58,7 @@ import {
   hydrationCandidatesQuery,
   hydrationPosition,
   hydrationProbeTurn,
+  type ImapHydrationCandidate,
   imapHydrationCandidatesQuery,
 } from "./hydration-candidates";
 import {
@@ -73,19 +77,23 @@ import { withLeaseHeartbeat } from "./lease-heartbeat";
 import { enqueueMailInvalidation, mailLive } from "./live";
 import { mailScheduler } from "./mail-scheduler";
 import { deleteUnusedMailboxLogoVersions } from "./mailbox-logos";
-import { assertMailboxTransportFence, loadMailboxTransportFence } from "./mailbox-transport-fence";
+import { assertMailboxTransportFence, loadMailboxTransportFence, type MailboxTransportFence } from "./mailbox-transport-fence";
 import { deleteAbandonedBlobUploads, deleteOrphanedBlobs } from "./message-blobs";
 import {
   hydrateMessageFromSource,
   JMAP_HYDRATION_INTERRUPTED,
+  parseMimeStructure,
+  recordFailedFirstText,
   recordMissingMessageSources,
   releaseExpiredHydrationClaims,
+  storeMessageText,
 } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
+import { awaitsFirstText, isMessageTextStored } from "./message-text-state";
 import { hasReplySubjectPrefix, normalizeMailSubject, REPLY_SUBJECT_PREFIX_PATTERN } from "./message-threading";
 import { reopenUnprovenSendWithSentCopy } from "./outbound-message-projection";
 import { loadProviderConnectionRuntimeSnapshot } from "./provider-connections";
-import { isProviderAuthenticationFailure, providerErrorCode, providerErrorMessage } from "./provider-errors";
+import { isProviderAuthenticationFailure, isTransientProviderFailure, providerErrorCode, providerErrorMessage } from "./provider-errors";
 import { providerMessageLookupQuery } from "./provider-message-lookup";
 import {
   acquireProviderLease,
@@ -108,6 +116,7 @@ import {
 import { waitForMailProviderSlot } from "./provider-pacer";
 import { dropReceivedEventForCopy, oweReceivedEvent, publishOwedReceivedEvent } from "./received-event";
 import { cleanupMailRuntimeHistory } from "./runtime-history-retention";
+import { downloadSourceInPieces } from "./source-pieces";
 import { reconcileMailStorageUsage } from "./storage-observability";
 import {
   countFolderBatch,
@@ -117,6 +126,7 @@ import {
   stopFolderSyncActivityReport,
 } from "./sync-activity";
 import { closeSyncClaim, recordSyncSuccess } from "./sync-history";
+import { LARGE_MESSAGE_BYTES, planFirstText } from "./text-first";
 
 const log = logger("mail:sync");
 const ENVELOPE_BATCH_SIZE = 200;
@@ -186,6 +196,8 @@ type SyncBatchResult = {
   imported: number;
   /** Imported messages whose text the hydration job still loads. */
   withoutText: number;
+  /** Imported messages with their text whose attachments the hydration job still loads. */
+  attachmentsFollow: number;
   uidValidityReset: boolean;
   draftImportsQueued: number;
   draftExportsQueued: number;
@@ -200,6 +212,7 @@ const emptyBatch = (): SyncBatchResult => ({
   syncPending: false,
   imported: 0,
   withoutText: 0,
+  attachmentsFollow: 0,
   uidValidityReset: false,
   draftImportsQueued: 0,
   draftExportsQueued: 0,
@@ -1236,7 +1249,11 @@ const finishEnvelopeProjection = async (
     await params.db`
       UPDATE mail.message_contents
       SET
-        hydration_status = CASE WHEN hydration_status = 'failed' THEN 'envelope' ELSE hydration_status END,
+        hydration_status = CASE
+          WHEN hydration_status <> 'failed' THEN hydration_status
+          WHEN plain_text IS NOT NULL OR sanitized_html IS NOT NULL THEN 'body'
+          ELSE 'envelope'
+        END,
         hydration_attempt = 0,
         hydration_error_code = NULL
       WHERE id = ${messageContentId}::uuid AND hydration_error_code = 'MESSAGE_SOURCE_MISSING'
@@ -2382,6 +2399,8 @@ export const commitSyncBatch = async (params: {
   hydratedIds: string[];
   /** The projected messages whose text the hydration job still loads. */
   withoutText: string[];
+  /** The projected messages whose text is stored and whose attachments the hydration job still loads. */
+  attachmentsFollow: string[];
   draftImportSnapshotIds: string[];
   draftExportSnapshotIds: string[];
   flagsUpdated: number;
@@ -2486,6 +2505,7 @@ export const commitSyncBatch = async (params: {
 
     const hydratedIds: string[] = [];
     let withoutText: string[] = [];
+    let attachmentsFollow: string[] = [];
     let withAttachments: string[] = [];
     let draftImportSnapshotIds: string[] = [];
     let draftExportSnapshotIds: string[] = [];
@@ -2540,7 +2560,10 @@ export const commitSyncBatch = async (params: {
         );
       }
       if (params.arrivalTexts?.size) {
-        ({ withoutText, withAttachments } = await storeArrivalTexts(tx, { mailboxId: params.folder.mailbox_id, messages: arrivals }));
+        ({ withoutText, attachmentsFollow, withAttachments } = await storeArrivalTexts(tx, {
+          mailboxId: params.folder.mailbox_id,
+          messages: arrivals,
+        }));
         withoutText.push(...hydratedIds.slice(arrivals.length));
       } else withoutText = hydratedIds;
     }
@@ -2701,7 +2724,7 @@ export const commitSyncBatch = async (params: {
     `;
     // Persist the wake with the envelopes. A crash after commit cannot leave new mail waiting
     // for the minute scheduler; the hydration publisher reconciles outstanding generations.
-    if (withoutText.length > 0) {
+    if (withoutText.length + attachmentsFollow.length > 0) {
       await requestMailboxHydration(tx, params.folder.mailbox_id, {
         // Finish the envelope/flag continuation before promoting its bodies. Historical
         // imports and later body batches must not acquire an arrival sync's priority.
@@ -2715,6 +2738,7 @@ export const commitSyncBatch = async (params: {
     return {
       hydratedIds,
       withoutText,
+      attachmentsFollow,
       withAttachments,
       draftImportSnapshotIds,
       draftExportSnapshotIds,
@@ -2730,6 +2754,9 @@ export const commitSyncBatch = async (params: {
   return result;
 };
 
+/** A job that did not end twice, such as one whose process stopped, no longer fetches texts ahead. */
+const FIRST_TEXT_JOB_ATTEMPTS = 2;
+
 /**
  * Imports one batch of the folder. Syncs and background work take turns with commands of the
  * same mailbox. A sync that checks for new mail gets a head start over background work; a batch
@@ -2740,7 +2767,12 @@ export const syncFolderBatch = async (
   folderId: string,
   jobHeartbeat: () => Promise<void>,
   priority: ProviderLeasePriority = "sync",
-  options: { remoteResourceId?: string; park?: (left: string | null) => string } = {},
+  options: {
+    remoteResourceId?: string;
+    park?: (left: string | null) => string;
+    /** Leaves the texts of new messages to the hydration job. */
+    withoutTexts?: boolean;
+  } = {},
 ): Promise<SyncBatchResult> => {
   // A job that knows its folder's remote mailbox asks for the lease before it reads the folder,
   // so a turn that finds the lease busy costs no database statement. The batch reads the folder
@@ -2899,7 +2931,8 @@ export const syncFolderBatch = async (
             if (reconcileWindow) await extendSyncLease(lock, "after UID reconciliation");
 
             // The last provider work of the turn: giving up on a text closes the connection.
-            const arrived = envelope.kind === "incremental" && !draftsFolder ? (envelopeBatch?.messages ?? []) : [];
+            const arrived =
+              envelope.kind === "incremental" && !draftsFolder && !options.withoutTexts ? (envelopeBatch?.messages ?? []) : [];
             const isWholeArrival = beforeCursor?.incrementalNextHigh == null && cursor.incrementalNextHigh == null;
             const arrivalTexts =
               isWholeArrival && arrived.length > 0 && arrived.length <= ARRIVAL_TEXT_MESSAGES
@@ -2951,6 +2984,7 @@ export const syncFolderBatch = async (
               syncPending: newMailPending || cursor.flagNextLow != null,
               imported: result.hydratedIds.length,
               withoutText: result.withoutText.length,
+              attachmentsFollow: result.attachmentsFollow.length,
               uidValidityReset: uidValidityChanged,
               draftImportsQueued: result.draftImportSnapshotIds.length,
               draftExportsQueued: result.draftExportSnapshotIds.length,
@@ -3024,7 +3058,7 @@ export const syncFolderBatch = async (
   if (mailboxId) await recordProviderReachable(resource);
   // The immediate wake follows lease release; the recovery publisher can race this release,
   // in which case the hydration job resubmits through normal provider contention.
-  if (batch.withoutText > 0) {
+  if (batch.withoutText + batch.attachmentsFollow > 0) {
     const hydrated = mailboxId;
     if (hydrated) await (syncTasks.run(() => publishMailboxHydration(hydrated)) ?? Promise.resolve());
   }
@@ -3189,7 +3223,7 @@ export const submitJmapAccountJob = async (input: JmapAccountJobInput): Promise<
 
 /** Runs one `mail:sync-folder` attempt and returns its counted outcome. */
 const runSyncFolderJobOutcome = async (
-  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit">,
+  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit"> & Partial<Pick<JobContext<SyncFolderJobInput>, "attempt">>,
 ): Promise<SyncBatchResult | { deferred: string }> => {
   const { folderId } = ctx.input;
   let backfill = ctx.input.backfill === true;
@@ -3222,6 +3256,8 @@ const runSyncFolderJobOutcome = async (
     const data = await syncFolderBatch(folderId, () => ctx.heartbeat(), pushed ? "command" : backfill ? "background" : "sync", {
       ...carried,
       ...(park ? { park } : {}),
+      // New messages must appear, also when reading a text ends the process.
+      withoutTexts: (ctx.attempt ?? 1) > FIRST_TEXT_JOB_ATTEMPTS,
     });
     countFolderBatch(data.unchanged ? "unchanged" : "committed");
     if (data.hasMore) {
@@ -3292,9 +3328,8 @@ const runSyncFolderJobOutcome = async (
  * Allows tests to drive the job's failure handling without its tracing wrapper. A turn that found
  * the lease busy and asked for no continuation parked (`acquireProviderLease`).
  */
-export const runSyncFolderJob = (
-  ctx: Pick<JobContext<SyncFolderJobInput>, "input" | "heartbeat" | "resubmit">,
-): Promise<SyncBatchResult | { deferred: string }> => runSyncFolderJobOutcome(ctx);
+export const runSyncFolderJob = (ctx: Parameters<typeof runSyncFolderJobOutcome>[0]): Promise<SyncBatchResult | { deferred: string }> =>
+  runSyncFolderJobOutcome(ctx);
 /** Classify every counted effect, including draft projections, before suppressing a run span. */
 export const summarizeSyncFolderOutcome = (result: SyncBatchResult | { deferred: string }) => {
   if ("deferred" in result) {
@@ -3357,7 +3392,7 @@ const invalidateSettledConversations = async (mailboxId: string, messageIds: Rea
         FROM mail.conversation_messages link
         JOIN mail.message_contents message ON message.id = link.message_id
         WHERE link.message_id = ANY(${toPgUuidArray([...messageIds])}::uuid[])
-          AND (message.hydration_status = 'complete' OR (message.hydration_status = 'failed' AND message.hydration_attempt >= 5))
+          AND (${isMessageTextStored(sql`message`)} OR (message.hydration_status = 'failed' AND message.hydration_attempt >= 5))
       `;
       for (const conversation of conversations) {
         await enqueueMailInvalidation(tx, { mailboxId, conversationId: conversation.conversation_id });
@@ -3700,8 +3735,131 @@ const hydrateJmapSourceBatch = async (params: {
   return { hydrated, settled: settled.size, stopped, missingFromUid: null, targetError, accountDeltaRequired: missing.length > 0 };
 };
 
+/** How long a large download waits for its next turn before it leaves the message to a later job. */
+const PROVIDER_TURN_WAIT_MS = 10 * 60_000;
+
+/** Lines up again for the provider lease that a large download gave to other work. */
+const takeProviderTurnAgain = async (params: {
+  resource: string;
+  waiter: string;
+  signal: AbortSignal;
+}): Promise<{ lock: SyncLock; place: number }> => {
+  const until = performance.now() + PROVIDER_TURN_WAIT_MS;
+  while (true) {
+    const turn = await acquireProviderLease({
+      resource: params.resource,
+      waiter: params.waiter,
+      priority: "background",
+      ttlMs: SYNC_LEASE_MS,
+      ages: true,
+    });
+    if (turn.lock) return turn;
+    if (performance.now() + turn.retryAfterMs > until) {
+      throw Object.assign(new Error("Mail remote resource is busy"), { code: "SYNC_BUSY", retryAfterMs: turn.retryAfterMs });
+    }
+    await delay(turn.retryAfterMs, undefined, { signal: params.signal });
+  }
+};
+
+type FirstTexts = {
+  /** Too large to load, with its text stored, which is all that Mail ever shows. */
+  tooLarge: Set<string>;
+  /** Too large to load, and its text could not be fetched. A later job tries again, up to the usual limit. */
+  failed: Map<string, unknown>;
+};
+
+/**
+ * Stores the text of the large messages among `candidates` that have none yet. A message whose parts
+ * do not name its text keeps waiting for its whole source, and so does one that Mail probably holds
+ * already.
+ *
+ * This step only makes texts appear earlier, so no failure of the provider here ends the job: the
+ * downloads that follow get their turn and count their attempts. A broken connection ends the step,
+ * because the next text would probably break it again. Where no download can follow, the attempt is
+ * counted here, so a message never waits without end.
+ */
+const storeFirstTexts = async (params: {
+  candidates: readonly ImapHydrationCandidate[];
+  mailboxId: string;
+  runtime: ProviderConnectionInput;
+  folderPath: string;
+  transportFence: MailboxTransportFence;
+  /** This step ended the job before: it fetches nothing, and a message without a download counts the attempt. */
+  skipped: boolean;
+  signal: AbortSignal;
+}): Promise<FirstTexts> => {
+  const texts: FirstTexts = { tooLarge: new Set(), failed: new Map() };
+  const planned = params.candidates.flatMap((candidate) => {
+    const sizeBytes = Number(candidate.size_bytes);
+    const plan = candidate.first_text ? planFirstText(candidate.first_text.mimeStructure, sizeBytes) : null;
+    const tooLarge = sizeBytes > MAX_IMAP_LITERAL_BYTES;
+    return plan && (tooLarge || !candidate.first_text?.knownCopy) ? [{ candidate, plan, tooLarge }] : [];
+  });
+  if (planned.length === 0) return texts;
+  const settled = new Set<string>();
+  let activity = false;
+  const countFailure = async (id: string, error: unknown, failure: { code: string; tooLarge: boolean }): Promise<void> => {
+    for (const messageId of await recordFailedFirstText(id, params.transportFence, failure)) settled.add(messageId);
+    texts.failed.set(id, error);
+  };
+  try {
+    if (params.skipped) {
+      const code = "FIRST_TEXT_INTERRUPTED";
+      const error = Object.assign(new Error("Reading the text of a large message ended its job"), { code });
+      for (const { candidate, tooLarge } of planned) if (tooLarge) await countFailure(candidate.id, error, { code, tooLarge });
+      return texts;
+    }
+    await imapSmtpConnector.withSession(params.runtime, async (runtime) => {
+      for (const { candidate, plan, tooLarge } of planned) {
+        try {
+          const text = await loadFirstText({
+            runtime,
+            folderPath: params.folderPath,
+            uidValidity: String(candidate.uid_validity),
+            uid: Number(candidate.uid),
+            mimeStructure: parseMimeStructure(candidate.first_text?.mimeStructure),
+            plan,
+            signal: params.signal,
+          });
+          if (!text) continue;
+          const result = await sql.begin(async (tx) => {
+            await assertMailboxTransportFence(params.transportFence, tx);
+            const [waiting] = await tx<{ id: string }[]>`
+            SELECT id FROM mail.message_contents message
+            WHERE id = ${candidate.id}::uuid AND hydration_status IN ('envelope', 'headers', 'failed') AND ${awaitsFirstText(sql`message`)}
+            FOR UPDATE
+          `;
+            return waiting ? storeMessageText(tx, { messageId: candidate.id, mailboxId: params.mailboxId, text, tooLarge }) : null;
+          });
+          if (!result) continue;
+          settled.add(candidate.id);
+          if (tooLarge) texts.tooLarge.add(candidate.id);
+          activity ||= result.activity;
+        } catch (error) {
+          const code = normalizeSyncErrorCode(params.signal.aborted ? params.signal.reason : error);
+          if (code === MAIL_STORAGE_UNAVAILABLE || code === "MAILBOX_TRANSPORT_CHANGED") throw error;
+          const lostTurn = code === "SYNC_LEASE_LOST";
+          if (lostTurn || (tooLarge && !params.signal.aborted)) await countFailure(candidate.id, error, { code, tooLarge });
+          if (params.signal.aborted) throw params.signal.reason;
+          if (lostTurn) throw error;
+          log.warn("Mail left the text of a large message to a later step", {
+            messageId: candidate.id,
+            code,
+            ...databaseErrorFacts(error),
+          });
+          if (isTransientProviderFailure(error)) return;
+        }
+      }
+    });
+  } finally {
+    if (activity) mailLive.wake();
+    await invalidateSettledConversations(params.mailboxId, settled);
+  }
+  return texts;
+};
+
 export const hydrateMessageBatch = async (
-  ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit">,
+  ctx: Pick<JobContext<HydrationInput>, "input" | "heartbeat" | "resubmit"> & Partial<Pick<JobContext<HydrationInput>, "attempt">>,
   /** The JMAP fixture's transport in tests; production uses HTTPS. */
   options: { jmapTransport?: JmapTransportDependencies } = {},
 ): Promise<{ hydrated: boolean; empty?: boolean; accountDeltaRequired?: true }> => {
@@ -3841,7 +3999,15 @@ export const hydrateMessageBatch = async (
       });
       if (!turn.lock)
         throw Object.assign(new Error("Mail remote resource is busy"), { code: "SYNC_BUSY", retryAfterMs: turn.retryAfterMs });
-      const { lock } = turn;
+      // The turn this batch holds now. A large message gives it up while others wait, and once it is stored.
+      let held: { lock: SyncLock; place: number } | null = turn;
+      const giveUpTurn = async (assertProviderLeaseActive: () => Promise<void>): Promise<void> => {
+        // No renewal of the lease is under way after this, and none starts without a held turn.
+        await assertProviderLeaseActive();
+        const given = held;
+        held = null;
+        if (given) await releaseProviderLease(given.lock);
+      };
       let batch: HydrationBatch;
       let accountDeltaRequired = false;
       const batchStarted = performance.now();
@@ -3853,7 +4019,9 @@ export const hydrateMessageBatch = async (
         }
         batch = await withLeaseHeartbeat<HydrationBatch>({
           intervalMs: 30_000,
-          heartbeat: () => extendSyncLease(lock, "during message hydration"),
+          heartbeat: async () => {
+            if (held) await extendSyncLease(held.lock, "during message hydration");
+          },
           work: async (assertProviderLeaseActive, providerSignal) => {
             const signal = AbortSignal.any([jobSignal, providerSignal]);
             if (message.jmap) {
@@ -3912,79 +4080,130 @@ export const hydrateMessageBatch = async (
             const delivered = new Set<string>();
             let stoppedAfter: string | null = null;
             let missing: typeof candidates = [];
+            const load = async (
+              source: { key: string; stream: Readable; expectedSize: number | null },
+              onSourceStored?: () => Promise<void>,
+            ) => {
+              const claimId = randomUUID();
+              activeClaim = { messageId: source.key, claimId };
+              try {
+                const result = await hydrateMessageFromSource({
+                  messageId: source.key,
+                  source: source.stream,
+                  expectedSize: source.expectedSize,
+                  signal,
+                  claimId,
+                  transportFence,
+                  onSourceStored,
+                });
+                if (result.status !== "already_complete") settled.add(result.canonicalMessageId ?? source.key);
+                const available = result.status === "hydrated" || result.status === "already_complete" || result.status === "deduplicated";
+                hydrated ||= available;
+                await assertProviderLeaseActive();
+                await assertMailboxTransportFence(transportFence);
+              } catch (error) {
+                const code = normalizeSyncErrorCode(error);
+                if (
+                  code === MAIL_STORAGE_UNAVAILABLE ||
+                  code === "SYNC_LEASE_LOST" ||
+                  code === "SYNC_JOB_LEASE_LOST" ||
+                  code === "SYNC_BUSY" ||
+                  code === "MAILBOX_TRANSPORT_CHANGED"
+                )
+                  throw error;
+                if (code !== "HYDRATION_NOT_CLAIMED") {
+                  settled.add(source.key);
+                  log.warn("Mail message hydration failed within a source batch", {
+                    messageId: source.key,
+                    code,
+                    ...databaseErrorFacts(error),
+                  });
+                  if (source.key === message.id && "messageId" in ctx.input) targetError = error;
+                }
+              } finally {
+                activeClaim = null;
+              }
+            };
             await assertProviderLeaseActive();
             await assertMailboxTransportFence(transportFence);
+            // The texts of large messages come before any attachment, so none waits for another's.
+            const { tooLarge, failed } = await storeFirstTexts({
+              candidates,
+              mailboxId: message.mailbox_id,
+              runtime,
+              folderPath: folder.path,
+              transportFence,
+              skipped: (ctx.attempt ?? 1) > FIRST_TEXT_JOB_ATTEMPTS,
+              signal,
+            });
+            if ("messageId" in ctx.input) targetError = failed.get(message.id) ?? null;
+            await assertProviderLeaseActive();
+            // A large message is loaded by itself, in pieces. One that does not lead this batch leads a later one.
+            const [lead] = candidates;
+            const large =
+              lead && Number(lead.size_bytes) > LARGE_MESSAGE_BYTES && Number(lead.size_bytes) <= MAX_IMAP_LITERAL_BYTES ? lead : null;
+            const batched = large
+              ? []
+              : candidates.filter(
+                  (candidate) =>
+                    !tooLarge.has(candidate.id) &&
+                    !failed.has(candidate.id) &&
+                    (candidate === lead || Number(candidate.size_bytes) <= LARGE_MESSAGE_BYTES),
+                );
+            for (const messageId of [...tooLarge, ...failed.keys()]) settled.add(messageId);
             try {
-              await imapSmtpConnector.downloadSourceBatch(
-                runtime,
-                folder.path,
-                candidates.map((candidate) => ({
-                  key: candidate.id,
-                  uidValidity: String(candidate.uid_validity),
-                  uid: Number(candidate.uid),
-                })),
-                async (source) => {
-                  delivered.add(source.key);
-                  await assertJobLeaseActive();
-                  await assertProviderLeaseActive();
-                  await assertMailboxTransportFence(transportFence);
-                  const claimId = randomUUID();
-                  activeClaim = { messageId: source.key, claimId };
-                  try {
-                    const result = await hydrateMessageFromSource({
-                      messageId: source.key,
-                      source: source.stream,
-                      expectedSize: source.expectedSize,
-                      signal,
-                      claimId,
-                      transportFence,
-                    });
-                    if (result.status !== "already_complete") settled.add(result.canonicalMessageId ?? source.key);
-                    const available =
-                      result.status === "hydrated" || result.status === "already_complete" || result.status === "deduplicated";
-                    hydrated ||= available;
+              if (large) {
+                const waiter = `hydrate:${hydrationJobKey(ctx.input)}`;
+                const download = await downloadSourceInPieces({
+                  runtime,
+                  folderPath: folder.path,
+                  uidValidity: String(large.uid_validity),
+                  uid: Number(large.uid),
+                  signal,
+                  turnWanted: async () => held !== null && providerLeaseWaitedFor(held, { yieldToForeground: true }),
+                  yieldTurn: async () => {
+                    await giveUpTurn(assertProviderLeaseActive);
+                    held = await takeProviderTurnAgain({ resource: message.remote_resource_id, waiter, signal });
+                    await assertMailboxTransportFence(transportFence);
+                    await waitForMailProviderSlot(message.remote_resource_id, signal);
+                  },
+                  deliver: (stream) =>
+                    load({ key: large.id, stream, expectedSize: Number(large.size_bytes) }, () => giveUpTurn(assertProviderLeaseActive)),
+                });
+                if (!download) missing = [large];
+              }
+              if (batched.length > 0)
+                await imapSmtpConnector.downloadSourceBatch(
+                  runtime,
+                  folder.path,
+                  batched.map((candidate) => ({
+                    key: candidate.id,
+                    uidValidity: String(candidate.uid_validity),
+                    uid: Number(candidate.uid),
+                  })),
+                  async (source) => {
+                    delivered.add(source.key);
+                    await assertJobLeaseActive();
                     await assertProviderLeaseActive();
                     await assertMailboxTransportFence(transportFence);
-                  } catch (error) {
-                    const code = normalizeSyncErrorCode(error);
-                    if (
-                      code === MAIL_STORAGE_UNAVAILABLE ||
-                      code === "SYNC_LEASE_LOST" ||
-                      code === "SYNC_JOB_LEASE_LOST" ||
-                      code === "MAILBOX_TRANSPORT_CHANGED"
-                    )
-                      throw error;
-                    if (code !== "HYDRATION_NOT_CLAIMED") {
-                      settled.add(source.key);
-                      log.warn("Mail message hydration failed within a source batch", {
-                        messageId: source.key,
-                        code,
-                        ...databaseErrorFacts(error),
-                      });
-                      if (source.key === message.id && "messageId" in ctx.input) targetError = error;
+                    await load(source);
+                    // A folder sync or command ahead of this batch's place waits for this body,
+                    // instead of waiting for the rest of the batch.
+                    if (await providerLeaseWaitedFor(turn, { yieldToForeground: true })) {
+                      stoppedAfter = source.key;
+                      return "stop";
                     }
-                  } finally {
-                    activeClaim = null;
-                  }
-                  // A folder sync or command ahead of this batch's place waits for this body,
-                  // instead of waiting for the rest of the batch.
-                  if (await providerLeaseWaitedFor(turn, { yieldToForeground: true })) {
-                    stoppedAfter = source.key;
-                    return "stop";
-                  }
-                },
-                signal,
-              );
+                  },
+                  signal,
+                );
               // The provider answered, unlike a batch that found no body to fetch and did not connect.
               await recordProviderReachable(message.remote_resource_id);
               // The live connection returned no source for these UIDs. Each such fetch uses one
               // attempt, so a message the provider keeps listing without a source ends as failed.
               // Sources arrive in request order, so only candidates through the last source were requested.
               const requested =
-                stoppedAfter === null
-                  ? candidates
-                  : candidates.slice(0, candidates.findIndex((candidate) => candidate.id === stoppedAfter) + 1);
-              missing = requested.filter((candidate) => !delivered.has(candidate.id));
+                stoppedAfter === null ? batched : batched.slice(0, batched.findIndex((candidate) => candidate.id === stoppedAfter) + 1);
+              missing.push(...requested.filter((candidate) => !delivered.has(candidate.id)));
               if (missing.length > 0) {
                 await assertProviderLeaseActive();
                 const recorded = await recordMissingMessageSources(
@@ -4036,7 +4255,7 @@ export const hydrateMessageBatch = async (
         throw error;
       } finally {
         const batchMs = performance.now() - batchStarted;
-        await releaseProviderLease(lock);
+        if (held) await releaseProviderLease(held.lock);
         // Missing sources stay recorded even if a later download or the requested body fails.
         // Submit after release, including the exceptional exit, before that error reaches the job.
         if (accountDeltaRequired) {

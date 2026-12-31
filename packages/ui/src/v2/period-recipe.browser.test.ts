@@ -4,7 +4,7 @@ import type { Browser, Page } from "playwright";
 import type { states } from "../../skills/k2b-ui/recipes/period-picker";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import { describeV2Page, measureV2Layout } from "./testing";
+import { describeV2Page, measureV2Layout, visibleTexts } from "./testing";
 
 let browser: Browser;
 let client: string;
@@ -80,19 +80,21 @@ test(
 );
 
 test(
-  "the report keeps the applied figures while editing, enforces 92 days and returns focus to its trigger",
+  "the report lists the invoices of the applied period while editing, enforces 92 days and returns focus to its trigger",
   () =>
     example("report", 390, async (page) => {
       const trigger = button(page, /^Change period,/);
-      const report = page.getByRole("region", { name: "Invoice amount" });
-      const before = await report.innerText();
-      expect(before).toContain("1,435.00");
-      expect(before).toContain("694.00");
+      const shown = () => visibleTexts(page.getByRole("listitem"));
+      const before = await shown();
+      expect(before.map((text) => text.match(/R-\d+/)?.[0])).toEqual(["R-0507", "R-0506", "R-0505", "R-0504", "R-0503", "R-0502"]);
       await button(page, /^Previous period/).tap();
       expect(await trigger.innerText()).toContain("1 Aug");
-      expect(await report.innerText()).toContain("478.00");
+      expect(await shown()).toEqual([expect.stringContaining("R-0501")]);
+      await button(page, /^Previous period/).tap();
+      await page.getByText("There are no invoices in this period.").waitFor();
       await button(page, /^Next period/).tap();
-      expect(await report.innerText()).toBe(before);
+      await button(page, /^Next period/).tap();
+      expect(await shown()).toEqual(before);
       await trigger.press("Enter");
       await option(page, "This year").click();
       await settled(page);
@@ -101,15 +103,14 @@ test(
       expect(await page.getByRole("dialog").getByRole("status").textContent()).toContain("At most 92 days");
       await button(page, "Cancel").click();
       await closed(page);
-      expect(await report.innerText()).toBe(before);
+      expect(await shown()).toEqual(before);
       expect(await trigger.evaluate((node) => node === document.activeElement)).toBe(true);
       await trigger.click();
       await option(page, "Today").press("Enter");
       await closed(page);
       expect(await trigger.innerText()).toContain("20 Dec 2026");
       expect(await button(page, "No later period").isDisabled()).toBe(true);
-      expect(await report.innerText()).toContain("168.00");
-      expect(await report.innerText()).toContain("1 invoice");
+      expect(await shown()).toEqual([expect.stringContaining("R-0512")]);
     }),
   15_000,
 );

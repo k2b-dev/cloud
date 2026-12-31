@@ -2048,7 +2048,10 @@ const everydayCommands = (t: Translate) => {
         }
         ctx.print("");
         if (message.plainText?.trim()) ctx.print(message.plainText);
-        else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
+        else if (message.hydrationStatus === "failed" && message.attachmentsState === "too_large") {
+          ctx.print(t({ en: "[The message is too large to load]", de: "[Die Nachricht ist zu groß zum Laden]" }));
+          return 1;
+        } else if (message.hydrationStatus === "failed" || message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED") {
           ctx.print(t({ en: "[Body could not be loaded]", de: "[Text konnte nicht geladen werden]" }));
           ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
           return 1;
@@ -2058,6 +2061,16 @@ const everydayCommands = (t: Translate) => {
               ? t({ en: "[No text body]", de: "[Kein Textinhalt]" })
               : t({ en: "[Body not loaded yet]", de: "[Text noch nicht geladen]" }),
           );
+        if (["complete", "body"].includes(message.hydrationStatus)) {
+          if (message.attachmentsState === "loading")
+            ctx.print(t({ en: "[Attachments are still loading]", de: "[Anhänge werden noch geladen]" }));
+          else if (message.attachmentsState === "too_large")
+            ctx.print(t({ en: "[Attachments are too large to load]", de: "[Anhänge sind zu groß zum Laden]" }));
+          else if (message.attachmentsState === "failed") {
+            ctx.print(t({ en: "[Attachments could not be loaded]", de: "[Anhänge konnten nicht geladen werden]" }));
+            ctx.print(`${t({ en: "Retry", de: "Erneut versuchen" })}: cld mail cat ${args.message} --mailbox ${mailbox.id} --retry`);
+          }
+        }
       },
     }),
     command("conversation update", {

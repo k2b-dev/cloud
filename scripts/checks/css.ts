@@ -336,7 +336,6 @@ export const rule: Rule = {
       "--assistant-context-box-accent", // AssistantChatContextBox.tsx: the app colour of a row's tile
       "--k2b-chart-height", // @k2b/ui Chart.tsx and ChartSnapshotView.tsx: the rendered chart height
       "--notebook-chart-height", // notebooks chart-blocks.ts: the height of a drawing taller than its frame
-      "--spaces-calendar-color", // Spaces calendar EventDetail.tsx and AgendaList.tsx: the color of each item's calendar
       "--annotation-color", // Notebooks lib/editor/annotations.ts and NotePreview: the person color of a commented passage
       "--ai-code-live-lines", // ai/chat/code-steps.tsx: the lines a Code file Gustav still writes will show once written
       "--cloud-search-end", // blocks/search-toggle.tsx: how far an opened table search may reach from the head's end

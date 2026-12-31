@@ -45,6 +45,14 @@ import { mailingListMetadata } from "./mailing-list-metadata";
 import type { OpenRange } from "./message-blobs";
 import { parseMessageProtocolFacts } from "./message-protocol";
 import { missingMessageTextSql, repairMessageText } from "./message-text-repair";
+import {
+  areAttachmentsStored,
+  attachmentsNotLoaded,
+  isMessageTextStored,
+  type MessageAttachmentsState,
+  messageAttachmentsState,
+  readableHydrationStatus,
+} from "./message-text-state";
 import { OUTBOX_MAX_ATTEMPTS } from "./outbound-delivery";
 import { type MessageRemoteContent, resolveMessagesRemoteContent } from "./remote-content";
 import { assessMessages, attachmentsBlocked, messageLinksDisabled } from "./security";
@@ -883,7 +891,9 @@ export type MessageSummary = {
   to: Array<{ name: string | null; address: string }>;
   flags: string[];
   keywords: string[];
+  /** `body` as soon as the text is stored; `attachmentsState` says whether the attachments are, too. */
   hydrationStatus: string;
+  attachmentsState: MessageAttachmentsState;
   remoteAvailable: boolean;
   folderId: string | null;
 };
@@ -901,6 +911,10 @@ type DbMessageSummary = {
   flags: string[] | null;
   keywords: string[] | null;
   hydration_status: string;
+  hydration_attempt: number;
+  hydration_error_code: string | null;
+  text_stored: boolean;
+  attachments_stored: boolean;
   remote_available: boolean;
   remote_message_ref_id: string | null;
   folder_id: string | null;
@@ -918,7 +932,13 @@ const mapMessageSummary = (row: DbMessageSummary): MessageSummary => ({
   to: parseJsonArray(row.to_addresses),
   flags: row.flags ?? [],
   keywords: row.keywords ?? [],
-  hydrationStatus: row.hydration_status,
+  hydrationStatus: readableHydrationStatus({ hydrationStatus: row.hydration_status, textStored: row.text_stored }),
+  attachmentsState: messageAttachmentsState({
+    attachmentsStored: row.attachments_stored,
+    hydrationStatus: row.hydration_status,
+    hydrationAttempt: row.hydration_attempt,
+    hydrationErrorCode: row.hydration_error_code,
+  }),
   remoteAvailable: row.remote_available,
   folderId: row.folder_id,
 });
@@ -936,6 +956,10 @@ const messageSummarySelect = () => sql`
   COALESCE(placement.flags, ARRAY[]::text[]) AS flags,
   COALESCE(placement.keywords, ARRAY[]::text[]) AS keywords,
   mc.hydration_status,
+  mc.hydration_attempt,
+  mc.hydration_error_code,
+  ${isMessageTextStored(sql`mc`)} AS text_stored,
+  ${areAttachmentsStored(sql`mc`)} AS attachments_stored,
   placement.remote_message_ref_id,
   placement.folder_id,
   EXISTS (
@@ -1210,7 +1234,6 @@ const messageDetailSelect = () => sql`
   mc.size_bytes,
   mc.plain_text,
   mc.sanitized_html,
-  mc.hydration_error_code,
   ${missingMessageTextSql()} AS text_repair_needed,
   CASE WHEN mc.source_blob_id IS NOT NULL
     THEN EXISTS (
@@ -1501,6 +1524,10 @@ export const openAttachment = async ({
       object_id: string | null;
       object_bucket: string | null;
       copy_error: string | null;
+      loaded: boolean;
+      hydration_status: string;
+      hydration_attempt: number;
+      hydration_error_code: string | null;
     }[]
   >`
     SELECT
@@ -1510,10 +1537,11 @@ export const openAttachment = async ({
       blob.content_hash,
       blob.byte_length,
       blob.chunk_size,
-      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error
+      blob.chunk_count, blob.object_id, blob.object_bucket, blob.copy_error,
+      blob.complete AS loaded, mc.hydration_status, mc.hydration_attempt, mc.hydration_error_code
     FROM mail.attachments a
     JOIN mail.message_contents mc ON mc.id = a.message_id
-    JOIN mail.message_part_blobs blob ON blob.id = a.blob_id AND blob.complete = true
+    JOIN mail.message_part_blobs blob ON blob.id = a.blob_id
     WHERE a.id = ${attachmentId}::uuid
       AND a.message_id = ${messageId}::uuid
       AND mc.mailbox_id = ${params.mailboxId}::uuid
@@ -1526,6 +1554,15 @@ export const openAttachment = async ({
     const blocked = await messageLinksDisabled(params.mailboxId, messageId);
     if (!blocked.ok) return blocked;
     if (blocked.data) return attachmentsBlocked();
+  }
+  if (!attachment.loaded) {
+    const state = messageAttachmentsState({
+      attachmentsStored: attachment.hydration_status === "complete",
+      hydrationStatus: attachment.hydration_status,
+      hydrationAttempt: attachment.hydration_attempt,
+      hydrationErrorCode: attachment.hydration_error_code,
+    });
+    return state === "complete" ? fail(err.notFound("Attachment")) : attachmentsNotLoaded(state);
   }
   const total = Number(attachment.byte_length);
   if (

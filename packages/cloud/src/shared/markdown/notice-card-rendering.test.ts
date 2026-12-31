@@ -87,6 +87,29 @@ describe("Markdown info blocks", () => {
     expect(html).toBe("<p>Vor dem Löschen</p><div><p>Das lässt sich nicht rückgängig machen.</p>\n</div>");
   });
 
+  test("a quote with any word is the same callout, and nothing in its word or title becomes HTML", () => {
+    for (const [word, title] of [
+      ["NOTE", undefined],
+      ["recipe", "Pancakes"],
+      ["important", undefined],
+      ["tip", '"><svg class="k2b-callout__icon" onload="alert(1)"><path d="M0 0"/></svg><script>alert(1)</script>'],
+      ["caution", `<b style="color:red" data-tone="info">${"x".repeat(10_000)}`],
+    ] as const) {
+      const source = `> [!${word}]${title ? ` ${title}` : ""}\n> Body`;
+      const html = renderMarkdownSync(source);
+      // The serializer writes a quotation mark in text as it is.
+      expect(html).toBe(renderMarkdownInfoBlock({ type: "note", word, title, bodyHtml: "<p>Body</p>\n" }).replaceAll("&quot;", '"'));
+      expect(html.match(/<(?:svg|aside|script|b)\b/g)).toEqual(["<aside", "<svg"]);
+    }
+  });
+
+  test("email shows a quote with a word as its heading and text", () => {
+    const email = (source: string) => sanitizeEmailHtml(renderMarkdownSync(source, { links: "plain", output: "email" }));
+    expect(email("> [!recipe] Pancakes\n> Mix.")).toBe("<p>Pancakes</p><div><p>Mix.</p>\n</div>");
+    expect(email("> [!recipe]\n> Mix.")).toBe("<p>Recipe</p><div><p>Mix.</p>\n</div>");
+    expect(email("> Quoted")).toContain("<blockquote>");
+  });
+
   test("standard and plain-link rendering produce the same block", () => {
     const source = ":::info Who can delete\nOnly **managers**.\n:::";
     const expected = renderMarkdownSync(source);

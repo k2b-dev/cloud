@@ -116,8 +116,8 @@
   background: var(--k2-blue-tint);
 }
 /* the column lines of the mockup's table: barely there */
-.nb-ad-row > * + *,
-.nb-ad-th > * + * {
+.nb-ad-row > :where(:not(:first-child)),
+.nb-ad-th > :where(:not(:first-child)) {
   box-shadow: inset 1px 0 0 var(--k2-line-subtle);
   align-self: stretch;
   display: flex;
@@ -168,7 +168,7 @@
   box-shadow: 0 0 0 2px var(--k2-surface, #fff);
   border-radius: 50%;
 }
-.nb-ad-stack > * + * {
+.nb-ad-stack > :where(:not(:first-child)) {
   margin-left: -3px;
 }
 .nb-ad-more {

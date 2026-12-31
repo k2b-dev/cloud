@@ -56,6 +56,21 @@ Text
   expect(outlineOf(null)).toEqual([]);
 });
 
+test("headings and tasks in a notice count alike in both forms", () => {
+  const body = "## Inside\n- [x] Mix\n- [ ] Bake";
+  const text = (notice: string) => `## Cook\n- [ ] Shop\n\n${notice}\n\n## Outside`;
+  const [old, quote] = [text(`:::note\n${body}\n:::`), text(`> [!recipe]\n${body.replace(/^/gm, "> ")}`)];
+  for (const partsIn of [
+    (md: string) => partsOf(drawnInEditor(md)),
+    (md: string) => renderNotebookBook({ markdown: md, notebookId: "ABC123", locale: "en" }).parts,
+  ]) {
+    const outline = (md: string) =>
+      outlineSections(md, extractHeadingLines(md), partsIn(md).tasks).map(({ text, tasks }) => ({ text, tasks }));
+    expect(outline(quote)).toEqual(outline(old));
+    expect(outline(quote).map(({ text }) => text)).toEqual(["Cook", "Outside"]);
+  }
+});
+
 /** Headings as people write them, with what the drawn one says. */
 const WRITTEN: [source: string, words: string][] = [
   ["## snake_case_name", "snake_case_name"],

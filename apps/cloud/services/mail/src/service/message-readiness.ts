@@ -1,10 +1,22 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { fail, type Result } from "@k2b/stdlib";
+import { type HydrationFailure, mailErrorMessages } from "../mail-error-messages";
+import type { MessageAttachmentsState } from "./message-text-state";
 
 /** Leaves 15 seconds of the query budget for transport and the final authorized read. */
 const WAIT_MS = 30_000;
-export async function waitForMessageHydration<T extends { hydrationStatus: string }>(options: {
+type ReadableMessage = { hydrationStatus: string; attachmentsState: MessageAttachmentsState };
+
+const hydrationFailure = ({ hydrationStatus, attachmentsState }: ReadableMessage): HydrationFailure => {
+  const tooLarge = attachmentsState === "too_large";
+  if (hydrationStatus === "body") return tooLarge ? "attachments_too_large" : "attachments_failed";
+  return tooLarge ? "message_too_large" : "message_failed";
+};
+
+export async function waitForMessageHydration<T extends ReadableMessage>(options: {
   read: (afterWait: boolean) => Promise<Result<T>>;
+  /** Whether the message has what the caller waits for. */
+  ready: (message: T) => boolean;
   terminal: () => Promise<boolean>;
   signal: AbortSignal;
   now?: () => number;
@@ -18,13 +30,16 @@ export async function waitForMessageHydration<T extends { hydrationStatus: strin
     options.signal.throwIfAborted();
     const result = await options.read(afterWait);
     options.signal.throwIfAborted();
-    if (!result.ok || result.data.hydrationStatus === "complete") return result;
-    if (await options.terminal())
+    if (!result.ok || options.ready(result.data)) return result;
+    if (await options.terminal()) {
+      const reason = hydrationFailure(result.data);
       return fail({
         code: "MAIL_MESSAGE_HYDRATION_FAILED",
-        message: "Message content could not be loaded. Retry hydration in Mail before running this handler again.",
+        message: mailErrorMessages.resolve(["en"]).t.messageNotLoaded({ reason }),
         status: 409,
+        reason,
       });
+    }
     const remaining = end - now();
     if (remaining <= 0) return result;
     afterWait = true;

@@ -8,7 +8,7 @@ import type { FieldSuggestionProps, ValueFieldProps } from "./field-contract";
 import { commitFieldValue, resolveMaybeAccessor } from "./field-contract";
 import { useFieldSuggestion } from "./field-suggestion-slot";
 import { useInputMessages } from "./input-messages";
-import { MarkdownEditor } from "./markdown/MarkdownEditor";
+import { MarkdownField } from "./markdown/MarkdownField";
 
 export type TextInputProps = Omit<
   JSX.InputHTMLAttributes<HTMLInputElement>,
@@ -248,7 +248,7 @@ export function TextInput(props: TextInputProps): JSX.Element {
         </Field>
       }
     >
-      <MarkdownEditor
+      <MarkdownField
         class={local.class}
         label={local.label}
         description={local.description}

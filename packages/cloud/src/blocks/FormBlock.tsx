@@ -1,7 +1,11 @@
 import { protectUnsavedInput } from "@k2b/ssr/nav";
-import { Button, CheckboxCard, ChoiceList, NumberInput, prompts, TextInput } from "@k2b/ui";
+import { dates } from "@k2b/stdlib";
+import { Button, CheckboxCard, ChoiceList, createTypedFields, NumberInput, prompts, TextInput } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import type { ViewFormReply } from "../contracts/view-forms";
+import type { FormDateField } from "./FormDateField";
+import { formTimeStyle } from "./form-dates";
 import { formWords } from "./form-messages";
 import {
   FORM_ERROR_KEY,
@@ -21,8 +25,12 @@ type Review = Extract<ViewFormReply, { status: "review" }>;
  * the form first.
  */
 type Phase = "editing" | "sending" | "review" | "confirming" | "done" | "expired" | "unknown";
-/** What the foot says after an answer that leaves the form open. */
-type Feedback = "check" | "changed" | "failed";
+/**
+ * What the foot says after an answer that leaves the form open. `corrected` says nothing: in a form with a date it keeps
+ * the room of `check` until the form is sent again, because a date is corrected by the very press on the button beside
+ * these words.
+ */
+type Feedback = "check" | "corrected" | "changed" | "failed";
 
 /** Nothing more happens to the form; an unclear outcome still asks for the person's attention. */
 const final = (status: string) => status === "done" || status === "expired" || status === "unknown";
@@ -84,7 +92,15 @@ const lines = (value: string) =>
  * at once. A submission that needs approval shows Cloud's approval card in place; declining returns to the fields with
  * every value kept. Fields stay as the person left them after any answer that does not close the form.
  */
-export function FormBlock(props: { block: ViewForm; locale: string; timeZone: string; host?: ViewFormHost; readOnly?: boolean }) {
+export function FormBlock(props: {
+  block: ViewForm;
+  locale: string;
+  timeZone: string;
+  host?: ViewFormHost;
+  readOnly?: boolean;
+  /** Draws the date fields. Whoever loads the form hands it over, so a form without them never loads their code. */
+  dateField: typeof FormDateField | undefined;
+}) {
   const words = () => formWords(props.locale);
   const initial = initialValues(props.block);
   const pairs = paired(props.block.fields);
@@ -102,13 +118,18 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const [summary, setSummary] = createSignal<string>();
   const [focused, setFocused] = createSignal(false);
   const [Approval, setApproval] = createSignal<ViewFormApproval>();
+  /** A date field keeps text it cannot take, and a day without its time: such text is no value, so the field is asked. */
+  const typed = createTypedFields();
+  const dateFields = new Set<{ reset: () => void }>();
   let root: HTMLFormElement | undefined;
   let submitButton: HTMLButtonElement | undefined;
 
   const hostState = () => (props.host ? (props.host.state ?? "open") : "superseded");
   const open = () => hostState() === "open" && !props.readOnly;
   const locked = () => !open() || phase() !== "editing";
-  const dirty = createMemo(() => props.block.fields.some((field) => !sameValue(values()[field.name] ?? null, initial[field.name] ?? null)));
+  const dirty = createMemo(
+    () => typed.pending() || props.block.fields.some((field) => !sameValue(values()[field.name] ?? null, initial[field.name] ?? null)),
+  );
   const busy = () => phase() === "sending" || phase() === "confirming";
   const settled = () => final(phase());
   /** The place keeps this view while the form is in use, also while a request runs, a review waits or its outcome is unclear. */
@@ -131,10 +152,29 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   });
 
   const number = (value: number) => value.toLocaleString(props.locale);
+  /** A limit of a date field as the field itself writes it. A time is entered in whole minutes, so an earliest one rounds up. */
+  const limit = (field: Extract<ViewFormField, { kind: "date" | "datetime" }>, value: string, earliest: boolean) => {
+    if (field.kind === "date") return dates.formatDate(value, { locale: props.locale, timeZone: "UTC", style: "numeric" });
+    const minutes = Date.parse(value) / 60_000;
+    return new Intl.DateTimeFormat(props.locale, {
+      timeZone: props.timeZone,
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      ...formTimeStyle(props.locale),
+    }).format((earliest ? Math.ceil(minutes) : Math.floor(minutes)) * 60_000);
+  };
   const errorText = (field: ViewFormField): string | undefined => {
     const error = errors()[field.name];
     if (!error) return undefined;
     const t = words();
+    if (field.kind === "date" || field.kind === "datetime") {
+      // A day without its time is not empty; the field itself says what is missing.
+      if (error === "required") return typed.pending(field.name) ? undefined : t.formRequired;
+      if (error === "too_small" && field.min !== undefined) return t.formTooEarly({ value: limit(field, field.min, true) });
+      if (error === "too_large" && field.max !== undefined) return t.formTooLate({ value: limit(field, field.max, false) });
+      return t.formDate;
+    }
     const unit = field.kind === "number" && field.unit ? ` ${field.unit}` : "";
     switch (error) {
       case "required":
@@ -169,8 +209,11 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     setValues((current) => ({ ...current, [name]: value }));
     // After the first try every field says at once whether it is right now.
     if (checked()) setErrors(check(values()));
-    if (feedback() === "check" && Object.keys(errors()).length === 0) setFeedback(undefined);
   };
+  createEffect(() => {
+    if (feedback() === "check" && Object.keys(errors()).length === 0 && !typed.pending())
+      setFeedback(props.block.fields.some((field) => field.kind === "date" || field.kind === "datetime") ? "corrected" : undefined);
+  });
   const focusField = (name: string | undefined) => {
     const place = name
       ? [...(root?.querySelectorAll("[data-field]") ?? [])].find((element) => element.getAttribute("data-field") === name)
@@ -181,9 +224,10 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const showErrors = (found: Record<string, FormFieldError>, focus = true) => {
     setErrors(found);
     setChecked(true);
-    const first = props.block.fields.find((field) => found[field.name]);
+    const first = props.block.fields.find((field) => found[field.name] || typed.pending(field.name));
     setFeedback(first ? "check" : "changed");
-    if (focus) queueMicrotask(() => focusField(first?.name));
+    // A date field that refuses its text already took the focus, at the part that is wrong or missing.
+    if (focus && !(first && typed.pending(first.name))) queueMicrotask(() => focusField(first?.name));
   };
 
   const answer = async (reply: ViewFormReply, focus: boolean) => {
@@ -233,11 +277,10 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     setPhase(sent.approved ? "confirming" : "sending");
     const reply = sent.reply ?? (await sent.settled);
     sent.reply = reply;
-    if (!shown) {
-      // Off the page: the place keeps the answer until the person comes back; what they entered is no draft any more.
-      if (draft && final(reply.status)) draft.values = undefined;
-      return;
-    }
+    // What the person entered is no draft any more.
+    if (draft && final(reply.status)) draft.values = draft.typed = undefined;
+    // Off the page: the place keeps the answer until the person comes back.
+    if (!shown) return;
     // Back to the fields, a review or its outcome stays with the place; an answer that opens the form again is over.
     if (progress && (reply.status === "invalid" || reply.status === "failed")) progress.sent = undefined;
     await answer(reply, focus);
@@ -258,8 +301,9 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   };
   const trySubmit = () => {
     if (locked() || !props.host) return;
+    const taken = typed.check();
     const found = check(values());
-    if (Object.keys(found).length) return showErrors(found);
+    if (!taken || Object.keys(found).length) return showErrors(found);
     setErrors({});
     void send();
   };
@@ -296,8 +340,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
       event.stopPropagation();
       return trySubmit();
     }
-    // Search owns dismissal for all cached drafts, even when focus is outside this form.
-    if (event.key !== "Escape" || !unsaved() || draft) return;
+    // Search owns dismissal for all cached drafts, even when focus is outside this form. An open calendar closes first.
+    if (event.key !== "Escape" || !unsaved() || draft || root?.querySelector('[aria-haspopup][aria-expanded="true"]')) return;
     event.preventDefault();
     event.stopPropagation();
     if (busy() || phase() === "review") return;
@@ -305,6 +349,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     void discard().then((confirmed) => {
       if (!confirmed || !root) return;
       setValues({ ...initial });
+      for (const field of dateFields) field.reset();
       setErrors({});
       setFeedback(undefined);
       (from?.isConnected ? from : root).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
@@ -324,7 +369,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
       required: field.required,
       disabled: !open(),
     });
-    const typed = () => ({ ...common(), readOnly: locked() || undefined });
+    const plain = () => ({ ...common(), readOnly: locked() || undefined });
     return (
       <div
         class="cloud-blocks__form-field"
@@ -336,7 +381,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
           <Match when={field.kind === "text" && field}>
             {(input) => (
               <TextInput
-                {...typed()}
+                {...plain()}
                 value={text()}
                 placeholder={input().placeholder}
                 maxLength={input().maxLength ?? 200}
@@ -347,7 +392,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
           <Match when={field.kind === "multiline" && field}>
             {(multi) => (
               <TextInput
-                {...typed()}
+                {...plain()}
                 multiline
                 lines={lines(String(initial[field.name] ?? ""))}
                 value={text()}
@@ -372,7 +417,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
           <Match when={field.kind === "number" && field}>
             {(numeric) => (
               <NumberInput
-                {...typed()}
+                {...plain()}
                 value={typeof value() === "number" ? (value() as number) : null}
                 min={numeric().min}
                 max={numeric().max}
@@ -385,6 +430,28 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                 suffix={numeric().unit}
                 onValueChange={(next) => set(field.name, next)}
               />
+            )}
+          </Match>
+          <Match when={(field.kind === "date" || field.kind === "datetime") && field}>
+            {(dated) => (
+              <typed.Fields name={field.name}>
+                <Dynamic
+                  component={props.dateField}
+                  field={dated()}
+                  value={text()}
+                  error={errorText(field)}
+                  locale={props.locale}
+                  timeZone={props.timeZone}
+                  disabled={!open()}
+                  readOnly={locked()}
+                  ref={(handle: { reset: () => void }) => dateFields.add(handle)}
+                  typed={draft?.typed?.[field.name]}
+                  onTyped={(texts: readonly string[], kept: boolean) => {
+                    if (draft) draft.typed = { ...draft.typed, [field.name]: kept || typed.pending(field.name) ? texts : [] };
+                  }}
+                  onValueChange={(next: string) => set(field.name, next)}
+                />
+              </typed.Fields>
             )}
           </Match>
           <Match when={field.kind === "choice" && field.mode === "one" && field}>
@@ -458,7 +525,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   };
 
   /** The foot's one line: the host's state first, then this form's own; with its tone and sign. */
-  const foot = (): { text?: string; tone?: "done" | "error"; icon?: string } => {
+  const foot = (): { text?: string; tone?: "done" | "error"; icon?: string; held?: boolean } => {
     const t = words();
     if (hostState() === "answered") return { text: t.formAnswered, tone: "done", icon: "ti ti-circle-check" };
     if (hostState() === "superseded") return props.host ? { text: t.formSuperseded, icon: "ti ti-history" } : {};
@@ -475,8 +542,9 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     }
     const current = feedback();
     if (!current) return {};
-    const text = current === "check" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
-    return { text, tone: "error", icon: "ti ti-alert-triangle" };
+    const text =
+      current === "check" || current === "corrected" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
+    return { text, tone: "error", icon: "ti ti-alert-triangle", held: current === "corrected" };
   };
 
   if (earlier) void follow(earlier, props.host?.progress, false);
@@ -509,7 +577,12 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         fallback={
           <Show when={props.host || foot().text}>
             <div class="cloud-blocks__choice-foot">
-              <span class="cloud-blocks__choice-state" role={foot().tone === "error" ? "alert" : "status"} data-tone={foot().tone}>
+              <span
+                class="cloud-blocks__choice-state"
+                role={foot().tone === "error" ? "alert" : "status"}
+                data-tone={foot().tone}
+                data-held={foot().held ? "" : undefined}
+              >
                 <Show when={foot().icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
                 {foot().text}
               </span>
@@ -534,17 +607,19 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         {(card) => {
           const Card = card();
           return (
-            <Card
-              review={review()!}
-              locale={props.locale}
-              timeZone={props.timeZone}
-              phase={phase() === "review" ? "open" : phase() === "done" ? "done" : "running"}
-              onConfirm={() => {
-                const current = review();
-                if (current && phase() === "review") void send(current.confirmation);
-              }}
-              onDecline={decline}
-            />
+            <div class="cloud-blocks__form-approval">
+              <Card
+                review={review()!}
+                locale={props.locale}
+                timeZone={props.timeZone}
+                phase={phase() === "review" ? "open" : phase() === "done" ? "done" : "running"}
+                onConfirm={() => {
+                  const current = review();
+                  if (current && phase() === "review") void send(current.confirmation);
+                }}
+                onDecline={decline}
+              />
+            </div>
           );
         }}
       </Show>
