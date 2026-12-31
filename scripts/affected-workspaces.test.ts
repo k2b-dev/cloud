@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   changedWorkspaces,
   fullSelection,
@@ -103,22 +103,35 @@ test("a critical path selects the full set, also inside a workspace that would s
   expect(changedWorkspaces(["apps/cloud/services/weather/src/x.ts"], dirs, more)).toEqual(["apps/cloud/services/weather"]);
 });
 
-test("the helpers that run the tests of every workspace select the full set, with everything they import beside them", () => {
+test("the helpers that run the tests of every workspace select the full set, with every file they import by path", () => {
   const seen = new Set<string>();
+  const packages = new Set<string>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
     seen.add(file);
-    for (const [, name] of readFileSync(join(workspaceRoot, "packages/ui/test", file), "utf8").matchAll(
-      /(?:from|import\() ?"\.\/([\w.-]+)"/g,
-    ))
-      visit(/\.tsx?$/.test(name!) ? name! : `${name}.ts`);
+    const code = readFileSync(join(workspaceRoot, file), "utf8");
+    for (const { path } of new Bun.Transpiler({ loader: file.endsWith("x") ? "tsx" : "ts" }).scanImports(code)) {
+      if (path.startsWith(".")) visit(relative(workspaceRoot, Bun.resolveSync(path, join(workspaceRoot, dirname(file)))));
+      else if (path.startsWith("@k2b/")) packages.add(path);
+    }
   };
-  for (const file of ["browser.ts", "dom.ts", "ssr-test-plugin.ts", "solid-dom-preload.ts", "solid-ssr-preload.ts"]) visit(file);
-  expect(seen).toContain("wait-guard.ts");
-  expect([...seen].filter((file) => !testRunnerFiles.match(`packages/ui/test/${file}`))).toEqual([]);
-  expect(select("packages/ui/test/browser.ts")).toBe("all");
-  // A test of @k2b/ui and its page are no helpers.
+  for (const name of ["browser.ts", "browser-warmup.ts", "dom.ts", "ssr-test-plugin.ts", "solid-dom-preload.ts", "solid-ssr-preload.ts"])
+    visit(`packages/ui/test/${name}`);
+  expect([...seen].filter((file) => !testRunnerFiles.match(file))).toEqual([]);
+  // The walk leaves the folder: these two decide how the tests of every workspace wait and clean up.
+  for (const file of [
+    "packages/ui/test/wait-guard.ts",
+    "packages/ui/src/v2/testing/settled.ts",
+    "packages/ui/src/internal/pending-loads.ts",
+  ]) {
+    expect(seen).toContain(file);
+    expect({ file, selected: select(file) }).toEqual({ file, selected: "all" });
+  }
+  // A package that a helper imports by its name is a dependency, which selects nothing.
+  expect([...packages]).toEqual(["@k2b/ssr"]);
+  // A test of @k2b/ui, its page and the rest of the source are no helpers.
   expect(select("packages/ui/test/browser.browser.test.ts", "packages/ui/test/v2-nav.demo.tsx")).toEqual(["packages/ui"]);
+  expect(select("packages/ui/src/v2/testing/index.ts", "packages/ui/src/internal/x.ts")).toEqual(["packages/ui"]);
 });
 
 test("names keep their spaces and umlauts, and only the release entry of a change selects nothing", () => {

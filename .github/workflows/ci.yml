@@ -26,12 +26,14 @@ name: CI
 # `mirror` job runs first and copies an image that is not mirrored yet.
 
 # A pull request runs the tests of the packages and applications that it changes;
-# the merge queue runs all tests on the exact merge result and merges only when
-# they passed (scripts/affected-workspaces.ts). The label `full-tests` makes the
-# next push of a pull request run everything. Setting it starts no run of its own:
-# that run would cancel one that may already do everything, and every other label
-# would start one too, whose skipped `gate` counts as passed on GitHub. main itself
-# is never re-verified here: main.yml starts straight from the push.
+# the merge queue runs all unit, WebKit, and integration tests on the exact merge
+# result and merges only when they passed (scripts/affected-workspaces.ts). The
+# jobs grids, mail-bm25, and runner-attacks keep a path filter there. The label
+# `full-tests` makes the next push of a pull request run everything. Setting it
+# starts no run of its own: that run would cancel one that may already do
+# everything, and every other label would start one too, whose skipped `gate`
+# counts as passed on GitHub. main itself is never re-verified here: main.yml
+# starts straight from the push.
 
 # A long-lived branch line/<name> can have a merge queue of its own. It runs the
 # same jobs with the same rules; which branch has a queue is a setting on GitHub.
@@ -162,7 +164,7 @@ jobs:
             if [[ "$(match "$shared|^packages/ui/|^apps/cloud/cli/|^apps/cloud/services/$app/")" == true ]]; then bundles+=("$app"); fi
           done
           # Unit, WebKit, and integration test what the selection names. Only a pull request selects partially:
-          # the merge queue and every other event test the full set, like nightly.yml.
+          # the merge queue and every other event test the full set.
           selection=$(printf '%s\n' "$changed" | bun scripts/affected-workspaces.ts --event "$EVENT") || selection=$(bun scripts/affected-workspaces.ts --all)
           printf '%s\n' "$selection" | tee -a "$GITHUB_OUTPUT"
           # WebKit runs when the selection holds browser tests; every full selection does.
@@ -1421,7 +1423,7 @@ jobs:
           if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi
           jq -e 'type == "object" and length > 0' <<<"$RESULTS" >/dev/null || { echo "The gate got no job results" >&2; exit 1; }
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # Outside a pull request everything is tested, so nothing lands on a partial selection.
+          # Outside a pull request every unit, WebKit, and integration test runs, so nothing lands on a partial selection.
           if [[ "$EVENT" != pull_request ]]; then
             jq -e '.changes.result != "success" or .changes.outputs.workspaces == "all"' <<<"$RESULTS" >/dev/null || { echo "This run tested only a part of the repository" >&2; exit 1; }
           fi

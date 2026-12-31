@@ -46,17 +46,23 @@ does not start a stop job. The `ci-gate` check enforces these rules.
 
 ### Which tests run when
 
-A pull request runs the tests of what it changes. The merge queue runs all
-tests on the result that lands, so no commit reaches `main` without them.
+A pull request runs the tests of what it changes. The merge queue runs all unit,
+WebKit, and integration tests on the result that lands, so no commit reaches
+`main` without them. Three test jobs are the exception, because they keep a path
+filter in the queue too: the Grids certification, `mail-bm25`, and
+`runner-attacks`. The integration tests of Grids run only in its certification.
 
-| Run | Unit, WebKit and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
+| Run | Unit, WebKit, and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
 | --- | --- | --- |
 | Pull request | The packages and applications with a changed file, the [suites kept for them](#suites-kept-for-a-shared-package), and the suites under `tests/` and `scripts/` | When Grids, Mail, or Runner itself changed |
 | Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
 | Draft pull request | None | None |
-| Merge queue | All | When the application or a shared input changed |
+| Merge queue | All | Only when their application or a shared input changed |
 | Workflow started by hand | All | All three |
-| Nightly run | All | Grids certification |
+| Nightly run | All integration tests, on three versions of PostgreSQL, and the first of 15 parts of the unit tests. WebKit runs only a few time budgets and the Chat smoke test | Grids certification |
+
+The nightly run does not repeat what a pull request left out. That is the task of
+the merge queue.
 
 A pull request to a branch `line/<name>` and the merge queue of that branch
 follow the same rows. The release pull request changes files outside every
@@ -79,8 +85,9 @@ The merge queue finds such a failure.
 - It changes a file outside every package and application, such as `bun.lock`,
   the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
   `skills/`. An entry in `.changeset/` does not count.
-- It changes a file in `packages/ui/test/` that runs the tests of every
-  package.
+- It changes a file of `packages/ui` that runs the tests of every package, such
+  as `test/browser.ts`, or a file that it imports by path. `testRunnerFiles` in
+  `scripts/affected-workspaces.ts` lists them.
 - It has the label `full-tests`.
 - The selection fails or finds no changed file.
 

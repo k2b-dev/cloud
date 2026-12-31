@@ -18,7 +18,7 @@
  * - a file outside every workspace: root configuration, the lockfile, `scripts/`, `tests/`, `patches/`, `.github/`, …;
  * - a critical path, which `factory.json` on main or in this checkout names; the checkout of a pull request to a line
  *   holds the list of the line, so both lists count, as in scripts/review-lock.ts;
- * - a file of `packages/ui/test/` that runs the tests of every workspace;
+ * - a file of `packages/ui` that runs the tests of every workspace (`testRunnerFiles`);
  * - no file at all, or when the selection fails, for example on a `factory.json` that cannot be read.
  * The label `full-tests` never gets here: the `changes` job then calls `--all`.
  *
@@ -74,9 +74,13 @@ export const testShardCounts = async (
   };
 };
 
-/** Helpers of `@k2b/ui` with which every workspace runs its tests, so a change here is a change to the test runner. */
+/**
+ * Helpers of `@k2b/ui` with which every workspace runs its tests, and the files that they import by path, also those in
+ * `src/`. A change here is a change to the test runner. What a helper imports by package name is a dependency as any
+ * other and selects nothing.
+ */
 export const testRunnerFiles = new Bun.Glob(
-  "packages/ui/test/{browser,browser-budget,browser-warmup*,dom,ownerless-*,solid-*,ssr-test-plugin,wait-guard}.{ts,tsx,txt}",
+  "packages/ui/{test/{browser,browser-budget,browser-warmup*,dom,map-dialog-fixture,ownerless-*,solid-*,ssr-test-plugin,wait-guard},src/v2/testing/settled,src/internal/pending-loads}.{ts,tsx,txt}",
 );
 
 const releaseEntry = /^\.changeset\/[^/]+\.md$/;
