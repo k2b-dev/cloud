@@ -223,6 +223,9 @@ export default function ModelDetail(props: {
     // an audio model hides fields it still sends
     revealField(Object.values(fields), () => setError({ title: t().saveFailed, reason: refusedWithName(t(), fields) }));
   };
+  let picture: HTMLDivElement | undefined;
+  /** What `ImageInput` says about a file it cannot take comes into view: at once for its type, else once it was read. */
+  const revealPicture = () => revealError(() => picture?.querySelector<HTMLElement>('[role="alert"]') ?? undefined);
   /** The classes and tools a model or a variant of it is set for. */
   const slotsOf = (model: Pick<AiModelDetailData, "variants">) =>
     (Object.keys(props.assignments) as AiModelSlot[]).filter((slot) =>
@@ -650,20 +653,21 @@ export default function ModelDetail(props: {
         </Show>
         <Show when={iconKind() === "image"}>
           <Field label={t().iconUpload} hint={t().iconUploadHint} error={refused().icon}>
-            <ImageInput
-              value={imageOf(draft().icon)}
-              accept="image/png,image/jpeg,image/webp,image/svg+xml"
-              disabled={saving()}
-              transform={async (file) => {
-                try {
-                  return await readImage(file);
-                } catch (failure) {
-                  refuse({ icon: t().iconUploadFailed });
-                  throw failure;
-                }
-              }}
-              onChange={(dataUrl) => update({ icon: dataUrl ? { kind: "image", dataUrl } : { kind: "provider" } })}
-            />
+            {/* ImageInput says itself, in a line under its button, that it cannot take a file. That line has its room from
+                the start (48 px of preview, 4 px, a line of 16 px), and the page does not say the same again. */}
+            <div ref={picture} style={{ "min-height": "68px" }} onChange={revealPicture}>
+              <ImageInput
+                value={imageOf(draft().icon)}
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                disabled={saving()}
+                transform={(file) => {
+                  // what the server said about the picture before does not hold for the next one
+                  setRefused(({ icon: _, ...others }) => others);
+                  return readImage(file).finally(revealPicture);
+                }}
+                onChange={(dataUrl) => update({ icon: dataUrl ? { kind: "image", dataUrl } : { kind: "provider" } })}
+              />
+            </div>
           </Field>
         </Show>
         <Field

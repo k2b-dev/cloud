@@ -601,3 +601,75 @@ for (const [size, lang] of [
     expect(errors).toEqual([]);
   });
 }
+
+for (const width of [1440, 390])
+  for (const lang of ["en", "de"] as const)
+    test(`at ${width} px, ${lang}: a picture for an icon that is refused has one message, and nothing moves`, async () => {
+      const t = aiAreaMessages.resolve([lang]).t;
+      await page.route("**/api/admin/core/ai/models/gpt-oss-120b", respond);
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fixture.url}?locale=${lang}&sec=providers&p=cortecs&m=gpt-oss-120b`);
+      await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+      const detail = page.locator(".k2-pane[data-detail]").last();
+      await detail.getByRole("radio", { name: t.iconUpload }).check();
+      const picture = detail.locator(".k2-field", { has: page.locator('input[type="file"]') });
+      const alerts = picture.getByRole("alert");
+      const pick = (name: string, mimeType: string, buffer: Buffer) =>
+        picture.locator('input[type="file"]').setInputFiles({ name, mimeType, buffer });
+      /** The field of the picture and the field under it. */
+      const places = async () => {
+        await settled(page);
+        return picture.evaluate((element) =>
+          [element, element.nextElementSibling!].map((part) => {
+            const box = part.getBoundingClientRect();
+            return [box.top, box.height].map(Math.round).join(" ");
+          }),
+        );
+      };
+      await picture.evaluate((element) => element.scrollIntoView({ block: "center" }));
+      const before = await places();
+      const said = async () => ({ alerts: await alerts.count(), places: await places() });
+
+      // a file without a picture, and a file of another type
+      await pick("a.png", "image/png", Buffer.from("no picture"));
+      await alerts.first().waitFor();
+      expect(await said()).toEqual({ alerts: 1, places: before });
+      const drawn = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>');
+      await pick("a.svg", "image/svg+xml", drawn);
+      await picture.locator("img").waitFor();
+      expect(await said()).toEqual({ alerts: 0, places: before });
+      await pick("a.txt", "text/plain", Buffer.from("no picture"));
+      await alerts.first().waitFor();
+      expect(await said()).toEqual({ alerts: 1, places: before });
+
+      // the button stands at the lower edge, so the line under it is out of sight until the page scrolls
+      for (const [name, type] of [
+        ["a.png", "image/png"],
+        ["a.txt", "text/plain"],
+      ] as const) {
+        await pick("a.svg", "image/svg+xml", drawn);
+        await alerts.first().waitFor({ state: "detached" });
+        await picture
+          .getByRole("button")
+          .first()
+          .evaluate((element) => element.scrollIntoView({ block: "end" }));
+        await pick(name, type, Buffer.from("no picture"));
+        await alerts.first().waitFor();
+        expect({ name, seen: await inSight(alerts.first()) }).toEqual({ name, seen: true });
+      }
+
+      // the server refuses the picture, and the next one takes its message away
+      await pick("a.svg", "image/svg+xml", drawn);
+      await alerts.first().waitFor({ state: "detached" });
+      answer = refusal("Malformed image.", 422, "MALFORMED_IMAGE");
+      await detail.getByRole("button", { name: t.save, exact: true }).filter({ visible: true }).first().click();
+      await alerts.getByText(t.iconUploadFailed).waitFor();
+      await picture.scrollIntoViewIfNeeded();
+      expect((await said()).alerts).toBe(1);
+      expect((await places()).map((place) => place.split(" ")[1])).toEqual(before.map((place) => place.split(" ")[1]));
+      await pick("a.png", "image/png", Buffer.from("no picture"));
+      await alerts.getByText(t.iconUploadFailed).waitFor({ state: "detached" });
+      await alerts.first().waitFor();
+      expect((await said()).alerts).toBe(1);
+      expect(errors).toEqual([]);
+    });
