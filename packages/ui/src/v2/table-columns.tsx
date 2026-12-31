@@ -12,8 +12,9 @@ import {
   tableRules,
   tableWidths,
   type Widths,
+  widestWidth,
 } from "./table-distribution";
-import { breakpoint, type TableLayout } from "./table-layout";
+import { type TableLayout, widthRange } from "./table-layout";
 import { columnPx, type Width } from "./types";
 
 type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
@@ -85,12 +86,21 @@ export function createTableColumns<T>(
 ) {
   const columns = createMemo(() => {
     const model = layout();
-    return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
+    // every column the person did not hide, also one that shows only where the table is narrow
+    return model ? model.columns().filter((column) => model.from(column.id) !== undefined) : list();
   });
   /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
   const from = (column: Column<T>) => {
     const model = layout();
-    return model ? model.from(column.id ?? "") || undefined : column.from;
+    if (model) return model.from(column.id ?? "") || undefined;
+    // With `below`, the table's own rules show the column again in a narrow pane, so they also take over its `drop`.
+    const range = widthRange(column);
+    return (range.below === undefined ? column.from : range.from) || undefined;
+  };
+  /** The width from which a column is gone again (`Column.below`). */
+  const below = (column: Column<T>) => {
+    const model = layout();
+    return model ? model.below(column.id ?? "") : widthRange(column).below;
   };
   const sized = createMemo((): SizedColumn[] => {
     const model = layout();
@@ -101,7 +111,8 @@ export function createTableColumns<T>(
       id: (model && column.id) || String(index),
       width: column.width,
       rest: column === named,
-      from: (model ? from(column) : breakpoint(column)) || undefined,
+      from: (model ? from(column) : widthRange(column).from) || undefined,
+      below: below(column),
     }));
   });
   // The widths the lines gave the columns of a table that keeps none; they last while the table stands.
@@ -143,7 +154,7 @@ export function createTableColumns<T>(
             },
           });
         }
-        if (!right?.from) break;
+        if (!right?.from && !right?.below) break;
       }
     });
     return { pairs, after };
@@ -152,11 +163,11 @@ export function createTableColumns<T>(
     columns,
     sized,
     from,
+    below,
     /** Whether the widths need rules of their own, because columns leave with the width. */
     ruled: () => layout() !== undefined || hasSteps(sized()),
     /** The room the table asks for by itself, where columns without a width share it. */
-    shared: () =>
-      sharesRoom(sized()) ? `${reserved() + sized().reduce((sum, { width }) => sum + columnPx(width ?? OPEN_WIDTH), 0)}px` : undefined,
+    shared: () => (sharesRoom(sized()) ? `${reserved() + widestWidth(sized())}px` : undefined),
     rules: (id: string) => tableRules(id, sized(), widths(), reserved(), layout() !== undefined),
     widths: () => tableWidths(sized(), widths(), reserved()),
     pair: (i: number) => pairs().pairs.get(i),

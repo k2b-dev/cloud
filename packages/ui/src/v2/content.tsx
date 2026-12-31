@@ -1635,6 +1635,12 @@ export type Column<T> = {
   /** Show this supplementary column from this pane width in CSS pixels. Keep the primary and rest columns visible. */
   from?: number;
   /**
+   * The counterpart of `from`: show this column only below this pane width in CSS pixels; at exactly this width it is
+   * gone. With the same number in both, one of the two forms shows at every width. A column with both shows between
+   * them, and none when `below` is not larger than `from`. A table that no pane holds counts as wide.
+   */
+  below?: number;
+  /**
    * The rows can be sorted by this column: its head is pressed to sort. Give the address of the page sorted so
    * (`href`, which reload, back and links keep; with `onNavigate` it opens in place) or a deed (`onSort`). The app
    * decides the order a press leads to, such as the other direction when the column is the sorted one; `tableOrder` supplies
@@ -3226,7 +3232,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const spares = createMemo(() =>
     columns().flatMap((column) => {
       const from = personal.from(column);
-      return [...(from ? [String(from)] : []), ...(!layout() && column.drop ? ["drop"] : [])];
+      const below = personal.below(column);
+      // with `below`, `from` stands for `drop` too (`createTableColumns`), so the column takes one place, not two
+      return [
+        ...(from ? [String(from)] : []),
+        ...(below ? [`below-${below}`] : []),
+        ...(!layout() && column.drop && !below ? ["drop"] : []),
+      ];
     }),
   );
   // A table with a phone form also takes it where its pane is narrower than its declared columns, not only below
@@ -3369,6 +3381,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             data-align={column.align}
             data-drop={!layout() && column.drop ? "" : undefined}
             data-from={personal.from(column)}
+            data-below={personal.below(column)}
             data-sticky={firstSticky(columnIndex())}
             style={firstSticky(columnIndex()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
           >
@@ -3573,6 +3586,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   // a column that drops leaves its width too, so the cells after it keep theirs
                   data-drop={!layout() && column.drop ? "" : undefined}
                   data-from={personal.from(column)}
+                  data-below={personal.below(column)}
                   style={{ width: `var(--k2-preview, var(--k2-col-${index()}, auto))` }}
                 />
               )}
@@ -3621,6 +3635,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     data-edit-column={hasEditor(column) ? column.id : undefined}
                     data-drop={!layout() && column.drop ? "" : undefined}
                     data-from={personal.from(column)}
+                    data-below={personal.below(column)}
                     data-after-grip={personal.after(index()) ? "" : undefined}
                     data-sticky={firstSticky(index())}
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
@@ -3849,6 +3864,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                     data-edit-column={hasEditor(column) ? column.id : undefined}
                                     data-drop={!layout() && column.drop ? "" : undefined}
                                     data-from={personal.from(column)}
+                                    data-below={personal.below(column)}
                                     data-sticky={firstSticky(columnIndex())}
                                     data-tree-cell={inTree && columnIndex() === 0 ? "" : undefined}
                                     data-expand-cell={unfolds() && columnIndex() === 0 ? "" : undefined}

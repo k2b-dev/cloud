@@ -94,6 +94,17 @@ export function breakpoint({ from, drop }: { from?: number; drop?: boolean }) {
   return Math.max(drop ? 480 : 0, from !== undefined && Number.isFinite(from) ? from : 0);
 }
 
+/** A column shows from `from` px on (0: from the start) and, with `below`, only under that width. */
+export type WidthRange = { from: number; below?: number };
+
+export function widthRange(column: { from?: number; below?: number; drop?: boolean }): WidthRange {
+  const from = breakpoint(column);
+  const { below } = column;
+  if (below === undefined || !Number.isFinite(below)) return { from };
+  // No width lies between the two: the column shows only under 1 px, which is never.
+  return below > from ? { from, below } : { from: 0, below: 1 };
+}
+
 function normalize<T>(columns: readonly LayoutColumn<T>[], input: TableLayoutValue): TableLayoutValue {
   const widths: [string, number][] = [];
   const hidden: string[] = [];
@@ -108,7 +119,7 @@ function normalize<T>(columns: readonly LayoutColumn<T>[], input: TableLayoutVal
     }
     if (hideable === false) continue;
     if (hide.has(id)) hidden.push(id);
-    else if (show.has(id) && breakpoint(column)) shown.push(id);
+    else if (show.has(id) && (breakpoint(column) || widthRange(column).below !== undefined)) shown.push(id);
   }
   // A change of schema may remove every column the person had left visible.
   if (hidden.length === columns.length) hidden.shift();
@@ -176,26 +187,30 @@ export function createTableLayout<T>(options: Options<T>) {
   const thresholds = createMemo(() => {
     const hidden = new Set(value().hidden);
     const shown = new Set(value().shown);
-    const steps = new Map<string, number>();
-    let first: string | undefined;
-    let least = Infinity;
+    const steps = new Map<string, WidthRange>();
     for (const column of columns()) {
       const { id, hideable } = column;
-      if (hidden.has(id)) continue;
-      const threshold = hideable === false || shown.has(id) ? 0 : breakpoint(column);
-      steps.set(id, threshold);
-      if (threshold < least) {
-        first = id;
-        least = threshold;
+      if (!hidden.has(id)) steps.set(id, hideable === false || shown.has(id) ? { from: 0 } : widthRange(column));
+    }
+    // Even when only supplementary columns remain, one must survive at every width: where none would show, the next
+    // one starts earlier, and behind the last one the one that reaches farthest stays.
+    let reach = 0;
+    let last: WidthRange | undefined;
+    for (const range of [...steps.values()].sort((a, b) => a.from - b.from)) {
+      if (range.from > reach) range.from = reach;
+      const end = range.below ?? Infinity;
+      if (end > reach) {
+        reach = end;
+        last = range;
       }
     }
-    // Even when only supplementary columns remain, one must survive at the narrowest width.
-    if (first !== undefined) steps.set(first, 0);
+    if (reach < Infinity) delete last?.below;
     return steps;
   });
   const visible = (column: LayoutColumn<T>, width = space()) => {
-    const threshold = thresholds().get(column.id);
-    return threshold !== undefined && (threshold === 0 || width === undefined || width >= threshold);
+    const range = thresholds().get(column.id);
+    if (!range) return false;
+    return width === undefined || (width >= range.from && (range.below === undefined || width < range.below));
   };
   const show = (id: string, on: boolean) => {
     const column = columns().find((candidate) => candidate.id === id);
@@ -215,6 +230,9 @@ export function createTableLayout<T>(options: Options<T>) {
   const retry = () => {
     if (unsaved()) change(value());
   };
-  const from = (id: string) => thresholds().get(id);
-  return { key: options.key, columns, value, visible, from, show, resize, reset: () => change({}), retry, unsaved, measure, space };
+  /** The width from which a column shows; `undefined` for one the person hid. */
+  const from = (id: string) => thresholds().get(id)?.from;
+  /** The width below which a column shows; `undefined` for one without such a limit. */
+  const below = (id: string) => thresholds().get(id)?.below;
+  return { key: options.key, columns, value, visible, from, below, show, resize, reset: () => change({}), retry, unsaved, measure, space };
 }

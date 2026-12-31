@@ -436,7 +436,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. `below` is the counterpart of `from`: the column shows only under that width of its pane and is gone from exactly that width on, so `{ title: "Amount", below: 900 }` gives way to `{ title: "We receive", from: 900 }` and `{ title: "We pay", from: 900 }`, with the same `sort` for both forms. A column with both shows between the two numbers, and never when `below` is not larger than `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
 
 **The free width.** The column that opens the row takes the free width. All other columns keep the width you declare. These rules decide in every table, already in the first picture from the server:
 
@@ -446,7 +446,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | None has `rest`, one or more have `wrap` | The first one with `wrap`. |
 | None has `rest` or `wrap` | The first column whose width is not `{ fixed }`. |
 | All widths are `{ fixed }` | The first column. |
-| That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
+| That column is hidden or leaves with `drop`, `from` or `below` | The same rules again, for the columns that stay. |
 
 - A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.

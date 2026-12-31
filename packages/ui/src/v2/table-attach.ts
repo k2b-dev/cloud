@@ -26,6 +26,7 @@ function column(element: HTMLTableColElement): SizedColumn {
     width: data.min !== undefined ? { min: Number(data.min), default: width } : width ? { fixed: width } : undefined,
     rest: data.rest !== undefined,
     from: breakpoint({ from: Number(data.from) || undefined, drop: data.drop !== undefined }) || undefined,
+    below: Number(data.below) || undefined,
   };
 }
 
