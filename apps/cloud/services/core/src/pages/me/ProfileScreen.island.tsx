@@ -1,5 +1,5 @@
 import { Avatar, Button, Canvas, Dialog, Empty, Facts, Icon, Illustration, Inline, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import AccountWorkspace, { changeAccountPicture, sideWidth, twoActions, useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
 import { useFreeIpaRequest } from "./freeipa-request";
@@ -44,6 +44,9 @@ export default function ProfileScreen(props: ProfileScreenProps) {
   });
   const [visibility, setVisibility] = createSignal(false);
   const holders = () => (props.appName ? t().holdersNamed({ appName: props.appName }) : t().holdersAll);
+  // `/me#groups` and `/me/access`: the browser jumps to the anchor in the server's markup, and drawing the island
+  // again loses that place.
+  onMount(() => document.getElementById(location.hash.slice(1))?.scrollIntoView());
   const changePicture = () => void changeAccountPicture(props.user.name, t());
   const edit = actions.editProfile;
   const editDetails = actions.editDetails;
