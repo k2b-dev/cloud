@@ -9,6 +9,7 @@ import { startDirectoryCounts } from "./directory-counts";
 import pageRoutes, { adminPages as adminPageRoutes } from "./frontend";
 import { migrate } from "./migrate";
 import { contactsService } from "./service";
+import { takeOverBookAccounts } from "./service/service-accounts";
 
 const router = new Hono<AuthContext>()
   .use("*", middleware.runtime())
@@ -28,6 +29,7 @@ const result = await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
+      await takeOverBookAccounts(contactsCapabilities);
     },
     start: async () => {
       await capabilityRetention.start();

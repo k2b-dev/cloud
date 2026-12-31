@@ -47,8 +47,7 @@ suite("Contacts note mutation window", () => {
     const created = await create({
       bookId,
       contactId,
-      authorUserId: authorId,
-      authorDisplayName: "Note Author",
+      author: { userId: authorId, displayName: "Note Author", serviceAccountId: null },
       data: { content: "Initial context" },
     });
     expect(created.ok).toBe(true);
@@ -100,8 +99,7 @@ suite("Contacts note mutation window", () => {
     const removable = await create({
       bookId,
       contactId,
-      authorUserId: authorId,
-      authorDisplayName: "Note Author",
+      author: { userId: authorId, displayName: "Note Author", serviceAccountId: null },
       data: { content: "Remove promptly" },
     });
     expect(removable.ok).toBe(true);

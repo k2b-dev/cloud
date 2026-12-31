@@ -105,7 +105,7 @@ const apiToken = async (serviceAccountId: string, scopes: string[]): Promise<Sub
 const account = async (kind: "agent" | "standalone" | "resource_bound", boundBook?: Book) => {
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
     VALUES (${`Book permission ${kind} ${crypto.randomUUID()}`}, ${kind}, ${boundBook ? "contacts" : null},
-      ${boundBook ? "contact_book" : null}, ${boundBook?.id ?? null}) RETURNING id`;
+      ${boundBook ? "book" : null}, ${boundBook?.shortId ?? null}) RETURNING id`;
   accounts.push(row!.id);
   return row!.id;
 };
@@ -230,24 +230,16 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
     const keys = await personalApiKeys(owner.id, sessionToken);
     accounts.push(keys.accountId);
     const http = capabilityHttp("contacts", contactsCapabilities);
-    const issued = await app.request(`/api/contacts/books/${target.shortId}/api-keys`, {
-      method: "POST",
-      headers: { ...owner.headers, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Write-only resource key", permission: "write" }),
-    });
-    expect(issued.status).toBe(201);
-    const resourceKey = z
-      .object({ token: z.string(), credential: z.object({ serviceAccountId: z.string(), scopes: z.array(z.string()) }) })
-      .parse(await issued.json());
-    accounts.push(resourceKey.credential.serviceAccountId);
-    expect(resourceKey.credential.scopes).toEqual(["write"]);
+    const ofBook = await account("resource_bound", target);
+    await grant(target.id, { serviceAccountId: ofBook }, "write");
+    const writes = await apiToken(ofBook, ["write"]);
     const query = (headers: Record<string, string>) =>
       http.request("/api/capabilities/v1/queries/contacts/book.read", {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
         body: JSON.stringify({ input: { id: target.shortId } }),
       });
-    expect((await query({ authorization: `Bearer ${resourceKey.token}` })).status).toBe(200);
+    expect((await query(writes.headers)).status).toBe(200);
     for (const [tier, headers] of [
       ["read", keys.read],
       ["write", keys.write],
@@ -318,7 +310,6 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
     standalone = await apiToken(sync, ["read"]);
     const key = await account("resource_bound", b);
     await grant(b.id, { serviceAccountId: key });
-    await grant(c.id, { serviceAccountId: key });
     bound = await apiToken(key, ["read"]);
   });
 
@@ -762,7 +753,7 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
     await expectAgreement(credential === "session" ? admin : delegatedAdmin, b, false);
   });
 
-  test("a Cloud admin without a book grant cannot open the in-app book settings, access, or API keys", async () => {
+  test("a Cloud admin without a book grant cannot open the in-app book settings or access", async () => {
     const base = `/api/contacts/books/${b.shortId}`;
     const statuses = {
       admin: {
@@ -775,17 +766,15 @@ suite("Contacts book grants on every application surface (#1234 option B)", () =
             body: JSON.stringify({ permission: "read" }),
           })
         ).status,
-        apiKeys: (await app.request(`${base}/api-keys`, { headers: admin.headers })).status,
       },
       owner: {
         settings: (await app.request(`${base}/settings-context`, { headers: owner.headers })).status,
         access: (await app.request(`${base}/access`, { headers: owner.headers })).status,
-        apiKeys: (await app.request(`${base}/api-keys`, { headers: owner.headers })).status,
       },
     };
     expect(statuses).toEqual({
-      admin: { settings: 403, access: 403, updateAccess: 403, apiKeys: 403 },
-      owner: { settings: 200, access: 200, apiKeys: 200 },
+      admin: { settings: 403, access: 403, updateAccess: 403 },
+      owner: { settings: 200, access: 200 },
     });
   });
 

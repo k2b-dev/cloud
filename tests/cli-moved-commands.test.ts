@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bundleFirstPartyModule } from "../apps/cloud/cli/test/fixtures/first-party";
 import { type PluginCloudState, servedEchoPlugin, servedPlugin, startPluginCloud } from "../apps/cloud/cli/test/fixtures/plugin-cloud";
+import { contactsMessages } from "../apps/cloud/services/contacts/src/service/messages";
 import { gatewayOpsMessages } from "../apps/cloud/services/gateway-ops/src/messages";
 import { lastingAccessApiMessages } from "../packages/cloud/src/api/lasting-access-messages";
 
@@ -24,6 +25,11 @@ const answers: Record<string, unknown> = {
   "/api/me/service-accounts": noAccounts,
   "/api/resources/types/gateway-ops.metrics/service-accounts": { path: "/api/metrics-accounts", levels: ["read"] },
   "/api/metrics-accounts/cloud": noAccounts,
+  "/api/resources/types/contacts.book/service-accounts": {
+    path: "/api/contacts/_cloud/service-accounts/book",
+    levels: ["read", "write", "admin"],
+  },
+  "/api/contacts/_cloud/service-accounts/book/Ab12Cd": noAccounts,
 };
 
 /** One person with two profiles, whose Clouds were updated after the person installed these plugins. */
@@ -61,11 +67,14 @@ const updatedCloud = async (installed: readonly string[]) => {
 
 const keys = (locale: string) => lastingAccessApiMessages.resolve([locale]).t.apiKeysMoved({ page: "https://cloud.example.test/me" });
 const metrics = (locale: string) => gatewayOpsMessages.resolve([locale]).t.metricsTokensReplaced;
+const contacts = (locale: string) => contactsMessages(locale).apiKeysMoved({ id: "Ab12Cd" });
 
 test.each([
   ["personal keys, with an older account plugin", keys, ["account"], "/api/me/service-accounts"],
   ["metrics tokens, without the plugin", metrics, [], "/api/metrics-accounts/cloud"],
   ["metrics tokens, with an older plugin", metrics, ["service-accounts"], "/api/metrics-accounts/cloud"],
+  ["keys of an address book, without the plugin", contacts, [], "/api/contacts/_cloud/service-accounts/book/Ab12Cd"],
+  ["keys of an address book, with an older plugin", contacts, ["service-accounts"], "/api/contacts/_cloud/service-accounts/book/Ab12Cd"],
 ] as const)(
   "the commands that took the place of %s work as the message writes them",
   async (_, message, installed, list) => {

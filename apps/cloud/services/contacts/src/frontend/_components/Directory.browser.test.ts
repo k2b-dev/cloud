@@ -195,7 +195,6 @@ beforeAll(async () => {
             permissionCount: 1,
           },
           accessEntries: [],
-          apiKeys: [],
           tags: [],
         });
       }
@@ -921,6 +920,108 @@ test("the address book menu opens settings for that book and respects read acces
     await page.close();
   }
 }, 30000);
+
+for (const width of [1440, 390])
+  test(`${width}: the settings show the service accounts with their level and a paused entry, and the deletion names them`, async () => {
+    const { page, errors } = await open(width);
+    const phone = width === 390;
+    const accounts = [
+      ["Telefonanlage", "read"],
+      ["Webformular", "write"],
+      ["Sicherung", "admin"],
+    ].map(([name, level], index) => ({
+      id: `10000000-0000-4000-8000-00000000000${index}`,
+      name,
+      avatarHash: null,
+      status: "active",
+      level,
+      key: { id: `key-${index}`, state: "active", createdAt: now, expiresAt: null, lastUsedAt: null },
+      managedBy: null,
+      createdAt: now,
+    }));
+    const entry = (name: string, principal: object, permission: string, more: object = {}) => ({
+      id: name,
+      principal,
+      permission,
+      displayName: name,
+      createdAt: now,
+      ...more,
+    });
+    const picture = async (name: string) => {
+      await settled(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      if (shots) await page.screenshot({ path: join(shots, `service-accounts-${name}-${width}.png`) });
+    };
+    try {
+      if (shots) mkdirSync(shots, { recursive: true });
+      await page.route("**/api/accounts/users/*/avatar*", (route) =>
+        route.fulfill({ contentType: "image/png", body: Buffer.from(tinyPng()) }),
+      );
+      await page.route("**/api/resources/types/contacts.book/service-accounts", (route) =>
+        route.fulfill({ json: { path: "/api/contacts/_cloud/service-accounts/book", levels: ["read", "write", "admin"] } }),
+      );
+      await page.route(/\/api\/contacts\/_cloud\/service-accounts\/book\/Book01(?:\?|$)/, (route) =>
+        route.fulfill({
+          json: { items: accounts, pagination: { page: 1, per_page: 100, total: 3, total_pages: 1, has_next: false } },
+        }),
+      );
+      await page.route("**/books/Book01/settings-context", (route) =>
+        route.fulfill({
+          json: {
+            book: { id: "Book01", name: "Studio Nord", description: "", createdAt: now, updatedAt: now },
+            accessEntries: [
+              entry("Mia Muster", { type: "user", userId: "10000000-0000-4000-8000-000000000051" }, "admin"),
+              entry("Wandanzeige", { type: "service_account", serviceAccountId: "10000000-0000-4000-8000-000000000061" }, "write", {
+                atRest: true,
+              }),
+            ],
+            tags: [],
+          },
+        }),
+      );
+      if (phone) {
+        await page.addScriptTag({ url: "/shell.js" });
+        await page.getByRole("button", { name: "App-Menü" }).click();
+        await page
+          .locator("dialog .k2b-navigation")
+          .getByRole("button", { name: /^Studio Nord:/ })
+          .click();
+        await page.getByText("Einstellungen für Studio Nord öffnen", { exact: true }).click();
+      } else {
+        await page
+          .getByRole("link", { name: /Studio Nord/ })
+          .first()
+          .hover();
+        await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().click();
+        await page.getByRole("menuitem", { name: "Einstellungen für Studio Nord öffnen" }).click();
+      }
+      const settings = page.getByRole("dialog", { name: "Adressbuch verwalten" });
+      const show = (label: string) =>
+        phone
+          ? settings.getByRole("combobox", { name: "Bereiche von Adressbuch verwalten" }).selectOption({ label })
+          : settings.getByRole("tab", { name: label, exact: true }).click();
+      await show("Dienstkonten");
+      const line = async (name: string) => {
+        const row = settings.locator(".k2-row:visible").filter({ hasText: name });
+        await row.waitFor();
+        return row.innerText();
+      };
+      expect(await line("Telefonanlage")).toContain("Darf ansehen");
+      expect(await line("Webformular")).toContain("Darf bearbeiten");
+      expect(await line("Sicherung")).toContain("Darf verwalten");
+      await picture("list");
+      await show("Zugriff");
+      expect(await line("Wandanzeige")).toContain("Ruht: Dieser Eintrag gibt gerade keinen Zugriff.");
+      await picture("access");
+      await show("Löschen");
+      await settings.getByRole("button", { name: /Adressbuch löschen/ }).click();
+      await page.getByText("Auch die Dienstkonten dieses Adressbuchs werden mit ihren API-Schlüsseln gelöscht").waitFor();
+      await picture("delete");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
 
 const otherSelection = "?contact=Cont03&contactBook=Book02";
 for (const [start, after, requests] of [

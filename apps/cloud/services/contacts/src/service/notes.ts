@@ -1,9 +1,12 @@
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
+import { type RequestCaller, resolveHistoryActors } from "@k2b/cloud/server";
+import { historyActorLabel } from "@k2b/cloud/shared";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { contactEventState, publishContactUpdated } from "../app-events";
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { publishContactChange } from "./live";
+import { claimReceipt, type Receipt } from "./receipts";
 import { isUuid, type SqlExecutor } from "./shared";
 import type { ContactNote, CreateContactNoteInput, UpdateContactNoteInput } from "./types";
 
@@ -12,6 +15,7 @@ type DbContactNote = {
   contact_id: string;
   author_user_id: string | null;
   author_display_name: string;
+  author_service_account_id: string | null;
   author_avatar_hash: string | null;
   content: string;
   created_at: Date;
@@ -24,21 +28,47 @@ export const NOTE_MUTATION_WINDOW_MS = 10 * 60 * 1000;
 const canMutateNote = (row: Pick<DbContactNote, "author_user_id" | "created_at">, viewerUserId?: string | null): boolean =>
   Boolean(viewerUserId && row.author_user_id === viewerUserId && Date.now() - row.created_at.getTime() <= NOTE_MUTATION_WINDOW_MS);
 
-const mapNote = (row: DbContactNote, viewerUserId?: string | null): ContactNote => {
-  const canMutate = canMutateNote(row, viewerUserId);
-  return {
-    id: row.id,
-    contactId: row.contact_id,
-    authorUserId: row.author_user_id,
-    authorDisplayName: row.author_display_name,
-    authorAvatarHash: row.author_avatar_hash,
-    content: row.content,
-    createdAt: row.created_at.toISOString(),
-    updatedAt: row.updated_at.toISOString(),
-    canEdit: canMutate,
-    canDelete: canMutate,
+/** The person behind a note, and the service account that wrote it for this person. */
+export type NoteAuthor = { userId: string; displayName: string; serviceAccountId: string | null };
+
+/** Notes belong to people. Null for an account with rights of its own, which writes none. */
+export const authorOf = ({ account, person }: Pick<RequestCaller, "account" | "person">): NoteAuthor | null =>
+  person && {
+    userId: person.id,
+    displayName: person.displayName || person.uid,
+    serviceAccountId: account.kind === "service_account" ? account.id : null,
   };
+
+type NoteReader = { viewerUserId?: string | null; locale?: string };
+
+/**
+ * Notes for one reader. The person keeps the name from when they wrote the note. A service account that wrote it for them
+ * is named beside them in the reader's language, also once it is deleted. Call it outside a transaction.
+ */
+const mapNotes = async (rows: readonly DbContactNote[], { viewerUserId, locale }: NoteReader): Promise<ContactNote[]> => {
+  const accounts = await resolveHistoryActors(
+    rows.map((row) => (row.author_service_account_id ? { account: { kind: "service_account", id: row.author_service_account_id } } : {})),
+    { locale },
+  );
+  return rows.map((row, index) => {
+    const canMutate = canMutateNote(row, viewerUserId);
+    const account = accounts[index]?.account ?? null;
+    const person = { id: row.author_user_id ?? "", name: row.author_display_name };
+    return {
+      id: row.id,
+      contactId: row.contact_id,
+      authorUserId: row.author_user_id,
+      authorDisplayName: account ? historyActorLabel({ person, account }, locale) : row.author_display_name,
+      authorAvatarHash: row.author_avatar_hash,
+      content: row.content,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+      canEdit: canMutate,
+      canDelete: canMutate,
+    };
+  });
 };
+const mapNote = async (row: DbContactNote, reader: NoteReader): Promise<ContactNote> => (await mapNotes([row], reader))[0]!;
 
 const verifyContactInBook = async (config: { bookId: string; contactId: string; db?: SqlExecutor }): Promise<boolean> => {
   if (!isUuid(config.bookId) || !isUuid(config.contactId)) return false;
@@ -51,58 +81,40 @@ const verifyContactInBook = async (config: { bookId: string; contactId: string; 
   return !!row;
 };
 
-const loadNote = async (config: {
-  noteId: string;
-  contactId: string;
-  viewerUserId?: string | null;
-  db?: SqlExecutor;
-}): Promise<ContactNote | null> => {
-  const db = config.db ?? sql;
-  const [row] = await db<DbContactNote[]>`
-    SELECT n.id, n.contact_id, n.author_user_id, n.author_display_name, u.avatar_hash AS author_avatar_hash, n.content, n.created_at, n.updated_at
-    FROM contacts.contact_notes n
-    LEFT JOIN auth.users u ON u.id = n.author_user_id
-    WHERE n.id = ${config.noteId}::uuid AND n.contact_id = ${config.contactId}::uuid
-  `;
-  return row ? mapNote(row, config.viewerUserId) : null;
-};
+const noteColumns = () => sql`n.id, n.contact_id, n.author_user_id, n.author_display_name, n.author_service_account_id,
+  (SELECT avatar_hash FROM auth.users WHERE id = n.author_user_id) AS author_avatar_hash, n.content, n.created_at, n.updated_at`;
 
-export const get = async (config: { id: string; bookId: string; viewerUserId?: string | null }): Promise<ContactNote | null> => {
+export const get = async (config: NoteReader & { id: string; bookId: string }): Promise<ContactNote | null> => {
   if (!isUuid(config.id)) return null;
   const [row] = await sql<DbContactNote[]>`
-    SELECT n.id, n.contact_id, n.author_user_id, n.author_display_name, u.avatar_hash AS author_avatar_hash, n.content, n.created_at, n.updated_at
+    SELECT ${noteColumns()}
     FROM contacts.contact_notes n
     JOIN contacts.contacts c ON c.id = n.contact_id
-    LEFT JOIN auth.users u ON u.id = n.author_user_id
     WHERE n.id = ${config.id}::uuid AND c.book_id = ${config.bookId}::uuid
   `;
-  return row ? mapNote(row, config.viewerUserId) : null;
+  return row ? mapNote(row, config) : null;
 };
 
 /**
  * Lists notes for one contact in chronological order (newest first).
  * Caller must already have read access to the contact's book.
  */
-export const list = async (config: { bookId: string; contactId: string; viewerUserId?: string | null }): Promise<ContactNote[]> => {
+export const list = async (config: NoteReader & { bookId: string; contactId: string }): Promise<ContactNote[]> => {
   if (!(await verifyContactInBook(config))) return [];
 
   const rows = await sql<DbContactNote[]>`
-    SELECT n.id, n.contact_id, n.author_user_id, n.author_display_name, u.avatar_hash AS author_avatar_hash, n.content, n.created_at, n.updated_at
+    SELECT ${noteColumns()}
     FROM contacts.contact_notes n
-    LEFT JOIN auth.users u ON u.id = n.author_user_id
     WHERE n.contact_id = ${config.contactId}::uuid
     ORDER BY n.created_at DESC
   `;
-  return rows.map((row) => mapNote(row, config.viewerUserId));
+  return mapNotes(rows, config);
 };
 
 /** Lists a bounded page of notes newest first. */
-export const listPage = async (config: {
-  bookId: string;
-  contactId: string;
-  viewerUserId?: string | null;
-  pagination?: PageParams;
-}): Promise<Paginated<ContactNote>> => {
+export const listPage = async (
+  config: NoteReader & { bookId: string; contactId: string; pagination?: PageParams },
+): Promise<Paginated<ContactNote>> => {
   const { page, perPage, offset } = paginate(config.pagination);
   if (!(await verifyContactInBook(config))) return { items: [], page, perPage, total: 0, hasNext: false };
 
@@ -111,9 +123,8 @@ export const listPage = async (config: {
       SELECT COUNT(*)::int AS count FROM contacts.contact_notes WHERE contact_id = ${config.contactId}::uuid
     `,
     sql<DbContactNote[]>`
-      SELECT n.id, n.contact_id, n.author_user_id, n.author_display_name, u.avatar_hash AS author_avatar_hash, n.content, n.created_at, n.updated_at
+      SELECT ${noteColumns()}
       FROM contacts.contact_notes n
-      LEFT JOIN auth.users u ON u.id = n.author_user_id
       WHERE n.contact_id = ${config.contactId}::uuid
       ORDER BY n.created_at DESC, n.id DESC
       LIMIT ${perPage}
@@ -121,7 +132,7 @@ export const listPage = async (config: {
     `,
   ]);
   const total = countRow?.count ?? 0;
-  return { items: rows.map((row) => mapNote(row, config.viewerUserId)), page, perPage, total, hasNext: page * perPage < total };
+  return { items: await mapNotes(rows, config), page, perPage, total, hasNext: page * perPage < total };
 };
 
 /**
@@ -131,8 +142,8 @@ export const listPage = async (config: {
 export const create = async (config: {
   bookId: string;
   contactId: string;
-  authorUserId: string;
-  authorDisplayName: string;
+  author: NoteAuthor;
+  locale?: string;
   data: CreateContactNoteInput;
 }): Promise<Result<ContactNote>> => {
   const trimmed = config.data.content.trim();
@@ -145,105 +156,75 @@ export const create = async (config: {
   const row = await withShortId("note", (shortId) =>
     sql.begin(async (tx) => {
       const before = await contactEventState(tx, config.contactId);
-      const [created] = await tx<DbContactNote[]>`
-        WITH inserted AS (
-          INSERT INTO contacts.contact_notes (
-            short_id,
-            contact_id,
-            author_user_id,
-            author_display_name,
-            content
-          ) VALUES (
-            ${shortId},
-            ${config.contactId}::uuid,
-            ${config.authorUserId}::uuid,
-            ${config.authorDisplayName},
-            ${trimmed}
-          )
-          RETURNING id, contact_id, author_user_id, author_display_name, content, created_at, updated_at
-        )
-        SELECT i.id, i.contact_id, i.author_user_id, i.author_display_name, u.avatar_hash AS author_avatar_hash, i.content, i.created_at, i.updated_at
-        FROM inserted i
-        LEFT JOIN auth.users u ON u.id = i.author_user_id
-      `;
+      const created = await insertNote(tx, config, { shortId, content: trimmed });
       if (created) await publishContactUpdated(tx, before);
       if (created) await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
       return created;
     }),
   );
   if (!row) return fail(err.internal("Failed to create note"));
-  return ok(mapNote(row, config.authorUserId));
+  return ok(await mapNote(row, { viewerUserId: config.author.userId, locale: config.locale }));
+};
+
+const insertNote = async (
+  tx: SqlExecutor,
+  { contactId, author }: { contactId: string; author: NoteAuthor },
+  note: { id?: string; shortId: string; content: string },
+): Promise<DbContactNote | undefined> => {
+  const [created] = await tx<DbContactNote[]>`
+    INSERT INTO contacts.contact_notes AS n (id, short_id, contact_id, author_user_id, author_display_name, author_service_account_id, content)
+    VALUES (COALESCE(${note.id ?? null}::uuid, gen_random_uuid()), ${note.shortId}, ${contactId}::uuid, ${author.userId}::uuid,
+      ${author.displayName}, ${author.serviceAccountId}::uuid, ${note.content})
+    RETURNING ${noteColumns()}
+  `;
+  return created;
 };
 
 /** Creates one note exactly once with the claim and note in one transaction. */
 export const createIdempotent = async (config: {
   bookId: string;
   contactId: string;
-  authorUserId: string;
-  authorDisplayName: string;
+  author: NoteAuthor;
+  locale?: string;
   data: CreateContactNoteInput;
-  actorKey: string;
-  actionId: string;
-  idempotencyKeyHash: string;
-  requestHash: string;
+  receipt: Receipt;
 }): Promise<Result<{ note: ContactNote; replayed: boolean }>> => {
   const trimmed = config.data.content.trim();
   if (!trimmed) return fail(err.badInput("Note content is required"));
   if (trimmed.length > MAX_CONTENT_LENGTH) return fail(err.badInput(`Note must be ${MAX_CONTENT_LENGTH} characters or fewer`));
-  if (!isUuid(config.authorUserId)) return fail(err.forbidden("A user identity is required to create notes"));
 
-  return withShortIdRetry(["note"], () =>
-    sql.begin(async (tx): Promise<Result<{ note: ContactNote; replayed: boolean }>> => {
+  const stored = await withShortIdRetry(["note"], () =>
+    sql.begin(async (tx): Promise<Result<{ row: DbContactNote; replayed: boolean }>> => {
       const shortId = newShortId();
       if (!(await verifyContactInBook({ ...config, db: tx }))) return fail(err.notFound("Contact"));
       const [allocated] = await tx<{ id: string }[]>`SELECT gen_random_uuid() AS id`;
       if (!allocated) return fail(err.internal("Failed to allocate note id"));
 
-      const [claim] = await tx<{ contact_id: string }[]>`
-      INSERT INTO contacts.capability_action_results (
-        actor_key, action_id, idempotency_key_hash, request_hash, contact_id, result_label
-      ) VALUES (
-        ${config.actorKey}, ${config.actionId}, ${config.idempotencyKeyHash}, ${config.requestHash},
-        ${config.contactId}::uuid, ${allocated.id}
-      )
-      ON CONFLICT (actor_key, action_id, idempotency_key_hash) DO NOTHING
-      RETURNING contact_id
-    `;
-      if (!claim) {
-        const [existing] = await tx<{ request_hash: string; contact_id: string; result_label: string }[]>`
-        SELECT request_hash, contact_id, result_label
-        FROM contacts.capability_action_results
-        WHERE actor_key = ${config.actorKey}
-          AND action_id = ${config.actionId}
-          AND idempotency_key_hash = ${config.idempotencyKeyHash}
-      `;
-        if (!existing) return fail(err.internal("Idempotency replay lookup failed"));
-        if (existing.request_hash !== config.requestHash) {
+      const existing = await claimReceipt(tx, config.receipt, { contactId: config.contactId, label: allocated.id });
+      if (existing) {
+        if (existing.request_hash !== config.receipt.requestHash) {
           return fail(capabilityIdempotencyConflict("Idempotency-Key was already used with different input"));
         }
         if (!isUuid(existing.result_label) || existing.contact_id !== config.contactId) {
           return fail(err.internal("Stored idempotency result is invalid"));
         }
-        const note = await loadNote({
-          noteId: existing.result_label,
-          contactId: config.contactId,
-          viewerUserId: config.authorUserId,
-          db: tx,
-        });
-        return note ? ok({ note, replayed: true }) : fail(err.conflict("The note created by this idempotency key no longer exists"));
+        const [row] = await tx<DbContactNote[]>`
+          SELECT ${noteColumns()} FROM contacts.contact_notes n
+          WHERE n.id = ${existing.result_label}::uuid AND n.contact_id = ${config.contactId}::uuid`;
+        return row ? ok({ row, replayed: true }) : fail(err.conflict("The note created by this idempotency key no longer exists"));
       }
 
       const before = await contactEventState(tx, config.contactId);
-      await tx`
-      INSERT INTO contacts.contact_notes (id, short_id, contact_id, author_user_id, author_display_name, content)
-      VALUES (${allocated.id}::uuid, ${shortId}, ${config.contactId}::uuid, ${config.authorUserId}::uuid, ${config.authorDisplayName}, ${trimmed})
-    `;
+      const row = await insertNote(tx, config, { id: allocated.id, shortId, content: trimmed });
+      if (!row) throw new Error("Failed to create claimed note");
       await publishContactUpdated(tx, before);
       await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
-      const note = await loadNote({ noteId: allocated.id, contactId: config.contactId, viewerUserId: config.authorUserId, db: tx });
-      return note ? ok({ note, replayed: false }) : fail(err.internal("Failed to load created note"));
+      return ok({ row, replayed: false });
     }),
   );
+  if (!stored.ok) return stored;
+  const note = await mapNote(stored.data.row, { viewerUserId: config.author.userId, locale: config.locale });
+  return ok({ note, replayed: stored.data.replayed });
 };
 
 /**
@@ -254,6 +235,7 @@ export const update = async (config: {
   contactId: string;
   noteId: string;
   authorUserId: string;
+  locale?: string;
   data: UpdateContactNoteInput;
 }): Promise<Result<ContactNote>> => {
   const trimmed = config.data.content.trim();
@@ -280,24 +262,19 @@ export const update = async (config: {
   const [row] = await sql.begin(async (tx) => {
     const before = await contactEventState(tx, config.contactId);
     const rows = await tx<DbContactNote[]>`
-      WITH updated AS (
-        UPDATE contacts.contact_notes
-        SET content = ${trimmed}, updated_at = now()
-        WHERE id = ${config.noteId}::uuid
-          AND author_user_id = ${config.authorUserId}::uuid
-          AND created_at >= now() - interval '10 minutes'
-        RETURNING id, contact_id, author_user_id, author_display_name, content, created_at, updated_at
-      )
-      SELECT u2.id, u2.contact_id, u2.author_user_id, u2.author_display_name, au.avatar_hash AS author_avatar_hash, u2.content, u2.created_at, u2.updated_at
-      FROM updated u2
-      LEFT JOIN auth.users au ON au.id = u2.author_user_id
+      UPDATE contacts.contact_notes n
+      SET content = ${trimmed}, updated_at = now()
+      WHERE n.id = ${config.noteId}::uuid
+        AND n.author_user_id = ${config.authorUserId}::uuid
+        AND n.created_at >= now() - interval '10 minutes'
+      RETURNING ${noteColumns()}
     `;
     if (rows.length > 0) await publishContactUpdated(tx, before);
     if (rows.length > 0) await publishContactChange(tx, { type: "notes.changed", bookId: config.bookId, contactId: config.contactId });
     return rows;
   });
   if (!row) return fail(err.forbidden("Notes can only be edited within 10 minutes"));
-  return ok(mapNote(row, config.authorUserId));
+  return ok(await mapNote(row, { viewerUserId: config.authorUserId, locale: config.locale }));
 };
 
 /**

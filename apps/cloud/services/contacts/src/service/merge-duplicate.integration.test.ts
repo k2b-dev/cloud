@@ -4,7 +4,7 @@ import { accounts } from "@k2b/cloud/services";
 import type { Result } from "@k2b/stdlib";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
-import { createBookContext } from "../permissions.test-fixture";
+import { callerOf, createBookContext } from "../permissions.test-fixture";
 import { type BookCaller, contactsService } from ".";
 import type {
   Contact,
@@ -217,7 +217,14 @@ suite("Merging two contacts", () => {
       [keep, "Ruft zurück"],
       [remove, "Will Muster"],
     ] as const)
-      unwrap(await contactsService.contact.notes.create({ ...(await access()), contactId: contact.id, data: { content } }));
+      unwrap(
+        await contactsService.contact.notes.create({
+          ...(await access()),
+          caller: callerOf(caller),
+          contactId: contact.id,
+          data: { content },
+        }),
+      );
     unwrap(await contactsService.favorite.set({ ...(await access()), contactId: remove.id, favorite: true }));
     const [before, other] = [(await get(keep.id))!, (await get(remove.id))!];
 

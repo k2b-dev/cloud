@@ -9,7 +9,6 @@ import {
   PaginationQuerySchema,
   PaginationResponseSchema,
   parsePagination,
-  ServiceAccountCredentialSchema,
   UpdateAccessSchema,
 } from "@k2b/cloud/contracts";
 import { GeoPointSchema, GeoProvenanceSchema } from "@k2b/cloud/contracts/geo";
@@ -36,7 +35,7 @@ import { DirectoryCounts, DirectoryOptions, DirectoryPage } from "../directory";
 import { geoCaller } from "../geo-caller";
 import { type BookMinimum, contactBook, contactPermissionMiddleware, contactPermissions } from "../permissions";
 import { contactsService } from "../service";
-import { readableBookScope } from "../service/access";
+import { mayReadBooks, personIdOf } from "../service/access";
 import { geocodeOutcome } from "../service/address-location";
 import { directoryContact } from "../service/directory";
 import { contactsLive } from "../service/live";
@@ -86,8 +85,8 @@ const localizeApiError = async (c: Context, next: () => Promise<void>) => {
     .json()
     .catch(() => null);
   if (!body || typeof body !== "object" || !("message" in body) || typeof body.message !== "string") return;
-  // The platform already localized the manager guard message.
-  if ("code" in body && body.code === "LAST_MANAGER") return;
+  // These sentences are already in the language of the request.
+  if ("code" in body && (body.code === "LAST_MANAGER" || body.code === "API_KEYS_MOVED")) return;
   const headers = new Headers(c.res.headers);
   headers.delete("content-length");
   c.res = new Response(JSON.stringify({ ...body, message: contactsApiErrorMessage(c.res.status, getLocale(c), body.message) }), {
@@ -120,21 +119,6 @@ const ContactBookSchema = z.object({
   description: z.string().nullable(),
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
-});
-
-const ContactBookApiKeySchema = ServiceAccountCredentialSchema.extend({
-  permission: z.enum(["none", "read", "write", "admin"]),
-});
-
-const CreateContactBookApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  expiresAt: z.string().datetime().nullable().optional(),
-  permission: z.enum(["read", "write", "admin"]).default("read"),
-});
-
-const CreateContactBookApiKeyResponseSchema = z.object({
-  credential: ContactBookApiKeySchema,
-  token: z.string(),
 });
 
 const ContactEmailSchema = z.object({
@@ -338,7 +322,6 @@ const ContactTagUpdateInputSchema = z.object({
 const ContactBookSettingsContextSchema = z.object({
   book: ContactBookSchema,
   accessEntries: z.array(AccessEntrySchema),
-  apiKeys: z.array(ContactBookApiKeySchema),
   tags: z.array(ContactTagSchema),
 });
 
@@ -517,16 +500,12 @@ const ImportCommitResponseSchema = z.object({
   failures: z.array(z.string()),
 });
 
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
+const requirePerson = (c: Context<AuthContext>) =>
+  personIdOf(c.get("accessSubject")) ? ok() : fail(err.forbidden("This endpoint requires a user-backed actor"));
 
-const requireUserBackedActor = (c: Context<AuthContext>) => {
-  const user = getUserBackedActor(c);
-  if (!user) return fail(err.forbidden("This endpoint requires a user-backed actor"));
-  return ok(user);
-};
+/** For programs that still use the old routes. Their user reads the sentence, so it names the commands to use instead. */
+const keysHaveMoved = (c: Context<AuthContext>) =>
+  c.json({ code: "API_KEYS_MOVED", message: contactsMessages(getLocale(c)).apiKeysMoved({ id: c.req.param("bookId") ?? "" }) }, 410);
 
 /** Preserve book errors when a transport step fails before the checking operation runs. */
 const failAfterBookAccess = async (
@@ -579,8 +558,8 @@ const adminApi = new Hono<AuthContext>()
       const query = c.req.valid("query");
       const filter = { query: query.search };
       const [books, summary] = await Promise.all([
-        contactsService.book.admin.list({ actor: c.get("actor"), pagination: parsePagination(query), filter }),
-        contactsService.book.admin.summary({ actor: c.get("actor"), filter }),
+        contactsService.book.admin.list({ caller: auth.getCaller(c), pagination: parsePagination(query), filter }),
+        contactsService.book.admin.summary({ caller: auth.getCaller(c), filter }),
       ]);
       if (!books.ok) return respond(c, books);
       if (!summary.ok) return respond(c, summary);
@@ -591,12 +570,13 @@ const adminApi = new Hono<AuthContext>()
     const bookId = c.req.param("bookId") ?? "";
     const internalBookId = await resolvePublicId("books", bookId);
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-    const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
+    const book = await contactsService.book.admin.get({ id: internalBookId, caller: auth.getCaller(c) });
     if (!book.ok) return respond(c, book);
     const permissions = contactPermissions(c);
     const entries = await contactsService.book.admin.access.list({
       permissions,
       bookId: internalBookId,
+      caller: auth.getCaller(c),
       actor: c.get("actor"),
       accessSubject: c.get("accessSubject"),
     });
@@ -607,7 +587,7 @@ const adminApi = new Hono<AuthContext>()
     const { principal, permission } = c.req.valid("json");
     const internalBookId = await resolvePublicId("books", bookId);
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-    const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
+    const book = await contactsService.book.admin.get({ id: internalBookId, caller: auth.getCaller(c) });
     if (!book.ok) return respond(c, book);
     const permissions = contactPermissions(c);
     return respond(
@@ -617,6 +597,7 @@ const adminApi = new Hono<AuthContext>()
         bookId: internalBookId,
         principal,
         permission,
+        caller: auth.getCaller(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
       }),
@@ -628,7 +609,7 @@ const adminApi = new Hono<AuthContext>()
     const { permission } = c.req.valid("json");
     const internalBookId = await resolvePublicId("books", bookId);
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-    const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
+    const book = await contactsService.book.admin.get({ id: internalBookId, caller: auth.getCaller(c) });
     if (!book.ok) return respond(c, book);
 
     return respondMessage(
@@ -637,6 +618,7 @@ const adminApi = new Hono<AuthContext>()
         bookId: internalBookId!,
         accessId,
         permission,
+        caller: auth.getCaller(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         locale: getLocale(c),
@@ -649,7 +631,7 @@ const adminApi = new Hono<AuthContext>()
     const accessId = c.req.param("accessId") ?? "";
     const internalBookId = await resolvePublicId("books", bookId);
     if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-    const book = await contactsService.book.admin.get({ id: internalBookId, actor: c.get("actor") });
+    const book = await contactsService.book.admin.get({ id: internalBookId, caller: auth.getCaller(c) });
     if (!book.ok) return respond(c, book);
 
     return respondMessage(
@@ -657,6 +639,7 @@ const adminApi = new Hono<AuthContext>()
       contactsService.book.admin.access.remove({
         bookId: internalBookId!,
         accessId,
+        caller: auth.getCaller(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         locale: getLocale(c),
@@ -711,8 +694,7 @@ const resolveApi = new Hono<AuthContext>()
       const locale = getLocale(c);
       const t = contactsMessages(locale);
       const query = c.req.valid("query");
-      const binding = readableBookScope({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
-      if (!binding.ok) return respond(c, fail(err.forbidden(t.accessDenied)));
+      if (!mayReadBooks(c.get("actor")).ok) return respond(c, fail(err.forbidden(t.accessDenied)));
       const notFound = (message: string) => respond(c, fail(notFoundError(message)));
       const ambiguous = (value: string, resources: { en: string; de: string }, candidates: { path: string; id: string }[]) =>
         respond(
@@ -911,7 +893,7 @@ const app = new Hono<AuthContext>()
         200: jsonResponse(ContactSchema.extend({ bankEndings: z.array(z.string()), favorite: z.boolean() }), "Directory contact"),
       },
     }),
-    (c) => getContact(c, (contact) => directoryContact(contact, c.get("actor"))),
+    (c) => getContact(c, (contact) => directoryContact(contact, c.get("accessSubject"))),
   )
   .get(
     "/directory/counts",
@@ -964,8 +946,8 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
       const favorites = await contactsService.favorite.list({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
       return respond(c, favorites.ok ? ok(await projectFavorites(favorites.data)) : favorites);
     },
@@ -983,8 +965,8 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
       const bookId = c.req.param("bookId") ?? "";
       const contactId = c.req.param("contactId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
@@ -1016,8 +998,8 @@ const app = new Hono<AuthContext>()
     }),
     v("json", SetContactFavoriteSchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
       const bookId = c.req.param("bookId") ?? "";
       const contactId = c.req.param("contactId") ?? "";
       const { favorite } = c.req.valid("json");
@@ -1122,9 +1104,6 @@ const app = new Hono<AuthContext>()
       },
     }),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-
       const bookId = c.req.param("bookId") ?? "";
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
@@ -1137,8 +1116,8 @@ const app = new Hono<AuthContext>()
         accessSubject: c.get("accessSubject"),
       });
       if (!result.ok) return respond(c, result);
-      const { book, accessEntries, apiKeys, tags } = result.data;
-      return respond(c, ok({ book: (await projectBooks([book]))[0]!, accessEntries, apiKeys, tags: await projectTags(tags) }));
+      const { book, accessEntries, tags } = result.data;
+      return respond(c, ok({ book: (await projectBooks([book]))[0]!, accessEntries, tags: await projectTags(tags) }));
     },
   )
 
@@ -1158,11 +1137,10 @@ const app = new Hono<AuthContext>()
     }),
     v("json", CreateBookSchema),
     async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const user = userResult.data;
+      const { person } = auth.getCaller(c);
+      if (!person) return respond(c, fail(err.forbidden("This endpoint requires a user-backed actor")));
       const data = c.req.valid("json");
-      const result = await contactsService.book.create({ data, creatorId: user.id });
+      const result = await contactsService.book.create({ data, creatorId: person.id });
       return respond(c, result.ok ? ok((await projectBooks([result.data]))[0]!) : result);
     },
   )
@@ -1403,119 +1381,9 @@ const app = new Hono<AuthContext>()
     },
   )
 
-  // ----------------------------------------------------------------
-  // BOOK API KEYS
-  // ----------------------------------------------------------------
-  .get(
-    "/books/:bookId/api-keys",
-    documentRoute({
-      tags: ["Contacts"],
-      summary: "List contact book API keys",
-      description: "List active resource-bound API keys for this contact book. Requires admin book access.",
-      ...requiresAuth,
-      responses: {
-        ...bookScopedResponses,
-        200: jsonResponse(z.object({ items: z.array(ContactBookApiKeySchema) }), "Contact book API keys"),
-      },
-    }),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const bookId = c.req.param("bookId") ?? "";
-
-      const internalBookId = await resolvePublicId("books", bookId);
-      if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-      const permissions = contactPermissions(c);
-
-      const result = await contactsService.book.access.apiKeys.list({
-        permissions,
-        actor: c.get("actor"),
-        accessSubject: c.get("accessSubject"),
-        bookId: internalBookId,
-      });
-      return respond(c, result.ok ? ok({ items: result.data }) : result);
-    },
-  )
-
-  .post(
-    "/books/:bookId/api-keys",
-    // A resource API key outlives the phone: the mobile app cannot create one.
-    auth.rejectAppSession,
-    documentRoute({
-      tags: ["Contacts"],
-      summary: "Create contact book API key",
-      description: "Create a resource-bound API key for this contact book. The raw token is returned once. Requires admin book access.",
-      ...requiresAuth,
-      responses: {
-        ...bookScopedResponses,
-        201: jsonResponse(CreateContactBookApiKeyResponseSchema, "Contact book API key created"),
-        400: jsonResponse(ErrorResponseSchema, "Failed to create API key"),
-      },
-    }),
-    v("json", CreateContactBookApiKeySchema),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const bookId = c.req.param("bookId") ?? "";
-      const data = c.req.valid("json");
-
-      const internalBookId = await resolvePublicId("books", bookId);
-      if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-      const permissions = contactPermissions(c);
-
-      return respond(
-        c,
-        contactsService.book.access.apiKeys.create({
-          permissions,
-          actor: c.get("actor"),
-          accessSubject: c.get("accessSubject"),
-          bookId: internalBookId!,
-          data: {
-            name: data.name,
-            expiresAt: data.expiresAt ?? null,
-            permission: data.permission,
-          },
-        }),
-        201,
-      );
-    },
-  )
-
-  .delete(
-    "/books/:bookId/api-keys/:credentialId",
-    documentRoute({
-      tags: ["Contacts"],
-      summary: "Revoke contact book API key",
-      description: "Revoke a resource-bound API key for this contact book. Requires admin book access.",
-      ...requiresAuth,
-      responses: {
-        ...bookScopedResponses,
-        200: jsonResponse(MessageResponseSchema, "Contact book API key revoked"),
-        404: jsonResponse(ErrorResponseSchema, "Book or API key not found"),
-      },
-    }),
-    async (c) => {
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
-      const bookId = c.req.param("bookId") ?? "";
-      const credentialId = c.req.param("credentialId") ?? "";
-
-      const internalBookId = await resolvePublicId("books", bookId);
-      if (!internalBookId) return respond(c, fail(err.notFound("Book")));
-      const permissions = contactPermissions(c);
-
-      return respond(
-        c,
-        contactsService.book.access.apiKeys.revoke({
-          permissions,
-          actor: c.get("actor"),
-          accessSubject: c.get("accessSubject"),
-          bookId: internalBookId!,
-          credentialId,
-        }),
-      );
-    },
-  )
+  // API keys of a book are service accounts now.
+  .all("/books/:bookId/api-keys", keysHaveMoved)
+  .all("/books/:bookId/api-keys/:credentialId", keysHaveMoved)
 
   // ----------------------------------------------------------------
   // CONTACTS
@@ -1548,8 +1416,8 @@ const app = new Hono<AuthContext>()
       const resolvedTagIds = publicTagIds ? await resolveBookPublicIds("tags", internalBookId!, publicTagIds) : undefined;
       if (publicTagIds && !resolvedTagIds) return failAfterBookAccess(c, permissions, [internalBookId], "read", err.notFound("Tag"));
       const tagIds = resolvedTagIds ?? undefined;
-      const user = getUserBackedActor(c);
-      if (query.favorites && !user)
+      const personId = personIdOf(c.get("accessSubject"));
+      if (query.favorites && !personId)
         return failAfterBookAccess(c, permissions, [internalBookId], "read", err.forbidden("Favorites require a user-backed actor"));
       const result = await contactsService.contact.list({
         permissions,
@@ -1563,11 +1431,14 @@ const app = new Hono<AuthContext>()
           sort: query.sort,
           email: query.email,
           phone: query.phone,
-          favoriteUserId: query.favorites ? user?.id : undefined,
+          favoriteUserId: query.favorites && personId ? personId : undefined,
         },
       });
       if (!result.ok) return respond(c, result);
-      const favoriteKeys = await contactsService.favorite.listKeysForContacts({ actor: c.get("actor"), contacts: result.data.items });
+      const favoriteKeys = await contactsService.favorite.listKeysForContacts({
+        accessSubject: c.get("accessSubject"),
+        contacts: result.data.items,
+      });
       const projected = await projectContactPage(result.data.items, favoriteKeys);
 
       return respond(
@@ -2164,6 +2035,7 @@ const app = new Hono<AuthContext>()
       if (!contactIds) return failAfterBookAccess(c, permissions, [internalBookId], "read", err.notFound("Contact"));
       const page = await contactsService.contact.notes.listPage({
         permissions,
+        locale: getLocale(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2197,6 +2069,7 @@ const app = new Hono<AuthContext>()
       if (!contactIds) return failAfterBookAccess(c, permissions, [internalBookId], "read", err.notFound("Contact"));
       const notes = await contactsService.contact.notes.list({
         permissions,
+        locale: getLocale(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2223,8 +2096,8 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const contactId = c.req.param("contactId") ?? "";
       const data = c.req.valid("json");
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
@@ -2233,6 +2106,8 @@ const app = new Hono<AuthContext>()
       if (!contactIds) return failAfterBookAccess(c, permissions, [internalBookId], "write", err.notFound("Contact"));
       const result = await contactsService.contact.notes.create({
         permissions,
+        caller: auth.getCaller(c),
+        locale: getLocale(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2262,8 +2137,8 @@ const app = new Hono<AuthContext>()
       const contactId = c.req.param("contactId") ?? "";
       const noteId = c.req.param("noteId") ?? "";
       const data = c.req.valid("json");
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
@@ -2276,6 +2151,7 @@ const app = new Hono<AuthContext>()
         return failAfterBookAccess(c, permissions, [internalBookId], "write", err.notFound("Contact note"));
       const result = await contactsService.contact.notes.update({
         permissions,
+        locale: getLocale(c),
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
         bookId: internalBookId!,
@@ -2304,8 +2180,8 @@ const app = new Hono<AuthContext>()
       const bookId = c.req.param("bookId") ?? "";
       const contactId = c.req.param("contactId") ?? "";
       const noteId = c.req.param("noteId") ?? "";
-      const userResult = requireUserBackedActor(c);
-      if (!userResult.ok) return respond(c, userResult);
+      const byPerson = requirePerson(c);
+      if (!byPerson.ok) return respond(c, byPerson);
 
       const internalBookId = await resolvePublicId("books", bookId);
       if (!internalBookId) return respond(c, fail(err.notFound("Book")));
@@ -2628,16 +2504,16 @@ const app = new Hono<AuthContext>()
     }),
     v("query", SearchContactsQuerySchema),
     async (c) => {
-      const scope = readableBookScope({ actor: c.get("actor"), accessSubject: c.get("accessSubject") });
-      if (!scope.ok) return respond(c, scope);
+      const allowed = mayReadBooks(c.get("actor"));
+      if (!allowed.ok) return respond(c, allowed);
       const query = c.req.valid("query");
       const pagination = parsePagination(query);
-      const user = getUserBackedActor(c);
+      const personId = personIdOf(c.get("accessSubject"));
       const publicTagIds = Array.isArray(query.tag_id) ? query.tag_id : query.tag_id ? [query.tag_id] : undefined;
       const resolvedTagIds = publicTagIds ? await resolvePublicIds("tags", publicTagIds) : undefined;
       if (publicTagIds && !resolvedTagIds) return respond(c, fail(err.notFound("Tag")));
       const tagIds = resolvedTagIds ?? undefined;
-      if (query.favorites && !user) return respond(c, fail(err.forbidden("Favorites require a user-backed actor")));
+      if (query.favorites && !personId) return respond(c, fail(err.forbidden("Favorites require a user-backed actor")));
       const result = await contactsService.contact.search({
         actor: c.get("actor"),
         accessSubject: c.get("accessSubject"),
@@ -2648,11 +2524,14 @@ const app = new Hono<AuthContext>()
           sort: query.sort,
           email: query.email,
           phone: query.phone,
-          favoriteUserId: query.favorites ? user?.id : undefined,
+          favoriteUserId: query.favorites && personId ? personId : undefined,
         },
       });
       if (!result.ok) return respond(c, result);
-      const favoriteKeys = await contactsService.favorite.listKeysForContacts({ actor: c.get("actor"), contacts: result.data.items });
+      const favoriteKeys = await contactsService.favorite.listKeysForContacts({
+        accessSubject: c.get("accessSubject"),
+        contacts: result.data.items,
+      });
       const projected = await projectContactPage(result.data.items, favoriteKeys);
 
       return respond(

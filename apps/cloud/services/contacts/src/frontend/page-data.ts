@@ -12,8 +12,8 @@ export const parseContactsPage = (value: string | undefined): number => {
   return parsed;
 };
 
-export const loadFavoriteKeysForContacts = (actor: RequestActor, contacts: Contact[]): Promise<string[]> =>
-  contactsService.favorite.listKeysForContacts({ actor, contacts });
+export const loadFavoriteKeysForContacts = (accessSubject: AccessSubject, contacts: Contact[]): Promise<string[]> =>
+  contactsService.favorite.listKeysForContacts({ accessSubject, contacts });
 
 export const loadContactBookPermissions = (config: { books: (ContactBook & { permission: PermissionLevel; member: boolean })[] }) => {
   const entries = config.books.map((book) => ({ book, permission: book.permission }));
