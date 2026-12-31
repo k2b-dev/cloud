@@ -14,7 +14,8 @@ type FoundServiceAccount = { id: string; kind: string | null };
 
 /**
  * Where a found service account opens. An administrator finds only their own accounts among those of people, and these
- * have no stored kind and no record in the administration: they are on the person's own page. All others have a record.
+ * have no stored kind and no record in the administration: they are on the person's own page. Every other account that this
+ * search finds has a record. An account of Code has none, and the directory never returns one here.
  */
 export const serviceAccountHref = (account: FoundServiceAccount): string =>
   account.kind === null ? PERSON_SERVICE_ACCOUNTS_PAGE : `/app/accounts/users/${encodeURIComponent(account.id)}`;

@@ -590,23 +590,26 @@ suiteFor(
     const garden = await insertAccount(sql`INSERT INTO auth.groups (cn, name, provider)
       VALUES (${`garden-${tag}`}, ${`Garden ${tag}`}, 'local') RETURNING id`);
     const ofOrganization = await ofTheOrganization(`Import ${tag}`);
+    const ofObject = await accountAt("notebooks", "notebook", tag);
     await allRightsOf(anna, `Laptop of Anna ${tag}`);
     await allRightsOf(ben, `Laptop of Ben ${tag}`);
     const annas = await ownOf(anna, `Backup of Anna ${tag}`);
     await ownOf(ben, `Backup of Ben ${tag}`);
-    await insertCodeAccount(`demo.item:${crypto.randomUUID()}`, { title: `Code ${tag}` });
+    // Its stored name and its title hold the searched text, and still nobody finds it: it has no record to open.
+    const code = await insertCodeAccount(`demo.item:${tag}`, { title: `Code ${tag}` });
 
     const found = z.array(z.object({ ref: z.object({ id: z.string() }), links: z.array(z.object({ href: z.string() })) }));
     const http = capabilityHttp("accounts", accountsCapabilities);
     const input = { query: tag, tags: [], limit: 20 };
-    const search = async (headers: Headers) => {
-      const { answer, data } = await askCapability(http, headers, "queries", "accounts/search", { input });
+    const search = async (headers: Headers, query = tag) => {
+      const { answer, data } = await askCapability(http, headers, "queries", "accounts/search", { input: { ...input, query } });
       return answer === "ok" ? Object.fromEntries(found.parse(data).map(({ ref, links }) => [ref.id, links[0]?.href])) : answer;
     };
     const administrator = {
       [carla]: `/app/accounts/users/${carla}`,
       [garden]: `/app/accounts/groups/${garden}`,
       [ofOrganization]: `/app/accounts/users/${ofOrganization}`,
+      [ofObject]: `/app/accounts/users/${ofObject}`,
       [annas]: "/me/service-accounts",
     };
     const expected: Record<Group, Awaited<ReturnType<typeof search>>> = {
@@ -619,6 +622,13 @@ suiteFor(
     for (const [group, callers] of Object.entries(await everybody("accounts")) as [Group, Record<string, Headers>][])
       for (const [who, headers] of Object.entries(callers))
         expect({ who, found: await search(headers) }).toEqual({ who, found: expected[group] });
+    // Every page of Accounts that the search leads to opens; the page for own accounts belongs to Core.
+    for (const href of Object.values(administrator).filter((link) => link.startsWith("/app/accounts/")))
+      expect({ href, status: (await send("accounts", await session(anna), "GET", href)).status }).toEqual({ href, status: 200 });
+    const handle = `code-${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+    await sql`UPDATE auth.service_accounts SET handle = ${handle} WHERE id = ${code.id}::uuid`;
+    for (const [who, headers] of Object.entries((await everybody("accounts")).administrators))
+      expect({ who, found: await search(headers, handle) }).toEqual({ who, found: {} });
     expect(await askAsCode("accounts", accountsCapabilities, "query", "search", { input })).toBe("400 ONLY_FOR_PEOPLE");
 
     // The phone of an administrator signs in without this role, so it finds what somebody without it finds.
