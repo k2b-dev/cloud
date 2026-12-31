@@ -5,7 +5,7 @@ import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
-import { typesAbove } from "./search-typing";
+import { searchUsedAbove } from "./search-use";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
@@ -556,7 +556,7 @@ export const useVirtualRows = (options: {
         shownKey = key;
         saved = undefined;
         // the old name's restore, if one still runs, is over
-        setRestore((typesAbove(untrack(options.root)) ? undefined : placeOf(key)) ?? untrack(initialPlace));
+        setRestore(searchUsedAbove(untrack(options.root)) ? undefined : (placeOf(key) ?? untrack(initialPlace)));
       },
       { defer: true },
     ),

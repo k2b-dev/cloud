@@ -1,5 +1,5 @@
 import { layerOrigin } from "./behavior/layer-origin";
-import { setTyping } from "./behavior/search-typing";
+import { setSearchUsed } from "./behavior/search-use";
 
 /**
  * A FilterBar with its own search line above a table or a list (`Pane status`): what the stylesheet cannot know.
@@ -12,7 +12,9 @@ import { setTyping } from "./behavior/search-typing";
  * - writes its height (`--k2-filters-h`), below which the column heads and the rows stand;
  * - keeps the search on its place while what stands above it (`Pane above`) comes, goes or changes, and the rows on
  *   theirs while the bar over them grows or shrinks;
- * - brings the list back to its first row when somebody types a word further down.
+ * - brings the list back to its first row when somebody types a word further down;
+ * - tells the list below that a person changes its search or filters (`setSearchUsed`), so it stays where it is and does
+ *   not go to a place that was kept for the new query.
  */
 
 /** The keys that scroll a list, on the page or through its rows. */
@@ -71,10 +73,13 @@ export const holdFilters = (
   const view = () => column.style.setProperty("--k2-filters-view", `${scroller.clientHeight}px`);
   const write = () => column.style.setProperty("--k2-filters-h", `${height}px`);
 
-  const uses = () => {
-    if (options.editing() || bar.querySelector('[aria-expanded="true"]')) return true;
-    for (let element = document.activeElement ?? undefined; element; element = layerOrigin(element)) if (bar.contains(element)) return true;
+  /** The element stands in the bar, or in a menu or a dialog that was opened from it. */
+  const belongs = (start: Element | null) => {
+    for (let element = start ?? undefined; element; element = layerOrigin(element)) if (bar.contains(element)) return true;
     return false;
+  };
+  const uses = () => {
+    return options.editing() || bar.querySelector('[aria-expanded="true"]') !== null || belongs(document.activeElement);
   };
   const failed = () => above.querySelector('.k2-notice[data-tone="bad"]') !== null;
   /** Nobody uses the bar any more: what stands above it takes its own height again. */
@@ -89,7 +94,6 @@ export const holdFilters = (
   const later = () => setTimeout(settle);
   const update = () => {
     const now = uses();
-    if (!now) setTyping(column, false);
     if (now && !used) above.style.minHeight = `${room}px`;
     if (!now && used && !pressed) later();
     used = now;
@@ -150,16 +154,18 @@ export const holdFilters = (
 
   const byHand = () => {
     own = true;
-    setTyping(column, false);
+    setSearchUsed(column, false);
   };
   // Back and Forward lead to the place of that entry, also with the focus still in the search
-  const travelled = () => setTyping(column, false);
+  const travelled = () => setSearchUsed(column, false);
   const keyed = (event: KeyboardEvent) => {
-    if (SCROLL_KEYS.has(event.key)) byHand();
+    if (event.target instanceof Element && belongs(event.target)) setSearchUsed(column, true);
+    else if (SCROLL_KEYS.has(event.key)) byHand();
   };
   // a press on the scroller itself: its scrollbar
   const press = (event: Event) => {
     pressed = true;
+    setSearchUsed(column, event.target instanceof Element && belongs(event.target));
     if (event.target === scroller) byHand();
   };
   const release = () => {
@@ -181,8 +187,8 @@ export const holdFilters = (
   const left = () => queueMicrotask(update);
   // A word typed further down: the first result stands right under the bar, which stays where it is.
   const typed = (event: Event) => {
+    setSearchUsed(column, true);
     if (!(event.target instanceof HTMLInputElement) || event.target.type !== "search") return;
-    setTyping(column, true);
     const top = natural();
     if (scroller.scrollTop > top) scrollTo(top);
   };
@@ -225,7 +231,7 @@ export const holdFilters = (
       bar.removeEventListener("input", typed);
       window.removeEventListener("popstate", travelled, true);
       window.removeEventListener("ssr:nav-popstate", travelled, true);
-      setTyping(column, false);
+      setSearchUsed(column, false);
       above.style.minHeight = "";
       column.style.removeProperty("--k2-filters-h");
       column.style.removeProperty("--k2-filters-view");

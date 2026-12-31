@@ -220,7 +220,7 @@ for (const width of [1440, 390]) {
 
   test(`${width}: a filter set in the middle of the list, and its removal, move no row`, async () => {
     for (const how of ["mouse", "keyboard", ...(wide ? [] : ["finger"])] as ("mouse" | "keyboard" | "finger")[])
-      await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      await withPage({ address: "/orders", tiles: 3, placePerQuery: how === "keyboard" }, width, async (page) => {
         await wheel(page, 6000);
         const before = await look(page);
         expect(before.searchInView).toBe(false);
@@ -277,7 +277,7 @@ for (const width of [1440, 390]) {
 
   test(`${width}: the search keeps its place while a person types and while tiles come, change and go`, async () => {
     for (const tiles of [0, 3])
-      await withPage({ address: "/orders", tiles }, width, async (page) => {
+      await withPage({ address: "/orders", tiles, placePerQuery: tiles > 0 }, width, async (page) => {
         const start = await look(page);
         await search(page).click();
         const still = async (what: string) => {
@@ -310,7 +310,7 @@ for (const width of [1440, 390]) {
   }, 60_000);
 
   test(`${width}: the first word typed further down leads to the first result, with the search where it was`, async () => {
-    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+    await withPage({ address: "/orders", tiles: 3, placePerQuery: true }, width, async (page) => {
       await wheel(page, 30000);
       await page.keyboard.press("/");
       await settled(page);
@@ -325,6 +325,12 @@ for (const width of [1440, 390]) {
       const one = await look(page);
       expect(one.search).toBe(place);
       expect(one.rows.map((row) => row.name)).toEqual(["A-4999"]);
+      // without a word again: the whole list from its first order, not the place at which it stood before the search
+      for (let sign = 0; sign < 6; sign++) await page.keyboard.press("Backspace");
+      await settled(page);
+      const all = await look(page);
+      expect(all.search).toBe(place);
+      expect(all.rows[0]!.name).toBe("A-0001");
     });
   }, 30_000);
 

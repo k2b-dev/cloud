@@ -1197,6 +1197,14 @@
   animation: k2-fade-end linear both;
   animation-timeline: scroll(self block);
 }
+/* The end of a large table is cut, also where it scrolls with the search above it. Its rows on the phone fade as a list. */
+@container k2-pane (width >= 480px) {
+  .k2-ui .k2-split > .k2-pane > .k2-scroll[data-filters]:has(> .k2-table-scroll:is([data-virtual], [data-grid])) {
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+}
 .k2-ui .k2-scroll > * {
   flex: none;
 }

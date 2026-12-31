@@ -193,7 +193,7 @@ test("the article table keeps its focus, rows and address until the latest sort 
     expect(before.length).toBeGreaterThan(1);
     const url = page.url();
     const original = await table.locator("th[aria-sort]").textContent();
-    const scroll = page.locator(".k2-table-scroll");
+    const scroll = page.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll)");
     await scroll.evaluate((node) => node.scrollTo(0, 120));
     await settled(page);
     const visible = await rows();
@@ -228,7 +228,7 @@ test("the article table keeps its focus, rows and address until the latest sort 
 
 test("a sort that interrupts paging holds the visible end of the last loaded page", () =>
   example("", async (page) => {
-    const scroll = page.locator(".k2-table-scroll");
+    const scroll = page.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll)");
     await page.clock.install({ time: new Date("2026-03-02T09:00:00Z") });
     await page.clock.pauseAt(new Date("2026-03-02T09:01:00Z"));
     await scroll.evaluate((node) => node.scrollTo(0, node.scrollHeight));

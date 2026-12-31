@@ -14,6 +14,8 @@ export type SearchAboveScene = {
   list?: "table" | "groups";
   /** The page opens with a filter that a person did not set: the orders of 2026. */
   preset?: boolean;
+  /** The list keeps a place per search and filters, as the applications do. */
+  placePerQuery?: boolean;
   rows?: number;
 };
 
@@ -75,6 +77,7 @@ export function SearchAbove(props: SearchAboveScene) {
     navigate(`/orders?${query.serialize(next)}`, { scroll: "manual", viewTransition: false });
     change(next);
   };
+  const restoreKey = () => (props.placePerQuery ? `orders:${query.serialize(state())}` : "orders");
   let handle: RowsHandle | undefined;
   onMount(() => {
     window.__searchAbove = {
@@ -142,7 +145,7 @@ export function SearchAbove(props: SearchAboveScene) {
                   label="Orders"
                   rows={rows()}
                   rowKey={(order) => order.number}
-                  virtual={{ restoreKey: "orders" }}
+                  virtual={{ restoreKey: restoreKey() }}
                   open={(order) => ({ href: `/orders/${order.number}` })}
                   phone={(order) => ({ lines: [order.number, order.status] })}
                   columns={[
@@ -159,7 +162,7 @@ export function SearchAbove(props: SearchAboveScene) {
                 label="Orders"
                 items={rows()}
                 rowKey={(order) => order.number}
-                restoreKey="orders"
+                restoreKey={restoreKey()}
                 group={(order) => ({ key: order.number.slice(0, 4), label: `${order.number.slice(0, 4)}…` })}
                 row={(order) => <Row lines={[order().number]} href={`/orders/${order().number}`} />}
               />

@@ -40,7 +40,7 @@ const group = (page: Page, name: string) => page.locator("[data-group][data-virt
 const headers = (page: Page) => page.getByRole("columnheader").allTextContents();
 const retry = (page: Page) => page.getByRole("button", { name: /^(Retry|Try again)$/ });
 // On the phone the list and its receipt stand in one stack that scrolls as a whole.
-const viewport = (page: Page, width: number) => page.locator(width < 660 ? ".k2-split" : ".k2-table-scroll");
+const viewport = (page: Page, width: number) => page.locator(width < 660 ? ".k2-split" : ".k2-pane > .k2-scroll:has(.k2-table-scroll)");
 
 async function checkGroup(page: Page, name: string, total: string, gross: string) {
   const heading = group(page, name);
