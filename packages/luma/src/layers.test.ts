@@ -1,7 +1,10 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { flip, pictureMatrix, rotateRight, toPicture, turnedSize } from "./geometry";
 import {
   boxEnd,
   type FrameCorner,
+  fitText,
+  keepTexts,
   layerAt,
   layerFrame,
   layerNumber,
@@ -15,7 +18,16 @@ import {
   resizeLayer,
   shapeTop,
 } from "./layers";
-import { type DrawnMark, type EditState, initialState, type Redaction, type Rotation, type Shape, type ShapeMark } from "./state";
+import {
+  type DrawnMark,
+  type EditState,
+  initialState,
+  type Redaction,
+  type Rotation,
+  type Shape,
+  type ShapeMark,
+  type TextMark,
+} from "./state";
 
 const photo = { width: 1000, height: 500 };
 const mark = (id: number, tool: DrawnMark["tool"], ...points: [number, number][]): DrawnMark => ({
@@ -206,5 +218,165 @@ describe("layers", () => {
     const [from, to] = resizeLayer(state, redaction(1, [0.2, 0.2], [0.4, 0.4]), photo, { x: 1, y: 1 }, { x: 200, y: 200 }).points;
     expect(from.x).toBeCloseTo(0.2, 9);
     expect([to.x, to.y]).toEqual([expect.closeTo(0.6, 9), expect.closeTo(0.8, 9)]);
+  });
+});
+
+describe("a text in a photo that is turned or mirrored", () => {
+  // Without a browser, every letter is half as wide as it is high, and a line 1.25 times as high.
+  const page = globalThis.document;
+  const context = {
+    font: "",
+    measureText(text: string) {
+      const size = Number.parseFloat(this.font);
+      return { width: (text.length * size) / 2, fontBoundingBoxAscent: size, fontBoundingBoxDescent: size / 4 };
+    },
+  };
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => context }) } });
+  afterAll(() => {
+    Object.assign(globalThis, { document: page });
+  });
+
+  const sheet = { width: 1600, height: 1000 };
+  /** Letters of 40 pixels, so a box of 20 pixels for each letter and 50 pixels high. */
+  const text = (x: number, y: number, words = "Hallo See"): TextMark => ({
+    id: 1,
+    tool: "text",
+    text: words,
+    color: "black",
+    font: "plain",
+    width: 25,
+    points: [{ x: x / sheet.width, y: y / sheet.height }],
+  });
+  const with_ = (mark: TextMark, change: Partial<EditState> = {}): EditState => ({ ...initialState(), ...change, marks: [mark] });
+
+  type Turn = (state: EditState) => EditState;
+  const commands: Record<"mirror" | "flip" | "right" | "left", Turn> = {
+    mirror: (state) => flip(state, "x"),
+    flip: (state) => flip(state, "y"),
+    right: rotateRight,
+    left: (state) => rotateRight(rotateRight(rotateRight(state))),
+  };
+  const opposite = { mirror: "mirror", flip: "flip", right: "left", left: "right" } as const;
+  const run = (state: EditState, ...turns: Turn[]) => turns.reduce((state, turn) => keepTexts(state, turn(state), sheet), state);
+
+  /** The box of the text in the picture: its left and top edge and its lengths, and those of the picture. */
+  const seen = (state: EditState) => {
+    const turned = turnedSize(sheet, state);
+    const picture = { width: turned.width * state.crop.width, height: turned.height * state.crop.height };
+    const matrix = pictureMatrix(sheet, state, picture);
+    const zoom = Math.hypot(matrix.a, matrix.b);
+    const frame = layerFrame(state, state.marks[0]!, sheet);
+    const middle = toPicture(matrix, frame.middle);
+    const [width, height] = [frame.width * zoom, frame.height * zoom];
+    return { x: middle.x - width / 2, y: middle.y - height / 2, width, height, picture };
+  };
+  /** The share of the box that is in the picture. */
+  const share = (state: EditState) => {
+    const { x, y, width, height, picture } = seen(state);
+    const across = Math.max(0, Math.min(x + width, picture.width) - Math.max(x, 0));
+    const down = Math.max(0, Math.min(y + height, picture.height) - Math.max(y, 0));
+    return (across * down) / (width * height);
+  };
+  const place = (state: EditState) => {
+    const [point] = state.marks[0]!.points;
+    return [point!.x * sheet.width, point!.y * sheet.height];
+  };
+  const near = (found: number[], wanted: number[]) => found.map((value, index) => Math.abs(value - wanted[index]!) < 1e-6);
+
+  test("one that hangs over the left edge hangs over the edge where the left side is now", () => {
+    // 180 × 50, with 81 of its width over the left edge.
+    const state = with_(text(-81, 300));
+    const at = (turn: Turn) => {
+      const { x, y } = seen(run(state, turn));
+      return [x, y].map(Math.round);
+    };
+    expect(at(commands.mirror)).toEqual([1501, 300]);
+    expect(at(commands.flip)).toEqual([-81, 650]);
+    // The top of the turned picture is the old left side. 45 % of the height hang over it, as 45 % of the width did before.
+    const { x, y, width, height } = seen(run(state, commands.right));
+    expect([y, height]).toEqual([expect.closeTo(-22.5, 6), 50]);
+    // As far from the right side as it was from the top, in the room that is left.
+    expect(x + width / 2).toBeCloseTo(500 - ((325 - 500) / 475) * 410, 6);
+    expect(seen(run(state, commands.left)).y).toBeCloseTo(1600 - 27.5, 6);
+  });
+
+  test("as much is seen after every turn at every edge, and the way back leads to the same place", () => {
+    const edges = { left: text(-100, 300), right: text(1500, 300), top: text(700, -30), bottom: text(700, 975) };
+    const corner = { corner: text(-100, -30), wide: text(-300, 500, "x".repeat(120)) };
+    // Longer than the picture is high, and wholly in it: after a quarter turn it covers the width.
+    const long = { long: text(20, 500, "x".repeat(70)) };
+    for (const [edge, mark] of Object.entries({ ...edges, ...corner, ...long }))
+      for (const [name, turn] of Object.entries(commands)) {
+        const state = with_(mark);
+        const next = run(state, turn);
+        const { width, height, picture } = seen(next);
+        // A text that is longer than the picture cannot be seen more than the picture has room for.
+        const most = Math.min(1, picture.width / width) * Math.min(1, picture.height / height);
+        const least = Math.min(share(state), most);
+        expect([edge, name, share(next) >= least - 1e-9]).toEqual([edge, name, true]);
+        const back = run(next, commands[opposite[name as keyof typeof commands]]);
+        expect([edge, name, ...near(place(back), place(state))]).toEqual([edge, name, true, true]);
+        const twice = name === "mirror" || name === "flip" ? run(state, turn, turn) : run(state, turn, turn, turn, turn);
+        expect([edge, name, ...near(place(twice), place(state))]).toEqual([edge, name, true, true]);
+      }
+  });
+
+  test("a long series of turns and its opposite end where they began, with a crop and a straightened photo", () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const names = Object.keys(commands) as (keyof typeof commands)[];
+    for (let series = 0; series < 2000; series++) {
+      const [width, height] = [0.3 + random() * 0.7, 0.3 + random() * 0.7];
+      const state = with_(text(random() * 2000 - 200, random() * 1200 - 100, "x".repeat(1 + Math.floor(random() * 90))), {
+        crop: { x: random() * (1 - width), y: random() * (1 - height), width, height },
+        straighten: series % 2 ? 0 : random() * 20 - 10,
+        rotation: ([0, 90, 180, 270] as const)[series % 4]!,
+      });
+      // A text that is wholly in the picture and no longer than its sides hangs from its corner, which may move it in.
+      const { width: long, picture } = seen(state);
+      if (share(state) > 1 - 1e-9 && long <= Math.min(picture.width, picture.height)) continue;
+      const way = Array.from({ length: 20 }, () => names[Math.floor(random() * 4)]!);
+      const there = run(state, ...way.map((name) => commands[name]));
+      const back = run(there, ...way.toReversed().map((name) => commands[opposite[name]]));
+      expect([series, ...near(place(back), place(state))]).toEqual([series, true, true]);
+    }
+  });
+
+  test("what a crop cut off stays cut off, and what it left is still there", () => {
+    // The crop goes through the first letters: 100 of 180 pixels are left of it.
+    const state = with_(text(300, 500), { crop: { x: 0.25, y: 0, width: 0.75, height: 1 } });
+    expect(share(state)).toBeCloseTo(8 / 18, 9);
+    for (const name of ["mirror", "flip", "right", "left"] as const) {
+      const next = run(state, commands[name]);
+      expect([name, share(next)]).toEqual([name, expect.closeTo(8 / 18, 9)]);
+    }
+    // A text that lies behind the crop as a whole does not come back.
+    const gone = with_(text(20, 500), { crop: { x: 0.25, y: 0, width: 0.75, height: 1 } });
+    for (const turn of Object.values(commands)) expect(share(run(gone, turn))).toBe(0);
+  });
+
+  test("a hidden text goes where a shown one goes", () => {
+    const hidden = with_({ ...text(-81, 300), hidden: true });
+    expect(place(run(hidden, commands.mirror))).toEqual(place(run(with_(text(-81, 300)), commands.mirror)));
+  });
+
+  test("an edit that turns the photo back and takes the crop away keeps the text at its edge", () => {
+    const turned = run(with_(text(700, 500)), commands.right);
+    const dragged = { ...turned, marks: [moveLayer(turned.marks[0]!, 0, 0.6)] };
+    const reset = keepTexts(dragged, with_(dragged.marks[0] as TextMark), sheet);
+    expect(share(reset)).toBeCloseTo(share(dragged), 6);
+    expect(share(dragged)).toBeGreaterThan(0);
+  });
+
+  test("one that is wholly in the picture keeps its corner in the photo and is moved in from there", () => {
+    for (const turn of Object.values(commands))
+      for (const mark of [text(10, 10), text(700, 500), text(1400, 940)]) {
+        const state = with_(mark);
+        const after = turn(state);
+        expect(run(state, turn).marks).toEqual([fitText(after, mark, sheet)]);
+      }
   });
 });

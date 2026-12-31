@@ -198,9 +198,75 @@ export const fitText = (state: EditState, mark: TextMark, photo: Size, least = 0
 };
 
 /**
- * What an edit does to the texts besides what it is for: a text that is new, has other words, another size or another font, or
- * whose photo was turned or mirrored, stays in the picture as a whole. Moving a text and cutting the picture leave it alone, and a
- * turn does not bring back what a person has cut off.
+ * Where a box stands on one axis of the picture: `side` from -1 to 1 in the free room, from the start to the end, and
+ * `hidden`, the share of what could be seen of it that lies over the edge on that side.
+ */
+type Spot = { side: number; hidden: number };
+/** `offset` is from the middle of the picture to the middle of the box. */
+const spotOf = (offset: number, length: number, room: number): Spot => {
+  const free = Math.abs(room - length) / 2;
+  return {
+    side: free ? Math.max(-1, Math.min(1, offset / free)) : Math.sign(offset),
+    hidden: Math.max(0, Math.abs(offset) - free) / (Math.min(length, room) || 1),
+  };
+};
+const offsetOf = ({ side, hidden }: Spot, length: number, room: number): number =>
+  (side * Math.abs(room - length)) / 2 + Math.sign(side) * hidden * Math.min(length, room);
+
+/**
+ * A text after the photo was turned or mirrored. A text that is wholly in the picture and no longer than its sides keeps its
+ * corner in the photo and is moved in from there. Any other text is turned as the box that the person saw: as much of its
+ * width or height hangs over the edge that now lies where the old edge was, and the same turns back lead to the same place.
+ * What the edit cuts off or brings back besides the turn moves nothing.
+ */
+const turnText = (before: EditState, after: EditState, mark: TextMark, photo: Size): TextMark => {
+  const { left, top, width, height, right, down } = boxOf(before, mark, photo);
+  const turned = turnedSize(photo, before);
+  const size = { width: turned.width * before.crop.width, height: turned.height * before.crop.height };
+  const matrix = pictureMatrix(photo, before, size);
+  // A straightened photo is enlarged. From here on, all lengths are in pixels of the photo.
+  const zoom = Math.hypot(matrix.a, matrix.b);
+  const picture = { width: size.width / zoom, height: size.height / zoom };
+  const middle = toPhoto(matrix, { x: size.width / 2, y: size.height / 2 });
+  const offset = { x: left + width / 2 - along(middle, right), y: top + height / 2 - along(middle, down) };
+
+  // A text that is longer than a side of the picture goes this way also where it has room, so that it finds its way back.
+  const short = Math.min(picture.width, picture.height);
+  // Only the noise of the numbers counts as inside: a turn may make what hangs over a small part of a pixel.
+  const isInside = (length: number, offset: number, room: number) => length <= short && length / 2 + Math.abs(offset) - room / 2 < 1e-6;
+  if (isInside(width, offset.x, picture.width) && isInside(height, offset.y, picture.height)) return fitText(after, mark, photo);
+
+  const old = waysOf(before, photo, 0);
+  const now = waysOf(after, photo, 0);
+  const isSideways = Math.abs(along(old.right, now.right)) < 0.5;
+  const room = isSideways ? { width: picture.height, height: picture.width } : picture;
+  const across = spotOf(offset.x, width, picture.width);
+  const upright = spotOf(offset.y, height, picture.height);
+  /** The spot that now lies along `way`, counted in its direction. */
+  const spot = (way: Point): Spot => {
+    const [from, direction] = Math.abs(along(old.right, way)) > 0.5 ? [across, old.right] : [upright, old.down];
+    return { ...from, side: from.side * Math.sign(along(direction, way)) };
+  };
+  const x = offsetOf(spot(now.right), width, room.width) - width / 2;
+  const y = offsetOf(spot(now.down), height, room.height) - height / 2;
+  // A mirrored photo leans the other way when it is straightened.
+  const isMirrored = (before.flipX !== after.flipX) !== (before.flipY !== after.flipY);
+  const level = waysOf(after, photo, isMirrored ? -before.straighten : before.straighten);
+  return {
+    ...mark,
+    points: [
+      {
+        x: (middle.x + x * level.right.x + y * level.down.x) / photo.width,
+        y: (middle.y + x * level.right.y + y * level.down.y) / photo.height,
+      },
+    ],
+  };
+};
+
+/**
+ * What an edit does to the texts besides what it is for: a text that is new, has other words, another size or another font,
+ * stays in the picture as a whole. When the photo is turned or mirrored, `turnText` says where a text goes. Moving a text and
+ * cutting the picture leave it alone, and a turn does not bring back what a person has cut off.
  */
 export const keepTexts = (before: EditState, after: EditState, photo: Size): EditState => {
   const isTurned = before.rotation !== after.rotation || before.flipX !== after.flipX || before.flipY !== after.flipY;
@@ -209,7 +275,7 @@ export const keepTexts = (before: EditState, after: EditState, photo: Size): Edi
     const old = before.marks.find(({ id }) => id === mark.id);
     const isSame = old?.tool === "text" && old.text === mark.text && old.width === mark.width && old.font === mark.font;
     if (!isSame) return fitText(after, mark, photo);
-    return isTurned && fitText(before, old, photo) === old ? fitText(after, mark, photo) : mark;
+    return isTurned ? turnText(before, after, mark, photo) : mark;
   };
   const marks = after.marks.map(keep);
   return marks.some((mark, index) => mark !== after.marks[index]) ? { ...after, marks } : after;

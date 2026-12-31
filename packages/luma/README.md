@@ -173,9 +173,15 @@ selects the topmost mark there, and the frame around it moves and resizes it. A 
 the hand on a mark without a frame moves the photo. With "Text", every
 click writes: in the text that is there, or in a new one. A text stands exactly where a
 person sees it while they write. At an edge it moves back when it grows, by more
-words, by a larger size, or by another font, and when the photo is turned or mirrored. So
-it stays in the picture as long as it is narrower than the picture. Only moving the text,
-or straightening or cutting the photo, brings it over the edge. In an enlarged photo, the
+words, by a larger size, or by another font. So it stays in the picture as long as it is
+narrower than the picture. Moving the text, or straightening or cutting the photo, can
+bring it over an edge. When the photo is then turned or mirrored, the text hangs over the
+edge where that side of the picture went, by the same share of its width or height, and
+the letters stay level. What was cut off stays cut off. After "Mirror", other letters of
+the text can therefore be cut off than before, and the same turns back lead to the same
+place. A text that is longer than a side of the picture is turned in the same way. Any other text
+that is wholly in the picture keeps its top left corner on its place in the photo and moves
+in from there when it has to. In an enlarged photo, the
 view follows the words. Beside the picture, a drag still moves the photo.
 
 Color, size, and font are those of the next mark and of the selected one. A text that is
@@ -348,8 +354,8 @@ Chromium and in WebKit.
 `readState` reads it back, keeps only known fields, and fails with
 `invalid-state` for anything else. Places of marks and redactions are shares of
 the original photo, so they stay on their subject when the crop or the rotation
-changes. The corner of a text stays there too, but its letters are always level and
-readable, however the photo is turned or mirrored. A shape turns with the photo. Its
+changes. A text hangs from its top left corner, and its letters are always level and
+readable, however the photo is turned or mirrored, see [Mark up](#mark-up). A shape turns with the photo. Its
 `top` says where its tip points to in the photo, and `shapeTop` gives the value for a
 shape that is upright in the picture now.
 
