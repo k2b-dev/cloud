@@ -1,4 +1,4 @@
-import { Button, type Column, Dot, Input, Table, Text } from "@k2b/ui/v2";
+import { Button, Dot, Input, Table, Text } from "@k2b/ui/v2";
 import { createSelector, createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -146,29 +146,32 @@ export default showcase(Table<Invoice>, {
               ]
             : []),
           // One amount where the pane is narrow, and from 720 px on one column for each direction in its place.
-          ...((p.split
+          ...(p.split
             ? [
-                { title: "Amount", align: "end", below: 720, cell: (invoice) => euro(invoice.amount) },
+                { title: "Amount", align: "end" as const, below: 720, cell: (invoice: Invoice) => euro(invoice.amount) },
                 {
                   title: "We receive",
-                  align: "end",
+                  align: "end" as const,
                   from: 720,
-                  cell: (invoice) => (invoice.pay ? "" : euro(invoice.amount)),
+                  cell: (invoice: Invoice) => (invoice.pay ? "" : euro(invoice.amount)),
                 },
                 {
                   title: "We pay",
-                  align: "end",
+                  align: "end" as const,
                   from: 720,
-                  cell: (invoice) => (invoice.pay ? euro(invoice.amount) : ""),
+                  cell: (invoice: Invoice) => (invoice.pay ? euro(invoice.amount) : ""),
                 },
               ]
+            : []),
+          ...(p.split
+            ? []
             : [
                 {
                   title: "Amount",
-                  align: "end",
+                  align: "end" as const,
                   // The callback reads only whether the input is shown.
                   cell: p.edit
-                    ? (invoice) =>
+                    ? (invoice: Invoice) =>
                         isEditing(invoice.id) ? (
                           <AmountInput id={invoice.id} />
                         ) : (
@@ -176,9 +179,9 @@ export default showcase(Table<Invoice>, {
                             {euro(amounts().get(invoice.id) ?? 0)}
                           </Button>
                         )
-                    : (invoice) => euro(invoice.amount),
+                    : (invoice: Invoice) => euro(invoice.amount),
                 },
-              ]) satisfies Column<Invoice>[]),
+              ]),
         ]}
         rows={p.content === "rows" ? (p.groups ? byStatus() : p.sort ? sorted() : invoices) : []}
         rowKey={(invoice) => invoice.id}
