@@ -85,8 +85,8 @@ const openPhone = async (
       } catch (error) {
         // A test can end while a reply that nobody waits for any more is still on its way.
         if (page.isClosed()) return;
-        await page.waitForEvent("close", { timeout: 2_000 }).catch(() => {
-          throw error;
+        await page.waitForEvent("close", { timeout: 2_000 }).catch((stillOpen) => {
+          throw new AggregateError([error, stillOpen], "The reply's answer failed on a page that stays open");
         });
       }
     });
