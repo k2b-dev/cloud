@@ -294,6 +294,8 @@ export const migrate = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_note_comments_note_created
     ON notebooks.note_comments(note_id, created_at DESC, id DESC)
   `.simple();
+  // The program that wrote a comment for its person. Empty where the person wrote it, and in every comment from before.
+  await sql`ALTER TABLE notebooks.note_comments ADD COLUMN IF NOT EXISTS author_account_id UUID`.simple();
   console.log("  ✓ notebooks.note_comments table");
 
   await sql`ALTER TABLE notebooks.notebooks ADD COLUMN IF NOT EXISTS homepage_note_id UUID`.simple();

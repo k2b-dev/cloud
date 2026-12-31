@@ -471,6 +471,7 @@ async function loadSelectedNote(params: {
     canWrite: params.canWrite,
     userId: params.userId,
     bypassAccess: params.bypassAccess,
+    locale: params.locale,
   });
   if (!routeState) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
   return {

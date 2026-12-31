@@ -1007,7 +1007,8 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In another
+An API key at a resource keeps its binding to that resource. In Notebooks it
+also reaches the notebooks that were shared with its account. In another
 application it cannot create a resource at the top level and has no personal
 views.
 

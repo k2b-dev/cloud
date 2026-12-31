@@ -483,7 +483,7 @@ describe("notebooks capabilities", () => {
       agent,
     );
     expect(listed.ok).toBeTrue();
-    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null, serviceAccountId: agentId, boundNotebookId: null }));
+    expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ userId: null, serviceAccountId: agentId }));
     expect(
       (await notebooksCapabilities.queries["note.read"].run({ id: note.shortId, contentOffset: 0, contentLimit: 1000 }, agent)).ok,
     ).toBeTrue();
@@ -1266,7 +1266,7 @@ test("note search enforces the requested notebook and rejects inaccessible conte
   const search = trackedSpy(spyOn(noteSearch, "searchAcross")).mockResolvedValue({ hits: [], total: 0 });
   const input = { query: "Knowledge", tags: [], limit: 10, scope: { type: "notebooks.notebook", id: notebook.shortId } };
   expect((await notebooksCapabilities.queries["note.search"].run(input, userContext)).ok).toBe(true);
-  expect(search.mock.calls[0]?.[0].boundNotebookId).toBe(notebook.id);
+  expect(search.mock.calls[0]?.[0].notebookId).toBe(notebook.id);
   permission.mockResolvedValue("none");
   expect((await notebooksCapabilities.queries["note.search"].run(input, userContext)).ok).toBe(false);
   permission.mockResolvedValue("admin");
