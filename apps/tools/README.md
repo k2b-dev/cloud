@@ -73,6 +73,8 @@ server that delivers files will do.
   `assets/tabler-icons-complete.woff2` keeps its address in every version. Send it
   with `Cache-Control: no-cache`, so that a browser checks it on every use.
   Otherwise a page that stays open while you publish a new version can miss icons.
+  Send an `ETag` or `Last-Modified` too, as most servers do on their own, so that a
+  browser does not download an unchanged file again.
 
 ## Add a tool
 

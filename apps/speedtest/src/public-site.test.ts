@@ -95,6 +95,25 @@ test("standalone production page serves localized SSR and local assets without c
         expect(font.headers.get("cache-control"), icon).toBe(hashed ? "public, max-age=3600" : "no-cache");
         await font.body?.cancel();
       }
+      // The browser asks for the complete font on every use, so an unchanged one must not travel again.
+      const complete = `${origin}/assets/tabler-icons-complete.woff2`;
+      const ask = (tag?: string) => fetch(complete, { headers: tag ? { "If-None-Match": tag } : {}, signal: AbortSignal.timeout(5_000) });
+      const first = await ask();
+      const whole = await first.bytes();
+      const tag = first.headers.get("etag")!;
+      expect(whole.length).toBeGreaterThan(400_000);
+      // The tag names the content, so another version of the font never passes for this one.
+      expect(tag).toBe(`"${new Bun.CryptoHasher("sha256").update(whole).digest("hex").slice(0, 16)}"`);
+      for (const known of [tag, `W/${tag}`, `"0123456789abcdef", ${tag}`]) {
+        const again = await ask(known);
+        expect(again.status, known).toBe(304);
+        expect((await again.bytes()).length, known).toBe(0);
+        expect(again.headers.get("etag"), known).toBe(tag);
+        expect(again.headers.get("cache-control"), known).toBe("no-cache");
+      }
+      const other = await ask('"0123456789abcdef"');
+      expect(other.status).toBe(200);
+      expect((await other.bytes()).length).toBe(whole.length);
       const prefix = html.match(/data-ssr-assets="([^"<>]+)"/)?.[1];
       expect(prefix).toMatch(/^\/_ssr\/[a-z0-9]+$/);
       const scripts = [...html.matchAll(/data-id="([a-z0-9]+)"/g)].map((match) => `${prefix}/${match[1]}.js`);

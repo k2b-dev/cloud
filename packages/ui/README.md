@@ -108,7 +108,9 @@ for (const file of await readdir(icons)) {
 when one of the other files is missing. This happens to a page that stays open
 while you publish a new version of your site, so keep the name of this file.
 Because the name never changes, serve this file with `Cache-Control: no-cache`,
-also when browsers may keep other files of the folder for good. A browser that
+also when browsers may keep other files of the folder for good. Send an `ETag`
+or `Last-Modified` with it and answer an unchanged file with 304, as most servers
+do, or a browser downloads the whole font again each time. A browser that
 keeps an old copy shows an empty place for every newer icon. The names of the
 other icon files contain a hash of their content, so browsers may keep those.
 

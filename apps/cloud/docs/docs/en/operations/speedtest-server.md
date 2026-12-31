@@ -74,9 +74,10 @@ ingress at the same service for the pages,
 `/assets/*`, `/_ssr/*` and measurement routes; do not cache HTML. The build
 command `bun apps/speedtest/scripts/build.ts` emits the server, CLI and
 local assets together. Deploy this directory as one unit. Keep the
-`Cache-Control` headers of the service at the ingress. The complete icon font,
-`/assets/tabler-icons-complete.woff2`, has the same address in every version, so
-the service sends it with `no-cache`.
+`Cache-Control` and `ETag` headers of the service at the ingress. The complete
+icon font, `/assets/tabler-icons-complete.woff2`, has the same address in every
+version, so the service sends it with `no-cache` and answers 304 while it is
+unchanged.
 
 The page loads fonts, icons and scripts locally. It sets no cookies, uses no
 tracking, follows the device's color preference and links to Cloud in a short

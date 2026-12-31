@@ -68,8 +68,9 @@ Omit either preset when your application already provides that asset.
 
 The icon preset names about fifty font files, and a browser loads only those whose
 icons a page shows. Serve all of them as files. `tabler-icons-complete.woff2` keeps its
-name in every version, so serve it with `Cache-Control: no-cache`; the names of the other
-files change with their content. A Cloud application gets all of this from Core.
+name in every version, so serve it with `Cache-Control: no-cache` and an `ETag` or
+`Last-Modified`; the names of the other files change with their content. A Cloud
+application gets all of this from Core.
 
 `@k2b/ui/fonts/onest.css` is Onest for text and Geist Mono for code;
 `@k2b/ui/fonts/plex.css` is IBM Plex. Load one of the two. Onest has no italic
