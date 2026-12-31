@@ -63,6 +63,12 @@ const visit = async (width: number, address: string, run: (page: Page, requests:
     await context.close();
   }
 };
+/** The server draws the page before its code runs, and `settled` does not wait for the code: a click would be lost. */
+const alive = (page: Page) =>
+  waitInPage(page, "the page came alive", () => {
+    const island = document.querySelector("solid-island");
+    return Reflect.get(globalThis, Symbol.for("@k2b/ssr/islands"))?.mounted.has(island) === true;
+  });
 const speedtestPage = () => `${site.url.origin}/de/speedtest/`;
 const start = (page: Page) => page.getByRole("button", { name: /^(Test starten|Erneut testen)$/ });
 const notice = (page: Page) => page.locator('[data-k2-part="Notice"]');
@@ -74,10 +80,7 @@ test("without a server the page says so, contacts nobody and the other tools wor
     expect(await start(page).count()).toBe(0);
     await page.getByRole("link", { name: "Farben", exact: true }).click();
     await page.waitForURL(`${bare.url.origin}/de/color/`);
-    await waitInPage(page, "the page came alive", () => {
-      const island = document.querySelector("solid-island");
-      return Reflect.get(globalThis, Symbol.for("@k2b/ssr/islands"))?.mounted.has(island) === true;
-    });
+    await alive(page);
     await page.getByLabel("HEX").fill("#ff0000");
     expect(await page.getByLabel("RGB").inputValue()).toBe("255, 0, 0");
     expect(requests.filter((url) => !url.startsWith(bare.url.origin))).toEqual([]);
@@ -124,6 +127,28 @@ test("a server that stops in a measurement is named as unreachable, and the next
   });
 }, 90_000);
 
+test("the start answers no click before the page's code runs, so none gets lost", async () => {
+  await restart();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    const held = Promise.withResolvers<void>();
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() === "script") await held.promise;
+      await route.continue();
+    });
+    await page.goto(speedtestPage());
+    expect(await start(page).isDisabled()).toBe(true);
+    // a click that is made now waits for the start and then counts
+    const clicked = start(page).click();
+    held.resolve();
+    await clicked;
+    await finished(page);
+  } finally {
+    await context.close();
+  }
+}, 90_000);
+
 test("the limit of the server is explained when it is reached, and its reason leaves with the wait", async () => {
   await restart();
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
@@ -131,6 +156,7 @@ test("the limit of the server is explained when it is reached, and its reason le
     const page = await context.newPage();
     await page.clock.install({ time: new Date("2026-12-25T12:00:00Z") });
     await page.goto(speedtestPage());
+    await alive(page);
     // two tests of a minute are used up by others behind the same internet connection
     for (let test = 0; test < 2; test++) {
       const started = await fetch(`${server.origin}/session?mode=quick`, { method: "POST" });
