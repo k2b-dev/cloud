@@ -109,6 +109,25 @@ test("an edit that replaces selected lines and the break between them and a bloc
   expect(await differences(jobs, () => false)).toEqual([]);
 }, 30_000);
 
+test("a block comes back on its own when the editor puts the reading of the text aside", async () => {
+  const drawn = await views[0]!.rich.evaluate(async (note) => {
+    const { noteHarness } = window;
+    const { now } = Date;
+    let looks = 0;
+    // The machine stands still between any two looks at the clock.
+    Date.now = () => now() + 25 * looks++;
+    try {
+      noteHarness.reset(note);
+    } finally {
+      Date.now = now;
+    }
+    const aside = noteHarness.blocks().drawn.length;
+    await noteHarness.drawn();
+    return [aside, noteHarness.blocks().drawn.length];
+  }, `Above\n\n${DRAWN_BLOCKS.diagram}\n\nBelow`);
+  expect(drawn).toEqual([0, 1]);
+}, 10_000);
+
 const TABLE = "| a | b |\n| - | - |\n| 1 | 2 |";
 const IN_ITEM = DRAWN_BLOCKS.diagram.replace(/^/gm, "  ");
 /** A selection at the edge of a block, between `[` and `]`, and what has to stay in the note when an edit replaces it. */
@@ -156,12 +175,12 @@ test("an edit over the edge of a block takes nothing with it that is not selecte
           async ([note, anchor, head]) => {
             window.noteHarness.reset(note);
             window.noteHarness.caret(anchor, head);
-            await window.noteHarness.settle();
+            await window.noteHarness.drawn();
           },
           [before + selected + after, backward ? to : from, backward ? from : to] as const,
         );
         await EDITS[edit]!(rich);
-        const text = await rich.evaluate(() => window.noteHarness.settle().then(() => window.noteHarness.editorText()));
+        const text = await rich.evaluate(() => window.noteHarness.drawn().then(() => window.noteHarness.editorText()));
         for (const part of stays) if (!text.includes(part)) lost.push(`${name}, ${edit}: ${JSON.stringify(text)}`);
       }
   expect(lost).toEqual([]);
@@ -194,12 +213,12 @@ test("a word that replaces the end of an open source and closes it", async () =>
           async ([note, from, to]) => {
             window.noteHarness.reset(note);
             window.noteHarness.caret(from, to);
-            await window.noteHarness.settle();
+            await window.noteHarness.drawn();
           },
           [marked.replace("[", "").replace("]", ""), from, to] as const,
         );
         await write(page);
-        return page.evaluate(() => window.noteHarness.settle().then(() => window.noteHarness.editorText()));
+        return page.evaluate(() => window.noteHarness.drawn().then(() => window.noteHarness.editorText()));
       }),
     );
     expect(drawn, first).toBe(plain!);
@@ -260,7 +279,7 @@ test("steps that lead past a block, move it, or meet the other person's change",
             async ([note, text, offset]) => {
               window.noteHarness.reset(note);
               window.noteHarness.caret(note.indexOf(text) + offset);
-              await window.noteHarness.settle();
+              await window.noteHarness.drawn();
             },
             [note, ...from] as const,
           );
@@ -268,7 +287,7 @@ test("steps that lead past a block, move it, or meet the other person's change",
             if (step === "undo") await page.evaluate(() => window.noteHarness.undo());
             else if (typeof step === "string") await page.keyboard.press(step);
             else await page.evaluate(({ find, insert }) => window.noteHarness.peerReplace(find, insert), step);
-            await page.evaluate(() => window.noteHarness.settle());
+            await page.evaluate(() => window.noteHarness.drawn());
           }
           return page.evaluate(() => window.noteHarness.editorText());
         }),
