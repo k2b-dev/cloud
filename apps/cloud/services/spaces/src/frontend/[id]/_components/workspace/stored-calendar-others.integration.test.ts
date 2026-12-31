@@ -174,11 +174,11 @@ suite("a series that several changes meet in", () => {
       left: [...standup([0]), { title: "Standup", day: 1, hour: 11 }],
     },
     {
-      what: "moves this and the following ones, deletes some of them and takes that back",
+      what: "moves this and the following ones, deletes them and takes that back",
       act: async (tab, wait) => {
         await moveTo(FOLLOWING)(tab, "en");
         await wait();
-        await askToDelete(tab, { title: "Standup", day: 3, hour: 13 }, FOLLOWING);
+        await askToDelete(tab, { title: "Standup", day: 2, hour: 13 }, FOLLOWING);
         await tab.locator(TOAST).getByRole("button", { name: "Undo" }).last().click();
       },
       left: [...standup([0, 1]), ...[2, 3, 4].map((day) => ({ title: "Standup", day, hour: 13 }))],
