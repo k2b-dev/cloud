@@ -261,7 +261,7 @@ describe("Spaces templates in the new item dialog", () => {
     expect(view.title()).toContain("Weekly report");
     view.submit();
     await Promise.resolve();
-    const { title: _title, description: _description, columnId: _column, requestKey: _key, ...rest } = view.submitted[0]!;
+    const { title: _title, description: _description, columnId: _column, ...rest } = view.submitted[0]!;
     expect(JSON.parse(JSON.stringify(rest))).toEqual({ allDay: false, recurrence: null });
     await view.close();
   });

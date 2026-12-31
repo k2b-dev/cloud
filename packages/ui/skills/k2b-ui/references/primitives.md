@@ -614,6 +614,60 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
 
+### TimeCalendar
+
+Use `TimeCalendar` from `@k2b/ui/v2` directly in a `Pane` or in a
+`Canvas height="fill"` for planning: day and week with hours, 2, 3 or 4 weeks,
+month, year and a list of what comes next. People zoom with two fingers, the
+slider or `+` and `-`, and roll on without an end. Narrower than 560 px it is a
+small month above the events of the chosen day. For a plain month use
+[`Calendar`](#calendar). It fills the height of its place. Required: `events`,
+`timeZone`, `now` (the server's clock) and `place` (`{ step, date }`).
+
+- Write `onPlaceChange(place, { history })` into the address with that
+  `history` (`push` or `replace`). The calendar moves by itself: afterwards
+  only a `place` with a higher `go` moves it, also to the same place. Count `go`
+  up for Back, Forward, a link and your own button, never for a place that the
+  calendar told.
+- `hourHeight` in that place is the height of an hour that the person chose.
+  Keep it per device, not in the address, and pass it in the first `place`.
+- An event has `id`, `title`, `start` and an exclusive `end`. Every occurrence
+  of a series has its own `id`, and `repeats`. Give it an `href`; the first of
+  its `lines` is the place. A changed event needs a new object. A click shows a
+  small card, and "Open" calls `onOpen(event)` or follows `href`.
+  `card={false}` opens at once. `open` is the open event's ID.
+- `load` names the loaded, loading and failed days, and `onNeed(range,
+  signal)` asks for more. `omitted` counts what the first page left out per
+  day, and `loadDay(date, signal)` returns that whole day. `lastDay` is the day
+  of the last event, if the server knows it: then the list says where it ends.
+- `kind: "task"` shows a ring that calls `onCheck(event, done)`.
+- `onCreate(draft)`, `onMove(event, next)`, `onResize(event, next)`,
+  `onCopy(event, next)` and `onCheck` return a promise. The change shows at
+  once and stays until `events` shows it. A rejected promise takes it back and
+  shows the error, `false` takes it back in silence. Leave a callback out and
+  nothing on the screen offers it; `can` limits a single event.
+- Resolve `onCreate` and `onCopy` with the event you made, or `{ id }`. Without
+  an ID the calendar can only look for a new event with the same title and time.
+- Undo calls `onMove` or `onResize` again with the old times. Events with
+  `repeats` offer none, because you ask which events of the series to change.
+- `createKinds={["event", "task"]}` offers tasks in the small window for new
+  ones, and `onCreateMore(draft)` leads to your own form.
+- `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
+  adds entries to the menu of a free day or hour.
+- `headControls` is the one place in the head for your own control, before
+  "Today": a `Menu icon="filter"` that chooses calendars, with `marked` while
+  the choice differs from the default. It gets the look of the list button.
+  `instead` stands in place of the days when there is nothing to show (an
+  `Empty`, a `Failed`); the head and an open menu in it stay. Build no row
+  above the calendar for either.
+- `onCommandsChange(commands)` hands you Today, Go to, New event and the steps
+  with their keys, to register with the page's shortcuts. `accent` colors the
+  mark of today.
+- `controller` gives you `create()` for your own button, `createTimes()` for
+  your own form, `dragIn(event, item, onDrop)` for a list beside the calendar,
+  and `openShortcuts()` for the help. Do not build your own dragging over the
+  calendar.
+
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`
@@ -2820,7 +2874,10 @@ spacing and level-three section headings.
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
   name). `tip` is the words of its tip where the "…" stands without words and
-  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
+  its name says more than the eye needs, as on `Button`. `marked` draws the small
+  mark of a filter on a button without words while the choice differs from the usual
+  one. `onOpenChange` says when it opens and closes: hold back what would push its
+  button away, such as a warning above it, until it closes. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it

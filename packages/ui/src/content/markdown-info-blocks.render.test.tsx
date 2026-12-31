@@ -373,6 +373,25 @@ describe("Info blocks in the form of a quote", () => {
     expect(renderSafeMarkdown("> [!recipe]")).toBe(renderMarkdownInfoBlock({ type: "note", word: "recipe", bodyHtml: "" }));
   });
 
+  test("a quote inside a block keeps its text when a line without a sign goes on with it", () => {
+    for (const [lines, body, bodyHtml] of [
+      [
+        ["> > First words", "> > second line", "last line"],
+        "> First words\n> second line\nlast line",
+        "<blockquote>\n<p>First words\nsecond line\nlast line</p>\n</blockquote>\n",
+      ],
+      [
+        ["> > First words", "> > > second line", "> > > third line", "last line", "> Below"],
+        "> First words\n> > second line\n> > third line\nlast line\nBelow",
+        "<blockquote>\n<p>First words</p>\n<blockquote>\n<p>second line\nthird line\nlast line\nBelow</p>\n</blockquote>\n</blockquote>\n",
+      ],
+    ] as const) {
+      const source = ["> [!note] Call", ...lines].join("\n");
+      expect(scanMarkdownInfoBlock(source)?.body).toBe(body);
+      expect(renderSafeMarkdown(source)).toBe(renderMarkdownInfoBlock({ type: "note", word: "note", title: "Call", bodyHtml }));
+    }
+  });
+
   test("a word or a title adds no HTML, whatever it holds", () => {
     const hostile = [
       '"><img src=x onerror=alert(1)>',

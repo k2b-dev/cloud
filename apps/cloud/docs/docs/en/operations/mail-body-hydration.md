@@ -126,7 +126,12 @@ and adds no sample to `coverage.hydration.timing`.
 A message appears without its text, and the hydration job loads the text as
 described above, when:
 
-- the text has not arrived 3 seconds after its sender and subject;
+- it has more than 256 KB of HTML, by the sizes that the server names for its
+  parts. If the server names no size for an HTML part, the size of the whole
+  message counts. Mail does not fetch such a text with the others, and it takes
+  none of their 8 MB;
+- the text is not ready 3 seconds after its sender and subject. From then on, the
+  sync starts no further step to read one;
 - a person's action, such as sending or moving, waits for the mailbox. The sync
   then stores what it has at once;
 - it does not fit into the 8 MB that one sync fetches for all new messages;

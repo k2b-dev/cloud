@@ -414,7 +414,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between a day, weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 
@@ -459,6 +459,98 @@ Use it to hide something most people do not need, such as the answer to a questi
 - **A section that folds:** `inline` draws the title as the head of a section, with the arrow beside it. In a detail column the arrow shows on hover and on keyboard focus; a touch screen always shows it.
 
 <Props of="Disclosure" />
+
+### TimeCalendar
+
+Use it when people plan: they look at a day, a week with its hours, some weeks, a month or a year, zoom in without losing the day they look at, and roll on without an end. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
+
+It shows the day, the week, 2, 3 and 4 weeks, the month, the year and a list of what comes next. The day needs a width of 640 px, and the week with hours 560 px. In a narrower place the month shows instead, and the chosen step comes back with more room.
+
+Start with what it shows and where it stands, then turn on what people may change:
+
+```tsx
+const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: "week", date: "2026-12-17" });
+let go = 0;
+/** For Back, Forward, a link and your own buttons. */
+const show = (next: TimeCalendarPlace) => setPlace({ ...next, go: ++go });
+
+<TimeCalendar
+  events={events()}
+  timeZone="Europe/Berlin"
+  now={props.now}
+  place={place()}
+  onPlaceChange={(next, { history }) => writeAddress(next, history)}
+  onOpen={(event) => openEvent(event.id)}
+  onMove={(event, next) => saveTimes(event.id, next)}
+  onResize={(event, next) => saveTimes(event.id, next)}
+  onCreate={async (draft) => ({ id: await createEvent(draft) })}
+/>
+```
+
+#### Show events
+
+- **Times:** `start` is a day (`2026-12-17`), a time on the clock of `timeZone` (`2026-12-17T09:30`), or an exact moment. `end` is not included. On a day when the clocks change, every event stands at its time on the clock.
+- **Changed events:** give a changed event a new object. An event that you change in place keeps its old title and time in the picture.
+- **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `accent` is the color of that mark.
+- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on the ring calls `onCheck`.
+- **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
+- **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
+- **Without times:** `times={false}` is for entries that only have days. There is no day with hours then, and the week shows days.
+
+#### Where it stands
+
+- **Address:** `place` says where the calendar opens. From there it moves by itself and calls `onPlaceChange` once it rests. Write that into the address: `push` for another step, `replace` for everything else.
+- **Move it yourself:** only a `place` with a higher `go` than before moves the calendar, also to the very same place. Count `go` up for Back, Forward, a link and a button of your own. You can give back a place that the calendar told you as it is; without a new `go` it changes nothing.
+- **Height of an hour:** people drag the column with the times, zoom with two fingers, or turn the wheel with Ctrl. A double click on the times resets it. The calendar tells you the height as `hourHeight` in `onPlaceChange`. Keep it per device, not in the address, and pass it in the first `place`.
+- **Day and week:** they open at 7:00, or later today when the present would be out of the picture. A swipe to the side goes one page at most and keeps the time of day.
+- **Year:** twelve months fill the height, and one movement turns one year. Where the months do not fit, the years roll freely. A dot says that a day has events, and a click on a day or on the name of a month opens that month.
+- **List:** the button beside the slider shows what is planned from today on, only days with events. The same button or any step leads back.
+- **Phone:** in a place narrower than 560 px a small month with up to three dots a day stands above the events of the chosen day. The width of the calendar counts, not the one of the window. With `onCreate`, that day has a **New event** button, and the floating `primary` of the Workspace gives way to it.
+
+#### Put your own controls into its head
+
+- **Controls:** `headControls` stands before "Today", on every width and also in the first picture of the server. It is the place for one control that chooses what the calendar shows, such as a `Menu` with `icon="filter"`. A button without words gets the look of the button for the list. Say in its `label` what it does and what is chosen, and set `marked` while the choice differs from the default. When the head has little room, the title gives way.
+- **Nothing to show:** give `instead` an `Empty`, a `Failed` or a `Loading` while there are no days to show, such as when no calendar is chosen. It takes the place of the days. The head stays, so an open menu in `headControls` stays open and people can choose again. Leave `instead` out for days that are only free.
+
+```tsx
+<TimeCalendar
+  {...calendar}
+  headControls={
+    <Menu icon="filter" label={`Choose calendars: ${chosen().length} chosen`} marked={!isDefault()} items={calendars()} />
+  }
+  instead={chosen().length === 0 ? <Empty fill text="No calendar chosen." /> : undefined}
+/>
+```
+
+#### Load events as people roll
+
+- **Which days:** `load` names the days that are loaded, loading or failed. `onNeed` asks for days that `load` does not name yet. Those days say that they load, so that they never look free.
+- **When it fails:** name the days as `failed`. The calendar says so beside the title and offers "Retry", which calls `onNeed` again.
+- **Everything at once:** leave `load` out when `events` holds all there is.
+- **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
+- **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets all of them from `loadDay`.
+- **End of the list:** pass the day of the last event as `lastDay` when your server knows it. Only then, or without `load`, the list says that nothing is planned after it.
+
+#### Let people change events
+
+- **Your answer:** each callback returns a promise. The change shows at once. When the promise resolves, it stays until your `events` show it, also when other events arrive before that. If the promise is rejected, the change goes back and the message of the error shows. Resolve with `false` when the person gave up, such as in your question about a series. Then it goes back in silence.
+- **IDs of a series:** whatever someone drags, presses or reads goes on as long as its ID is there. So give each event of a series an ID that it keeps when the series moves. If you cannot know which event is which, such as after someone else moved the series or an answer got lost, give all of them new IDs instead of guessing. Dates are no such IDs: a daily series that moves by a day gives the ID of one event to the next one. A change ends when the event with its ID has other times, or when that ID is gone, so show the new times before you resolve.
+- **Move, stretch and copy:** with `onMove`, `onResize` and `onCopy` people drag an event, pull its ends, and drop a copy with Alt. A message offers "Undo", also with Ctrl+Z. Undo calls your callback again with the old times. Events with `repeats` and copies offer none.
+- **Quick changes:** a second change of the same event reaches you once your answer to the first one is there. If you reject a change of an event with `repeats`, the changes that wait behind it go back with it and never reach you. Changes of other events do not wait.
+- **Create:** with `onCreate` people draw a time, double-click, press the "+" of a day, or hold a finger on it. A small window asks for the title and stays open until the promise settles. What someone typed is lost only through Escape. Offer tasks with `createKinds`, and a form of your own with `onCreateMore`.
+- **Another try:** an answer can get lost after your server has saved. `draft.id` stays the same for every try from one window and for its "More details". Send one request key for each `draft.id`, and your server can tell another try from another event. The ID counts only in this calendar, so do not store it.
+- **ID of the new event:** resolve `onCreate` and `onCopy` with the event you made, or with `{ id }`. Without an ID the calendar looks for a new event with the same title and time. If your events never hold it, such as behind a filter, it goes 30 seconds after your answer, once other events have come.
+- **Rights:** leave a callback out and nothing on the screen offers it. For a single event use `can`.
+- **Menus:** `eventMenu` gives the entries of the menu on an event; without any, the menu of the browser opens. `freeMenu` adds entries to those of a free day or hour. A right click there chooses that place as a click does, and a dialog that an entry opens gives the focus back to it.
+
+#### Keys and your own buttons
+
+- **Commands:** `onCommandsChange` hands you the commands of the calendar with their names and keys, such as Today, Go to and New event. Register them with the shortcuts of your page, so that they also work while the focus is outside of the calendar.
+- **Focus:** when a question, a menu or a panel of your page closes, the focus goes back to the event it came from, where that stands now. You do not have to do anything for it.
+- **Controller:** `controller` hands you `create()` for a button of your own, `createTimes()` for your own form, `dragIn()` for things that people drag in from a list beside the calendar, and `openShortcuts()` for the help.
+- **Keyboard in the calendar:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step, and `1` to `4` show the day, the week, the month and the year. Alt and the arrow keys move an event, and with Shift its end. Enter or `n` on a day creates. Shift+F10 opens the menu.
+
+<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarPlaceChange TimeCalendarLoad TimeCalendarRange TimeCalendarTimes TimeCalendarDraft TimeCalendarCommand TimeCalendarController TimeCalendarIncoming" />
 
 ## Not in v2 yet
 
