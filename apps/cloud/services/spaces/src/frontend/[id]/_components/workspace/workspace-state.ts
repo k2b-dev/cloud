@@ -22,15 +22,22 @@ import type { ReactionViewer } from "@/service/reactions";
 import { resolveRecurringOccurrence } from "@/service/recurrence";
 import { resolveReferenceViews } from "@/service/resource-reference-views";
 import { spaceMessages } from "../../messages";
-import { type CalendarFilter, drawnCalendarView, parseCalendarFilter, parseCalendarView } from "../calendar/filter";
+import { type CalendarFilter, parseCalendarFilter, parseCalendarView } from "../calendar/filter";
 import { planFirstPicture } from "../calendar/first-picture";
-import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
+import { readCalendarFirst } from "../calendar/place";
+import { type CalendarRange, calendarItemsEnd, calendarWindow, calendarWindowFrom, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
 import type { CalendarView } from "../calendar/types";
 import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFilterFromUrl } from "../filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
-import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
+import {
+  isValidView,
+  parseCalendarHourHeight,
+  parseSpaceSettings,
+  type SpaceUserSettings,
+  type ViewType,
+} from "../settings/SpaceSettingsStore";
 import type { CalendarFirstPicture, CalendarOverdue, CalendarTray, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
 import { FIRST_HISTORY_ROWS, type SpaceItemDetail } from "./workspace-types";
 
@@ -93,6 +100,8 @@ type RouteState = {
   selectedOccurrenceId: string | null;
   calendarView: CalendarView;
   calendarDateParam?: string;
+  /** The first day in the picture, when the address names another than the one its date belongs to. */
+  calendarFirst?: string;
   calendarFilter: CalendarFilter;
 };
 
@@ -125,9 +134,9 @@ const resolveRouteState = (params: WorkspaceRequest): RouteState => {
     selectedItemId: url.searchParams.get("item") ?? "",
     selectedOccurrenceId: url.searchParams.get("occurrence"),
     // The address names the calendar's view; without one the calendar opens in the view the Space was left in (#1177).
-    // Only the page remembers a view, so the remembered one opens as the page draws it.
-    calendarView: calendarView === null ? drawnCalendarView(settings.calendarView ?? "month") : parseCalendarView(calendarView),
+    calendarView: calendarView === null ? (settings.calendarView ?? "month") : parseCalendarView(calendarView),
     calendarDateParam: url.searchParams.get("cd") ?? undefined,
+    calendarFirst: readCalendarFirst(url, params.dateConfig),
     calendarFilter: parseCalendarFilter(url),
   };
 };
@@ -297,16 +306,21 @@ const loadKanbanBuckets = async (params: {
 const resolveCalendarRange = (params: {
   calendarView: CalendarView;
   calendarDate: Date;
+  calendarFirst?: string;
   dateConfig?: DateContext;
   calendarRange?: CalendarRange;
 }): { from: Date; to: Date } => {
   if (isBlockLoadingCalendarView(params.calendarView)) {
-    const range = params.calendarRange ?? calendarWindow(params.calendarView, params.calendarDate, params.dateConfig);
+    const range =
+      params.calendarRange ??
+      (params.calendarFirst
+        ? calendarWindowFrom(params.calendarView, params.calendarFirst, params.dateConfig)
+        : calendarWindow(params.calendarView, params.calendarDate, params.dateConfig));
     return { from: new Date(range.from), to: new Date(range.to) };
   }
   if (params.calendarView !== "year") return calendar.getDateRange(params.calendarView, params.calendarDate, params.dateConfig);
 
-  const calendarYear = Number(calendar.formatDateKey(params.calendarDate, params.dateConfig).slice(0, 4));
+  const calendarYear = Number((params.calendarFirst ?? calendar.formatDateKey(params.calendarDate, params.dateConfig)).slice(0, 4));
   if (!params.dateConfig?.timeZone) return { from: new Date(calendarYear, 0, 1), to: new Date(calendarYear + 1, 0, 1) };
   return {
     from: new Date(
@@ -360,6 +374,7 @@ const loadCalendarState = async (params: {
   currentView: ViewType;
   calendarView: CalendarView;
   calendarDateParam?: string;
+  calendarFirst?: string;
   calendarFilter: CalendarFilter;
   spaceId: string;
   user: AuthUser;
@@ -382,6 +397,7 @@ const loadCalendarState = async (params: {
   const calendarRange = resolveCalendarRange({
     calendarView,
     calendarDate,
+    calendarFirst: params.calendarFirst,
     dateConfig: params.dateConfig,
     calendarRange: params.calendarRange,
   });
@@ -397,8 +413,6 @@ const loadCalendarState = async (params: {
   }
 
   const { from, to } = calendarRange;
-  // The day has its tray and the year only its marks; every other view draws what was done and names what is overdue.
-  const drawsDone = calendarView !== "day" && calendarView !== "year";
   // The night after the last day belongs to it, so the day and week views also need what lies there until 06:00.
   const itemsTo = isBlockLoadingCalendarView(calendarView) ? new Date(calendarItemsEnd(to.toISOString(), params.dateConfig)) : to;
   const [accessibleItems, calendarTray, calendarOverdue] = await Promise.all([
@@ -413,15 +427,14 @@ const loadCalendarState = async (params: {
       from: from.toISOString(),
       to: itemsTo.toISOString(),
       dateConfig: params.dateConfig,
-      // what was done in these days stands there too, struck through (mockup v7)
-      includeCompleted: drawsDone,
+      // What was done in these days stands there too, struck through.
+      includeCompleted: true,
     }),
     calendarView === "day" && params.includeTray !== false
       ? loadCalendarTray({ spaceId: params.spaceId, filter: params.calendarFilter, userId: params.user.id, dateConfig: params.dateConfig })
       : Promise.resolve(null),
-    // These views name what is overdue above their days, as the tray does below the day; it comes with the
-    // snapshot of the days, like the tray, so weeks loaded while scrolling leave it out.
-    drawsDone && params.includeTray !== false
+    // The line above the calendar names what is overdue; days read while the calendar rolls leave it out, as the tray.
+    params.includeTray !== false
       ? spacesService.item.calendar.overdue({
           subject: { type: "user", userId: params.user.id },
           spaceId: params.spaceId,
@@ -435,11 +448,13 @@ const loadCalendarState = async (params: {
       : Promise.resolve(null),
   ]);
 
-  // The range stays the whole window, so the view scrolls as before; the browser loads the window's other entries.
-  const firstPicture =
-    params.firstPicture && isBlockLoadingCalendarView(calendarView)
-      ? planFirstPicture(accessibleItems, calendarView, calendarDate, params.dateConfig)
-      : null;
+  const firstPicture = params.firstPicture
+    ? planFirstPicture(accessibleItems, calendarView, calendarDate, {
+        loaded: serializeRange(calendarRange),
+        first: params.calendarFirst,
+        dateConfig: params.dateConfig,
+      })
+    : null;
   return {
     calendarView,
     calendarDate,
@@ -447,7 +462,7 @@ const loadCalendarState = async (params: {
     calendarItems: firstPicture ? firstPicture.items : accessibleItems,
     calendarTray,
     calendarOverdue,
-    ...(firstPicture ? { calendarFirstPicture: firstPicture.omittedByDay ? { omittedByDay: firstPicture.omittedByDay } : {} } : {}),
+    ...(firstPicture ? { calendarFirstPicture: { range: firstPicture.range, omittedByDay: firstPicture.omittedByDay } } : {}),
   };
 };
 
@@ -720,8 +735,13 @@ const loadWorkspaceData = async (params: {
     }),
     loadCalendarState({
       currentView: params.route.currentView,
-      calendarView: drawnCalendarView(params.route.calendarView),
+      calendarView: params.route.calendarView,
       calendarDateParam: params.route.calendarDateParam,
+      // The page's list begins with today, whatever day its address remembers.
+      calendarFirst:
+        params.route.calendarView === "list"
+          ? calendar.formatDateKey(calendar.today(params.request.dateConfig), params.request.dateConfig)
+          : params.route.calendarFirst,
       calendarFilter: params.calendarFilter,
       spaceId: params.request.spaceId,
       user: params.request.user,
@@ -880,6 +900,7 @@ export const loadSpacesViewSnapshot = async (
       currentView: route.currentView,
       calendarView: route.calendarView,
       calendarDateParam: route.calendarDateParam,
+      calendarFirst: route.calendarFirst,
       calendarFilter,
       spaceId: permissions.spaceId,
       user: params.user,
@@ -1038,6 +1059,7 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     projectCalendarTray(calendarState.calendarTray),
     spacesPublicResources.projectWormholes(wormholes),
   ]);
+  const calendarHourHeight = parseCalendarHourHeight(params.cookieHeader);
 
   return {
     kind: "ok",
@@ -1062,8 +1084,8 @@ export const loadSpacesWorkspaceState = async (params: WorkspaceRequest): Promis
     calendarRange: serializeRange(calendarState.calendarRange),
     calendarItems: publicCalendarItems,
     ...(calendarState.calendarFirstPicture ? { calendarFirstPicture: calendarState.calendarFirstPicture } : {}),
+    ...(calendarHourHeight === undefined ? {} : { calendarHourHeight }),
     calendarTray: publicCalendarTray,
-    // only the month and the week carry it, so the other views' first HTML stays as it was
     ...(calendarState.calendarOverdue ? { calendarOverdue: calendarState.calendarOverdue } : {}),
     selectedItemDetail,
     wormholes: publicWormholes,

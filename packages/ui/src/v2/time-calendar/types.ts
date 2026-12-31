@@ -125,6 +125,11 @@ export type TimeCalendarNewAnswer = Promise<{ readonly id: string } | boolean | 
 
 /** What the small window for creating sends. */
 export type TimeCalendarDraft = TimeCalendarTimes & {
+  /**
+   * Stays the same while its window is open, so another try after a failure can be told from another entry. "More details"
+   * has it too. Only this calendar knows it: it is no id to store.
+   */
+  id: string;
   title: string;
   kind: "event" | "task";
 };
@@ -169,6 +174,8 @@ export type TimeCalendarController = {
 export type TimeCalendarProps = {
   /** The name of the calendar for a screen reader. Defaults to "Calendar". */
   label?: string;
+  /** The hex color of what the calendar belongs to, for the mark of today. Defaults to blue. */
+  accent?: string;
   /**
    * Entries of the loaded days, in any order. A new array with the same contents draws nothing again.
    *
