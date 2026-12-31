@@ -1,7 +1,9 @@
 import type { ShowToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount } from "solid-js";
 import type { CalendarItem } from "@/contracts";
+import { ChangedMeanwhileError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
+import { onOwnChangesNeeded, ownChange } from "../shared/own-changes";
 
 /** How long Undo stands. The entries are deleted only after that, because the server cannot bring them back. */
 const UNDO_TIME = 6000;
@@ -39,7 +41,8 @@ export const createRemovals = (params: {
       } catch (error) {
         params.toast(error instanceof Error ? error.message : params.t.deleteItemFailed, {
           status: "bad",
-          retry: () => start({ ...removal }),
+          // Another try would name the same series, which is another one now.
+          retry: error instanceof ChangedMeanwhileError ? undefined : () => start({ ...removal }),
         });
       }
       await params.settled();
@@ -53,8 +56,8 @@ export const createRemovals = (params: {
         if (waiting.delete(removal)) show(removal);
       },
     });
-    const timer = setTimeout(() => void commit(), UNDO_TIME);
-    waiting.set(removal, () => void commit());
+    const timer = setTimeout(() => void ownChange(commit()), UNDO_TIME);
+    waiting.set(removal, () => void ownChange(commit()));
   };
   /** Sends what waits, of one item or series or altogether. */
   const flush = (rootId?: string) => {
@@ -63,7 +66,9 @@ export const createRemovals = (params: {
   const leave = () => flush();
   onMount(() => {
     window.addEventListener("pagehide", leave);
+    const forget = onOwnChangesNeeded(flush);
     onCleanup(() => {
+      forget();
       window.removeEventListener("pagehide", leave);
       flush();
     });

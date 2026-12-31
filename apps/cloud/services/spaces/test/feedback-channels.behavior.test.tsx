@@ -320,7 +320,11 @@ describe("Spaces feedback channels", () => {
       columns,
       tags: [],
       currentUserId: "33333333-3333-4333-8333-333333333333",
-      occurrence: { seriesItemId: "Item99", recurrenceId: "2026-12-01T13:00:00.000Z" },
+      occurrence: {
+        seriesItemId: "Item99",
+        recurrenceId: "2026-12-01T13:00:00.000Z",
+        seen: { rrule: "FREQ=DAILY", dtstart: "2026-11-30T13:00:00.000Z", exdate: ["2026-12-04T13:00:00.000Z"] },
+      },
     });
     await flush();
     sendDialog(dom);
@@ -330,6 +334,7 @@ describe("Spaces feedback channels", () => {
     expect(created[0]).toMatchObject({
       recurringEventId: "Item99",
       recurrenceId: "2026-12-01T13:00:00.000Z",
+      expectedRecurrence: { rrule: "FREQ=DAILY", dtstart: "2026-11-30T13:00:00.000Z", exdate: [] },
       startsAt: "2026-12-01T13:00:00.000Z",
       endsAt: "2026-12-01T14:00:00.000Z",
       assigneeIds: [person.id],
