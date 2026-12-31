@@ -2855,20 +2855,22 @@ export const splitRecurring = async (params: {
   return result;
 };
 
-/** The series an event belongs to, locked for a change of its events. */
+/** The series an event belongs to. */
 type SeriesRow = DbItem & { starts_at: Date; ends_at: Date; recurrence_rrule: string };
 
-const lockSeries = async (tx: SqlExecutor, id: string): Promise<SeriesRow | null> => {
+const readSeries = async (tx: SqlExecutor, id: string, lock = sql``): Promise<SeriesRow | null> => {
   const [row] = await tx<DbItem[]>`
     SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
       estimated_duration_minutes, priority, recurrence_rrule, recurrence_dtstart, recurrence_exdate,
       recurring_event_id, recurrence_id, rank::text AS rank, completed_at, created_by, created_at, updated_at
     FROM spaces.items
     WHERE id = ${id}::uuid
-    FOR UPDATE
+    ${lock}
   `;
   return row?.starts_at && row.ends_at && row.recurrence_rrule && !row.recurring_event_id ? (row as SeriesRow) : null;
 };
+/** The same, locked for a change of its events. */
+const lockSeries = (tx: SqlExecutor, id: string) => readSeries(tx, id, sql`FOR UPDATE`);
 
 /**
  * A series stores no time zone. Which events it has follows the zone of the installation, as reminders do, and never
@@ -3071,6 +3073,24 @@ const isRemovedAlready = async (tx: SqlExecutor, series: SeriesRow, data: Remove
   return entry !== undefined;
 };
 
+/** Whether a deletion names an event of the series that its sender saw. The same deletion once more does as well. */
+const namesSeenSeries = async (
+  tx: SqlExecutor,
+  series: SeriesRow,
+  data: RemoveRecurrence,
+  zones: { person?: DateContext; installation: DateContext },
+): Promise<boolean> =>
+  !data.expectedRecurrence ||
+  sameSeries(data.expectedRecurrence, storedRepetition(series), zones.person ?? zones.installation) ||
+  (await isRemovedAlready(tx, series, data, zones.installation));
+
+/** Whether `removeRecurrence` would refuse this because the series is another one by now. It changes nothing. */
+export const isRemovalOutdated = async (params: { id: string; data: RemoveRecurrence }): Promise<boolean> => {
+  if (!params.data.expectedRecurrence) return false;
+  const series = await readSeries(sql, params.id);
+  return !series || !(await namesSeenSeries(sql, series, params.data, { installation: await seriesDateConfig() }));
+};
+
 /** Whether the rule of a series still produces an event. A series without an end always does. */
 const hasOccurrence = (event: RecurringEvent, dateConfig?: DateContext): boolean => {
   const { count, until } = parseRecurrenceRule(event.recurrence!.rrule);
@@ -3107,13 +3127,7 @@ export const removeRecurrence = async (params: {
     if (!(await writableSpaceId(tx, existing.space_id, params.access))) return { ok: false, error: "Access denied", status: 403 };
     if (!series)
       return params.data.expectedRecurrence ? repetitionChanged : { ok: false, error: "Item is not a recurring series", status: 400 };
-    const { expectedRecurrence } = params.data;
-    if (
-      expectedRecurrence &&
-      !sameSeries(expectedRecurrence, storedRepetition(series), params.dateConfig ?? zones[0]) &&
-      !(await isRemovedAlready(tx, series, params.data, zones[0]))
-    )
-      return repetitionChanged;
+    if (!(await namesSeenSeries(tx, series, params.data, { person: params.dateConfig, installation: zones[0] }))) return repetitionChanged;
     return removeFromSeries(tx, { series, data: params.data, actor: params.actor, zones });
   });
   if (result.ok && result.data.removed) spacesLive.wake();

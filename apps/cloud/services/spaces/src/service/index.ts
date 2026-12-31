@@ -211,6 +211,7 @@ export const spacesService = {
     update: items.update,
     splitRecurring: items.splitRecurring,
     removeRecurrence: items.removeRecurrence,
+    isRemovalOutdated: items.isRemovalOutdated,
     remove: items.remove,
     move: items.move,
     setCompleted: items.setCompleted,

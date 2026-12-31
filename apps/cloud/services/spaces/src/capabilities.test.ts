@@ -740,6 +740,7 @@ describe("deleting an event of a series", () => {
     spyOn(audit, "recordResult").mockImplementation(async ({ result }) => result);
     return {
       remove: spyOn(spacesService.item, "remove").mockResolvedValue({ ok: true, data: undefined }),
+      isRemovalOutdated: spyOn(spacesService.item, "isRemovalOutdated").mockResolvedValue(false),
       removeRecurrence: spyOn(spacesService.item, "removeRecurrence").mockResolvedValue({
         ok: true,
         data: { removed: true, seriesDeleted: false },
@@ -779,12 +780,10 @@ describe("deleting an event of a series", () => {
     expect((await action.review({ itemId, occurrence: named }, userContext)).ok).toBeTrue();
     expect((await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).ok).toBeTrue();
     expect(calls.removeRecurrence).toHaveBeenCalledWith(expect.objectContaining({ data: named }));
+    expect(calls.isRemovalOutdated).toHaveBeenCalledWith({ id: itemUuid, data: named });
     const conflict = { ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } };
-    for (const expectedRecurrence of [
-      { ...seen, dtstart: "2026-08-01T10:00:00.000Z" },
-      { ...seen, rrule: "FREQ=YEARLY" },
-    ])
-      expect(await action.review({ itemId, occurrence: { ...occurrence, expectedRecurrence } }, userContext)).toMatchObject(conflict);
+    calls.isRemovalOutdated.mockResolvedValue(true);
+    expect(await action.review({ itemId, occurrence: named }, userContext)).toMatchObject(conflict);
     const refused = { ok: false as const, status: 409 as const, code: "RECURRENCE_CONFLICT" as const, error: "Repetition changed" };
     calls.removeRecurrence.mockResolvedValue(refused);
     expect(await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).toMatchObject(conflict);

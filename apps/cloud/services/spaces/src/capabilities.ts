@@ -147,7 +147,7 @@ import {
   proposeTemplateDates,
   type TemplateItemDraft,
 } from "./presentation/item-templates";
-import { sameRecurrence, sameSeries, summarizeRecurrence } from "./presentation/recurrence";
+import { sameRecurrence, summarizeRecurrence } from "./presentation/recurrence";
 import { buildSpaceItemHref } from "./routes";
 import type { ItemAcrossKind, SpaceWithPermission } from "./service";
 import { spacesService } from "./service";
@@ -3612,14 +3612,10 @@ export const spacesCapabilities = defineCapabilities({
         if (!resolved.ok) return resolved;
         const { item, internalId } = resolved.data;
         if (input.occurrence) {
-          const { expectedRecurrence } = input.occurrence;
           const series = await seriesOfOccurrence(item, internalId, input.occurrence, context);
           if (!series.ok) return series;
-          if (expectedRecurrence) {
-            const now = series.data === internalId ? item : await spacesService.item.get({ id: series.data });
-            if (!now || !sameSeries(expectedRecurrence, now.recurrence, await capabilityDateConfig(context)))
-              return mutationError(REPETITION_CHANGED, context);
-          }
+          if (await spacesService.item.isRemovalOutdated({ id: series.data, data: input.occurrence }))
+            return mutationError(REPETITION_CHANGED, context);
         }
         return ok({
           message: await reviewItemDelete(item, internalId, input.occurrence, context),
