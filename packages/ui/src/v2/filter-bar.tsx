@@ -25,6 +25,7 @@ import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
+import { holdsContent } from "./holds-content";
 import {
   type choiceTree,
   type DateRangeField,
@@ -760,11 +761,11 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const countStatus = () =>
     props.resultsState === "loading" ? t().counting : props.resultsState === "error" ? t().countFailed : undefined;
   const count = () => countStatus() ?? props.results;
+  // A search line has an end only while something shows there; its quick filter stands before the end.
   const hasTail = () =>
-    tail() !== undefined ||
-    quick() !== undefined ||
+    (search() === undefined ? tail() !== undefined || quick() !== undefined : holdsContent(tail)) ||
     Boolean(props.display?.length) ||
-    ((props.variant === "toolbar" || quiet() || search() !== undefined) && count() !== undefined);
+    (search() === undefined ? (props.variant === "toolbar" || quiet()) && count() !== undefined : !below() && Boolean(count()));
   // In a head's row the quiet end hides by layout alone what has no room (v2.css). What lies out of sight there, and
   // the menu its last piece covers, are marked `data-k2-wrapped`: hidden, out of the tab order and the accessibility
   // tree. Nothing here moves a part.
@@ -2223,48 +2224,52 @@ export const ListOrder = <F extends Fields, S extends string, G extends string>(
   const shortcut = () => place?.() === "shortcut" && props.sort === false && props.icons !== false && !!groups();
   const variant = () => (place?.() === "quiet" ? "text" : undefined);
   const icon = (name: string) => ((props.icons ?? place?.() !== "quiet") ? name : undefined);
+  // without a choice of order or grouping nothing stands there, so the end of a bar that holds only this is empty
+  const shows = () => (props.sort !== false && (props.sort !== "icon" || !props.query.sort.fixed)) || groups() !== undefined;
   return (
-    <span class="k2-order" data-k2-part="ListOrder" data-group-button={shortcut() ? (words().group ? "active" : "") : undefined}>
-      <Show when={props.sort !== false}>
-        <Show
-          when={sortSection(props.query, props.state, t(), change)}
-          fallback={
-            <Show when={props.sort !== "icon"}>
-              <span class="k2-order-fixed">
-                <Icon name="arrows-sort" />
-                {words().sort}
-              </span>
-            </Show>
-          }
-        >
-          {(section) => (
-            <Show
-              when={props.sort === "icon"}
-              fallback={
-                <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
+    <Show when={shows()}>
+      <span class="k2-order" data-k2-part="ListOrder" data-group-button={shortcut() ? (words().group ? "active" : "") : undefined}>
+        <Show when={props.sort !== false}>
+          <Show
+            when={sortSection(props.query, props.state, t(), change)}
+            fallback={
+              <Show when={props.sort !== "icon"}>
+                <span class="k2-order-fixed">
+                  <Icon name="arrows-sort" />
                   {words().sort}
-                </Menu>
-              }
+                </span>
+              </Show>
+            }
+          >
+            {(section) => (
+              <Show
+                when={props.sort === "icon"}
+                fallback={
+                  <Menu variant={variant()} icon={icon("arrows-sort")} label={t().sort} items={[section()]}>
+                    {words().sort}
+                  </Menu>
+                }
+              >
+                <Menu icon="arrows-sort" label={`${t().sort} · ${words().sort}`} items={[section()]} />
+              </Show>
+            )}
+          </Show>
+        </Show>
+        <Show when={groups()}>
+          {(section) => (
+            <GroupingMenu
+              variant={shortcut() ? "ghost" : variant()}
+              icon={icon("stack-2")}
+              name={shortcut() && words().group ? t().group : undefined}
+              label={t().group}
+              items={[section()]}
             >
-              <Menu icon="arrows-sort" label={`${t().sort} · ${words().sort}`} items={[section()]} />
-            </Show>
+              {shortcut() ? (words().group ?? t().groupAction) : (words().head ?? t().noGroups)}
+            </GroupingMenu>
           )}
         </Show>
-      </Show>
-      <Show when={groups()}>
-        {(section) => (
-          <GroupingMenu
-            variant={shortcut() ? "ghost" : variant()}
-            icon={icon("stack-2")}
-            name={shortcut() && words().group ? t().group : undefined}
-            label={t().group}
-            items={[section()]}
-          >
-            {shortcut() ? (words().group ?? t().groupAction) : (words().head ?? t().noGroups)}
-          </GroupingMenu>
-        )}
-      </Show>
-    </span>
+      </span>
+    </Show>
   );
 };
 
