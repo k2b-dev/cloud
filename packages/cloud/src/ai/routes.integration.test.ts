@@ -33,7 +33,7 @@ import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
 import type { AiStreamEvent } from "./protocol";
-import { buildBlocksFromMessages } from "./protocol";
+import { AI_SEPARATE_DRAFT_HEADERS, buildBlocksFromMessages } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import { aiQuoteModelText } from "./quote-markers";
 import { aiResourceMarker } from "./resource-markers";
@@ -1322,9 +1322,9 @@ suiteFor(
     await migrateCloudAi();
   });
 
-  const openStream = (shortId: string, token: string, signal: AbortSignal) =>
+  const openStream = (shortId: string, token: string, signal: AbortSignal, headers = {}) =>
     aiRoutes.request(`/conversations/${shortId}/stream`, {
-      headers: { Accept: "text/event-stream", Cookie: `session_token=${token}` },
+      headers: { Accept: "text/event-stream", Cookie: `session_token=${token}`, ...headers },
       signal,
     });
 
@@ -1366,18 +1366,20 @@ suiteFor(
     let intervals: ReturnType<typeof spyOn<typeof globalThis, "setInterval">> | undefined;
     try {
       // Match #3242: fill process caches once, then pin every authenticated connection.
-      const warm = await openStream(chat.shortId, token, warmAbort.signal);
+      const warm = await openStream(chat.shortId, token, warmAbort.signal, AI_SEPARATE_DRAFT_HEADERS);
       expect(warm.status).toBe(200);
       expect((await readFirstEvent(warm.body!.getReader())).type).toBe("state");
       intervals = spyOn(globalThis, "setInterval");
       const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
       for (let connection = 0; connection < 3; connection++) {
         const setup = await meter.during(async () => {
-          const response = await openStream(chat.shortId, token, abort.signal);
+          const response = await openStream(chat.shortId, token, abort.signal, AI_SEPARATE_DRAFT_HEADERS);
           expect(response.status).toBe(200);
           const reader = response.body!.getReader();
           readers.push(reader);
-          expect((await readFirstEvent(reader)).type).toBe("state");
+          const state = await readFirstEvent(reader);
+          expect(state).toMatchObject({ type: "state", conversation: { id: chat.shortId } });
+          expect(JSON.stringify(state)).not.toContain('"draft"');
         });
         console.log("SQL BUDGET authenticated chat setup", setup.length);
         expect(setup).toHaveLength(13);
@@ -1449,6 +1451,29 @@ suiteFor(
         expect(invalidation).toHaveLength(12); // Credential + conversation + plan per affected connection.
       } finally {
         reload.mockRestore();
+      }
+      // A page that is open since before an update gets the person's draft as well: the right to write, and the text.
+      const connect = async (headers: object) => {
+        const response = await openStream(chat.shortId, token, abort.signal, headers);
+        return JSON.stringify(await readFirstEvent(response.body!.getReader()));
+      };
+      const open = async (headers: object) => {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}`, {
+          headers: { Cookie: `session_token=${token}`, ...headers },
+        });
+        expect(response.status).toBe(200);
+        return response.text();
+      };
+      for (const [name, read] of [
+        ["setup", connect],
+        ["detail", open],
+      ] as const) {
+        await read(AI_SEPARATE_DRAFT_HEADERS); // The identity event above emptied the caches of the process.
+        const current = await meter.during(async () => expect(await read(AI_SEPARATE_DRAFT_HEADERS)).not.toContain('"draft"'));
+        const former = await meter.during(async () => expect(await read({})).toContain('"draft"'));
+        console.log("SQL BUDGET chat", name, "current page", current.length, "former page", former.length);
+        if (name === "setup") expect([current.length, former.length]).toEqual([13, 15]);
+        expect(former.length - current.length).toBe(2);
       }
     } finally {
       intervals?.mockRestore();

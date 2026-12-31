@@ -12,7 +12,14 @@ import { type AiAttachmentRef, aiAttachmentMarker } from "../attachments";
 import { aiChatMessages } from "../chat/messages";
 import { reconcileProjectedAiChoices } from "../choice-state";
 import { aiDraftPartTurnText } from "../draft-content";
-import { AI_TURN_LEASE_MS, type AiStreamEvent, type AiTurnBlock, type AiTurnSnapshot, steerMessageBlockId } from "../protocol";
+import {
+  AI_SEPARATE_DRAFT_HEADERS,
+  AI_TURN_LEASE_MS,
+  type AiStreamEvent,
+  type AiTurnBlock,
+  type AiTurnSnapshot,
+  steerMessageBlockId,
+} from "../protocol";
 import type { AiMessageQuote, AiQuoteDraft } from "../quote-markers";
 import { type AiResourceMarker, aiResourceMarker } from "../resource-markers";
 import type {
@@ -318,7 +325,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const request = async <T>(path: string, init: RequestInit, fallback: string): Promise<T> => {
-    const response = await fetchAppAction(url(path), { ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+    const response = await fetchAppAction(url(path), {
+      ...init,
+      headers: { "Content-Type": "application/json", ...AI_SEPARATE_DRAFT_HEADERS, ...init.headers },
+    });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new AiRequestError(
@@ -552,7 +562,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** Loads a chat. A status after which no retry can load it throws an `AiStreamError`, like the stream's. */
   const fetchDetail = async (conversationId: string, fallback: string): Promise<AiConversationDetail> => {
-    const response = await fetch(url(`/conversations/${conversationId}`));
+    const response = await fetch(url(`/conversations/${conversationId}`), { headers: AI_SEPARATE_DRAFT_HEADERS });
     if (response.ok) return (await response.json()) as AiConversationDetail;
     const message = await readError(response, fallback);
     const ended = terminalAiStreamErrorCode(response.status);

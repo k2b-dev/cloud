@@ -1,4 +1,4 @@
-import type { AiStreamEvent } from "../protocol";
+import { AI_SEPARATE_DRAFT_HEADERS, type AiStreamEvent } from "../protocol";
 
 export type AiStreamHandle = { close: () => void };
 export type AiStreamFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -121,7 +121,10 @@ export const subscribeAiStream = (input: {
       connectTimer = setTimeout(() => attempt.abort(), CONNECT_TIMEOUT_MS);
       try {
         input.onStatus?.(reconnectDelay === RECONNECT_BASE_MS ? "connecting" : "reconnecting");
-        const response = await fetchStream(input.url, { signal: attempt.signal, headers: { Accept: "text/event-stream" } });
+        const response = await fetchStream(input.url, {
+          signal: attempt.signal,
+          headers: { Accept: "text/event-stream", ...AI_SEPARATE_DRAFT_HEADERS },
+        });
         if (stopped) return;
         const terminalCode = terminalAiStreamErrorCode(response.status);
         if (terminalCode) {

@@ -28,6 +28,12 @@ export const AI_WIRE_VERSION = 1;
  */
 export const AI_TURN_LEASE_MS = 45_000;
 
+/**
+ * A page sends this with every request, because it reads the text in the input from `/draft`. Without it, the server reads
+ * that text once more for a page that is open since before an update.
+ */
+export const AI_SEPARATE_DRAFT_HEADERS = { "x-cloud-ai-draft": "separate" } as const;
+
 export type AiToolBlockStatus = "running" | "awaiting_approval" | "awaiting_client" | "completed" | "failed" | "rejected";
 
 export type AiTurnBlock =

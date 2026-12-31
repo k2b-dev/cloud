@@ -111,6 +111,7 @@ import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
 import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
 import type { AiResourceContext } from "./projects-authorization";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
 import { aiQuoteModelText } from "./quote-markers";
@@ -332,9 +333,12 @@ const formerDraft = (c: Context<AuthContext>, conversationId: string): Promise<A
     if (error instanceof AiMessageDraftError) return { content: [], revision: 0, updatedAt: null };
     throw error;
   });
+/** Such a page gets no draft at the chat, which saves two queries each time. */
+const readsDraftSeparately = (c: Context<AuthContext>) =>
+  c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
 const withFormerDraft = async (c: Context<AuthContext>, conversation: AiConversation) => ({
   ...publicConversation(conversation),
-  draft: await formerDraft(c, conversation.id),
+  ...(readsDraftSeparately(c) ? {} : { draft: await formerDraft(c, conversation.id) }),
 });
 const publicMemories = async (userId: string, memories: Awaited<ReturnType<typeof aiMemories.list>>) => {
   const sourceIds = memories.flatMap((memory) => (memory.sourceConversationId ? [memory.sourceConversationId] : []));
@@ -1867,7 +1871,7 @@ export const aiRoutes = (() => {
           originViewer: { userId: ctx.ownerUserId, authority: appAccessAuthority(c), locale: getLocale(c) },
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
-          formerDraft: () => formerDraft(c, conversation.id),
+          ...(readsDraftSeparately(c) ? {} : { formerDraft: () => formerDraft(c, conversation.id) }),
           signal: c.req.raw.signal,
           subscribeAccess: (changed, close) => {
             const stopAccess = subscribeAiConversationAccess({

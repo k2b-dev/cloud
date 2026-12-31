@@ -116,7 +116,7 @@ each message and never touches the text of the person.
 
 | Removed or changed | Use instead |
 | --- | --- |
-| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API or its stream, or create or copy one, the answer still has a `draft` for clients from before the update. A person who acts themselves gets their own one. Everybody else gets an empty one with revision `0`, for every chat. Do not read it. |
+| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API or its stream, or create or copy one, the answer still has a `draft` for clients from before the update. A person who acts themselves gets their own one. Everybody else gets an empty one with revision `0`, for every chat. Do not read it. A page that sends the header `x-cloud-ai-draft: separate`, as `createAiChatController()` does, gets no `draft` there. |
 | `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
 | `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
 | `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
