@@ -232,6 +232,19 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
+  test(`${width}: the headings of a table that an application draws stay under the search`, async () => {
+    for (const address of ["/orders", "/orders?owner=mira"])
+      await withPage({ address, tiles: 1, list: "drawing" }, width, async (page) => {
+        await wheel(page, 900);
+        const heads = await page.evaluate(() => {
+          const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top;
+          return Math.round(document.querySelector("#drawing th")!.getBoundingClientRect().top - view);
+        });
+        const seen = await look(page);
+        expect(heads).toBe(seen.searchInView ? seen.bar.bottom : 0);
+      });
+  }, 30_000);
+
   test(`${width}: a filter set in the middle of the list, and its removal, move no row`, async () => {
     for (const how of ["mouse", "keyboard", ...(wide ? [] : ["finger"])] as ("mouse" | "keyboard" | "finger")[])
       await withPage({ address: "/orders", tiles: 3, placePerQuery: how === "keyboard" }, width, async (page) => {

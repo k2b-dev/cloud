@@ -875,9 +875,11 @@ export const useVirtualRows = (options: {
       };
       measureWindow = measure;
       shownKey = named();
-      const place = mounted() ? placeOf(shownKey) : firstPlace();
+      // rows that come back while somebody types in the search above them stay under it, where they are
+      renamed = searchUsedAbove(root);
+      const place = renamed ? undefined : mounted() ? placeOf(shownKey) : firstPlace();
       if (place) setRestore(place);
-      if (!restore()) setRestore(initialPlace());
+      if (!restore() && !renamed) setRestore(initialPlace());
       const stop = core?.subscribe(sync);
       measure();
       setMounted(true);

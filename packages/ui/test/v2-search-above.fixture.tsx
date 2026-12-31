@@ -1,7 +1,7 @@
 import { navigate } from "@k2b/ssr/nav";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Bar, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Section, Table, Tabs, VirtualList, Workspace } from "../src/v2";
+import { Bar, Canvas, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Section, Table, Tabs, VirtualList, Workspace } from "../src/v2";
 import type { RowsHandle } from "../src/v2/behavior/virtual";
 import { defineListQuery, field } from "../src/v2/list-query";
 
@@ -10,8 +10,9 @@ export type SearchAboveScene = {
   address: string;
   /** How many tiles stand above the search. */
   tiles?: number;
-  /** A table with its column headings (the default), a list in groups, whose heads stick, or a table in a section. */
-  list?: "table" | "groups" | "section";
+  /** A table with its column headings (the default), a list in groups, whose heads stick, a table in a section, or a
+   * table that the application draws itself. */
+  list?: "table" | "groups" | "section" | "drawing";
   /** The page opens with a filter that a person did not set: the orders of 2026. */
   preset?: boolean;
   /** The list keeps a place per search and filters, as the applications do. */
@@ -135,6 +136,26 @@ export function SearchAbove(props: SearchAboveScene) {
           }
         >
           <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
+            <Show when={props.list === "drawing"}>
+              <Canvas label="Orders">
+                <table id="drawing" style={{ "border-spacing": 0 }}>
+                  <thead>
+                    <tr>
+                      <th style={{ position: "sticky", top: "var(--k2-list-top, 0px)", height: "34px", background: "white" }}>Number</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <For each={rows().slice(0, 60)}>
+                      {(order) => (
+                        <tr>
+                          <td style={{ height: "34px" }}>{order.number}</td>
+                        </tr>
+                      )}
+                    </For>
+                  </tbody>
+                </table>
+              </Canvas>
+            </Show>
             <Show when={props.list === "section"}>
               <Section title="Latest orders">
                 <Table
