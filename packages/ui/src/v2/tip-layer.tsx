@@ -73,8 +73,13 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
       if (at() === element && element.matches(":hover, :focus-visible") && !silent(element)) setOpen(true);
     }, DELAY);
   };
+  // A control that loses the focus closes its tip only once the next one has it. Closing redraws the page, and in WebKit
+  // nothing has the focus in between: a bar that shows only while it holds the focus would go, and the focus with it.
+  let leaving = false;
   const show = (element: HTMLElement | undefined) => {
     clearTimeout(resting);
+    // a script moves the focus in one step (the arrows of a toolbar): the next control has the tip before the last lets go
+    leaving = false;
     const other = element !== at();
     const same = wordsOf(element) === words();
     setAt(element);
@@ -87,9 +92,6 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
       rest(element);
     }
   };
-  // A control that loses the focus closes its tip only once the next one has it. Closing redraws the page, and in WebKit
-  // nothing has the focus in between: a bar that shows only while it holds the focus would go, and the focus with it.
-  let leaving = false;
   const change = (next: boolean) => {
     leaving = !next;
     if (!next) {
@@ -127,7 +129,15 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     const named = new MutationObserver(read);
     named.observe(element, { attributeFilter: ["aria-label", "data-k2-tip"] });
     const letGo = watchGone(element, () => setOpen(false));
+    // It belongs to this control alone and goes once neither the pointer nor the focus is there, however it opened: the
+    // trigger closes only what it opened itself. A moment later, so a neighbour can take it over first.
+    const left = () =>
+      setTimeout(() => {
+        if (open() && at() === element && !element.matches(":hover, :focus-visible, :has(:focus-visible)")) close();
+      });
+    for (const event of ["pointerleave", "focusout"]) element.addEventListener(event, left);
     onCleanup(() => {
+      for (const event of ["pointerleave", "focusout"]) element.removeEventListener(event, left);
       named.disconnect();
       letGo();
     });

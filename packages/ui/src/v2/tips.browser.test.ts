@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import type { Browser, BrowserContextOptions, Page } from "playwright";
+import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { splitV2Entry } from "../../test/v2-bundle";
@@ -57,9 +57,17 @@ const withPage = async (run: (page: Page) => Promise<void>, options: BrowserCont
 };
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const tip = (page: Page) => page.locator(".k2-tip:not([hidden])");
+const gone = (page: Page) => page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
 const away = async (page: Page) => {
   await page.mouse.move(1100, 20);
-  await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
+  await gone(page);
+};
+/** One of five symbols beside each other whose tip has the same words. */
+const cell = (page: Page, index: number) => page.locator("#cells button").nth(index);
+/** As the Tab key brings the focus there, wherever the control stands. */
+const focusByKey = async (page: Page, control: Locator) => {
+  await page.keyboard.press("Tab");
+  await control.focus();
 };
 /** Longer than the tip's delay (500 ms): it has had its chance to open. */
 const rest = (page: Page) => page.waitForTimeout(750);
@@ -166,6 +174,126 @@ test("the same hint on every cell does not run along with the pointer: each cell
     expect(waited.length).toBeGreaterThanOrEqual(3);
     // measured in the page: a slow runner may rest on a cell long enough, but no tip comes sooner than its moment
     for (const wait of waited) expect(wait).toBeGreaterThanOrEqual(400);
+  });
+}, 30_000);
+
+/** Every way a tip opens, with the control it stands at then: the last cell, so none slides under the pointer when it goes. */
+const ways: Record<string, (page: Page) => Promise<Locator>> = {
+  "the first hover": async (page) => {
+    await cell(page, 4).hover();
+    await tip(page).waitFor();
+    return cell(page, 4);
+  },
+  "a neighbour with the same words": async (page) => {
+    await cell(page, 3).hover();
+    await tip(page).waitFor();
+    await cell(page, 4).hover();
+    // it does not run along: it closes and comes again after its moment
+    await gone(page);
+    await tip(page).waitFor();
+    return cell(page, 4);
+  },
+  "a neighbour with other words": async (page) => {
+    await button(page, "Einstellungen").hover();
+    await tip(page).waitFor();
+    await button(page, "Suchen").hover();
+    await tip(page).getByText("Suchen", { exact: true }).waitFor();
+    return button(page, "Suchen");
+  },
+  "a control drawn again under the pointer": async (page) => {
+    await cell(page, 4).hover();
+    await tip(page).waitFor();
+    await cell(page, 4).evaluate((element) => element.replaceWith(element.cloneNode(true)));
+    // the browser may find the new one before the pointer moves: its tip is there at once then
+    await cell(page, 4).hover({ position: { x: 8, y: 8 } });
+    await rest(page);
+    await tip(page).waitFor();
+    return cell(page, 4);
+  },
+  "a neighbour of the control that has the focus": async (page) => {
+    await focusByKey(page, button(page, "Einstellungen"));
+    await tip(page).getByText("Einstellungen", { exact: true }).waitFor();
+    await button(page, "Suchen").hover();
+    await tip(page).getByText("Suchen", { exact: true }).waitFor();
+    return button(page, "Suchen");
+  },
+  "a neighbour with the same words as the control that has the focus": async (page) => {
+    await focusByKey(page, cell(page, 3));
+    await tip(page).waitFor();
+    await cell(page, 4).hover();
+    await gone(page);
+    await tip(page).waitFor();
+    return cell(page, 4);
+  },
+};
+/** Every way it closes; what follows on the last ones needs a new page. */
+const ends: Record<string, (page: Page, at: Locator) => Promise<unknown>> = {
+  "to a place without a tip": (page) => page.mouse.move(1100, 20),
+  "to a control with another tip": async (page) => {
+    await button(page, "Öffnen: Beleg 7").hover();
+    await tip(page).getByText("Öffnen", { exact: true }).waitFor();
+  },
+  "out of the window": (page) => page.mouse.move(-20, -20),
+  "by a click": async (page) => {
+    await page.mouse.down();
+    await page.mouse.up();
+  },
+  "by Escape": (page) => page.keyboard.press("Escape"),
+  "by scrolling": (page) => page.mouse.wheel(0, 300),
+  "with its control": (_, at) => at.evaluate((element) => element.remove()),
+  "with all that stands around it": (_, at) => at.evaluate((element) => element.parentElement?.remove()),
+};
+for (const [way, enter] of Object.entries(ways))
+  test(`a tip that came by ${way} belongs to one control and goes with the pointer`, async () => {
+    await withPage(async (page) => {
+      for (const [end, leave] of Object.entries(ends)) {
+        const at = await enter(page);
+        const [box, over] = [await at.boundingBox(), await tip(page).boundingBox()];
+        if (!box || !over) throw new Error("no box");
+        expect(Math.abs(over.x + over.width / 2 - (box.x + box.width / 2))).toBeLessThanOrEqual(1);
+        const words = (await tip(page).textContent()) ?? "";
+        await leave(page, at);
+        // what comes under the pointer now may say its own words
+        await page
+          .waitForFunction((words) => document.querySelector(".k2-tip:not([hidden])")?.textContent !== words, words)
+          .catch((cause) => {
+            throw new Error(`${end}: the tip stays`, { cause });
+          });
+        if (["by scrolling", "with its control"].includes(end)) {
+          await page.reload();
+          await settled(page);
+        }
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await away(page);
+      }
+    });
+  }, 60_000);
+
+test("a script that moves the focus on takes the tip along, as the arrows of a toolbar do", async () => {
+  await withPage(async (page) => {
+    await focusByKey(page, button(page, "Einstellungen"));
+    await tip(page).getByText("Einstellungen", { exact: true }).waitFor();
+    await button(page, "Suchen").focus();
+    await tip(page).getByText("Suchen", { exact: true }).waitFor();
+    await rest(page);
+    expect(await tip(page).textContent()).toBe("Suchen");
+  });
+}, 30_000);
+
+test("a tip that the focus opened goes with the focus, and stays while only the pointer leaves", async () => {
+  await withPage(async (page) => {
+    await focusByKey(page, cell(page, 1));
+    await tip(page).waitFor();
+    await cell(page, 1).hover();
+    await page.mouse.move(1100, 20);
+    await rest(page);
+    expect(await tip(page).count()).toBe(1);
+    // the next cell has the same words: they come again after their moment and go with the focus as well
+    await page.keyboard.press("Tab");
+    await gone(page);
+    await tip(page).waitFor();
+    await cell(page, 2).evaluate((element: HTMLElement) => element.blur());
+    await gone(page);
   });
 }, 30_000);
 

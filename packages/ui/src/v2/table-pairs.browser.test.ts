@@ -416,6 +416,15 @@ for (const [form, px] of [
         expect({ kind, words: await pair.getAttribute("data-k2-tip") }).toEqual({ kind, words });
         if (words) await page.locator(".k2-tip").getByText(words, { exact: true }).waitFor();
       }
+      // from a row straight to the next with the same words, then out of the table
+      const shown = page.locator(".k2-tip:not([hidden])");
+      await hoverInPlace(pairs.nth(0), { x: 40, y: 14 });
+      await shown.waitFor();
+      await hoverInPlace(pairs.nth(1), { x: 40, y: 14 });
+      await shown.waitFor({ state: "detached" });
+      await shown.waitFor();
+      await page.mouse.move(2, 2);
+      await shown.waitFor({ state: "detached" });
     }));
 
 test("a screen reader reads both texts apart, in both forms", () =>
