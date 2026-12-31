@@ -91,22 +91,22 @@ test("column IDs are unique and nonempty, and old preferences cannot leave a bla
 });
 
 test("a column below a width gives way to the ones from it, and some column shows at every width", () => {
-  const layout = createTableLayout({
-    columns: [
-      { id: "name", title: "Name", cell, below: 900 },
-      { id: "owner", title: "Owner", cell, from: 900 },
-      { id: "state", title: "State", cell, from: 1200, below: 1100 },
-    ],
-  });
-  const at = (width: number) => layout.columns().flatMap((column) => (layout.visible(column, width) ? [column.id] : []));
-  expect(at(899.5)).toEqual(["name"]);
-  expect(at(900)).toEqual(["owner"]);
-  expect(at(1200)).toEqual(["owner"]);
+  const shownAt = (width: number, hidden: string[] = []) => {
+    const layout = createTableLayout({
+      columns: [
+        { id: "name", title: "Name", cell, below: 900 },
+        { id: "owner", title: "Owner", cell, from: 900 },
+        { id: "state", title: "State", cell, from: 1200, below: 1100 },
+      ],
+      initial: { hidden },
+    });
+    return layout.columns().flatMap((column) => (layout.visible(column, width) ? [column.id] : []));
+  };
+  expect(shownAt(899.5)).toEqual(["name"]);
+  expect(shownAt(900)).toEqual(["owner"]);
+  expect(shownAt(1200)).toEqual(["owner"]);
   // without the one from 900 px, the column below it stays at every width
-  layout.show("owner", false);
-  expect(at(1600)).toEqual(["name"]);
+  expect(shownAt(1600, ["owner"])).toEqual(["name"]);
   // and without the one below it, the one from 900 px starts at the start
-  layout.show("owner", true);
-  layout.show("name", false);
-  expect(at(0)).toEqual(["owner"]);
+  expect(shownAt(0, ["name"])).toEqual(["owner"]);
 });

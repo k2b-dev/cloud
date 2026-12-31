@@ -44,6 +44,9 @@ const tables = (page: Page) =>
         const shows = (element: Element) => element.getClientRects().length > 0;
         const heads = [...table.querySelectorAll<HTMLElement>("thead th")].filter(shows);
         const titles = heads.map((head) => head.textContent?.trim() ?? "");
+        const label = table.getAttribute("aria-label")!;
+        // the phone form stands in place of the table
+        if (!heads.length) return [label, { titles, broken: [] }];
         const right = heads.at(-1)!.getBoundingClientRect().right;
         const broken: string[] = [];
         for (const row of table.querySelectorAll<HTMLTableRowElement>("tbody > tr:not(.k2-virtual-gap)")) {
@@ -55,7 +58,7 @@ const tables = (page: Page) =>
           if (Math.abs(end - right) > 0.6) broken.push(`ends at ${end}, heads at ${right}: ${row.textContent}`);
         }
         if (Math.abs(table.getBoundingClientRect().right - right) > 0.6) broken.push("heads end before the table");
-        return [table.getAttribute("aria-label")!, { titles, broken }];
+        return [label, { titles, broken }];
       }),
     ),
   );
@@ -77,7 +80,7 @@ const withPage = async (scene: BelowScene, options: { width?: number; stored?: u
       const sent = render(scene, cookie);
       await route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="en"><head>${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex;flex-direction:column}#root>.k2-ws{flex:1;min-height:0}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__belowSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8">${sent.script}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex;flex-direction:column}#root>.k2-ws{flex:1;min-height:0}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__belowSnapshot=${JSON.stringify(sent.snapshot)}</script></body></html>`,
       });
     });
     await page.goto("http://below.test/");
