@@ -88,6 +88,18 @@ const pinPageClock = (instant: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
+/** A chat's stream opens at once and says nothing. One that never answers runs into the page's time limit once the clock moves. */
+const quietStreams = () => {
+  const original = window.fetch;
+  window.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/stream")
+        ? new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "text/event-stream" } })
+        : original(input, init),
+    { preconnect: () => {} },
+  );
+};
+
 const MODELS = [
   {
     id: "standard",
@@ -316,9 +328,13 @@ export type StoredDraft = {
 type Scene = {
   /** Two messages wait in the queue, although Gustav does not work. */
   queued?: boolean;
+  /** The queue of the open chat, when the test brings its own. */
+  queue?: typeof FIXTURE_QUEUE;
   /** What the server holds as the person's text, with its version. Without it, every save is taken. */
   draft?: StoredDraft;
   recording?: boolean;
+  /** The test moves the page's time with `page.clock`. */
+  clock?: boolean;
   /** How many questions the open chat has. */
   chapters?: number;
   state?: AssistantV2FixtureState;
@@ -690,8 +706,12 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     timezoneId: "Europe/Berlin",
   });
   if (scene.recording) await context.addInitScript(installTestMicrophone);
-  await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
+  if (!scene.clock) await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
   const page = await context.newPage();
+  if (scene.clock) {
+    await page.clock.install({ time: scene.now ?? FIXTURE_NOW });
+    await page.addInitScript(quietStreams);
+  }
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   const unanswered: string[] = [];
@@ -862,7 +882,7 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue") return route.fulfill({ json: scene.busy || scene.queued ? FIXTURE_QUEUE : [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.queue ?? (scene.busy || scene.queued ? FIXTURE_QUEUE : []) });
       if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chaptersOf(scene.chapters).timeline : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
