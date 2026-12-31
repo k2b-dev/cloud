@@ -1263,8 +1263,13 @@ cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
 or type 32, and every mark of that table with it; the table's rows are
 then 44 px, as the mockup's lists), its
 `avatar(row)` with a person (where the cell's words hold the name, the avatar is
-decoration; where they say only when, it carries the name for screen readers); `phone(row)`
-takes a `mark` as well.
+decoration; where they say only when, it carries the name for screen readers); its
+`icon(row)` leads the word with a small sign (a Tabler name, or nothing for a
+row without one; never together with `mark` or `avatar`). Every row of such a
+column keeps the sign's place, so all words start on one line: its `width` has
+to include 22 px for it. A link or text button takes the sign into its area
+only where it is all the cell shows. See `recipes/table-signs.tsx`. `phone(row)`
+takes a `mark` as well; a sign stands there as `Text icon` in its lines.
 
 `menu(row) => MenuEntry[]` gives each row its deeds ("Rename",
 "Move to bin"), in groups with air between them: a "…" at the

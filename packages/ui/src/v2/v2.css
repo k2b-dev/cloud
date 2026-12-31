@@ -5707,10 +5707,11 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-/* A word that leads with a sign (`Column icon`): the sign takes 16 px and 6 px before the word, and every line of the
-   column keeps that place, with a sign or without, so all words start on one line. The sign stands over the line's
-   start, so no content of the cell can push it onto a line of its own, and presses pass through it. A link or text
-   button reaches back over the place, so the sign belongs to it; its words stay where they are. */
+/* A word that leads with a sign (`Column icon`): the sign has its own place of 16 px and 6 px at the start of the
+   line, and every line of the column keeps it, with a sign or without, so all words start on one line. The sign stands
+   in that place over the line's padding, so no content of the cell can push it onto a line of its own, and presses
+   pass through it. The row's link, and a link or text button that is all the cell shows (`data-cell-control`), take the
+   place into their area, their words where they are; beside words or another control each keeps its own. */
 .k2-ui .k2-table td > .k2-cell-line[data-cell-sign] {
   position: relative;
   padding-inline-start: calc(22px + var(--k2-cell-ring, 0px));
@@ -5731,56 +5732,58 @@
 }
 /* in an end column the words end on one line, so the sign goes with its word */
 .k2-ui .k2-table td[data-align="end"] > .k2-cell-line > .k2-cell-sign {
-  position: static;
+  position: relative;
+  inset-inline-start: auto;
   display: inline-grid;
   margin-inline: -22px 6px;
   vertical-align: top;
 }
-.k2-ui .k2-table .k2-cell-line > .k2-cell-sign ~ :is(a:not(.k2-chip, .k2-btn), .k2-row-open, .k2-btn[data-variant="text"]) {
+.k2-ui .k2-table .k2-cell-line > .k2-cell-sign + .k2-row-open,
+.k2-ui .k2-table .k2-cell-line[data-cell-control] > .k2-cell-sign ~ :is(a, .k2-btn[data-variant="text"]) {
   margin-inline-start: -22px;
   padding-inline-start: 22px;
   max-width: calc(100% + 22px);
 }
-/* a text button has a clear border of 1 px around its padding */
-.k2-ui .k2-table .k2-cell-line > .k2-cell-sign ~ .k2-btn[data-variant="text"] {
-  margin-inline-start: -23px;
-}
-.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > .k2-cell-sign ~ :is(.k2-row-open, .k2-link):focus-visible {
+.k2-ui .k2-table[data-sized] .k2-cell-line:not([data-wrap]) > .k2-cell-sign + .k2-row-open:focus-visible,
+.k2-ui .k2-table[data-sized] .k2-cell-line[data-cell-control]:not([data-wrap]) > .k2-cell-sign ~ .k2-link:focus-visible {
   max-width: calc(100% + 22px);
 }
-/* a text button's words stand on the line too, its surface around them */
-.k2-ui .k2-table .k2-cell-line[data-cell-sign] > .k2-btn[data-variant="text"]:first-child {
+/* A text button's words stand on the line too, its surface around them: its clear border of 1 px and its padding of
+   8 px reach back from the line, where it starts the cell. */
+.k2-ui .k2-table .k2-cell-line[data-cell-sign][data-cell-lead] > .k2-btn[data-variant="text"]:first-child,
+.k2-ui .k2-table .k2-cell-line[data-cell-lead] > .k2-cell-sign + .k2-btn[data-variant="text"] {
   margin-inline-start: -9px;
 }
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="ok"], > * > .k2-text[data-tone="ok"]) > .k2-cell-sign {
+.k2-ui .k2-table .k2-cell-line[data-cell-control] > .k2-cell-sign ~ .k2-btn[data-variant="text"] {
+  margin-inline-start: -23px;
+}
+/* the tone of the cell's first word (table-sign.ts) */
+.k2-ui .k2-table .k2-cell-sign[data-tone="ok"] {
   color: var(--k2-ok);
 }
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="warn"], > * > .k2-text[data-tone="warn"]) > .k2-cell-sign {
+.k2-ui .k2-table .k2-cell-sign[data-tone="warn-ink"] {
   color: var(--k2-warn-ink);
 }
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="bad"], > * > .k2-text[data-tone="bad"]) > .k2-cell-sign {
-  color: var(--k2-bad);
-}
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="ai"], > * > .k2-text[data-tone="ai"]) > .k2-cell-sign {
-  color: var(--k2-ai);
-}
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="app"], > * > .k2-text[data-tone="app"]) > .k2-cell-sign {
-  color: var(--k2-app-text);
-}
-.k2-ui .k2-table .k2-cell-line:has(> .k2-text[data-tone="draft"], > * > .k2-text[data-tone="draft"]) > .k2-cell-sign {
-  color: var(--k2-draft);
-}
-.k2-ui .k2-table .k2-cell-line:has(> .k2-chip[data-status="ok"], > * > .k2-chip[data-status="ok"]) > .k2-cell-sign {
-  color: var(--k2-ok);
-}
-.k2-ui .k2-table .k2-cell-line:has(> .k2-chip[data-status="warn"], > * > .k2-chip[data-status="warn"]) > .k2-cell-sign {
+.k2-ui .k2-table .k2-cell-sign[data-tone="warn"] {
   color: var(--k2-warn);
 }
-.k2-ui .k2-table .k2-cell-line:has(> .k2-chip[data-status="bad"], > * > .k2-chip[data-status="bad"]) > .k2-cell-sign {
+.k2-ui .k2-table .k2-cell-sign[data-tone="bad"] {
   color: var(--k2-bad);
 }
-.k2-ui .k2-table .k2-cell-line:has(> .k2-chip[data-status="running"], > * > .k2-chip[data-status="running"]) > .k2-cell-sign {
+.k2-ui .k2-table .k2-cell-sign[data-tone="ai"] {
+  color: var(--k2-ai);
+}
+.k2-ui .k2-table .k2-cell-sign[data-tone="app-text"] {
+  color: var(--k2-app-text);
+}
+.k2-ui .k2-table .k2-cell-sign[data-tone="draft"] {
+  color: var(--k2-draft);
+}
+.k2-ui .k2-table .k2-cell-sign[data-tone="blue-ink"] {
   color: var(--k2-blue-ink);
+}
+.k2-ui .k2-table .k2-cell-sign[data-tone="button-danger"] {
+  color: var(--k2-button-danger);
 }
 /* in the phone form the app gives the sign with `Text icon`: there too it takes the tone of its words */
 .k2-ui .k2-table-phone .k2-text[data-icon][data-tone] > .k2-icon {

@@ -105,7 +105,7 @@ The four items in a quote show quantities with their units and a calculated tota
 
 ## Signs before a word
 
-A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The sign is quiet and takes the tone of a toned `Text` or `Chip`. A screen reader hears the word alone, so the word says what the sign shows.
+A column with `icon` leads its words with a small sign: the way of each payment, or a state. The column is asked for each row and answers with a Tabler icon name or nothing. Every row of the column keeps the sign's place, so all words start on one line, and the head starts where the signs stand. The place takes 22 px of the column, so include them in its `width`. The sign is quiet and takes the tone of the first word, such as a toned `Text`. The row's link, and a link or text button that is all a cell shows, include the sign in their area. A screen reader hears the word alone, so the word says what the sign shows.
 
 Not every state needs a sign, only one that helps to find the row. In the phone form the app draws the lines, so it gives the sign there with `Text icon`, where a row without one leaves no gap.
 

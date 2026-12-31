@@ -36,7 +36,9 @@ afterAll(async () => {
 
 type Options = { width?: number; theme?: "light" | "dark" };
 
-const withPage = async (scene: SignsScene, options: Options, run: (page: Page, server: unknown) => Promise<void>) => {
+type Drawn = Awaited<ReturnType<typeof columns>>;
+
+const withPage = async (scene: SignsScene, options: Options, run: (page: Page, server: Drawn | undefined) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width: options.width ?? 1440, height: 700 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
@@ -117,7 +119,7 @@ const aligned = (column: Head, title: string) => {
 test("all words of a column with signs start on one line, on the server and live", async () => {
   await withPage("payments", {}, async (page, server) => {
     const live = await columns(page);
-    expect(live).toEqual(server as typeof live);
+    expect(live).toEqual(server!);
     for (const title of signed) aligned(live[title]!, title);
     // a column without signs keeps no place
     for (const cell of live.Plain!.cells.filter((cell) => cell.word !== null))
@@ -279,5 +281,102 @@ test("in the phone form a row without a sign has no gap", async () => {
     for (const row of rows) expect(row.offset > 0).toBe(row.sign);
     // a toned word gives its sign the tone too
     for (const row of rows.filter((row) => row.toned)) expect(row.colour).toBe(true);
+  });
+});
+
+/** Per column of the mixed table: the sign's colour, its distance from the cell's top, and the first word's place. */
+const mixed = (page: Page) =>
+  page.evaluate(() => {
+    const table = document.querySelector("table.k2-table")!;
+    const heads = [...table.querySelectorAll("thead th")];
+    const out: Record<string, { sign: string | null; top: number | null; word: number | null; ink: string | null }> = {};
+    heads.forEach((head, index) => {
+      const cell = table.querySelector("tbody > tr")!.children[index]!;
+      const sign = cell.querySelector(".k2-cell-sign");
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && !node.textContent?.trim()) node = walker.nextNode();
+      const range = document.createRange();
+      if (node) range.selectNodeContents(node);
+      const start = head.getBoundingClientRect().left + parseFloat(getComputedStyle(head).paddingLeft);
+      out[head.textContent!.trim()] = {
+        sign: sign ? getComputedStyle(sign).color : null,
+        top: sign ? Math.round((sign.getBoundingClientRect().top - cell.getBoundingClientRect().top) * 10) / 10 : null,
+        word: node ? Math.round((range.getBoundingClientRect().left - start) * 10) / 10 : null,
+        ink: node ? getComputedStyle(node.parentElement!).color : null,
+      };
+    });
+    return out;
+  });
+
+test("a press on a word runs its own control, and words stay on the line beside two controls or other words", async () => {
+  await withPage("mixed", { width: 2800 }, async (page) => {
+    const cells = await mixed(page);
+    for (const title of ["Buttons", "Links", "After words", "Deep", "Danger", "Quiet chip", "Suffix", "Live"])
+      if (title !== "Quiet chip") expect(Math.abs(cells[title]!.word! - 22), `${title} ${cells[title]!.word}`).toBeLessThanOrEqual(0.5);
+    for (const [name, deed] of [
+      ["Approve", "approve"],
+      ["Reject", "reject"],
+    ] as const) {
+      const box = (await page.getByRole("button", { name }).boundingBox())!;
+      for (const x of [box.x + 10, box.x + box.width - 10]) {
+        await page.evaluate(() => delete document.body.dataset.ran);
+        await page.mouse.click(x, box.y + box.height / 2);
+        expect(await page.evaluate(() => document.body.dataset.ran), `${name} at ${x - box.x}`).toBe(deed);
+      }
+    }
+    await settled(page);
+    // each link answers up to its own end, and the words before a link are not part of it
+    const at = (name: string, end: "start" | "end") =>
+      page
+        .getByRole("link", { name, exact: true })
+        .first()
+        .evaluate((link, end) => {
+          const range = document.createRange();
+          range.selectNodeContents(link);
+          const box = range.getBoundingClientRect();
+          const x = end === "end" ? box.right - 2 : box.left - 4;
+          return (
+            document
+              .elementFromPoint(x, box.top + box.height / 2)
+              ?.closest("a")
+              ?.textContent?.trim() ?? null
+          );
+        }, end);
+    expect(await at("Invoice", "end")).toBe("Invoice");
+    expect(await at("Receipt", "end")).toBe("Receipt");
+    expect(await at("Invoice 12", "start")).toBeNull();
+    // a button that is all its cell shows takes the sign into its area
+    const danger = page.getByRole("button", { name: "Remove" });
+    const sign = (await page.locator("tbody td:has(.k2-btn[data-danger]) .k2-cell-sign").boundingBox())!;
+    expect((await danger.boundingBox())!.x).toBeLessThanOrEqual(sign.x);
+  });
+});
+
+test("no words, no sign; the sign has the tone of its word and stands at one height", async () => {
+  await withPage("mixed", { width: 2800 }, async (page, server) => {
+    const cells = await mixed(page);
+    const quiet = cells.Buttons!.sign;
+    for (const title of ["Empty text", "Empty tone", "Empty show", "Empty part"]) expect(cells[title]!.sign, title).toBeNull();
+    for (const title of ["Deep", "Danger", "Chip"]) {
+      expect(cells[title]!.sign, title).toBe(cells[title]!.ink);
+      expect(cells[title]!.sign, title).not.toBe(quiet);
+    }
+    for (const title of ["Quiet chip", "Suffix", "Live", "Links", "End"]) expect(cells[title]!.sign, title).toBe(quiet);
+    const tops = Object.values(cells).flatMap((cell) => (cell.top === null ? [] : [cell.top]));
+    expect(new Set(tops).size, String(tops)).toBe(1);
+    // the server's picture already has no sign where there is no word
+    for (const title of ["Empty text", "Empty tone", "Empty show", "Empty part"])
+      expect(
+        server![title]!.cells.map((cell) => cell.sign),
+        title,
+      ).toEqual([null]);
+    expect(server!.Deep!.cells[0]!.sign).not.toBeNull();
+    // a word and its tone that change in place take the sign with them
+    await page.getByRole("button", { name: "Set late" }).click();
+    await page.waitForFunction(() => document.querySelector('.k2-cell-sign[data-tone="bad"] ~ .k2-text[data-tone="bad"]') !== null);
+    await settled(page);
+    const after = await mixed(page);
+    expect(after.Live!.sign).toBe(after.Live!.ink);
   });
 });

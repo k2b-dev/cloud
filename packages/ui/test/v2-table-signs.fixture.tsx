@@ -1,8 +1,9 @@
-import { Button, type Column, Pane, Table, Text, Workspace } from "../src/v2";
+import { createSignal, Show } from "solid-js";
+import { Button, Chip, type Column, Inline, Pane, Table, Text, Workspace } from "../src/v2";
 
 // Tables for the sign before a cell's word (src/v2/table-signs.browser.test.ts). All names are invented.
 
-export type SignsScene = "payments" | "long" | "loading" | "tree";
+export type SignsScene = "payments" | "long" | "loading" | "tree" | "mixed";
 export type SignsSnapshot = { scene: SignsScene };
 
 type Payment = { id: string; name: string; way: string; state: string; note: string };
@@ -68,7 +69,122 @@ const long: Payment[] = Array.from({ length: 400 }, (_, index) => ({
   note: "",
 }));
 
+/** What a press ran, for the test to read. */
+const ran = (deed: string) => () => {
+  document.body.dataset.ran = `${document.body.dataset.ran ?? ""} ${deed}`.trim();
+};
+
+type Case = { id: string; empty: string };
+const cases: Case[] = [{ id: "c1", empty: "" }];
+/** A state that changes in place, without a new row. */
+const [late, setLate] = createSignal(false);
+const sign = () => "clock";
+
+// cells that hold more than one thing, nothing at all, or a toned word deeper down
+const mixed: readonly Column<Case>[] = [
+  {
+    title: "Buttons",
+    icon: sign,
+    cell: () => (
+      <>
+        <Button variant="text" onClick={ran("approve")}>
+          Approve
+        </Button>
+        <Button variant="text" onClick={ran("reject")}>
+          Reject
+        </Button>
+      </>
+    ),
+  },
+  {
+    title: "Links",
+    icon: sign,
+    cell: () => (
+      <>
+        <Text href="/invoice">Invoice</Text> <Text href="/receipt">Receipt</Text>
+      </>
+    ),
+  },
+  {
+    title: "After words",
+    icon: sign,
+    cell: () => (
+      <>
+        Paid by <Text href="/invoice">Invoice 12</Text>
+      </>
+    ),
+  },
+  { title: "Empty text", icon: sign, cell: (row) => <Text>{row.empty}</Text> },
+  { title: "Empty tone", icon: sign, cell: (row) => <Text tone="bad">{row.empty}</Text> },
+  {
+    title: "Empty show",
+    icon: sign,
+    cell: (row) => (
+      <Show when={row.empty}>
+        <Text>{row.empty}</Text>
+      </Show>
+    ),
+  },
+  { title: "Empty part", icon: sign, cell: (row) => <>{row.empty}</> },
+  {
+    title: "Deep",
+    icon: sign,
+    cell: () => (
+      <Inline>
+        <Text href="/late">
+          <Text tone="bad">Late</Text>
+        </Text>
+      </Inline>
+    ),
+  },
+  {
+    title: "Danger",
+    icon: sign,
+    cell: () => (
+      <Button variant="text" danger onClick={ran("remove")}>
+        Remove
+      </Button>
+    ),
+  },
+  {
+    title: "Quiet chip",
+    icon: sign,
+    cell: () => (
+      <Chip status="ok" quiet>
+        Fine
+      </Chip>
+    ),
+  },
+  { title: "Chip", icon: sign, cell: () => <Chip status="ok">Fine</Chip> },
+  {
+    title: "Suffix",
+    icon: sign,
+    cell: () => (
+      <>
+        Card <Text tone="bad">declined</Text>
+      </>
+    ),
+  },
+  { title: "Live", icon: sign, cell: () => <Text tone={late() ? "bad" : undefined}>{late() ? "Overdue" : "Open"}</Text> },
+  { title: "Change", cell: () => <Button onClick={() => setLate(true)}>Set late</Button> },
+  { title: "End", icon: sign, align: "end", cell: () => "120 €" },
+];
+
 export const SignsFixture = (props: SignsSnapshot) => (
+  <Show when={props.scene !== "mixed"} fallback={<Mixed />}>
+    <Tables {...props} />
+  </Show>
+);
+
+const Mixed = () => (
+  <Workspace>
+    <Pane label="Cases">
+      <Table label="Cases" rows={cases} rowKey={(row) => row.id} columns={mixed.map((column) => ({ ...column, width: { fixed: 170 } }))} />
+    </Pane>
+  </Workspace>
+);
+
+const Tables = (props: SignsSnapshot) => (
   <Workspace>
     <Pane label="Payments">
       <Table

@@ -65,6 +65,7 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { TableLayout } from "./table-layout";
+import { createCellSign } from "./table-sign";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -1570,16 +1571,6 @@ const cellText = (value: CellValue): string => {
 };
 
 /**
- * Whether a cell shows any words: nothing, a boolean, blank text or a list of only these does not. An element counts as
- * words, as its content is unknown here.
- */
-const hasWords = (value: CellValue): boolean => {
-  const shows = (part: unknown): boolean =>
-    typeof part === "string" ? part.trim() !== "" : Array.isArray(part) ? part.some(shows) : part != null && typeof part !== "boolean";
-  return value !== null && typeof value === "object" && "lines" in value ? shows(value.lines[0]) : shows(value);
-};
-
-/**
  * The words of a text for comparing names: composed alike (NFC, so "José" typed either way is one word), split at
  * whatever is no letter, mark or digit (spaces of any kind, punctuation), and lowered without a locale, so the server
  * and every browser lower alike.
@@ -1660,9 +1651,10 @@ export type Column<T> = {
   | {
       /**
        * A small sign before the cell's word, such as the way of a payment: a Tabler icon name without the `ti-`
-       * prefix, or `undefined` for a row without one. The sign is quiet and takes the tone of a toned `Text` or `Chip`
-       * in the cell. It is decoration, so the word says the same; a cell without words shows none. Every row of the
-       * column keeps the sign's place, so all words start on one line. The head starts where the signs stand. Not
+       * prefix, or `undefined` for a row without one. The sign is quiet and takes the tone of the cell's first word
+       * (a toned `Text`, a `Chip status` that is not quiet, a danger `Button`). It is decoration, so the word says the
+       * same; a cell without words shows none. Every row of the column keeps the sign's place, 22 px of its width, so
+       * all words start on one line: declare a `width` that includes them. The head starts where the signs stand. Not
        * together with `mark` or `avatar`. The phone form draws the app's own lines: give the sign there with
        * `Text icon`, where a row without one leaves no gap.
        */
@@ -3299,7 +3291,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     nameId?: () => string | undefined,
   ) => {
     // the sign before the word; its column keeps its place also where a row has none
-    const sign = column.icon && createMemo(() => (hasWords(value()) ? column.icon?.(row()) : undefined));
+    const sign =
+      column.icon &&
+      createCellSign(
+        () => {
+          const current = value();
+          return isPair(current) ? current.lines[0] : current;
+        },
+        () => column.icon?.(row()),
+      );
     const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined, sign);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
@@ -3330,7 +3330,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
     deeds?: string,
-    sign?: () => string | undefined,
+    sign?: ReturnType<typeof createCellSign>,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
     const line = (content: () => JSX.Element, second = false) => {
@@ -3343,11 +3343,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // the first column names the row, in every table and whatever its rows do
           data-name={!second && column === columns()[0] ? "" : undefined}
           data-cell-sign={column.icon ? "" : undefined}
+          data-cell-lead={!second && sign?.leads() ? "" : undefined}
+          data-cell-control={!second && sign?.alone() ? "" : undefined}
+          ref={(element) => {
+            if (!second) sign?.watch(element);
+          }}
         >
           {!second && sign ? (
-            <Show when={sign()}>
+            <Show when={sign.icon()}>
               {(name) => (
-                <span class="k2-cell-sign">
+                <span class="k2-cell-sign" data-tone={sign.tone()}>
                   <Icon name={name()} />
                 </span>
               )}
