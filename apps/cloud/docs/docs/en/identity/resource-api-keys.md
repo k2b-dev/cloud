@@ -243,7 +243,9 @@ People can do all of this in the section:
   Code shows its last run. Whether a key still works comes from the server, also if the
   device of the person has the wrong date.
 - Create an account with a name, a robot, a level and a key. The key is valid for 90 days
-  unless the person chooses another end.
+  unless the person chooses another end: 15 minutes, 1 hour, 30 days, 1 year, until a day,
+  or no end. A key until a day works through that day in the time zone of the browser. For a
+  key that ends less than a day after its creation, the section also says the time of day.
 - Copy a new key. The section shows it once, and asks before somebody closes it or goes
   Back in the browser without a copy.
 - Change the name, the robot and the level, replace or delete the key, and delete the

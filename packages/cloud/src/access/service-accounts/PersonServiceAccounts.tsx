@@ -31,7 +31,11 @@ const DraftSchema = z.object({
   name: z.string().nullable(),
   access: z.string().nullable(),
   withKey: z.boolean(),
-  wanted: z.object({ validity: z.enum([...KEY_VALIDITIES, "keep"]).nullable(), endless: z.boolean() }),
+  wanted: z.object({
+    validity: z.enum([...KEY_VALIDITIES, "keep"]).nullable(),
+    endless: z.boolean(),
+    day: z.union([z.iso.date(), z.literal("")]).optional(),
+  }),
   picture: AvatarStateSchema.optional(),
 });
 

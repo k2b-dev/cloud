@@ -106,6 +106,8 @@ class Server {
   /** Does what is asked, and then the answer gets lost on its way. */
   losesAnswer = false;
   private keys = 0;
+  /** What the clock of the server says when it renders the page and makes a key. */
+  now = NOW;
   constructor(public accounts: PersonServiceAccount[]) {}
 
   async answer(route: Route, request: Request) {
@@ -131,9 +133,11 @@ class Server {
   }
   /** Puts a key at the account and answers it with its secret, as only this one answer does. */
   private made(id: string, expiresAt: string | null) {
-    const { state, createdAt, ...fresh } = key(100 + ++this.keys, expiresAt);
+    const { state, ...fresh } = key(100 + ++this.keys, expiresAt);
+    const createdAt = this.now;
+    fresh.createdAt = createdAt;
     return {
-      account: this.change(id, { key: { state, createdAt, ...fresh } }),
+      account: this.change(id, { key: { state, ...fresh } }),
       key: { id: fresh.id, expiresAt, token: tokenOf(this.keys) },
     };
   }
@@ -297,7 +301,7 @@ const withPage = async (
         return route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Sign in</title>" });
       }
       if (url.pathname === PAGE) {
-        const props = { person, timeZone, mayCreate, now: NOW, initial: api.page(1, 50) };
+        const props = { person, timeZone, mayCreate, now: api.now, initial: api.page(1, 50) };
         return route.fulfill({
           contentType: "text/html; charset=utf-8",
           body:
@@ -1240,8 +1244,8 @@ describe("an opened account", () => {
   });
 
   for (const [locale, width, tomorrow, today] of [
-    ["en", 1440, "Key until Mar 11, 2027|Ends in 1 day", "Key until Mar 10, 2027|Ends today"],
-    ["de", 390, "Schlüssel bis 11. März 2027|Läuft in 1 Tag ab", "Schlüssel bis 10. März 2027|Läuft heute ab"],
+    ["en", 1440, "Key until Mar 11, 2027|Ends tomorrow", "Key until Mar 10, 2027|Ends today"],
+    ["de", 390, "Schlüssel bis 11. März 2027|Läuft morgen ab", "Schlüssel bis 10. März 2027|Läuft heute ab"],
   ] as const)
     test(`${width}-${locale}: the mark of a key counts the days that its date shows`, async () => {
       const api = new Server([
@@ -1352,6 +1356,118 @@ test("a list that was empty and cannot be read again keeps the focus when it fil
     await row(tab, "Harbour scale").waitFor();
     expect(await retries(tab).count()).toBe(0);
     expect(await holdsFocus(row(tab, "Harbour scale"))).toBe(true);
+  });
+});
+
+describe("how long a key works", () => {
+  const choose = async (tab: Page, frame: Locator, option: string) => {
+    await frame.getByRole("combobox", { name: "Valid for" }).click();
+    await tab.getByRole("option", { name: option, exact: true }).click();
+  };
+  const start = async (tab: Page, option: string) => {
+    const create = await startNew(tab);
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    await choose(tab, create, option);
+    return create;
+  };
+  const sent = (api: Server) => api.changes().map(({ body }) => (body as { key: { expiresAt: string } }).key);
+
+  test.each([1440, 390] as const)("%i: the choices of a new key, and a key for a quarter of an hour with its time", async (width) => {
+    const api = new Server(usual());
+    await withPage(api, { width }, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("combobox", { name: "Valid for" }).click();
+      await tab.getByRole("option", { name: "Until a day" }).waitFor();
+      expect((await tab.getByRole("option").allInnerTexts()).map((text) => text.trim())).toEqual([
+        "15 minutes",
+        "1 hour",
+        "30 days",
+        "90 days",
+        "1 year",
+        "Until a day",
+        "No end",
+      ]);
+      await settled(tab);
+      if (shots) await tab.screenshot({ path: join(shots, `validity-choices-page-${width}.png`) });
+      await tab.getByRole("option", { name: "15 minutes" }).click();
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      // The person lives in Berlin, the device in New York, and the time is the one of the person.
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByText("Key until Mar 10, 2027, 11:15").waitFor();
+      expect(sent(api)[0]?.expiresAt).toMatch(/^2027-03-10T10:1/);
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      expect((await row(tab, "Harbour scale").innerText()).replace(/\s+/g, " ")).toContain("Key until Mar 10, 2027, 11:15");
+    });
+  });
+
+  test.each([1440, 390] as const)("%i: a day is the day of the person, and a missing or past one is refused", async (width) => {
+    const api = new Server(usual());
+    await withPage(api, { width }, async (tab) => {
+      const create = await start(tab, "Until a day");
+      await create.getByRole("radio", { name: "Everything I may do" }).check();
+      const day = create.getByRole("textbox", { name: "Expires on" });
+      await create.getByText("The key expires at 23:59 on the selected day (Europe/Berlin).").waitFor();
+      for (const typed of ["", "2027-03-09"]) {
+        await day.fill(typed);
+        await day.press("Tab");
+        await create.getByRole("button", { name: "Create", exact: true }).click();
+        await create.getByRole("alert").getByText("Choose today or a later day.").waitFor();
+        expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+      }
+      expect(api.changes()).toEqual([]);
+      expect(await create.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Harbour scale");
+      expect(await create.getByRole("radio", { name: "Everything I may do" }).isChecked()).toBe(true);
+      await clean(tab, `validity-day-error-page-${width}`);
+      await day.fill("2027-03-12");
+      await day.press("Tab");
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+      expect(sent(api)).toEqual([{ expiresAt: "2027-03-12T22:59:59.999Z" }]);
+    });
+  });
+
+  /** Creates, is asked to sign in again 20 minutes of the server later, and comes back to the dialog. */
+  const throughSignIn = async (api: Server, tab: Page, left: string[], create: Locator) => {
+    api.refuse = (method) => (method === "POST" ? { status: 403, code: "REAUTHENTICATE" } : undefined);
+    await create.getByRole("button", { name: "Create", exact: true }).click();
+    await question(tab).getByRole("button", { name: "Sign in again" }).click();
+    await tab.waitForURL("**/auth/login?**");
+    api.refuse = undefined;
+    api.now = "2027-03-10T10:20:00.000Z";
+    api.requests.length = 0;
+    await tab.goto(origin + new URL(left[0]!, origin).searchParams.get("redirectTo")!);
+    const again = dialog(tab, "New service account");
+    await again.waitFor();
+    return again;
+  };
+
+  test("an hour counts from the creation, also after the person signed in again", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab, left) => {
+      const again = await throughSignIn(api, tab, left, await start(tab, "1 hour"));
+      await again.getByRole("combobox", { name: "Valid for" }).getByText("1 hour").waitFor();
+      await again.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Harbour scale is ready").getByText("Key until Mar 10, 2027, 12:20").waitFor();
+      expect(sent(api)[0]?.expiresAt).toMatch(/^2027-03-10T11:2/);
+    });
+  });
+
+  test("a chosen day is still there after the person signed in again", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab, left) => {
+      const create = await start(tab, "Until a day");
+      await create.getByRole("textbox", { name: "Expires on" }).fill("2027-03-12");
+      await create.getByRole("textbox", { name: "Expires on" }).press("Tab");
+      const again = await throughSignIn(api, tab, left, create);
+      await again.getByRole("combobox", { name: "Valid for" }).getByText("Until a day").waitFor();
+      expect(await again.getByRole("textbox", { name: "Expires on" }).inputValue()).toBe("03/12/2027");
+      await again.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog(tab, "Harbour scale is ready").waitFor();
+      expect(sent(api)).toEqual([{ expiresAt: "2027-03-12T22:59:59.999Z" }]);
+    });
   });
 });
 
