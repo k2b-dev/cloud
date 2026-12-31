@@ -73,29 +73,30 @@ const listen = (tab: Page) =>
     .then(() => () => tab.evaluate(() => [...(Reflect.get(window, "said") as string[])]));
 
 describe("the head", () => {
-  test("without a filter and with nothing overdue nothing stands above it, and two quiet icons stand left of Today", async () => {
-    const { tab, context, errors } = await open(wide, WEEK);
-    try {
-      expect(await line(tab).count()).toBe(0);
-      const [pane, head] = [await tab.locator(".sp-cal").boundingBox(), await tab.locator(".k2-tcal").boundingBox()];
-      expect(head!.y).toBe(pane!.y);
-      const [filter, colors, today] = [
-        await filterButton(tab).boundingBox(),
-        await colorButton(tab).boundingBox(),
-        await tab.locator(".k2-tcal-head").getByRole("button", { name: "Today" }).boundingBox(),
-      ];
-      expect(filter!.x + filter!.width).toBeLessThanOrEqual(colors!.x);
-      expect(colors!.x + colors!.width).toBeLessThanOrEqual(today!.x);
-      for (const button of [filterButton(tab), colorButton(tab)]) {
-        expect(await button.innerText()).toBe("");
-        expect(await button.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
-        expect(await isMarked(button)).toBe(false);
+  for (const view of [wide, phone])
+    test(`${view.name}: without a filter and with nothing overdue nothing stands above it, and two quiet icons stand left of Today`, async () => {
+      const { tab, context, errors } = await open(view, WEEK);
+      try {
+        expect(await line(tab).count()).toBe(0);
+        const [pane, head] = [await tab.locator(".sp-cal").boundingBox(), await tab.locator(".k2-tcal").boundingBox()];
+        expect(head!.y).toBe(pane!.y);
+        const [filter, colors, today] = [
+          await filterButton(tab).boundingBox(),
+          await colorButton(tab).boundingBox(),
+          await tab.locator(".k2-tcal-head").getByRole("button", { name: "Today" }).boundingBox(),
+        ];
+        expect(filter!.x + filter!.width).toBeLessThanOrEqual(colors!.x);
+        expect(colors!.x + colors!.width).toBeLessThanOrEqual(today!.x);
+        for (const button of [filterButton(tab), colorButton(tab)]) {
+          expect(await button.innerText()).toBe("");
+          expect(await button.evaluate((element) => getComputedStyle(element).borderTopWidth)).toBe("0px");
+          expect(await isMarked(button)).toBe(false);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
       }
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+    }, 60_000);
 
   for (const [locale, address, filter, colors] of [
     ["en", "", "Filter entries", "Color entries by: Tags"],
