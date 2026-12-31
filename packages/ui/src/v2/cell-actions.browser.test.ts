@@ -1,13 +1,17 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../test/browser";
 import { sentVsLive } from "../../test/sent-vs-live";
 import type {} from "../../test/v2-cell-actions.client";
 import type { CellsLook, CellsScene } from "../../test/v2-cell-actions.fixture";
 import { cellPages, type OpenOptions, row } from "../../test/v2-cell-actions.page";
+import { accentStyle } from "./accent";
 
 // How actions look in their cells (#7368): each fills its part of the row to the pixel, answers the pointer in the
 // app's colour, keeps 4.5:1 in every state and moves nothing. Areas and colours are read off a picture.
+
+// many small steps per test: a busy machine may take longer for them
+setDefaultTimeout(30_000);
 
 let pages: Awaited<ReturnType<typeof cellPages>>;
 beforeAll(async () => {
@@ -265,13 +269,16 @@ test("the focus shows the same area with a blue ring of 2 px inside", () =>
     near("ground", line[3]!, mix(rgb("#0f766e"), 14, rgb("#ffffff")));
   }));
 
+// Paler colours than any application of this repository has: with them the tint of the open row is at its lightest. They
+// come with the ink that the platform works out for each colour.
+const pale = "#fef08a #a7f3d0 #fde047 #d9f99d #ffffff".split(" ").map((colour) => ({ colour, style: accentStyle(colour) }));
 // every colour an application of this repository has, and the pale ones of its examples
 const apps =
   "#4f46e5 #1d4ed8 #0f766e #eab308 #c2410c #be185d #a16207 #8e1b6f #7e22ce #7c3aed #57534e #4d7c0f #4338ca #334155 #2563eb #1e40af #0369a1 #0284c7 #008f4c #0d9488 #60a5fa #6366f1 #84cc16 #8a4b12 #8b5cf6 #a855f7 #e2a565 #f59e0b #fb923c #14b8a6".split(
     " ",
   );
 /** The words and symbols of the actions in the table that stay under 4.5:1 on their own ground, for every colour. */
-const weak = (page: Page, colours: readonly string[], within = "") =>
+const weak = (page: Page, theme: "light" | "dark", within = "") =>
   // settled: the test turns transitions off, and a computed style is there without a frame.
   page.evaluate(
     ({ colours, within }) => {
@@ -297,8 +304,9 @@ const weak = (page: Page, colours: readonly string[], within = "") =>
       };
       const inks = [...document.querySelectorAll<HTMLElement>(`${within} .k2-act > *, ${within} td[data-row-menu] > .k2-btn > *`)];
       const found: string[] = [];
-      for (const colour of colours) {
+      for (const [colour, own] of colours) {
         document.body.style.setProperty("--k2-app", colour);
+        document.body.style.setProperty("--k2-app-ink", own);
         for (const ink of inks) {
           const ground = light(getComputedStyle(ink.closest("td")!).backgroundColor, getComputedStyle(ink.parentElement!).backgroundColor);
           const [high, low] = [light(getComputedStyle(ink).color), ground].sort((a, b) => b - a);
@@ -308,7 +316,15 @@ const weak = (page: Page, colours: readonly string[], within = "") =>
       }
       return { inks: inks.length, found };
     },
-    { colours, within },
+    {
+      colours: [
+        ...apps.map((colour) => [colour, ""] as const),
+        ...pale.map(({ colour, style }) => [colour, style?.[`--k2-accent-ink-${theme}`] ?? ""] as const),
+        // in dark they are readable without it as well
+        ...(theme === "dark" ? pale.map(({ colour }) => [colour, ""] as const) : []),
+      ],
+      within,
+    },
   );
 
 for (const theme of ["light", "dark"] as const)
@@ -320,7 +336,7 @@ for (const theme of ["light", "dark"] as const)
         async (page) => {
           await page.addStyleTag({ content: "* { transition: none !important; }" });
           const check = async (label: string, within?: string) => {
-            const { inks, found } = await weak(page, apps, within);
+            const { inks, found } = await weak(page, theme, within);
             expect(inks).toBeGreaterThan(within ? 2 : 40);
             expect({ label, found }).toEqual({ label, found: [] });
           };
@@ -353,7 +369,7 @@ for (const theme of ["light", "dark"] as const)
         },
         { theme },
       ),
-    60_000,
+    120_000,
   );
 
 /** The box of every cell that shows. */
@@ -382,6 +398,29 @@ test("a symbol has 44 px and its column 1 px more for the line, also as the last
     await cells.first().getByRole("button", { name: "Approved, 14:20. Undo: Oak shelf" }).waitFor();
     expect(await boxes(page)).toEqual(before);
   }));
+
+// The room that no column asks for goes to a column of text, also when all of those are fixed: actions keep their width.
+for (const [fixed, wanted] of [
+  ["first", { Decision: 260, Tools: 133, menu: 44 }],
+  ["last", { Tools: 133, menu: 44 }],
+] as const)
+  test(`actions keep their width beside columns of text that are fixed, with the text ${fixed}`, () =>
+    within({ scene: "work", fixed }, async (page) => {
+      await settled(page);
+      const { widths, table, list } = await page.evaluate(() => ({
+        widths: Object.fromEntries(
+          [...document.querySelectorAll<HTMLElement>("thead th, thead td")].map((head) => [
+            head.innerText.trim() || "menu",
+            Math.round(head.getBoundingClientRect().width),
+          ]),
+        ),
+        table: document.querySelector(".k2-table")!.getBoundingClientRect().width,
+        list: document.querySelector(".k2-table-scroll")!.clientWidth,
+      }));
+      expect(widths).toMatchObject(wanted);
+      expect(table).toBe(list);
+      expect(widths.Order! + widths.Customer!).toBeGreaterThan(420);
+    }));
 
 const forms: [CellsScene, "en" | "de"][] = [
   ...(["work", "states", "tree", "personal", "loading", "empty", "plain-menu", "long"] as const).map((scene): [CellsScene, "en"] => [

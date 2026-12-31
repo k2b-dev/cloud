@@ -16,8 +16,9 @@ export type TableLayoutValue = {
 
 export type LayoutColumn<T> = Column<T> & { id: string };
 /** A column of a personal layout, with text or with actions. */
-type AnyLayoutColumn<T> = LayoutColumn<T> | (ActionsColumn<T> & { id: string });
-export type TableLayout<T> = ReturnType<typeof createTableLayout<T>>;
+export type AnyLayoutColumn<T> = LayoutColumn<T> | (ActionsColumn<T> & { id: string });
+/** `columns()` returns what the application declared: columns with text, or `AnyLayoutColumn` where one holds actions. */
+export type TableLayout<T, C extends AnyLayoutColumn<T> = LayoutColumn<T>> = ReturnType<typeof layoutOf<T, C>>;
 
 // Match width-cookie.ts, with one encoded value budget across all tables.
 const name = "k2_table_layouts";
@@ -150,13 +151,12 @@ export function resizeLayout(
   if (changed) return widths.size ? { widths: Object.fromEntries(widths), ...rest } : rest;
 }
 
-type Options<T> = { columns: readonly AnyLayoutColumn<T>[] } & (
+type Options<C> = { columns: readonly C[] } & (
   | { key?: string; initial?: TableLayoutValue; value?: never; onChange?: never }
   | { key?: never; initial?: never; value: () => TableLayoutValue; onChange: (next: TableLayoutValue) => void }
 );
 
-/** Define columns once. Without a key or a controlled value, preferences last for this instance. */
-export function createTableLayout<T>(options: Options<T>) {
+function layoutOf<T, C extends AnyLayoutColumn<T>>(options: Options<C>) {
   const columns = createMemo(() => {
     const declared = options.columns;
     const ids = new Set<string>();
@@ -227,4 +227,11 @@ export function createTableLayout<T>(options: Options<T>) {
   };
   const from = (id: string) => thresholds().get(id);
   return { key: options.key, columns, value, visible, from, show, resize, reset: () => change({}), retry, unsaved, measure, space };
+}
+
+/** Define columns once. Without a key or a controlled value, preferences last for this instance. */
+export function createTableLayout<T>(options: Options<LayoutColumn<T>>): TableLayout<T>;
+export function createTableLayout<T>(options: Options<AnyLayoutColumn<T>>): TableLayout<T, AnyLayoutColumn<T>>;
+export function createTableLayout<T>(options: Options<AnyLayoutColumn<T>>): TableLayout<T, AnyLayoutColumn<T>> {
+  return layoutOf<T, AnyLayoutColumn<T>>(options);
 }

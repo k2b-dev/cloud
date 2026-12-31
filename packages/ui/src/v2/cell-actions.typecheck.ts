@@ -1,4 +1,4 @@
-import type { ActionsColumn, CellAction, Column, LayoutColumn, TableColumn, TableProps } from "./index";
+import type { ActionsColumn, CellAction, Column, ColumnMenuProps, LayoutColumn, TableColumn, TableLayout, TableProps } from "./index";
 import { createTableLayout } from "./index";
 
 type Order = { id: string; name: string; approved?: string };
@@ -46,6 +46,21 @@ const layout = createTableLayout<Order>({
 // A column of a personal layout keeps holding text, for code that reads its cells.
 const kept: LayoutColumn<Order> = { ...text, id: "order" };
 void kept.cell;
+// A layout with text only returns such columns, so code that reads or exports them needs no check.
+const plain = createTableLayout<Order>({ columns: [{ id: "order", title: "Order", cell: (row) => row.name }] });
+const read = plain
+  .columns()
+  .filter((column) => plain.visible(column))
+  .map((column) => column.cell);
+const listed: readonly LayoutColumn<Order>[] = plain.columns();
+const named: TableLayout<Order> = plain;
+// Both kinds of layout go into the table and its menu.
+const tables: TableProps<Order>["columns"][] = [plain, layout, named];
+const menus: ColumnMenuProps<Order>["layout"][] = [plain, layout, named];
+void [read, listed, tables, menus];
+// @ts-expect-error A layout with a column of actions returns columns that may hold no text.
+const mixedList: readonly LayoutColumn<Order>[] = layout.columns();
+void mixedList;
 
 // @ts-expect-error A column holds text or actions, never both.
 const both: TableColumn<Order> = { title: "Order", cell: (row: Order) => row.name, actions: { name, words: () => [] } };

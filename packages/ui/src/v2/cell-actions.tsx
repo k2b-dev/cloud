@@ -21,10 +21,7 @@ export type CellAction = {
   | {
       href?: undefined;
       onNavigate?: undefined;
-      /**
-       * Show the new state before this returns, such as `{ state: "running" }`, or return the promise of the work. Until
-       * then the same press would start it once more.
-       */
+      /** Show the new state in the same click, such as `{ state: "running" }`. The table reads no returned value. */
       onClick: () => unknown;
       /** A switch, such as a bookmark: whether it is on. It can be pressed again at once. */
       pressed?: boolean;
@@ -168,18 +165,11 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
     ),
   );
 
-  // work whose promise has not ended yet: its action does not start once more
-  const working = new Set<number>();
   const press = (index: number, part: Part) => {
-    if (!part.run || working.has(index)) return;
-    // a switch says its own state, and may be pressed again at once
-    if (part.pressed !== undefined) return void part.run();
-    waits = index;
-    const work = part.run();
-    if (!(work instanceof Promise)) return;
-    working.add(index);
-    const end = () => working.delete(index);
-    work.then(end, end);
+    if (!part.run) return;
+    // a switch says its own state
+    if (part.pressed === undefined) waits = index;
+    part.run();
   };
   onCleanup(() => {
     waits = undefined;

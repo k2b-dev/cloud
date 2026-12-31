@@ -66,7 +66,7 @@ import type { TableEditor } from "./table-draft";
 import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
-import type { TableLayout } from "./table-layout";
+import type { AnyLayoutColumn, TableLayout } from "./table-layout";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -1682,7 +1682,7 @@ type TableBase<T> = {
    * Declare columns in order, or share a personal layout with ColumnMenu. A column holds text (`cell`) or actions
    * (`actions`), never both. An action fills its part of the cell, and a click there never opens the row.
    */
-  columns: readonly TableColumn<T>[] | TableLayout<T>;
+  columns: readonly TableColumn<T>[] | TableLayout<T, AnyLayoutColumn<T>>;
   /** Bind column filter buttons to the visible list with tableFilters({ query, state, onChange }). */
   filters?: (field: string) => JSX.Element;
   /**
@@ -3176,7 +3176,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   createEffect(() => {
     const element = tableRoot();
-    if (element && hasActions()) onCleanup(restPresses(element));
+    if (element && hasActions()) {
+      onCleanup(restPresses(element, { of: (part) => rowOf(part)?.key, has: (rowKey) => rowsByKey().has(rowKey) }));
+    }
   });
   const selected = (row: T, index: number) => selection()?.selected.includes(key(row, index)) ?? false;
   // A click anywhere on a row that opens something opens it, unless it was meant for a control in the row.
@@ -3864,6 +3866,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               onAuxClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
                               ref={(element) => {
+                                // also without a menu: the rest of a press asks which row an action stands in
+                                keyOfElement.set(element, rowKey);
                                 if (props.menu) showsRow(rowKey, element);
                                 rowRef(rowKey)(element);
                               }}

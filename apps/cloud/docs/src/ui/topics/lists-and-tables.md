@@ -498,8 +498,9 @@ One to three symbols, one function for each place:
 - Return an action, or a state: `running`, `done`, `failed` with its `reason`, or `blocked` with its `reason`. The table supplies the turning symbol, "Undo" and "Try again". With `undo` the whole result takes the action back. After a failure the whole cell tries again.
 - Set `blocked` on an action to keep it in view while it cannot be done. The text says why, and shows in the hint.
 - Declare the columns once and read the state inside `words` and `symbols`, as above. Columns that you build anew with each state draw their cells again, and the keyboard loses its place.
-- Set the new state in the same click, before you wait for the server. If you cannot, return the promise from `onClick`. Either way a hurried second click does not run the action again.
-- After a state changes, the cell takes no click until the pointer leaves it or 0.8 seconds pass without a click. This way a double click on "Approve" never presses "Undo". A switch with `pressed` can be clicked again at once.
+- Set the new state in the same click, before you wait for the server. The table does not read what `onClick` returns. Handle a failure yourself and show it as `failed`, or nobody learns of it.
+- After a click, and after the action in the cell changes, the cell takes no click until the pointer leaves it or 0.8 seconds pass without a click. This way a double click on "Approve" never presses "Undo". A switch with `pressed` can be clicked again at once.
+- When another action comes under a pointer that stands still, it takes a click after 0.3 seconds. This happens when people scroll, or when a row above it leaves the list.
 - Each symbol is 44 px wide, plus 1 px for the line before the column, and you cannot set a width. Words get 240 px unless you declare a `width`. Choose it for your longest result.
 - The head of a column of symbols shows no text. Its `title` stays for screen readers and in the `ColumnMenu`.
 - If people can hide columns, set `hideable: false` on the column that opens the row. Actions never open it.

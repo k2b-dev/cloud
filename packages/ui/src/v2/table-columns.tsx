@@ -14,7 +14,7 @@ import {
   tableWidths,
   type Widths,
 } from "./table-distribution";
-import { breakpoint, type TableLayout } from "./table-layout";
+import { type AnyLayoutColumn, breakpoint, type TableLayout } from "./table-layout";
 import { columnPx, type Width } from "./types";
 
 type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
@@ -79,7 +79,7 @@ const leastOf = (head: HTMLTableCellElement, width: Width) => {
  * cells before the first of them, and `reserved` is the room of the cells that are no columns.
  */
 export function createTableColumns<T>(
-  layout: Accessor<TableLayout<T> | undefined>,
+  layout: Accessor<TableLayout<T, AnyLayoutColumn<T>> | undefined>,
   list: Accessor<readonly TableColumn<T>[]>,
   lead: Accessor<number>,
   reserved: Accessor<number>,

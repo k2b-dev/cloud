@@ -981,8 +981,9 @@ For decisions on many rows, give a column `actions` instead of `cell`:
 `words` returns one or two actions, or a state: `running`, `done` (with `undo`), `failed`
 (with `reason` and `retry`) or `blocked` (with `reason`). `symbols` takes one to three
 functions, one per place, and the table sets their width. Set the running state inside the
-click, or return the promise. The table draws the states, lets one hurried click act
-once, and never opens the row from such a cell. A switch takes `pressed`. The phone rows do
+click: the table does not read what `onClick` returns, so show a failure as `failed` yourself.
+The table draws the states, lets one hurried click act once, and never opens the row from
+such a cell. A switch takes `pressed`. The phone rows do
 not show the column, so offer the same in `menu`. The "…" of `menu` always shows and
 fills its cell; a table whose rows have no entries has no such column.
 

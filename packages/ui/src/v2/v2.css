@@ -5118,6 +5118,31 @@
   padding-block: 0;
   border-bottom: 0;
 }
+/* What the colours of a row's actions and of its "…" follow in each theme. In dark the open row already stands in the
+   app's colour, so a very pale colour gives a tint that is a little less light, the red goes further towards the text,
+   and a pressed action is white: words and symbols then keep 4.5:1 with every colour (cell-actions.browser.test.ts). */
+.k2-ui .k2-table {
+  --k2-act-app: var(--k2-app, var(--k2-blue));
+  --k2-act-bad: 70%;
+  --k2-act-pressed: var(--k2-text);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+  .k2-ui.dark .k2-table,
+  .k2-ui[data-theme="dark"] .k2-table {
+    --k2-act-bad: 35%;
+    --k2-act-pressed: #ffffff;
+  }
+}
+@supports (color: oklch(from red l c h)) {
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-table,
+    .k2-ui.dark .k2-table,
+    .k2-ui[data-theme="dark"] .k2-table {
+      --k2-act-app: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.82) c h);
+    }
+  }
+}
 /* Actions in a row (Column actions, cell-actions.tsx) and its "…" (Table menu). Each fills its part of the cell from line
    to line and as high as the row, and never makes a row higher: what takes the tint is what takes the press, to the
    pixel. The first pixel of a cell is the line between two columns (`--k2-table-line`). */
@@ -5137,7 +5162,7 @@
   grid-template-columns: round(50%, 1px);
 }
 .k2-ui .k2-act {
-  --k2-act-tint: var(--k2-app, var(--k2-blue));
+  --k2-act-tint: var(--k2-act-app);
   --k2-act-ink: color-mix(in srgb, var(--k2-app-text) 60%, var(--k2-text));
   box-sizing: border-box;
   display: flex;
@@ -5187,7 +5212,7 @@
   color: var(--k2-text);
 }
 .k2-ui .k2-act[data-state="failed"] {
-  color: color-mix(in srgb, var(--k2-bad) 70%, var(--k2-text));
+  color: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
 }
 /* a blocked symbol keeps its ink, so it stays readable; a stroke through it says that it takes no press */
 .k2-ui .k2-act:not([data-live], [data-state]) > .k2-icon {
@@ -5199,7 +5224,7 @@
 }
 .k2-ui .k2-act[data-danger] {
   --k2-act-tint: var(--k2-bad);
-  --k2-act-ink: color-mix(in srgb, var(--k2-bad) 70%, var(--k2-text));
+  --k2-act-ink: color-mix(in srgb, var(--k2-bad) var(--k2-act-bad), var(--k2-text));
 }
 /* the hand also while the action runs, so the pointer does not flicker after a press */
 .k2-ui .k2-act:is([data-live], [data-state="running"]) {
@@ -5233,7 +5258,7 @@
 }
 .k2-ui .k2-table tr[data-menu-open] > td[data-row-menu] > .k2-btn,
 .k2-ui .k2-act:focus-visible {
-  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-app, var(--k2-blue))) 14%, transparent);
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   color: var(--k2-text);
 }
 .k2-ui .k2-act:focus-visible {
@@ -5242,7 +5267,7 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:hover,
   .k2-ui .k2-table td[data-row-menu] > .k2-btn:hover {
-    background: color-mix(in srgb, var(--k2-act-tint, var(--k2-app, var(--k2-blue))) 14%, transparent);
+    background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 14%, transparent);
   }
   .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:not([data-state="failed"], :active):hover {
     color: var(--k2-act-ink);
@@ -5253,8 +5278,8 @@
 }
 .k2-ui .k2-table td:not([data-resting]) > .k2-acts > .k2-act[data-live]:active,
 .k2-ui .k2-table td[data-row-menu] > .k2-btn:active {
-  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-app, var(--k2-blue))) 24%, transparent);
-  color: var(--k2-text);
+  background: color-mix(in srgb, var(--k2-act-tint, var(--k2-act-app)) 24%, transparent);
+  color: var(--k2-act-pressed);
 }
 .k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])) > td {
   border-bottom: 0;

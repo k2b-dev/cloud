@@ -25,14 +25,16 @@ export type CellsLook = {
   delay?: number;
   /** What an answer leads to: a result with undo, a failure, a row that leaves, or one that moves to the end. */
   answer?: "done" | "failed" | "gone" | "last";
-  /** The app shows no running state and hands over its promise instead. */
-  promise?: boolean;
+  /** The app shows the running state only after so many ms. */
+  late?: number;
   locale?: "en" | "de";
   /** Height of the rows: 40 px with one line, 44 with a mark, 52 with two lines. */
   row?: 40 | 44 | 52;
   count?: number;
   /** The app builds its columns anew with every state. */
   rebuilt?: boolean;
+  /** The columns of text have fixed widths; `last` puts the symbols before them and leaves the words out. */
+  fixed?: "first" | "last";
   /** Without a column of actions, to compare the speed. */
   bare?: boolean;
   initial?: TableLayoutValue;
@@ -103,16 +105,13 @@ export const CellsFixture = (props: CellsLook) => {
   const approve = (id: string) => {
     log(`approve ${id}`);
     const delay = props.delay ?? 300;
-    if (props.promise)
-      return new Promise<void>((done) =>
-        setTimeout(() => {
-          answer(id);
-          done();
-        }, delay),
-      );
     if (delay < 0) return answer(id);
-    put(id, { state: "running", label: "Approving…" });
-    setTimeout(() => answer(id), delay);
+    const run = () => {
+      put(id, { state: "running", label: "Approving…" });
+      setTimeout(() => answer(id), delay);
+    };
+    if (props.late) setTimeout(run, props.late);
+    else run();
   };
 
   if (!isServer) Object.assign(window.__cells, { refresh: () => setRows((all) => all.map((row) => ({ ...row }))), remove });
@@ -177,7 +176,17 @@ export const CellsFixture = (props: CellsLook) => {
   const open = (row: Order) => ({ onOpen: () => log(`open ${row.id}`) });
   const menu = (row: Order) => (row.id === "o6" ? [] : [{ label: "Copy", onClick: () => log(`copy ${row.id}`) }]);
   const phone = (row: Order) => ({ lines: [row.name, row.customer] as const });
-  const all: readonly TableColumn<Order>[] = props.bare ? text : [...text, decision, one, tools];
+  const plain: TableColumn<Order>[] = [
+    { title: "Order", cell: (row) => row.name, width: { fixed: 240 } },
+    { title: "Customer", cell: (row) => row.customer, width: { fixed: 180 } },
+  ];
+  const all: readonly TableColumn<Order>[] = props.bare
+    ? text
+    : props.fixed === "last"
+      ? [tools, ...plain]
+      : props.fixed
+        ? [...plain, decision, tools]
+        : [...text, decision, one, tools];
 
   const Personal = () => {
     const layout = createTableLayout<Order>({

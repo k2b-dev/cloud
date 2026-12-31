@@ -6,7 +6,7 @@ export type SizedColumn = {
   width?: ColumnWidth;
   /** The application names this column for the free width. */
   rest?: boolean;
-  /** The table sets this width itself, so it holds also where the column is the last one (a column of actions). */
+  /** A column of actions keeps its width: it takes the free width only where no column with text shows, and is no wider as the last one. */
   exact?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
@@ -38,9 +38,15 @@ type Size = {
   grip: boolean;
 };
 
-/** The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays. */
-const free = <C extends { rest?: boolean; width?: ColumnWidth }>(columns: readonly C[]) =>
-  columns.find((column) => column.rest) ?? columns.find((column) => movable(column.width, false)) ?? columns[0];
+/**
+ * The named column takes the free width while it shows, else the first one: it opens the row. A `fixed` width stays while
+ * another column with text can take the rest. A column of actions takes it only where no text shows.
+ */
+const free = <C extends { rest?: boolean; exact?: boolean; width?: ColumnWidth }>(columns: readonly C[]) => {
+  const text = columns.filter((column) => !column.exact);
+  const from = text.length ? text : columns;
+  return from.find((column) => column.rest) ?? from.find((column) => movable(column.width, false)) ?? from[0];
+};
 
 /**
  * The widths of the columns that show now, as custom properties of the table. Every column has a width of its own, and one

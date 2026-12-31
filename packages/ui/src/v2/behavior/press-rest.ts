@@ -1,70 +1,76 @@
 /**
- * Keeps a hasty press from doing what nobody meant (internal). The cells of an actions column change under the pointer:
- * a click approves a row, the answer turns the same place into "Undo", or the row leaves and the next one moves up.
- * Whatever stands at the place then takes no press until the pointer leaves it, or until 0.8 s pass without one. The
- * keyboard has the same rest at the focus. A switch, which stays the same thing after a press, never rests.
+ * Keeps a press from doing what nobody meant (internal). The cells of an actions column change under a pointer that
+ * stands still: a click approves a row and the answer turns the same place into "Undo", the row leaves and the next one
+ * moves up, or a scroll brings another row. One rule covers all of it, whoever caused the change:
+ *
+ * An action takes a click at once where the pointer moved onto it. After a click its place rests until the pointer leaves
+ * it or 0.8 s pass without one, and any other action that comes under a still pointer takes a click after 0.3 s.
+ *
+ * A click in that time does nothing and begins it anew. The keyboard rests after a press in the same way, at the focus. A
+ * switch, which stays the same thing after a press, never rests.
  *
  * One set of listeners serves the whole table and reads the page itself, so a cell costs nothing for it and a row that
  * is drawn again, moves or goes needs no word to anybody.
  */
 export const REST_MS = 800;
-/** A long list draws the rows a person scrolled to a moment after the scroll; a busy browser needs its frames for it. */
-const DRAWN_MS = 200;
+/**
+ * What comes under a still pointer by itself. Somebody who has begun to click cannot stop within the quarter of a second
+ * it takes to see a change; whoever clicks later has seen what stands there now.
+ */
+export const ARRIVED_MS = 300;
 
 /** One action of a cell, and the cell. The styles and the tests know them by the same names. */
 const PART = ".k2-act";
 const CELL = "td[data-actions]";
 
-type Seen = { part: Element | null; sign: string };
-/** Where the pointer stands, the room around it, and where the table stood then: a scroll moves the whole table. */
-type Place = Seen & { x: number; y: number; box: DOMRect; table: DOMRect };
+/** What the table knows of its rows: the one an element stands in, and whether a row is still in the list. */
+export type RowsOf = { of: (element: Element) => string | undefined; has: (row: string) => boolean };
+type Seen = { part: Element | null; row: string | undefined; sign: string };
+/** What the pointer stands on, the room around it, and where the table stood then. */
+type Place = Seen & { box: DOMRect; table: DOMRect };
 type Held = Seen & { cell: Element | null };
 
 /** What a part offers now. Its name holds the action, its state and the row; a switch is one thing in both positions. */
 const signOf = (part: Element | null) => (part?.hasAttribute("aria-pressed") ? "switch" : (part?.getAttribute("aria-label") ?? ""));
+const isSwitch = (part: Element) => part.hasAttribute("aria-pressed");
 /** The room that rests with a part: words share their cell one after the other, a symbol keeps its own place. */
 const roomOf = (part: Element) => (part.closest("[data-form=words]") ? (part.closest(CELL) ?? part) : part).getBoundingClientRect();
 
 const partOf = (target: EventTarget | null) => (target instanceof Element ? target.closest(PART) : null);
 const within = ({ left, right, top, bottom }: DOMRect, x: number, y: number) => x >= left && x < right && y >= top && y < bottom;
-/** What a person does to scroll: the wheel, a finger that the browser follows (it cancels the pointer), Page Down. */
-const SCROLLS = ["wheel", "pointercancel", "keydown"] as const;
 const isPress = (key: string) => key === "Enter" || key === " ";
 
-export function restPresses(table: HTMLElement): () => void {
-  // what the pointer stands on, and what the last press of a key or the focus stands on
+export function restPresses(table: HTMLElement, rows: RowsOf): () => void {
+  // where the pointer stands and on what, and what the last press of a key or the focus stands on
+  let at: { x: number; y: number } | undefined;
   let place: Place | undefined;
   let held: Held | undefined;
-  let pointerRest: ReturnType<typeof setTimeout> | undefined;
+  let resting: { ms: number; timer: ReturnType<typeof setTimeout> } | undefined;
   let keyRest: ReturnType<typeof setTimeout> | undefined;
   let marked: Element | undefined;
-  // the rows of a scroll are still being drawn, and the person did what scrolls since the last press
-  let drawing = false;
-  let scrolling = false;
-  let scrolls = 0;
 
-  const unmark = () => {
+  const seen = (part: Element | null): Seen => ({ part, row: part ? rows.of(part) : undefined, sign: signOf(part) });
+  const mine = (target: EventTarget | null) => {
+    const part = partOf(target);
+    return part && table.contains(part) ? part : null;
+  };
+
+  const wake = () => {
+    clearTimeout(resting?.timer);
+    resting = undefined;
     marked?.removeAttribute("data-resting");
     marked = undefined;
-  };
-  const endPointer = () => {
-    clearTimeout(pointerRest);
-    pointerRest = undefined;
-    unmark();
-  };
-  const wakePointer = () => {
-    endPointer();
     if (place?.part?.isConnected) place.box = place.part.getBoundingClientRect();
   };
-  const restPointer = () => {
-    endPointer();
-    const cell = place?.part?.closest(CELL);
+  const rest = (ms: number) => {
+    clearTimeout(resting?.timer);
+    resting = { ms, timer: setTimeout(wake, ms) };
+    const cell = place?.part?.closest(CELL) ?? undefined;
+    if (cell === marked) return;
+    marked?.removeAttribute("data-resting");
     // the place answers the pointer with no colour while it takes no press
-    if (cell) {
-      cell.setAttribute("data-resting", "");
-      marked = cell;
-    }
-    pointerRest = setTimeout(wakePointer, REST_MS);
+    cell?.setAttribute("data-resting", "");
+    marked = cell;
   };
   const endKeys = () => {
     clearTimeout(keyRest);
@@ -74,44 +80,43 @@ export function restPresses(table: HTMLElement): () => void {
     endKeys();
     keyRest = setTimeout(endKeys, REST_MS);
   };
-  const forget = () => {
-    endPointer();
-    place = undefined;
-  };
 
-  /** Goes along with a view that moved: a small way leaves the pointer on the same action, else its place is over. */
-  const follow = () => {
-    if (!place) return;
-    const now = table.getBoundingClientRect();
-    if (now.left === place.table.left && now.top === place.table.top) return;
-    const part = partOf(document.elementFromPoint(place.x, place.y));
-    if (part && part === place.part)
-      place = { ...place, table: now, box: pointerRest === undefined ? part.getBoundingClientRect() : roomOf(part) };
-    else forget();
+  /** The pointer moved onto a part, or off all of them. */
+  const enter = (part: Element | null) => {
+    if (!part && !place) return;
+    place = undefined;
+    wake();
+    if (!part) return;
+    place = { ...seen(part), box: part.getBoundingClientRect(), table: table.getBoundingClientRect() };
+    watch();
   };
   /** Looks whether something else stands where the pointer or the focus was left. */
   const look = () => {
     changes.takeRecords();
-    // the view moves before the page hears of the scroll, and the browser may name the new row or draw rows in between
-    if (scrolling) follow();
-    if (place) {
-      const { x, y } = place;
-      const part = partOf(document.elementFromPoint(x, y));
-      const sign = signOf(part);
-      if (sign !== place.sign || (part !== place.part && !(part && place.part && part.closest("tr") === place.part.closest("tr")))) {
-        const drawn = pointerRest === undefined && drawing;
-        place = { ...place, part, sign, box: part ? (drawn ? part.getBoundingClientRect() : roomOf(part)) : place.box };
-        if (drawn && !part) place = undefined;
-        else if (!drawn) restPointer();
+    if (place && at) {
+      const now = seen(mine(document.elementFromPoint(at.x, at.y)));
+      const stood = table.getBoundingClientRect();
+      if (now.sign !== place.sign || now.row !== place.row) {
+        const before = place;
+        // The answer to a click changes the row itself, or takes it out of the list. Where a scroll carried the row away
+        // from the pointer, the one that came has nothing to do with the click.
+        const [dx, dy] = [stood.left - before.table.left, stood.top - before.table.top];
+        const scrolled = before.row !== undefined && rows.has(before.row) && !within(before.box, at.x - dx, at.y - dy);
+        const own = now.row === before.row || (resting?.ms === REST_MS && !scrolled);
+        place = { ...now, box: now.part ? roomOf(now.part) : before.box, table: stood };
+        rest(own ? REST_MS : ARRIVED_MS);
+      } else if (now.part && (now.part !== place.part || stood.top !== place.table.top || stood.left !== place.table.left)) {
+        place = { ...now, box: resting ? roomOf(now.part) : now.part.getBoundingClientRect(), table: stood };
+        if (resting) rest(resting.ms);
       }
     }
     if (held) {
       const { cell } = held;
       // the part itself; where it made way for a result, what took its place in the cell
       const part = held.part?.isConnected ? held.part : cell?.isConnected ? cell.querySelector(PART) : null;
-      const sign = signOf(part);
-      if (sign !== held.sign) {
-        held = { part, sign, cell };
+      const now = seen(part);
+      if (now.sign !== held.sign) {
+        held = { ...now, cell };
         restKeys();
       }
     }
@@ -121,51 +126,50 @@ export function restPresses(table: HTMLElement): () => void {
   const watch = () =>
     changes.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label", "aria-pressed"] });
 
-  /** The pointer is at a point, by its own move or press. */
+  /** The pointer is at a point, by its own move or press, or because the browser says again what came under it. */
   const point = (event: PointerEvent) => {
     const { clientX: x, clientY: y } = event;
-    const part = partOf(event.target);
-    if (scrolling) follow();
-    if (place && within(place.box, x, y)) {
-      place = { ...place, x, y, ...(pointerRest === undefined ? {} : { part, sign: signOf(part) }) };
+    const part = mine(event.target);
+    const touch = event.pointerType === "touch";
+    if (!touch && at && Math.abs(x - at.x) < 1 && Math.abs(y - at.y) < 1) {
+      if (place) return look();
+      if (!part) return;
+      // an action came where none stood
+      enter(part);
+      if (place) rest(ARRIVED_MS);
       return;
     }
-    if (place) forget();
-    if (!part) return;
-    place = { part, sign: signOf(part), x, y, box: part.getBoundingClientRect(), table: table.getBoundingClientRect() };
-    watch();
+    // what changed before the pointer moved on is a change under a still pointer
+    if (!touch && place && part !== place.part) look();
+    at = { x, y };
+    if (place && resting && within(place.box, x, y)) {
+      // moving inside the place that rests does not end the rest
+      place = { ...place, ...seen(part) };
+      return;
+    }
+    if (place && part === place.part && !touch) return;
+    enter(part);
   };
-  const leave = (event: PointerEvent) => {
-    // a finger leaves with every tap; and a table that got shorter leaves the pointer, which itself stayed
-    if (event.pointerType !== "touch" && place && !within(place.box, event.clientX, event.clientY)) forget();
+  // the pointer is gone, or the browser follows the finger from here on and scrolls with it
+  const gone = () => {
+    at = undefined;
+    enter(null);
+  };
+  const out = (event: PointerEvent) => {
+    // a finger leaves with every tap, and its place goes on resting
+    if (event.pointerType !== "touch") gone();
   };
   const down = (event: PointerEvent) => {
     endKeys();
     held = undefined;
     point(event);
   };
-  const move = (event: Event) => {
-    if (event instanceof KeyboardEvent && isPress(event.key) && partOf(event.target)) return;
-    scrolling = true;
-  };
-  // The page moves on under a pointer that stands still: what comes there comes by the person's own doing. Any other
-  // scroll during a rest is the browser's, which keeps the rows in place when one above them leaves.
   const scroll = () => {
-    if (pointerRest !== undefined && !scrolling) {
-      if (place) place.table = table.getBoundingClientRect();
-      return;
-    }
-    drawing = true;
-    const turn = ++scrolls;
-    const drawn = () => {
-      if (turn === scrolls) drawing = false;
-    };
-    setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(drawn)), DRAWN_MS);
-    follow();
+    if (place) look();
   };
 
   const hold = (part: Element | null) => {
-    held = part ? { part, sign: signOf(part), cell: part.closest(CELL) } : undefined;
+    held = part ? { ...seen(part), cell: part.closest(CELL) } : undefined;
     if (held) watch();
   };
   const focus = (event: FocusEvent) => {
@@ -187,46 +191,51 @@ export function restPresses(table: HTMLElement): () => void {
     const keyed = event.detail === 0;
     look();
     const part = partOf(event.target);
-    let resting = false;
+    let refused = false;
     if (keyed) {
-      resting = keyRest !== undefined && part !== null && (!held?.cell?.isConnected || held.cell.contains(part));
-      if (resting) restKeys();
-      else if (part) hold(part);
+      refused = keyRest !== undefined && part !== null && (!held?.cell?.isConnected || held.cell.contains(part));
+      if (!refused && part) hold(part);
+      if (part && (refused || !isSwitch(part))) restKeys();
     } else {
-      resting = pointerRest !== undefined && place !== undefined && within(place.box, event.clientX, event.clientY);
-      if (resting) restPointer();
-      // from here on a change is the answer to this press
-      if (part) drawing = scrolling = false;
+      refused = resting !== undefined && place !== undefined && within(place.box, event.clientX, event.clientY);
+      if (refused && resting) rest(resting.ms);
+      else if (part && place?.part === part && event.type === "click" && !isSwitch(part)) {
+        // the second click of a double click never counts, also where the application shows the new state only later
+        place.box = roomOf(part);
+        rest(REST_MS);
+      }
     }
-    if (!resting) return;
+    if (!refused) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
 
   const quiet = { capture: true, passive: true };
-  table.addEventListener("pointermove", point, quiet);
-  table.addEventListener("pointerover", point, quiet);
-  table.addEventListener("pointerdown", down, quiet);
-  table.addEventListener("pointerleave", leave);
+  // the pointer is followed on the whole page: a scroll may bring the table under it from anywhere
+  const page = document.documentElement;
+  document.addEventListener("pointermove", point, quiet);
+  document.addEventListener("pointerover", point, quiet);
+  document.addEventListener("pointerdown", down, quiet);
+  document.addEventListener("pointercancel", gone, quiet);
+  document.addEventListener("scroll", scroll, quiet);
+  page.addEventListener("pointerleave", out);
   table.addEventListener("focusin", focus);
   table.addEventListener("click", press, true);
   table.addEventListener("auxclick", press, true);
   table.addEventListener("keydown", keydown, true);
-  for (const type of SCROLLS) document.addEventListener(type, move, quiet);
-  document.addEventListener("scroll", scroll, quiet);
   return () => {
-    forget();
+    gone();
     endKeys();
     changes.disconnect();
-    table.removeEventListener("pointermove", point, quiet);
-    table.removeEventListener("pointerover", point, quiet);
-    table.removeEventListener("pointerdown", down, quiet);
-    table.removeEventListener("pointerleave", leave);
+    document.removeEventListener("pointermove", point, quiet);
+    document.removeEventListener("pointerover", point, quiet);
+    document.removeEventListener("pointerdown", down, quiet);
+    document.removeEventListener("pointercancel", gone, quiet);
+    document.removeEventListener("scroll", scroll, quiet);
+    page.removeEventListener("pointerleave", out);
     table.removeEventListener("focusin", focus);
     table.removeEventListener("click", press, true);
     table.removeEventListener("auxclick", press, true);
     table.removeEventListener("keydown", keydown, true);
-    for (const type of SCROLLS) document.removeEventListener(type, move, quiet);
-    document.removeEventListener("scroll", scroll, quiet);
   };
 }
