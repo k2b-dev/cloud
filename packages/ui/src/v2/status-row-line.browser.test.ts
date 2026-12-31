@@ -105,14 +105,20 @@ for (const width of [1440, 390])
     } finally {
       await sharesPage.close();
     }
-    // a notice first under the head meets it: the head draws no line above its tint
-    const noticePage = await browser.newPage({ viewport: { width, height: 900 } });
-    noticePage.setDefaultTimeout(3000);
-    try {
-      await open(noticePage, "#notice");
-      expect((await lines(noticePage)).head).toBe("0px");
-    } finally {
-      await noticePage.close();
+    // a notice first under the head meets it, also above the search of a list: the head draws no line above its tint
+    for (const [hash, head] of [
+      ["#notice", "0px"],
+      ["#above", "0px"],
+      ["#above-later", "1px"],
+    ] as const) {
+      const noticePage = await browser.newPage({ viewport: { width, height: 900 } });
+      noticePage.setDefaultTimeout(3000);
+      try {
+        await open(noticePage, hash);
+        expect((await lines(noticePage)).head, hash).toBe(head);
+      } finally {
+        await noticePage.close();
+      }
     }
     const tabsPage = await browser.newPage({ viewport: { width, height: 900 } });
     tabsPage.setDefaultTimeout(3000);

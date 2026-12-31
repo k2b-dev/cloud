@@ -7,6 +7,8 @@ import { Bar, Canvas, Inline, List, Menu, Notice, Pane, Prose, Row, Table, Tabs,
 // that stands first in the column right under the head (a run's state), which draws no line either. `#shares`: a status
 // bar of its own above a table with a phone form (Files shares with links that end soon), no line on the phone either.
 // `#notice`: a notice first under the head (an open bucket whose test failed): the head draws no line above its tint.
+// `#above`: the same notice in `Pane above`, over the list; `#above-later`: a line of text stands before it there, so
+// the head keeps its line.
 
 declare global {
   interface Window {
@@ -41,6 +43,27 @@ render(
             vor 6 Min.
           </Notice>
           <List label="Verbindung">
+            {drafts.map((name) => (
+              <Row lines={[name]} />
+            ))}
+          </List>
+        </Pane>
+      ) : location.hash.startsWith("#above") ? (
+        <Pane
+          label="Kunden"
+          head={<Bar start={<Text type="body">Kunden</Text>} />}
+          above={
+            <>
+              {location.hash === "#above-later" && (
+                <Prose>
+                  <Text type="meta">Stand von heute</Text>
+                </Prose>
+              )}
+              <Notice tone="bad" title="Summen konnten nicht geladen werden" />
+            </>
+          }
+        >
+          <List label="Kunden">
             {drafts.map((name) => (
               <Row lines={[name]} />
             ))}
