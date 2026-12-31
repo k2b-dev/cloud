@@ -27170,11 +27170,12 @@
   padding: 9px 4px;
   margin: -9px -4px;
 }
-/* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column */
-.k2-ui .k2-table[data-pairs] td .k2-cell-line > .k2-inline > .k2-text {
+/* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column and
+   also inside the link of the row */
+.k2-ui .k2-table[data-pairs] td .k2-cell-line .k2-inline > .k2-text {
   align-self: var(--k2-pair-words);
 }
-.k2-ui .k2-table[data-pairs] td .k2-cell-line > .k2-inline > .k2-mk {
+.k2-ui .k2-table[data-pairs] td .k2-cell-line .k2-inline > .k2-mk {
   margin-block: var(--k2-pair-mark);
 }
 /* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
