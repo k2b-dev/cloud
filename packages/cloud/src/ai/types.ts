@@ -481,6 +481,7 @@ export type AiTurnErrorCode =
   | "wait_expired"
   | "interrupted"
   | "not_allowed"
+  | "sender_refused"
   | "failed";
 
 export type AiTurnError = {

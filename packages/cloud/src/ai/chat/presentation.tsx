@@ -35,6 +35,7 @@ import { isRecord, isSurveyToolName, textFromMessage } from "./message-utils";
 import { aiChatMessages } from "./messages";
 import { type AiStopNotice, aiMessageStopNotice, stoppedByPerson } from "./stop-notice";
 import { type AiToolDisclosureState, createAiToolDisclosureState } from "./tool-disclosure";
+import { aiTurnErrorCanRetry } from "./turn-error";
 import { type AiTurnLayout, type AiTurnPhase, layoutAiTurn, showsNothing, storedPhase, waitsForUser } from "./turn-layout";
 import { type AiTurnDuration, type AiTurnSegment, AiTurnView } from "./turn-view";
 import {
@@ -218,6 +219,10 @@ const storedItems = (
   const lastEntry = messages.findLast((entry) => !entry.meta?.wakeupEvent && !entry.meta?.chatDone);
   const newestLoop = idle ? (lastEntry?.loopId ?? null) : null;
   const segmentId = createSegmentIds();
+  // The person's message an answer belongs to, so the answer can be given again.
+  let prompt: AiStoredMessage | null = null;
+  const answerAgain = (message: AiStoredMessage | null) =>
+    message && !message.compactedAt && actions.onRetryMessage ? () => actions.onRetryMessage?.(message, { mode: "retry" }) : undefined;
   // The model never answered: the notice stands where the live turn showed its progress, under the same id.
   const unansweredNotice = (entry: AiStoredMessage, itemIndex: number): ChatTimelineItem[] => {
     const loopId = entry.loopId;
@@ -239,13 +244,12 @@ const storedItems = (
           earlier: false,
           duration: () => null,
           error,
+          answerAgain: aiTurnErrorCanRetry(error) ? answerAgain(entry.meta?.form ? null : prompt) : undefined,
           continuable: newestLoop === loopId && !reviewLoops.has(loopId),
         }),
       },
     ];
   };
-  // The person's message an answer belongs to, so the answer can be given again.
-  let prompt: AiStoredMessage | null = null;
   return timeline.flatMap((item, itemIndex): ChatTimelineItem | ChatTimelineItem[] => {
     if (item.type === "user") {
       const text = aiUserMessageText(item.entry);
@@ -502,12 +506,8 @@ const storedItems = (
             stopNotice: error ? null : stopNotice,
             // A stopped answer offers to answer the person's message again, where it stopped.
             answerAgain:
-              last &&
-              ((segmentPhase === "stopped" && !queueInterrupted) || silent) &&
-              answerPrompt &&
-              !answerPrompt.compactedAt &&
-              actions.onRetryMessage
-                ? () => actions.onRetryMessage?.(answerPrompt, { mode: "retry" })
+              last && ((segmentPhase === "stopped" && !queueInterrupted) || silent || Boolean(error && aiTurnErrorCanRetry(error)))
+                ? answerAgain(answerPrompt)
                 : undefined,
             superseded: (activeTurnId !== null && activeTurnId !== item.loopId) || lastMessage?.id !== lastEntry?.id,
             continuable:

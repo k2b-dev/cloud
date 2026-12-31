@@ -305,6 +305,14 @@ export const CHANGEOVER_STEPS: Step[] = [
     },
   },
   {
+    name: "answers that were running",
+    // The worker of such an answer is gone, or loses it here. Without an attempt left no worker takes it again, and the
+    // recovery of answers ends it as interrupted: the person decides whether it starts again. Answers that wait for the
+    // person go on afterwards.
+    run: (tx) => tx`UPDATE ai.turns SET attempt = attempt + 1000, lease_owner = NULL, lease_expires_at = NULL
+      WHERE status = 'running' AND cancel_requested_at IS NULL`,
+  },
+  {
     name: "record",
     run: async (tx) => {
       await tx`ALTER TABLE auth.service_account_credentials ENABLE TRIGGER USER`.simple();

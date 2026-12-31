@@ -82,9 +82,11 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "The model reached its step limit for one answer.";
         if (code === "capability_changed") return "The action now needs an explicit target. Please ask again.";
         if (code === "wait_expired") return "The approval or answer did not arrive in time.";
-        if (code === "interrupted") return "The work was interrupted several times and could not be resumed.";
+        if (code === "interrupted") return "Cloud stopped while it worked on this answer, for example for an update.";
         if (code === "not_allowed")
           return "This chat may no longer use its model, project, or apps. Choose another model or ask your administrator.";
+        if (code === "sender_refused")
+          return "Whoever sent this message may no longer use this chat, or the API key has ended. Try again to answer it for you.";
         return "Something went wrong.";
       },
       turnErrorKept: "The results so far are kept.",
@@ -559,9 +561,11 @@ const messages = /* @__PURE__ */ i18n.define({
         if (code === "step_limit") return "Das Modell hat sein Schrittlimit für eine Antwort erreicht.";
         if (code === "capability_changed") return "Die Aktion braucht jetzt ein festes Ziel. Bitte neu anfragen";
         if (code === "wait_expired") return "Die Freigabe oder Antwort kam nicht rechtzeitig.";
-        if (code === "interrupted") return "Die Arbeit wurde mehrmals unterbrochen und konnte nicht fortgesetzt werden.";
+        if (code === "interrupted") return "Cloud wurde beendet, während es an dieser Antwort arbeitete, zum Beispiel für ein Update.";
         if (code === "not_allowed")
           return "Dieser Chat darf sein Modell, sein Projekt oder seine Apps nicht mehr nutzen. Ein anderes Modell wählen oder die Administration kontaktieren.";
+        if (code === "sender_refused")
+          return "Der Absender dieser Nachricht darf diesen Chat nicht mehr nutzen, oder der API Key ist abgelaufen. Mit einem neuen Versuch wird sie für dich beantwortet.";
         return "Etwas ist schiefgelaufen.";
       },
       turnErrorKept: "Die bisherigen Ergebnisse bleiben erhalten.",

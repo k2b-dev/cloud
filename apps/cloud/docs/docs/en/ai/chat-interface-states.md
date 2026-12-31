@@ -5,7 +5,7 @@ section: AI
 order: 1071
 description: Render chat work, sources, and failed turns with the shared chat components.
 tags: [ai, ui, solidjs]
-updated: 2026-12-12
+updated: 2026-12-31
 ---
 
 # Chat interface states
@@ -378,6 +378,10 @@ specific to its own failure. Resolve its visibility from the current viewer's
 permissions. Assistant links Core's unpriced-model rejection to **Model
 management** for administrators only; other viewers receive the explanatory
 text without a link. The remedy loads when a failed turn needs it.
+
+After `interrupted` and `sender_refused`, the notice offers **Try again** if the host
+supplies `AiChatActions.onRetryMessage`. It answers the person's message again and
+removes the interrupted answer.
 
 When the failed turn is the chat's newest, no turn runs, and a new turn can
 finish the work, the notice offers **Continue**. Supply

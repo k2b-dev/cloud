@@ -7,9 +7,8 @@ import {
   mayWriteIntoAiTurn,
   parseCodeToolInput,
 } from "@k2b/cloud/ai";
-import { userFromActor } from "@k2b/cloud/server";
 import { z } from "zod";
-import { ArtifactError, type ArtifactIdentity } from "./identity";
+import { ArtifactError, type ArtifactIdentity, user as personOf } from "./identity";
 
 export const ClientCall = z
   .object({
@@ -26,9 +25,7 @@ const Output = z
 export const ClientCallResult = ClientCall.extend({ result: Output });
 
 async function authorize(call: z.infer<typeof ClientCall>, identity: ArtifactIdentity) {
-  const user = userFromActor(identity.actor);
-  if (!user || identity.accessSubject.type !== "user" || identity.accessSubject.userId !== user.id)
-    throw new ArtifactError("ACCESS_DENIED");
+  const user = personOf(identity);
   const conversation = z.uuid().safeParse(call.conversationId).success
     ? await aiConversations.getConversation({ conversationId: call.conversationId, ownerUserId: user.id })
     : await aiConversations.getConversationByShortId({ shortId: call.conversationId, ownerUserId: user.id });

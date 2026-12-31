@@ -158,3 +158,36 @@ test("an automatic budget stop survives reload as a grey pause and offers only e
   expect(overtaken).not.toContain("Weiterarbeiten");
   expect(overtaken).not.toContain("ti-alert-triangle");
 });
+
+test("an answer that Cloud stopped offers Try again, also when nothing of it was stored yet", () => {
+  const question: AiStoredMessage = {
+    ...truncatedAnswer,
+    id: "question",
+    seq: 1,
+    message: { role: "user", content: ["Prüfe meine Version."] },
+    stopReason: null,
+    usage: null,
+    loopDoneReason: null,
+    meta: {},
+  };
+  const begun: AiStoredMessage = {
+    ...truncatedAnswer,
+    seq: 2,
+    message: { role: "assistant", content: [{ type: "text", text: "Ich prüfe" }] },
+    stopReason: null,
+    loopDoneReason: "error",
+    meta: { turnError: { code: "interrupted" } },
+  };
+  for (const history of [[question, begun], [{ ...question, meta: { turnError: { code: "interrupted" as const } } }]]) {
+    const html = renderHistory(history);
+    expect(html).toContain("Cloud wurde beendet");
+    expect(html).toContain("Noch einmal versuchen");
+  }
+  // A form already ran its action, so its answer is not started again.
+  const form = { ...question, meta: { form: { cardId: "card" }, turnError: { code: "interrupted" } } } as unknown as AiStoredMessage;
+  expect(renderHistory([form])).not.toContain("Noch einmal versuchen");
+  // Another failure keeps its own way out.
+  expect(renderHistory([question, { ...begun, meta: { turnError: { code: "model_unavailable" } } }])).not.toContain(
+    "Noch einmal versuchen",
+  );
+});

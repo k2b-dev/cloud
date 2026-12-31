@@ -5,7 +5,7 @@ section: AI
 order: 1031
 description: Handle dictation revisions, failed turns, runtime budgets, and transient provider failures.
 tags: [ai, chat, streaming]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Chat turns and recovery
@@ -251,9 +251,14 @@ stable and never translated; clients word it in their reader's language:
 | `time_limit` | The turn's run time limit ended it; `limitMinutes` names the limit | yes |
 | `step_limit` | The model profile's `maxToolRounds` is used up, or the model kept calling tools after it was asked to answer | yes |
 | `wait_expired` | An approval or an answer did not arrive before the wait's deadline | yes |
-| `interrupted` | Workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `interrupted` | Cloud stopped in an orderly way while it worked on the turn, or workers lost the turn repeatedly and it used up its recovery attempts | yes |
+| `sender_refused` | The sender of the message may not go on: the person is locked or expired, or the API key or the account of the program has ended | no |
 | `not_allowed` | The chat may no longer use its model, project, apps, or background mandate, AI settings offer no usable model, or the background AI budget stopped the run | no |
 | `failed` | Any other cause | yes |
+
+After `interrupted` and `sender_refused`, the chat also offers to answer the same message
+again. Cloud does not start such a turn by itself, so an Action that already ran is not
+repeated without the person.
 
 `AiTurn.error`, `AiConversation.runError`, and the `error` of `turn_finished`
 hold the worded reason for readers without the chat view, such as `cld`: in the

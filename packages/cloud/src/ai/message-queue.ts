@@ -26,6 +26,7 @@ import { aiNeutralizeQuoteMarkers } from "./quote-markers";
 import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
 import { aiConversations } from "./store";
+import { AiSenderRefused, currentAiSender } from "./stored-sender";
 import { isAssistantChatTurn } from "./turn-policy";
 import type { AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
@@ -685,6 +686,14 @@ export const drainQueuedMessages = async (
             const result = await tx.savepoint(async (attempt) => {
               let input = row.submission;
               if (row.automation_source && !input.runConfig.send) throw new AiQueuedChatStartError("source_restricted");
+              if (!input.runConfig.send && input.runConfig.actor)
+                input = {
+                  ...input,
+                  runConfig: {
+                    ...input.runConfig,
+                    actor: await currentAiSender(input.runConfig.actor, conversation?.created_by_user_id ?? null, attempt),
+                  },
+                };
               if (!row.automation_source && needsSettings && personSettings && "error" in personSettings) throw personSettings.error;
               const state = !needsSettings
                 ? undefined
@@ -750,10 +759,12 @@ export const drainQueuedMessages = async (
             const code =
               error instanceof AiQuotaError || error instanceof AiQueuedChatStartError
                 ? error.code
-                : isAiSettingsError(error)
-                  ? error.aiError.code
-                  : "dispatch_failed";
-            const terminal = error instanceof AiQuotaError || error instanceof AiQueuedChatStartError || isAiSettingsError(error);
+                : error instanceof AiSenderRefused
+                  ? error.refusal
+                  : isAiSettingsError(error)
+                    ? error.aiError.code
+                    : "dispatch_failed";
+            const terminal = code !== "dispatch_failed" || error instanceof AiQueuedChatStartError;
             await tx`UPDATE ai.queued_messages SET status=${terminal ? "failed" : "pending"},error=${code},
               quota_checked_at=clock_timestamp(),revision=revision+1,
               send_requested_at=CASE WHEN ${terminal} THEN NULL ELSE send_requested_at END,

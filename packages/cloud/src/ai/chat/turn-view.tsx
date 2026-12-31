@@ -40,7 +40,7 @@ import { AssistantMarkdownBlock } from "./primitives";
 import type { AiStopNotice } from "./stop-notice";
 import { ResultLinks, resultLinks, ToolActionView } from "./tool-action";
 import { AiToolActivity, AiToolDisclosureProvider, type AiToolDisclosureState } from "./tool-disclosure";
-import { aiTurnErrorCanContinue } from "./turn-error";
+import { aiTurnErrorCanContinue, aiTurnErrorCanRetry } from "./turn-error";
 import {
   type AiTurnAction,
   type AiTurnLayout,
@@ -730,7 +730,7 @@ function AiTurnStopNotice(props: { notice: AiStopNotice; continuable: boolean; a
   );
 }
 
-function AiTurnErrorNotice(props: { error: AiTurnError; continuable: boolean; kept: boolean }) {
+function AiTurnErrorNotice(props: { error: AiTurnError; continuable: boolean; kept: boolean; tryAgain?: () => void; trying: boolean }) {
   const locale = useLocale();
   const t = () => aiChatMessages(locale());
   const actions = useAiChatActions();
@@ -756,6 +756,14 @@ function AiTurnErrorNotice(props: { error: AiTurnError; continuable: boolean; ke
       actions={
         <>
           {actions.renderTurnErrorAction?.(props.error)}
+          <Show when={aiTurnErrorCanRetry(props.error) && props.tryAgain}>
+            {(again) => (
+              <Button variant="secondary" size="sm" loading={props.trying} disabled={actions.actionDisabled?.()} onClick={() => again()()}>
+                <i class="ti ti-refresh" aria-hidden="true" />
+                {t().actionTryAgain}
+              </Button>
+            )}
+          </Show>
           <Show when={canContinue()}>
             <Button
               variant="secondary"
@@ -1042,7 +1050,15 @@ export function AiTurnView(props: { segment: Accessor<AiTurnSegment>; disclosure
             />
           </Show>
           <Show when={notice()}>
-            {(error) => <AiTurnErrorNotice error={error()} continuable={props.segment().continuable === true} kept={kept()} />}
+            {(error) => (
+              <AiTurnErrorNotice
+                error={error()}
+                continuable={props.segment().continuable === true}
+                kept={kept()}
+                tryAgain={props.segment().answerAgain && (() => void answerAgain(props.segment().answerAgain!))}
+                trying={answering()}
+              />
+            )}
           </Show>
           <Show when={props.segment().stopNotice}>
             {(notice) => (

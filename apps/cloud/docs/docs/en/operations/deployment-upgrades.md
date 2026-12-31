@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Coordinate deployment upgrades
@@ -350,6 +350,24 @@ permanent removal in Grids or a link to a file can be refused afterwards. It the
 failed, and you start it again with a key that works. A scheduled mail
 [goes back to the drafts](#find-the-scheduled-mails-that-may-not-go-out). Work in the background that runs as the account of an object is refused
 as long as this account waits.
+
+### Messages to Gustav that waited, and answers that were running
+
+Messages that people had queued in a chat with Gustav are answered after
+the update, in their order and with their files. You do not have to do anything for them.
+Each of them keeps the limit of the sign-in that sent it.
+
+A message stays in the chat as **Not sent**, with the reason, if its sender may not go on,
+because the person is locked or their account has expired.
+
+The person can edit such a message and send it themselves, or remove it. The messages behind
+it wait until they do.
+
+An answer that Gustav was still working on ends as interrupted. The chat keeps what was
+stored of it, says that Cloud stopped, and offers **Try again**. Cloud never starts such an
+answer by itself, because Gustav may already have changed something in it, for example sent a
+mail. So tell people to look at the last steps before they try again. An answer that waited for
+an approval goes on when the person decides.
 
 ### Grant access to separate database roles
 

@@ -1,0 +1,348 @@
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
+import { sql } from "@k2b/cloud";
+import * as publicAi from "@k2b/cloud/ai";
+import { aiConversations } from "@k2b/cloud/ai";
+import type { ServiceAccount, User } from "@k2b/cloud/contracts";
+import type { RequestActor } from "@k2b/cloud/server";
+import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
+import {
+  aiModelFixture,
+  aiModelSettings,
+  aiSettingsFixture,
+  drainQueuedMessages,
+  enqueueChatMessage,
+  listQueuedMessages,
+  migrateAiMessageQueue,
+} from "../../../../../../../scripts/fixtures/code-platform";
+import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { toReleaseSchema } from "../../../test/service-account-release.test-fixture";
+import { validateQueuedChatStart } from "../../ai-chat-queue";
+import { migrate as migrateAuth } from "./auth";
+import { migrate } from "./service-account-changeover";
+
+const uuid = (group: string, n: number) => `${group.repeat(8)}-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const people = { anna: 1, ben: 2, cleo: 3, dora: 4, eli: 5, fay: 6, gus: 7 } as const;
+type Person = keyof typeof people;
+const ACCOUNT = "a";
+const LAPTOP = "b";
+const SERVER = "c";
+const LIMITED = "d";
+
+/** The person as the release stored them in a message. */
+const person = (name: Person, roles: User["roles"] = ["user"]): User => ({
+  id: uuid("1", people[name]),
+  uid: name,
+  roles,
+  provider: "local",
+  profile: "user",
+  givenname: name,
+  sn: "Example",
+  displayName: `${name} Example`,
+  mail: `${name}@example.test`,
+  avatarHash: null,
+  ipa: null,
+  accountExpires: null,
+  lastLoginLocal: null,
+  memberofGroup: [],
+  memberofGroupIds: [],
+  manages: [],
+  managesGroupIds: [],
+});
+/** The account as the release stored it: a kind, and nothing about its owner or whose rights it uses. */
+const accountBefore = (name: Person): ServiceAccount => ({
+  id: uuid(ACCOUNT, people[name]),
+  name: "Personal API keys",
+  kind: "user_delegated",
+  status: "active",
+  delegatedUserId: uuid("1", people[name]),
+  appId: null,
+  resourceType: null,
+  resourceId: null,
+  createdBy: null,
+  createdAt: "2020-01-01T00:00:00.000Z",
+});
+/** A program with a key of this person. The release stored an empty list for every right. */
+const program = (name: Person, key = LAPTOP, scopes: string[] = []): RequestActor => ({
+  kind: "service_account",
+  serviceAccount: accountBefore(name),
+  delegatedUser: person(name),
+  scopes,
+  credentialId: uuid(key, people[name]),
+  credentialExpiresAt: null,
+});
+
+type Submission = Parameters<typeof enqueueChatMessage>[1];
+const queue = async (
+  owner: Person,
+  actor: RequestActor,
+  texts: readonly string[],
+  sent: Pick<Submission["runConfig"], "writerOrigin" | "turnTrigger" | "send"> = {},
+) => {
+  const chat = await aiConversations.createConversation({ ownerUserId: person(owner).id });
+  const ids: string[] = [];
+  for (const [index, text] of texts.entries()) {
+    const path = `/files/${index}.txt`;
+    if (index === 0)
+      await sql`INSERT INTO ai.files(conversation_id, path, bytes, media_type, size, origin)
+        VALUES (${chat.id}::uuid, ${path}, ${new TextEncoder().encode("before")}, 'text/plain', 6, 'user')`;
+    const id = crypto.randomUUID();
+    await enqueueChatMessage(
+      id,
+      {
+        conversationId: chat.id,
+        modelId: "fixture",
+        expectedProjectId: null,
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        runConfig: {
+          kind: "chat",
+          input: text,
+          assistantChat: true,
+          actor,
+          toolSource: { kind: "none" },
+          ...(actor.kind === "user" ? { writerOrigin: { kind: "person", id: actor.user.id } } : {}),
+          ...sent,
+          ...(sent.send ? { send: { ...sent.send, id, keyHash: `${sent.send.keyHash}-${index}` } } : {}),
+          files: {
+            attached:
+              index === 0
+                ? [{ path, mediaType: "text/plain", size: 6, version: 1, origin: "user", updatedAt: "2026-01-01T00:00:00.000Z" }]
+                : [],
+            available: [],
+            total: 0,
+          },
+        },
+      },
+      [{ type: "text", text }],
+    );
+    ids.push(id);
+  }
+  // The release counted every message that no browser sent as automation.
+  await sql`UPDATE ai.queued_messages SET automation_source = (origin->>'kind') || ':' || (origin->>'id')
+    WHERE conversation_id = ${chat.id}::uuid AND origin->>'kind' <> 'person'`;
+  return { id: chat.id, shortId: chat.shortId, ids };
+};
+const rows = async (chat: { id: string }) =>
+  (
+    await sql`SELECT xmin::text AS written, to_jsonb(q) AS row FROM ai.queued_messages q WHERE conversation_id = ${chat.id}::uuid ORDER BY position`
+  ).map((row: object) => ({ ...row }));
+
+/** One sweep of the queue for this chat, as Core runs it. Returns what the new answers run as. */
+const sweep = async (chat: { id: string }) => {
+  const started: string[] = [];
+  await drainQueuedMessages(async (job) => void started.push(job.turnId), chat.id, validateQueuedChatStart);
+  return Promise.all(
+    started.map(async (turnId) => ({ turnId, config: await aiConversations.getTurnRunConfig({ conversationId: chat.id, turnId }) })),
+  );
+};
+const answered = (turnId: string) => sql`UPDATE ai.turns SET status = 'completed', completed_at = now() WHERE id = ${turnId}::uuid`;
+const viewer = (name: Person) => ({
+  userId: person(name).id,
+  locale: "en",
+  authority: {
+    actor: { kind: "user" as const, user: person(name) },
+    accessSubject: { type: "user" as const, userId: person(name).id },
+    credentialKind: "session" as const,
+    scopes: [],
+  },
+});
+
+/** What the container of the older version does with an answer that it still works on. */
+const claim = (chat: { id: string }, turnId: string, leaseOwner: string) =>
+  aiConversations.claimTurn({
+    conversationId: chat.id,
+    turnId,
+    leaseOwner,
+    leaseMs: 60_000,
+    from: "queue",
+    maxAttempts: 5,
+    runBudgetMs: 60_000,
+  });
+
+databaseSuite()("messages and answers across the changeover to one account for each API key", () => {
+  let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
+  useTestAppRegistry(["core", "assistant"]);
+  type Chat = Awaited<ReturnType<typeof queue>>;
+  const chats = {} as Record<
+    "browser" | "app" | "oauth" | "readOnly" | "chat",
+    Chat
+  >;
+  const before: Record<string, unknown> = {};
+  let running: Chat & { turnId: string };
+  let approval: Chat & { turnId: string };
+  const TEXTS = ["First", "Second", "Third"];
+
+  const start = async (chat: Chat) => {
+    const { turn } = await aiConversations.submitChatTurn({
+      conversationId: chat.id,
+      modelId: "fixture",
+      runConfig: { kind: "chat", input: "Go", actor: program("anna"), toolSource: { kind: "none" } },
+      userMessage: { role: "user", content: [{ type: "text", text: "Go" }] },
+    });
+    expect(await claim(chat, turn.id, "old-container")).not.toBeNull();
+    return { ...chat, turnId: turn.id };
+  };
+
+  beforeAll(async () => {
+    database = await useMigratedDatabase("service_account_changeover_chats");
+    for (const name of Object.keys(people) as Person[])
+      await sql`INSERT INTO auth.users(id, uid, provider, profile, display_name, mail)
+        VALUES (${person(name).id}::uuid, ${name}, 'local', 'user', ${`${name} Example`}, ${`${name}@example.test`})`;
+    const anna = person("anna");
+    chats.browser = await queue("anna", { kind: "user", user: person("anna", ["user", "admin"]) }, TEXTS);
+    chats.app = await queue("anna", { kind: "user", user: anna, sessionKind: "app" }, TEXTS);
+    chats.oauth = await queue("anna", { kind: "user", user: anna, oauthScopes: ["read", "write"] }, TEXTS);
+    chats.readOnly = await queue("anna", { kind: "user", user: anna, oauthScopes: ["read"] }, TEXTS);
+    const source = await start(await queue("anna", { kind: "user", user: anna }, []));
+    await sql`UPDATE ai.turns SET status = 'completed', completed_at = now(), run_config = run_config
+      || jsonb_build_object('turnTrigger', jsonb_build_object('kind', 'person', 'id', ${anna.id}::text)) WHERE id = ${source.turnId}::uuid`;
+    const [turn] = await sql<{ short_id: string }[]>`SELECT short_id FROM ai.turns WHERE id = ${source.turnId}::uuid`;
+    const origin = { kind: "chat" as const, id: source.shortId, turnId: turn!.short_id };
+    chats.chat = await queue("anna", { kind: "user", user: anna }, ["Go on"], {
+      writerOrigin: origin,
+      turnTrigger: origin,
+      send: { id: "", accountId: anna.id, keyHash: "chat", requestHash: "chat" },
+    });
+    running = await start(await queue("anna", program("anna"), []));
+    approval = await start(await queue("anna", program("anna"), []));
+    await aiConversations.suspendTurn({
+      conversationId: approval.id,
+      turnId: approval.turnId,
+      leaseOwner: "old-container",
+      blocks: [],
+      seq: 1,
+      waitingBudgetMs: 3_600_000,
+    });
+    // 1,000 more, twenty in each of fifty chats.
+    for (let n = 0; n < 50; n++) {
+      const chat = await queue("gus", program("gus"), ["Many"]);
+      await sql`INSERT INTO ai.queued_messages(id, conversation_id, submission, content, origin, author_user_id, automation_source)
+        SELECT gen_random_uuid(), conversation_id, submission, content, origin, author_user_id, automation_source
+        FROM ai.queued_messages, generate_series(1, 19) WHERE id = ${chat.ids[0]!}::uuid`;
+    }
+
+    await toReleaseSchema();
+    for (const [name, n] of Object.entries(people) as [Person, number][]) {
+      await sql`INSERT INTO auth.service_accounts(id, name, kind, status, delegated_user_id)
+        VALUES (${uuid(ACCOUNT, n)}::uuid, 'Personal API keys', 'user_delegated', 'active', ${person(name).id}::uuid)`;
+      if (name === "fay") continue;
+      for (const [key, used, scopes] of [
+        [LAPTOP, "2026-05-03", "{}"],
+        [SERVER, "2026-05-02", "{}"],
+        [LIMITED, "2026-05-01", "{read,write}"],
+      ] as const)
+        await sql`INSERT INTO auth.service_account_credentials(id, service_account_id, name, kind, status, scopes, last_used_at, token_prefix, secret_hash)
+          VALUES (${uuid(key, n)}::uuid, ${uuid(ACCOUNT, n)}::uuid, ${`Key ${key}`}, 'api_token', 'active', ${scopes}::text[], ${used}::timestamptz,
+            ${`${key}${n}`.padEnd(12, "0")}, ${`${key}${n}`.padEnd(64, "0")})`;
+    }
+    await sql`INSERT INTO oauth.clients(name, client_id, redirect_uris, service_account_id)
+      VALUES ('Program', 'client-fay', '{}', ${uuid(ACCOUNT, people.fay)}::uuid)`;
+    for (const [name, chat] of Object.entries(chats)) before[name] = await rows(chat);
+
+    // The update, with two containers of the new version at once, and a second start.
+    await migrateAuth();
+    await migrateAiMessageQueue();
+    await Promise.all([migrate(), migrate()]);
+    await migrateAiMessageQueue();
+    await migrate();
+  }, 120_000);
+  afterAll(async () => {
+    await database?.drop();
+  });
+  afterEach(() => {
+    mock.restore();
+  });
+  const useModels = () => {
+    spyOn(aiModelSettings, "readAiSettingsState").mockResolvedValue(aiSettingsFixture({ profiles: [aiModelFixture({ id: "fixture" })] }));
+    spyOn(publicAi, "selectAssistantAiModel").mockResolvedValue({ id: "fixture" });
+  };
+
+  test("the update rewrites no message that waits, however many there are", async () => {
+    for (const [name, chat] of Object.entries(chats)) expect(await rows(chat)).toEqual(before[name] as object[]);
+    const [many] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.queued_messages q
+      JOIN ai.conversations c ON c.id = q.conversation_id WHERE c.created_by_user_id = ${person("gus").id}::uuid AND q.status = 'pending'
+        AND NOT q.submission#>'{runConfig,actor,serviceAccount}' ? 'access'`;
+    expect(many!.count).toBe(1_000);
+  });
+
+  describe("an answer starts as the sender with the limit of their sign-in", () => {
+    const anna = person("anna").id;
+    const senders: [string, keyof typeof chats, object][] = [
+      ["a browser", "browser", { kind: "user", user: { id: anna } }],
+      ["the Cloud app", "app", { kind: "user", sessionKind: "app", user: { id: anna } }],
+      ["an OAuth sign-in with two scopes", "oauth", { kind: "user", oauthScopes: ["read", "write"], user: { id: anna } }],
+      ["an OAuth sign-in with read only", "readOnly", { kind: "user", oauthScopes: ["read"], user: { id: anna } }],
+    ];
+    test.each(senders)("%s", async (_, name, sender) => {
+      useModels();
+      const chat = chats[name];
+      for (const [index, text] of TEXTS.entries()) {
+        const listed = await listQueuedMessages(chat.id, viewer("anna"));
+        expect(listed.map((message) => message.id)).toEqual(chat.ids.slice(index));
+        const [answer, ...more] = await sweep(chat);
+        expect(more).toEqual([]);
+        expect(answer!.config).toMatchObject({ input: text, actor: sender });
+        const files = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.turn_files WHERE turn_id = ${answer!.turnId}::uuid`;
+        expect(files.map((file) => new TextDecoder().decode(file.bytes))).toEqual(index === 0 ? ["before"] : []);
+        await answered(answer!.turnId);
+      }
+      expect(await sweep(chat)).toEqual([]);
+    });
+
+    test("a chat that continues another one", async () => {
+      useModels();
+      const [answer] = await sweep(chats.chat);
+      expect(answer!.config).toMatchObject({ input: "Go on", actor: { kind: "user", user: { id: anna } }, writerOrigin: { kind: "chat" } });
+      await answered(answer!.turnId);
+    });
+  });
+
+  describe("a sender who may not go on", () => {
+    test("the Code of an app cannot put a message into the chat of a person", async () => {
+      const code: RequestActor = {
+        kind: "service_account",
+        serviceAccount: { ...accountBefore("anna"), id: uuid("e", 1), kind: "code", delegatedUserId: null, name: "code:app:inventory" },
+        delegatedUser: null,
+        scopes: [],
+      };
+      const origin = { kind: "automation" as const, id: "c_inventory" };
+      await expect(queue("anna", code, ["From an app"], { writerOrigin: origin, turnTrigger: origin })).rejects.toThrow();
+    });
+
+  });
+
+  describe("an answer that was running", () => {
+    test("ends as interrupted, and nothing that the older container still writes brings it back", async () => {
+      const work = { conversationId: running.id, turnId: running.turnId, leaseOwner: "old-container" };
+      const readTurn = async () => (await sql`SELECT status, error FROM ai.turns WHERE id = ${running.turnId}::uuid`)[0];
+      const writes = async () => ({
+        heartbeat: await aiConversations.heartbeatTurn({ ...work, leaseMs: 60_000 }),
+        blocks: await aiConversations.saveTurnLiveState({ ...work, blocks: [], seq: 9 }),
+        waits: await aiConversations.suspendTurn({ ...work, blocks: [], seq: 9, waitingBudgetMs: 60_000 }),
+        ends: await aiConversations.completeTurn({ ...work, status: "completed" }),
+      });
+      const refused = { heartbeat: false, blocks: false, waits: false, ends: "lost" as const };
+      expect(await writes()).toEqual(refused);
+      // No worker takes it again, so none of its steps runs a second time.
+      expect(await claim(running, running.turnId, "new-container")).toBeNull();
+      const swept = await aiConversations.sweepTurns({ maxAttempts: 5 });
+      expect(swept.failed.map((turn) => turn.turnId)).toContain(running.turnId);
+      expect(swept.requeued).toEqual([]);
+      expect(await writes()).toEqual(refused);
+      expect(await readTurn()).toMatchObject({ status: "failed" });
+      const messages = await aiConversations.listMessages({ conversationId: running.id });
+      expect(messages).toMatchObject([{ message: { role: "user" }, meta: { turnError: { code: "interrupted" } } }]);
+    });
+
+    test("one that waits for the person stays", async () => {
+      const [turn] = await sql`SELECT status, attempt FROM ai.turns WHERE id = ${approval.turnId}::uuid`;
+      expect(turn).toMatchObject({ status: "waiting_for_action", attempt: 1 });
+    });
+
+    test("a later start leaves the answers of that time alone", async () => {
+      const later = await start(await queue("anna", program("anna"), []));
+      await migrate();
+      const [turn] = await sql`SELECT status, attempt, lease_owner FROM ai.turns WHERE id = ${later.turnId}::uuid`;
+      expect(turn).toMatchObject({ status: "running", attempt: 1, lease_owner: "old-container" });
+    });
+  });
+});

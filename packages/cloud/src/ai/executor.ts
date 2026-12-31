@@ -113,6 +113,7 @@ import {
   recordAiWebsiteReceipts,
   settleAiToolCheck,
 } from "./store";
+import { currentAiSender, withStoredLimit } from "./stored-sender";
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS, publishAiWireEvent, subscribeAiTurnInterrupts } from "./stream";
 import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
@@ -878,6 +879,9 @@ type AttemptOutcome =
   | { kind: "finished"; status: "completed" | "failed" | "aborted"; failure: AiTurnFailureInfo | null; timing?: LoopAggregate["timing"] }
   | { kind: "suspended" };
 
+/** The worker ends before its answer does. The stored results stay, and the person decides whether it starts again. */
+const workerStopped = (): AiTurnFailureInfo => ({ error: { code: "interrupted" }, detail: "The worker stopped before the turn ended." });
+
 const guardToolStart = (
   tool: Extract<Tool, { kind: "server" }>,
   input: { conversationId: string; turnId: string; toolName: string; signal: AbortSignal; interruption: AiTurnInterruption },
@@ -1059,10 +1063,13 @@ export class AiTurnExecutor {
     let sourceToolNames: string[] = [];
     try {
       assertInteractiveChatTurn(config);
-      const [nextMaterial, conversation] = await Promise.all([
-        materializeChatConfig(config, abortController.signal, turnId),
-        aiConversations.getConversation({ conversationId }),
-      ]);
+      const conversation = await aiConversations.getConversation({ conversationId });
+      // A message can have waited long before its answer starts, so its person and their key may have changed since.
+      config =
+        config.actor && aiActorUser(config.actor) && conversation?.createdByUserId && claim.turn.attempt === 1 && !skipResolvedActions
+          ? { ...config, actor: await currentAiSender(config.actor, conversation.createdByUserId) }
+          : { ...config, actor: withStoredLimit(config.actor) };
+      const nextMaterial = await materializeChatConfig(config, abortController.signal, turnId);
       material = nextMaterial;
       if ((config.toolSource?.kind === "default" || config.codeReview) && this.config.tools?.length) {
         material.tools = [...new Map([...material.tools, ...this.config.tools].map((tool) => [tool.def.name, tool])).values()];
@@ -1113,7 +1120,7 @@ export class AiTurnExecutor {
         turnId,
         pipeline,
         "failed",
-        aiTurnFailureFromThrown(error, "AI turn failed"),
+        signal.aborted ? workerStopped() : aiTurnFailureFromThrown(error, "AI turn failed"),
         "chat",
         config.locale,
       );
@@ -2025,6 +2032,10 @@ export class AiTurnExecutor {
     if (timeout) {
       outcome.status = "failed";
       outcome.failure = { error: timeout.turnError(), detail: "Run time limit reached." };
+    } else if (outcome.status === "aborted" && signal.aborted && !finalTurn?.cancelRequestedAt) {
+      // Nobody stopped this answer: Cloud ended the worker, for example for an update.
+      outcome.status = "failed";
+      outcome.failure = workerStopped();
     } else if (outcome.status === "failed" && finalTurn?.cancellationReason === "user") {
       // A tool start can observe Stop in the database before the worker receives its abort signal.
       outcome.status = "aborted";
@@ -2810,6 +2821,9 @@ export class AiTurnExecutor {
     if (abortController.signal.reason instanceof AiRunTimeout) {
       status = "failed";
       failure = { error: abortController.signal.reason.turnError(), detail: "Run time limit reached." };
+    } else if (status === "aborted" && signal.aborted) {
+      status = "failed";
+      failure = workerStopped();
     }
     await this.finalize(conversationId, turnId, pipeline, status, failure, "compact");
   }

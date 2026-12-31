@@ -164,6 +164,16 @@ const dispatchAiCapability = async (
       ? idempotencyKey(input.conversationId, input.context.callId)
       : null;
   if (key) headers.set("idempotency-key", key);
+  // Without a key the app cannot recognize a repeat. A call that an earlier worker already sent may have run.
+  if (!review && action && !key && input.turnId && input.context.callId) {
+    if (await aiToolAudit.hasCapabilityDispatch({ turnId: input.turnId, callId: input.context.callId }))
+      throw new AiCapabilityExecutionError(
+        "ACTION_OUTCOME_UNKNOWN",
+        409,
+        "This step was already sent before the answer was interrupted, so Cloud does not run it again. Its outcome is unknown.",
+        false,
+      );
+  }
   if (!review && input.traceToolCall !== false && input.turnId && input.context.callId) {
     const started = await aiToolAudit.noteCapabilityDispatch({
       conversationId: input.conversationId,

@@ -1,4 +1,15 @@
+import type { AiSenderRefusal } from "@k2b/cloud/ai/browser";
 import { i18n } from "@k2b/stdlib";
+
+/** The texts for a sender who may not go on (`AiSenderRefusal`). The same sender cannot send again, so only the person can. */
+const SENDER_REFUSALS = {
+  sender_blocked: "senderBlocked",
+  sender_account_ended: "senderAccountEnded",
+  sender_key_ended: "senderKeyEnded",
+} as const satisfies Record<AiSenderRefusal, string>;
+
+export const senderRefusal = (error: string | null | undefined): (typeof SENDER_REFUSALS)[AiSenderRefusal] | null =>
+  error && Object.hasOwn(SENDER_REFUSALS, error) ? SENDER_REFUSALS[error as AiSenderRefusal] : null;
 
 /** Texts of the queued messages, loaded only with the queue so the chat's own bundle does not carry them. */
 export const queueMessages = i18n.define({
@@ -15,6 +26,9 @@ export const queueMessages = i18n.define({
       retrying: "Retrying soon",
       dispatchRetrying: "Could not start. Retrying shortly.",
       dispatchFailed: "Could not start. Please retry or remove.",
+      senderBlocked: "Not sent: your account could not use Cloud when it was this message’s turn. Edit it to send it again.",
+      senderAccountEnded: "Not sent: the account of the program that sent it may no longer act for you. Edit it to send it yourself.",
+      senderKeyEnded: "Not sent: the API key it was sent with has ended. Edit it to send it yourself.",
       showAllShort: "Show all",
       showAll: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "Show the queued message", other: `Show all ${count} queued messages` }),
@@ -41,6 +55,12 @@ export const queueMessages = i18n.define({
       retrying: "Neuer Versuch folgt",
       dispatchRetrying: "Start fehlgeschlagen. Neuer Versuch folgt.",
       dispatchFailed: "Start fehlgeschlagen. Bitte erneut versuchen oder entfernen.",
+      senderBlocked:
+        "Nicht gesendet: Dein Konto durfte Cloud nicht nutzen, als diese Nachricht an der Reihe war. Bearbeite sie, um sie erneut zu senden.",
+      senderAccountEnded:
+        "Nicht gesendet: Das Konto des Programms, das sie gesendet hat, darf nicht mehr für dich handeln. Bearbeite sie, um sie selbst zu senden.",
+      senderKeyEnded:
+        "Nicht gesendet: Der API Key, mit dem sie gesendet wurde, ist abgelaufen oder widerrufen. Bearbeite sie, um sie selbst zu senden.",
       showAllShort: "Alle zeigen",
       showAll: ({ count }) =>
         i18n.plural(count, "de", { one: "Vorgemerkte Nachricht zeigen", other: `Alle ${count} vorgemerkten Nachrichten zeigen` }),

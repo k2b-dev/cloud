@@ -5,7 +5,7 @@ section: Work
 order: 101
 description: Draft a reply in a private chat, check sources, and choose what to share with a Project.
 tags: [assistant, gustav, guide, chats, files, projects, skills]
-updated: 2026-12-13
+updated: 2026-12-31
 ---
 
 # Work with Gustav
@@ -107,6 +107,14 @@ up to 250 MiB of queued attachments in total.
   messages in place.
 - If your message fails to start and automatic retries end, choose **Send again**
   or **Remove** so later messages can proceed.
+- If a message says **Not sent** because an API key has ended or your account
+  could not use Cloud at that moment, the pencil puts it into the message field.
+  Send it yourself from there, or remove it. Later messages wait until you do.
+
+If Cloud stops while Gustav works, for example for an update, the answer says
+that it was interrupted and keeps what is there so far. Look at the last steps,
+then choose **Try again** to have the message answered again, or **Continue**.
+Cloud does not start it again by itself.
 
 For a reminder, ask “Remind me here tomorrow at 9 am Berlin time to check
 Sam's results.” Verify the time under **Alarms**. Ask Gustav to move or cancel
