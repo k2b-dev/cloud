@@ -110,13 +110,15 @@ for (const width of [1440, 390])
         const long = page.locator("#long .k2b-message-row__text");
         const height = () => long.evaluate((element) => element.getBoundingClientRect().height);
         const folded = await height();
-        await page.getByRole("button", { name: "Show more" }).click();
+        // The button takes its new name together with the height of the text. It also moves away from the pointer then and
+        // fades out of its hover color, so the page is not at rest yet.
+        const more = page.getByRole("button", { name: "Show more" });
         const less = page.getByRole("button", { name: "Show less" });
+        await more.click();
         await less.waitFor();
-        await settled(page);
         if (!browserReads) expect(await height()).toBeGreaterThan(folded);
         await less.click();
-        await settled(page);
+        await more.waitFor();
         expect(await height()).toBe(folded);
         await page.getByRole("button", { name: "Pressed 0" }).click();
         await page.getByRole("button", { name: "Pressed 1" }).waitFor();
