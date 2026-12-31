@@ -67,6 +67,7 @@ const withScene = async (scene: Scene, run: (page: Page) => Promise<void>, optio
     await page.close();
   }
 };
+type Option = NonNullable<Parameters<Window["__choice"]["update"]>[0]>[number];
 const option = (page: Page, value: string) => page.locator(`input[value="${value}"]`);
 const card = (page: Page, value: string) => page.locator("label", { has: option(page, value) });
 /** What the form sends now, what `onChange` was called with, and which options show as chosen. */
@@ -372,13 +373,21 @@ for (const kind of [...kinds, "chips", "several"] as const)
             const some = (from: string[]) => from.filter(() => random(4) < 2);
             const inputs = () => [...document.querySelectorAll<HTMLInputElement>("label input")];
             const chosen = (from: string[]) => (several ? some(from) : [from[random(from.length)]!]);
-            // new objects each time, as a page makes them that builds its options from its data
+            // new objects each time, as a page makes them that builds its options from its data, or some or all of them kept
+            const known = new Map<string, Option>();
             const list = () => {
               const next = some(values);
               if (!next.length) next.push(values[random(5)]!);
               if (random(3) === 0) next.reverse();
               const ends = random(2) === 0;
-              return next.map((value) => ({ value, label: `Invoice ${value}`, ...(ends ? { end: { text: "12 €" } } : {}) }));
+              const kept = random(3);
+              return next.map((value) => {
+                const before = known.get(value);
+                if (before && random(2) < kept) return before;
+                const option = { value, label: `Invoice ${value}`, ...(ends ? { end: { text: "12 €" } } : {}) };
+                known.set(value, option);
+                return option;
+              });
             };
             const steps = {
               press: () => {
@@ -679,6 +688,39 @@ for (const kind of kinds)
                 show(before, from, `${step}, before`);
                 show([...after, end], to, `${step}, first end`);
                 show(before, from, `${step}, last end`);
+              }
+        return found;
+      });
+      expect(wrong).toEqual([]);
+    }));
+
+for (const kind of ["points", "cards", "chips"] as const)
+  test(`${kind}: the form sends the new value when the list changes with it, whichever options are the same objects`, () =>
+    withScene({ kind, lang: "en", options: "plain", value: ["a"], required: true }, async (page) => {
+      const wrong = await page.evaluate(() => {
+        const found: string[] = [];
+        const values = ["a", "b", "c"];
+        const plain = (value: string) => ({ value, label: `Invoice ${value}` });
+        const orders = ["abc", "acb", "bac", "bca", "cab", "cba"];
+        const form = document.querySelector("form")!;
+        for (let mix = 0; mix < 8; mix++)
+          for (const order of orders)
+            for (const from of values)
+              for (const to of values) {
+                const before = values.map(plain);
+                window.__choice.update(before, [from]);
+                const after = before.map((option, index) => (mix & (1 << index) ? option : plain(option.value)));
+                window.__choice.update(
+                  [...order].map((value) => after[values.indexOf(value)]!),
+                  [to],
+                );
+                const sent = new FormData(form).getAll("invoice").join();
+                const shown = [...document.querySelectorAll("label")]
+                  .filter((label) => label.querySelector(".k2-mark [data-checked], .k2-chip[data-pressed]"))
+                  .map((label) => label.querySelector("input")!.value)
+                  .join();
+                if (sent !== to || shown !== to || !form.checkValidity())
+                  found.push(`${from} to ${to}, ${order}, mix ${mix}: shows ${shown} sends ${sent}`);
               }
         return found;
       });
