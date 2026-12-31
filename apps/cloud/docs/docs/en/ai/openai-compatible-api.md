@@ -43,8 +43,10 @@ Configure the client with:
 | API key | The API key of the service account |
 | Model | A variant ID or `cloud/balanced` from `GET /models` |
 
-Send the key as `Authorization: Bearer <key>`. Sessions and OAuth tokens are refused
-here, and so are the keys of an object, such as a Space, of an application, and of Code. Listing models returns only allowed
+Send the key as `Authorization: Bearer <key>`. Sessions and OAuth tokens are refused here,
+and so are Code and the keys of an object, such as a Space, or of an application.
+
+Listing models returns only allowed
 chat variants and assigned classes (`cloud/fast`, `cloud/balanced`,
 `cloud/thorough`, `cloud/maximum`), with `id`, `object: "model"`, `created: 0` and
 `owned_by: "cloud"`. Transcription models, prices, provider details and data
@@ -85,9 +87,9 @@ EOF
 | `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already |
 | `DELETE /api/ai/gateway/access/{accessId}` | `200`, or `404` if you have no such entry |
 
-Only you can change this list: signed in yourself, with a key that may do everything you may do,
-or through a program that you signed in to with the scope `admin`. Every other caller gets `403`.
-`read` is the only level.
+Only you can see and change this list: signed in yourself, with a key that may do everything
+you may do, or through a program that you signed in to with the scope `admin`. Everybody else
+who is signed in gets `403`. `read` is the only level.
 
 You can add only your own service accounts with **Only where I add it**. For every account
 that does not exist, is disabled, or belongs to somebody else, the answer is `403` with
