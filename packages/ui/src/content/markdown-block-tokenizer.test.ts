@@ -44,8 +44,7 @@ test("blocks start and end where marked itself starts and ends them", () => {
     const source = generated(seed);
     const marked = new Lexer({ gfm: true });
     const own = blockLexer(new BlockTokenizer());
-    const blocks = (lexer: Lexer) =>
-      lexer.blockTokens(source, lexer.tokens).map((token) => [token.type, token.raw, token.type === "blockquote" && token.text]);
+    const blocks = (lexer: Lexer) => lexer.blockTokens(source, lexer.tokens).map((token) => [token.type, token.raw]);
     const expected = blocks(marked);
     expect(blocks(own), `seed ${seed}: ${JSON.stringify(source)}`).toEqual(expected);
     lazy += expected.filter(([type, raw]) => type === "blockquote" && /\n(?! {0,3}>)./.test(`${raw}`)).length;

@@ -122,7 +122,7 @@ export class BlockTokenizer extends Tokenizer {
       const start = at;
       while (lazy && at < lines.length && !QUOTE_LINE.test(lines[at]!)) at++;
       while (at < lines.length && (!lazy || QUOTE_LINE.test(lines[at]!))) at++;
-      let text = this.withoutSigns(lines.slice(start, at).join("\n"));
+      const text = this.withoutSigns(lines.slice(start, at).join("\n"));
       texts.push(text);
       if (at === lines.length) break;
       const { top } = this.lexer.state;
@@ -134,10 +134,12 @@ export class BlockTokenizer extends Tokenizer {
       if (last?.type === "blockquote") {
         const { token, taken } = this.continued(last as Tokens.Blockquote, lines, at);
         tokens[tokens.length - 1] = token;
-        // marked puts the longer quote in place of as many characters as the shorter one has, which may be more than `text`.
-        texts.pop();
-        while (text.length < last.text.length && texts.length) text = `${texts.pop()}\n${text}`;
-        texts.push(text.slice(0, Math.max(0, text.length - last.text.length)) + token.text);
+        const more = lines
+          .slice(at, at + taken)
+          .join("\n")
+          .replace(this.rules.other.blockquoteSetextReplace2, "");
+        // marked leaves out an empty line at the very end.
+        if (taken) texts.push(at + taken < lines.length ? more : more.replace(/\n$/, ""));
         at += taken;
         if (at < lines.length && !QUOTE_LINE.test(lines[at]!)) break;
       } else if (last?.type === "list") {
