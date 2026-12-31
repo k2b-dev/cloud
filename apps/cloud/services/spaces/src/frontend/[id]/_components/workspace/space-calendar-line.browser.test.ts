@@ -31,9 +31,9 @@ const focusOn = async (locator: Locator) => {
   await locator
     .page()
     .waitForFunction((found) => found === document.activeElement, element)
-    .catch(async () => {
+    .catch(async (cause) => {
       const now = await locator.page().evaluate(() => document.activeElement?.outerHTML.slice(0, 200));
-      throw new Error(`The focus is not on ${locator}, but on ${now}`);
+      throw new Error(`The focus is not on ${locator}, but on ${now}`, { cause });
     });
 };
 const param = (tab: Page, name: string) => new URL(tab.url()).searchParams.get(name);
@@ -332,7 +332,7 @@ describe("the filter", () => {
         await tab.waitForURL((url) => !url.searchParams.has("ccolumns"));
         await settled(tab);
         // The editor stays, and so does the line it belongs to.
-        expect(await tab.getByRole("option", { name: "To do" }).isVisible()).toBe(true);
+        await tab.getByRole("option", { name: "To do" }).waitFor();
         expect(await line(tab).count()).toBe(1);
         await tab.keyboard.press("Escape");
       },
