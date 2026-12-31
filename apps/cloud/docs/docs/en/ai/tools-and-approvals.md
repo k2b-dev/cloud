@@ -703,7 +703,7 @@ editor to revoke remembered choices.
 ## Handle approval in the UI
 
 The Assistant's **Approvals** row in the sidebar opens a view of waiting
-requests. **My account → Activity → Open approvals** lists requests across apps.
+requests. **My account → Activity → Approvals** lists requests across apps.
 A **Pending approvals** notification and a Cloud Login push point to that
 list for requests that no open chat tab shows, including a chat that keeps
 running after its tab closed.

@@ -9,6 +9,7 @@ import { defaultRailPreferences } from "@k2b/cloud/contracts/rail-preferences";
 import { defaultScreenPreferences } from "@k2b/cloud/contracts/screen-preferences";
 import * as server from "@k2b/cloud/server";
 import * as services from "@k2b/cloud/services";
+import * as approvalService from "@k2b/cloud/services/approvals";
 import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import { screenPreferences } from "@k2b/cloud/services/screen-preferences";
 import * as sharedWorkstation from "@k2b/cloud/services/session/shared-workstation";
@@ -166,7 +167,8 @@ beforeEach(() => {
     // a page of the deliveries with the state the page asked for, as the service filters them
     spyOn(services.notifications.user.history, "list").mockImplementation(async ({ status }) => {
       const items = fixture.deliveries.filter((item) => status === undefined || item.status === status);
-      return { items, total: items.length, page: 1, perPage: 25, totalPages: 1 };
+      const failed = fixture.deliveries.filter((item) => item.status === "failed").length;
+      return { items, total: items.length, failed, page: 1, perPage: 25, totalPages: 1 };
     }),
     spyOn(services.notifications.user.quiet, "get").mockResolvedValue({
       doNotDisturbUntil: null,
@@ -180,6 +182,10 @@ beforeEach(() => {
       adminPairing: false,
     }),
     spyOn(server, "loadPendingApprovals").mockImplementation(async () => approvalsPage),
+    spyOn(approvalService, "countPending").mockImplementation(async () => ({
+      total: approvalsPage.count + approvalsPage.elsewhere,
+      apps: {},
+    })),
     spyOn(services.appApproval, "listDevices").mockResolvedValue({ items: fixture.appDevices, nextCursor: null }),
     spyOn(server.auth.session, "getToken").mockReturnValue("demo-session" as never),
     spyOn(server.auth.session, "authenticateRequest").mockImplementation(async () => ({ user, data: { sid: "demo-session" } }) as never),
@@ -235,6 +241,9 @@ const request = (path: Path, locale: "en" | "de", query = "") =>
   new Hono()
     .use("*", async (c, next) => {
       c.set("user" as never, user as never);
+      c.set("actor" as never, { kind: "user", user } as never);
+      c.set("accessSubject" as never, { type: "user", userId: user.id } as never);
+      c.set("credentialKind" as never, "session" as never);
       c.set("runtime" as never, { apps: fixture.runtimeApps } as never);
       await next();
     })
@@ -320,48 +329,49 @@ describe("account pages on v2", () => {
   }, 240_000);
 
   for (const view of [desktop, phone]) {
-    test(`the account history keeps outcomes, reasons, links and precise dates visible at ${view.name}px`, async () => {
-      for (const screen of screens.filter(({ name }) => ["security", "activity-sign-ins", "activity-deliveries"].includes(name))) {
-        const tab = await open(view, screen.path, "de", screen.query);
+    test(`the recent sign-ins keep links and precise dates visible at ${view.name}px`, async () => {
+      const tab = await open(view, "/me/security", "de");
+      try {
+        const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
+        const expected = fixture.accountEvents.slice(0, 3);
+        const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+        expect(times).toEqual(expected.map((entry) => entry.createdAt));
+        expect(
+          await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
+        ).toBe(true);
+        const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+        expect(links).toEqual(expected.map((entry) => `/me/activity?kind=sign-ins&entry=${entry.id}`));
+      } finally {
+        await tab.close();
+      }
+    }, 60_000);
+
+    test(`each entry of the activity says what, with what, its state and its time at ${view.name}px`, async () => {
+      for (const { query, expected, problem } of [
+        { query: "?kind=sign-ins", expected: fixture.accountEvents, problem: "Anmeldung mit Passkey" },
+        { query: "?kind=deliveries", expected: fixture.deliveries, problem: "Raum für die Vollversammlung" },
+      ]) {
+        const tab = await open(view, "/me/activity", "de", query);
         try {
-          const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
-          const delivery = screen.name === "activity-deliveries";
-          const recent = screen.name === "security";
-          const expected = delivery ? fixture.deliveries : recent ? fixture.accountEvents.slice(0, 3) : fixture.accountEvents;
-          const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+          const rows = tab.locator(view === desktop ? "main tbody tr:has(time)" : "main .k2-table-phone .k2-row").filter({ visible: true });
+          const times = await rows.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
           expect(times).toEqual(expected.map((entry) => entry.createdAt));
-          expect(
-            await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
-          ).toBe(true);
-          const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
-          expect(links).toEqual(expected.map((entry) => `/me/activity?kind=${delivery ? "deliveries" : "sign-ins"}&entry=${entry.id}`));
-          if (recent) continue;
-          // from 700 px an entry is one line: what happened, quietly where, and the time at the end; only the reason of a
-          // failed delivery may take a second one
-          if (view === desktop) {
-            await settled(tab);
-            const heights = await events.locator("> .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
-            expect(heights.filter((_, index) => !delivery || index !== 4)).toEqual(expected.slice(delivery ? 1 : 0).map(() => 42));
-          }
-          const problem = events.filter({ hasText: delivery ? "Raum für die Vollversammlung" : "Unbekannter Sicherheitsschlüssel" });
-          const text = await problem.innerText();
-          if (delivery) {
-            expect(text).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
-            expect(text).toContain("Fällig");
-            expect(text).not.toContain("550 5.1.1");
-            const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
-            expect(detail).toContain('href="/app/spaces"');
-            expect(detail).not.toContain("550 5.1.1");
-          } else {
-            expect(text).toContain("Anmeldung mit Passkey");
-            expect(text.match(/Abgelehnt/g)).toHaveLength(1);
-          }
-          expect(await problem.getByRole("button").count()).toBe(0);
-          expect(await problem.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+          const links = await rows.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+          expect(links).toEqual(expected.map((entry) => `/me/activity${query}&entry=${entry.id}`));
+          const text = await rows.filter({ hasText: problem }).innerText();
+          // the state stands once, with where the entry came from
+          expect(text.match(/Abgelehnt|Fehlgeschlagen/g)).toHaveLength(1);
+          expect(text).toContain(query.includes("deliveries") ? "Spaces · Fällig" : "Unbekannter Sicherheitsschlüssel");
+          expect(text).not.toContain("550 5.1.1");
+          expect(await rows.getByRole("button").count()).toBe(0);
         } finally {
           await tab.close();
         }
       }
+      const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
+      expect(detail).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
+      expect(detail).toContain('href="/app/spaces"');
+      expect(detail).not.toContain("550 5.1.1");
     }, 60_000);
   }
 
@@ -449,9 +459,12 @@ describe("account pages on v2", () => {
     expect(services.notifications.user.history.list).not.toHaveBeenCalled();
     await content("/me/activity", "en", "?kind=sign-ins&activityDays=90");
     expect(services.audit.listSelfServiceActivity).toHaveBeenLastCalledWith(expect.objectContaining({ days: 90 }));
-    await content("/me/activity", "en", "?kind=deliveries&status=failed&page=2");
-    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 2 }));
+    await content("/me/activity", "en", "?kind=deliveries&status=failed");
+    expect(services.notifications.user.history.list).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed", page: 1 }));
     expect(server.loadPendingApprovals).toHaveBeenCalledTimes(1);
+    // the entries and the numbers beside them come from one read of each tab
+    expect(services.audit.listSelfServiceActivity).toHaveBeenCalledTimes(1);
+    expect(services.notifications.user.history.list).toHaveBeenCalledTimes(1);
   });
 
   test("only the chosen approval opens and a stale link cannot act on its replacement", async () => {
@@ -650,6 +663,7 @@ const worstCase = () => {
         deliveredAt: null,
       })),
       total: 1284,
+      failed: 321,
       page: 1,
       perPage: 25,
       totalPages: 52,

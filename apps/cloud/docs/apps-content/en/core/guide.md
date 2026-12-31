@@ -59,14 +59,19 @@ your data.
 It then shows the two commands for it. **Another tool, or with an API key** shows
 the address for other tools and the commands that use a key.
 
-Open **Activity** and set **Kind** to **Sign-ins and changes**. Widen
-the time range to **Last 90 days** if an older event is missing. To review
-a request that is waiting for your decision, choose **Open approvals**.
+Open **Activity** and choose **History**. It lists sign-ins and account
+changes by day. Choose a row to see its details. Widen the time range to
+**Last 90 days** if an older event is missing. A number such as **2 denied**
+beside the filters counts the whole time range. Press it to see only those
+entries, and press it again to see everything. The search covers the page you
+see; **Older** and **Newer** lead to the others. To review a request that is
+waiting for your decision, choose **Approvals**.
 
 ## Find a missing notification
 
-1. Open **Activity → Deliveries**. Check the delivery status and reason.
-   This list shows delivery details only. Open the source app for the message.
+1. Open **Activity → Notifications**. Press the number of failed ones beside
+   the filters, or filter by status. Choose a row to see the reason. This list
+   shows delivery details only. Open the source app for the message.
 2. Under **Notifications**, find the app and check the channels for that
    type of notification. Changes save immediately. Required channels stay on.
 3. For desktop alerts, check **Browser notifications** in the affected

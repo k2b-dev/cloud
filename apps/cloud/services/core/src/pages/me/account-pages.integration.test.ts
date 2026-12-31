@@ -169,15 +169,17 @@ suiteFor(
     // (four statements) and no longer fetches the key list. Three of each are the shell's
     // (rail, its shortcuts, the screen preferences); the security page also checks the browser session (one). It reads the
     // app approval settings twice, once for its offer and once inside the device list (platform service, #4528).
+    // The history and the notifications read their entries and their numbers in one statement each, and count the open
+    // approvals for the tab in a transaction (three statements).
     const budget = {
       "/me": 13,
       "/me?groups=all": 14,
-      "/me/security": 12,
+      "/me/security": 11,
       "/me/security?view=keys": 4,
       "/me/notifications": 5,
       "/me/activity": 7,
       "/me/activity?kind=deliveries": 7,
-      "/me/activity?kind=sign-ins": 5,
+      "/me/activity?kind=sign-ins": 7,
     };
     // a different count names its statements, so the reason is in the log
     if (!Bun.deepEquals(counts, budget)) process.stdout.write(`account page statements: ${JSON.stringify(seen, null, 2)}\n`);
