@@ -47,6 +47,7 @@ import {
   virtualTailHeight,
 } from "./behavior/virtual";
 import { ActionButton, Button, CopyButton } from "./button";
+import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
@@ -1552,10 +1553,14 @@ export const Row = (incoming: RowProps) => {
 
 // ── Table ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Two lines of a cell: the line itself and a quiet second line under it. */
+/**
+ * Two texts of a cell: the text itself and a quiet second one. In a table with column widths they stand beside each other
+ * as soon as it is 80 px wider than its columns, and its rows are then as high as in any other table; else the second text
+ * stands under the first. Put one fact in each: a cell holds at most two.
+ */
 export type CellLines = { lines: readonly [JSX.Element, JSX.Element] };
 
-/** What a cell shows: one line, or two lines named as such (`{ lines: [first, second] }`). */
+/** What a cell shows: one text, or two texts named as such (`{ lines: [first, second] }`). */
 export type CellValue = JSX.Element | CellLines;
 
 /**
@@ -1596,7 +1601,7 @@ export type Column<T> = {
   hideable?: boolean;
   /** The head of the column. */
   title: string;
-  /** What a cell shows: one line, or two lines named as such. Receives the app's current row object. */
+  /** What a cell shows: one text, or two texts named as such. Receives the app's current row object. */
   cell: (row: T) => CellValue;
   /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
@@ -1613,7 +1618,8 @@ export type Column<T> = {
   avatar?: (row: T) => Person | undefined;
   /**
    * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
-   * drag. The column is exactly that wide; cut text never widens it. Without a width it is 200 px wide, and narrower
+   * drag. The column is exactly that wide; cut text never widens it. While two texts of a cell stand beside each other,
+   * their column gets up to 160 px more, unless its width is `{ fixed }`. Without a width it is 200 px wide, and narrower
    * (down to 52 px) where the table has no room. The last column never gets narrower than 52 px.
    */
   width?: ColumnWidth;
@@ -2022,6 +2028,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     },
     () => (selection() ? 1 : 0),
     () => reserved(),
+    (): ReadonlySet<number> | undefined => (pairable() ? pairs().at : undefined),
   );
   const columns = personal.columns;
   const sortDirection = (column: Column<T>, index: number) =>
@@ -2577,6 +2584,26 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const lines = createMemo(() =>
     virtual()?.lines === 2 || loading()?.lines === 2 || [...values().values()].some((row) => row.some(isPair)) ? "2" : "1",
   );
+  // Whether the two texts of a cell can stand beside each other (cell-pairs.ts): not where text wraps, no column declares
+  // a width, the rows stand in levels or a whole row is chosen.
+  const pairable = createMemo(
+    () =>
+      lines() === "2" &&
+      !treeConfig() &&
+      !selectRow() &&
+      columns().some((column) => column.width) &&
+      !columns().some((column) => column.wrap),
+  );
+  const beside = watchPairs(
+    () => (virtualized() ? scroller() : undefined),
+    () => pairRule(),
+  );
+  // a cut text of two shows in full under the pointer: the tip finds the words (pair-hint.ts)
+  createEffect(() => lines() === "2" && tipText());
+  /** The table was not seen yet: the server's picture has to fit both forms. */
+  const eitherForm = () => pairable() && beside() === undefined;
+  /** A height of the window that holds `rows` rows; in the server's picture the rule adds what these are higher under each other. */
+  const roomOf = (px: number, rows: () => number) => (eitherForm() ? `calc(${px}px + ${rows()} * var(--k2-pair-more, 0px))` : `${px}px`);
   // where each row of the tree stands now, by its key
   const places = createMemo(() => {
     const out = new Map<string, TreePlace>();
@@ -2654,7 +2681,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   /** The phone's rows stand as high as their lines, at least `phoneRowHeight`, and the window measures them. */
   const phoneMeasured = () => virtual()?.phoneRowHeight === "auto";
-  const rowHeight = createMemo(() => (selectRow() ? 68 : lines() === "2" ? 52 : columns().some((column) => column.mark) ? 44 : 40));
+  // Until the table was seen its rows count as low as they can be, so the first picture has enough of them for both forms.
+  const rowHeight = createMemo(() =>
+    selectRow() ? 68 : lines() === "2" && !(pairable() && (beside() ?? true)) ? 52 : columns().some((column) => column.mark) ? 44 : 40,
+  );
   // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
   // they are; the table's own tail has nothing below it and takes the status height
   const moreHeight = (more: MoreRow, phone = false) =>
@@ -2752,6 +2782,24 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // The cells of the rows in the window are made here, before the columns are drawn, so their widths know in the server's
+  // picture too which of them hold two texts.
+  const windowCells = mapArray(
+    () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
+    (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+  );
+  const cellsInWindow = createMemo(() => new Map<TableItem<T>, () => CellValue[]>(windowCells().map(({ item, cells }) => [item, cells])));
+  // The columns that hold two texts, as the first rows show it. It stays so while the columns stay: another order, a filter
+  // or a later row moves no column.
+  const pairs = createMemo<{ of: string; at: ReadonlySet<number> }>(
+    (known) => {
+      const of = JSON.stringify(columns().map((column) => column.id ?? column.title));
+      if (known.at.size > 0 && known.of === of) return known;
+      const rows = virtualized() ? [...cellsInWindow().values()].map((cells) => cells()) : [...values().values()];
+      return { of, at: new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : [])))) };
+    },
+    { of: "", at: new Set() },
+  );
   // rows that came into the window are measured once they stand
   createEffect(() => {
     windowed.indices();
@@ -3260,6 +3308,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
     );
   };
+  // Two texts of a cell stand beside each other from a width of the table on, by a rule made per table as well.
+  const pairRule = createMemo(() =>
+    pairable()
+      ? pairRules(
+          fitId,
+          personal.sized(),
+          reserved(),
+          layout() !== undefined,
+          columns().some((column) => column.mark),
+        )
+      : undefined,
+  );
   // Keep the first sticky column clear of the select-all target, including its touch padding.
   const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -3273,7 +3333,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     nameId?: () => string | undefined,
   ) => {
     const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
-    if (!column.mark && !column.avatar) return lines;
+    // two texts stand in one place of their own, which decides how they stand to each other, as beside a lead
+    const pair = () => isPair(value());
+    if (!column.mark && !column.avatar)
+      return (
+        <Show when={pair()} fallback={lines}>
+          <span class="k2-cell-lead">
+            <span class="k2-cell-lines" data-pair="" data-k2-tip="">
+              {lines}
+            </span>
+          </span>
+        </Show>
+      );
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
@@ -3284,12 +3355,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return !!name && holdsName(cellText(value()), name);
     });
     return (
-      <Show when={Boolean(mark() || person())} fallback={lines}>
+      <Show when={Boolean(mark() || person() || pair())} fallback={lines}>
         <span class="k2-cell-lead">
           <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
-          <span class="k2-cell-lines">{lines}</span>
+          <span class="k2-cell-lines" data-pair={pair() ? "" : undefined} data-k2-tip={pair() ? "" : undefined}>
+            {lines}
+          </span>
         </span>
       </Show>
     );
@@ -3378,7 +3451,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <span class="k2-skel" />
             </span>
             <Show when={lines() === "2"}>
-              <span class="k2-cell-line" data-second="">
+              <span class="k2-cell-line" data-second="" data-under="">
                 <span class="k2-skel" />
               </span>
             </Show>
@@ -3521,6 +3594,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-layout={layout() ? "" : undefined}
         // its columns without a width share the room, which they measure in the table's own width
         data-shares={personal.shared() ? "" : undefined}
+        data-pairs={pairable() ? "" : undefined}
         data-k2-owner={props.color ? "" : undefined}
         style={custom({ "--k2-app": props.color, "--k2-table-own": personal.shared() })}
         data-phone={props.phone ? "" : undefined}
@@ -3542,6 +3616,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           data-reserved={reserved()}
           data-preferences={layout() ? JSON.stringify(layout()?.value()) : undefined}
           data-lines={lines()}
+          data-pairs={pairable() ? fitId : undefined}
           data-select-row={selectRow() ? "" : undefined}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
@@ -3584,6 +3659,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   data-min={draggable(column.width) ? column.width.min : undefined}
                   data-default={column.width ? columnPx(column.width) : undefined}
                   data-rest={personal.sized()[index()]?.rest ? "" : undefined}
+                  data-pair={pairable() && pairs().at.has(index()) ? "" : undefined}
                   // a column that drops leaves its width too, so the cells after it keep theirs
                   data-drop={!layout() && column.drop ? "" : undefined}
                   data-from={personal.from(column)}
@@ -3793,7 +3869,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         const reason = createUniqueId();
                         // Paging or virtual can change while the keyed row stays mounted. Dispose the old mode's
                         // cell computations and read the current mode's cache without retaining the initial choice.
-                        const rowCells = createMemo(() => (virtualized() ? cellsFor(current) : () => values().get(item)!));
+                        // A row on its way out of the window keeps the cells it had.
+                        const rowCells = createMemo<() => CellValue[]>((before) =>
+                          virtualized() ? (cellsInWindow().get(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
+                        );
                         const rowKey = key(current(), item.index);
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
                         const inTree = item.tree !== undefined;
@@ -3947,7 +4026,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             </For>
             <Show when={(!loading() || retainingRows()) && windowed.tail() > 0}>
               <tr class="k2-virtual-gap" aria-hidden="true">
-                <td style={{ height: `${windowed.tail()}px` }} />
+                <td
+                  style={{
+                    height: roomOf(
+                      windowed.tail(),
+                      () =>
+                        items()
+                          .slice(visibleItems().length)
+                          .filter((item) => "row" in item).length,
+                    ),
+                  }}
+                />
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
@@ -3957,7 +4046,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 data-virtual-index={items().length}
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
-                <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
+                <td colSpan={span()} style={{ height: roomOf(windowed.size(items().length), () => (paging.failed() ? 0 : 3)) }}>
                   <Show when={paging.failed()} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
@@ -3974,6 +4063,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <style data-k2-rule="">{personal.rules(fitId)}</style>
         </Show>
         <Show when={fitPx()}>{(px) => <style data-k2-rule="">{fitRule(px())}</style>}</Show>
+        <Show when={pairRule()}>{(rule) => <style data-k2-rule="">{rule()}</style>}</Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (

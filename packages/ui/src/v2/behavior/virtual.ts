@@ -340,9 +340,10 @@ export const useDrawnHeights = <Item extends object>(options: {
     }
     if (!changed) return;
     // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
-    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place. A list
+    // that showed all of its rows stands at its start, not at its end: it stays there when they grow
     const view = options.scroller(root);
-    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    const ending = view && view.scrollTop > 0 && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
     setVersion((value) => value + 1);
     // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
     // queue that in the same flush after this one

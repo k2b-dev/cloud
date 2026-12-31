@@ -330,9 +330,10 @@ function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty
           {
             title: t().workflowTrigger,
             width: { min: 200, default: 240 },
-            cell: (row) => ({ lines: [row.name, `${row.meta} · ${row.activity}`] }),
+            cell: (row) => ({ lines: [row.name, row.meta] }),
           },
           { title: t().latest, width: { min: 170, default: 190 }, cell: (row) => worded(row.latest) },
+          { title: t().lastRun, width: { min: 120, default: 130 }, cell: (row) => row.activity, drop: true },
           {
             title: t().runs,
             width: { min: 100, default: 120 },
@@ -343,7 +344,7 @@ function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty
           { title: t().runtime, width: { min: 100, default: 110 }, align: "end", cell: (row) => row.runtime, drop: true },
           { title: t().backlog, align: "end", cell: (row) => toned(row.backlog, row.backlogWarn && "warn"), drop: true },
         ] satisfies Column<FamilyView>[]
-      ).filter((_, index) => !props.compact || index < 2)}
+      ).filter((_, index) => !props.compact || index < 3)}
     />
   );
 }

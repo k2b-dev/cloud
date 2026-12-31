@@ -81,7 +81,7 @@ export default function RunNow(props: Props) {
     return value.completed ? <Chip status="ok">{o().completed}</Chip> : <Chip>{o().pending}</Chip>;
   };
   return (
-    <Inline>
+    <Inline wrap>
       {state()}
       <Show when={runId()}>
         <Button

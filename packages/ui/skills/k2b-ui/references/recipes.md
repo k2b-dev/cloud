@@ -439,7 +439,7 @@ with the head's deeds at its end. The contract's fact also stands under
 
 Use one `Section` for the area and one `Group` per service request.
 Put the state and actions in the group head. Show progress once in `Steps`.
-The billing table uses two lines per cell and `Progress`. Put related
+The billing table uses two texts per cell and `Progress`. Put related
 documents and Print in `Facts inline`. Fold completed requests.
 
 - Never a `Group` inside a `Group`, never a line inside one.
