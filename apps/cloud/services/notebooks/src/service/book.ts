@@ -81,7 +81,6 @@ export const resolveBookQueries = async (params: {
   noteId: string;
   userId: string | null;
   serviceAccountId?: string | null;
-  boundNotebookId?: string | null;
   markdown: string;
   bypassAccess?: boolean;
   /** Stops before the next query; a query without a result prints as unavailable. */
@@ -103,7 +102,6 @@ export const resolveBookQueries = async (params: {
         noteId: params.noteId,
         userId: params.userId,
         serviceAccountId: params.serviceAccountId,
-        boundNotebookId: params.boundNotebookId,
         bypassAccess: params.bypassAccess,
         query,
         ...(params.pages

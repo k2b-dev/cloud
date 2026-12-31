@@ -17,6 +17,7 @@ const base = {
   defaultPresentationMode: "write" as const,
   userId: "22222222-2222-4222-8222-222222222222",
   bypassAccess: false,
+  locale: "en",
   readFirstView,
 };
 
@@ -93,7 +94,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error("Expected editable route state");
     expect(result.state.detail.head.noteAuthors).toEqual(authors);
-    expect(authorsRead).toHaveBeenCalledWith({ noteId });
+    expect(authorsRead).toHaveBeenCalledWith({ noteId, locale: "en" });
     expect(result.state.detail.head.outgoing).toEqual([linked]);
     expect(result.state.detail.tags).toEqual(["cold-chain"]);
     expect(result.state.firstView).toEqual(firstView);
@@ -109,7 +110,14 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     expect(result.state.detail.head.backlinksTotal).toBe(0);
     expect(result.state.detail.head.initialActivity).toEqual({ data: [], nextCursor: null });
-    expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
+    expect(activityRead).toHaveBeenCalledWith({
+      notebookId: base.notebookId,
+      noteId,
+      userId: base.userId,
+      bypassAccess: false,
+      limit: 10,
+      locale: "en",
+    });
     // A locked note and one of another notebook give away nothing, not even their blocks.
     readFirstView.mockClear();
     const open = await notebooksService.note.getByShortId({ shortId: "note01" });

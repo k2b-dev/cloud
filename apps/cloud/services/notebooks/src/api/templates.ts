@@ -1,11 +1,12 @@
 import { ErrorResponseSchema } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, getLocale, jsonResponse, respond, v } from "@k2b/cloud/server";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { NOTE_DELETE_PERMISSIONS } from "../lib/note-delete-permission";
 import { PRESENTATION_MODES } from "../lib/presentation-mode";
 import { notebooksService } from "../service";
+import { actingAccount } from "../service/history-names";
 import { notebookApiMessages } from "./messages";
 import { ResourceShortIdSchema, toPublicNotebook } from "./public-resources";
 
@@ -36,11 +37,6 @@ const InstantiateTemplateSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
 });
 
-const getUserBackedActor = (c: Context<AuthContext>) => {
-  const actor = c.get("actor");
-  return actor.kind === "user" ? actor.user : actor.delegatedUser;
-};
-
 const app = new Hono<AuthContext>()
   .use(auth.requireRole("authenticated"))
 
@@ -67,7 +63,8 @@ const app = new Hono<AuthContext>()
     }),
     v("json", InstantiateTemplateSchema),
     async (c) => {
-      const user = getUserBackedActor(c);
+      const caller = auth.getCaller(c);
+      const user = caller.person;
       if (!user) return c.json({ message: notebookApiMessages.resolve([getLocale(c)]).t.userRequired, code: "FORBIDDEN" }, 403);
       const body = c.req.valid("json");
       return respond(
@@ -76,7 +73,7 @@ const app = new Hono<AuthContext>()
           const result = await notebooksService.template.instantiate(
             c.req.param("templateId")!,
             { name: body.name },
-            user.id,
+            { userId: user.id, actor: actingAccount(caller) },
             getLocale(c),
           );
           return result.ok ? { ...result, data: toPublicNotebook(result.data) } : result;

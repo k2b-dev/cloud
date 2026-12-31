@@ -38,7 +38,6 @@ apps/cloud/services/core/src/pages/admin/apps/page.browser.test.ts | 7
 apps/cloud/services/core/src/pages/admin/maintenance/Maintenance.browser.test.ts | 1
 apps/cloud/services/core/src/pages/admin/places-and-maps/PlacesAndMaps.browser.test.ts | 1
 apps/cloud/services/core/src/pages/admin/storage/StorageArea.browser.test.ts | 4
-apps/cloud/services/core/src/pages/me/account-flows.browser.test.ts | 1
 apps/cloud/services/filesv2/src/frontend/History.browser.test.ts | 8
 apps/cloud/services/filesv2/src/frontend/Search.browser.test.ts | 5
 apps/cloud/services/gateway-ops/src/observability/logs/_components/LogsScreen.browser.test.ts | 10
@@ -57,9 +56,7 @@ apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph
 apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 apps/cloud/services/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 apps/cloud/services/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-month-layout.browser-suite.ts | 1
 apps/cloud/services/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 1
-apps/cloud/services/spaces/src/frontend/calendar/cloud-calendar.browser-suite.ts | 1
 packages/ui/src/actions/command-menu.browser.test.ts | 8
 packages/ui/src/actions/dropdown-search.browser.test.ts | 7
 packages/ui/src/actions/gesture-menu.browser.test.ts | 5

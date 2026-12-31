@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 # Continuous integration checks
@@ -132,9 +132,11 @@ have the successful status `review`. A pull request that touches a critical path
 also needs the status `approval`. The release pull request needs `approval` and
 no `review`. On a pull request outside the queue, `gate` reports only the tests.
 
-The critical paths are the globs in `factory.json` on `main`. A moved file
-counts with its old and its new name. GitHub lists at most 3,000 files of a pull
-request, so a larger one always needs `approval`.
+The critical paths are the globs in `factory.json` on `main`. For a pull request
+to a [line](#a-line-beside-main), the globs in `factory.json` on that line count
+as well. The lock reads the lists from the branches, never from the pull request.
+A moved file counts with its old and its new name. GitHub lists at most 3,000
+files of a pull request, so a larger one always needs `approval`.
 
 `scripts/review-lock.ts` reads the statuses twice: in `changes`, before any test
 starts, and in `gate`, right before it turns green. The second time it also
@@ -142,10 +144,11 @@ checks the pull requests ahead in the queue that the tested commit contains.
 The run shows which pull request is stopped and what is missing. After the
 missing status is set, put the pull request into the queue again.
 
-If GitHub does not answer after three attempts, or `factory.json` is missing on
-`main`, nothing lands and the run says why. If the lock itself is broken, revert
-it with a pull request. The queue runs the workflow of the entry itself, so the
-revert lands without the two statuses.
+If GitHub does not answer after three attempts, nothing lands and the run says
+why. The same happens if `factory.json` is missing or has no valid list on `main`
+or, for a pull request to a line, on that line. The message names the branch.
+If the lock itself is broken, revert it with a pull request. The queue runs the
+workflow of the entry itself, so the revert lands without the two statuses.
 
 For the same reason, the lock does not stop somebody with write access who
 removes it on purpose. The `ci-gate` check fails when a change drops the lock
@@ -156,10 +159,16 @@ from the workflow by accident.
 A line is a branch `line/<name>` for a long piece of work that is not ready for
 `main`. The name holds only lowercase letters, digits, and hyphens. The settings
 on GitHub decide which line has a merge queue. That queue runs the same jobs as
-the one of `main` and asks for the same statuses, with the critical paths from
-`factory.json` on `main`. The review lock refuses the queue of any other branch.
-Pull requests land on a line with a merge commit, so the commits of `main` keep
-their identity there. The queue compares each entry with the state right before it.
+the one of `main` and asks for the same statuses. The review lock refuses the
+queue of any other branch. Pull requests land on a line with a merge commit, so
+the commits of `main` keep their identity there. The queue compares each entry
+with the state right before it.
+
+For a line, a path is critical when `factory.json` on `main` or on the line lists
+it. The two lists add up, so a line can add paths but never remove one of `main`.
+When a line adds a file that decides about access, add its path to `factory.json`
+on that line, in the same pull request or before. The path counts as soon as the
+line has it, for every pull request that the lock checks from then on.
 
 To bring `main` into a line, merge it on a branch and open a pull request to the
 line:

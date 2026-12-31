@@ -7,6 +7,7 @@ import { Tokenizer, TypeGuards } from "liquidjs";
 import postcss from "postcss";
 import selectorParser from "postcss-selector-parser";
 import sanitizeHtml from "sanitize-html";
+import { isReplyAttribution, keepDraftQuotes } from "../compose-quotation";
 import type { DraftQuoteSource } from "../contracts";
 import {
   type ComposeFormattingWarning,
@@ -366,8 +367,6 @@ export const validateComposeTemplateSource = (source: string): Result<void> => {
 
 // The separator line that forwardMessageBody writes, in each composer locale.
 const FORWARD_SEPARATOR = /^-{10} (?:Forwarded message|Weitergeleitete Nachricht) -{10}$/u;
-// The line that quoteReplyBody writes above a quote: "… Ada wrote:" or "Am … schrieb Ada:".
-const REPLY_ATTRIBUTION = /\b(?:wrote|schrieb)\b.*:$/iu;
 const CODE_FENCE = /^ {0,3}(`{3,}|~{3,})/u;
 
 /**
@@ -397,7 +396,7 @@ export const splitQuotedHistory = (body: string): { reply: string; history: stri
     let attribution = last;
     while (attribution >= 0 && text[attribution]?.startsWith(">")) attribution -= 1;
     const line = text[attribution];
-    if (attribution < last && line && REPLY_ATTRIBUTION.test(line)) start = attribution;
+    if (attribution < last && line && isReplyAttribution(line)) start = attribution;
   }
   if (start < 0) return { reply: body.trimEnd(), history: "" };
   return {
@@ -551,8 +550,13 @@ const withoutDashSetextHeadings = (source: string): string => {
 };
 
 /** Mail's Markdown-to-email-HTML rule shared by sending, Preview and provider draft copies. */
-export const mailMarkdownHtml = (source: string): string =>
-  sanitizeHtml(markdown.renderSync(withoutDashSetextHeadings(source), { links: "plain", output: "email" }), EMAIL_HTML_SANITIZE_OPTIONS);
+export const mailMarkdownHtml = (source: string): string => {
+  const quoted = keepDraftQuotes(source, source.length - splitQuotedHistory(source).history.length);
+  return sanitizeHtml(
+    markdown.renderSync(withoutDashSetextHeadings(quoted), { links: "plain", output: "email" }),
+    EMAIL_HTML_SANITIZE_OPTIONS,
+  );
+};
 
 /** Rewrites only block separators and quotes; every other token keeps its raw source. Null means too many spacers. */
 const withBlankLinePlaceholders = (source: string, placeholder: string, quietBefore?: number): { source: string; count: number } | null => {

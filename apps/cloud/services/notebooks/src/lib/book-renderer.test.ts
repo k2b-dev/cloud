@@ -364,6 +364,28 @@ describe("Notebook Book HTML", () => {
     expect(render(":::note\nBody\n:::", "de").html).toContain('<span class="k2b-sr-only">Notiz: </span>');
   });
 
+  test("a quote with any word is the same info block, with its links, headings and attachments", () => {
+    for (const locale of ["en", "de"])
+      for (const [word, title] of [
+        ["NOTE", undefined],
+        ["tip", undefined],
+        ["recipe", undefined],
+        ["recipe", "Pancakes <jam>"],
+      ] as const)
+        expect(render(`> [!${word}]${title ? ` ${title}` : ""}\n> Body`, locale).html).toBe(
+          renderMarkdownInfoBlock({ type: "note", word, title, bodyHtml: "<p>Body</p>\n", locale }),
+        );
+    const body = ["See [this](note://DEF456) and ![Map](attach://GHI789).", "", "## Steps", "", "- [ ] Mix", "", "> Quoted"];
+    const quote = render(`Intro\n\n> [!recipe] Pancakes\n${body.map((line) => `> ${line}`).join("\n")}\n\n## After`);
+    const old = render(`Intro\n\n:::note Pancakes\n${body.join("\n")}\n:::\n\n## After`);
+    const inside = (html: string) => html.match(/<div class="k2b-notice-card__body">([\s\S]*)<\/aside>/)?.[1];
+    expect(inside(quote.html)).toBe(inside(old.html)!);
+    expect(quote.headings.map(({ id, line }) => [id, line])).toEqual([
+      ["heading-steps", 6],
+      ["heading-after", 12],
+    ]);
+  });
+
   test("a notice title is the visible heading, as in every Markdown view", () => {
     const { html } = render(":::warning Before <deleting>\nBody\n:::", "de");
     expect(html).toBe(renderMarkdownInfoBlock({ type: "warning", title: "Before <deleting>", bodyHtml: "<p>Body</p>\n" }));

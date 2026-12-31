@@ -17,7 +17,7 @@ owner:
 
 | Owner | Example | Who creates it |
 | --- | --- | --- |
-| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under **My account** or over a [route of Core](#service-accounts-of-a-person) |
+| A person | The account of a personal API key, or one [with rights of its own](#an-account-of-a-person-with-rights-of-its-own) | The person, under [**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you) or over a [route of Core](#service-accounts-of-a-person) |
 | An object of an application | The account of an API key at a Space | A person who manages the object |
 | The organization | The account of a nightly export or a coding agent | An administrator |
 
@@ -65,6 +65,9 @@ A third-party app shows `agent` and `standalone` the same way, as "Service accou
 with the robot icon: use `isAgentServiceAccountKind(kind)` from
 `@k2b/cloud/contracts` in the browser, or `isOrganizationAccount(account)` from
 `@k2b/cloud/services` on the server.
+
+`isOwnAccountOfPerson(account)` from `@k2b/cloud/services` says whether a person gave
+the account rights of its own.
 
 Do not ask for the kind in new code, because the kinds are going away. `owner` says whose
 account it is: `{ kind: "resource", ref }` names the object of an account by its type,
@@ -126,11 +129,13 @@ access once, and it never changes:
 - **`owner`:** the account may do everything the person may do. See
   [An account with all rights of its person](#an-account-with-all-rights-of-its-person).
 
-These routes of Core are for both:
+The person looks after them on the page
+[**My account → Service accounts**](/en/docs/accounts#let-a-program-work-for-you)
+(`/me/service-accounts`). These routes of Core are for both:
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/me/service-accounts` | Lists the accounts, the oldest first, with `page` and `per_page` |
+| `GET /api/me/service-accounts` | Lists the accounts, first those with `own`, then those with `owner`, both oldest first, with `page` and `per_page` |
 | `POST /api/me/service-accounts` | Creates an account, with or without an API key |
 | `PATCH /api/me/service-accounts/<account>` | Changes the `name` |
 | `GET`, `PUT` and `DELETE /api/me/service-accounts/<account>/avatar` | Reads, changes and clears the picture |
@@ -176,7 +181,10 @@ key. A key that has reached its end stays there with the `state` `expired`.
   `write` or `admin` it can change the name and the picture, remove a key and delete an
   account. `cld` signs in this way. The Cloud app can read the accounts and change the name
   and the picture, but it cannot remove a key or delete an account.
-- No API key can use these routes, also not one of the person.
+- No API key can use these routes, also not one of the person. The pages **Service
+  accounts** and **Sign-in and devices** answer only the person who signed in, too. A key of
+  an account with `owner` can read the activity of the person, which names service
+  accounts that the person created or changed.
 - Everyone else gets the same `404` as for an account that does not exist,
   administrators too.
 
@@ -194,8 +202,10 @@ An account has one key at most.
   account keeps its access everywhere. Without `expiresAt`, the new key ends when the old
   one would have ended. If the key was replaced or removed meanwhile, the answer is `409`.
 - **Remove** ends the key. The account keeps its access, and it can get a new key later.
-  A key only for AI models is followed by another key only for AI models.
 - **Create** answers `409` if the account has a valid key already. Replace that one.
+
+A new key opens everything that `access` allows, also when the last key of the
+account was only for AI models.
 
 The next request with an old key is refused, and its live connections close.
 
@@ -230,6 +240,9 @@ an account. They remove its key instead.
 
 ### From the terminal
 
+These commands need the current account plugin. Update it for each profile with
+`cld plugins update account`.
+
 ```bash
 cld account service-accounts list
 cld account service-accounts remove-key <account-id> --yes
@@ -237,7 +250,7 @@ cld account service-accounts delete <account-id> --yes
 ```
 
 `list` also says when an administrator disabled an account, and prints the address of the
-page where the person creates an account with a key. `cld` creates neither an account nor a
+page where the person creates an account or a key. `cld` creates neither an account nor a
 key, because both need the confirmed browser sign-in.
 
 ### In your application
@@ -250,8 +263,8 @@ Core. In every other application, they throw an error:
 - `createApiToken()` and `replaceApiKey()` for an account that belongs to a person,
   also when its old key has expired
 
-The error says what your application does instead: send the person to **API
-keys** in their settings, or use
+The error says what your application does instead: send the person to **Service
+accounts** in their settings (`/me/service-accounts`), or use
 [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
 for the work of the application itself.
 
@@ -292,10 +305,10 @@ The person [creates it](#create-one) with `access: "own"`.
   statement adds the account together with them.
 - [Reader checks between applications](/en/docs/platform/app-to-app-queries) never
   name it. This does not mean that it may not read the object.
-- **API keys** in the settings lists only the keys that act with all rights of the
-  person, so its key is not among them.
-- The audit log has the entry `service_account_credential.create` with
-  `access: "own"`. The key of a person with all their rights has `access: "full"`.
+- When a person creates an account, the audit log has the entry
+  `service_account.create` with `access: "own"` or `access: "owner"`. A key has its
+  own entry `service_account_credential.create` with `access: "own"`. The key of a
+  person with all their rights has `access: "full"`.
 
 ### Add it to an object
 
@@ -866,9 +879,9 @@ resources where the account is eligible. The API refuses `access` and `scopes` w
 A new key never changes an existing one.
 
 A key of the organization does not work with the
-[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which so far accepts only keys
-that are limited to AI models. The administration no longer creates such keys for an account
-of the organization.
+[OpenAI-compatible API](/en/docs/ai/openai-compatible-api), which accepts only keys that are
+limited to AI models. Nobody can create such a key any more, neither for an account of the
+organization nor for one of a person.
 
 ## See every key and its owner
 
@@ -914,9 +927,10 @@ first one from the top of this table:
 `status` still says only whether the key was revoked, and `expiresAt` only when it ends. Do
 not decide from them whether a key works.
 
-People see the state of their own keys too, under **My account → API keys**, in
+People see the state of their own keys too, under
+**My account → Service accounts**, in
 `GET /api/me/service-accounts` and in `cld account service-accounts list`. If an
-administrator disabled the account of a key, the person reads "Account disabled". They can
+administrator disabled the account of a key, the person reads "Disabled". They can
 remove the key or delete the account, but only an administrator can enable the account. They do not learn which administrator it was.
 
 `state` does not know the [account categories](/en/docs/operations/account-categories): if
@@ -1040,7 +1054,8 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In another
+An API key at a resource keeps its binding to that resource. In Notebooks it
+also reaches the notebooks that were shared with its account. In another
 application it cannot create a resource at the top level and has no personal
 views.
 

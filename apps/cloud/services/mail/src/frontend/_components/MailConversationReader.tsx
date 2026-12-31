@@ -245,9 +245,11 @@ export default function MailConversationReader(props: {
           ?.focus(),
       );
   };
-  // All attachments of the conversation in reading order, so the Lightbox's arrows step through every one of them.
+  // All loaded attachments of the conversation in reading order, so the Lightbox's arrows step through every one of them.
   const conversationAttachments = createMemo(() =>
-    props.messages.flatMap((message) => message.attachments.map((attachment) => ({ messageId: message.id, attachment }))),
+    props.messages
+      .filter((message) => message.attachmentsState === "complete")
+      .flatMap((message) => message.attachments.map((attachment) => ({ messageId: message.id, attachment }))),
   );
   const [shownAttachment, setShownAttachment] = createSignal<number | null>(null);
   const lightboxItems = createMemo(() =>
@@ -960,7 +962,7 @@ export default function MailConversationReader(props: {
           messageSource={(messageId) => {
             const message = props.messages.find((candidate) => candidate.id === messageId);
             // A message whose text has not arrived yet is loaded by the composer, so the card never shows it empty.
-            return message && message.hydrationStatus === "complete" ? quoteOriginalOf(message, props.dateConfig) : null;
+            return message && ["body", "complete"].includes(message.hydrationStatus) ? quoteOriginalOf(message, props.dateConfig) : null;
           }}
           createNote={notes.create}
           onReconcile={props.onReconcileAfterWrite}

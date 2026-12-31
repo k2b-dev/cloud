@@ -659,7 +659,7 @@ export const CORE_SETTINGS = {
     label: "OpenAI-compatible API",
     default: false,
     description:
-      "Let people create personal models-only API keys. Keys use only models granted to their account. Checked on every request: turning this off stops existing keys too. Models without reference prices have no usage limit; only the rate limit and the concurrent request limit protect them.",
+      "Let external programs use AI models with a key that is only for AI models. Nobody can create such a key at the moment. A key uses only models granted to its person. Checked on every request: turning this off stops existing keys too. Models without reference prices have no usage limit; only the rate limit and the concurrent request limit protect them.",
   },
   // Default 4: one process runs at most 8 chat turns at once (AI_TURN_WORKER_CONCURRENCY in ai/runtime.ts), and this
   // synchronous API bypasses that queue, so one account may hold at most half of it. Typical clients need 1-2 (one

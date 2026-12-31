@@ -154,6 +154,7 @@ describe("the notes list", () => {
       direction: "desc",
       offset: 50,
       limit: 50,
+      locale: "en",
     });
     const html = await response.text();
     expect(html.match(/data-k2-part="Workspace"/g)).toHaveLength(1);

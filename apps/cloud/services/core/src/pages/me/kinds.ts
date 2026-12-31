@@ -7,7 +7,7 @@ export const ACCOUNT_KINDS = {
   device: { icon: "device-mobile-check", color: "#2563eb" },
   phone: { icon: "device-mobile", color: "#0284c7" },
   apiKey: { icon: "key", color: "#7c3aed" },
-  modelsKey: { icon: "sparkles", color: "#c026d3" },
+  serviceAccount: { icon: "robot", color: "#7c3aed" },
   group: { icon: "users", color: "#16a34a" },
   inheritedGroup: { icon: "git-branch", color: "#65a30d" },
   managedGroup: { icon: "user-shield", color: "#d97706" },

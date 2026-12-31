@@ -4,6 +4,7 @@ import type { Clicks } from "./clicks";
 import { afterAwake } from "./clock";
 import { addMonths, clamp, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import type { Editing } from "./editing";
+import { isOpenedByPage } from "./layers";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -172,7 +173,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || isOpenedByPage(event.target)) return;
     const done = () => {
       event.preventDefault();
       event.stopPropagation();

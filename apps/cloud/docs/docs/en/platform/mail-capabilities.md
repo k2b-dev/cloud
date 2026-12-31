@@ -207,6 +207,8 @@ attachments are not in the source:
   that the Mail list previews, and it leaves out the same small images as
   logos. Other small files, such as an SVG, stay in the source.
 - A file larger than 100 MiB, which `attachment.content.read` does not open.
+- An attachment that Mail has not loaded yet. It joins the source once it is
+  loaded.
 - An attachment of a message that is no longer in any folder.
 - An attachment of a message whose links and attachments the Mail reader
   does not open, because an enabled deny rule of the administrator matches

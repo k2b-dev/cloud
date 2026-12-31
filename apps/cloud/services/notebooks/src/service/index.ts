@@ -50,7 +50,6 @@ export const notebooksService = {
     list: async (config: {
       userId: string | null;
       serviceAccountId?: string | null;
-      boundNotebookId?: string | null;
       pagination?: PageParams;
       filter?: { query?: string };
     }): Promise<Paginated<notebooks.Notebook>> => {
@@ -58,7 +57,6 @@ export const notebooksService = {
       const result = await notebooks.list({
         userId: config.userId,
         serviceAccountId: config.serviceAccountId,
-        boundNotebookId: config.boundNotebookId,
         query: config.filter?.query,
         pagination: pageInfo ? { limit: pageInfo.perPage, offset: pageInfo.offset } : undefined,
       });

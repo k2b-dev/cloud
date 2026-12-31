@@ -111,7 +111,7 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     expect(response.status).toBe(201);
     return z.object({ access: GrantSchema }).parse(await response.json()).access;
   };
-  /** "Manage" for the account of an object. The route refuses it now, but an entry from before can still be there. */
+  /** "Manage" for the account of an object. The route refuses it, so the test writes it. */
   const grantFromBefore = async (headers: Record<string, string>, path: string, serviceAccountId: string) => {
     const send = (method: string, route: string, body: unknown) => request(headers, `${path}/access${route}`, method, body);
     const principal = { type: "service_account", serviceAccountId };
@@ -325,14 +325,28 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       });
     }
 
-    test(`${resource}: resource-bound credentials fail closed even with a plausible binding and an admin grant`, async () => {
+    test(`${resource}: the key of an object ${resource === "skills" ? "uses a shared Skill, but never manages or creates one" : "reaches no Project, even with a grant"}`, async () => {
       const person = await owner();
       const fixture = await create(resource, person.headers);
       const machine = await account("resource_bound", person.id, resource, fixture.id);
       const headers = await machine.token(["openid", "admin"]);
       await grantFromBefore(person.headers, fixture.path, machine.id);
-      expect((await request(headers, fixture.path)).status).toBe(404);
-      expect(await (await request(headers, `/${resource}`)).json()).toMatchObject({ [resource]: [] });
+      if (resource === "skills") {
+        // The entry with "Manage" counts as "Edit".
+        for (const [scopes, permission] of [
+          [["openid", "admin"], "write"],
+          [["openid", "read"], "read"],
+        ] as const) {
+          const response = await request(await machine.token([...scopes]), fixture.path);
+          expect(response.status).toBe(200);
+          expect((await readResource(response)).permission).toBe(permission);
+        }
+        expect((await request(await machine.token(["openid"]), fixture.path)).status).toBe(404);
+        expect((await mutate(resource, fixture, headers, "Machine HTTP write")).status).toBe(403);
+      } else {
+        expect((await request(headers, fixture.path)).status).toBe(404);
+        expect(await (await request(headers, `/${resource}`)).json()).toMatchObject({ [resource]: [] });
+      }
       expect((await request(headers, `${fixture.path}/access`)).status).toBe(resource === "skills" ? 403 : 404);
       expect((await request(headers, `/${resource}`, "POST", fields(resource))).status).toBe(403);
     });
@@ -397,6 +411,54 @@ suite("Project and Skill credential limits and manager eligibility", () => {
       });
     }
   }
+
+  test("a person shares a Skill with their own account through the API, and its key uses that Skill and nothing else", async () => {
+    const [anna, ben] = [await owner(), await owner()];
+    const [shared, other] = [await create("skills", ben.headers), await create("skills", anna.headers)];
+    const project = await create("projects", anna.headers);
+    const created = await serviceAccounts.createOwnOfPerson({ name: "Night work", userId: anna.id, createdBy: anna.id });
+    if (!created.ok) throw new Error(created.error.message);
+    accounts.push(created.data.id);
+    const issued = await serviceAccountCredentials.createApiToken({ serviceAccountId: created.data.id, name: "Key", scopes: null });
+    if (!issued.ok) throw new Error(issued.error.message);
+    const key = { authorization: `Bearer ${issued.data.token}` };
+    const share = (by: Record<string, string>, path: string, principal: unknown, permission: string) =>
+      request(by, `${path}/access`, "POST", { principal, permission });
+    const account = { type: "service_account", serviceAccountId: created.data.id };
+
+    // Ben manages the Skill, but Anna does not yet.
+    const refused = await share(ben.headers, shared.path, account, "write");
+    expect({ status: refused.status, body: await refused.json() }).toMatchObject({
+      status: 403,
+      body: { code: "ACCOUNT_OWNER_DOES_NOT_MANAGE" },
+    });
+    expect((await share(anna.headers, project.path, account, "read")).status).toBe(400);
+    const manage = await share(ben.headers, shared.path, { type: "user", userId: anna.id }, "admin");
+    expect(manage.status).toBe(201);
+    const EntrySchema = z.object({ access: z.object({ id: z.string() }) });
+    const annas = EntrySchema.parse(await manage.json()).access.id;
+    expect((await share(anna.headers, shared.path, account, "write")).status).toBe(201);
+
+    expect(await (await request(key, "/skills")).json()).toEqual({
+      skills: [expect.objectContaining({ id: shared.id, permission: "write" })],
+    });
+    expect((await readResource(await request(key, shared.path))).permission).toBe("write");
+    for (const path of [other.path, project.path]) expect((await request(key, path)).status).toBe(404);
+    expect(await (await request(key, "/projects")).json()).toEqual({ projects: [] });
+    for (const resource of ["projects", "skills"] as const)
+      expect((await request(key, `/${resource}`, "POST", fields(resource))).status).toBe(403);
+    // Management over HTTP stays with people, as for every other account.
+    expect((await mutate("skills", shared, key, "Machine HTTP write")).status).toBe(403);
+    expect((await request(key, `${shared.path}/access`)).status).toBe(403);
+    expect((await request(key, shared.path, "DELETE")).status).toBe(403);
+
+    expect((await request(ben.headers, `${shared.path}/access/${annas}`, "PATCH", { permission: "write" })).status).toBe(200);
+    expect((await request(key, shared.path)).status).toBe(404);
+    expect(await (await request(key, "/skills")).json()).toEqual({ skills: [] });
+    expect(await (await request(ben.headers, `${shared.path}/access`)).json()).toMatchObject({
+      access: expect.arrayContaining([expect.objectContaining({ principal: account, permission: "write", atRest: true })]),
+    });
+  });
 
   test("direct service paths require credential context for machine subjects and cap it on both resources", async () => {
     const person = await owner();

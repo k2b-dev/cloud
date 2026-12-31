@@ -467,8 +467,8 @@ too. Removing a key and deleting an account do not.
 
 OAuth access tokens, API keys, and Cloud app sessions cannot create these credentials.
 The account API answers `403` with `BROWSER_SIGN_IN_REQUIRED`. A background mandate
-cannot call the account API at all and gets `401`. Use a browser to create personal keys
-in **My account → API keys** (`/me/security?view=keys`) and passkeys in
+cannot call the account API at all and gets `401`. Use a browser to create keys
+in **My account → Service accounts** (`/me/service-accounts`) and passkeys in
 **My account → Sign-in and devices** (`/me/security`).
 
 An older or no longer valid browser sign-in returns `403` with
@@ -567,8 +567,8 @@ Send API keys and OAuth access tokens in the standard header:
 Authorization: Bearer <token>
 ```
 
-A personal API key can have models-only access (`access: "models"`). Such a
-key fails authentication on every route except the
+Older personal API keys can have models-only access. Nobody can create one any
+more. Such a key fails authentication on every route except the
 [OpenAI-compatible endpoint](/en/docs/ai/openai-compatible-api); it cannot
 reach Cloud tools or account self-service. Applications on an older
 `@k2b/cloud` version reject such a key as invalid.

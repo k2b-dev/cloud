@@ -712,8 +712,9 @@ offer after `cld login`; `cld` verifies every file against the served manifest. 
 ## Offer the OpenAI-compatible API
 
 In AI settings, enable `ai.openai_api_enabled` (**OpenAI-compatible API**) to
-let people create models-only personal API keys and use their granted Assistant
-chat models from external clients. It is off by default. Every request checks
+let external clients use the granted Assistant chat models of a person with a
+models-only personal API key. Nobody can create such a key at the moment, see
+[Connect a client](/en/docs/ai/openai-compatible-api#connect-a-client). It is off by default. Every request checks
 the switch, so turning it off stops new requests with existing keys too;
 provider calls already running continue.
 
@@ -730,9 +731,8 @@ supported fields and errors.
 
 ### Machine model clients
 
-A program without a person needs a personal key for AI models too. Administrators cannot
-create such a key for a service account of the organization. The key uses the models that
-its person may use, and the chat allowance of this person. See
+No new key opens this API for a program without a person either. Nobody can create a key only
+for AI models, also not an administrator for a service account of the organization. See
 [Connect a machine account](/en/docs/ai/openai-compatible-api#connect-a-machine-account).
 
 `ai.openai_api_max_concurrent_requests` applies per account across keys and

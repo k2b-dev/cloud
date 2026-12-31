@@ -26,8 +26,9 @@ out to many recipients filters them in one batched query.
 
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
-The OpenAI-compatible API accepts only personal keys for AI models. A program without a
-person needs [such a key](/en/docs/ai/openai-compatible-api#connect-a-machine-account) too.
+The [OpenAI-compatible API](/en/docs/ai/openai-compatible-api#connect-a-client) accepts only
+keys with the access **AI models only**. Nobody can create such a key any more, so no new key
+opens this API at the moment.
 
 ## Permission levels
 
@@ -123,7 +124,7 @@ and on the record of the person.
 An account that acts with all rights of a person, such as the account of a
 personal API key, carries a name that the person typed. The search leaves it out
 for active and ended keys, for every filter and in the total. People do not find
-their own keys here either; those stand under **My account → API keys**. Only
+their own keys here either; those stand under **My account → Service accounts**. Only
 administrators get these accounts, when they ask for them with
 `service_account_kinds=user_delegated`.
 

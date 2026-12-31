@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceWormhole } from "@/contracts";
+import type { SpaceItemDetail } from "@/frontend/[id]/_components/workspace/workspace-types";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import { buttonNamed, installV2Globals } from "./v2-dom";
 
@@ -69,20 +70,33 @@ const wormhole: SpaceWormhole = {
   updatedAt: now,
 };
 
+type Detail = Omit<typeof detail, "recurringContext"> & Pick<SpaceItemDetail, "recurringContext">;
 /** The item whose menu the next call opens. */
-let shownDetail = detail;
+let shownDetail: Detail = detail;
 let asked = "";
+/** The requests that left the page: what was deleted, by its path. */
+const sent: unknown[] = [];
 
 let answer: () => Response = () => new Response(null, { status: 500 });
 if (!isServer) {
-  const send = async () => answer();
+  const send = async (request: unknown) => {
+    sent.push(request);
+    return answer();
+  };
   mock.module("@/api/client", () => ({
-    apiClient: { [":id"]: { items: { [":itemId"]: { $delete: send, wormholes: { [":wormholeId"]: { $post: send } } } } } },
+    apiClient: {
+      [":id"]: {
+        items: {
+          [":itemId"]: { $delete: send, recurrence: { remove: { $post: send } }, wormholes: { [":wormholeId"]: { $post: send } } },
+        },
+      },
+    },
   }));
 }
 
 /** Opens the item, takes the menu entry that starts with `entry`, and returns what the page heard, in order. */
 const leave = async (entry: string, confirm?: string) => {
+  sent.length = 0;
   const dom = createDomTestHarness();
   dom.root.className = "k2b-ui";
   installV2Globals(dom);
@@ -114,9 +128,9 @@ const leave = async (entry: string, confirm?: string) => {
     row.click();
     await Bun.sleep(20);
     if (confirm) {
-      const question = dom.document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+      const question = dom.document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')!;
       asked = question.textContent ?? "";
-      [...question.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === confirm)!.click();
+      [...question.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim().startsWith(confirm))!.click();
       await Bun.sleep(20);
     }
     return heard;
@@ -153,20 +167,65 @@ describe("an item that leaves the Space from its detail", () => {
     }
   });
 
-  test("deleting an event changed on its own asks about only this one", async () => {
-    shownDetail = {
+  const recurrenceId = "2026-10-05T09:00:00.000Z";
+  /** An event that was changed on its own is an item; one as the series has it opens the series' item with its date. */
+  const events = {
+    "changed on its own": {
       ...detail,
       item: {
         ...item,
         startsAt: "2026-10-05T11:00:00.000Z",
         endsAt: "2026-10-05T12:00:00.000Z",
         recurringEventId: "Series",
-        recurrenceId: "2026-10-05T09:00:00.000Z",
+        recurrenceId,
       },
-    };
+    },
+    "as the series has it": {
+      ...detail,
+      item: {
+        ...item,
+        id: "Series",
+        startsAt: "2026-09-28T09:00:00.000Z",
+        endsAt: "2026-09-28T10:00:00.000Z",
+        recurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-09-28T09:00:00.000Z", exdate: [] },
+      },
+      recurringContext: {
+        seriesItemId: "Series",
+        recurrenceId,
+        startsAt: recurrenceId,
+        endsAt: "2026-10-05T10:00:00.000Z",
+        allDay: false,
+        isOverride: false,
+      },
+    },
+  } satisfies Record<string, Detail>;
+  const param = { id: "Space1", itemId: "Series" };
+  for (const [kind, shown] of Object.entries(events))
+    for (const { choice, request } of [
+      { choice: "This occurrence", request: { param, json: { recurrenceId, scope: "this" } } },
+      { choice: "This and future", request: { param, json: { recurrenceId, scope: "following" } } },
+      { choice: "Entire series", request: { param } },
+      { choice: "Cancel", request: undefined },
+    ])
+      test(`deleting an event ${kind} asks which ones go: "${choice}"`, async () => {
+        shownDetail = shown;
+        answer = () => Response.json({ removed: true, seriesDeleted: false });
+        try {
+          const heard = await leave("Delete item", choice);
+          expect(asked).toContain("Delete recurring event");
+          expect(asked).toContain("Only the event on Oct 5, 2026 goes away. All others stay.");
+          expect(sent).toEqual(request ? [request] : []);
+          expect(heard).toEqual(request ? ["detail null", "view+detail"] : []);
+        } finally {
+          shownDetail = detail;
+        }
+      });
+
+  test("an event that the server does not know any more stays open", async () => {
+    shownDetail = events["as the series has it"];
+    answer = () => Response.json({ message: "Item not found" }, { status: 404 });
     try {
-      await leave("Delete item", "Cancel");
-      expect(asked).toContain("Only this event is deleted. The other events of the series stay.");
+      expect(await leave("Delete item", "This occurrence")).toEqual([]);
     } finally {
       shownDetail = detail;
     }

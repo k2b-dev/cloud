@@ -6,7 +6,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { apiClient } from "@/api/client";
 import { hexColor } from "@/frontend/lib/color";
 import type { OverviewView, OverviewWork } from "@/overview-contracts";
-import { overviewMessages } from "../frontend/overview-messages";
+import { workMessages } from "../frontend/work-messages";
 import { saveCompletion } from "./completion";
 import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
@@ -62,7 +62,7 @@ const VIEWS = ["mine", "today", "upcoming"] as const;
  */
 export default function MyTasks(props: Props) {
   const locale = useLocale();
-  const o = overviewMessages.resolve([locale()]).t;
+  const o = workMessages.resolve([locale()]).t;
   const t = myTasksMessages.resolve([locale()]).t;
   const retryToast = createRetryToasts();
   const [view, setView] = createSignal<OverviewView>(props.initialView);

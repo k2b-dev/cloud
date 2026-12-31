@@ -1,4 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
+import { PERSON_SERVICE_ACCOUNTS_PAGE } from "@k2b/cloud/contracts";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import {
   type Action,
@@ -22,14 +23,14 @@ import {
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import type { AccountUserView } from "./account-view";
 import { type AccountMessages, accountMessages } from "./messages";
-import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH } from "./paths";
+import { ACCOUNT_ACTIVITY_PATH } from "./paths";
 
 export const changeAccountPicture = async (name: string, t: AccountMessages) => {
   const picture = await importOnDemand(() => import("./change-account-picture"));
   await picture?.changeAccountPicture(name, t);
 };
 
-export type AccountTab = "profile" | "security" | "notifications" | "activity" | "keys";
+export type AccountTab = "profile" | "security" | "notifications" | "activity" | "service-accounts";
 export const sideWidth = { min: 300, default: 360 };
 
 export const useAccountMessages = () => {
@@ -69,7 +70,7 @@ export default function AccountWorkspace(props: {
     { id: "security", icon: "shield-lock", label: t().securityAndDevices, href: "/me/security", terms: t().searchSecurity },
     { id: "notifications", icon: "bell", label: t().notifications, href: "/me/notifications", terms: t().searchNotifications },
     { id: "activity", icon: "history", label: t().activity, href: ACCOUNT_ACTIVITY_PATH, terms: t().openApprovals },
-    { id: "keys", icon: "key", label: t().apiKeys, href: ACCOUNT_KEYS_PATH, terms: t().searchKeys },
+    { id: "service-accounts", icon: "robot", label: t().serviceAccounts, href: PERSON_SERVICE_ACCOUNTS_PAGE, terms: t().searchKeys },
   ]);
   const groups = createMemo<NavGroup[]>(() => {
     const items = areas().map(({ label, icon, href, id }) => ({
@@ -79,7 +80,7 @@ export default function AccountWorkspace(props: {
       current: id === props.place,
       count: id === "activity" ? props.waiting || undefined : undefined,
     }));
-    return [{ items: items.slice(0, -1) }, { items: items.slice(-1) }];
+    return [{ items }];
   });
   const results = createMemo(() =>
     [

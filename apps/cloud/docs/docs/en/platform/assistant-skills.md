@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-12-28
+updated: 2026-12-31
 ---
 
 # Ship Assistant Skills
@@ -206,9 +206,20 @@ An app Skill is offered to a person who may open the app, according to its acces
 - Without either declaration, everyone who is signed in can use them.
 
 Cloud installs each new app Skill with `read` access for all signed-in
-accounts, within this audience. An administrator can still give a specific
-person, group, or service account access; such a grant does not depend on the
-app's audience. Like every Skill, an app Skill can be turned off personally.
+accounts, within this audience. The exception is an account of a person that has
+rights of its own. It reads an app Skill only after somebody shares that Skill with it.
+
+An administrator can still give a specific person, group, or service account
+access. Such a grant does not depend on the app's audience. Cloud refuses it
+with `403` for two sorts of accounts:
+
+- **An account of a person that has rights of its own**, unless its owner manages the
+  Skill through a grant. Being an administrator is not enough. See
+  [Share a Skill with a service account of a person](/en/docs/ai/files-projects-and-personalization#share-a-skill-with-a-service-account-of-a-person).
+- **The [account with which an app itself signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in).**
+  It uses only the Skills that apps bring along.
+
+Like every Skill, an app Skill can be turned off personally.
 
 A Skill does not need a user. A service account of the organization
 counts as signed in but has no roles: it can
@@ -220,7 +231,9 @@ Skills of every app they may enter, not only of the app that owns the object. Wi
 an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
 requires app access and a Skill grant: one with the account of the key, or the
 audience of an app that is open to every signed-in caller. Broker access allows
-reads only and does not extend to Projects or user-owned Skills. Skill HTTP
+reads only and does not extend to Projects or to Skills of people. The key of an
+object uses a Skill of a person when it is shared with its account, with `write` at
+most. The account with which an app itself signs in never does. Skill HTTP
 management requires a user-backed actor and Core app access; see
 [Skill access](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 

@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import type { Provider } from "@k2b/nessi";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
-import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../../src/runtime/clients";
@@ -22,7 +21,6 @@ import { createAccess } from "../../src/server/services/access";
 import { accounts } from "../../src/services/accounts";
 import { serviceAccountCredentials } from "../../src/services/service-account-credentials";
 import { serviceAccounts } from "../../src/services/service-accounts";
-import { session } from "../../src/services/session";
 import { createTestBrowserSignIn } from "../../src/services/session/session.test-fixture";
 import { coreSettings } from "../../src/services/settings/api";
 
@@ -120,8 +118,8 @@ suite("models-only API identity and inference boundaries", () => {
       const headers = { authorization: `Bearer ${models.data.token}`, "content-type": "application/json" };
       for (const [method, path] of [
         ["GET", "/api/me"],
-        ["POST", "/api/me/api-keys"],
-        ["DELETE", `/api/me/api-keys/${models.data.credential.id}`],
+        ["POST", "/api/me/service-accounts"],
+        ["DELETE", `/api/me/service-accounts/${models.data.credential.serviceAccountId}`],
         ["GET", "/api/ai/status"],
         ["GET", "/api/ai/approval-preferences"],
         ["POST", "/api/mcp/v1"],
@@ -195,45 +193,6 @@ suite("models-only API identity and inference boundaries", () => {
     } finally {
       await coreSettings.set("ai.openai_api_enabled", enabled);
       await sql`DELETE FROM ai.inference_calls WHERE user_id=${id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id=${id}::uuid`;
-    }
-  });
-  test("personal key creation requires the switch and a direct browser actor", async () => {
-    const id = crypto.randomUUID();
-    const enabled = await coreSettings.get<boolean>("ai.openai_api_enabled");
-    await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${id}::uuid,${`mint-${id}`},'local','user')`;
-    const { api } = createCoreApiRouter({
-      notifications: {
-        sendMagicLink: unusedNotification,
-        sendIpaLoginHint: unusedNotification,
-        sendPasswordReset: unusedNotification,
-        sendNewBrowserSignIn: async () => {},
-      },
-    });
-    const router = new Hono<AuthContext>()
-      .post("/issue", async (c) => c.json({ token: await session.create(c, id, { method: "password", notify: async () => {} }) }))
-      .route("/api", api);
-    try {
-      const sessionBody = z.object({ token: z.string() }).parse(await (await router.request("/issue", { method: "POST" })).json());
-      await sql`UPDATE auth.session_families SET legal_pending=false WHERE user_id=${id}::uuid`;
-      const create = () =>
-        router.request("/api/me/api-keys", {
-          method: "POST",
-          headers: { cookie: `session_token=${sessionBody.token}`, "content-type": "application/json" },
-          body: JSON.stringify({ name: "Models", access: "models" }),
-        });
-      await coreSettings.set("ai.openai_api_enabled", false);
-      const disabled = await create();
-      expect(disabled.status).toBe(403);
-      expect((await disabled.json()).message).toBe(
-        "Models-only API keys are turned off. An administrator can turn on the OpenAI-compatible API in the AI settings.",
-      );
-      await coreSettings.set("ai.openai_api_enabled", true);
-      const allowed = await create();
-      expect(allowed.status).toBe(201);
-      expect(await allowed.json()).toMatchObject({ credential: { scopes: ["ai:inference"] } });
-    } finally {
-      await coreSettings.set("ai.openai_api_enabled", enabled);
       await sql`DELETE FROM auth.users WHERE id=${id}::uuid`;
     }
   });

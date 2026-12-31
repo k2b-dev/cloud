@@ -14,9 +14,8 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Lexer, Marked } = await import("marked");
 const { LocaleProvider } = await import("../intl/locale");
 const { default: MarkdownView, renderSafeMarkdown } = await import("./MarkdownView");
-const { MARKDOWN_CALLOUT_CLASSES, markdownInfoBlocks, renderMarkdownInfoBlock, scanMarkdownInfoBlock } = await import(
-  "./markdown-info-blocks"
-);
+const { findMarkdownInfoBlocks, MARKDOWN_CALLOUT_CLASSES, markdownInfoBlocks, renderMarkdownInfoBlock, scanMarkdownInfoBlock } =
+  await import("./markdown-info-blocks");
 
 const view = (markdown: string, locale?: string) =>
   renderToString(() =>
@@ -233,5 +232,242 @@ describe("MarkdownView info blocks", () => {
     expect(markdownInfoBlocks({ locale: "de-x-private" })).toBe(markdownInfoBlocks({ locale: "de" }));
     expect(markdownInfoBlocks({ locale: "en-x-000001" })).toBe(markdownInfoBlocks({ locale: "en" }));
     expect(markdownInfoBlocks({ locale: "de" })).not.toBe(markdownInfoBlocks({ locale: "en" }));
+  });
+});
+
+/** What stands in the icon's place, the tone, and the visible heading of the only block. */
+const look = (html: string) => ({
+  icon: html.match(/<svg[^>]*>(.*?)<\/svg>/)?.[1],
+  tone: html.match(/<aside [^>]*data-tone="([^"]*)"/)?.[1],
+  title: html.match(/<p class="k2b-notice-card__title">(.*?)<\/p>/)?.[1],
+});
+
+describe("Info blocks in the form of a quote", () => {
+  test("the five types look exactly as in the older form, in any letter case", () => {
+    for (const [type] of types)
+      for (const locale of ["en", "de"])
+        for (const word of [type, type.toUpperCase(), `${type}|50`])
+          for (const title of ["", " Before <deleting>"]) {
+            const old = `:::${type}${title}\nBack up **first**.\n\n- one\n:::`;
+            expect(renderSafeMarkdown(`> [!${word}]${title}\n> Back up **first**.\n>\n> - one`, { locale })).toBe(
+              renderSafeMarkdown(old, { locale }),
+            );
+          }
+  });
+
+  test("tip, important, and caution have their own look; every other word is gray with a bookmark", () => {
+    const seen = (word: string, locale = "en") => look(renderSafeMarkdown(`> [!${word}]\n> Body`, { locale }));
+    expect(seen("TIP")).toMatchObject({ tone: "success", title: "Tip" });
+    expect(seen("Important")).toMatchObject({ tone: "important", title: "Important" });
+    expect(seen("caution")).toMatchObject({ tone: "danger", title: "Caution" });
+    expect(["tip", "important", "caution"].map((word) => seen(word, "de").title)).toEqual(["Tipp", "Wichtig", "Vorsicht"]);
+    const recipe = seen("recipe");
+    expect(recipe).toMatchObject({ tone: "neutral", title: "Recipe" });
+    expect(recipe.icon).toContain("M18 7v14l-6 -4l-6 4v-14");
+    for (const [word, title] of [
+      ["constructor", "Constructor"],
+      ["straße im Ort", "Straße im Ort"],
+      ["übung_2-b", "Übung_2-b"],
+      ["7 days", "7 days"],
+      ["नमस्ते", "नमस्ते"],
+      ["料理", "料理"],
+    ] as const)
+      expect(seen(word), word).toEqual({ ...recipe, title });
+    // Caution has the icon of danger; every other pair differs.
+    expect(seen("caution").icon).toBe(seen("danger").icon);
+    expect(new Set([...types.map(([type]) => type), "tip", "important", "recipe"].map((word) => seen(word).icon)).size).toBe(8);
+    // A title takes the name's place.
+    expect(look(renderSafeMarkdown("> [!recipe] Pancakes & <jam>\n> Mix."))).toEqual({ ...recipe, title: "Pancakes &amp; &lt;jam&gt;" });
+  });
+
+  test("a word has up to 60 letters, digits, spaces, hyphens, and underscores", () => {
+    const composed = "é".repeat(60);
+    for (const word of ["a", "a".repeat(60), composed, composed.normalize("NFD"), "𝒜".repeat(60)])
+      expect(scanMarkdownInfoBlock(`> [!${word}]`), word).not.toBeNull();
+    for (const word of [
+      "",
+      " ",
+      "a".repeat(61),
+      "é".repeat(61),
+      "🍰",
+      "a🍰",
+      "-a",
+      "_a",
+      " a",
+      "a.b",
+      "a/b",
+      "a:b",
+      "a[b",
+      "a<b",
+      'a"b',
+      "a\\b",
+    ])
+      expect(scanMarkdownInfoBlock(`> [!${word}] Title\n> Body`), word).toBeNull();
+  });
+
+  test("a width and other additions neither show nor belong to the word", () => {
+    const plain = renderSafeMarkdown("> [!recipe] Pancakes\n> Mix.");
+    for (const head of [
+      "[!recipe|1]",
+      "[!recipe|100]",
+      "[!recipe|0]",
+      "[!recipe|101]",
+      "[!recipe|50|50]",
+      "[!recipe|wide]",
+      "[!recipe]-",
+      "[!recipe]+",
+    ])
+      expect(renderSafeMarkdown(`> ${head} Pancakes\n> Mix.`), head).toBe(plain);
+  });
+
+  test("everything else stays the quote it was", () => {
+    const plain = new Marked();
+    const blocks = new Marked(markdownInfoBlocks());
+    for (const source of [
+      "> [!recipe](https://example.com)",
+      "> [!recipe][name]\n\n[name]: https://example.com",
+      "> [!recipe]: https://example.com\n> Text",
+      "> [![Photo](https://example.com/a.png)](https://example.com)\n> Text",
+      "> ![Photo](https://example.com/a.png)",
+      "> [!recipe]Pancakes",
+      "> \\[!recipe] Pancakes",
+      "> [ !recipe] Pancakes",
+      "> [!recipe\n> ] Pancakes",
+      "> Text\n> [!recipe] Pancakes",
+      ">\n> [!recipe] Pancakes",
+      ">     [!recipe] Code",
+      "    > [!recipe] Code",
+      "> > [!recipe] Pancakes\n> > Mix.",
+      "- item\n  > [!recipe] Pancakes\n  > Mix.",
+      "- > [!recipe] Pancakes",
+      "```\n> [!recipe] Pancakes\n```",
+      "<div>\n> [!recipe] Pancakes\n</div>",
+      "[!recipe] Pancakes",
+    ])
+      expect(blocks.parse(source), source).toBe(plain.parse(source) as string);
+  });
+
+  test("a block goes as far as its quote, with lazy lines, and needs no blank line before it", () => {
+    expect(scanMarkdownInfoBlock("> [!recipe] Pancakes\n> Mix\nand bake.\n\nAfter")).toEqual({
+      type: "note",
+      word: "recipe",
+      title: "Pancakes",
+      body: "Mix\nand bake.",
+      length: "> [!recipe] Pancakes\n> Mix\nand bake.\n".length,
+      closed: true,
+    });
+    for (const source of [">[!recipe] Pancakes\n>Mix.", ">\t[!recipe]\tPancakes\n>\tMix.", "   > [!recipe]  Pancakes  \n> Mix."])
+      expect(scanMarkdownInfoBlock(source), source).toMatchObject({
+        word: "recipe",
+        title: "Pancakes",
+        body: expect.stringMatching(/^ *Mix\.$/),
+      });
+    expect(renderSafeMarkdown("Intro\n> [!recipe]\n> Mix.\n\nOutro")).toBe(
+      `<p>Intro</p>\n${renderMarkdownInfoBlock({ type: "note", word: "recipe", bodyHtml: "<p>Mix.</p>\n" })}<p>Outro</p>\n`,
+    );
+    // Two quotes without a blank line between them are one quote in Markdown.
+    expect(renderSafeMarkdown("> [!recipe]\n> Mix.\n> [!tip]\n> Rest.").match(/<aside /g)).toHaveLength(1);
+    expect(renderSafeMarkdown("> [!recipe]\n> > Quoted\n>\n> ```\n> > code\n> ```")).toContain(
+      "<blockquote>\n<p>Quoted</p>\n</blockquote>\n<pre><code>&gt; code\n</code></pre>",
+    );
+    expect(renderSafeMarkdown("> [!recipe]")).toBe(renderMarkdownInfoBlock({ type: "note", word: "recipe", bodyHtml: "" }));
+  });
+
+  test("a quote inside a block keeps its text when a line without a sign goes on with it", () => {
+    for (const [lines, body, bodyHtml] of [
+      [
+        ["> > First words", "> > second line", "last line"],
+        "> First words\n> second line\nlast line",
+        "<blockquote>\n<p>First words\nsecond line\nlast line</p>\n</blockquote>\n",
+      ],
+      [
+        ["> > First words", "> > > second line", "> > > third line", "last line", "> Below"],
+        "> First words\n> > second line\n> > third line\nlast line\nBelow",
+        "<blockquote>\n<p>First words</p>\n<blockquote>\n<p>second line\nthird line\nlast line\nBelow</p>\n</blockquote>\n</blockquote>\n",
+      ],
+    ] as const) {
+      const source = ["> [!note] Call", ...lines].join("\n");
+      expect(scanMarkdownInfoBlock(source)?.body).toBe(body);
+      expect(renderSafeMarkdown(source)).toBe(renderMarkdownInfoBlock({ type: "note", word: "note", title: "Call", bodyHtml }));
+    }
+  });
+
+  test("a word or a title adds no HTML, whatever it holds", () => {
+    const hostile = [
+      '"><img src=x onerror=alert(1)>',
+      "' onmouseover='alert(1)",
+      '<svg class="k2b-callout__icon" onload=alert(1)><path d="M0 0"/></svg>',
+      '<aside data-tone="danger" data-color="red">',
+      "\u202e\u2066[!danger]\u2069",
+      `<${"b".repeat(10_000)}>`,
+    ];
+    const shape = (html: string) => html.replace(/>[^<]*</g, "><");
+    const expected = shape(renderSafeMarkdown("> [!recipe] Title\n> Body"));
+    for (const text of hostile) {
+      expect(shape(renderSafeMarkdown(`> [!recipe] ${text}\n> Body`)), text).toBe(expected);
+      if (!/[[\]]/.test(text)) expect(shape(renderSafeMarkdown(`> [!recipe|${text}] Title\n> Body`)), text).toBe(expected);
+      expect(renderSafeMarkdown(`> [!${text}] Title\n> Body`), text).not.toContain("<aside");
+      // Who calls the renderer with words of its own gets the same protection.
+      expect(shape(renderMarkdownInfoBlock({ type: "note", word: text, title: "Title", bodyHtml: "<p>Body</p>\n" })), text).toBe(expected);
+      expect(shape(renderMarkdownInfoBlock({ type: "note", word: text, bodyHtml: "<p>Body</p>\n" })), text).toBe(expected);
+    }
+  });
+
+  test("the finder reports every block that is drawn, in both forms, with its place in the source", () => {
+    const source = [
+      "# Title",
+      ":::info Old",
+      "> [!inside] stays a quote",
+      ":::",
+      "> [!recipe] Pancakes",
+      "> Mix.",
+      "",
+      "- item",
+      "",
+      "  > [!nested]",
+      "",
+      "> plain quote",
+      "",
+      "Text",
+      ">[!tip]",
+      "lazy",
+      "",
+      "```",
+      "> [!code]",
+      "```",
+    ];
+    for (const lineEnd of ["\n", "\r\n"]) {
+      const text = source.join(lineEnd);
+      const found = findMarkdownInfoBlocks(text);
+      expect(
+        found.map(({ from, length }) =>
+          text
+            .slice(from, from + length)
+            .trimEnd()
+            .split(lineEnd),
+        ),
+      ).toEqual([source.slice(1, 4), source.slice(4, 6), source.slice(14, 16)]);
+      for (const { from, ...block } of found) expect(scanMarkdownInfoBlock(text.slice(from))).toEqual(block);
+      expect(renderSafeMarkdown(text).match(/<aside /g)).toHaveLength(found.length);
+    }
+    expect(findMarkdownInfoBlocks("> quote\n\nText")).toEqual([]);
+  });
+
+  test("long and repeated openers take linear time", () => {
+    for (const source of [
+      "> [!".repeat(5_000),
+      "> [!\n".repeat(4_000),
+      "> [!a]\n".repeat(3_000),
+      `> [!${"a".repeat(20_000)}]`,
+      `> [!a|${"|".repeat(20_000)}]`,
+      `> [!a]${" ".repeat(20_000)}x`,
+      "> [!a] b\n> c\n\n".repeat(1_500),
+      "[".repeat(20_000),
+    ]) {
+      const started = performance.now();
+      findMarkdownInfoBlocks(source);
+      scanMarkdownInfoBlock(source);
+      expect(performance.now() - started, source.slice(0, 20)).toBeLessThan(1_000);
+    }
   });
 });
