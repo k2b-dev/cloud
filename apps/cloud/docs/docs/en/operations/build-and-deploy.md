@@ -248,7 +248,8 @@ carry Core's registered release. URLs stay the same across restarts, and all
 applications use the same shared stylesheet URLs. Core's `/branding/favicon`
 keeps its unversioned URL.
 
-Core's icon stylesheet references each Tabler WOFF2 file of the icon preset at
+Core's icon stylesheet and the stylesheet of the Code page kit reference each
+Tabler WOFF2 file of the icon preset at
 `/public/fonts/tabler-icons-<sha256>.woff2`. The font is divided into about
 fifty files, and a browser loads only those whose icons a page shows. The
 stylesheet itself holds a small font with empty glyphs, so the place of an icon
@@ -262,10 +263,13 @@ need, so an icon that a person first meets without a network still appears. A
 page that did not come through the worker, such as the very first one, loads
 these files itself, because WebKit does not ask the worker for its fonts.
 
-The unversioned `/public/tabler-icons.woff2` holds the complete font, and the
-verified catalog excludes it. A browser asks for it only when a versioned file
-fails: a page that stays open across an update may ask for a file that the new
-version no longer has.
+`/public/fonts/tabler-icons-complete.woff2` holds the complete font under the
+same address in every version. A browser asks for it only when a versioned file
+fails: a Cloud page or a Code page that stays open across an update may ask for
+a file that the new version no longer has. Styles that a browser kept from an
+older version name `/public/tabler-icons.woff2`, which holds the same font.
+Core serves both with `no-cache` and an ETag, and the verified catalog excludes
+them.
 
 In production, these files use `immutable` only when the requested version
 matches the serving process's version. Other requests use `no-cache` with an

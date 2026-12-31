@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser } from "playwright";
 import { launchBrowser, settled } from "../../../../../packages/ui/test/browser";
+import { lateIcons, showIcons, versionedIconFont } from "./icon-font.test-fixture";
 import { buildTablerIconAssets } from "./tabler-assets";
 
 let output: string | undefined;
@@ -98,3 +99,32 @@ for (const [device, width] of [
     }
   });
 }
+
+test("a page that stays open while an update removes its font files still shows icons for the first time", async () => {
+  const page = await browser.newPage();
+  let updated = false;
+  const asked: string[] = [];
+  await page.route("http://font-box.test/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith(".css")) return route.fulfill({ contentType: "text/css", body: css });
+    if (!path.endsWith(".woff2"))
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><link rel="stylesheet" href="/tabler.css"><i class="ti ti-home"></i>',
+      });
+    if (updated) asked.push(path);
+    if (updated && versionedIconFont.test(path)) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ contentType: "font/woff2", path: join(output!, path.slice("/public/".length)) });
+  });
+  try {
+    await page.goto("http://font-box.test/");
+    await page.evaluate(() => document.fonts.ready);
+    updated = true;
+    expect(await showIcons(page, lateIcons)).toEqual(lateIcons.map(() => true));
+    // Its own files were gone, so this page did not have the icons from before.
+    expect(asked.filter((path) => versionedIconFont.test(path)).length).toBeGreaterThan(1);
+    expect(asked).toContain("/public/fonts/tabler-icons-complete.woff2");
+  } finally {
+    await page.close();
+  }
+}, 30_000);

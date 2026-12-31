@@ -19,6 +19,11 @@ export const iconSheet = (base = "/icon-font/"): string => preset().replace(font
 /** The file on disk for an address of `iconSheet`. */
 export const iconFontFile = (pathname: string): string => resolve(dist, basename(pathname));
 
-/** The icon stylesheet with every font file in it, for a page that no server answers. */
+/**
+ * The icon stylesheet with every font file in it, for a page that no server answers. It leaves out the complete font,
+ * the second source of every part, because a part inside the stylesheet is never missing.
+ */
 export const inlineIconSheet = (): string =>
-  preset().replace(fontAddress, (_, _quote, file) => `url(data:font/woff2;base64,${readFileSync(iconFontFile(file)).toString("base64")})`);
+  preset()
+    .replace(/,url\(\.\/tabler-icons-complete\.woff2\)format\(woff2\)/g, "")
+    .replace(fontAddress, (_, _quote, file) => `url(data:font/woff2;base64,${readFileSync(iconFontFile(file)).toString("base64")})`);

@@ -81,7 +81,17 @@ test("standalone production page serves localized SSR and local assets without c
       expect(css.status).toBe(200);
       expect(css.headers.get("content-type")).toContain("text/css");
       expect(css.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-      expect(await css.text()).toContain(".k2-ui");
+      const styles = await css.text();
+      expect(styles).toContain(".k2-ui");
+      // The page waits for its stylesheet, so each part of the icon font is a file that loads with the first icon it draws.
+      const icons = new Set([...styles.matchAll(/url\(\.\/(tabler-icons-[^)]+\.woff2)\)/g)].map((match) => match[1]!));
+      expect(icons.size).toBeGreaterThan(40);
+      for (const icon of icons) {
+        const font = await local(`/assets/${icon}`);
+        expect(font.status, icon).toBe(200);
+        expect(font.headers.get("content-type"), icon).toBe("font/woff2");
+        await font.body?.cancel();
+      }
       const prefix = html.match(/data-ssr-assets="([^"<>]+)"/)?.[1];
       expect(prefix).toMatch(/^\/_ssr\/[a-z0-9]+$/);
       const scripts = [...html.matchAll(/data-id="([a-z0-9]+)"/g)].map((match) => `${prefix}/${match[1]}.js`);

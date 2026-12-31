@@ -14,6 +14,7 @@ const about: Record<string, string> = {
   "packages/ui/src/icons/tabler-filled-aliases.test.ts": "compares code points with Tabler's sheet",
   "apps/cloud/services/core/scripts/tabler-assets.test.ts": "tests what Core serves",
   "apps/cloud/services/core/scripts/tabler-font.browser.test.ts": "tests what Core serves",
+  "apps/cloud/services/core/scripts/icon-font.test-fixture.ts": "takes away the font files that an update replaces",
   "apps/tools/src/tools/pdf/pdf.browser.test.ts": "embeds a font file in a PDF",
 };
 

@@ -563,7 +563,8 @@ branch:
   icons a page shows. A page of a test serves all of them, as Core does:
   `iconSheet()` from `packages/ui/test/icon-font.ts` is the stylesheet with the
   files below `/icon-font/`, and `iconFontFile(pathname)` answers such an
-  address. A page from `setContent` takes `inlineIconSheet()`. The
+  address. A page from `setContent` takes `inlineIconSheet()`, which leaves out
+  the complete font that every face names as its second source. The
   `test-icon-font` rule reports a test that serves only one of the files, or
   the undivided font of the npm package.
 - Playwright's WebKit on Linux can stop a video for good when `play()` arrives

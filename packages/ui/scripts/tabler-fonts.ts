@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { codeRanges, emptyFont } from "./empty-font";
 
 const WEBFONT = "@tabler/icons-webfont/dist/tabler-icons-outline.min.css";
 const EMPTY_FONT = "data:font/ttf;base64,";
+/** Every icon in one file. Its name is the same in every version, so an address with this name lasts. */
+const COMPLETE_FONT = "tabler-icons-complete.woff2";
 
 /**
  * Tabler's outline icons under the family name `tabler-icons`, which applications name in their own styles. Newer
@@ -60,6 +62,10 @@ export function emptyIconFace(css: string): string {
  * files as data URLs, which turns the split fonts of Tabler 3.50 into a megabyte of blocking CSS, so the fonts are
  * copied here and reach the bundler only as external files. `webfont` is the Tabler stylesheet that the preset's
  * `@import` names.
+ *
+ * A page asks for a part when it first shows an icon from it. If the page stayed open while its site was updated, the
+ * part of its version may be gone by then. So every face names the complete font as its second source, which a browser
+ * asks for only when the part is missing.
  */
 export async function buildTablerPreset(outdir: string, webfont = Bun.resolveSync(WEBFONT, import.meta.dir)): Promise<void> {
   const source = await readFile(resolve(import.meta.dir, "../src/icons/tabler.css"), "utf8");
@@ -73,8 +79,9 @@ export async function buildTablerPreset(outdir: string, webfont = Bun.resolveSyn
     const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
     const filename = `${basename(path, ".woff2").replaceAll(".", "-")}-${hash}.woff2`;
     await writeFile(resolve(outdir, filename), bytes);
-    css = css.replaceAll(`url(${font})`, `url(./${filename})`);
+    css = css.replaceAll(`url(${font})format("woff2")`, `url(./${filename})format("woff2"),url(./${COMPLETE_FONT})format("woff2")`);
   }
+  await copyFile(resolve(dirname(webfont), `fonts/${basename(webfont, ".min.css")}.woff2`), resolve(outdir, COMPLETE_FONT));
 
   const work = await mkdtemp(join(tmpdir(), "k2b-ui-tabler-"));
   try {

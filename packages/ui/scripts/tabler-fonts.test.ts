@@ -113,28 +113,34 @@ test("writes one content-named font file per face and never inlines a font", asy
   const root = await mkdtemp(join(tmpdir(), "k2b-ui-tabler-fonts-"));
   try {
     for (const [version, css, files] of [
-      ["3.48", v348, ["tabler-icons.woff2", "tabler-icons.woff", "tabler-icons.ttf"]],
+      ["3.48", v348, ["tabler-icons.woff2"]],
       ["3.50", v350, ["tabler-icons.core.woff2", "tabler-icons.numbers.woff2"]],
       ["3.61", v361, ["tabler-icons-outline.core.woff2", "tabler-icons-outline.numbers.woff2"]],
     ] as const) {
+      const sheet = version === "3.61" ? "tabler-icons-outline" : "tabler-icons";
       const webfont = join(root, version, "dist");
       const outdir = join(root, version, "out");
       await mkdir(join(webfont, "fonts"), { recursive: true });
       await mkdir(outdir);
-      await writeFile(join(webfont, "tabler-icons.min.css"), css);
-      for (const file of files) await writeFile(join(webfont, "fonts", file), `font ${file}`);
+      await writeFile(join(webfont, `${sheet}.min.css`), css);
+      for (const file of [...files, `${sheet}.woff2`]) await writeFile(join(webfont, "fonts", file), `font ${file}`);
 
-      await buildTablerPreset(outdir, join(webfont, "tabler-icons.min.css"));
+      await buildTablerPreset(outdir, join(webfont, `${sheet}.min.css`));
 
       const written = (await readdir(outdir)).sort();
-      const fonts = written.filter((file) => file.endsWith(".woff2"));
+      const complete = "tabler-icons-complete.woff2";
+      expect(await readFile(join(outdir, complete), "utf8")).toBe(`font ${sheet}.woff2`);
+      const fonts = written.filter((file) => file.endsWith(".woff2") && file !== complete);
       expect(fonts.map((file) => file.replace(/-[0-9a-f]{16}\.woff2$/, ""))).toEqual(
-        files.filter((file) => file.endsWith(".woff2")).map((file) => file.slice(0, -".woff2".length).replaceAll(".", "-")),
+        files.map((file) => file.slice(0, -".woff2".length).replaceAll(".", "-")),
       );
-      expect(written).toEqual([...fonts, "tabler.css"]);
+      expect(written).toEqual([...fonts, complete, "tabler.css"].sort());
       const preset = await readFile(join(outdir, "tabler.css"), "utf8");
       expect(preset).toStartWith('@charset "UTF-8";\n');
-      expect([...preset.matchAll(/url\(([^)]+)\)format\(woff2\)/g)].map((match) => match[1])).toEqual(fonts.map((file) => `./${file}`));
+      expect([...preset.matchAll(/url\(([^)]+)\)format\(woff2\)/g)].map((match) => match[1])).toEqual(
+        // The complete font is the second source of each part, for a page whose site was updated in the meantime.
+        fonts.flatMap((file) => [`./${file}`, `./${complete}`]),
+      );
       expect(preset.match(/data:font\/[^;]+/g)).toEqual(["data:font/ttf"]);
       expect(preset).not.toMatch(/\.woff\b|\.ttf|\?v|\?h/);
       // The empty places come before every part: of two faces with the same character, a browser takes the later one.
