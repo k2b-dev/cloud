@@ -31,6 +31,26 @@ accounts with their keys. `/me/security?view=keys` and `/me/developer` lead ther
   `CreateUserApiKeyResponseSchema` and `CreateUserApiKeyResponse`. Use
   `CreatePersonServiceAccountSchema` and `CreatePersonServiceAccountResponseSchema`.
 
+## Metrics tokens are service accounts
+
+**Breaking:** The routes `/api/gateway/metrics/tokens` and the commands `cld admin metrics tokens`
+are gone. A monitoring system reads `/metrics` with the API key of a service account that belongs
+to the metrics.
+
+| Before | Now |
+| --- | --- |
+| `cld admin metrics tokens list` | `cld service-accounts ls gateway-ops.metrics cloud` |
+| `cld admin metrics tokens create <name>` | `cld service-accounts add gateway-ops.metrics cloud --name <name>`. The key ends after 90 days; `--expires never` creates one without an end |
+| `cld admin metrics tokens revoke <id> --yes` | `cld service-accounts rm gateway-ops.metrics cloud <account-id> --yes` |
+
+The old routes answer `410` and name the new command. In your own program, use the
+[routes for the service accounts of an object](/en/docs/identity/resource-api-keys)
+at `/api/gateway/_cloud/service-accounts/metrics/cloud`.
+
+A token with the scope `metrics:read` goes on: Gateway operations gives it an account of its own
+at the first start. Every other metrics token could not read the metrics and ends. New keys have
+no scopes. See [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
+
 ## Commands for your own service accounts
 
 **Breaking:** `cld account api-keys` is gone. `cld account service-accounts` lists the
@@ -227,6 +247,16 @@ application with a database role of its own also needs
 among them `SELECT`, `INSERT` and `DELETE` on `auth.ended_resources`, and `SELECT` on
 four columns of `code.runs`. Without the first, it cannot delete an object. Without the second, it
 cannot show the service accounts of an object.
+
+## Work that needs access has an account of its own
+
+The [account with which an app signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in),
+`cloud.app/<appId>`, gets nothing through shares. If your app shares objects with this account:
+
+1. Create an account for the work with
+   [`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application).
+2. Share the objects with the account that it returns, `write` at most.
+3. Use this account as the `accessSubject` when the work reads or changes the objects.
 
 ## A shared query names the basis of a grant
 

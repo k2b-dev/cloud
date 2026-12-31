@@ -6,6 +6,7 @@ import { AiConfigError, aiModelCatalog, assertAiRevision, lockAiModelCatalog } f
 import { deleteAiCatalogEntry } from "../ai/model-delete";
 import { readAiAdminOverview } from "../ai/model-overview";
 import { aiModelUsage } from "../ai/model-usage";
+import { AiAccessRefusedError } from "../ai/projects-authorization";
 import {
   AiProviderListError,
   listProviderModels,
@@ -15,7 +16,7 @@ import {
 } from "../ai/provider-connections";
 import { getAiRequestHeaders, setAiRequestHeaders } from "../ai/request-headers";
 import { sql } from "../runtime/clients";
-import { type AuthContext, auth, v } from "../server";
+import { type AuthContext, auth, fail, respond, v } from "../server";
 import { ConfigConflict } from "../services/config-conflict";
 import { ImageMetadataError } from "../services/image-metadata";
 import {
@@ -46,6 +47,7 @@ export const createAdminAiRoutes = (authenticate: MiddlewareHandler<AuthContext>
         return c.json({ code: error.code, current: error.current, changedBy: error.changedBy, changedAt: error.changedAt }, 409);
       if (error instanceof AiConfigError)
         return c.json({ code: error.code, message: error.message }, error.code === "model_not_found" ? 404 : 400);
+      if (error instanceof AiAccessRefusedError) return respond(c, fail(error.refusal));
       if (error instanceof AiProviderListError) return c.json({ code: error.code, message: error.message }, 502);
       if (error instanceof z.ZodError) return c.json({ code: "invalid_configuration", message: z.prettifyError(error) }, 400);
       throw error;

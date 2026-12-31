@@ -72,8 +72,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const html = (screen: string, worst: boolean) =>
-  `<!doctype html><html lang="de" class="light" data-screen="${screen}" data-worst="${worst}" data-locale="de"><head><meta charset="utf-8">` +
+const html = (screen: string, worst: boolean, locale: "de" | "en") =>
+  `<!doctype html><html lang="${locale}" class="light" data-screen="${screen}" data-worst="${worst}" data-locale="${locale}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="${origin}/tabler-icons.css">` +
   `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
   `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
@@ -85,7 +85,28 @@ const phone: View = { name: "390", width: 390, height: 844, touch: true };
 
 type Api = (route: Route, url: URL) => Promise<void> | void;
 
-const open = async (view: View, screen: string, address: string, options: { worst?: boolean; api?: Api } = {}) => {
+const CREATED = "2026-11-02T08:00:00Z";
+const metricsAccount = (id: number, name: string) => ({
+  id: `10000000-0000-4000-8000-00000000000${id}`,
+  name,
+  avatarHash: null,
+  level: "read",
+  status: "active",
+  key: { id: `20000000-0000-4000-8000-00000000000${id}`, state: "active", createdAt: CREATED, expiresAt: null, lastUsedAt: null },
+  managedBy: null,
+  createdAt: CREATED,
+});
+/** Reading the service accounts of the metrics, which Cloud answers and not this application. */
+const metricsAccounts: Api = (route, url) => {
+  const path = "/api/gateway/_cloud/service-accounts/metrics";
+  if (url.pathname === "/api/resources/types/gateway-ops.metrics/service-accounts")
+    return route.fulfill({ json: { path, levels: ["read"] } });
+  if (url.pathname !== `${path}/cloud`) return route.fulfill({ status: 404, json: { message: "Not found" } });
+  const items = [metricsAccount(1, "Prometheus"), metricsAccount(2, "Pulse")];
+  return route.fulfill({ json: { items, pagination: { page: 1, per_page: 50, total: 2, total_pages: 1, has_next: false } } });
+};
+
+const open = async (view: View, screen: string, address: string, options: { worst?: boolean; api?: Api; locale?: "de" | "en" } = {}) => {
   const context: BrowserContext = await browser.newContext({
     viewport: { width: view.width, height: view.height },
     deviceScaleFactor: 1,
@@ -102,9 +123,8 @@ const open = async (view: View, screen: string, address: string, options: { wors
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
     if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-    if (url.pathname.startsWith("/api/"))
-      return options.api ? options.api(route, url) : route.fulfill({ status: 404, json: { message: "Not found" } });
-    return route.fulfill({ contentType: "text/html; charset=utf-8", body: html(screen, options.worst ?? false) });
+    if (url.pathname.startsWith("/api/")) return options.api ? options.api(route, url) : metricsAccounts(route, url);
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body: html(screen, options.worst ?? false, options.locale ?? "de") });
   });
   await tab.goto(`${origin}${address}`);
   await tab.waitForSelector('body[data-ready="true"]');
@@ -605,7 +625,7 @@ describe("the service pages of Observability on v2", () => {
             if (["metrics", "postgres", "valkey", "nats", "sync"].includes(screen)) {
               expect(await tab.locator('.k2-fbar-search input[type="search"]').count(), where).toBe(1);
             }
-            // Metrics has no extra head. Its search belongs to the filter bar and the token action to the status row.
+            // Metrics has no extra head. Its search belongs to the filter bar.
             if (screen === "metrics") {
               const top = await paneStartsAtTop(tab);
               if (top !== true) findings.push(`${where}: ${top}`);
@@ -1101,98 +1121,50 @@ describe("the service pages of Observability on v2", () => {
     }
   }, 60_000);
 
-  test("independent token revocations each send a DELETE while the other is pending", async () => {
-    const deletes: string[] = [];
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const { context, tab, errors } = await open(desktop, "metrics", "/admin/observability/metrics?twoTokens=1", {
-      api: async (route, url) => {
-        deletes.push(url.pathname);
-        await held;
-        await route.fulfill({ json: { success: true } });
-      },
-    });
-    try {
-      const buttons = tab.getByRole("button", { name: /Token.*widerrufen/ });
-      expect(await buttons.count()).toBe(2);
-      for (const index of [0, 1]) {
-        await buttons.nth(index).click();
-        const question = tab.getByRole("alertdialog");
-        await question.waitFor();
-        const requested = tab.waitForRequest((request) => request.method() === "DELETE");
-        await question.getByRole("button", { name: "Widerrufen", exact: true }).click();
-        await requested;
-        await question.waitFor({ state: "detached" });
-      }
-      expect(deletes).toEqual(["/api/gateway/metrics/tokens/t1", "/api/gateway/metrics/tokens/t2"]);
-      release();
-      await tab.getByText("Noch keine Bearer-Token für Metriken vorhanden.").waitFor();
-      expect(errors).toEqual([]);
-    } finally {
-      release();
-      await context.close();
-    }
-  }, 60_000);
-
-  test("a new metrics token takes a quick expiry or its own day, ending that day in the person's zone", async () => {
-    const posts: { expiresAt: string | null }[] = [];
-    const { context, tab, errors } = await open(desktop, "metrics", "/admin/observability/metrics", {
-      api: (route) => {
-        posts.push(route.request().postDataJSON());
-        return route.fulfill({ json: { token: "metrics_fixture_token", credential: { id: "t2" } } });
-      },
-    });
-    try {
-      await tab.getByRole("button", { name: "Neues Token" }).first().click();
-      const dialog = tab.getByRole("dialog");
-      await dialog.getByRole("radio", { name: "Eigenes Datum …" }).check();
-      const day = dialog.getByRole("textbox", { name: /^Eigenes Datum/ });
-      await day.fill("15.12.2099");
-      await day.press("Enter");
-      await dialog.getByRole("button", { name: "Erstellen" }).click();
-      await tab.getByText("metrics_fixture_token").waitFor();
-      expect(posts.at(-1)?.expiresAt).toBe("2099-12-15T22:59:00.000Z");
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
   for (const view of [desktop, phone])
-    test(`a metrics token until a day that is no date is not created at ${view.width}px, whatever day stood there before`, async () => {
-      const posts: { expiresAt: string | null }[] = [];
-      const { context, tab, errors } = await open(view, "metrics", "/admin/observability/metrics", {
-        api: (route) => {
-          posts.push(route.request().postDataJSON());
-          return route.fulfill({ json: { token: "metrics_fixture_token", credential: { id: "t2" } } });
-        },
-      });
-      try {
-        await tab.getByRole("button", { name: "Neues Token" }).first().click();
-        const dialog = tab.getByRole("dialog");
-        await dialog.getByRole("radio", { name: "Eigenes Datum …" }).check();
-        const day = dialog.getByRole("textbox", { name: /^Eigenes Datum/ });
-        const create = dialog.getByRole("button", { name: "Erstellen" });
-        for (const before of ["15.12.2099", ""]) {
-          await day.fill(before);
-          await day.press("Tab");
-          await day.fill("31.11.2099");
-          await create.click();
+    for (const locale of ["de", "en"] as const)
+      test(`the service accounts of the metrics stand on their page at ${view.width}px in ${locale}, and a new one shows its key once`, async () => {
+        const words = {
+          de: { section: "Dienstkonten", add: "Neues Dienstkonto", name: "Name", create: "Erstellen" },
+          en: { section: "Service accounts", add: "New service account", name: "Name", create: "Create" },
+        }[locale];
+        const created: unknown[] = [];
+        const { context, tab, errors } = await open(view, "metrics", "/admin/observability/metrics", {
+          locale,
+          api: (route, url) => {
+            if (route.request().method() !== "POST") return metricsAccounts(route, url);
+            created.push(route.request().postDataJSON());
+            const key = { id: "30000000-0000-4000-8000-000000000003", expiresAt: null };
+            const account = { ...metricsAccount(3, "Alerting"), key: { ...key, state: "active", createdAt: CREATED, lastUsedAt: null } };
+            return route.fulfill({ status: 201, json: { account, key: { ...key, token: "cld_fixture_key" } } });
+          },
+        });
+        const picture = async (state: string) => {
+          if (shots) await tab.screenshot({ path: join(shots, `metrics-accounts-${state}-${locale}-${view.name}.png`) });
+        };
+        try {
+          const section = tab.locator('[data-k2-part="Section"]', { hasText: words.section });
+          await section.getByText("Prometheus").waitFor();
+          expect(await section.getByText("Pulse").count()).toBeGreaterThan(0);
+          // Nothing of the page still speaks of tokens.
+          expect(await tab.locator("#root").innerText()).not.toMatch(/token/i);
+          const outline = await describeV2Page(tab, "#root");
+          expect(outline).not.toContain("Problems (");
+          expect((await measureV2Layout(tab, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+          await picture("list");
+          await section.getByRole("button", { name: words.add }).click();
+          const dialog = tab.getByRole("dialog");
+          await dialog.getByRole("textbox", { name: words.name }).fill("Alerting");
           await settled(tab);
-          expect(posts).toEqual([]);
-          await dialog.getByText(/^Kein gültiges Datum/).waitFor();
-          expect(await day.evaluate((input) => input === document.activeElement)).toBe(true);
+          await picture("new");
+          await dialog.getByRole("button", { name: words.create, exact: true }).click();
+          await dialog.getByText("cld_fixture_key").waitFor();
+          await picture("key");
+          // The metrics offer one level, so there is nothing to choose.
+          expect(created).toEqual([expect.objectContaining({ name: "Alerting", level: "read" })]);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
         }
-        if (shots) await tab.screenshot({ path: join(shots, `metrics-token-refused-${view.name}.png`) });
-        await day.fill("16.12.2099");
-        await create.click();
-        await tab.getByText("metrics_fixture_token").waitFor();
-        expect(posts.map((post) => post.expiresAt)).toEqual(["2099-12-16T22:59:00.000Z"]);
-        expect(errors).toEqual([]);
-      } finally {
-        await context.close();
-      }
-    }, 60_000);
+      }, 60_000);
 });

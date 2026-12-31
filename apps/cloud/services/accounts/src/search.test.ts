@@ -34,6 +34,8 @@ test("account projection preserves admin-only targets and the Core actor", async
         expect(request.kinds).toEqual(roles.includes("admin") ? ["user", "group", "service_account"] : ["group"]);
         // Without a choice of kinds the directory leaves out the accounts of personal keys, for an administrator too.
         expect(request.serviceAccountKinds).toBeUndefined();
+        // The directory itself gives these accounts only to an administrator.
+        expect(request.signInAccountsOfApps).toBe(true);
         expect(request.pagination).toEqual({ page: 1, perPage: 7 });
         expect(request.search).toBe("Ada");
         return { items: [], page: 1, perPage: 7, total: 0, hasNext: false };
