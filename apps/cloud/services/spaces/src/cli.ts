@@ -1496,8 +1496,8 @@ function spacesCommands(locale?: string) {
       }),
       command("claim", {
         summary: t({
-          en: "Claim an open, unblocked task; also assigns you as a person or service account, except with a personal API key",
-          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich als Person oder Dienstkonto zu, außer mit einem persönlichen API Key",
+          en: "Claim an open, unblocked task; also assigns you, and with a personal API key its person",
+          de: "Eine offene, unblockierte Aufgabe übernehmen; weist dich zu, mit einem persönlichen API Key dessen Person",
         }),
         args: itemArg,
         flags: {
@@ -1522,8 +1522,8 @@ function spacesCommands(locale?: string) {
           claimId: flag.string({ name: "claim-id", required: true, description: t({ en: "Claim ID", de: "Übernahme-ID" }) }),
           force: flag.boolean({
             description: t({
-              en: "Release another worker's exact claim; also remove their assignment if they are a person",
-              de: "Die genaue Übernahme eines anderen Kontos freigeben; bei einer Person auch ihre Zuweisung entfernen",
+              en: "Release another worker's exact claim and remove them from the assignees",
+              de: "Die genaue Übernahme eines anderen Kontos freigeben und seine Zuweisung entfernen",
             }),
           }),
         },

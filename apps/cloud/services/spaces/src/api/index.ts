@@ -2872,8 +2872,7 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "Claim task work",
-      description:
-        "Claim an open task. Claiming as a person or a service account other than a personal automation key also assigns you to the task.",
+      description: "Claim an open task. Claiming also assigns the task to you; a program with all rights of a person assigns that person.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(TaskWorkSchema, "Updated task work"),
