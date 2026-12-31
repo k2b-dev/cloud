@@ -147,6 +147,7 @@ export const parseJobLog = (text: string): JobLog => {
     if (job.budget && line === stoppedNotice(job.budget.suite, undefined)) {
       job.budget.stoppedAt = at;
       job.budget.doubts = doubts;
+      doubts = [];
       continue;
     }
     const itself = / ended by itself with exit code (\d+) after its time was up/.exec(line);
