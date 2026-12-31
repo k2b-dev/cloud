@@ -35,6 +35,7 @@ import { mailLimitFailure } from "./limit-errors";
 import { type MailActivityChange, mailLive } from "./live";
 import { isTerminalHydrationFailure } from "./message-hydration";
 import { parseMessageProtocolFacts } from "./message-protocol";
+import { isMessageTextStored } from "./message-text-state";
 
 type SqlClient = typeof sql;
 type CommentActorKind = "user" | "service_account" | "workflow";
@@ -625,7 +626,7 @@ export const recordConversationStatusDecision = async (
     WHERE link.conversation_id = ${params.conversationId}::uuid
       AND (${params.messageId ?? null}::uuid IS NULL OR link.message_id = ${params.messageId ?? null}::uuid)
       AND message.id = link.message_id
-      AND message.hydration_status <> 'complete'
+      AND NOT ${isMessageTextStored(sql`message`)}
       AND link.status_covered IS DISTINCT FROM ${params.covers}
       AND (${params.onlyUndecided === true} = false OR link.status_covered IS NULL)
   `;
@@ -695,7 +696,7 @@ const applyConversationCollaborationInTransaction = async (params: {
       JOIN mail.message_contents message ON message.id = link.message_id
       WHERE conversation.id = ${params.conversationId}::uuid
         AND (
-          message.hydration_status = 'complete'
+          ${isMessageTextStored(sql`message`)}
           OR ${isTerminalHydrationFailure({
             hydrationStatus: sql`message.hydration_status`,
             hydrationAttempt: sql`message.hydration_attempt`,

@@ -1,5 +1,5 @@
 import { createEffect, createSignal, type JSX, onCleanup, children as resolveChildren, Show, untrack } from "solid-js";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { useTip } from "./behavior/tip";
 import { OverPage } from "./columns-context";
 import { alignTo, TriggerFace, type TriggerProps } from "./menu";

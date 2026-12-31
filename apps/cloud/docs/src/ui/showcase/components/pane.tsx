@@ -53,7 +53,7 @@ export default showcase(Pane, {
               />
             )
           }
-          status={p.status && <StatusRow lead="5 open" facts={[{ value: "€6,349.00", after: "in total" }]} />}
+          status={p.status && <StatusRow lead="Synced 09:42" facts={[{ before: "Next sync", value: "10:00" }]} />}
           foot={
             p.foot && (
               <>

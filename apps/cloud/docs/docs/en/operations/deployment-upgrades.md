@@ -546,6 +546,9 @@ Do this after the application has taken over its accounts, because a takeover re
   { "principal": { "type": "service_account", "serviceAccountId": "<account-id>" }, "permission": "read" }
   ```
 
+  Use `write` instead of `read` if a program also changes the Skill. Cloud refuses `admin`,
+  because such an account cannot manage a Skill.
+
 - **Entering another application:** add the account to the list in the settings of that
   application.
 

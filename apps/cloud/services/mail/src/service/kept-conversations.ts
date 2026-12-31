@@ -6,6 +6,7 @@ import type { KeptConversationExport } from "../kept-conversation-export";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext } from "./auth";
 import { type ConversationKeep, canReadKeptConversations, recordConversationKeepAudit } from "./conversation-keeps";
 import { nameHistoryAccounts } from "./history-names";
+import { areAttachmentsStored, messageAttachmentsState } from "./message-text-state";
 import { countingTimeZone, type DayCount, fillDays, windowStart } from "./per-day";
 
 export type KeptConversationSummary = {
@@ -227,7 +228,15 @@ async function* exportMessages(row: SummaryRow, detail = false): AsyncGenerator<
       ORDER BY ${detail ? sql`link.position DESC, link.message_id DESC` : sql`link.position, link.message_id`} LIMIT 50`;
     if (!links.length) return;
     for (const link of links) {
-      const [message] = await sql<{ document: ExportMessage }[]>`SELECT jsonb_build_object(
+      const [message] = await sql<
+        {
+          document: ExportMessage;
+          attachments_stored: boolean;
+          hydration_status: string;
+          hydration_attempt: number;
+          hydration_error_code: string | null;
+        }[]
+      >`SELECT ${areAttachmentsStored(sql`message`)} AS attachments_stored, message.hydration_status, message.hydration_attempt, message.hydration_error_code, jsonb_build_object(
         'id', message.short_id, 'messageId', message.message_id,
         'delivery', (SELECT jsonb_build_object('state', outbox.state) FROM mail.outbox_submissions outbox WHERE outbox.message_id = message.id),
         'date', to_char(COALESCE(message.sent_at, message.internal_date) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -249,7 +258,13 @@ async function* exportMessages(row: SummaryRow, detail = false): AsyncGenerator<
       ) AS document FROM mail.message_contents message WHERE message.id = ${link.message_id}::uuid
         AND message.mailbox_id = ${row.mailbox_id}::uuid`;
       if (!message) throw new Error("Kept message disappeared while exporting");
-      yield message.document;
+      const attachmentsState = messageAttachmentsState({
+        attachmentsStored: message.attachments_stored,
+        hydrationStatus: message.hydration_status,
+        hydrationAttempt: message.hydration_attempt,
+        hydrationErrorCode: message.hydration_error_code,
+      });
+      yield attachmentsState === "complete" ? message.document : { ...message.document, attachmentsState };
     }
     if (detail) return;
     const last = links.at(-1)!;

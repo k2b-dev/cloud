@@ -707,8 +707,11 @@ SDK namespace and `Tag123` with a real mailbox tag ID:
 Mail’s `message.read({ id, waitForHydration: true })` waits up to 30 seconds.
 Repeat the waiting read while content is pending, within the original run deadline
 and call budget. Terminal hydration returns `mail_message_hydration_failed`;
-retry hydration in Mail before running the handler again. The default read returns
-the current state immediately.
+load the message again in Mail before running the handler again. Above 128 MB,
+Mail never loads the attachments, and only the text can be read. The default read returns
+the current state immediately. A handler that needs only the text can pass
+`waitForText: true`; see
+[Handle incoming messages](/en/docs/platform/mail-code-automations#handle-incoming-messages).
 
 <!-- code-file-example -->
 ```ts
@@ -746,7 +749,9 @@ export default app;
 
 The Mail reader is `mail.attachment.content.read`, bounded to Mail's existing
 100 MiB attachment limit. It resolves current attachment access on issuance and
-again while reading the immutable blob. `attachment.read` remains metadata-only;
+again while reading the immutable blob. `attachment.read` remains metadata-only,
+and its `state` says whether Mail has the file: `complete`, `loading`, `failed`,
+or `too_large`;
 `attachment.text.read` returns inline extracted Markdown pages in `data.markdown`,
 and `message.content.read` returns inline plain-text pages in `data.text`.
 Continue either text reader with `data.nextOffset`. The bytes never enter
