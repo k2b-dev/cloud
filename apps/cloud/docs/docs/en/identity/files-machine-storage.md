@@ -112,8 +112,10 @@ has open and to an archive that Cloud builds from object storage. They fail when
 the key was removed or has ended, when the account or its person is disabled, or
 when the account lost its access. Whoever holds the link then gets `403` with the code
 `key_ended`. The message says that the key no longer works here. It names neither
-the account nor the storage. To go on, sign in with a key that works and request
-a new link. For an upload, send the same request with the same idempotency key:
+the account nor the storage. Only such a link, document or archive gives this
+reason. A request that signs in with the ended key itself, such as one for a new
+link, gets `401` without a reason. To go on, sign in with a key that works and
+request a new link. For an upload, send the same request with the same idempotency key:
 it continues the upload that is not finished yet. That works with another key of
 the same account, and with every key of the same person that has all their rights.
 

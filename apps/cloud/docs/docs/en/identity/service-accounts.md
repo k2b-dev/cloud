@@ -209,7 +209,9 @@ An account has one key at most.
 A new key opens everything that `access` allows, also when the last key of the
 account was only for AI models.
 
-The next request with an old key is refused, and its live connections close.
+The next request with an old key is refused, and its live connections close. One thing goes
+on for up to 5 minutes: in Files, a link that the program already has to a file in the folder of a
+person or a group. See [Links outside a machine storage](/en/docs/identity/files-machine-storage#links-outside-a-machine-storage).
 
 **Mandates go on.** A [mandate](/en/docs/identity/background-mandates#act-with-an-account-of-a-person)
 that acts with an `owner` account does not use the key, so replacing or removing the key does

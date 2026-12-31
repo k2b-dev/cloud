@@ -603,8 +603,9 @@ Machine storage also rechecks account, credential and path grants on every
 transfer request and upload publication; already admitted streams may finish.
 403 is denied; 404 is missing or no longer visible; `not_file` (400) rejects
 folders. `identity_changed` (409) requires refreshing access or identity state.
-`key_ended` (403) means that the key behind a lease no longer works here: sign in
-with a key that works and request a new lease. For an upload, send it again with
+`key_ended` (403) means that the key behind a machine storage lease no longer
+works here: sign in with a key that works and request a new lease. A request that
+signs in with an ended key gets 401 without this reason. For an upload, send it again with
 the same idempotency key to continue it.
 After expiry or a failed transfer, request a fresh lease. If access is denied,
 stop. Do not create public shares or construct storage URLs.

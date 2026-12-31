@@ -661,6 +661,40 @@ suite("what each sort of account gets from Files", () => {
       }
     }, 120_000);
 
+  test("a key that ends in the middle of an upload into the folder of a person gets no new link, and a new key goes on", async () => {
+    const uploads = `/bases/cloud:users:${anna.id}/uploads`;
+    const home = async () =>
+      (await read<{ items: { path: string }[] }>(send(anna.cookie, `/bases/cloud:users:${anna.id}/entries`))).items.map(
+        (item) => item.path,
+      );
+    for (const [name, end] of Object.entries({ removed: endings["the key was removed"]!, expired: endings["the key ended"]! })) {
+      const program = await madeBy(anna, "owner");
+      const request = newUpload(`home-${name}.txt`);
+      const upload = await read<{ id: string; url: string }>(send(program.headers, uploads, request));
+      // The link can be renewed while the key works.
+      await read(send(program.headers, `${uploads}/${upload.id}/lease`, {}));
+      await end.ends(program, storage);
+      // The same request again, a renewed link and the end of the upload: the ended key is refused each time.
+      for (const [path, body] of [
+        [uploads, request],
+        [`${uploads}/${upload.id}/lease`, {}],
+        [`${uploads}/${upload.id}/commit`, {}],
+      ] as const) {
+        const answer = await send(program.headers, path, body);
+        // The platform refuses the ended key before Files sees the request, so what it says is not up to Files.
+        expect(answer.status).toBe(401);
+        expect(await answer.text()).not.toMatch(/"url"|https?:/);
+      }
+      // The limit: the link from before still takes the bytes until it expires. They become no file.
+      expect((await fetch(`${upload.url}?segment=0`, { method: "PUT", body: "abc" })).status).toBe(200);
+      expect(await home()).not.toContain(request.path);
+      const next = await madeBy(anna, "owner");
+      expect((await read<{ id: string }>(send(next.headers, uploads, request))).id).toBe(upload.id);
+      await read(send(next.headers, `${uploads}/${upload.id}/commit`, {}));
+      expect((await home()).filter((path) => path.startsWith(`home-${name}`))).toEqual([request.path]);
+    }
+  }, 60_000);
+
   test("an account that changed its owner loses its links", async () => {
     const program = await organization("agent");
     const at = await newStorage(program.account.id);
