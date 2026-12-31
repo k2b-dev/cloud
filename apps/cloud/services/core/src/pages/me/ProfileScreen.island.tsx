@@ -1,4 +1,20 @@
-import { Avatar, Button, Canvas, Dialog, Empty, Facts, Icon, Illustration, Inline, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Button,
+  Canvas,
+  Dialog,
+  Empty,
+  Facts,
+  Icon,
+  Illustration,
+  Inline,
+  List,
+  Notice,
+  Pane,
+  Row,
+  Section,
+  Text,
+} from "@k2b/ui/v2";
 import { createSignal, For, onMount, Show } from "solid-js";
 import AccountWorkspace, { changeAccountPicture, sideWidth, twoActions, useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
@@ -148,7 +164,9 @@ export default function ProfileScreen(props: ProfileScreenProps) {
           <ScreenSection {...props.screen} />
           <Section id="groups" title={t().groups}>
             <Show when={props.groups.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noGroups} />}>
-              <For each={props.groups}>{(name) => <Text>{name}</Text>}</For>
+              <List>
+                <For each={props.groups}>{(name) => <Row lines={[name]} />}</For>
+              </List>
             </Show>
           </Section>
           <Show when={props.freeIpa}>

@@ -368,8 +368,16 @@ describe("account pages on v2", () => {
 
   /** The section of the groups as the server sent it. */
   const groupSection = (html: string) => /<section[^>]*id="groups"[\s\S]*?<\/section>/.exec(html)![0];
-  const groupNames = (html: string) =>
-    [...groupSection(html).matchAll(/<span[^>]*data-k2-part="Text"[^>]*>([^<]*)<\/span>/g)].map((match) => match[1]);
+  /** The names as assistive technology gets them: the items of the list in the region of the groups. */
+  const groupNames = async (locale: "en" | "de") => {
+    const tab = await open(desktop, "/me", locale);
+    try {
+      const region = tab.getByRole("region", { name: locale === "de" ? "Gruppen" : "Groups" });
+      return await region.getByRole("list").getByRole("listitem").allInnerTexts();
+    } finally {
+      await tab.close();
+    }
+  };
 
   test("the profile names every group once, in the order of the person's language, with nothing to press", async () => {
     memberships = [
@@ -385,9 +393,9 @@ describe("account pages on v2", () => {
     ];
     // umlauts beside their vowel, capitals beside small letters, numbers by their value
     const german = ["Archiv", "büro IT", "Team-2", "Team-10", "Ubahn", "Übersetzung", "Zentrale", "Zentrale"];
-    expect(groupNames(await content("/me", "de"))).toEqual(german);
+    expect(await groupNames("de")).toEqual(german);
     const english = await content("/me", "en");
-    expect(groupNames(english)).toEqual(["Archiv", "büro IT", "team-2", "team-10", "ubahn", "übersetzung", "zentrale", "zentrale"]);
+    expect(await groupNames("en")).toEqual(["Archiv", "büro IT", "team-2", "team-10", "ubahn", "übersetzung", "zentrale", "zentrale"]);
     const section = groupSection(english);
     expect(section).not.toContain("<a ");
     expect(section).not.toContain("<button");
@@ -405,7 +413,7 @@ describe("account pages on v2", () => {
     expect(html).not.toContain("internal-fixture-group");
     expect(groupSection(html)).toContain("You are not a member of any groups yet.");
     memberships = [{ id: "1", name: "gartenteam" }];
-    expect(groupNames(await content("/me", "en"))).toEqual(["gartenteam"]);
+    expect(await groupNames("en")).toEqual(["gartenteam"]);
   });
 
   test("the profile offers the FreeIPA request and shows a waiting one with its withdrawal", async () => {
