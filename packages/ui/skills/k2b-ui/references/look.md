@@ -190,10 +190,11 @@ An amount in a table defaults to a plain right-aligned number in the row
 font, with tabular figures and its sign. If direction needs colour, use
 colour OR weight, never both. `Chip amount="in"` or `"out"` normally marks
 a single amount in a head or headline. One exception: an app with an
-approved money-direction language may use amount chips in rows, as a badge
-or as `variant="mark"` for the arrow in a circle and the number without a
-badge ground. Both keep the row's type and weight, never larger, so colour
-adds no type style. The host sets `--k2-amount-in` and
+approved money-direction language may use amount chips in rows. A table
+and its phone form draw every one of them as an arrow and the number in the
+direction's colour, without badge or circle; in a list they stay a badge, or
+with `variant="mark"` an arrow in a circle. Both keep the row's type and
+weight, never larger, so colour adds no type style. The host sets `--k2-amount-in` and
 `--k2-amount-out` as readable inks for each theme; the badge derives a 10%
 tint. Without them, incoming is text on the surface and outgoing secondary
 text on n100. The arrow names the direction in the inherited locale.
@@ -314,7 +315,8 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   chosen row and on the open one. No line stands beside the selection boxes or
   a row's shortcuts. A table inside a `Group` draws no lines.
 - Lists and tables, including grids, end without a line. No line separates a
-  group heading from its first row.
+  list's group heading from its first row; a table draws the clear line under
+  its group head, also under a closed one at the end.
 - Never two lines at one edge. When a table follows a head block, `StatusRow` or `FilterBar`
   directly, its column labels belong to that block: no line above them,
   one below.
@@ -344,9 +346,9 @@ beside distinct surfaces, thick colour strips and grey heading bands.
   gap 27 px, before-head gap 41 px (1.52 ×), after-head gap 18 px
   (0.67 ×): both pass. The same padding does not give the same ratio.
 - Keep a list's group heads **43 px high**, the normal one-line `ListGroup`
-  box (16 + 20 + 6 + 1 px). Every `Table` has group heads of 36 px on the
-  surface instead, also on the phone. In a list, place the text within that fixed box to meet
-  the ratios; taller rows may need more space before the box. Its title
+  box (16 + 20 + 6 + 1 px). Every `Table` has group heads of 36 px on a light
+  ground instead, also on the phone, their name in regular weight. In a list, place the text within that fixed box to meet
+    the ratios; taller rows may need more space before the box. A list's title
   uses row type in 600, its count quiet beside it. An action is a quiet
   text link on the same baseline; no button or hint line inside the head.
   `ListGroup action` and `TableGroup.action` put one quiet text action after
@@ -513,7 +515,7 @@ Keep the list width while it has rows. With no matches, remove the empty preview
 ### 13. Calm surfaces: light lines, no grey bands
 
 The surface is white and calm; structure comes from type, one clear line
-and air, not from grey grounds. A screen that stacks grey bands (a grey
+and air, not from grey grounds (a `Table` grounds its own heads). A screen that stacks grey bands (a grey
 group head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
 
@@ -522,10 +524,11 @@ colour](#2-the-apps-colour-says-whose-thing-it-is) or the list, a clear step
 in type and real data. Do not imitate depth with bevels, gloss or textures.
 Add no colour without a meaning.
 
-- **No grey bands.** Group heads and a "next step" line stand on the
-  surface. A column head is quiet meta words (500 12px/16px, subtle) over
-  the clear line. It stands on the quiet grey (`--k2-n50`), and on the
-  surface where the table has groups, so that these lead. A group head keeps its own type. Otherwise grey ground is only for
+- **No grey bands.** A list's group heads and a "next step" line stand on the
+  surface. A table is the exception: its column head, quiet meta words (500
+  12px/16px, subtle) over the clear line, stands on grey (`--k2-n100`) and its
+  group heads on a lighter one (`--k2-n50`), both half a step stronger in dark.
+  A card's table keeps a plain head. Otherwise grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.
 - **Colour sits on the sign, not on the words.** A state that is fine
