@@ -5,35 +5,41 @@ import { Button, Combobox, Dialog, Field, Lookup, type LookupLoad, Pane, Select,
 
 // One field that loads its matches while a person types (`#part=`), in a form in a dialog. The first match for "ma" is another
 // one than for "mar". Every search stands in `loads` with the time it was asked at; the next one of `waits` says after how many
-// milliseconds it answers, and without one the test answers it. A search answers also when the field no longer waits for it, as
-// a slow server does. `changes` holds every `onChange` of the application, and `sent` and `closed` count what the form and
-// the dialog did. `reset` forgets all of it, and what is chosen. `put` is the application that changes the text of a Combobox.
+// milliseconds it answers or fails, and without one the test answers it. A search answers also when the field no longer waits
+// for it, as a slow server does. `field` is what the field said when it asked. `changes` holds every `onChange` of the
+// application, and `sent` and `closed` count what the form and the dialog did. `reset` forgets all of it, and what is chosen.
+// `put` is the application that changes the text of a Combobox, or who is chosen in the others, and it keeps only the first
+// `room` letters of a typed text.
 
 export type Part = "custom" | "only" | "lookup" | "one" | "select" | "several";
-type Load = { query: string; at: number; aborted: boolean; answer: () => void; fail: () => void };
+type Load = { query: string; field: string; at: number; aborted: boolean; answer: () => void; fail: () => void };
+/** After how many milliseconds a search answers, or fails. */
+export type Wait = number | "fail" | { fail: number };
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __late: {
       loads: Load[];
-      waits: (number | "fail")[];
+      waits: Wait[];
       changes: string[];
       sent: number;
       closed: number;
       reset: () => void;
       put: (text: string) => void;
+      room: number;
     };
   }
 }
 
 const NAMES = ["Alma Berg", "Mara Brandt", "Marc Ebert", "Marta Falk", "Martin Haas", "Norma Kern", "Otto Lang"];
-window.__late = { loads: [], waits: [], changes: [], sent: 0, closed: 0, reset: () => {}, put: () => {} };
+window.__late = { loads: [], waits: [], changes: [], sent: 0, closed: 0, reset: () => {}, put: () => {}, room: 100 };
 const late = window.__late;
 const load: LookupLoad = (query, { signal, limit }) =>
   new Promise((done, fail) => {
     const found = NAMES.filter((name) => name.toLowerCase().includes(query.toLowerCase())).slice(0, limit);
     const entry: Load = {
       query,
+      field: document.querySelector<HTMLInputElement>('input[role="combobox"], input[type="search"]')?.value ?? "",
       at: performance.now(),
       aborted: false,
       answer: () => done({ items: found.map((name) => ({ value: name, label: name })) }),
@@ -45,7 +51,8 @@ const load: LookupLoad = (query, { signal, limit }) =>
     });
     const wait = late.waits.shift();
     if (wait === "fail") entry.fail();
-    else if (wait !== undefined) setTimeout(entry.answer, wait);
+    else if (typeof wait === "number") setTimeout(entry.answer, wait);
+    else if (wait) setTimeout(entry.fail, wait.fail);
   });
 
 const Fields = (props: { part: Part }) => {
@@ -56,10 +63,13 @@ const Fields = (props: { part: Part }) => {
     setChosen([]);
     Object.assign(late, { loads: [], waits: [], changes: [], sent: 0, closed: 0 });
   };
-  late.put = setText;
+  late.put = (next) => {
+    setText(next);
+    setChosen(next ? [next] : []);
+  };
   const typed = (next: string, item?: { value: string }) => {
     late.changes.push(`${next}|${item?.value ?? ""}`);
-    setText(next);
+    setText(next.slice(0, late.room));
   };
   const take = (next: string[]) => {
     late.changes.push(next.join(","));

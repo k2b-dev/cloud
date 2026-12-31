@@ -1,5 +1,5 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { watchRows } from "./behavior/press-rows";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
@@ -83,8 +83,6 @@ export const Combobox = (incoming: ComboboxProps) => {
     // one more than the list shows, so it knows whether more match
     limit: () => Math.min(limit() + 1, 50),
     minChars: () => props.minChars ?? 1,
-    // an app may change the typed text, or put another one there
-    text: () => input?.value ?? props.value,
   });
   // the suggestion the text came from, until it is typed on; and the last text taken, which a text no one chose
   // goes back to without `allowCustom`
@@ -102,11 +100,9 @@ export const Combobox = (incoming: ComboboxProps) => {
     editing = false;
     if (custom()) taken = { text: props.value, item: chosen() };
   };
-  // the edit ends without taking the text: it goes back to the last one taken, and what was searched for the typed one,
-  // found, failed or still under way, is no answer to it
+  // the edit ends without taking the text: it goes back to the last one taken
   const back = () => {
     editing = false;
-    found.reset();
     const to = taken;
     if (props.value !== to.text || chosen() !== to.item) {
       setChosen(to.item);
@@ -115,6 +111,14 @@ export const Combobox = (incoming: ComboboxProps) => {
   };
   // the focus left the field and its list: with `allowCustom` the text is taken, otherwise it goes back
   const leave = () => (custom() ? commit() : back());
+  // the one place that keeps the matches with their text, before anything shows the new one
+  createComputed(
+    on(
+      () => props.value,
+      (value) => found.follow(value, editing),
+      { defer: true },
+    ),
+  );
   createEffect(
     on(
       () => props.value,
@@ -193,8 +197,9 @@ export const Combobox = (incoming: ComboboxProps) => {
         if (details.reason === "input-change") {
           if (next !== chosen()?.label) setChosen(undefined);
           editing = true;
-          props.onChange(next);
+          // first the search, so the rows on screen stay until its answer
           found.search(next);
+          props.onChange(next);
         }
         // Any other text core gives back is no end of an edit: a choice says itself through the value, Escape on an open
         // list only closes it, and a list that closes on Tab or a press does so before the focus moves, also to "Leeren"
@@ -206,7 +211,6 @@ export const Combobox = (incoming: ComboboxProps) => {
         if (details?.reason !== "item-press") return;
         const item = found.items().find((each) => each.value === value);
         if (!item) return;
-        found.cancel();
         take(item.label, item);
       },
       disabled: props.disabled,

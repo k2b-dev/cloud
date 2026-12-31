@@ -66,7 +66,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     // one more than the list shows, so it knows whether more match
     limit: () => Math.min(limit() + 1, 50),
     minChars: least,
-    text: () => text(),
     onItems: model.remember,
   });
   const [open, setOpen] = createSignal(false);
