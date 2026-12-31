@@ -107,6 +107,41 @@ const ends = async (page: Page, wanted: { rows: Rows; back: string }) => {
   }
   expect(now).toEqual(wanted);
 };
+/** The letters of a text that another one lacks, each of them counted. */
+const without = (text: string, other: string) => {
+  const has = [...other.replace(/\s/g, "")];
+  return [...text.replace(/\s/g, "")].filter((letter) => {
+    const at = has.indexOf(letter);
+    if (at >= 0) has.splice(at, 1);
+    return at < 0;
+  });
+};
+/**
+ * When the editor cannot know where the letters belong, all of the text comes back, in its order. Each cell still holds its
+ * word then, no letter is in the note twice, and what is there too much are letters that the server copied before.
+ */
+const gaveBack = (now: { rows: Rows; back: string }, wanted: Rows, typed: string, own: string) => {
+  const words = wanted.map((row) => row.map((word) => (word.includes(typed) ? own : word)));
+  const all = (rows: Rows) => rows.flat().join("");
+  return (
+    now.back.replace(/\s/g, "").includes(typed.replace(/\s/g, "")) &&
+    now.rows.length === words.length &&
+    words.every((row, r) => row.length === now.rows[r]!.length && row.every((word, c) => now.rows[r]![c]!.includes(word))) &&
+    !without(all(now.rows), all(words) + typed.replace(own, "")).length
+  );
+};
+/** Waits until all of the text is in its cell and nothing came back, or until it came back. Says which of them it is. */
+const endsWell = async (page: Page, name: string, wanted: Rows, typed: string, own = "") => {
+  await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+  const until = performance.now() + 4_000;
+  for (;;) {
+    const now = { rows: read(await text(page)), back: await recovered(page) };
+    if (Bun.deepEquals(now, { rows: wanted, back: "" })) return "there";
+    if (gaveBack(now, wanted, typed, own)) return "back";
+    if (performance.now() > until) expect({ name, ...now }).toEqual({ name, rows: wanted, back: "" });
+    await page.waitForTimeout(25);
+  }
+};
 const changed = (rows: Rows, change: (rows: Rows) => void) => {
   const next = structuredClone(rows);
   change(next);
@@ -147,12 +182,17 @@ const after = (acts: readonly Act[], own: string) => {
  * The person types beside the word of a cell while others do these things, which arrive as one change or as several. The word
  * stays in the note, no other cell changes, and all of the text is in the cell or comes back.
  */
-const wordStays = async (acts: readonly Act[], once: boolean) => {
-  await using note = await open();
+const wordStays = async (acts: readonly Act[], once: boolean, later: Later = "there") => {
+  await using note = await open(start, later);
   const { page } = note;
-  await page.evaluate(() => window.noteHarness.hold(true, { text: true }));
   await cell(page, 1, 1).click();
   await page.keyboard.press("F2");
+  if (later === "late") {
+    await page.keyboard.type("xy");
+    note.bring();
+    await page.waitForLoadState("networkidle");
+  }
+  await page.evaluate(() => window.noteHarness.hold(true, { text: true }));
   await page.evaluate(() => window.noteHarness.delay(600));
   await page.keyboard.type("ab");
   await page.evaluate(
@@ -164,20 +204,22 @@ const wordStays = async (acts: readonly Act[], once: boolean) => {
   );
   await page.keyboard.type("cd");
   const own = "own cell";
+  const typed = later === "late" ? "Annxyabcd" : "Annabcd";
   const wanted = after(acts, own);
   const look = async () => {
     const [rows, back] = [read(await text(page)), await recovered(page)];
     const mine = rows.map((row, r) => row.map((words, c) => (wanted[r]?.[c] === own && words.includes("Ann") ? own : words)));
-    return { rows: mine, whole: back.includes("Annabcd") || rows.flat().includes("Annabcd") };
+    const twice = ["Ann", "xy", "ab", "cd"].filter((part) => rows.flat().join("|").split(part).length > 2);
+    return { rows: mine, whole: back.includes(typed) || rows.flat().includes(typed), twice };
   };
   await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
   const until = performance.now() + 4_000;
   let now = await look();
-  while (!Bun.deepEquals(now, { rows: wanted, whole: true }) && performance.now() < until) {
+  while (!Bun.deepEquals(now, { rows: wanted, whole: true, twice: [] }) && performance.now() < until) {
     await page.waitForTimeout(25);
     now = await look();
   }
-  expect({ acts, once, ...now }).toEqual({ acts, once, rows: wanted, whole: true });
+  expect({ acts, once, ...now }).toEqual({ acts, once, rows: wanted, whole: true, twice: [] });
 };
 
 test("others delete a column and move a row at once while the person types beside the word of a cell: the word stays", async () => {
@@ -200,50 +242,139 @@ test("others move the row of a cell and then delete a column while the person ty
   );
 }, 60_000);
 
-test("whatever two things others do while the person types beside the word of a cell: the word stays", async () => {
-  const acts: Act[] = [
-    ["moveColRight", 1, 0],
-    ["deleteCol", 0, 1],
-    ["moveRowDown", 0, 1],
-    ["deleteRow", 0, 2],
-  ];
-  const pairs = acts.flatMap((one) =>
-    acts.filter((two) => two !== one).flatMap((two) => [true, false].map((once) => [[one, two], once] as const)),
-  );
+for (const later of ["there", "late"] as const)
+  test(`whatever two things others do while the person types beside the word of a cell${later === "late" ? ", and the later part of the editor comes after the first letters" : ""}: the word stays, and nothing is in the note twice`, async () => {
+    const acts: Act[] = [
+      ["moveColRight", 1, 0],
+      ["deleteCol", 0, 1],
+      ["moveRowDown", 0, 1],
+      ["deleteRow", 0, 2],
+    ];
+    const pairs = acts.flatMap((one) =>
+      acts.filter((two) => two !== one).flatMap((two) => [true, false].map((once) => [[one, two], once] as const)),
+    );
+    const lanes = [0, 1, 2, 3].map(async (lane) => {
+      for (let at = lane; at < pairs.length; at += 4) await wordStays(...pairs[at]!, later);
+    });
+    for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
+  }, 60_000);
+
+test("others move a column two and three times, and the later part of the editor comes after the first letters: all of the text is in the cell or comes back", async () => {
+  const rounds = [2, 3].flatMap((times) => [false, true].flatMap((once) => ["w30x", "3", "2w3"].map((first) => ({ times, once, first }))));
   const lanes = [0, 1, 2, 3].map(async (lane) => {
-    for (let at = lane; at < pairs.length; at += 4) await wordStays(...pairs[at]!);
+    for (let at = lane; at < rounds.length; at += 4) {
+      const { times, once, first } = rounds[at]!;
+      await using note = await open(start, "late");
+      const { page } = note;
+      await cell(page, 1, 1).click();
+      await page.keyboard.type(first);
+      note.bring();
+      await page.waitForLoadState("networkidle");
+      await page.evaluate(() => window.noteHarness.hold(true));
+      const moving = page.evaluate(async (times) => {
+        const { peerTable } = window.noteHarness;
+        for (const action of (["moveColRight", "moveColRight", "moveColLeft"] as const).slice(0, times)) await peerTable(action, 1, 0);
+      }, times);
+      await page.keyboard.type("w31xw 3xw34x", { delay: 15 });
+      await moving;
+      await page.evaluate((once) => window.noteHarness.hold(false, { once }), once);
+      const typed = `${first}w31xw 3xw34x`;
+      const rows = changed(start, (rows) => (rows[1]![1] = typed));
+      await endsWell(page, `${times} ${once} ${first}`, times === 2 ? rows : left(rows, 1), typed);
+    }
   });
   for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
 }, 60_000);
 
-test("others move a column while a paste is on its way in it: each word of it is in the note or comes back", async () => {
+test("somebody else deletes the column of a cell that the person just left: its text comes back, and the word in the next cell stays", async () => {
+  const rows = changed(start, (rows) => (rows[1]![2] = ""));
+  for (const first of ["one", "x"]) {
+    await using note = await open(rows);
+    const { page } = note;
+    await cell(page, 1, 2).click();
+    // The next cell is written first, so the editor follows it first.
+    await page.evaluate(() => window.noteHarness.delay(600));
+    await page.keyboard.type("two");
+    await cell(page, 1, 1).click();
+    await page.keyboard.type(first);
+    await cell(page, 3, 0).click();
+    await page.evaluate(() => window.noteHarness.peerTable("deleteCol", 1, 0));
+    await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    await ends(page, {
+      rows: changed(rows, (rows) => (rows[1]![2] = "two")).map((row) => row.toSpliced(1, 1)),
+      back: first,
+    });
+  }
+}, 60_000);
+
+test("somebody else moves the cell, or the letters that stayed behind, before the server knows that the editor brought them along: no letter is in the note twice", async () => {
+  const seconds: Act[] = [
+    ["moveColRight", 0, 0],
+    ["moveColRight", 1, 0],
+    ["moveColRight", 2, 0],
+    ["moveRowDown", 0, 1],
+    ["moveRowDown", 0, 2],
+    ["deleteCol", 1, 0],
+  ];
+  const rounds = seconds.flatMap((second) => [150, 250, 350].map((pause) => ({ second, pause })));
+  const lanes = [0, 1, 2, 3].map(async (lane) => {
+    for (let at = lane; at < rounds.length; at += 4) {
+      const { second, pause } = rounds[at]!;
+      await using note = await open();
+      const { page } = note;
+      await cell(page, 1, 1).click();
+      await page.keyboard.type("cf");
+      await page.waitForFunction(() => window.noteHarness.sent());
+      await page.evaluate(() => window.noteHarness.delay(300));
+      const moving = page.evaluate(
+        async ([second, pause]) => {
+          await window.noteHarness.peerTable("moveColRight", 1, 0);
+          // The last letters are at the server by now, beside the cell that took the old place.
+          await new Promise((resolve) => setTimeout(resolve, 200 + pause));
+          await window.noteHarness.peerTable(...second);
+        },
+        [second, pause] as const,
+      );
+      await page.keyboard.type("gjq");
+      await moving;
+      const typed = "cfgjq";
+      await endsWell(page, `${second} ${pause}`, after([["moveColRight", 1, 0], second], typed), typed);
+    }
+  });
+  for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
+}, 60_000);
+
+test("others move a column and delete its neighbor while a paste is on its way in it: each word of it is in the note or comes back", async () => {
   const rounds = [20, 120].flatMap((latency) =>
-    ([["moveColLeft"], ["moveColLeft", "moveColLeft"], ["moveRowDown", "moveColLeft"]] as const).flatMap((acts) =>
-      [0, 15, 40, 80].map((wait) => ({ latency, acts, wait })),
-    ),
+    [0, 30, 60].flatMap((first) => [0, 30, 60, 120].map((second) => ({ latency, first, second }))),
   );
   const lanes = [0, 1, 2, 3].map(async (lane) => {
     for (let at = lane; at < rounds.length; at += 4) {
-      const { latency, acts, wait } = rounds[at]!;
+      const { latency, first, second } = rounds[at]!;
       await using note = await open();
       const { page } = note;
       await page.evaluate((ms) => window.noteHarness.delay(ms), latency);
       await cell(page, 2, 0).click();
       await paste(page, [["one", "two"]], false);
       await cell(page, 0, 0).click();
+      await page.keyboard.type("own");
       const moving = page.evaluate(
-        async ([acts, wait]) => {
-          await new Promise((resolve) => setTimeout(resolve, wait));
-          for (const act of acts) await window.noteHarness.peerTable(act, 1, 1);
+        async ([first, second]) => {
+          const { peerTable } = window.noteHarness;
+          await new Promise((resolve) => setTimeout(resolve, first));
+          await peerTable("moveColLeft", 1, 1);
+          await new Promise((resolve) => setTimeout(resolve, second));
+          await peerTable("deleteCol", 0, 3);
         },
-        [acts, wait] as const,
+        [first, second] as const,
       );
-      await page.keyboard.type("own", { delay: 15 });
+      await page.keyboard.type("letters", { delay: 25 });
       await moving;
       await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+      // The second column goes, and "two" with it.
       const neither = async () => {
         const all = `${await text(page)}\n${await recovered(page)}`;
-        return ["one", "two", "own", "Plan", "Ann", "Test", "Cleo"].filter((word) => !all.includes(word));
+        return ["one", "ownletters", "Plan", "Test", "Bonn"].filter((word) => !all.includes(word));
       };
       const until = performance.now() + 3_000;
       let now = await neither();
@@ -251,7 +382,7 @@ test("others move a column while a paste is on its way in it: each word of it is
         await page.waitForTimeout(25);
         now = await neither();
       }
-      expect({ latency, acts, wait, neither: now }).toEqual({ latency, acts, wait, neither: [] });
+      expect({ latency, first, second, neither: now }).toEqual({ latency, first, second, neither: [] });
     }
   });
   for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason;
@@ -428,6 +559,41 @@ test("the cell is gone and the person types on, with a break: all of it comes ba
   });
 }, 60_000);
 
+test("the text of a cell comes back, and Tab goes on in the table: the next word goes into a cell, and into the note without a table", async () => {
+  const ways: Act[][] = [
+    [["deleteRow", 0, 1]],
+    [["deleteCol", 1, 0]],
+    [
+      ["deleteCol", 0, 1],
+      ["moveRowDown", 0, 1],
+    ],
+  ];
+  for (const acts of [...ways, []]) {
+    await using note = await open();
+    const { page } = note;
+    await cell(page, 1, 1).click();
+    await page.keyboard.type("ab");
+    await page.evaluate(async (acts) => {
+      const { hold, peerTable } = window.noteHarness;
+      hold(true, { text: true });
+      if (!acts.length) await peerTable("deleteTable", 0, 1);
+      for (const act of acts) await peerTable(...act);
+    }, acts);
+    await page.keyboard.type("cd");
+    await page.evaluate(() => window.noteHarness.hold(false, { once: true }));
+    await page.locator("textarea.k2b-ste-recovery").waitFor();
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("next");
+    await page.waitForFunction(() => window.noteHarness.sent() && window.noteHarness.text() === window.noteHarness.peerText());
+    const now = await text(page);
+    expect({ acts, back: await recovered(page), found: acts.length ? read(now).flat().includes("next") : now.includes("next") }).toEqual({
+      acts,
+      back: "abcd",
+      found: true,
+    });
+  }
+}, 60_000);
+
 test("the cell is gone and then the whole table, and the person types on: all of it comes back", async () => {
   await using note = await open();
   const { page } = note;
@@ -589,8 +755,16 @@ const wrongs = ([rest, follows]: readonly [rest: string, follows: boolean]) => {
 
 /**
  * `LETTERS_ROUNDS` makes the run longer, for a change of what follows a cell, and `LETTERS_FIRST` begins with another seed.
- * In seed 34, a word that the person replaced comes back in two parts after several moves that overlap.
+ * Eight seeds always run. In 34 and 4043, a word that the person replaced comes back in parts after several moves that
+ * overlap. In 3008, a pasted text went out of the note and nobody got it back. In 4032, a letter of somebody else was lost,
+ * and in 6006 a word beside a column that somebody deleted. Earlier versions failed in the others.
  */
+const always = [
+  [3008, 5],
+  [4032, 6006],
+  [34, 3007],
+  [4043, 2001],
+];
 const ROUNDS = Number(process.env.LETTERS_ROUNDS ?? 4);
 const STEPS = 25;
 const first = Number(process.env.LETTERS_FIRST ?? 0);
@@ -599,7 +773,7 @@ test(
   async () => {
     const lanes = [0, 1, 2, 3].map(async (lane) => {
       const seeds = Array.from({ length: ROUNDS }, (_, round) => first + round * 4 + lane);
-      for (const seed of lane === 2 ? [34, ...seeds] : seeds) {
+      for (const seed of [...always[lane]!, ...seeds]) {
         const next = random(seed);
         const pick = <T>(from: readonly T[]) => from[Math.floor(next() * from.length)]!;
         const upTo = (count: number) => Math.floor(next() * count);

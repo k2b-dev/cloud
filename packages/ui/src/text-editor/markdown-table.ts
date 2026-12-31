@@ -25,11 +25,8 @@ export {
   toggleHeader,
 } from "./table-ops";
 
-const splitsCharacter = (value: string, at: number): boolean => {
-  const before = value.charCodeAt(at - 1),
-    after = value.charCodeAt(at);
-  return before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff;
-};
+/** Whether a place in a text lies inside one character, such as an emoji. */
+const splitsCharacter = (value: string, at: number) => value.codePointAt(at - 1)! > 0xffff;
 
 /** Only top-level Lezer GFM tables: never code, block quotes, or list items. */
 export const findTables = (doc: string): Table[] => scanTables(doc).tables;

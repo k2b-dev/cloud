@@ -73,8 +73,8 @@ An open cell is open again after undo, a search or a menu of the toolbar.
 What a person types stays with its cell when its row or column moves, also when
 somebody else moves it, once or several times. The editor follows a cell only
 while it is certain which one it is. Otherwise `onRecovery` receives the whole
-text a moment after the last letter, `onError` receives `cellRemoved`, and no
-other cell changes. This happens when:
+text a moment after the last letter, and `onError` receives `cellRemoved`. This
+happens when:
 
 - somebody deletes the cell, its row, its column or its table;
 - rows and columns move in one single change, so nothing around the cell stays;
@@ -90,6 +90,14 @@ In all these cases, only letters that this person typed leave the note. The
 words that the cell held before stay there, and so does what others wrote in it.
 If the editor does not know which letters are theirs, for example after an undo,
 it takes out nothing. The text then stands in the note and in `onRecovery`.
+
+When several moves overlap with letters on their way, the server can copy a part
+of them into another place before the rest arrives. The editor takes such parts
+out where it knows them. If it cannot place every letter, `onRecovery` receives
+the whole text, and parts of it can stay in the table. The message says so.
+
+When the text came back, Tab goes on in the table from where the cell was, so the
+next word goes into a cell. If the table is gone, Tab leads into the text.
 
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the

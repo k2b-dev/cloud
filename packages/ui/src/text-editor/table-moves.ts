@@ -50,8 +50,6 @@ const setTyped = (edit: Edit, now: Range[]) => typedAt.set(edit, { was: typedAt.
 const typedTexts = new WeakMap<Edit, string[]>();
 /** The same for each text that the cell held: which part of it they typed. */
 const typedOf = new WeakMap<Edit, Map<string, Range[]>>();
-/** Cells in which the letters are not known from the first one on. Nothing is taken out of them. */
-const unknown = new WeakSet<Edit>();
 /** Every letter for itself becomes one range again. */
 const joined = (ranges: Range[]) => {
   const all: Range[] = [];
@@ -70,9 +68,30 @@ const differs = (old: string, now: string): Range[] => {
   while (end < Math.min(old.length, now.length) - from && old.at(-1 - end) === now.at(-1 - end)) end++;
   return from < now.length - end ? [{ from, to: now.length - end }] : [];
 };
+/** Whether a place in a text lies inside one character, such as an emoji. */
+const splitsCharacter = (value: string, at: number) => value.codePointAt(at - 1)! > 0xffff;
+/** What makes one text out of the one before it. */
+const hunkOf = (old: string, now: string) => {
+  let [from, end] = [0, 0];
+  while (from < Math.min(old.length, now.length) && old[from] === now[from]) from++;
+  if (splitsCharacter(old, from) || splitsCharacter(now, from)) from--;
+  while (end < Math.min(old.length, now.length) - from && old.at(-1 - end) === now.at(-1 - end)) end++;
+  if (splitsCharacter(old, old.length - end) || splitsCharacter(now, now.length - end)) end--;
+  return { from, to: old.length - end, insert: now.slice(from, now.length - end) };
+};
 /** The cells of a text whose last letters the server may not have yet. */
 const unsent = new WeakMap<Text, Map<string, Edit>>();
 const bare = (text: string) => text.replace(/\s/g, "");
+/** The letters of a text that another one lacks, each of them counted. */
+const without = (text: string, other: string) => {
+  const has = new Map<string, number>();
+  for (const letter of bare(other)) has.set(letter, (has.get(letter) ?? 0) + 1);
+  return [...bare(text)].filter((letter) => {
+    const count = has.get(letter) ?? 0;
+    has.set(letter, count - 1);
+    return count < 1;
+  });
+};
 /** What stands around a text in a longer one. */
 const added = (text: string, now: string) => {
   const at = now.indexOf(text);
@@ -457,6 +476,27 @@ const moveText = (update: ViewUpdate, tools: TableTools, edit: Edit, was: Place,
   return true;
 };
 
+/** The changes from one text of a cell to another one. The words between what this person typed stay as they are. */
+const rewrite = (old: string, now: string, typed: Range[]) => {
+  const hunks: { from: number; to: number; insert: string }[] = [];
+  let [a, b] = [0, 0];
+  const add = (toA: number, toB: number) => {
+    const { from, to, insert } = hunkOf(old.slice(a, toA), now.slice(b, toB));
+    if (from < to || insert) hunks.push({ from: a + from, to: a + to, insert });
+  };
+  for (const [index, { from }] of [...typed, { from: now.length }].entries()) {
+    const start = typed[index - 1]?.to ?? 0;
+    const word = now.slice(start, from).trim();
+    const at = word ? old.indexOf(word, a) : -1;
+    if (at < 0) continue;
+    const place = now.indexOf(word, start);
+    add(at, place);
+    [a, b] = [at + word.length, place + word.length];
+  }
+  add(old.length, now.length);
+  return hunks;
+};
+
 /** Writes all the letters in the cell, and takes them away where they were left. */
 const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
   const { cellDisplayMap, ChangeSet, choices, fieldOf, findWrap, inTable, lose, own, placeSelection, queueSelection } = tools;
@@ -479,15 +519,16 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
     at = Math.max(at, range.to);
   }
   now += doc.sliceString(at, Math.max(at, to));
-  if (!mayWrite(view, now.trim(), heldIn.get(edit) ?? [])) {
+  const giveBack = () => {
     takeAway(view, tools, typedAt.get(edit)?.now ?? []);
     if (active) return lose(view, choice);
     leftCells.set(
       view,
       leftCells.get(view)!.filter((left) => left.edit !== edit),
     );
-    return recover(view, cellDisplayMap(source).text, "cellRemoved");
-  }
+    recover(view, cellDisplayMap(source).text, "cellRemoved");
+  };
+  if (!mayWrite(view, now.trim(), heldIn.get(edit) ?? [])) return giveBack();
   const rest = owed.left.filter((range) => {
     if (range.to < from || range.from > to) return true;
     from = Math.min(from, range.from);
@@ -495,11 +536,18 @@ const bringLetters = (view: EditorView, tools: TableTools, edit: Edit) => {
     return false;
   });
   const [lead, trail] = [doc.sliceString(from - 1, from), doc.sliceString(to, to + 1)].map((beside) => (beside === "|" ? " " : ""));
-  const insert = `${lead}${source}${trail}`;
-  const done = !rest.length && doc.sliceString(from, to) === insert;
-  const changes = ChangeSet.of(done ? [] : [...rest, { from, to, insert }], doc.length);
+  const written = rewrite(doc.sliceString(from, to), `${lead}${source}${trail}`, shift(owed.typed, lead!.length)).map((hunk) => ({
+    from: from + hunk.from,
+    to: from + hunk.to,
+    insert: hunk.insert,
+  }));
+  const gone = [...rest, ...written];
+  // The editor writes only letters that it takes away in the same step. The others stand elsewhere already.
+  if (without(written.map(({ insert }) => insert).join(""), gone.map(({ from, to }) => doc.sliceString(from, to)).join("")).length)
+    return giveBack();
+  const changes = ChangeSet.of(gone, doc.length);
   remember(view, typedAt.get(edit)?.now ?? []);
-  if (!done) own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
+  if (gone.length) own(view, () => view.dispatch({ changes, annotations: inTable.of(true), userEvent: "input.type.compose" }));
   const start = changes.mapPos(from, -1) + lead!.length;
   sync(view, edit, start, start + source.length);
   setTyped(edit, shift(owed.typed, start));
@@ -532,7 +580,6 @@ const leaveAll = (view: EditorView, cells: { edit: Edit; at: Place }[]) => {
 const join = (left: Edit, edit: Edit) => {
   const held = heldIn.get(edit) ?? [];
   heldIn.set(edit, [...(heldIn.get(left) ?? []).filter((text) => !held.includes(text)), ...held]);
-  if (unknown.has(left)) unknown.add(edit);
   typedTexts.set(edit, [...(typedTexts.get(left) ?? []), ...(typedTexts.get(edit) ?? [])]);
   typedOf.set(edit, new Map([...(typedOf.get(left) ?? []), ...(typedOf.get(edit) ?? [])]));
   setTyped(edit, joined([...(typedAt.get(left)?.now ?? []), ...(typedAt.get(edit)?.now ?? [])]));
@@ -587,16 +634,25 @@ const keepField = (
   });
 };
 
+/**
+ * This part of the editor can come after the first letters. What Escape takes back tells which ones they are, and what the
+ * cell held before them.
+ */
+const catchUp = ({ startState }: ViewUpdate, edit: Edit, cell: Range | undefined) => {
+  const { back } = edit;
+  if (!cell || !edit.wrote || heldIn.has(edit)) return;
+  hold(edit, back.apply(startState.doc).sliceString(back.mapPos(cell.from, -1), back.mapPos(cell.to, 1)).trim());
+  const now: Range[] = [];
+  back.iterChanges((from, to) => {
+    if (from < to) now.push({ from, to });
+  });
+  setTyped(edit, now);
+};
+
 /** The letters that this person typed go along with a change, and those that they type now count as well. Returns their texts. */
 const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] => {
   const { changes, startState, state, transactions } = update;
   const { owed } = edit;
-  // The later part of the editor came after the first letters.
-  if (edit.wrote && !typedAt.has(edit)) unknown.add(edit);
-  if (unknown.has(edit)) {
-    typedAt.set(edit, { was: [], now: [] });
-    return [];
-  }
   const was = typedAt.get(edit)?.now ?? [];
   const now = survivors(changes, was);
   const [cell] = lettersOf(edit, update);
@@ -631,14 +687,44 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
   return typed;
 };
 
+/** The cell that the person chose last in each editor. */
+const lastAt = new WeakMap<EditorView, Place>();
+/**
+ * When the cell of a person is gone, Tab goes on in the table from where it was. The notice with their text is not on this
+ * way, so the next word goes into a cell. Without a table, the caret goes into the note.
+ */
+const keepTab = (view: EditorView, { choices, choose, currentTable, findWrap, tableHost }: TableTools) =>
+  view.dom.addEventListener(
+    "keydown",
+    (event) => {
+      const { altKey, ctrlKey, isComposing, key, metaKey, shiftKey, target } = event;
+      const at = lastAt.get(view);
+      if (key !== "Tab" || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view)) return;
+      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field")) || view.state.facet(tableHost)?.tabMovesFocus?.()) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const wrap = findWrap(view, at.table);
+      const table = wrap && currentTable(view, wrap);
+      if (!table) return view.focus();
+      const columns = width(table);
+      const next = Math.min(at.r * columns + at.c + (shiftKey ? -1 : 1), rowCount(table) * columns - 1);
+      choose(view, wrap, { r: Math.max(0, Math.floor(next / columns)), c: Math.max(0, next) % columns });
+    },
+    true,
+  );
+
 /** Before the choice follows a change: the letters on their way do, also those of a cell that the person left just now. */
 export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
   const { changes, startState, state, view } = update;
+  const choice = choices.get(view);
+  if (choice) {
+    if (!lastAt.has(view)) keepTab(view, tools);
+    lastAt.set(view, { ...choice.a, table: choice.table });
+  }
   if (!update.docChanged) return takeAway(view, tools, []);
   keepField(view, tools);
   const mine = writing.has(view);
-  const choice = choices.get(view);
   const before = seen(update);
   // Without a connection, the server cannot have the letters, however long ago they were typed.
   const sent = state.facet(tableHost)?.structure?.available() ?? true;
@@ -653,6 +739,7 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     // While letters are missing in it, the cell holds what the server has. Others can write there as well.
     if (edit.owed) continue;
     const [own] = lettersOf(edit, update);
+    catchUp(update, edit, own);
     hold(edit, own ? startState.sliceDoc(own.from, own.to).trim() : "");
   }
   const letters = new Map(all.map(({ edit }) => [edit, followTyped(update, edit, sent)]));
@@ -676,11 +763,12 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
     cleared.set(state.doc, { state: without.state, without: without.changes, back: without.changes.invert(state.doc) });
   };
   clear();
+  // Where the cells were. The places below change while one cell after the other is followed.
+  const placeOf = new Map(all.map(({ edit, at }) => [edit, keyOf(at)]));
   givesUp.set(view, (edit) => {
     // Only what the person gets back goes out of the note. Without letters on their way that is nothing.
     if (!lost.get(edit)!.length) return;
-    const place = keyOf(all.find((cell) => cell.edit === edit)!.at);
-    const same = all.filter((cell) => keyOf(cell.at) === place && lost.get(cell.edit)!.length);
+    const same = all.filter((cell) => placeOf.get(cell.edit) === placeOf.get(edit) && lost.get(cell.edit)!.length);
     lost.set(edit, []);
     takeAway(
       view,
