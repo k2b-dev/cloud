@@ -225,6 +225,142 @@ test("nothing counts as read or new before the answer", async () => {
   await close();
 }, 60_000);
 
+/** The chats in the order in which the list shows them. */
+const listed = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLAnchorElement>("a[href]")].flatMap((link) => /\/chat\/c\/([^/?]+)$/.exec(link.href)?.[1] ?? []),
+  );
+/** A press of the mouse or of a finger in its two halves. Only Chromium lets a test hold a finger down. */
+const presser = async (page: Page, by: "mouse" | "finger") => {
+  if (by === "mouse")
+    return {
+      down: async (x: number, y: number) => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+      },
+      up: () => page.mouse.up(),
+    };
+  const touch = await page.context().newCDPSession(page);
+  return {
+    down: async (x: number, y: number) => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    },
+    up: async () => {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    },
+  };
+};
+
+for (const [form, path] of [
+  ["the page", "/app/chat"],
+  ["the phone app", "/pwa/chat"],
+] as const)
+  for (const by of browserName === "chromium" ? (["mouse", "finger"] as const) : (["mouse"] as const))
+    for (const news of ["the reader's own message goes out", "somebody starts a new chat"] as const)
+      test(`a chat opens although the list sorts itself between press and release: ${form}, ${by}, ${news}`, async () => {
+        harness.reset();
+        const chats = addChats(5);
+        const [a, , c] = chats as [Chat, Chat, Chat];
+        const { page, errors, close } = await load(path, { hasTouch: by === "finger" });
+        await open(page, c);
+        const own = news === "the reader's own message goes out";
+        const held = harness.holdSends();
+        if (own) {
+          // Enter makes a new line where the page has a touch screen.
+          await composer(page).fill("on its way");
+          await send(page).click();
+          await sent(1);
+        }
+        const before = await listed(page);
+        expect(before).toEqual(chats.map((chat) => chat.id));
+        await settledAway(page);
+        const box = (await row(page, a).boundingBox())!;
+        const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+        const press = await presser(page, by);
+        await press.down(x, y);
+        // The news arrives while the row is down, and the page has had time to draw it.
+        const arrived = page.waitForResponse((response) =>
+          own
+            ? response.request().method() === "POST" && response.url().endsWith("/messages")
+            : /\/conversations\/[^/]+$/.test(response.url()),
+        );
+        let top = c.id;
+        if (own) held.answer();
+        else {
+          top = harness.addChat({ members: [nora, tobias], name: "Team New", count: 1, end: harness.now() });
+          harness.receive(top, nora, "Welcome");
+        }
+        await (await arrived).finished();
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const during = await listed(page);
+        await press.up();
+        await page.waitForURL(`**/c/${a.id}`);
+        await shown(page, a);
+        expect(during).toEqual(before);
+        // The press is over, so the list sorts itself.
+        await page.waitForFunction((id) => document.querySelector<HTMLAnchorElement>('a[href*="/chat/c/"]')?.href.endsWith(id), top);
+        expect(await listed(page)).toEqual([top, ...before.filter((id) => id !== top)]);
+        expect(errors).toEqual([]);
+        await close();
+      }, 60_000);
+
+// A row is a link, so the browser drags it. WebKit then sends no `pointerup`, `click` or `pointercancel`, only `dragend`.
+test("the list goes on after a chat was dragged with the mouse and let go, though the mouse rests", async () => {
+  harness.reset();
+  const chats = addChats(5);
+  const [, , c, d] = chats as [Chat, Chat, Chat, Chat];
+  const { page, errors, close } = await load("/app/chat");
+  await settledAway(page);
+  const box = (await row(page, c).boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.evaluate(() => {
+    for (const type of ["dragstart", "dragend"])
+      window.addEventListener(type, () => document.documentElement.setAttribute(`data-${type}`, ""));
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 6 });
+  await page.mouse.up();
+  await page.locator("html[data-dragstart][data-dragend]").waitFor();
+  harness.receive(d.id, nora, "Written after the drag");
+  const top = harness.addChat({ members: [nora, tobias], name: "Team New", count: 1, end: harness.now() });
+  harness.receive(top, nora, "Welcome");
+  await row(page, { id: top, name: "Team New" }).waitFor();
+  await page
+    .locator('[data-k2-part="Row"]')
+    .filter({ has: row(page, d) })
+    .getByText("Written after the drag")
+    .waitFor();
+  expect((await listed(page)).toSorted()).toEqual([top, ...chats.map((chat) => chat.id)].toSorted());
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
+test("in the phone app a chat opens although the threads of the one before it unfold above it between press and release", async () => {
+  harness.reset();
+  const [a, b, c] = addChats(3) as [Chat, Chat, Chat];
+  harness.addThread(a.id, { name: "Harvest", count: 3 });
+  const { page, errors, close } = await load("/pwa/chat");
+  // Its thread is newer than the other chats, so this chat is the first in the list.
+  await open(page, c);
+  const answers = await holdAnswers(page);
+  await row(page, a).click();
+  await answers.asked(a.id);
+  await settled(page);
+  const box = (await row(page, b).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await answers.answer(a.id);
+  await page.waitForURL(`**/c/${a.id}`);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await answers.release();
+  await page.mouse.up();
+  await page.waitForURL(`**/c/${b.id}`);
+  await shown(page, b);
+  expect(errors).toEqual([]);
+  await close();
+}, 60_000);
+
 test("words typed right after the click belong to the chat that shows, and a message sent before the answer arrives once", async () => {
   harness.reset();
   const [a, b] = addChats(2) as [Chat, Chat];
