@@ -142,7 +142,6 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
     to: input.to,
     limit,
     subject: context.subject,
-
     dateConfig: context.dateConfig,
   });
   let after: { at: number; id: string } | undefined;
@@ -160,7 +159,6 @@ export const readSourceEvents = async (raw: CalendarEventsInput, context: Source
   }
   const page = await readCalendarSourcePage({
     subject: context.subject,
-
     dateConfig: context.dateConfig,
     spaceIds: ids,
     from: input.from,
