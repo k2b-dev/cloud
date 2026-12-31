@@ -12870,10 +12870,10 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   max-width: 1120px;
-  padding: 20px var(--k2-edge) 0;
+  padding: 20px var(--k2-edge);
 }
-.k2-ui .k2-setcat:last-of-type {
-  padding-bottom: 20px;
+.k2-ui .k2-setcat + .k2-setcat {
+  padding-top: 8px;
 }
 .k2-ui .k2-setcat-head > :is(h2, h3, h4) {
   margin: 0;
