@@ -2,15 +2,8 @@ import type { PageParams, Paginated, ServiceError } from "@k2b/stdlib";
 import { z } from "zod";
 import { type RequestActor, ServiceAccountSchema, UserSchema } from "./shared";
 
-export const PlatformPermissionSchema = z.enum([
-  "mail:send",
-  "mail:read",
-  "resources:readers",
-  "geo:query",
-  "accounts:source",
-  "accounts:sign-in",
-]);
-export type PlatformPermission = z.infer<typeof PlatformPermissionSchema>;
+export { type PlatformPermission, PlatformPermissionSchema } from "./platform-permission";
+
 export const MailRetentionSchema = z.object({ contentDays: z.int().min(1).max(36500), recordDays: z.int().min(1).max(36500) }).strict();
 export type MailRetention = z.infer<typeof MailRetentionSchema> & {
   unreadable?: Partial<Record<"outgoing_mail.content_retention_days" | "outgoing_mail.record_retention_days", boolean>>;

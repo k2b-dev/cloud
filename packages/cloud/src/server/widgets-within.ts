@@ -1,6 +1,7 @@
 import { NDJSON_CONTENT_TYPE, readNdjsonLines } from "../browser/ndjson";
 import type { WidgetAnswer, WidgetLoadRequest } from "../browser/widgets";
 import { type CapabilityCaller, callerRequest } from "../capabilities/server-invoke";
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../contracts/capability-view-level";
 import type { WidgetStreamLine } from "../contracts/widgets";
 
 export type { WidgetAnswer, WidgetLoadRequest } from "../browser/widgets";
@@ -40,6 +41,7 @@ export const loadWidgetsWithin = async (
     const headers = new Headers(base.headers);
     headers.set("accept", NDJSON_CONTENT_TYPE);
     headers.set("content-type", "application/json");
+    headers.set(CAPABILITY_VIEW_LEVEL_HEADER, String(CAPABILITY_VIEW_LEVEL));
     const response = await (caller.transport ?? fetch)(new Request(base, { headers, body: JSON.stringify({ widgets: requests }) }));
     if (!response.ok || !response.body) {
       await response.body?.cancel();
