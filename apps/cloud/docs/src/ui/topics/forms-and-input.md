@@ -372,7 +372,7 @@ const [text, setText] = createSignal(customer()?.label ?? "");
 ```
 
 - **Search.** `load` gets the text, a `limit` and an abort `signal`, and returns the items in the order to show. Filter there or on the server and pass the `signal` to `fetch`. It runs 200 ms after the last key. `limit` is one more than the list shows. When that many come back, a line under the suggestions says that there are others. Loading, no match and a failure with “Try again” appear by themselves.
-- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value.
+- **Keyboard.** The arrow keys mark a suggestion and Enter chooses it. Tab leaves the field without choosing. Escape closes the list; a second Escape brings back the last value. While a search runs, Enter never chooses a suggestion for an earlier text: it takes the typed text, or with `allowCustom={false}` it searches for that text at once, and the next Enter chooses.
 - **In a form.** The field sends its text. If the server needs the ID, add a hidden input for it. `required` on the `Field` only informs assistive technology here, so check for an empty value yourself before saving.
 - **Without a frame.** `variant="plain"` removes the edge, for a surface that already has one.
 
