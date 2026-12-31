@@ -11,6 +11,7 @@ import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
 import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
 import type {
+  TimeCalendarCommand,
   TimeCalendarController,
   TimeCalendarEvent,
   TimeCalendarLoad,
@@ -50,6 +51,8 @@ export type CalendarScene = {
   lastDay?: string;
   /** The entry that the page has open. */
   open?: string;
+  /** The color that today and the time it is take. */
+  accent?: string;
   /** `false`: a click opens at once. */
   card?: boolean;
   /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
@@ -106,9 +109,13 @@ export type CalendarPage = {
   days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
   checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
   changes: SceneChange[];
+  /** The id of the window behind each new entry and each "More details". */
+  drafts: string[];
   /** What was sent on to the page's own form, dropped from outside, or chosen in a menu. */
   heard: string[];
   controller?: TimeCalendarController;
+  /** The commands the calendar gave the page last. */
+  commands: readonly TimeCalendarCommand[];
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   clock?: ManualClock;
@@ -188,7 +195,9 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     days: [],
     checks: [],
     changes: [],
+    drafts: [],
     heard: [],
+    commands: [],
     clock,
     setPlace: (next) => page.giveBack({ ...next, go: ++go }),
     giveBack: (next) => {
@@ -226,7 +235,10 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const add = (event: Omit<TimeCalendarEvent, "id">) => () => setEvents((all) => [...all, { ...event, id: `added ${++added}` }]);
   const edits: Partial<TimeCalendarProps> = scene.edits
     ? {
-        onCreate: ({ title, kind, ...times }) => heard("create", title, times, add({ title, kind, ...times }), kind),
+        onCreate: ({ id, title, kind, ...times }) => {
+          page.drafts.push(id);
+          return heard("create", title, times, add({ title, kind, ...times }), kind);
+        },
         onMove: (event, times) => heard("move", event.id, times, placed(event.id, times)),
         onResize: (event, times) => heard("resize", event.id, times, placed(event.id, times)),
         onCopy: (event, times) => heard("copy", event.id, times, add({ ...event, ...times })),
@@ -247,8 +259,10 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     );
   const check: TimeCalendarProps["onCheck"] = (event, done) =>
     new Promise((answer, refuse) => page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }));
-  const more: TimeCalendarProps["onCreateMore"] = ({ title, kind, ...times }) =>
+  const more: TimeCalendarProps["onCreateMore"] = ({ id, title, kind, ...times }) => {
+    page.drafts.push(id);
     page.heard.push(`more ${title} ${kind} ${plain(times).start}`);
+  };
   const eventMenu: TimeCalendarProps["eventMenu"] = (event) => [
     { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
     { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
@@ -279,6 +293,14 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         lastDay={given() ? own(scene.lastDay) : undefined}
         loadDay={given() && scene.loadsDays !== false ? own(loadDay) : undefined}
         open={given() ? open() : undefined}
+        accent={given() ? own(scene.accent) : undefined}
+        onCommandsChange={
+          given()
+            ? own((commands: readonly TimeCalendarCommand[]) => {
+                page.commands = commands;
+              })
+            : undefined
+        }
         card={given() ? own(scene.card) : undefined}
         onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
         onCheck={scene.checks ? own(check) : undefined}
