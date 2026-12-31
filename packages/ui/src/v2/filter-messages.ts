@@ -177,9 +177,11 @@ const filterMessages = i18n.define({
 
 export type FilterMessages = ReturnType<(typeof filterMessages)["resolve"]>["t"];
 
+export const filterMessagesOf = (locale: string): FilterMessages => filterMessages.resolve([locale]).t;
+
 export const useFilterMessages = (): (() => FilterMessages) => {
   const locale = useLocale();
-  return () => filterMessages.resolve([locale()]).t;
+  return () => filterMessagesOf(locale());
 };
 
 export const checkFilterMessages = () => filterMessages.check();

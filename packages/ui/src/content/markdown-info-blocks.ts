@@ -130,7 +130,7 @@ const OPENER = new RegExp(`^( {0,3}):::(${NAMES})(?:[ \t]+(.*?))?[ \t]*$`, "i");
 const START = new RegExp(`^ {0,3}(?:${MARK}|>[ \t]*\\[!)`, "i");
 const OPENERS = new RegExp(`(?<=^|\n) {0,3}${MARK}`, "gi");
 const CLOSING = /^( {0,3}):::[ \t]*$/;
-const FENCE = /^( *)(`{3,}|~{3,})(.*)$/;
+const FENCE = /^( *)(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 
 /** Up to the first `]`, in composed letters (NFC). Marks belong to the letters of many languages. */
 const QUOTE_WORD = /^\[!([\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]{0,59})(?:\|[^[]*)?$/u;
@@ -154,10 +154,7 @@ const lineEnd = (source: string, from: number): number => {
   return end < 0 ? source.length : end;
 };
 
-const closes = (line: string, indent: number): boolean => {
-  const closing = CLOSING.exec(line);
-  return !!closing && closing[1]!.length <= indent;
-};
+const closes = (line: string, indent: number): boolean => (CLOSING.exec(line)?.[1]!.length ?? 4) <= indent;
 
 /** Column where a list item's text starts, as CommonMark counts it. */
 const itemTextIndent = (raw: string): number => {
@@ -188,17 +185,13 @@ const closingLineIn = (token: ContainerToken, indent: number): number => {
     const end = lineEnd(token.raw, from);
     const line = token.raw.slice(from, end);
     // A line indented less than the item's text has left the item and its fence.
-    if (fence && line.trim() && line.length - line.trimStart().length < text) fence = "";
+    const indented = line.search(/\S/);
+    if (indented >= 0 && indented < text) fence = "";
     // The first line of an item carries its bullet where the text would be indented.
     const marker = items.length ? FENCE.exec(from === itemStart ? " ".repeat(text) + line.slice(text) : line) : null;
     if (fence) {
-      if (marker && marker[2]![0] === fence[0] && marker[2]!.length >= fence.length && !marker[3]!.trim()) fence = "";
-    } else if (
-      marker &&
-      marker[1]!.length >= text &&
-      marker[1]!.length <= text + 3 &&
-      !(marker[2]![0] === "`" && marker[3]!.includes("`"))
-    ) {
+      if (marker?.[2]!.startsWith(fence) && !marker[3]!.trim()) fence = "";
+    } else if (marker && marker[1]!.length >= text && marker[1]!.length <= text + 3) {
       fence = marker[2]!;
     } else if (closes(line, indent)) {
       return from;
@@ -214,6 +207,15 @@ const interruptsParagraph = (line: string): boolean => Lexer.rules.block.gfm.par
 const markedTokenizer = (): Tokenizer => {
   const tokenizer = new Tokenizer({ gfm: true });
   new Lexer({ gfm: true, tokenizer });
+  let depth = 0;
+  // When a quote inside a quote goes on, marked cuts it out of the text around it by the length of its own text. Only
+  // with its signs is that as long as the lines are.
+  tokenizer.blockquote = (source) => {
+    depth++;
+    const quote = Tokenizer.prototype.blockquote.call(tokenizer, source);
+    if (--depth && quote) quote.text = quote.raw;
+    return quote;
+  };
   return tokenizer;
 };
 

@@ -25,14 +25,7 @@ import * as calendarView from "../service/calendar-view";
 import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
-import {
-  itemInRange,
-  itemKey,
-  nextTodayItem,
-  parseCloudCalendarRoute,
-  type SourcedCalendarItem,
-  viewWindow,
-} from "./calendar/calendar-model";
+import { itemInRange, itemKey, parseCloudCalendarRoute, type SourcedCalendarItem, viewWindow } from "./calendar/calendar-model";
 import { snapshotItem } from "./calendar/calendar-snapshot";
 import { planCloudFirstPicture } from "./calendar/first-picture";
 
@@ -305,6 +298,7 @@ const CALENDAR_PAGES = {
  * more for the Cloud calendar, 165 to 385 B for a Space. In both months the chosen day comes whole, because a phone lists it
  * below the small month, and the cells of the other days draw what the new rows have room for: worst month 17,567 B less,
  * worst calendar month 39,606 B more.
+ * The Cloud calendar has no row with the next entry any more, and so no `today` (#7546): 33 B less.
  * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
@@ -324,8 +318,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "list with item": 39_373,
     settings: 7_523,
     "settings integrations": 9_450,
-    calendar: 9_813,
-    "calendar month": 16_347,
+    calendar: 9_780,
+    "calendar month": 16_314,
     admin: 7_134,
   },
   worst: {
@@ -345,8 +339,8 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_304,
-    calendar: 179_193,
-    "calendar month": 178_562,
+    calendar: 179_160,
+    "calendar month": 178_529,
     admin: 74_247,
   },
 };
@@ -368,7 +362,7 @@ const FIRST_PICTURES: Record<"usual" | "worst", Record<string, { items: number; 
     month: { items: 405, omitted: 335 },
     week: { items: 229, omitted: 0 },
     day: { items: 32, omitted: 0 },
-    // the Cloud calendar's month of 977 entries carries 504 (the status row's next entry among them) and counts the rest (#6092)
+    // the Cloud calendar's month of 977 entries carries 504 and counts the rest (#6092)
     "calendar month": { items: 504, omitted: 473 },
   },
 };
@@ -475,9 +469,7 @@ const measure = async (fixture: Fixture, admin: string) => {
         );
         // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week. The
         // month carries of a crowded day what its cell draws and counts the rest for "+N" (#6092); the week carries all.
-        // the entry the status row names stays in the picture, so the row says the same before and after the read
-        const next = nextTodayItem(expected, NOW, today, DATE_CONTEXT);
-        const picture = planCloudFirstPicture(expected, route, range, DATE_CONTEXT, next ? [next.item] : []);
+        const picture = planCloudFirstPicture(expected, route, range, DATE_CONTEXT);
         expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
           expect.objectContaining({
             snapshot: picture.items.map(snapshotItem),

@@ -3,7 +3,7 @@ import type { CalendarItem } from "@/contracts";
 import type { Api, createScreenBrowser, View } from "../../../../../test/v2-screen-browser";
 import { parseCalendarFilter } from "../calendar/filter";
 import { spaceOpener } from "./space-screen.browser-open";
-import { type SpaceFixtureState, spaceScreenProps } from "./space-screen.fixture";
+import { keptByCalendarFilter, type SpaceFixtureState, spaceScreenProps } from "./space-screen.fixture";
 import { SPACES_DATA_INVALIDATED_EVENT, type SpacesDataDomain } from "./workspace-events";
 import type { CalendarTray } from "./workspace-types";
 
@@ -30,8 +30,10 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
     answerAfter: 0,
     /** The tasks below the day. */
     tray: null as CalendarTray | null,
+    /** How many tasks are overdue. */
+    overdue: 0,
     /** What a filter leaves. */
-    keeps: (_item: CalendarItem, _href: URL) => true as boolean,
+    keeps: (item: CalendarItem, href: URL) => keptByCalendarFilter(item, parseCalendarFilter(href)),
   };
   const touches = (item: CalendarItem, from: string, to: string) => {
     const start = Date.parse(item.startsAt ?? item.deadline ?? "");
@@ -60,6 +62,7 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
         range: { from, to },
         items: items.filter((item) => touches(item, from, to) && control.keeps(item, address)),
         tray: control.tray,
+        ...(props.calendarFilter.type === "event" ? {} : { overdue: { total: control.overdue, firstTitle: null } }),
       };
     }
     const method = route.request().method();
@@ -97,8 +100,8 @@ export type CalendarServer = ReturnType<typeof calendarServer>;
 
 export const calendarOpener =
   (screen: ReturnType<typeof createScreenBrowser>) =>
-  (view: View, address: string, server: CalendarServer = calendarServer(), state: SpaceFixtureState = "usual") =>
-    spaceOpener(screen)(view, `${HREF}&${address}`, state, { api: server.api });
+  (view: View, address: string, server: CalendarServer = calendarServer(), state: SpaceFixtureState = "usual", locale?: string) =>
+    spaceOpener(screen)(view, `${HREF}&${address}`, state, { api: server.api, locale });
 
 /** Another person changed something: the page reads the Space again. */
 export const changedElsewhere = (tab: Page, domains: SpacesDataDomain[] = ["view"]) =>

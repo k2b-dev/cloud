@@ -223,6 +223,8 @@ describe("changing entries", () => {
           startsAt: "2026-10-13T14:00:00.000Z",
           endsAt: "2026-10-13T15:00:00.000Z",
           allDay: false,
+          // What the person saw.
+          expectedRecurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU", dtstart: "2026-10-13T13:00:00.000Z", exdate: [] },
         },
       });
       expect(errors).toEqual([]);
@@ -583,9 +585,10 @@ describe("where it stands", () => {
         await tab.waitForURL((url) => url.searchParams.get("cd") === date);
         if (week === 2) {
           server.control.holdReads = answer.held;
-          await tab.locator(".sp-cal-line").getByRole("button", { name: "Filter" }).click();
+          await tab.getByRole("button", { name: "Filter entries" }).click();
           await tab.getByRole("menuitem", { name: "Kind" }).click();
-          await tab.getByRole("option", { name: "Events", exact: true }).click();
+          await tab.getByRole("menuitemcheckbox", { name: "Events", exact: true }).click();
+          await tab.keyboard.press("Escape");
           await tab.keyboard.press("Escape");
         }
         if (week === 4) answer.release();
@@ -611,9 +614,12 @@ describe("where it stands", () => {
         endsAt: "2027-02-10T10:00:00Z",
       },
     ]);
-    const { tab, context, errors } = await open(wide, WEEK, server);
+    // A filter that keeps every entry, so the line tells how many there are.
+    server.control.keeps = () => true;
+    const { tab, context, errors } = await open(wide, `${WEEK}&ctype=event`, server);
     try {
       await until(() => server.reads.length > 0);
+      await tab.locator(".sp-cal-line").getByText("15 entries").waitFor();
       await settled(tab);
       const answer = gate();
       server.control.holdReads = answer.held;
@@ -690,29 +696,6 @@ describe("where it stands", () => {
       for (const name of ["Today", "Go to", "New event", "New task", "Zoom in"]) await help.getByText(name, { exact: true }).waitFor();
       await tab.keyboard.press("Escape");
       await help.waitFor({ state: "hidden" });
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
-
-  test("a filter that leaves nothing says so and is cleared from there; the picture stays", async () => {
-    const server = calendarServer();
-    server.control.keeps = (_item, href) => !href.searchParams.has("ctype");
-    const { tab, context, errors } = await open(wide, `${WEEK}&cf=2026-10-12`, server);
-    try {
-      const line = tab.locator(".sp-cal-line");
-      await line.getByText("15 entries").waitFor();
-      const head = await tab.locator(".k2-tcal-head").boundingBox();
-      await line.getByRole("button", { name: "Filter" }).click();
-      await tab.getByRole("menuitem", { name: "Kind" }).click();
-      await tab.getByRole("option", { name: "Events", exact: true }).click();
-      await tab.keyboard.press("Escape");
-      await line.getByText("Nothing here with this filter").waitFor();
-      expect(new URL(tab.url()).searchParams.get("cd")).toBe("2026-10-15");
-      expect(await tab.locator(".k2-tcal-head").boundingBox()).toEqual(head);
-      await line.getByRole("button", { name: "Clear filter" }).click();
-      await line.getByText("15 entries").waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

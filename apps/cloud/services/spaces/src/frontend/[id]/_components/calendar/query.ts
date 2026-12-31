@@ -51,6 +51,15 @@ export const spaceCalendarQuery = (locale: string, space: QuerySpace) => {
   });
 };
 
+/** The sign of each filter, wherever it is offered. */
+export const CALENDAR_FILTER_ICONS: Readonly<Record<string, string>> = {
+  ctype: "category",
+  cassigned: "user",
+  cpriority: "flag",
+  ccolumns: "layout-kanban",
+  ctags: "tag",
+};
+
 export type SpaceCalendarQuery = ReturnType<typeof spaceCalendarQuery>;
 export type SpaceCalendarState = ListQueryStateOf<SpaceCalendarQuery>;
 

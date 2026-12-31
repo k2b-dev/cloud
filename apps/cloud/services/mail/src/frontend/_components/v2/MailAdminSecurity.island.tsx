@@ -428,7 +428,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     columns={[
                       {
                         title: t().sender,
-                        width: { min: 180, default: 200 },
+                        width: { min: 160, default: 164 },
                         cell: (row) => (
                           <Inline>
                             <Mark icon="flag" color={SECURITY_COLOR} />
@@ -438,13 +438,13 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                       },
                       {
                         title: t().status,
-                        width: { min: 110, default: 120 },
+                        width: { min: 110, default: 115 },
                         cell: (row) => stateChip(row.state),
                       },
                       { title: t().evidence, width: { min: 160, default: 180 }, cell: (row) => row.findings, drop: true },
                       {
                         title: t().updatedColumn,
-                        width: { min: 90, default: 100 },
+                        width: { min: 90, default: 141 },
                         align: "end",
                         cell: (row) => (
                           <time dateTime={row.updated.iso} title={row.updated.title}>

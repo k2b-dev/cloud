@@ -86,7 +86,7 @@ export const createStoredSpaces = () => {
           body: init.body ?? undefined,
         });
 
-      const open = async (address = "cv=week&cd=2026-10-15") => {
+      const open = async (address = "cv=week&cd=2026-10-15", locale = "en") => {
         const control = {
           /** Holds every change on its way to the server until it resolves. */
           hold: undefined as Promise<void> | undefined,
@@ -147,7 +147,7 @@ export const createStoredSpaces = () => {
         };
         const page = `/app/spaces/${space!.short_id}`;
         const query = address.startsWith("view=") ? address : `view=calendar&${address}`;
-        const opened = await screen.open(wide, `${page}?${query}`, { pages: [page], api, now: SPACE_NOW, pageMenu: true });
+        const opened = await screen.open(wide, `${page}?${query}`, { pages: [page], api, now: SPACE_NOW, pageMenu: true, locale });
         contexts.push(opened.context);
         return { ...opened, control };
       };

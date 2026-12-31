@@ -439,7 +439,7 @@ with the head's deeds at its end. The contract's fact also stands under
 
 Use one `Section` for the area and one `Group` per service request.
 Put the state and actions in the group head. Show progress once in `Steps`.
-The billing table uses two lines per cell and `Progress`. Put related
+The billing table uses two texts per cell and `Progress`. Put related
 documents and Print in `Facts inline`. Fold completed requests.
 
 - Never a `Group` inside a `Group`, never a line inside one.
@@ -860,8 +860,8 @@ keeps the room at 1024), its host as `Avatar` (every event has one, so every
 phone row leads with a mark and the text edge never jumps), the seats taken
 as `Progress` (a value with a limit gets a meter), and the seats: a `Chip`
 with colour, sign and word only for the exceptions (booked out, almost full),
-quiet words for the rest. A page to read has no grips: its columns and its
-side column keep a width `{ fixed }`. On the phone each event is a row of two
+quiet words for the rest. A page to read has nothing to drag: the columns after the event
+and the side column keep a width `{ fixed }`. On the phone each event is a row of two
 lines with its seats. A `Pane side` holds the visit and only what the table
 does not say: free places today as one meter, the way in as `Facts`, and
 access as a `Section` of its own (good news is no notice). Seats read one way everywhere: free seats in words beside the meter of

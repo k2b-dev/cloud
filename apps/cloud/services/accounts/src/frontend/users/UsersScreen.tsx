@@ -524,7 +524,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                     {
                       title: t().email,
                       sort: order.by("mail"),
-                      width: { min: 160, default: 220 },
+                      width: { min: 160, default: 238 },
                       // the account name and who manages it tell apart two accounts on one address
                       cell: (row: UserRow) =>
                         row.entry.kind === "person"
@@ -553,19 +553,19 @@ export default function UsersScreen(props: UsersScreenProps) {
                   : []),
               {
                 title: withPeople() ? t().role : t().kind,
-                width: { min: 90, default: 100 },
+                width: { min: 80, default: 84 },
                 cell: (row: UserRow) => roleCell(row.entry),
                 drop: true,
               },
               ...(withPeople()
-                ? [{ title: t().groups, width: { min: 140, default: 200 }, cell: (row: UserRow) => groupCell(row.entry), drop: true }]
+                ? [{ title: t().groups, width: { min: 140, default: 187 }, cell: (row: UserRow) => groupCell(row.entry), drop: true }]
                 : []),
-              { title: t().status, width: { min: 110, default: 116 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
+              { title: t().status, width: { min: 110, default: 121 }, cell: (row: UserRow) => statusChip(t(), row.entry) },
               ...(withPeople()
                 ? [
                     {
                       title: t().passkey,
-                      width: { min: 90, default: 100 },
+                      width: { min: 90, default: 104 },
                       cell: (row: UserRow) => (row.entry.kind !== "person" ? "–" : row.entry.passkey ? t().passkeyYes : t().passkeyNo),
                       drop: true,
                     },
@@ -574,7 +574,7 @@ export default function UsersScreen(props: UsersScreenProps) {
               {
                 title: t().lastActive,
                 sort: order.by("login"),
-                width: { min: 110, default: 120 },
+                width: { min: 110, default: 126 },
                 align: "end" as const,
                 cell: (row: UserRow) => login(row.entry),
               },
