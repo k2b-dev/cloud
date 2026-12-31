@@ -1095,6 +1095,21 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* What a column says to the tables in it, however deep they stand (the rule itself: "The headings stay in view").
+   `--k2-table-offset` is the one value for their place: how much of the column's top is taken by what sticks there. A bar
+   that stays only for a while sets it on its column while it stays. */
+.k2-ui .k2-scroll {
+  --k2-table-offset: 0px;
+  --k2-table-fits: clip;
+  --k2-table-follow: k2-table-follow, k2-table-leave;
+  --k2-column-flows: initial;
+}
+/* A dialog, a popup and a card are no column: a table in there keeps its own scroll area. */
+.k2-ui :is(.k2-dialog, .k2-pop, .k2-group) {
+  --k2-table-offset: 0px;
+  --k2-table-fits: initial;
+  --k2-table-follow: initial;
+}
 .k2-ui .k2-pane > .k2-scroll:where(:not(.k2-ws[data-k2-touch] *)) {
   scrollbar-width: none;
 }
@@ -1268,6 +1283,8 @@
    Only the outer pane scrolls. A virtual list inside either column must measure its window there too. */
 .k2-ui .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane:not([data-phone="sheet"]) > .k2-scroll {
   overflow: visible;
+  --k2-table-offset: inherit;
+  --k2-column-flows: ;
 }
 /* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
    column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
@@ -3495,6 +3512,7 @@
 .k2-ui :is(.k2-sec, .k2-sec-body) > .k2-table-scroll:not([data-virtual]):nth-last-child(1 of :not(.k2-table-phone)) {
   padding-bottom: var(--k2-sec-fill, 0px);
   margin-bottom: calc(-1 * var(--k2-sec-fill, 0px));
+  --k2-table-tail: var(--k2-sec-fill, 0px);
 }
 .k2-ui
   :is(.k2-sec, .k2-sec-body)
@@ -4890,11 +4908,89 @@
      needs the part of its hit area that extends over the first column. */
   isolation: isolate;
   min-width: 0;
-  overflow-x: auto;
+  overflow: var(--k2-table-clip, auto);
   scrollbar-width: none;
 }
 .k2-ui .k2-table-scroll::-webkit-scrollbar {
   display: none;
+}
+/* The headings stay in view, wherever the table stands in its column. A scroll area holds what sticks in it, and a table
+   needs one to scroll sideways, so there are two ways. Neither moves the headings by a script, so they never lag behind.
+   - The table fits its place (`data-k2-fits="true"`, table-room.ts): it gives up its scroll area, cut the same (`clip`), and
+     the headings stick in the column.
+   - The table is wider, or nobody has measured it yet: it scrolls sideways in its own area, and its headings follow the
+     way of that area past their place in the column, a pixel for a pixel, on a scroll timeline. A browser without scroll
+     timelines lets the headings of such a table scroll away.
+   A table directly in a column that scrolls gives up its area at any width, and the column scrolls sideways (below,
+   "The large table"): there the headings stick in every browser. In a column that grows with the page it cannot, for the
+   split around it cuts what is wider (`--k2-column-flows`). */
+.k2-ui .k2-table-scroll {
+  --k2-table-clip: initial;
+  --k2-table-names: var(--k2-table-follow, none);
+  --k2-table-top: 0px;
+}
+.k2-ui .k2-table-scroll[data-k2-fits="true"] {
+  --k2-table-clip: var(--k2-table-fits);
+  --k2-table-names: none;
+  --k2-table-top: initial;
+}
+.k2-ui .k2-scroll > .k2-table-scroll {
+  --k2-table-clip: var(--k2-column-flows) auto;
+  --k2-table-names: var(--k2-column-flows) var(--k2-table-follow, none);
+  --k2-table-top: var(--k2-column-flows) 0px;
+}
+.k2-ui .k2-scroll > .k2-table-scroll[data-k2-fits="true"] {
+  --k2-table-clip: var(--k2-column-flows) clip;
+  --k2-table-names: none;
+  --k2-table-top: initial;
+}
+/* a table in the details of a row keeps its headings below those of the table around it */
+.k2-ui .k2-table > tbody > tr[data-detail] {
+  --k2-table-below: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+}
+.k2-ui .k2-table > tbody > tr[data-detail] > td {
+  --k2-table-offset: var(--k2-table-below);
+}
+/* The way is longer than any table, so one keyframe moves a pixel for each pixel scrolled whatever the table's height;
+   the second takes the headings along with the end of the last row. */
+@keyframes k2-table-follow {
+  to {
+    transform: translateY(10000000px);
+  }
+}
+@keyframes k2-table-leave {
+  to {
+    translate: 0 -10000000px;
+  }
+}
+/* without scroll timelines the animations would run by the clock and carry the headings off */
+@supports (animation-timeline: --k2-table) {
+  @media screen {
+    .k2-ui .k2-table-scroll {
+      view-timeline-name: --k2-table;
+      view-timeline-axis: block;
+    }
+    /* the column's bars count only once it is known that the table scrolls in the column and not in an area of an
+       application, so the first picture is right in both */
+    .k2-ui .k2-table-scroll[data-k2-fits] {
+      view-timeline-inset: var(--k2-table-offset, 0px) 0px;
+    }
+    .k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]),
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
+      --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)));
+      animation: none linear both;
+      animation-name: var(--k2-table-names, none);
+      animation-timeline: --k2-table;
+      animation-range-start: exit-crossing 0px, exit-crossing var(--k2-table-end);
+      animation-range-end: exit-crossing 10000000px, exit-crossing calc(var(--k2-table-end) + 10000000px);
+    }
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
+      --k2-table-from: calc(var(--k2-table-group-at, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
+      --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)) - var(--k2-h-columns));
+      animation-range-start: exit-crossing var(--k2-table-from), exit-crossing var(--k2-table-end);
+      animation-range-end: exit-crossing calc(var(--k2-table-from) + 10000000px), exit-crossing calc(var(--k2-table-end) + 10000000px);
+    }
+  }
 }
 /* separate borders, so a row of 40 px is 40 px with its line, as in the large table of the mockup */
 .k2-ui .k2-table {
@@ -5417,7 +5513,7 @@
 }
 .k2-ui .k2-table-phone[data-virtual] [data-group] {
   position: sticky;
-  top: 0;
+  top: var(--k2-table-offset, 0px);
   z-index: 2;
   background: var(--k2-surface);
 }
@@ -5432,7 +5528,7 @@
 .k2-ui .k2-scroll > .k2-table-scroll[data-virtual]:nth-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])):nth-last-child(1 of :not(.k2-slot, .k2-table-phone, .k2-selbar, .k2-unsaved, .k2-tray, .k2-floatbar, .k2-hidden-text, [popover])) {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow: var(--k2-table-clip, auto);
   overflow-anchor: none;
 }
 /* also in a table with marks, whose cells stand their line in the middle of the row with padding: the loading rows
@@ -5959,7 +6055,6 @@
 .k2-ui .k2-scroll > .k2-table-scroll[data-grid] {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
 }
 /* A table that flows with its pane needs the pane to scroll both axes. A horizontal scrollport
    on the table would also trap the sticky head vertically. The stacked split still scrolls as one page. */
@@ -5969,7 +6064,7 @@
 .k2-ui .k2-scroll > .k2-table-scroll:not([data-grid]),
 .k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
   flex: none;
-  overflow: visible;
+  overflow: var(--k2-table-clip, visible);
 }
 .k2-ui .k2-table[data-grid] th {
   overflow: visible;
@@ -6288,20 +6383,20 @@
 /* The header is one stacking context. A grip can therefore extend over both headings. */
 .k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]) {
   position: sticky;
-  top: var(--k2-table-offset, 0px);
+  top: var(--k2-table-top, var(--k2-table-offset, 0px));
   z-index: 4;
   background: var(--k2-head-ground);
 }
 .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
   position: sticky;
-  top: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)));
+  top: calc(var(--k2-table-top, var(--k2-table-offset, 0px)) + var(--k2-table-head, var(--k2-h-columns)));
   z-index: 2;
   background: var(--k2-surface);
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-bar[data-group],
 .k2-ui .k2-tiles > .k2-tile-group {
   position: sticky;
-  top: 0;
+  top: var(--k2-table-offset, 0px);
   z-index: 2;
   background: var(--k2-surface);
 }
@@ -15668,9 +15763,11 @@
 /* the focus never lands behind the line or the tabs */
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll {
   scroll-padding-top: var(--k2-head-stick);
+  --k2-table-offset: var(--k2-head-stick);
 }
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
   scroll-padding-top: calc(var(--k2-head-stick) + 36px);
+  --k2-table-offset: calc(var(--k2-head-stick) + 36px);
 }
 .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll > [data-slot="head"] > :is(.k2-ohead, .k2-ohead-tabs) {
   flex: none;
@@ -15840,6 +15937,7 @@
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll,
   .k2-ui .k2-pane[data-head-scrolls] > .k2-scroll:has(> [data-slot="head"] > .k2-ohead-tabs) {
     scroll-padding-top: 0;
+    --k2-table-offset: 0px;
   }
   .k2-ui .k2-ohead-tabs[data-sticks] {
     position: static;
@@ -21799,6 +21897,8 @@
   }
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
+    --k2-table-offset: inherit;
+    --k2-column-flows: ;
   }
   /* the place of a detail that is not open: the list is the page (with no line after it) */
   /* one primitive: Pane.Split puts a seam after every pane */
@@ -21821,6 +21921,8 @@
   }
   .k2-ui .k2-split > .k2-pane[data-detail]:not([data-detail-default]) > .k2-scroll {
     overflow-y: auto;
+    --k2-table-offset: 0px;
+    --k2-column-flows: initial;
   }
   /* a pane whose drawing is the whole pane (a board, a calendar) is the page too: it takes the height that is left, so
      the drawing fills it as it does beside other panes (W3 #4197) */

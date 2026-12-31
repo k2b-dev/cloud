@@ -1,0 +1,463 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type {} from "../../test/v2-table-headings.client";
+import type { HeadingsScene } from "../../test/v2-table-headings.fixture";
+
+// The headings of a table stay in view wherever the table stands in its column (#7554). Each scene is the server's page
+// brought alive, scrolled over the table, past its end and back. `HEADINGS_SHOTS=<dir>` keeps pictures.
+
+const css = shippedV2Sheet(join(import.meta.dir, "../.."));
+const shots = process.env.HEADINGS_SHOTS;
+const root = mkdtempSync(join(tmpdir(), "table-headings-"));
+let browser: Browser;
+let client: string;
+let render: typeof import("../../test/v2-table-headings.server").render;
+beforeAll(async () => {
+  const file = join(root, "render.js");
+  await Bun.write(file, await bundleV2Entry("v2-table-headings.server.tsx", "ssr"));
+  ({ render } = await import(file));
+  [browser, client] = await Promise.all([launchBrowser(), bundleV2Entry("v2-table-headings.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+type Options = { width: number; height?: number; live?: "island" | "attach" | "no script"; dir?: "rtl"; timelines?: false };
+const name = (scene: HeadingsScene) =>
+  [scene.wide && "wide", scene.kind ?? "plain", scene.two && "two", "in", scene.place].filter(Boolean).join(" ");
+
+const withPage = async (scene: HeadingsScene, options: Options, run: (page: Page) => Promise<void>) => {
+  // a phone and a window at 200 % have two pixels where a wide window has one
+  const page = await browser.newPage({
+    viewport: { width: options.width, height: options.height ?? 700 },
+    deviceScaleFactor: options.width < 1024 ? 2 : 1,
+  });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  const live = options.live ?? "island";
+  try {
+    const sent = render(scene);
+    await page.setContent(
+      `<!doctype html><html lang="en" dir="${options.dir ?? "ltr"}"><head>${sent.script}<style>${options.timelines === false ? css.replaceAll("(animation-timeline: --k2-table)", "(animation-timeline: unknown())") : css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2-ui"><div id="root">${sent.html}</div><script>window.__headings=${JSON.stringify({ ...scene, attach: live === "attach" })}</script></body></html>`,
+    );
+    await settled(page);
+    if (live !== "no script") {
+      const first = await page.screenshot();
+      const sentCells = await cells(page);
+      await page.addScriptTag({ content: client });
+      await page.waitForFunction(() => window.__headingsReady === true);
+      await page.waitForFunction(() => document.querySelector(".k2-table-scroll")?.isConnected);
+      await settled(page);
+      // the server's first picture is the live one, but for the edge of a letter on another layer; a dialog opens only in
+      // the browser
+      if (scene.place !== "dialog") {
+        const second = await page.screenshot();
+        const difference = await changed(first, second);
+        if (difference && shots) {
+          mkdirSync(shots, { recursive: true });
+          await Bun.write(join(shots, `${options.width}-${name(scene).replaceAll(" ", "-")}-server.png`), first);
+          await Bun.write(join(shots, `${options.width}-${name(scene).replaceAll(" ", "-")}-live.png`), second);
+        }
+        expect(difference).toBeLessThan(20);
+        expect(await cells(page)).toEqual(sentCells);
+      }
+    }
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+/** Where each cell in view stands. */
+const cells = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("table.k2-table :is(th, td)")].flatMap((cell) => {
+      const box = cell.getBoundingClientRect();
+      return box.top < innerHeight ? [[box.left, box.top, box.width, box.height].map((px) => Math.round(px * 10) / 10).join(" ")] : [];
+    }),
+  );
+
+/** How many pixels are lighter or darker in one of two pictures: the edges of a letter may take a tint on another layer. */
+const changed = async (before: Buffer, after: Buffer) => {
+  if (before.equals(after)) return 0;
+  const page = await browser.newPage();
+  try {
+    return await page.evaluate(
+      async (pictures) => {
+        const [a, b] = await Promise.all(
+          pictures.map(async (data) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${data}`;
+            await image.decode();
+            const canvas = document.createElement("canvas");
+            [canvas.width, canvas.height] = [image.width, image.height];
+            const context = canvas.getContext("2d")!;
+            context.drawImage(image, 0, 0);
+            return context.getImageData(0, 0, image.width, image.height).data;
+          }),
+        );
+        const light = (data: Uint8ClampedArray, at: number) => (data[at]! + data[at + 1]! + data[at + 2]!) / 3;
+        let count = 0;
+        for (let at = 0; at < a!.length; at += 4) if (Math.abs(light(a!, at) - light(b!, at)) > 48) count++;
+        return count;
+      },
+      [before.toString("base64"), after.toString("base64")],
+    );
+  } finally {
+    await page.close();
+  }
+};
+
+type Heads = { label: string; off: number; group: number | undefined; seen: boolean; aligned: boolean };
+declare global {
+  interface Window {
+    /** What scrolls the rows of the table. */
+    __scroller: (table: HTMLElement) => HTMLElement;
+    __scroll: (label: string, by: number, from: "top" | "end") => Promise<void>;
+    /**
+     * For each table in view: how far its headings stand from their place (`offset` px below the top of what scrolls, less at
+     * the table's own start and end), how far the current group's heading stands from the headings, whether a person sees the
+     * headings there, and whether each stands over its column.
+     */
+    __headingsAt: (offset: number) => Heads[];
+  }
+}
+const helpers = (page: Page) =>
+  page.evaluate(() => {
+    window.__scroller = (table) => {
+      let at: HTMLElement | null = table.closest<HTMLElement>(".k2-table-scroll");
+      // a table's own area counts only where it scrolls the rows
+      if (at && table.offsetHeight <= at.clientHeight + 1) at = at.parentElement;
+      while (at && !(/^(auto|scroll)$/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1))
+        at = at.parentElement;
+      return at ?? document.documentElement;
+    };
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    window.__scroll = async (label, by, from) => {
+      const table = document.querySelector<HTMLElement>(`table[aria-label="${label}"]`)!;
+      const area = window.__scroller(table);
+      const box = table.getBoundingClientRect();
+      area.scrollTop += (from === "top" ? box.top : box.bottom) - area.getBoundingClientRect().top + by;
+      // a long list draws its rows for the new place in the next frame
+      for (let count = 0; count < 4; count++) await frame();
+    };
+    window.__headingsAt = (offset) =>
+      [...document.querySelectorAll<HTMLTableElement>("table.k2-table")].flatMap((table) => {
+        const round = (px: number) => Math.round(px * 100) / 100;
+        const place = table.closest<HTMLElement>(".k2-table-scroll")!;
+        const around = table.parentElement?.closest("tr[data-detail]") ? 36 : 0;
+        if (!place.clientWidth) return [];
+        const area = window.__scroller(table).getBoundingClientRect();
+        const box = table.getBoundingClientRect();
+        const view = area.top + offset + around;
+        if (box.bottom <= view + 1 || box.top >= Math.min(area.bottom, innerHeight) - 60) return [];
+        const head = table.tHead!.getBoundingClientRect();
+        const top = Math.min(Math.max(box.top, view), box.bottom - head.height);
+        const bands = [...table.querySelectorAll<HTMLElement>("tbody > tr[data-group]")];
+        const band = bands.findLast((row) => row.getBoundingClientRect().top <= top + head.height + 0.5);
+        const groupTop = band && Math.min(top + head.height, box.bottom - band.offsetHeight);
+        const x = Math.max(place.getBoundingClientRect().left, 0) + 30;
+        const hit = (y: number) => document.elementFromPoint(x, y);
+        const row = table.querySelector("tbody > tr:not([data-group], .k2-virtual-gap, [data-detail])");
+        const cells = [...(row?.children ?? [])];
+        return [
+          {
+            label: table.getAttribute("aria-label") ?? "",
+            off: round(head.top - top),
+            group: band && groupTop !== undefined ? round(band.children[0]!.getBoundingClientRect().top - groupTop) : undefined,
+            seen:
+              top + 2 < view ||
+              (hit(top + head.height / 2)?.closest("thead") === table.tHead && hit(top + 2)?.closest("thead") === table.tHead),
+            aligned: [...table.tHead!.rows[0]!.cells].every(
+              (cell, index) => Math.abs(cell.getBoundingClientRect().left - (cells[index]?.getBoundingClientRect().left ?? 0)) < 0.02,
+            ),
+          },
+        ];
+      });
+  });
+
+const scroll = async (page: Page, by: number) => {
+  await page.evaluate((by) => window.__scroll("Orders", by, "top"), by);
+  await settled(page);
+};
+
+const right = (found: Heads[]) => {
+  expect(found.length).toBeGreaterThan(0);
+  for (const { label, off, group, seen, aligned } of found)
+    expect({ label, off: Math.abs(off) <= 0.13, group: Math.abs(group ?? 0) <= 0.13, seen, aligned, found: [off, group] }).toEqual({
+      label,
+      off: true,
+      group: true,
+      seen: true,
+      aligned: true,
+      found: [off, group],
+    });
+};
+const now = (page: Page) => page.evaluate(() => window.__headingsAt(0));
+
+/** At the start, a little and far down the table, at its last rows, and back. */
+const through = async (page: Page, offset = 0, label = "Orders") => {
+  const steps = await page.evaluate(
+    async ([offset, label]) => {
+      const found = [window.__headingsAt(offset)];
+      for (const [by, from] of [
+        [5, "top"],
+        [333, "top"],
+        [1200, "top"],
+        [-offset - 90, "end"],
+        [-offset - 20, "end"],
+        [200, "top"],
+        [-60, "top"],
+      ] as const) {
+        await window.__scroll(label, by, from);
+        found.push(window.__headingsAt(offset));
+      }
+      return found;
+    },
+    [offset, label] as const,
+  );
+  expect(steps.length).toBe(8);
+  for (const [step, found] of steps.entries()) {
+    if (step) expect(found.map((one) => one.label)).toContain(label);
+    right(found);
+  }
+};
+
+const scenes: HeadingsScene[] = [
+  { place: "column" },
+  { place: "wrapper" },
+  { place: "wrappers" },
+  { place: "contents" },
+  { place: "section" },
+  { place: "sections" },
+  { place: "below" },
+  { place: "island" },
+  { place: "split" },
+  { place: "split wrapper" },
+  { place: "head" },
+  { place: "head wrapper" },
+  { place: "wrapper", kind: "long" },
+  { place: "wrapper", kind: "groups" },
+  { place: "section", kind: "long groups" },
+  { place: "section", kind: "tree" },
+  { place: "wrapper", kind: "sticky" },
+  { place: "wrapper", kind: "details" },
+  { place: "wrapper", two: true, rows: 40 },
+  { place: "area" },
+];
+const wide: HeadingsScene[] = [
+  { place: "column" },
+  { place: "wrapper" },
+  { place: "wrappers" },
+  { place: "section" },
+  { place: "below" },
+  { place: "island" },
+  { place: "split" },
+  { place: "split wrapper" },
+  { place: "split", kind: "sticky" },
+  { place: "head wrapper" },
+  { place: "wrapper", kind: "long" },
+  { place: "section", kind: "groups" },
+  { place: "wrapper", kind: "long groups" },
+  { place: "section", kind: "tree" },
+  { place: "wrapper", kind: "sticky" },
+  { place: "wrapper", two: true, rows: 40 },
+];
+/** What sticks at the top of the column: the record's line and its tabs. On a phone the head scrolls away whole. */
+const offsetOf = (scene: HeadingsScene, width: number) => (scene.place.startsWith("head") && width >= 1024 ? 56 + 36 : 0);
+
+for (const width of [1440, 390]) {
+  for (const scene of scenes)
+    test(`${width} px: ${name(scene)}`, () =>
+      withPage(scene, { width }, async (page) => {
+        await helpers(page);
+        await through(page, offsetOf(scene, width));
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await scroll(page, 333);
+          await page.screenshot({ path: join(shots, `${width}-${name(scene).replaceAll(" ", "-")}.png`) });
+        }
+        if (scene.two) await through(page, 0, "Returns");
+      }));
+
+  for (const scene of wide)
+    test(`${width} px, sideways too: ${name({ ...scene, wide: true })}`, () =>
+      withPage({ ...scene, wide: true }, { width }, async (page) => {
+        await helpers(page);
+        const offset = offsetOf(scene, width);
+        await through(page, offset);
+        await scroll(page, 333);
+        const end = await page.evaluate(() => {
+          const table = document.querySelector<HTMLTableElement>('table[aria-label="Orders"]')!;
+          const place = table.closest<HTMLElement>(".k2-table-scroll")!;
+          const area =
+            place.scrollWidth > place.clientWidth && getComputedStyle(place).overflowX === "auto" ? place : window.__scroller(table);
+          area.scrollLeft = 100_000;
+          return { last: table.tHead!.rows[0]!.lastElementChild!.getBoundingClientRect().right, area: area.getBoundingClientRect().right };
+        });
+        await settled(page);
+        // the last column comes into view, and nothing sticks out of the page
+        expect(Math.abs(end.last - end.area)).toBeLessThanOrEqual(1);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+        await through(page, offset);
+        if (shots) {
+          mkdirSync(shots, { recursive: true });
+          await scroll(page, 333);
+          await page.screenshot({ path: join(shots, `${width}-${name({ ...scene, wide: true }).replaceAll(" ", "-")}.png`) });
+        }
+      }));
+}
+
+const styleOf = (page: Page, selector: string, property: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), property);
+
+test("a table goes from one way to the other as its place gets narrower and wider", () =>
+  withPage({ place: "section", kind: "groups", wide: true }, { width: 390 }, async (page) => {
+    await helpers(page);
+    expect(await styleOf(page, ".k2-table-scroll", "overflow-x")).toBe("auto");
+    // without it Chromium shows the headings a frame late while a person scrolls
+    expect(await styleOf(page, ".k2-pane > .k2-scroll", "will-change")).toBe("scroll-position");
+    await page.setViewportSize({ width: 3000, height: 700 });
+    await settled(page);
+    expect(await styleOf(page, ".k2-table-scroll", "overflow-x")).toBe("clip");
+    await through(page);
+    await page.setViewportSize({ width: 390, height: 700 });
+    await settled(page);
+    expect(await styleOf(page, ".k2-table-scroll", "overflow-x")).toBe("auto");
+    await through(page);
+  }));
+
+for (const live of ["attach", "no script"] as const)
+  for (const scene of [{ place: "section" }, { place: "split wrapper", wide: true }] satisfies HeadingsScene[])
+    test(`${live}: ${name(scene)}`, () =>
+      withPage(scene, { width: 1440, live }, async (page) => {
+        await helpers(page);
+        if (live === "attach" && !scene.wide) await page.waitForFunction(() => document.querySelector('[data-k2-fits="true"]'));
+        await through(page);
+      }));
+
+test("a browser without scroll timelines keeps the headings of a table that fits, and lets those of a wide one go with it", async () => {
+  await withPage({ place: "section", kind: "groups" }, { width: 1440, timelines: false }, async (page) => {
+    await helpers(page);
+    await through(page);
+  });
+  await withPage({ place: "section", kind: "groups", wide: true }, { width: 1440, timelines: false }, async (page) => {
+    await helpers(page);
+    right(await now(page));
+    await scroll(page, 333);
+    const down = await page.evaluate(() => {
+      const table = document.querySelector<HTMLTableElement>('table[aria-label="Orders"]')!;
+      return table.tHead!.getBoundingClientRect().top - table.getBoundingClientRect().top;
+    });
+    expect(down).toBe(0);
+  });
+});
+
+test("the headings stand below a bar while it stays, also when it gets a second line, and at the top once it scrolls away", () =>
+  withPage({ place: "bar" }, { width: 1440 }, async (page) => {
+    await helpers(page);
+    const bar = (height: number | undefined) =>
+      page.evaluate((height) => {
+        const bar = document.querySelector<HTMLElement>("[data-test-bar]")!;
+        const column = bar.closest<HTMLElement>(".k2-scroll")!;
+        bar.style.height = `${height ?? 48}px`;
+        bar.style.position = height ? "sticky" : "static";
+        bar.style.top = "0px";
+        if (height) column.style.setProperty("--k2-table-offset", `${height}px`);
+        else column.style.removeProperty("--k2-table-offset");
+      }, height);
+    for (const height of [undefined, 48, 88, undefined, 48]) {
+      await bar(height);
+      await settled(page);
+      await through(page, height ?? 0);
+      await scroll(page, 400);
+    }
+  }));
+
+for (const place of ["dialog", "card"] as const)
+  test(`a table in a ${place} keeps its own scroll area`, () =>
+    withPage({ place }, { width: 1440 }, async (page) => {
+      const table = page.locator('table[aria-label="Orders"]');
+      await table.waitFor();
+      await settled(page);
+      const look = () =>
+        table.evaluate((element) => {
+          const place = element.closest(".k2-table-scroll")!;
+          const head = element.querySelector("thead")!;
+          return {
+            overflow: getComputedStyle(place).overflow,
+            animation: getComputedStyle(head).animationName,
+            down: head.getBoundingClientRect().top - element.getBoundingClientRect().top,
+          };
+        });
+      const before = await look();
+      expect(before).toEqual({ overflow: "auto", animation: "none", down: 0 });
+      await page.evaluate((place) => {
+        document.querySelector(place === "dialog" ? ".k2-dialog-body" : ".k2-pane > .k2-scroll")!.scrollTop = 500;
+      }, place);
+      await settled(page);
+      expect(await look()).toEqual(before);
+    }));
+
+test("in an application's own area the headings stay at its top, not below what sticks in the column", () =>
+  withPage({ place: "head area" }, { width: 1440 }, async (page) => {
+    await helpers(page);
+    await through(page);
+  }));
+
+for (const width of [1440, 390])
+  test(`${width} px: groups in the phone's rows`, () =>
+    withPage({ place: "section", kind: "phone groups" }, { width }, async (page) => {
+      await helpers(page);
+      if (width === 1440) return through(page);
+      await page.evaluate(() => {
+        document.querySelector(".k2-pane > .k2-scroll")!.scrollTop = 900;
+      });
+      await settled(page);
+      const off = await page.evaluate(() => {
+        const top = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top;
+        return [...document.querySelectorAll(".k2-table-phone .k2-bar[data-group]")].filter(
+          (bar) => Math.abs(bar.getBoundingClientRect().top - top) < 0.5,
+        ).length;
+      });
+      expect(off).toBeGreaterThan(0);
+    }));
+
+for (const options of [
+  { width: 1440, dir: "rtl" },
+  // a window of 1440 px at 200 %
+  { width: 720, height: 450 },
+] satisfies Options[])
+  test(`${options.dir ?? "200 %"}: a wide table with a held column, and the focus in a cell out of sight`, () =>
+    withPage({ place: "section", kind: "sticky", wide: true }, options, async (page) => {
+      await helpers(page);
+      await through(page);
+      await scroll(page, 500);
+      const place = page.locator(".k2-table-scroll");
+      await place.evaluate((element, rtl) => {
+        element.scrollLeft = rtl ? -100_000 : 100_000;
+      }, options.dir === "rtl");
+      await settled(page);
+      right(await now(page));
+      // the link of a row opens it from its first cell, which is out of sight now
+      await page.locator("a.k2-row-open").nth(20).focus();
+      await settled(page);
+      right(await now(page));
+      const seen = await page.evaluate(() => {
+        const link = document.activeElement!.getBoundingClientRect();
+        const head = document.querySelector(".k2-table thead")!.getBoundingClientRect();
+        return link.top >= head.bottom - 1 && link.left >= 0 && link.right <= innerWidth;
+      });
+      expect(seen).toBe(true);
+    }));

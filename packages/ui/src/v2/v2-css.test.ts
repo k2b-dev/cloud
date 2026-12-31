@@ -268,6 +268,7 @@ const foreignVariables = new Set([
   "--k2-slider-zero",
   "--k2-table-least", // the widths of the columns, which a table writes in its style (table-distribution.ts)
   "--k2-table-own",
+  "--k2-table-group-at", // how far down its table a group's heading stands (table-room.ts)
   "--k2-grip-show",
   "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
@@ -358,8 +359,9 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
   const running: string[] = [];
   root.walkRules((rule) => {
     if (reduced(rule) || (rule.parent?.type === "atrule" && (rule.parent as postcss.AtRule).name === "keyframes")) return;
+    // a timeline with a name (`--k2-table`) is one of a scroll area too
     const onScroll = rule.nodes.some(
-      (node) => node.type === "decl" && node.prop === "animation-timeline" && /scroll\(|view\(/.test(node.value),
+      (node) => node.type === "decl" && node.prop === "animation-timeline" && /scroll\(|view\(|^--/.test(node.value),
     );
     rule.walkDecls((declaration) => {
       if (!["animation", "transition"].includes(declaration.prop) || declaration.value === "none") return;
@@ -371,6 +373,18 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
     });
   });
   expect(running).toEqual([]);
+});
+
+// Without scroll timelines such an animation runs by the clock, in no time, and leaves what it moves at its far end (#7554).
+test("what follows a named scroll timeline does so only where the browser knows them", () => {
+  const open: string[] = [];
+  root.walkDecls("animation-timeline", (declaration) => {
+    if (!declaration.value.includes("--")) return;
+    let at: postcss.Node | undefined = declaration.parent;
+    while (at && !(at.type === "atrule" && (at as postcss.AtRule).params.includes("animation-timeline"))) at = at.parent;
+    if (!at) open.push((declaration.parent as postcss.Rule).selector);
+  });
+  expect(open).toEqual([]);
 });
 
 test("every custom property v2.css reads is one it defines", () => {
