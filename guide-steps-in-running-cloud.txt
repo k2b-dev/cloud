@@ -1,0 +1,149 @@
+=== guide 1 inspect
+  "both": 0,
+  "logoCopies": 0,
+  "totalFiles": 2,
+  "objectsOnly": 0,
+  "databaseOnly": 2,
+  "pendingLogos": 0,
+  "bucket": "default",
+  "maxBytes": 536870912,
+  "requiredBytes": 536870912,
+  "supported": true,
+  "activeBucket": null,
+=== guide 2 set default
+$ cld admin settings set mail.storage_bucket --app mail --value "default" --yes
+Setting saved.
+exit 0
+== check
+  "both": 0,
+  "logoCopies": 0,
+  "totalFiles": 2,
+  "objectsOnly": 0,
+  "databaseOnly": 2,
+  "pendingLogos": 0,
+  "bucket": "default",
+  "maxBytes": 536870912,
+  "requiredBytes": 536870912,
+  "supported": true,
+  "activeBucket": null,
+=== set A
+$ cld admin settings set mail.storage_bucket --app mail --value "af44011f-2c4f-415c-b06d-ded60fc28187" --yes
+Setting saved.
+exit 0
+  "both": 0,
+  "logoCopies": 0,
+  "totalFiles": 2,
+  "objectsOnly": 0,
+  "databaseOnly": 2,
+  "pendingLogos": 0,
+  "bucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+  "maxBytes": 536870912,
+  "requiredBytes": 536870912,
+  "supported": true,
+  "activeBucket": null,
+$ cld admin settings show mail.storage_bucket --app mail
+key                  kind            stored    storedValuePresent
+-------------------  --------------  --------  ------------------
+mail.storage_bucket  storage_bucket  readable  true
+exit 0
+=== refusals
+$ cld admin settings set mail.storage_bucket --app mail --value "8e0ce13e-be51-4915-a78c-4051d5ab54ca" --yes
+400 No storage bucket has this ID, so give “default” or the ID of a connected storage bucket.
+exit 1
+400 Kein Speicher-Bucket hat diese ID, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value "58cea800-2b7b-4a6e-b8d2-edd3dbaf1c05" --yes
+400 This storage bucket is disconnected, so reconnect it in Administration > Storage or choose another one.
+exit 1
+400 Dieser Speicher-Bucket ist getrennt, verbinde ihn also unter Administration > Speicher neu oder wähle einen anderen.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value "Archive one" --yes
+400 No storage bucket has this ID, so give “default” or the ID of a connected storage bucket.
+exit 1
+400 Kein Speicher-Bucket hat diese ID, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value "" --yes
+400 The value is empty, so give “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert ist leer, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value "  " --yes
+400 The value is empty, so give “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert ist leer, gib also „default“ oder die ID eines verbundenen Speicher-Buckets an.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value 42 --yes
+400 The value must be text: “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert muss Text sein: „default“ oder die ID eines verbundenen Speicher-Buckets.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value null --yes
+400 The value must be text: “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert muss Text sein: „default“ oder die ID eines verbundenen Speicher-Buckets.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value ["default"] --yes
+400 The value must be text: “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert muss Text sein: „default“ oder die ID eines verbundenen Speicher-Buckets.
+exit 1
+$ cld admin settings set mail.storage_bucket --app mail --value {} --yes
+400 The value must be text: “default” or the ID of a connected storage bucket.
+exit 1
+400 Der Wert muss Text sein: „default“ oder die ID eines verbundenen Speicher-Buckets.
+exit 1
+== still A?
+  "bucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+$ cld admin settings set mail.storage_bucket --app mail --value " Default " --yes
+Setting saved.
+exit 0
+  "bucket": "default",
+$ cld admin settings set mail.storage_bucket --app mail --value " AF44011F-2C4F-415C-B06D-DED60FC28187 " --yes
+Setting saved.
+exit 0
+  "bucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+=== session without admin / anonymous / bad key
+{"message":"Authentication required"} 401
+=== audit
+settings.update|allowed|mail.storage_bucket|4
+=== browser session, administrator
+{"saved":true} 200
+=== same key and session after the person lost the administrator role
+admin|local|t
+=== activate A
+  "copyErrors": 0,
+  "integrityErrors": 0,
+  "bucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+  "activeBucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+=== choose B while A is active
+$ cld admin settings set mail.storage_bucket --app mail --value "70b67318-94cb-4b47-a6d1-6606a7c60ac7" --yes
+Setting saved.
+exit 0
+  "both": 0,
+  "logoCopies": 0,
+  "totalFiles": 2,
+  "objectsOnly": 0,
+  "databaseOnly": 2,
+  "pendingLogos": 0,
+  "bucket": "70b67318-94cb-4b47-a6d1-6606a7c60ac7",
+  "maxBytes": 536870912,
+  "requiredBytes": 536870912,
+  "supported": true,
+  "activeBucket": "af44011f-2c4f-415c-b06d-ded60fc28187",
+  "both": 0,
+  "logoCopies": 0,
+  "totalFiles": 2,
+logo before {"logo":null}
+logo upload 200 {"logo":{"versionId":"ef4983a4-7000-45c7-bee5-7c18bd8833e7","contentType":"image/png","pixelWidth":1,"pixelHeight":1,"displayWidth":200,"altText":"Logo","byteLength":70,"sha256":"6b7fa434f92a8b80aab02d9bf1a12e49ffcae424e4013a1c4f68b67e3d2bbcd0","dataUrl":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg
+=== files by bucket
+af44011f-2c4f-415c-b06d-ded60fc28187|1
+postgres|2
+A=af44011f-2c4f-415c-b06d-ded60fc28187 B=70b67318-94cb-4b47-a6d1-6606a7c60ac7
+archive-one: Objects:         1
+archive-two: Objects:         0
+cloud-test: Objects:         0
+=== activate B is refused
+$ cld mail admin storage activate --bucket 70b67318-94cb-4b47-a6d1-6606a7c60ac7 --yes
+500 Mail storage operation failed. Check the bucket, limits and current state before retrying.
+exit 1
+=== storage page
