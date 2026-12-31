@@ -1308,6 +1308,8 @@
   align-items: center;
   gap: 12px;
   padding-block: var(--k2-edge);
+  /* headings stick below the padding, so the focus keeps that room too */
+  scroll-padding-top: var(--k2-edge);
   --k2-table-pad: var(--k2-edge);
 }
 .k2-ui .k2-pane[data-center] > .k2-scroll > * {
@@ -5043,15 +5045,27 @@
   --k2-table-clip: var(--k2-column-flows) clip;
   --k2-table-follows: initial;
 }
-/* a table in the details of a row keeps its headings below those of the table around it */
+/* A table in the details of a row keeps its headings below those of the table around it. While that one has a scroll area
+   of its own, nothing of the column sticks in there: `--k2-table-top` stands for the column's values then. */
 .k2-ui .k2-table > tbody > tr[data-detail] {
-  --k2-table-below: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+  --k2-table-below-pad: var(--k2-table-top, var(--k2-table-pad, 0px));
+  --k2-table-below: calc(var(--k2-table-top, var(--k2-table-offset, 0px)) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
 }
 .k2-ui .k2-table > tbody > tr[data-detail] > td {
   --k2-table-offset: var(--k2-table-below);
+  --k2-table-pad: var(--k2-table-below-pad);
   --k2-table-around: var(--k2-table-cover);
   --k2-table-head: initial;
   --k2-table-group: 0px;
+}
+/* the same in the table's phone form, which has the headings of its groups alone */
+.k2-ui .k2-table-phone[data-grouped] > .k2-list {
+  --k2-table-below: calc(var(--k2-table-offset, 0px) + var(--k2-h-columns));
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-h-columns));
+}
+.k2-ui .k2-table-phone[data-grouped] > .k2-list .k2-row-detail-item {
+  --k2-table-offset: var(--k2-table-below);
+  --k2-table-around: var(--k2-table-cover);
 }
 /* The way is longer than any table, so one keyframe moves a pixel for each pixel scrolled whatever the table's height;
    the second takes the headings along with the end of the last row. */
@@ -5595,7 +5609,7 @@
   scroll-margin-top: inherit;
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > :is(.k2-virtual-item, .k2-row) {
-  --k2-reveal: calc(var(--k2-h-columns) + var(--k2-list-top, 0px));
+  --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-table-cover));
   scroll-margin-top: var(--k2-reveal);
 }
 .k2-ui .k2-virtual-gap {
