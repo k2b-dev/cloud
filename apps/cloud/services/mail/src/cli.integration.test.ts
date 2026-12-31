@@ -378,7 +378,10 @@ if (process.env.MAIL_CLI_CHILD !== "1") {
             expect(await mail("assign", conversation, "--to", spelling)).toContain(
               `Added assignees: ${name} (${name}); 1 conversation(s).`,
             );
-            expect(await mail("assign", conversation, "--remove", spelling)).toContain(`Removed assignees: ${name} (${name}); 1`);
+            // An ID that was never assigned is not part of the answer.
+            expect(await mail("assign", conversation, "--remove", `${spelling},${crypto.randomUUID()}`)).toContain(
+              `Removed assignees: ${name} (${name}); 1 conversation(s).`,
+            );
           }
           const { revision } = await json<{ revision: number }>("conversation", "collaboration", conversation);
           const updated = await json<{ assignees: { id: string }[] }>(

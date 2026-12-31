@@ -158,6 +158,7 @@ const catalog = i18n.define({
       movedConversation: ({ subject, destination }: { subject: string; destination: string }) => `Moved “${subject}” to ${destination}.`,
       assignedConversation: ({ subject, assignee }: { subject: string; assignee: string }) => `Assigned “${subject}” to ${assignee}.`,
       unassignedConversation: ({ subject }: { subject: string }) => `Cleared the assignment of “${subject}”.`,
+      removedAssignees: ({ subject, users }: { subject: string; users: string }) => `Removed ${users} from “${subject}”.`,
       assignedConversations: ({ count, assignee, missing }: { count: number; assignee: string; missing: number }) =>
         `Assigned ${count} ${count === 1 ? "conversation" : "conversations"} to ${assignee}.${missing > 0 ? ` ${missing} not found.` : ""}`,
       unassignedConversations: ({ count, missing }: { count: number; missing: number }) =>
@@ -395,6 +396,7 @@ const catalog = i18n.define({
       movedConversation: ({ subject, destination }) => `„${subject}“ nach ${destination} verschoben.`,
       assignedConversation: ({ subject, assignee }) => `„${subject}“ ${assignee} zugewiesen.`,
       unassignedConversation: ({ subject }) => `Zuweisung von „${subject}“ entfernt.`,
+      removedAssignees: ({ subject, users }) => `${users} aus „${subject}“ ausgetragen.`,
       assignedConversations: ({ count, assignee, missing }) =>
         `${count} ${count === 1 ? "Unterhaltung" : "Unterhaltungen"} ${assignee} zugewiesen.${missing > 0 ? ` ${missing} nicht gefunden.` : ""}`,
       unassignedConversations: ({ count, missing }) =>

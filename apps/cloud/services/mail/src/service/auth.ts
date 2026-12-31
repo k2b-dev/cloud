@@ -10,6 +10,9 @@ export type MailRequestContext = {
   signal?: AbortSignal;
 };
 
+/** For code that builds a request from the caller's: it has to say every field, so the language or a field added later is never dropped. */
+export type WholeMailRequest = { [Field in keyof Required<MailRequestContext>]: MailRequestContext[Field] };
+
 type DurableCredentialSnapshot = {
   scopes: string[];
   credentialId: string | null;

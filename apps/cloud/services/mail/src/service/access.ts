@@ -40,7 +40,7 @@ import { type ServiceAccountFactsRow, serviceAccountFacts, serviceAccountFactsSq
 import { err, fail, ok, type Result, tryCatch, unwrap } from "@k2b/stdlib";
 import { z } from "zod";
 import { MAIL_APP_ID, MAILBOX_RESOURCE_TYPE } from "../app-identity";
-import { auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor } from "./auth";
+import { auditActorFromRequest, capByCredentialScopes, type MailRequestContext, userBackedActor, type WholeMailRequest } from "./auth";
 
 type SqlClient = typeof sql;
 
@@ -265,7 +265,13 @@ export const withOneAccessRead = <T extends MailRequestContext>(
 export const forMailboxView = (context: MailRequestContext) => (views.has(context) ? context : withOneAccessRead(context));
 /** Project only the fields Mail services use. Do not retain capability inputs or caller credentials in service payloads. */
 export const capabilityRequest = (context: CapabilityExecutionContext): MailRequestContext => {
-  const request = { signal: context.signal, actor: context.actor, accessSubject: context.accessSubject, requestId: context.requestId };
+  const request: WholeMailRequest = {
+    signal: context.signal,
+    actor: context.actor,
+    accessSubject: context.accessSubject,
+    requestId: context.requestId,
+    locale: context.locale,
+  };
   const view = views.get(context);
   if (!view) {
     // Streams and event readers enter independently of a query, review or action.
@@ -677,7 +683,7 @@ export type MailboxAccessMember = AccessMember & { scope?: "assigned" };
 export const listMailboxAccessMembers = async (context: MailRequestContext, mailboxId: string): Promise<Result<MailboxAccessMember[]>> => {
   const access = await getMailboxAccess(context, mailboxId);
   if (access?.scope !== "mailbox") return fail(err.forbidden("Access denied"));
-  const entries = await loadMailboxAccessEntries(mailboxId);
+  const entries = await loadMailboxAccessEntries(mailboxId, { locale: context.locale });
   return ok(entries.map((entry) => ({ ...toAccessMember(entry), ...(entry.scope ? { scope: entry.scope } : {}) })));
 };
 

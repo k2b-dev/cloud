@@ -9,3 +9,5 @@ What a service account sees in Mail now follows only its access, in lists, searc
 Pinned and hidden mailboxes, private saved views and "Mine" are the same for you in the browser and in a program with all your rights. An account with rights of its own has its own private saved views.
 
 Comments, the activity list and kept conversations go on naming a service account after it was deleted, and they name you beside an account that belongs to you.
+
+When somebody is removed from a conversation, the confirmation in the Assistant names exactly who was removed. The Assistant, other programs and the list of who has access to a mailbox name service accounts in your language. The message that checks a new default sender is written in your language too.

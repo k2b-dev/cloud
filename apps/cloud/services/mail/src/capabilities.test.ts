@@ -2460,7 +2460,10 @@ describe("mail capabilities", () => {
     spyOn(conversationAssignments, "updateConversationCollaboration").mockResolvedValue({ ok: true, data: collaborationFixture } as never);
     spyOn(conversationAssignments, "assignConversation").mockResolvedValue({
       ok: true,
-      data: { ...collaborationFixture, assignees: [...collaborationFixture.assignees] },
+      data: {
+        collaboration: { ...collaborationFixture, assignees: [...collaborationFixture.assignees] },
+        people: [...collaborationFixture.assignees],
+      },
     });
     spyOn(collaboration, "applyConversationCompletions").mockResolvedValue({
       ok: true,

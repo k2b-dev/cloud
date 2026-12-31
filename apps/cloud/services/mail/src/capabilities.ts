@@ -3143,18 +3143,22 @@ const requireCommentForReview = async (
 const draftSlot = (id: string | undefined, subject: string, locale?: string) =>
   reviewObject(subject || mailCapabilityMessages(locale).noSubject, id ? draftRef(id) : undefined);
 const conversationSlot = (id: string, subject: string) => reviewObject(subject, conversationRef(id));
-/** Whom a receipt names. An ID without a name can belong to a person or an account, and the answer does not say which. */
+/**
+ * Whom a receipt names: those whom the change itself returned. When it returned nobody, the sentence still needs a name, and
+ * the requested ID can belong to a person or an account.
+ */
 const assignmentPeople = (
-  ids: string[],
-  known: { id: string; displayName: string; type?: "user" | "service_account" }[],
+  requested: string[],
+  people: { id: string; displayName: string; type?: "user" | "service_account" }[],
   locale?: string,
 ) =>
   reviewPeople(
-    ids.map((id) => {
-      const principal = known.find((p) => p.id === id);
-      if (!principal) return { name: mailCapabilityMessages(locale).unknown };
-      return { ...(principal.type === "service_account" ? {} : { userId: id }), name: reviewLine(principal.displayName) };
-    }),
+    requested.length > 0 && people.length === 0
+      ? [{ name: mailCapabilityMessages(locale).unknown }]
+      : people.map(({ id, displayName, type }) => ({
+          ...(type === "service_account" ? {} : { userId: id }),
+          name: reviewLine(displayName),
+        })),
   );
 const tagSlot = (id: string | undefined, name: string) =>
   reviewObject(tagLabel(name), id ? { type: "mail.tag", id } : undefined, "ti ti-tag");
@@ -5134,25 +5138,30 @@ const actionDefinitions = {
           expectedRevision: input.expectedRevision,
           locale: context.locale,
         }),
-        (item) => ({ ...item, conversationId: input.conversationId }),
-        (item) => ({
+        ({ collaboration }) => ({ ...collaboration, conversationId: input.conversationId }),
+        ({ collaboration: { assignees }, people }) => ({
           receipt: mailReceipt(
-            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, item.assignees, context.locale)),
+            assignmentReviewMessage(input.mode, assignmentPeople(input.assigneeUserIds, people, context.locale)),
             context.locale,
             {
               conversation: conversationSlot(input.conversationId, conversation.data.subject),
               ...(input.mode === "replace" && !input.assigneeUserIds.length
                 ? {}
-                : { people: assignmentPeople(input.assigneeUserIds, item.assignees, context.locale) }),
+                : { people: assignmentPeople(input.assigneeUserIds, people, context.locale) }),
             },
           ),
           summary: capabilitySummary(
-            item.assignees.length > 0
-              ? t.assignedConversation({
+            input.mode === "remove"
+              ? t.removedAssignees({
                   subject: conversation.data.subject,
-                  assignee: item.assignees.map((user) => user.displayName).join(", "),
+                  users: people.map((user) => user.displayName).join(", ") || t.unknown,
                 })
-              : t.unassignedConversation({ subject: conversation.data.subject }),
+              : assignees.length > 0
+                ? t.assignedConversation({
+                    subject: conversation.data.subject,
+                    assignee: assignees.map((user) => user.displayName).join(", "),
+                  })
+                : t.unassignedConversation({ subject: conversation.data.subject }),
           ),
           ...conversationMetadata(mailboxId, input.conversationId, conversation.data.subject),
         }),

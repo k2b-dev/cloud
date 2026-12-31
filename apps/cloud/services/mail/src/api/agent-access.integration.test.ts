@@ -16,12 +16,14 @@ import { mailCapabilities } from "../capabilities";
 import { MailboxListInputSchema } from "../capability-contracts";
 import { newShortId } from "../lib/short-id";
 import { withAuthority } from "../permissions.test-fixture";
-import { getMailboxAccess, grantMailboxAccess, updateMailboxAccess } from "../service/access";
+import { getMailboxAccess, grantMailboxAccess, listMailboxAccessMembers, updateMailboxAccess } from "../service/access";
 import { accountSorts, type Caller } from "../service/account-sorts.test-fixture";
 import type { MailRequestContext } from "../service/auth";
 import { loadAssignmentReviewChange } from "../service/capability-review-readers";
+import { createConversationComment } from "../service/collaboration";
 import { listLapsedAssignees } from "../service/collaborators";
 import { commandStillAuthorized, type StoredCommandAuthorization } from "../service/command-authorization";
+import { keepConversation } from "../service/conversation-keeps";
 import { mailboxLiveKeys } from "../service/live-channels";
 import { createMailbox } from "../service/mailboxes";
 import app from ".";
@@ -560,11 +562,130 @@ suite("Mail REST access for service-account credentials", () => {
           }
 
           const removal = { assigneeUserIds: ids, mode: "remove" as const };
-          const removed = await batch.run(batch.input.parse({ ...removal, conversationIds: [shortId] }), ownerCapability());
-          expect(removed).toMatchObject({ ok: true, data: { receipt: { slots: { people } } } });
-          expect(await assigned()).toEqual([]);
+          for (const run of [
+            () => single.run(single.input.parse({ ...removal, conversationId: shortId }), ownerCapability()),
+            () => batch.run(batch.input.parse({ ...removal, conversationIds: [shortId] }), ownerCapability()),
+          ]) {
+            expect(await change([caller.id])).toBe(200);
+            expect(await run()).toMatchObject({ ok: true, data: { receipt: { slots: { people } } } });
+            expect(await assigned()).toEqual([]);
+          }
         }
       });
+
+  test("preview, receipt, summary and answer of an assignment name the same people, each once", async () => {
+    const mailbox = { shortId: mailboxShortId };
+    const anna = await addCaller("person", mailbox);
+    const program = await addCaller("own", mailbox, { person: { id: owner.id, context: ownerContext() } });
+    const leaving = await addCaller("agent", mailbox);
+    for (const caller of [anna, program, leaving]) await share(caller, "assigned");
+    const conversations = [(await conversationFixture("Same names one")).shortId, (await conversationFixture("Same names two")).shortId];
+    const [single, batch] = [mailCapabilities.actions["conversation.assign"], mailCapabilities.actions["conversation.assign.batch"]];
+    const [ownerName, annaName, programName] = ["Owner", "Anna Example", program.account!.name];
+    const stranger = crypto.randomUUID();
+    const everybody = [owner.id, anna.id, program.id];
+
+    type Change = { mode: "remove" | "replace"; asked: string[]; before: string[][]; names: string[] };
+    const check = async ({ mode, asked, before, names }: Change) => {
+      const ids = conversations.slice(0, before.length);
+      const reset = async () => {
+        for (const [index, assigneeUserIds] of before.entries())
+          expect((await assignTo({ conversationIds: [ids[index]!], assigneeUserIds, mode: "replace" })).status).toBe(200);
+      };
+      const change = { mode, assigneeUserIds: asked };
+      const many = batch.input.parse({ ...change, conversationIds: ids });
+      const one = single.input.parse({ ...change, conversationId: ids[0] });
+      for (const locale of ["en", "de"] as const) {
+        const context = () => ({ ...ownerCapability(), locale });
+        for (const action of [
+          { review: () => batch.review(many, context()), run: () => batch.run(many, context()) },
+          ...(ids.length === 1 ? [{ review: () => single.review(one, context()), run: () => single.run(one, context()) }] : []),
+        ]) {
+          await reset();
+          const [review, run] = [await action.review(), await action.run()];
+          if (!review.ok || !run.ok) throw new Error("The assignment was refused");
+          for (const slots of [review.data.slots, run.data.receipt?.slots]) {
+            const people = slots?.["people"];
+            expect(people?.kind === "person" ? people.people.map(({ name }) => name) : []).toEqual(names);
+            if (people?.kind === "person") expect(people.total).toBe(names.length);
+          }
+          if (names.length > 0) expect(run.data.summary).toContain(names.join(", "));
+          expect(JSON.stringify([review.data, run.data])).not.toMatch(/Unknown|Unbekannt/);
+        }
+      }
+      await reset();
+      // What `cld mail assign` prints.
+      const answer = await assignTo({ ...change, conversationIds: ids });
+      expect(answer.body.assignees.map(({ displayName }) => displayName)).toEqual(names);
+    };
+
+    const remove = (asked: string[], before: string[][], names: string[]) => check({ mode: "remove", asked, before, names });
+    await remove([owner.id], [[owner.id]], [ownerName]);
+    await remove([owner.id], [everybody], [ownerName]);
+    await remove([owner.id, stranger, anna.id], [[owner.id]], [ownerName]);
+    await remove([program.id], [everybody], [programName]);
+    await remove([owner.id.toUpperCase()], [[owner.id]], [ownerName]);
+    await remove([owner.id, owner.id.toUpperCase(), owner.id], [everybody], [ownerName]);
+    await remove([owner.id, anna.id, stranger], [[owner.id, anna.id], [owner.id]], [ownerName, annaName]);
+    await check({ mode: "replace", asked: [anna.id], before: [everybody], names: [annaName] });
+    await check({ mode: "replace", asked: [], before: [everybody], names: [] });
+
+    // An assignment ends with the account, so a removal afterwards is not about it any more.
+    expect((await assignTo({ conversationIds: conversations, assigneeUserIds: [leaving.id], mode: "add" })).status).toBe(200);
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${leaving.id}::uuid`;
+    await remove([leaving.id, owner.id], [[owner.id]], [ownerName]);
+  });
+
+  test("a capability names people and accounts in the language of the reader, as the page does", async () => {
+    const mailbox = { shortId: mailboxShortId };
+    const program = await addCaller("own", mailbox, { person: { id: owner.id, context: ownerContext() } });
+    await share(program, "mailbox");
+    const { id, shortId } = await conversationFixture("Language of names");
+    const params = { context: program.signIn(), mailboxId, conversationId: id };
+    const written = await createConversationComment({ ...params, input: { body: "Counted" } });
+    const kept = await keepConversation(params);
+    if (!written.ok || !kept.ok) throw new Error("The fixture was refused");
+
+    const { queries, actions } = mailCapabilities;
+    for (const [locale, word] of [
+      ["en", "via"],
+      ["de", "über"],
+    ] as const) {
+      const name = `Owner ${word} ${program.account!.name}`;
+      const context = { ...ownerCapability(), locale };
+      const comments = await queries["conversation.comment.list"].run(
+        queries["conversation.comment.list"].input.parse({ conversationId: shortId }),
+        context,
+      );
+      if (!comments.ok) throw new Error(comments.error.message);
+      expect(comments.data.data.map(({ author }) => author.displayName)).toEqual([name]);
+      const comment = await queries["comment.read"].run({ id: comments.data.data[0]!.ref.id }, context);
+      expect(comment.ok && comment.data.data.author.displayName).toBe(name);
+      const activity = await queries["conversation.activity.list"].run(
+        queries["conversation.activity.list"].input.parse({ conversationId: shortId }),
+        context,
+      );
+      if (!activity.ok) throw new Error(activity.error.message);
+      expect(new Set(activity.data.data.map(({ actor }) => actor.displayName))).toEqual(new Set([name]));
+      const read = await queries["conversation.read"].run(queries["conversation.read"].input.parse({ id: shortId }), context);
+      expect(read.ok && read.data.data.keep?.keptBy).toBe(name);
+      const again = await actions["conversation.keep"].run({ conversationId: shortId }, context);
+      expect(again.ok && again.data.data.keptBy.displayName).toBe(name);
+    }
+  });
+
+  test("the list of who has access names Code in the language of the reader", async () => {
+    const code = await addCaller("code", { shortId: mailboxShortId });
+    await share(code, "mailbox");
+    const names = async (locale: "en" | "de") => {
+      const members = await listMailboxAccessMembers({ ...ownerContext(), locale }, mailboxId);
+      if (!members.ok) throw new Error(members.error.message);
+      return members.data.map(({ displayName }) => displayName);
+    };
+    expect(await names("en")).toContainEqual(expect.stringMatching(/^Code of /));
+    expect(await names("de")).toContainEqual(expect.stringMatching(/^Code eine[rs] /));
+    expect(await names("de")).not.toContainEqual(expect.stringMatching(/^Code of /));
+  });
 
   test("a view asks only for somebody to whom a conversation can be assigned, and does not say why it refuses", async () => {
     const mailbox = { shortId: mailboxShortId };
