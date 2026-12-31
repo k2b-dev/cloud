@@ -246,8 +246,9 @@
 
     /* half a step stronger than in light, where one step is hard to see */
     --k2-columns-ground: color-mix(in srgb, var(--k2-n100), var(--k2-n200));
-    --k2-columns-fill: var(--k2-n300);
-    --k2-columns-ink: var(--k2-subtle-tint);
+    /* the dark n300, and the dark ink on a tint */
+    --k2-columns-fill: #3a4552;
+    --k2-columns-ink: color-mix(in srgb, var(--k2-n500) 40%, var(--k2-n600));
     --k2-group-ground: color-mix(in srgb, var(--k2-n50), var(--k2-n100));
 
     --k2-blue: #2563eb;
