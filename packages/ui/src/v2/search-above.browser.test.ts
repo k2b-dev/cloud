@@ -348,6 +348,7 @@ for (const width of [1440, 390]) {
                   under: Math.max(0, Math.round(bar.bottom - view)),
                   group: Math.round(Math.min(...groups.map((group) => group.top)) - heads.bottom),
                   row: row && Math.round(row.top - heads.bottom),
+                  focus: document.activeElement?.outerHTML.slice(0, 120),
                 };
               });
             const stand = async (what: string) => {
@@ -362,12 +363,19 @@ for (const width of [1440, 390]) {
             for (const number of ["A-3000", "A-0950"]) {
               expect(await page.evaluate((row) => window.__searchAbove.reveal(row), number)).toBe(true);
               await settled(page);
-              expect((await stand(number)).row, number).toBeGreaterThanOrEqual(44);
+              const seen = await stand(number);
+              expect(seen.row ?? "no row", `${number}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(44);
             }
             for (const key of ["ArrowUp", "Shift+Tab"]) {
-              for (let step = 0; step < 30; step++) await page.keyboard.press(key);
+              // The list draws six rows ahead. The Tab key goes to what is drawn, so the list follows before it runs out of them;
+              // typed faster than the page draws, it would leave the list for the page's tabs.
+              for (let step = 1; step <= 30; step++) {
+                await page.keyboard.press(key);
+                if (key === "Shift+Tab" && step % 3 === 0) await settled(page);
+              }
               await settled(page);
-              expect((await stand(key)).row, key).toBeGreaterThanOrEqual(44);
+              const seen = await stand(key);
+              expect(seen.row ?? "no row", `${key}, the focus is on ${seen.focus}`).toBeGreaterThanOrEqual(44);
             }
             // the search begins and ends to stay, and the headings take another height
             await page.keyboard.press("/");
