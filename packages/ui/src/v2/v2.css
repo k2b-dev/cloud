@@ -5301,7 +5301,11 @@
     color: var(--k2-text);
   }
 }
-.k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])):not([data-group]) > td {
+/* The last row draws no line. Rows of a window come and go with every scroll step, and a row that is counted from the end
+   makes a browser work out the styles of all rows in view again each time (#7645). None of them is hidden, so there
+   `:last-child` names the same one. */
+.k2-ui .k2-table > tbody > tr:not([data-group], [data-virtual-index], .k2-virtual-gap):nth-last-child(1 of :not([hidden])) > td,
+.k2-ui .k2-table > tbody > tr:not([data-group]):is([data-virtual-index], .k2-virtual-gap):last-child > td {
   border-bottom: 0;
 }
 /* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
@@ -5482,9 +5486,12 @@
 .k2-ui .k2-table > thead[data-hidden] + tbody {
   --k2-table-head: 0px;
 }
-.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
-  /* what covers a row at the top: the headings and the group, and those of the table around the details of a row */
+/* What covers a row at the top: the headings and the group, and those of the table around the details of a row. The body says
+   it once for its rows: a value of its own in every row costs time for each row that scrolls into view (#7645). */
+.k2-ui .k2-table-scroll > .k2-table > tbody {
   --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+}
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr {
   scroll-margin-top: var(--k2-table-cover);
 }
 /* The Tab key brings a control in a row into view, not the row: the control keeps the same room, and its ring. The link
@@ -5495,8 +5502,12 @@
 .k2-ui .k2-table-scroll > .k2-table > tbody > tr > td .k2-row-open {
   scroll-margin-top: calc(var(--k2-table-cover) + 12px);
 }
-.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr:not([data-group]) {
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody {
   --k2-table-group: var(--k2-h-columns);
+}
+/* no other group covers the heading of one */
+.k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] {
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)));
 }
 .k2-ui .k2-table > tbody > tr > td[data-edit-column],
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row,
@@ -8281,7 +8292,8 @@
 }
 /* In a table and its phone form every amount is the arrow and the figure in its colour, without badge or circle, so
    the figures end on the edge of the column's other numbers. The nearest owner decides: what a popup opens or a list
-   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. */
+   holds inside a cell or a row's details keeps the badge, and a table inside that one draws cells again. The body says it
+   once for its cells: seven values of its own in every cell cost time for each row that scrolls into view (#7645). */
 .k2-ui :is([popover], .k2-dialog, .k2-lightbox, .k2-list:not(.k2-table-phone > .k2-list)) {
   --k2-cell-amount-height: initial;
   --k2-cell-amount-pad: initial;
@@ -8291,7 +8303,7 @@
   --k2-cell-amount-arrow: initial;
   --k2-cell-amount-arrow-round: initial;
 }
-.k2-ui :is(.k2-table td, .k2-table-phone > .k2-list) {
+.k2-ui :is(.k2-table tbody, .k2-table-phone > .k2-list) {
   --k2-cell-amount-height: auto;
   --k2-cell-amount-pad: 0;
   --k2-cell-amount-gap: 6px;
