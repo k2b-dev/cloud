@@ -5148,7 +5148,7 @@
   margin: 0;
   border: 0;
   border-radius: 0;
-  padding: 0 0 var(--k2-act-end, 0);
+  padding: 0;
   background: transparent;
   font: var(--k2-t-row);
   font-variant-numeric: tabular-nums;
@@ -5258,8 +5258,6 @@
 }
 .k2-ui .k2-table > tbody > tr:nth-last-child(1 of :not([hidden])) > td {
   border-bottom: 0;
-  /* without the line, the words of an action still stand on one height with the row's text */
-  --k2-act-end: 1px;
 }
 /* A group inside one list (ListGroup), the rhythm's second step: the clear line above it, 16 px of air against a row's
    9, the row's type in 600 with its count quiet beside it, and no line under it (its first row follows directly). The
