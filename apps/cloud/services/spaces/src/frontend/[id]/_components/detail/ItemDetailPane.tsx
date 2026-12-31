@@ -568,9 +568,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
    * of a series by what the series is now. `false` when that closed the detail or brought another event into it.
    */
   const isUpToDate = async (): Promise<boolean> => {
-    const from = shownNow();
-    await ownChangesRead(recurring()?.seriesItemId ?? item().recurringEventId ?? item().id);
-    return !isGone && from === shownNow();
+    const seriesId = () => recurring()?.seriesItemId ?? item().recurringEventId ?? (item().recurrence && item().id);
+    const shown = () => [seriesId(), recurring()?.recurrenceId ?? item().recurrenceId].join(" ");
+    const [series, before] = [seriesId(), shown()];
+    if (!series) return true;
+    await ownChangesRead(series);
+    return !isGone && before === shown();
   };
   /** How the series repeats that the shown event belongs to. */
   const seenRepetition = (): Repetition => {

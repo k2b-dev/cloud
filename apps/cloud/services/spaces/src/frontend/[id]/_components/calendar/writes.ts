@@ -181,7 +181,7 @@ export const createCalendarWrites = (params: {
     // The server answers 400 when the series has no such event any more, or is none.
     if (!response.ok) throw await refusalOf(response, t.eventCreateFailed, [400, 404]);
     const own = await response.json();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.alone(own.id, id);
     held.saved(new Map(), (entry) =>
       entry.follows && entry.seriesId === seriesId && entry.recurrenceId === now.recurrenceId
@@ -221,17 +221,15 @@ export const createCalendarWrites = (params: {
     if (!response.ok) throw await refusalOf(response, t.recurringEventUpdateFailed, [400, 404]);
     const later = await response.json();
     const repeats = new Map<string, Repetition>([[later.id, repetitionOf(later)]]);
-    let isKnown = true;
     if (later.id !== seriesId) {
       cutFrom.set(later.id, seriesId);
       // The cut gave the events before it an end.
       const earlier = await earlierPart(seriesId, repetitionOf(series));
       if (earlier) repeats.set(seriesId, earlier);
-      else isKnown = false;
     }
     // A read that began before the server had it brings the old times.
     params.outdated();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.moved(series, from, later);
     const { rrule } = later.recurrence ?? series.recurrence ?? { rrule: "" };
     held.saved(repeats, (entry) =>
@@ -239,7 +237,6 @@ export const createCalendarWrites = (params: {
         ? { ...movedWith(entry, from, new Date(span.startsAt), rrule, dateConfig), seriesId: later.id }
         : entry,
     );
-    if (!isKnown) held.doubted();
     if (now.follows) show(id, spanOf(next));
   };
 
@@ -271,7 +268,7 @@ export const createCalendarWrites = (params: {
       t.eventUpdateFailed,
     );
     params.outdated();
-    if (isLate()) return held.doubted();
+    if (isLate()) return;
     held.moved(series, startsAt, saved);
     const { rrule } = saved.recurrence ?? series.recurrence ?? { rrule: "" };
     held.saved(new Map([[seriesId, repetitionOf(saved)]]), (entry) =>
@@ -312,12 +309,7 @@ export const createCalendarWrites = (params: {
       }
       params.outdated();
     };
-    const sent = () =>
-      params.answers.send(send).catch((error: unknown) => {
-        held.doubted();
-        throw error;
-      });
-    await inTurn(shownId, sent, "move").catch(refused);
+    await inTurn(shownId, () => params.answers.send(send), "move").catch(refused);
     // Where the other events of the series are now, only the server knows. This one stands at its new times already.
     void params.refresh();
     return true;
@@ -422,7 +414,6 @@ export const createCalendarWrites = (params: {
       if (seriesId && scope === "future" && removed !== "all") {
         const earlier = await earlierPart(seriesId, seen ?? null);
         if (earlier) held.saved(new Map([[seriesId, earlier]]));
-        else held.doubted();
       }
       params.outdated();
     });

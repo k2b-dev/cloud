@@ -248,7 +248,6 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
   let clock = 0;
   let last = { at: 0, items: items() };
   const saves: Save[] = [];
-  let doubt = { at: 0, shown: new WeakSet<CalendarItem>() };
   const { idOf, at, changing, moved, alone } = createIds(items, dateConfig);
   const newerThan = ({ item, at }: Held) => saves.filter((save) => save.at > at || save.shown.has(item));
   const repeatsIn = (item: CalendarItem, among: readonly CalendarItem[]): Repetition | undefined => {
@@ -312,12 +311,6 @@ export const createHeld = (items: () => readonly CalendarItem[], dateConfig?: Da
     /** The server has taken a change. */
     saved: (repeats: ReadonlyMap<string, Repetition>, apply: Save["apply"] = (entry) => entry) =>
       void saves.push({ at: ++clock, shown: new WeakSet(items()), repeats, apply }),
-    /** Nobody knows what became of a change of a series: it failed, or a read may have shown it before its answer. */
-    doubted: () => {
-      doubt = { at: ++clock, shown: new WeakSet(items()) };
-    },
-    /** Whether the entry is from before such a change, so that its date can be the one of another event now. */
-    isDoubtful: ({ item, at }: Held): boolean => doubt.at > at || doubt.shown.has(item),
     /** Changes what the calendar shows of an entry until it reads again. It stays the entry that it was. */
     show: (id: string, change: (itemId: string) => void) => {
       const before = items().find((item) => idOf(item) === id);
