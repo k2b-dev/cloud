@@ -2117,7 +2117,7 @@ test("the photo editor draws in source pixels and erases several layers in a sin
     const control = size.getByRole("slider");
     const number = () =>
       control.evaluate((input) => (input instanceof HTMLInputElement ? Number(input.value) : Number(input.getAttribute("aria-valuenow"))));
-    // This fixture is 520 × 344. A pen starts at 0.8% of its short edge, rounded to the source pixel.
+    // This fixture is 520 × 347. A pen starts at 0.8% of its short edge, rounded to the source pixel.
     expect(await number()).toBe(3);
     await control.press("End");
     await size.dblclick();
