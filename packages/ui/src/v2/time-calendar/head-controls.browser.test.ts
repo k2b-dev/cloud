@@ -17,7 +17,7 @@ const state = (page: Page) =>
   page.evaluate(() => ({
     step: document.querySelector<HTMLElement>(".k2-tcal")!.dataset.step,
     name: document.querySelector(".k2-tcal-controls > button")!.getAttribute("aria-label"),
-    marked: document.querySelector(".k2-tcal-controls .k2-fbar-active") !== null,
+    marked: getComputedStyle(document.querySelector(".k2-tcal-controls > button")!, "::before").content !== "none",
     menu: document.querySelector("[role=menu]")?.checkVisibility() ?? false,
     focus: document.activeElement?.closest("[role=menu]") ? "menu" : document.activeElement?.textContent?.trim(),
     days: document.querySelector(".k2-tcal-area")!.checkVisibility({ visibilityProperty: true }),

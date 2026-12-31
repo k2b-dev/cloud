@@ -298,7 +298,7 @@
   box-shadow: none;
 }
 /* The mark of a filter stays at the symbol, however large the button is. */
-.k2-ui .k2-tcal-controls > .k2-btn > .k2-fbar-active {
+.k2-ui .k2-tcal-controls > .k2-btn[data-icon-only][data-marked]::before {
   right: calc(50% - 12px);
   top: calc(50% - 12px);
 }

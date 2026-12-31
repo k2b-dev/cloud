@@ -850,6 +850,9 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
   );
 };
 
+/** An attribute without a value, there or not. Every page with a menu loads this file, so its button writes them short. */
+const flag = (on: unknown) => (on ? "" : undefined);
+
 /**
  * A menu behind a button: entries of 32 px, 4 px inside a floating surface of 8 px radius, lines only between
  * groups, dangerous deeds red after a line, submenus to the side. Without words the button is the quiet "…" of a
@@ -862,7 +865,6 @@ const MenuRoot = (incoming: MenuRootProps) => {
   const t = useOverlayMessages();
   const words = resolveChildren(() => props.children);
   const iconOnly = () => words() === undefined;
-  const marked = () => iconOnly() && props.marked === true;
   const name = () => props.label ?? t().moreActions;
   // A menu named by a value ("Monat ▾", "Normal ▾"): its button keeps the width of the longest value it can show, those
   // its author names or the options of the choice whose chosen one its words are.
@@ -1000,18 +1002,18 @@ const MenuRoot = (incoming: MenuRootProps) => {
               ? undefined
               : (props.variant ?? "ghost")
         }
-        data-icon-only={iconOnly() ? "" : undefined}
+        data-icon-only={flag(iconOnly())}
         data-menu={iconOnly() || props.fab ? undefined : ""}
-        data-floats={props.floats ? "" : undefined}
-        data-wide-only={props.wideOnly ? "" : undefined}
-        data-flush={props.flush ? "" : undefined}
-        data-hosted={props.hosted ? "" : undefined}
-        data-marked={marked() ? "" : undefined}
+        data-floats={flag(props.floats)}
+        data-wide-only={flag(props.wideOnly)}
+        data-flush={flag(props.flush)}
+        data-hosted={flag(props.hosted)}
+        data-marked={flag(props.marked)}
         // written by the server as well, so the fold's measuring before the first paint knows them (fold-measure.ts):
         // an action's menu that folds as a submenu, and a "…" of a bar's end that takes the folded buttons
-        data-k2-submenu={props.folds ? "" : undefined}
-        data-k2-offers={fold && iconOnly() && props.icon === undefined ? "" : undefined}
-        data-grouping={props.grouping ? "" : undefined}
+        data-k2-submenu={flag(props.folds)}
+        data-k2-offers={flag(fold && iconOnly() && props.icon === undefined)}
+        data-grouping={flag(props.grouping)}
         aria-label={iconOnly() ? name() : undefined}
         data-k2-tip={iconOnly() ? tipText(props.tip) : props.title ? tipText(props.title) : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
@@ -1026,9 +1028,6 @@ const MenuRoot = (incoming: MenuRootProps) => {
           prefix={props.name}
           reserve={reserve()}
         />
-        <Show when={marked()}>
-          <span class="k2-fbar-active" aria-hidden="true" />
-        </Show>
       </level.Trigger>
       <level.Popup
         class={popup().class}

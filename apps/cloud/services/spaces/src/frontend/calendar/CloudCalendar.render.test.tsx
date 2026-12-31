@@ -64,7 +64,7 @@ describe("calendar of all Spaces on the server", () => {
   });
 
   test("the filter carries its mark only for another choice than the default", () => {
-    const marked = (href: string) => render(href).includes("k2-fbar-active");
+    const marked = (href: string) => render(href).includes("data-marked");
     expect(marked("/app/spaces/calendar?view=week&date=2026-10-27")).toBe(false);
     expect(marked("/app/spaces/calendar?view=week&date=2026-10-27&cal=spaces:Werks1")).toBe(true);
     // The default calendars in another order are the default.
