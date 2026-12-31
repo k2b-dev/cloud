@@ -21,7 +21,7 @@ of a venue show them under **Service accounts**. `cld venue api-keys` and the ro
 | --- | --- |
 | `cld venue api-keys list <venue>` | `cld service-accounts ls venue.venue <venue-id>` |
 | `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level> --expires never` |
-| `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes` |
+| `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes`. This deletes the whole account. To end only the key, use the route in the last row |
 | `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
 | `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
 
@@ -55,9 +55,11 @@ If a script reads the output, change two things:
 
 What else changes:
 
-- **A new key ends after 90 days** if you leave out `--expires`. Before, a key without
-  `--expires-at` never ended. With `--expires never` this stays so, and a date such as
-  `--expires 2027-06-30` sets another end.
+- **The key of `cld service-accounts add` ends after 90 days** if you leave out `--expires`.
+  Before, a key without `--expires-at` never ended. With `--expires never` this stays so, and a
+  date such as `--expires 2027-06-30` sets another end. `replace-key` without `--expires` keeps
+  the end of the old key, also if it never ends. After a key that has ended, and for the first
+  key of an account, it is 90 days too.
 - **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
   access. To end only the key and keep the account, use the route in the last row of the
   table. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
@@ -70,10 +72,9 @@ What else changes:
   then no longer leads to the key. A script that stored the ID of an account finds the right one
   by the ID of the key: `cld service-accounts ls --json` shows it in `key.id`.
 - **A service account sees the venues that are shared with it,** whoever it belongs to. Before,
-  the service account of a person got `403` everywhere in Venue, and the one of a venue saw no
-  other venue. One account is an exception:
+  the service account of a venue saw no other venue. One account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
-  gets nothing through a share and sees only what is public.
+  gets nothing through a share with it and uses only what is public.
 - **Creating a venue and taking or leaving a shift** still need a person, or an API key that
   acts for one.
 - **`GET /api/venue/venues/<id>/settings-context`** has no `apiKeys` any more, and its
@@ -242,8 +243,9 @@ says what an administrator does.
   until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
   Without this call the keys never work again. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
-  A converted key never allows more than its application allowed before. If your application
-  accepted scopes with its own name in front, name them in `scopes`.
+  A converted key never allows more than its application allowed before. One thing is new:
+  every old key can read what is public. If your application accepted scopes with its own name
+  in front, name them in `scopes`.
 
 ## Accounts and keys of a person are created in Core
 

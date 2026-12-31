@@ -410,8 +410,9 @@ mandate, exact account grants and public grants up to `read`; Code accounts have
 no credentials.
 Accounts of the organization and of Code have no resource binding. For the account of an
 object, your application decides with `binding`: it can keep the account at its own object,
-then application, resource type and exact resource ID must match. Or it lets every grant of the
-account count, with `binding: () => true`. Venue does so: an account belongs to one venue, and
+then application, resource type and exact resource ID must match. Or it lets every grant to exactly
+this account count, with `binding: () => true`. A public grant gives it only `read`, whatever
+its level. Venue does so: an account belongs to one venue, and
 can also use another venue that somebody shares with it.
 Use the context's `app` option for application-qualified scopes.
 

@@ -589,8 +589,8 @@ const takeOver = async (source: Source): Promise<MissingAccount[]> => {
  * each key. Until then they wait and nobody can sign in with them. Call it in the setup of the application for each type,
  * after its own migrations, with the capabilities that declare `serviceAccounts` at the type.
  *
- * A converted key never allows more than its application allowed before. If your application accepted scopes with its own
- * name in front, name them in `scopes`.
+ * A converted key never allows more than its application allowed before. One thing is new: every old key can read what is
+ * public. If your application accepted scopes with its own name in front, name them in `scopes`.
  *
  * Every valid key gets an account of its own at the object as Cloud knows it today. The access of this account is the lower
  * of the old grant and the old scopes, and never more. After the takeover, an account has access only at its own object, and

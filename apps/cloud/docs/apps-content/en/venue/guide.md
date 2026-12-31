@@ -113,7 +113,7 @@ only people do. Deleting the venue deletes its service accounts, and their keys 
 You can also share a venue with a service account of your own. The search under **Edit
 access** does not find these accounts yet, so use the
 [command line](/en/docs/operations/cli-administration). Sign in with the `admin` scope, copy the
-ID of the account from the first command, and share the venue with it:
+ID of the account from the list, and share the venue with it:
 
 ```bash
 cld login <profile> --scope 'openid profile email offline_access read write admin'
@@ -122,8 +122,11 @@ cld venue access grant "Cafe Counter" --service-account <account-id> --permissio
 ```
 
 Your own account gets at most `write` and only while you are an admin of the venue. If you no
-longer are, its entry says **Paused**. You see the entry under **Edit access** and can
-change or remove it there.
+longer are, it has no access. Its entry then says **Paused** for the other admins, who can
+change or remove it under **Edit access**. If somebody removes the entry that made
+you an admin, the one of your account goes with it. A paused account works again if the same
+entry makes you an admin again. If you become one in another way, for example through a group,
+share the venue with your account once more.
 
 ## Manage the public page and feedback
 
