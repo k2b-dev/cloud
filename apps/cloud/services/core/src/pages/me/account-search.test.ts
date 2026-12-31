@@ -50,7 +50,8 @@ describe("the list of settings", () => {
       quiet: "Ruhezeit",
       abmelden: "Hier abmelden",
       "sign out": "Hier abmelden",
-      bild: "Bildschirm verdecken",
+      bild: "Profilbild",
+      bildschirm: "Bildschirm verdecken",
       foto: "Profilbild",
       "E-Mail": "E-Mail",
       name: "Name",
@@ -67,7 +68,6 @@ describe("the list of settings", () => {
       expect((await titles(query))[0], query).toBe(title);
       expect((await titles(query, browser(), ["profil"], 31))[0], `#profil ${query}`).toBe(title);
     }
-    expect(await titles("bild")).toContain("Profilbild");
     expect(await titles("quiet", browser({}, "en"))).toEqual(["Quiet hours"]);
   });
 

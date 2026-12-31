@@ -314,11 +314,16 @@ const index = ACCOUNT_SETTINGS.map((setting) => ({
 export const matchAccountSettings = (query: string): AccountSetting[] => {
   const typed = parts(query);
   if (!typed.length) return query.trim() ? [] : [...ACCOUNT_SETTINGS];
+  /** A whole word first, so "bild" finds the picture before "Bildschirm"; then the beginning of one. */
+  const rank = (tiers: string[][], part: string) => {
+    const whole = tiers.findIndex((words) => words.includes(part));
+    if (whole >= 0) return whole;
+    const begun = tiers.findIndex((words) => words.some((word) => word.startsWith(part)));
+    return begun < 0 ? Number.POSITIVE_INFINITY : tiers.length + begun;
+  };
   return index
-    .flatMap(({ setting, tiers }) => {
-      const found = typed.map((part) => tiers.findIndex((words) => words.some((word) => word.startsWith(part))));
-      return found.includes(-1) ? [] : [{ setting, tier: Math.max(...found) }];
-    })
-    .sort((a, b) => a.tier - b.tier)
+    .map(({ setting, tiers }) => ({ setting, rank: Math.max(...typed.map((part) => rank(tiers, part))) }))
+    .filter(({ rank }) => rank < Number.POSITIVE_INFINITY)
+    .sort((a, b) => a.rank - b.rank)
     .map(({ setting }) => setting);
 };

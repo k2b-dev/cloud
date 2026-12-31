@@ -503,8 +503,12 @@ describe("account deeds on v2", () => {
     }
   }, 30_000);
 
-  test("on the phone the search button of the bar opens the filter, it goes with a touch, and the page keeps no second window", async () => {
-    const { context, tab, errors } = await open("phone-search", "/me/security", {}, undefined, { width: 390, height: 844, touch: true });
+  test("on the phone the search button of the bar opens the filter, it goes with a touch, and a touch leads to the setting", async () => {
+    const { context, tab, errors, navigations } = await open("phone-search", "/me/security", {}, undefined, {
+      width: 390,
+      height: 844,
+      touch: true,
+    });
     try {
       const search = await answerSearch(tab);
       await tab.locator("header").getByRole("button").tap();
@@ -512,6 +516,13 @@ describe("account deeds on v2", () => {
       expect(await tab.getByRole("dialog").count()).toBe(1);
       await search.scope.getByRole("button").tap();
       await search.scope.waitFor({ state: "detached" });
+      await search.input.fill("#profile quiet");
+      await holds(async () => (await search.titles()).join() === "Quiet hours");
+      // on the phone every result shows itself first and opens with its button
+      await search.rows.first().tap();
+      await search.dialog.getByRole("button", { name: "Open in Cloud" }).tap();
+      await tab.waitForURL(`${origin}/me/notifications#quiet-hours`);
+      expect(navigations).toEqual(["/me/notifications"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
