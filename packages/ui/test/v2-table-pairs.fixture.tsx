@@ -146,9 +146,8 @@ const firsts: Record<string, () => JSX.Element> = {
 };
 
 export function PairsFixture(props: PairsSnapshot) {
-  const [rows, setRows] = createSignal(bookings(props.scene === "long" ? 5000 : 3));
+  const rows = bookings(props.scene === "long" ? 5000 : 3);
   const [chosen, setChosen] = createSignal<readonly string[]>(["B-2501"]);
-  if (typeof window !== "undefined") Object.assign(window, { __pairs: { rows: (count: number) => setRows(bookings(count)) } });
   const layout = createTableLayout<Booking>({
     initial: { hidden: ["state"], widths: { person: 300 } },
     columns: [
@@ -163,15 +162,15 @@ export function PairsFixture(props: PairsSnapshot) {
       <Pane label="Bookings">
         <Show when={props.scene === "forms"}>
           <For each={Object.entries({ ...forms, ...kept })}>
-            {([label, form]) => <Bookings label={label} rows={rows()} columns={form.columns} table={form.table} />}
+            {([label, form]) => <Bookings label={label} rows={rows} columns={form.columns} table={form.table} />}
           </For>
-          <Bookings label="leaves" rows={rows()} columns={[name, person, { ...state, from: steps.at }]} />
-          <Table label="personal" rows={rows()} rowKey={(row) => row.id} columns={layout} />
+          <Bookings label="leaves" rows={rows} columns={[name, person, { ...state, from: steps.at }]} />
+          <Table label="personal" rows={rows} rowKey={(row) => row.id} columns={layout} />
         </Show>
         <Show when={props.scene === "long"}>
           <Table
             label="long"
-            rows={rows()}
+            rows={rows}
             rowKey={(row) => row.id}
             open={(row) => ({ href: `#${row.id}` })}
             select={{ selected: chosen(), onChange: setChosen, all: "Select all", row: (row) => `Select ${row.name}` }}
@@ -200,7 +199,7 @@ export function PairsFixture(props: PairsSnapshot) {
         <Show when={props.scene === "room"}>
           <Table
             label="room"
-            rows={rows()}
+            rows={rows}
             rowKey={(row) => row.id}
             open={() => ({ onOpen: () => {} })}
             columns={[

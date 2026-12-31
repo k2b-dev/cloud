@@ -6,8 +6,6 @@ declare global {
   interface Window {
     __pairsSnapshot: PairsSnapshot;
     __pairsReady?: boolean;
-    /** Changes the rows as an answer of the server does. */
-    __pairs: { rows: (count: number) => void };
   }
 }
 const root = document.getElementById("root");
