@@ -1,6 +1,6 @@
 import { createEffect, createSignal, type JSX, mergeProps, on, onCleanup, onMount, Show } from "solid-js";
 import { useUiMessages } from "../intl/messages";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { useControlMessages } from "./control-messages";
 import type { SelectOption } from "./controls";
 import type { LookupItem } from "./list-query";

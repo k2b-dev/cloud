@@ -179,8 +179,7 @@ export function useGrip(options: GripOptions) {
     };
     // the capture went elsewhere (the grip left the page, another element took the pointer): the drag ends here
     const lost = (lostEvent: PointerEvent) => {
-      if (lostEvent.pointerId !== event.pointerId || !stop) return;
-      interrupt();
+      if (lostEvent.pointerId === event.pointerId) interrupt();
     };
     const interrupt = () => stop?.();
     setDragging(true);

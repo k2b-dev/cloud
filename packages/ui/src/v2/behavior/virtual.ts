@@ -1,6 +1,18 @@
 import type { InfiniteQueryResult } from "@k2b/stdlib/solid";
 import { createVirtualizer, type VirtualItem } from "@ui-sdk/core";
-import { batch, createComputed, createEffect, createMemo, createSignal, on, onCleanup, onMount, sharedConfig, untrack } from "solid-js";
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSelector,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+  sharedConfig,
+  untrack,
+} from "solid-js";
 import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
@@ -339,9 +351,10 @@ export const useDrawnHeights = <Item extends object>(options: {
     }
     if (!changed) return;
     // A view at the end the window laid out, when the rows drawn there stand taller (a jump to the end): the end moves
-    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place
+    // down by that, and the view goes with it once the window stands, as the window keeps its top row in place. A list
+    // that showed all of its rows stands at its start, not at its end: it stays there when they grow
     const view = options.scroller(root);
-    const ending = view && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
+    const ending = view && view.scrollTop > 0 && grown >= 0.5 && view.scrollTop + view.clientHeight >= view.scrollHeight - grown - 1;
     setVersion((value) => value + 1);
     // a microtask later than the window's own: it restores the offset it held once its new window stands, and it may
     // queue that in the same flush after this one
@@ -633,6 +646,8 @@ export const useVirtualRows = (options: {
     }
     return result;
   });
+  // The gaps are new at every scroll step. Only a row that has one follows them, so the others in view do nothing (#7645).
+  const hasGap = createSelector(gaps, (index: number, all) => (all.get(index) ?? 0) !== 0);
   const tail = () => {
     if (!enabled()) return 0;
     if (!mounted()) {
@@ -1192,7 +1207,7 @@ export const useVirtualRows = (options: {
     },
     startsAt: () => view().top,
     approaching: () => view().top + view().height + VIRTUAL_PREFETCH_PX,
-    gap: (index: number) => gaps().get(index) ?? 0,
+    gap: (index: number) => (hasGap(index) ? (gaps().get(index) ?? 0) : 0),
     // In-flow tails use the very size the SDK used, with the same estimate before mounting or outside its window.
     size: (index: number) =>
       snapshot().find((item) => item.index === index)?.size ??

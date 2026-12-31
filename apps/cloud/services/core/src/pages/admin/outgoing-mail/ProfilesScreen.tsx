@@ -207,12 +207,12 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
                 cell: (row) => (row.isDefault ? `${row.name} · ${t().defaultBadge}` : row.name),
               },
               // three columns fit beside an open profile; the server, pace and daily limit are in the profile
-              { title: t().sender, width: { min: 160, default: 200 }, drop: true, cell: (row) => row.fromAddress },
+              { title: t().sender, width: { min: 160, default: 192 }, drop: true, cell: (row) => row.fromAddress },
               // each profile's recipients in 24 hours; no bar, because the daily limit applies per app, not to this sum
               { title: t().last24h, width: { min: 90, default: 100 }, align: "end", cell: (row) => count(row.usedLast24h) },
               {
                 title: t().state,
-                width: { min: 180, default: 200 },
+                width: { min: 180, default: 208 },
                 drop: true,
                 cell: (row) => (row.bounceFailed ? <Chip status="bad">{t().bounceProblem}</Chip> : ""),
               },

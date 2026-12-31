@@ -3060,7 +3060,7 @@ export const aiConversations: AiConversationService = {
         form = resolveAiForm(
           (await formMessageRows(tx, input.conversationId, input.form)).map(rowToMessage),
           input.form,
-          input.runConfig.locale ?? "en",
+          { locale: input.runConfig.locale ?? "en", timeZone: input.runConfig.timeZone ?? "UTC" },
           new Date().toISOString(),
         );
         input = {

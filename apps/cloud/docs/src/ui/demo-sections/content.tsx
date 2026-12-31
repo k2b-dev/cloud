@@ -2459,6 +2459,8 @@ const MarkdownDemo = (props: { html: string }) => {
         `:::${type} Before you share\nCheck that every guest is on the **receipt**.\n:::`,
         `:::${type}\nCheck that every guest is on the **receipt**.\n:::`,
       ]),
+      ...["tip", "important", "caution", "recipe"].map((word) => `> [!${word}]\n> Check that every guest is on the **receipt**.`),
+      "> [!recipe] Pancakes for four\n> Mix flour, milk, and eggs.",
       "```ts\nconst total = subtotal + tip;\n```",
     ].join("\n\n"),
   );

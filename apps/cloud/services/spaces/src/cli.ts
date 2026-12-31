@@ -45,6 +45,7 @@ import { CreateItemTemplateSchema, DeadlineInputSchema, TemplateWeekdaySchema } 
 import type { EventInvitationContext, EventInvitationDraft } from "./integration";
 import { hasEscapedLineBreak } from "./lib/escaped-line-break";
 import { describeTemplateDateRule, formatTemplateDate, localNow, proposeTemplateDates } from "./presentation/item-templates";
+import { repetitionOf, seenSeries } from "./presentation/recurrence";
 import type { RecurrenceRemoval } from "./recurrence-contracts";
 import type { TaskWork } from "./work-contracts";
 
@@ -1116,11 +1117,36 @@ function spacesCommands(locale?: string) {
               de: "Mit --occurrence auch alle folgenden Termine löschen",
             }),
           }),
+          expectedRecurrence: flag.string({
+            name: "expected-recurrence",
+            valueLabel: "rule",
+            description: t({
+              en: "With --occurrence: previously read recurrence.rrule of the series; defaults to the one read before the write",
+              de: "Mit --occurrence: zuvor gelesene recurrence.rrule der Serie; Vorgabe ist die vor dem Schreiben gelesene",
+            }),
+          }),
+          expectedStart: flag.string({
+            name: "expected-start",
+            valueLabel: "time",
+            description: t({
+              en: "With --occurrence: previously read recurrence.dtstart of the series (ISO); defaults to the one read before the write",
+              de: "Mit --occurrence: zuvor gelesenes recurrence.dtstart der Serie (ISO); Vorgabe ist das vor dem Schreiben gelesene",
+            }),
+          }),
         },
         async run({ ctx, args, flags }) {
           const { occurrence, following, yes } = flags;
           if (following && !occurrence)
             throw new Error(t({ en: "--following needs --occurrence.", de: "--following braucht --occurrence." }));
+          if ((flags.expectedRecurrence !== undefined || flags.expectedStart !== undefined) && !occurrence)
+            throw new Error(
+              t({
+                en: "--expected-recurrence and --expected-start need --occurrence.",
+                de: "--expected-recurrence und --expected-start brauchen --occurrence.",
+              }),
+            );
+          if (flags.expectedStart !== undefined && Number.isNaN(Date.parse(flags.expectedStart)))
+            throw new Error(t({ en: "--expected-start needs a date and time.", de: "--expected-start braucht Datum und Uhrzeit." }));
           if (occurrence && Number.isNaN(Date.parse(occurrence)))
             throw new Error(t({ en: "--occurrence needs a date and time.", de: "--occurrence braucht Datum und Uhrzeit." }));
           const item = await resolveItem(ctx, args.item);
@@ -1157,9 +1183,19 @@ function spacesCommands(locale?: string) {
                   de: `Dieser geänderte Termin hat in seiner Serie die Zeit ${item.recurrenceId}.`,
                 }),
               );
+            const series = item.recurringEventId ? await readApi<SpaceItem>(ctx, api(`/items/${encodeURIComponent(seriesId)}`)) : item;
+            const rrule = flags.expectedRecurrence ?? series.recurrence?.rrule;
+            const start = flags.expectedStart === undefined ? undefined : new Date(flags.expectedStart).toISOString();
             const removal = await send<RecurrenceRemoval>(ctx, "POST", itemApi({ ...item, id: seriesId }, "/recurrence/remove"), {
               recurrenceId: new Date(occurrence).toISOString(),
               scope: following ? "following" : "this",
+              // The deleted dates only say something about the series they were read with.
+              expectedRecurrence:
+                rrule === undefined
+                  ? undefined
+                  : flags.expectedRecurrence === undefined && start === undefined
+                    ? seenSeries(repetitionOf(series))
+                    : { rrule, dtstart: start },
             });
             if (printStructured(ctx, { ...removal, series: { id: seriesId, spaceId: item.spaceId, title: item.title } })) return;
             ctx.print(

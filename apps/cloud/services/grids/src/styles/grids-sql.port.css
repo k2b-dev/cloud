@@ -567,7 +567,7 @@
   }
   .sq .sq-wide,
   /* the seam between the two */
-  .sq > .sq-main + :not(.sq-side),
+  .sq > .sq-main + :where(.sq > *):not(.sq-side),
   .sq-side,
   .sq[data-list] .sq-main {
     display: none;

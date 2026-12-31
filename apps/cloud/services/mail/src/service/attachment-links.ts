@@ -12,6 +12,7 @@ import type {
 import { requireMailboxPermission } from "./access";
 import { actorRefFromRequest, auditActorFromRequest, type MailRequestContext } from "./auth";
 import { readableMailObject } from "./blob-objects";
+import { requireLoadedAttachments } from "./message-text-state";
 import type { AttachmentDownload } from "./messages";
 import { attachmentsBlocked, messageLinksDisabled } from "./security";
 
@@ -344,7 +345,11 @@ export const createPublicAttachmentLink = async (params: {
   const allowed = await requireMailboxPermission(params.context, params.mailboxId, "admin");
   if (!allowed.ok) return allowed;
   const attachment = await sourceAttachment(params);
-  if (!attachment) return fail(err.notFound("Attachment"));
+  if (!attachment) {
+    const loaded =
+      params.sourceKind === "message" ? await requireLoadedAttachments({ mailboxId: params.mailboxId, messageId: params.sourceId }) : ok();
+    return loaded.ok ? fail(err.notFound("Attachment")) : loaded;
+  }
   const blocked = await linkSourceBlocked({ kind: params.sourceKind, id: params.sourceId, mailboxId: params.mailboxId });
   if (!blocked.ok) return blocked;
   if (blocked.data) return attachmentsBlocked();

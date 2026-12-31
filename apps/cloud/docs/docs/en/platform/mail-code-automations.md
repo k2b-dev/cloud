@@ -45,6 +45,16 @@ the current hydration state immediately. Retryable hydration failures keep
 waiting. A terminal failure returns `mail_message_hydration_failed`; retry
 hydration in Mail before deliberately running the handler again.
 
+A message above 1 MB has its text before its attachments. If your handler needs
+only the text, pass `waitForText: true` instead. The read then returns as soon as
+the text is there, with `hydrationStatus` `"body"` or `"complete"`.
+`attachmentsState` says whether the attachments can be opened: `complete`,
+`loading`, `failed`, or `too_large`. Reading an attachment that is not loaded
+fails with `ATTACHMENTS_LOADING`, `ATTACHMENTS_LOAD_FAILED`, or
+`ATTACHMENTS_TOO_LARGE`. Only the first of them ends by waiting. A message above
+128 MB is always `too_large`, so `waitForHydration` fails for it and
+`waitForText` returns its text.
+
 The v1 event contains a message reference, its mailbox place, its conversation
 as `event.group`, and a stable `data.receiptId`. Content comes from
 capabilities. It waits for the first suitable copy outside All Mail. Later

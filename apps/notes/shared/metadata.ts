@@ -1,3 +1,5 @@
+import { findMarkdownInfoBlocks } from "@k2b/ui";
+
 export type NoteMeta = {
   title: string;
   tags: string[];
@@ -26,46 +28,60 @@ export function plainText(text: string): string {
 /** Notebooks blocks such as `:::chart` or `:::note`; data blocks hold settings, notices hold prose. */
 const DATA_DIRECTIVES = new Set(["chart", "data", "query", "toc"]);
 
+/** A notice in the form `> [!note] Title` as its title and its text, which count like the text between `:::`. */
+function withoutNoticeSigns(markdown: string): string {
+  let text = "";
+  let at = 0;
+  for (const { from, length, word, title, body } of findMarkdownInfoBlocks(markdown)) {
+    if (word === undefined) continue;
+    text += `${markdown.slice(at, from)}${title ?? ""}\n${body}\n`;
+    at = from + length;
+  }
+  return text + markdown.slice(at);
+}
+
 function scan(markdown: string): { lines: string[]; lineChart: boolean; chartRows: number[] } {
   let fence: { char: string; length: number; chart: boolean } | undefined;
   let directive: string | undefined;
   let lineChart = false;
   const chartRows: number[] = [];
   let firstChartDone = false;
-  const lines = markdown.split(/\r?\n/).map((line) => {
-    if (!fence) {
-      const open = /^\s{0,3}:::\s*([a-z]+)\b/i.exec(line);
-      if (!directive && open) {
-        directive = open[1]?.toLowerCase();
-        return "";
-      }
-      if (directive && /^\s{0,3}:::\s*$/.test(line)) {
-        if (directive === "chart") firstChartDone = true;
-        directive = undefined;
-        return "";
-      }
-      if (directive === "chart") {
-        if (!firstChartDone && /^\s*type\s*:\s*(?:line|area)\s*$/i.test(line)) lineChart = true;
-        const row = /^\s*-\s*\[(.*)\]\s*$/.exec(line);
-        const last = row?.[1]?.split(",").at(-1)?.trim();
-        if (!firstChartDone && last !== undefined) {
-          const value = numberCell(last);
-          if (value !== null) chartRows.push(value);
+  const lines = withoutNoticeSigns(markdown)
+    .split(/\r?\n/)
+    .map((line) => {
+      if (!fence) {
+        const open = /^\s{0,3}:::\s*([a-z]+)\b/i.exec(line);
+        if (!directive && open) {
+          directive = open[1]?.toLowerCase();
+          return "";
         }
+        if (directive && /^\s{0,3}:::\s*$/.test(line)) {
+          if (directive === "chart") firstChartDone = true;
+          directive = undefined;
+          return "";
+        }
+        if (directive === "chart") {
+          if (!firstChartDone && /^\s*type\s*:\s*(?:line|area)\s*$/i.test(line)) lineChart = true;
+          const row = /^\s*-\s*\[(.*)\]\s*$/.exec(line);
+          const last = row?.[1]?.split(",").at(-1)?.trim();
+          if (!firstChartDone && last !== undefined) {
+            const value = numberCell(last);
+            if (value !== null) chartRows.push(value);
+          }
+        }
+        if (directive && DATA_DIRECTIVES.has(directive)) return "";
       }
-      if (directive && DATA_DIRECTIVES.has(directive)) return "";
-    }
-    const marker = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (marker) {
-      const run = marker[1] ?? "";
-      if (!fence) fence = { char: run[0] ?? "`", length: run.length, chart: marker[2]?.trim() === "chart" };
-      else if (run[0] === fence.char && run.length >= fence.length && !marker[2]?.trim()) fence = undefined;
-      return "";
-    }
-    if (fence?.chart && /^\s*type\s*:\s*(?:line|area)\s*$/.test(line)) lineChart = true;
-    if (fence || /^(?: {4}|\t)/.test(line)) return "";
-    return line;
-  });
+      const marker = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (marker) {
+        const run = marker[1] ?? "";
+        if (!fence) fence = { char: run[0] ?? "`", length: run.length, chart: marker[2]?.trim() === "chart" };
+        else if (run[0] === fence.char && run.length >= fence.length && !marker[2]?.trim()) fence = undefined;
+        return "";
+      }
+      if (fence?.chart && /^\s*type\s*:\s*(?:line|area)\s*$/.test(line)) lineChart = true;
+      if (fence || /^(?: {4}|\t)/.test(line)) return "";
+      return line;
+    });
   return { lines, lineChart, chartRows };
 }
 

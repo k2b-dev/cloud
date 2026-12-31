@@ -96,6 +96,10 @@ describe("links", () => {
     ["one price beside it in a cell", table(`$5 ${LINK}`, "x")],
     ["marked in a cell", table(`==${LINK} =2==`, "x")],
     ["in a notice", `:::info\nSee ${LINK}.\n:::`],
+    ["in a notice in the form of a quote", `> [!recipe] Pancakes\n> See ${LINK}.`],
+    ["in a table of such a notice", `> [!recipe]\n${indented("> ", table("Who`s", LINK, "What`s"))}`],
+    ["on a line of such a notice without its sign", `> [!recipe]\n> See\n${LINK}.`],
+    ["an address below such a notice", `> [!recipe]\n> See [the plan][p].\n\n[p]: note://${ID}`],
     ["far down a long note", `${"Words of a paragraph.\n\n".repeat(4000)}${LINK}`],
   ])("%s: counts", (_name, text) => {
     expect([text.slice(-200), inEditor(text).links, inBook(text).links]).toEqual([text.slice(-200), [ID], [ID]]);
@@ -113,6 +117,8 @@ describe("links", () => {
     ["a plain address", `See note://${ID}.`],
     ["an address that nothing names", `[p]: note://${ID}`],
     ["the title of a notice", `:::info ${LINK}\nWords\n:::`],
+    ["the title of a notice in the form of a quote", `> [!recipe] ${LINK}\n> Words`],
+    ["code in such a notice", `> [!recipe]\n> Words\n>\n>     ${LINK}`],
     ["a query", `:::query\nsource: notes\n${LINK}\n:::`],
     ["contents", `:::toc\n${LINK}\n:::`],
     ["not finished", `[Plan](note://${ID}`],
@@ -130,6 +136,7 @@ describe("links", () => {
       `- [${one}${two}](note://${ID})`,
       table(`[${one} ${two}](note://${ID})`, "x"),
       `:::info\n[${one} ${two}](note://${ID})\n:::`,
+      `> [!recipe]\n> [${one} ${two}](note://${ID})`,
     ]) {
       const shown = { links: [ID], files: ["file01", "file02"], tasks: [] };
       expect([text, sorted(inEditor(text)), sorted(inBook(text))]).toEqual([text, shown, shown]);
@@ -190,6 +197,15 @@ describe("links", () => {
     }
   });
 
+  test("a link in a notice stands where its own sign is in the text, also behind the signs of a quote", () => {
+    for (const text of [
+      `:::info\n\n  Words\n\n- See ${LINK}\n:::`,
+      `> [!recipe] Pancakes\n>\n>   Words\n>\n > - See ${LINK}`,
+      `Above\n\n>[!recipe]\n>\t[a](note://note02)\nand ${LINK}`,
+    ])
+      expect([text, drawnInEditor(text).links.get(ID)]).toEqual([text, text.indexOf(LINK)]);
+  });
+
   test("each note counts once, in the order of the text", () => {
     expect(inEditor(`[b](note://note02) ${LINK} [again](note://note02#site)`).links).toEqual(["note02", ID]);
   });
@@ -244,6 +260,7 @@ describe("tasks", () => {
   test.each([
     ["in a quote", "> - [ ] Tents", 0, 1],
     ["in a notice", ":::info\n- [ ] Tents\n:::", 0, 1],
+    ["in a notice in the form of a quote", "> [!recipe]\n> - [ ] Tents", 0, 1],
     ["behind a second mark on its line", "- - [ ] Tents", 0, 1],
     ["below a second mark on one line", "- - Tents\n    - [ ] Pegs", 0, 1],
     ["without words", "- [ ] ", 1, 0],
