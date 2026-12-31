@@ -27100,12 +27100,14 @@
 /* ── Two texts of a cell (Table `{ lines: [first, second] }`, #7371) ─────────────────────────────────────────
    A table with column widths stands them beside each other as soon as it is 80 px wider than its columns, else under each
    other. It asks its own width by a rule of its own (table-pairs.ts), which switches these properties for all rows at
-   once; here stand their values for the texts under each other. A table without that rule keeps the form it has above. */
+   once; here stand their values for the texts under each other. A table without that rule keeps the form it has above.
+   Every table sets them for itself and each rule names only the cells of its own table, so a table in the details of a
+   row takes nothing from the one around it. */
 .k2-ui .k2-table-scroll[data-pairs] {
   container: k2-columns / inline-size;
   contain-intrinsic-inline-size: var(--k2-table-own);
 }
-.k2-ui .k2-table[data-pairs] {
+.k2-ui .k2-table {
   --k2-pair-on: 0;
   --k2-pair: block;
   --k2-pair-row: var(--k2-h-row2);
@@ -27121,6 +27123,7 @@
   --k2-pair-under: block;
   --k2-pair-words: auto;
   --k2-pair-mark: 0px;
+  --k2-pair-strut: none;
   /* where the first text has its middle */
   --k2-pair-middle: 18px;
 }
@@ -27150,21 +27153,21 @@
   padding-block: var(--k2-pair-top) var(--k2-pair-end);
   vertical-align: var(--k2-pair-align);
 }
-.k2-ui .k2-table[data-pairs] tr[data-loading] .k2-cell-line[data-under],
-.k2-ui .k2-table[data-pairs] tr[data-more] .k2-row-l2 {
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-loading] > td > .k2-cell-line[data-under],
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-row-l2 {
   display: var(--k2-pair-under);
 }
 /* loading rows with a face take their least height from the rows of a list: here it is the height of the table's rows */
-.k2-ui .k2-table[data-pairs] tr[data-more] .k2-loading {
+.k2-ui .k2-table[data-pairs] > tbody > tr[data-more] .k2-loading {
   --k2-h-row2: var(--k2-pair-row);
 }
-.k2-ui .k2-table[data-pairs][data-lines] td[data-expand-cell] > .k2-row-expand {
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr > td[data-expand-cell] > .k2-row-expand {
   top: var(--k2-pair-middle);
 }
 /* Beside each other they share one baseline, and the second text gives way first: it ends with "…" where the room ends,
    and where less than 48 px are left it falls to the next line, out of sight, so no single letter stays. The first text is
    cut only then. The box clips 9 px above and below its line, which leaves the marks and rings of the texts whole. */
-.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] {
   display: var(--k2-pair);
   box-sizing: content-box;
   flex-flow: row wrap;
@@ -27176,32 +27179,42 @@
   padding: 9px 4px;
   margin: -9px -4px;
 }
+/* An empty text has no baseline, so a cell without words would stand lower and make its row higher. A sign without width
+   gives the box the baseline of its type; its margins take back the gap to the text beside it. */
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair]::before {
+  content: var(--k2-pair-strut);
+  flex: none;
+  width: 0;
+  margin-inline: -4px;
+}
 /* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column and
    also inside the link of the row */
-.k2-ui .k2-table[data-pairs] td .k2-cell-line .k2-inline > .k2-text {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-text,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-text {
   align-self: var(--k2-pair-words);
 }
-.k2-ui .k2-table[data-pairs] td .k2-cell-line .k2-inline > .k2-mk {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-line .k2-inline > .k2-mk,
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines > .k2-cell-line .k2-inline > .k2-mk {
   margin-block: var(--k2-pair-mark);
 }
 /* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
-.k2-ui .k2-table[data-pairs] td[data-align="end"] .k2-cell-lines[data-pair] {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
   flex-direction: row-reverse;
 }
-.k2-ui .k2-table[data-pairs]:dir(rtl) td[data-align="end"] .k2-cell-lines[data-pair] {
+.k2-ui .k2-table[data-pairs]:dir(rtl) > tbody > tr > td[data-align="end"] > .k2-cell-lead > .k2-cell-lines[data-pair] {
   flex-direction: row;
 }
-.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line {
   contain: none;
   flex: 0 1 auto;
   max-width: 100%;
 }
-.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line[data-second] {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line[data-second] {
   flex: 1 1 48px;
   max-width: var(--k2-pair-most);
 }
 /* a name that opens its row without an address is a button, which a line cuts without "…": it cuts its own words */
-.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line > button.k2-row-open {
+.k2-ui .k2-table[data-pairs] > tbody > tr > td > .k2-cell-lead > .k2-cell-lines[data-pair] > .k2-cell-line > button.k2-row-open {
   display: inline-block;
   max-width: 100%;
   vertical-align: top;
@@ -27213,7 +27226,16 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-.k2-ui .k2-table[data-sized] .k2-cell-lines[data-pair] > .k2-cell-line:not([data-wrap]) .k2-inline > .k2-text {
+.k2-ui
+  .k2-table[data-sized]
+  > tbody
+  > tr
+  > td
+  > .k2-cell-lead
+  > .k2-cell-lines[data-pair]
+  > .k2-cell-line:not([data-wrap])
+  .k2-inline
+  > .k2-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

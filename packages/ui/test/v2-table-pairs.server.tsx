@@ -1,7 +1,7 @@
 import { generateHydrationScript, renderToString } from "solid-js/web";
-import { forms, kept, PairsFixture, type PairsScene, steps } from "./v2-table-pairs.fixture";
+import { cuts, forms, inner, kept, PairsFixture, type PairsScene, steps } from "./v2-table-pairs.fixture";
 
-export { forms, kept, steps };
+export { cuts, forms, inner, kept, steps };
 
 /** The tables as the server sends them: hydratable markup and the hydration script. */
 export const render = (scene: PairsScene) => ({

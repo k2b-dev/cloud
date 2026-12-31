@@ -86,16 +86,20 @@ const pictures = (page: Page) =>
       [...document.querySelectorAll<HTMLElement>("table.k2-table")].map((table) => {
         const round = (px: number) => Math.round(px * 100) / 100;
         const shows = (element: Element) => element.getClientRects().length > 0;
-        const rows = [...table.querySelectorAll<HTMLElement>("tbody > tr:not([data-group], [data-detail], .k2-virtual-gap)")];
+        // a table in the details of a row has a picture of its own
+        const own = (element: Element) => element.closest("table") === table;
+        const rows = [...table.querySelectorAll<HTMLElement>("tbody > tr:not([data-group], [data-detail], .k2-virtual-gap)")].filter(own);
         // a column that left with the width shows neither text
         const seconds = [...table.querySelectorAll<HTMLElement>(".k2-cell-line[data-second]")].filter((second) => {
           const cell = second.closest("td");
-          return cell && shows(cell);
+          return cell && own(second) && shows(cell);
         });
         return [
           table.getAttribute("aria-label") ?? "",
           {
-            heads: [...table.querySelectorAll("thead th")].filter(shows).map((head) => round(head.getBoundingClientRect().width)),
+            heads: [...table.querySelectorAll("thead th")]
+              .filter((head) => own(head) && shows(head))
+              .map((head) => round(head.getBoundingClientRect().width)),
             rows: [...new Set(rows.filter(shows).map((row) => round(row.getBoundingClientRect().height)))],
             forms: [
               ...new Set(
@@ -260,6 +264,49 @@ test("a cell whose words stand lower, as with another font, leaves the height of
     expect(await rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))).toEqual([40, 40, 40]);
   }));
 
+test("rows without words are as high as the others", () =>
+  withPage("empty", "hydrate", async (page) => {
+    for (const [px, ...high] of [
+      [340, 52, 52, 52],
+      [519, 52, 44, 40],
+      [900, 40, 44, 40],
+    ] as const) {
+      await place(page, px);
+      const found = await pictures(page);
+      expect([px, ...["empty", "empty with a mark", "empty with a person"].map((label) => found[label]?.rows.join())]).toEqual([
+        px,
+        ...high.map(String),
+      ]);
+    }
+  }));
+
+// 400 px: the outer table stands its texts under each other; from 520 px on beside each other
+for (const px of [400, 700, 1112])
+  test(`tables in the details of a row keep their own form in a table of ${px} px`, () =>
+    withPage("inside", "hydrate", async (page) => {
+      await place(page, px);
+      const found = await pictures(page);
+      expect(found.around).toMatchObject(px >= 520 ? { rows: [40], forms: ["beside"] } : { rows: [52], forms: ["under"] });
+      const widths = await page
+        .locator(".k2-row-detail .k2-table-scroll")
+        .evaluateAll((all) => all.map((each) => [each.querySelector("table")?.getAttribute("aria-label"), each.clientWidth] as const));
+      expect(widths.map(([label]) => label)).toEqual(Object.keys(server.inner));
+      const seen: string[] = [];
+      for (const [label, own] of widths) {
+        const form = server.inner[label ?? ""];
+        const picture = found[label ?? ""];
+        if (!form || !picture) throw new Error(`${label}: no table`);
+        const beside = form.from !== undefined && own >= form.from;
+        if (form.from) seen.push(`${label} ${beside ? "beside" : "under"}`);
+        expect({ label, forms: picture.forms.join() }).toEqual({ label, forms: beside ? "beside" : "under" });
+        // cells that wrap in a table without widths give its rows no height to compare
+        const high = form.from ? (beside ? 40 : 52) : form.high;
+        if (high) expect({ label, rows: picture.rows }).toEqual({ label, rows: [high] });
+      }
+      // each form stands inside the other
+      expect(seen).toEqual([`wide ${px === 1112 ? "beside" : "under"}`, "small beside"]);
+    }));
+
 for (const dir of ["ltr", "rtl"] as const)
   test(`${dir}: numbers end on one edge, with the second text before them`, () =>
     withPage(
@@ -349,6 +396,27 @@ test("the second text is cut first and then leaves, the hint shows both in full 
     await hint(`${words} · Sales`);
     await page.locator(".k2-tip").getByText(`${words} · Sales`).waitFor();
   }));
+
+for (const [form, px] of [
+  ["under", 340],
+  ["beside", 600],
+] as const)
+  test(`the hint of texts ${form} each other says the words that a person reads, whatever part cuts them`, () =>
+    withPage("cut", "hydrate", async (page) => {
+      await place(page, px);
+      const pairs = page.locator('table[aria-label="cut"] .k2-cell-lines[data-pair]');
+      const kinds = Object.entries(server.cuts);
+      expect(await pairs.count()).toBe(kinds.length);
+      for (const [row, [kind, { words }]] of kinds.entries()) {
+        const pair = pairs.nth(row);
+        // what stood here before has to go, also where nothing is cut
+        await pair.evaluate((element) => element.setAttribute("data-k2-tip", "before"));
+        await hoverInPlace(pair, { x: 40, y: 14 });
+        await page.waitForFunction((element) => element?.getAttribute("data-k2-tip") !== "before", await pair.elementHandle());
+        expect({ kind, words: await pair.getAttribute("data-k2-tip") }).toEqual({ kind, words });
+        if (words) await page.locator(".k2-tip").getByText(words, { exact: true }).waitFor();
+      }
+    }));
 
 test("a screen reader reads both texts apart, in both forms", () =>
   withPage("room", "hydrate", async (page) => {

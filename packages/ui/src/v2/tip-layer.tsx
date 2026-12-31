@@ -5,6 +5,9 @@ import { hasTip, useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
 import { hintPair } from "./pair-hint";
 
+/** The two texts of a table's cell, whose tip has words only while one of them is cut (`hintPair`). */
+const PAIR = ".k2-cell-lines[data-pair]";
+
 /** How long the pointer rests on a symbol before it says its name; a neighbour says it at once while one is open. */
 const DELAY = 500;
 
@@ -48,7 +51,7 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     !element.hasAttribute("data-k2-tip") ||
     !words() ||
     element.matches('[aria-haspopup][aria-expanded="true"]') ||
-    shows(element, words());
+    (!element.matches(PAIR) && shows(element, words()));
   /** Words that are no name, such as "Double-click to edit" on every cell of a table. */
   const hint = (element: HTMLElement | undefined) => !nameOf(element).includes(words());
   // Such a hint does not run along with the pointer: after it closed, the same words wait the whole delay on the next
@@ -62,13 +65,27 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     if (hint(at())) last = { words: words(), at: performance.now() };
     setOpen(false);
   };
+  /** Opens the tip once the pointer has rested the whole moment on this control. */
+  const rest = (element: HTMLElement) => {
+    clearTimeout(resting);
+    element.addEventListener("pointerleave", calm, { once: true });
+    resting = setTimeout(() => {
+      if (at() === element && element.matches(":hover, :focus-visible") && !silent(element)) setOpen(true);
+    }, DELAY);
+  };
   const show = (element: HTMLElement | undefined) => {
     clearTimeout(resting);
     const other = element !== at();
     const same = wordsOf(element) === words();
     setAt(element);
     setWords(wordsOf(element));
-    if (open() && ((other && same && hint(element)) || silent(element))) close();
+    if (!open()) return;
+    if (silent(element)) close();
+    // the pointer came straight from the same words: the tip was open already, so nothing else opens it here
+    else if (element && other && same && hint(element)) {
+      close();
+      rest(element);
+    }
   };
   // A control that loses the focus closes its tip only once the next one has it. Closing redraws the page, and in WebKit
   // nothing has the focus in between: a bar that shows only while it holds the focus would go, and the focus with it.
@@ -86,11 +103,7 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     // sooner than the delay after the same words: the tip came without its delay
     if (!hint(element) || last?.words !== words() || performance.now() - last.at > DELAY - 50) return setOpen(true);
     last.at = performance.now();
-    clearTimeout(resting);
-    element.addEventListener("pointerleave", calm, { once: true });
-    resting = setTimeout(() => {
-      if (at() === element && element.matches(":hover, :focus-visible") && !silent(element)) setOpen(true);
-    }, DELAY);
+    rest(element);
   };
   const tip = useTip(
     () => ({
@@ -234,7 +247,7 @@ let hints: MutationObserver | undefined;
  */
 const tipAt = (element: HTMLElement): HTMLElement | null => {
   const found = element.closest<HTMLElement>("[data-k2-tip]");
-  if (!found?.matches(".k2-cell-lines[data-pair]")) return found;
+  if (!found?.matches(PAIR)) return found;
   hintPair(found);
   return found.dataset.k2Tip ? found : (found.parentElement?.closest<HTMLElement>("[data-k2-tip]") ?? found);
 };

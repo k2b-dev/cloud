@@ -18,7 +18,7 @@ import {
 
 // Tables whose cells hold two texts (src/v2/table-pairs.browser.test.ts). All names are invented.
 
-export type PairsScene = "forms" | "long" | "texts" | "room";
+export type PairsScene = "forms" | "long" | "texts" | "room" | "inside" | "cut" | "empty";
 export type PairsSnapshot = { scene: PairsScene };
 
 type Booking = { id: string; name: string; code: string; person: string; team: string; state: string; note?: string; price: string };
@@ -145,6 +145,106 @@ const firsts: Record<string, () => JSX.Element> = {
   ),
 };
 
+const { "one text": _, ...withTexts } = kept;
+/** Tables in the details of a row: some keep their form, and the others turn at a limit of their own. */
+export const inner: Record<string, { from?: number; high?: number; columns: Column<Booking>[]; table?: Options }> = {
+  ...withTexts,
+  wide: { from: 240 + 200 + 160 + 120 + 80, columns: [name, person, state, price] },
+  small: {
+    from: 120 + 100 + 80,
+    columns: [
+      { ...name, width: { min: 80, default: 120 } },
+      { ...person, width: { min: 80, default: 100 } },
+    ],
+  },
+};
+
+const longName = "Alexandra Countess of Hohenstein-Wittelsbach";
+/** First texts that a narrow column cuts, each in a part of its own, and the words that a person reads in them. */
+export const cuts: Record<string, { first: () => JSX.Element; second: string; words: string }> = {
+  text: { first: () => longName, second: "Sales", words: `${longName} · Sales` },
+  person: {
+    first: () => (
+      <Inline>
+        <Avatar name="Mia Muster" decorative /> <Text>{longName}</Text>
+      </Inline>
+    ),
+    second: "Sales",
+    words: `${longName} · Sales`,
+  },
+  people: {
+    first: () => (
+      <Inline>
+        <Avatar.Stack people={[{ name: "Mia Muster" }, { name: "Jonas Weber" }]} total={9} /> <Text>{longName}</Text>
+      </Inline>
+    ),
+    second: "Sales",
+    words: `${longName} · Sales`,
+  },
+  file: {
+    first: () => (
+      <Inline>
+        <Mark icon="file" kind="PDF" /> <Text>{longName}</Text>
+      </Inline>
+    ),
+    second: "Sales",
+    words: `${longName} · Sales`,
+  },
+  label: { first: () => <Chip status="warn">{longName}</Chip>, second: "Sales", words: `${longName} · Sales` },
+  "label and name": {
+    first: () => (
+      <Inline>
+        <Chip>Due</Chip>
+        <Text>{longName}</Text>
+      </Inline>
+    ),
+    second: "Sales",
+    words: `Due ${longName} · Sales`,
+  },
+  link: { first: () => <a href="#person">{longName}</a>, second: "Sales", words: `${longName} · Sales` },
+  button: {
+    first: () => (
+      <Button variant="text" onClick={() => {}}>
+        {longName}
+      </Button>
+    ),
+    second: "Sales",
+    words: `${longName} · Sales`,
+  },
+  // the only text, cut inside a part that is as wide as its line
+  alone: {
+    first: () => (
+      <Inline>
+        <Text>{longName}</Text>
+      </Inline>
+    ),
+    second: "",
+    words: longName,
+  },
+  // nothing is cut here
+  short: {
+    first: () => (
+      <Inline>
+        <Avatar name="Mia Muster" decorative /> <Text>Mia</Text>
+      </Inline>
+    ),
+    second: "HR",
+    words: "",
+  },
+};
+
+/** Texts that are missing, as an application hands them in. */
+const missing: { key: string; lines: readonly [JSX.Element, JSX.Element] }[] = [
+  { key: "both", lines: ["Mia Muster", "Sales"] },
+  { key: "two empty", lines: ["", ""] },
+  { key: "undefined and empty", lines: [undefined, ""] },
+  { key: "null and empty", lines: [null, ""] },
+  { key: "none", lines: [undefined, undefined] },
+  { key: "only the second", lines: ["", "Sales"] },
+  { key: "only the first", lines: ["Mia Muster", ""] },
+];
+const empties = { title: "Texts", width: { fixed: 160 }, cell: (row: (typeof missing)[number]) => ({ lines: row.lines }) } as const;
+
 export function PairsFixture(props: PairsSnapshot) {
   const rows = bookings(props.scene === "long" ? 5000 : 3);
   const [chosen, setChosen] = createSignal<readonly string[]>(["B-2501"]);
@@ -176,6 +276,61 @@ export function PairsFixture(props: PairsSnapshot) {
             select={{ selected: chosen(), onChange: setChosen, all: "Select all", row: (row) => `Select ${row.name}` }}
             virtual={{ lines: 2 }}
             columns={[name, person, price]}
+          />
+        </Show>
+        <Show when={props.scene === "inside"}>
+          <Bookings
+            label="around"
+            rows={rows.slice(0, 1)}
+            columns={[name, person]}
+            table={{
+              open: undefined,
+              expand: {
+                open: "B-1",
+                content: () => (
+                  <For each={Object.entries(inner)}>
+                    {([label, form]) => <Bookings label={label} rows={rows} columns={form.columns} table={form.table} />}
+                  </For>
+                ),
+              },
+            }}
+          />
+        </Show>
+        <Show when={props.scene === "cut"}>
+          <Table
+            label="cut"
+            rows={Object.keys(cuts)}
+            rowKey={(key) => key}
+            columns={[
+              { title: "Kind", width: { min: 80, default: 120 }, cell: (key) => key },
+              { title: "Cut", width: { fixed: 150 }, cell: (key) => ({ lines: [cuts[key]?.first(), cuts[key]?.second] }) },
+            ]}
+          />
+        </Show>
+        <Show when={props.scene === "empty"}>
+          <Table
+            label="empty"
+            rows={missing}
+            rowKey={(row) => row.key}
+            columns={[{ title: "Kind", width: { min: 80, default: 120 }, cell: (row) => row.key }, empties, { ...empties, align: "end" }]}
+          />
+          <Table
+            label="empty with a mark"
+            rows={missing}
+            rowKey={(row) => row.key}
+            columns={[
+              { title: "Kind", width: { min: 80, default: 120 }, mark, cell: (row) => row.key },
+              { ...empties, mark },
+            ]}
+          />
+          <Table
+            label="empty with a person"
+            rows={missing}
+            rowKey={(row) => row.key}
+            columns={[
+              { title: "Kind", width: { min: 80, default: 120 }, cell: (row) => row.key },
+              { ...empties, avatar: () => ({ name: "Mia Muster" }) },
+            ]}
           />
         </Show>
         <Show when={props.scene === "texts"}>
