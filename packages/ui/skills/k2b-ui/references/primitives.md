@@ -1923,10 +1923,26 @@ For mutation outcomes follow [Changes](data.md#changes).
   top. While the list still shows the matches of an earlier text, it is
   `aria-busy` and Enter chooses none of them: it asks for the typed text at
   once, and the next Enter chooses. A `Combobox` that takes any text takes
-  the typed one instead. A press still takes the row a person sees. Only a long `Select` without `search` marks the row that a search
-  found, and goes on from it.
-  After a choice the old rows stay until the next answer is there.
-  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  the typed one instead. A press still takes the row a person sees. Only a
+  long `Select` without `search` marks the row that a search found, and goes
+  on from it.
+  After a choice:
+  - `Select` with a search closes its list. With several values, a list of
+    `options` and one with `openOnFocus` stay open instead: the text is
+    emptied and the list starts over. With `load` the old rows stay until its
+    first page is there again.
+  - `Picker` keeps its list open and starts over in the same way.
+  - `Lookup` keeps its text and its rows. The chosen ones stand first after
+    the next search.
+  - `Combobox` closes its list, and the old suggestions are gone. The arrow
+    down searches for the chosen name. The same holds when the text goes back
+    to its last value, or when the app sets another one while nobody types.
+  - `TagsInput` keeps its list open. After typed text the list starts over
+    without the value just taken. Without typed text its row stays, with a
+    tick, until the next key.
+
+  A press can take a row of an earlier answer while the next search runs. So
+  `onChange` can bring a value of an earlier answer: a `load` that keeps
   more than the value, such as a whole person, adds to what it kept and
   never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a

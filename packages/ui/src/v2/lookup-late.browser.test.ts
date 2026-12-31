@@ -8,7 +8,8 @@ import type { Part, Wait } from "../../test/v2-lookup-late.client";
 
 // The keys of a Combobox, a Lookup and a searching Select while their list still answers an earlier text (`enter` in
 // lookup-search.ts, test/v2-lookup-late.client.tsx): Enter chooses nothing then, it asks for the typed text at once, and
-// the next Enter chooses. A Combobox that takes any text takes the typed one. What counts is what the application gets.
+// the next Enter chooses. A Combobox that takes any text takes the typed one. Once its field holds another text, such as a
+// chosen name, its old matches are gone (`follow` there). What counts is what the application gets.
 // The page's time moves only when a test says so, so each key and each answer comes at an exact moment.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");

@@ -20,6 +20,7 @@ export type ComboboxProps = {
    * person edits (from the first key until a choice, Enter with `allowCustom`, Escape on the closed list, "Leeren" or
    * the focus leaving the field and its list) a value the app sets only changes the text, also one it normalised, at
    * once or later; set outside of editing it is the value the field holds, which a text no one took goes back to.
+   * Suggestions belong to the text they were loaded for: with another one they end, or load again while a person edits.
    */
   value: string;
   /**
@@ -65,8 +66,9 @@ export type ComboboxProps = {
  * and its list take the typed text; they are the only ways a typed text is taken. "Leeren" at the field's end empties
  * it and gives the focus back to the field; it keeps its place when the field is empty. While the list still answers an
  * earlier text, Enter takes no suggestion: with `allowCustom` it takes the typed text, otherwise it asks for that text at
- * once (`enter` in `useLookupSearch`). Keys of an input method's composition stay with the text being composed. The list
- * stands over the page, so nothing moves when it opens.
+ * once (`enter` in `useLookupSearch`). After a choice the old suggestions are gone, and ↓ searches for the chosen name
+ * (`follow` there). Keys of an input method's composition stay with the text being composed. The list stands over the
+ * page, so nothing moves when it opens.
  */
 export const Combobox = (incoming: ComboboxProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -153,10 +155,11 @@ export const Combobox = (incoming: ComboboxProps) => {
           .slice(0, limit())
           .map((item) => ({ value: item.value, label: item.label, disabled: item.unavailable !== undefined }));
   const show = (next: boolean) => {
-    // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
-    // forgets what it had not found yet
+    // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and forgets an
+    // answer that nobody saw
     if (!next) found.cancel();
-    // a list opened again (the arrows) after such an end loads for the text at once, so it opens
+    // a list opened again (the arrows) after such an end, or with another text such as a chosen name, loads for the text at
+    // once, so it opens
     const text = props.value.trim();
     if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
     setOpen(next);
