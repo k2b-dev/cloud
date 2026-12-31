@@ -34,7 +34,7 @@ can then navigate or move focus if its action requires it.
 
 - `type` supports text, search, email, URL, and telephone input.
 - `multiline` renders a plain textarea. Its initial value, including leading newlines, is readable before hydration.
-- `markdown` renders the shared `MarkdownEditor` and implies multiline input.
+- `markdown` renders the shared `MarkdownEditor` and implies multiline input. The editor loads when the field appears. Until then, the field already stands in its final size, and people can write in it and send its form. Their text, caret, and focus stay when the toolbar and the highlighting come. If the editor cannot be loaded, the field stays a plain textarea, and the next Markdown field tries again.
 - `password` adds a show or hide control.
 - `variant="ai"` tints the field and leads it with the AI icon. It does not add AI behavior.
 - Without `icon`, the field has no leading icon: its edge already shows where to type, and the text starts where a select's value starts. Pass an icon only when it adds meaning, such as `ti ti-search`. It stays while focused unless `activeIcon` sets a different one.

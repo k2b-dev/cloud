@@ -76,7 +76,8 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "body-parser": "2.4.0",
     "domutils": "4.1.2",
-    "parse5": "8.1.1"
+    "parse5": "8.1.1",
+    "ws": "8.23.4"
   },
   "scripts": {
     "dev": "bun scripts/dev-up.ts",

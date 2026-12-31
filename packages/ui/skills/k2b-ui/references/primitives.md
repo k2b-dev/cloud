@@ -77,7 +77,7 @@ The working surface of an app: one per screen.
 - `head`: a `Bar` across the main column (56 px; a standalone phone
   navigation row with a sidebar is 44 px).
 - `top`: the page as a whole across every column, under the head and
-  above a list and its open detail alike (a mirror's figure, its last sync
+  above a list and its open detail alike (a mirror's last sync
   and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
   when a detail opens or closes; a line parts it from the columns. On the
   phone it scrolls away with the list and gives way while a detail is the
@@ -307,7 +307,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `closeSide(event.currentTarget)` or pass a ref inside the context column.
   This leaves a column beside the main pane in place.
 - A detail that grows on a large screen is the same part: under the
-  detail's one `head` (and what spans both, such as a hero band), a
+  detail's one `head` (and what spans both, such as a `Cover`), a
   `Pane.Split` of what it is (a `Pane`) and who and what happened (a `Pane
   side`, `width={{ min: 280, default: 320 }}`). It stands in two columns
   from 720 px of the detail (a window of ~1680 px beside a list of 640 px)
@@ -447,7 +447,7 @@ cuts, from its start, until the fold takes over.
 
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
-it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
+it, such as the name of a place without a `Cover`) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
 fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
 without the page around it and without a script, such as a legal text.
 
@@ -475,16 +475,16 @@ never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
-The head of a page whose question is a number ("311 server errors",
-"192 accounts"): `value`, `label` and `meta` (under it), `tone="app"`,
-`trend` ([bar geometry](look.md#1-leading-figures), `label` between `from` and `to` under
+The head of a page that people open [to read this number](rules.md#numbers-above-a-list),
+such as "€48,310.20", the balance of an account:
+`value`, `label` and `meta` (under it), `tone="app"`,
+`trend` ([bar geometry](look.md#1-figures), `label` between `from` and `to` under
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
 pane under 600 px the rest share equal columns under the main figure; a
 value too long for its column breaks between its words, the state's dot
-before the first). Only where the figure answers
-the page's question, once per screen, at the top; never decoration.
+before the first). Once per page, at the top.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
 precedence over a separate `link`, so a target appears only once.
@@ -496,7 +496,7 @@ Linked words shorten with an ellipsis before the chevron; the full value stays i
 `loading` moves nothing, as what is there keeps its room unseen (value,
 unit, dot, link, history); a value not there yet (`""`, also `meta=""`) is
 a short bar of its line. Values that come or change may take more room, as
-any text. A refresh after the first render is said once ("Accounts: Loading…").
+any text. A refresh after the first render is said once ("Account balance: Loading…").
 
 `Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
@@ -609,6 +609,60 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 - A day shows three events and a button for all of them. Below 800 px
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
+
+### TimeCalendar
+
+Use `TimeCalendar` from `@k2b/ui/v2` directly in a `Pane` or in a
+`Canvas height="fill"` for planning: day and week with hours, 2, 3 or 4 weeks,
+month, year and a list of what comes next. People zoom with two fingers, the
+slider or `+` and `-`, and roll on without an end. Narrower than 560 px it is a
+small month above the events of the chosen day. For a plain month use
+[`Calendar`](#calendar). It fills the height of its place. Required: `events`,
+`timeZone`, `now` (the server's clock) and `place` (`{ step, date }`).
+
+- Write `onPlaceChange(place, { history })` into the address with that
+  `history` (`push` or `replace`). The calendar moves by itself: afterwards
+  only a `place` with a higher `go` moves it, also to the same place. Count `go`
+  up for Back, Forward, a link and your own button, never for a place that the
+  calendar told.
+- `hourHeight` in that place is the height of an hour that the person chose.
+  Keep it per device, not in the address, and pass it in the first `place`.
+- An event has `id`, `title`, `start` and an exclusive `end`. Every occurrence
+  of a series has its own `id`, and `repeats`. Give it an `href`; the first of
+  its `lines` is the place. A changed event needs a new object. A click shows a
+  small card, and "Open" calls `onOpen(event)` or follows `href`.
+  `card={false}` opens at once. `open` is the open event's ID.
+- `load` names the loaded, loading and failed days, and `onNeed(range,
+  signal)` asks for more. `omitted` counts what the first page left out per
+  day, and `loadDay(date, signal)` returns that whole day. `lastDay` is the day
+  of the last event, if the server knows it: then the list says where it ends.
+- `kind: "task"` shows a ring that calls `onCheck(event, done)`.
+- `onCreate(draft)`, `onMove(event, next)`, `onResize(event, next)`,
+  `onCopy(event, next)` and `onCheck` return a promise. The change shows at
+  once and stays until `events` shows it. A rejected promise takes it back and
+  shows the error, `false` takes it back in silence. Leave a callback out and
+  nothing on the screen offers it; `can` limits a single event.
+- Resolve `onCreate` and `onCopy` with the event you made, or `{ id }`. Without
+  an ID the calendar can only look for a new event with the same title and time.
+- Undo calls `onMove` or `onResize` again with the old times. Events with
+  `repeats` offer none, because you ask which events of the series to change.
+- `createKinds={["event", "task"]}` offers tasks in the small window for new
+  ones, and `onCreateMore(draft)` leads to your own form.
+- `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
+  adds entries to the menu of a free day or hour.
+- `headControls` is the one place in the head for your own control, before
+  "Today": a `Menu icon="filter"` that chooses calendars, with `marked` while
+  the choice differs from the default. It gets the look of the list button.
+  `instead` stands in place of the days when there is nothing to show (an
+  `Empty`, a `Failed`); the head and an open menu in it stay. Build no row
+  above the calendar for either.
+- `onCommandsChange(commands)` hands you Today, Go to, New event and the steps
+  with their keys, to register with the page's shortcuts. `accent` colors the
+  mark of today.
+- `controller` gives you `create()` for your own button, `createTimes()` for
+  your own form, `dragIn(event, item, onDrop)` for a list beside the calendar,
+  and `openShortcuts()` for the help. Do not build your own dragging over the
+  calendar.
 
 ### Canvas
 
@@ -1323,7 +1377,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
-`app`: the app's ink at 4.5:1, such as the hero's state), `href`
+`app`: the app's ink at 4.5:1, for what belongs to the app), `href`
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
@@ -1816,23 +1870,25 @@ For mutation outcomes follow [Changes](data.md#changes).
   that array. Each press toggles one entry and keeps the list open. Use
   `options` for a local list or the same `load`, `known`, `resolve` and
   `limit` as a searching Select. Opening calls `load` with an empty query.
-- How a press chooses in `Select` with a search, `Picker`, `Combobox` and
-  `TagsInput`; a page adds nothing to it. The mouse shows which row it is
-  on. Typing and the arrow keys mark a row with a ring, and Enter takes
-  only that one. A press takes the row it began on: the list keeps its
-  rows while the button or a finger is down. For half a second a press in
-  the same place belongs to the row just taken, or to the chip just
+- How a press chooses in `Select` with a search, `Picker`, `Lookup`,
+  `Combobox` and `TagsInput`; a page adds nothing to it. The mouse shows
+  which row it is on. A press takes the row it began on: the list
+  keeps its rows while the button or a finger is down. For half a second a
+  press in the same place belongs to the row just taken, or to the chip just
   removed, so a double click counts once; a press on another row counts at
   once, however near it is. Only a row that came to its place less than
-  200 ms ago takes no press, because nobody can have seen it there. After
+  200 ms ago takes no press, because nobody can have seen it there.
+  The keys, except in `Lookup`, whose own section describes them: typing and
+  the arrow keys mark a row with a ring, and Enter takes only that one. After
   a press no row has the ring, so Enter changes nothing, and the arrow
   keys go on from the pressed row. Where the list starts over (after a
-  search, and in `TagsInput` after every choice), the arrow keys start at
-  its top. Only a long `Select` without `search` marks the row that a
-  search found, and goes on from it. After a choice the old rows stay
-  until the next answer is there. So `onChange` can bring a value of an
-  earlier answer: a `load` that keeps more than the value, such as a whole
-  person, adds to what it kept and never replaces it.
+  search, and in `TagsInput` after every choice), the arrow keys start at its
+  top. Only a long `Select` without `search` marks the row that a search
+  found, and goes on from it.
+  After a choice the old rows stay until the next answer is there.
+  So `onChange` can bring a value of an earlier answer: a `load` that keeps
+  more than the value, such as a whole person, adds to what it kept and
+  never replaces it.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -2047,7 +2103,15 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Choice`: a few visible options, one chosen: `name`, `options`, `value`,
   `label`, `onChange`, `disabled` (every option dimmed). With a `label` and no `Field` around it, it shows
   that label as a field of its own; inside a `Field` the field's label is
-  its question. `multiple` chooses several (boxes); `inline` shows
+  its question. An option takes `meta` (a quiet line under its words, a
+  string, or `{ icon?, strong, text? }` where people should notice what is
+  different) and `end` (`{ text, meta? }`: an amount people compare, at the
+  option's end, below the words in every option as soon as one has no
+  room; not with a `picture`). These hold text only, and
+  a row of `inline` chips shows none of them. An option with an `end`
+  or a stronger `meta` has the type `ChoiceDetailedOption`, which
+  `inline` refuses. Cards stand one per row
+  where two have no room for their amounts. `multiple` chooses several (boxes); `inline` shows
   a few short options as one row of 36 px chips to press, one or with
   `multiple` several, such as the days
   of a week, a chosen one in the accent (tint and edge): each option can give a `short` form
@@ -2303,7 +2367,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   a lead with `status` stays plain. A fact's `href` links its value, named by the
   complete fact. Facts that wrap out of sight leave the tab order after
   mount. Omit links for state words or targets already shown on this page.
-  `lead` (the one statement, "7 unread"; cut with "…"
+  `lead` (the one statement, "Synced 09:42", not a
+  [count](rules.md#numbers-above-a-list); cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
   its colour, a check, a circle with "!", a triangle; the lead says it in
@@ -2350,8 +2415,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
-  A head whose start holds only a quiet `Text` (a list's count, "12
-  Groups") beside its search gives way on the phone in the same way.
+  A head whose start holds only a quiet `Text` beside its search gives way
+  on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
   `vertical?`; a way of a few steps, such as a delivery's way inside its
@@ -2513,10 +2578,23 @@ Give the visible search field a useful placeholder.
   search field and every entry, such as while its form sends. While it is
   open its height never shrinks, so a narrower search moves nothing around
   it; the line about `limit` shows only when a search filled the limit.
-  A touch workspace keeps matches in place as you choose several. Use
-  “Selected” to review or remove the chosen values, even during a search.
+  A choice moves no row: it gets its tick where it stands, and the chosen
+  ones stand first after the next search. Only with several values in a touch
+  workspace the list holds nothing but the matches: use “Selected” to review or
+  remove the chosen values, even during a search.
   For one new destination use `single` with a draft in a `Dialog`.
   Show confirmation in its foot only after the destination changes.
+- The keys of a `Lookup` move the focus itself, and the row with the focus
+  has the ring. Typing in the search field marks no row, and Enter there
+  chooses nothing. After a press the pressed row has the focus: Enter takes it
+  out again (with `single` it stays chosen), and the arrow keys go on from
+  it. They pass over a row that is `unavailable`, but not over a chosen one.
+  From a chosen last row the arrow down goes to the first free row, or back to
+  the search field when no row is free. The arrow down in the search field goes
+  to the row that had the focus last, also after a new search. If that row is
+  gone, it goes to the first chosen row, or to the first row when none is
+  chosen. So after a choice and a new search it goes to the row just chosen, if
+  that is in the list, not to the new match, and Enter takes that row out again.
 
 ### RecordHead
 
@@ -2788,7 +2866,10 @@ spacing and level-three section headings.
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
   name). `tip` is the words of its tip where the "…" stands without words and
-  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
+  its name says more than the eye needs, as on `Button`. `marked` draws the small
+  mark of a filter on a button without words while the choice differs from the usual
+  one. `onOpenChange` says when it opens and closes: hold back what would push its
+  button away, such as a warning above it, until it closes. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it

@@ -16,7 +16,6 @@ export default function CloudCalendarFixture(props: Props) {
         snapshot={props.snapshot}
         omittedByDay={props.omittedByDay}
         reads={props.reads}
-        today={props.today}
         now={props.now}
         canCreateSpace={props.canCreateSpace}
         dateConfig={props.dateConfig}

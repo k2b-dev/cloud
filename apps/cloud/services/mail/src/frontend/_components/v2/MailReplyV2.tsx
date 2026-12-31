@@ -238,7 +238,7 @@ export function createMailV2Reply(props: {
         messageSource={(messageId) => {
           const message = data().detailMessages.find((candidate) => candidate.id === messageId);
           // A message whose text has not arrived yet is loaded by the composer, as in the v1 reader.
-          return message && message.hydrationStatus === "complete" ? quoteOriginalOf(message, props.dateConfig) : null;
+          return message && ["body", "complete"].includes(message.hydrationStatus) ? quoteOriginalOf(message, props.dateConfig) : null;
         }}
         createNote={props.createNote}
         onReconcile={c().requireWorkspaceReconcile}

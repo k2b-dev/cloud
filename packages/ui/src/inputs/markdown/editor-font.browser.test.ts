@@ -152,6 +152,36 @@ test("the subtle editor respects its parent's height, keyboard focus inside the 
   }
 });
 
+test("a click into a subtle editor writes there, and a click beside it reaches its target before the editor shrinks", async () => {
+  const page = await load();
+  try {
+    const editor = page.locator("#note .k2b-markdown-editor");
+    const bar = page.locator("#note").getByRole("toolbar");
+    await page.evaluate(() => {
+      const next = document.createElement("button");
+      next.textContent = "Next";
+      next.addEventListener("click", () => next.setAttribute("data-clicked", ""));
+      document.querySelector("#note")!.after(next);
+    });
+    await page.locator("#note strong").click();
+    await bar.waitFor();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" on");
+    expect(await page.getByRole("textbox", { name: "Note", exact: true }).inputValue()).toBe("**Lamp** on");
+    await page.getByRole("button", { name: "Next" }).hover();
+    await page.mouse.down();
+    await settled(page);
+    expect(await editor.evaluate((field) => field.getBoundingClientRect().height)).toBe(128);
+    await page.mouse.up();
+    await bar.waitFor({ state: "hidden" });
+    await page.locator("button[data-clicked]").waitFor();
+    expect(await page.locator("#note .k2b-markdown-editor__read").innerText()).toBe("Lamp on");
+    expect(await editor.evaluate((field) => field.clientHeight)).toBeLessThan(60);
+  } finally {
+    await page.close();
+  }
+});
+
 /** The frame of a field, and whether its pencil shows. */
 const look = (page: Page, id: string) =>
   page.locator(`#${id} .k2b-markdown-editor`).evaluate((field) => {

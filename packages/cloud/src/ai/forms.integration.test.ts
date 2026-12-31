@@ -298,6 +298,51 @@ suite("form admission transaction", () => {
       }
     },
   );
+  test("a day and a moment entered in the chat are stored and sent to the app in one form each", async () => {
+    const f = await fixture();
+    try {
+      const source = await f.createSource(
+        BoundBlockViewSchema.parse({
+          version: 1,
+          blocks: [
+            {
+              kind: "Form",
+              id: "item",
+              title: "Lend an item",
+              submit: "Lend",
+              then: { query: "art.query.inspect" },
+              fields: [
+                { kind: "date", name: "day", label: "Day", required: true, min: "2027-02-01" },
+                { kind: "datetime", name: "back", label: "Back" },
+              ],
+            },
+          ],
+        }),
+      );
+      const submit = (values: unknown) =>
+        aiConversations.submitChatTurn({
+          conversationId: f.conversation.id,
+          modelId: "mock",
+          runConfig: { ...f.config, timeZone: "Europe/Berlin" },
+          userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
+          form: { turnId: source.turn.id, toolCallId: "source-call", blockId: "item", values, catalog: formCatalog },
+        });
+      await expect(submit({ day: "2027-02-30", back: "2027-02-10T09:00" })).rejects.toThrow();
+      const turn = await submit({ day: "2027-02-10", back: "2027-02-12T18:30:00+01:00" });
+      const messages = await aiConversations.listTurnMessages({ conversationId: f.conversation.id, loopId: turn.turn.id });
+      const values = { day: "2027-02-10", back: "2027-02-12T17:30:00.000Z" };
+      expect(messages[0]?.meta?.form).toMatchObject({ values });
+      // the person reads the day and the time as entered; the zone is there for the model
+      expect(messages[0]?.message).toMatchObject({
+        content: [
+          { text: "Eingegeben in Art · Lend an item\nDay: 10. Februar 2027\nBack: 12. Februar 2027, 18:30 (Europe/Berlin, GMT+1)" },
+        ],
+      });
+      expect(messages[1]?.message).toMatchObject({ content: [{ type: "tool_call", name: "art__query__inspect", args: values }] });
+    } finally {
+      await f.cleanup();
+    }
+  });
   test("only a newer form of the same app closes this one, and a page reads its inputs from its first message on", async () => {
     const f = await fixture();
     try {

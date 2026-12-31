@@ -134,6 +134,41 @@ for (const width of [1440, 390]) {
   }, 60_000);
 }
 
+for (const width of [1440, 390])
+  test(`at ${width}px a text whose files are not there names them, opens none, and says why`, async () => {
+    const page = await mailV2Page(browser, server, { viewport: { width, height: 900 }, hasTouch: width < 1024 });
+    const errors = pageErrors(page);
+    const contentReads: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/attachments/")) contentReads.push(request.url());
+    });
+    try {
+      await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+      const letter = page.locator('[data-letter="DemoMsg3"]');
+      for (const [files, text] of [
+        ["loading", "Die Anhänge werden noch geladen."],
+        ["too_large", "Die Anhänge sind zu groß, um sie in Mail zu laden."],
+        ["failed", "Die Anhänge konnten nicht geladen werden."],
+      ] as const) {
+        await page.goto(`${server.url}${MAIL_V2_PATH}?conversation=Demo01&files=${files}`);
+        await waitForMailV2(page);
+        await letter.frameLocator("iframe").getByText("die 14 Platten können wir").waitFor();
+        await letter.locator(`[data-mail-attachments-state="${files}"]`).getByText(text).waitFor();
+        expect(await letter.locator(".file").count()).toBeGreaterThan(0);
+        expect(await page.locator('a[href*="/attachments/"]').count()).toBe(0);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+      }
+      await page.route("**/DemoMsg3/body-request", (route) => route.fulfill({ json: { state: "requested", waitedMs: 0 } }));
+      const asked = page.waitForRequest("**/DemoMsg3/body-request");
+      await letter.locator('[data-mail-attachments-state="failed"]').getByRole("button", { name: "Erneut versuchen" }).click();
+      expect((await asked).postDataJSON()).toEqual({ retry: true });
+      expect(contentReads).toEqual([]);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
 for (const width of [1440, 1024])
   test(`at ${width}px the reader keeps its completion action and its neighbours in place on hover and focus`, async () => {
     const page = await mailV2Page(browser, server, { viewport: { width, height: 900 } });

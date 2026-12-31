@@ -558,6 +558,14 @@
   cursor: pointer;
 }
 
+.k2b-ui .mail-attachment-tile__open:disabled {
+  cursor: default;
+}
+
+.k2b-ui .mail-attachment-tile:has(> .mail-attachment-tile__open:disabled):hover {
+  background: var(--k2b-surface-muted);
+}
+
 .k2b-ui .mail-attachment-tile__open:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: -2px;

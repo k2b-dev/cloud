@@ -134,6 +134,12 @@ export const randomNote = (seed: number, same = false): string => {
     const mark = pick(["```", "~~~", "````"]);
     return `${mark}${pick(["", "md", "js", "math", "mermaid"])}\n${lines()}\n- [ ] ${line()}${random(8) === 0 && !closed ? "" : `\n${mark}`}`;
   };
+  const quoteNotice = (): string => {
+    const head = `[!${pick(["recipe", "TIP", "my word", "note", "warning|50"])}]${pick(["", ` ${word()}`, ` ${same ? word() : link()}`])}`;
+    const body = withoutFormula(pick([lines, () => list(1, !same), table, () => fence(same)])());
+    // Without the sign on its first line, a paragraph goes on in the quote.
+    return `\n${indent("> ", `${head}\n${body}`)}\n${same || random(4) ? "\n" : line()}`;
+  };
   const notice = (): string => {
     const head = `\n:::${pick(["info", "warning", "note", "success"])}${pick(["", ` ${word()}`])}`;
     return `${head}\n${withoutFormula(pick([lines, () => list(1, !same), table, () => fence(same)])())}${same || random(6) ? "\n:::" : ""}${same ? "\n" : ""}`;
@@ -156,6 +162,7 @@ export const randomNote = (seed: number, same = false): string => {
       () => indent("> ", depth < 2 ? block(depth + 1, !same) : lines()),
       () => `${above}\n${indent("    ", `${line()}\n${box}${line()}`)}`,
       notice,
+      quoteNotice,
       () => `\n:::query\nsource: notes\n${line()}\n:::${gap}`,
       () => `\n:::${pick(["toc", "chart", "map"])}\n${line()}\n${box}${line()}\n:::${gap}`,
       () => `\n@Plan\n:::data\nplan: ${link()}\n:::${gap}`,

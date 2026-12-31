@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { selectionToolbarPosition } from "./SelectionToolbar";
+import { selectionToolbarPosition } from "./selection-toolbar-position";
 
 const viewport = { width: 1000, height: 800 };
 const toolbar = { width: 200, height: 38 };

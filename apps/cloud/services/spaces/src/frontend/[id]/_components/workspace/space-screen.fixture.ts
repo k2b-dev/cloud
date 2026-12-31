@@ -14,7 +14,7 @@ import type {
   SpaceWormhole,
 } from "@/contracts";
 import type { EventInvitationContext } from "@/integration";
-import { defaultCalendarFilter, drawnCalendarView, parseCalendarRoute } from "../calendar/filter";
+import { defaultCalendarFilter, parseCalendarRoute } from "../calendar/filter";
 import { calendarWindow } from "../calendar/range";
 import type { KanbanBucketInitial } from "../kanban/types";
 import type { SpaceScreenProps } from "./SpaceScreen";
@@ -490,8 +490,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     state === "worst" ? worstCalendar : state === "usual" ? [...usualItems, ...usualCalendar] : items.filter((entry) => entry.startsAt);
   const open = (state === "huge" ? hugeItems : [...items, ...calendarSource]).find((entry) => entry.id === url.searchParams.get("item"));
   const calendarRoute = parseCalendarRoute(url, SPACE_DATES);
-  const drawnView = drawnCalendarView(calendarRoute.view);
-  const calendarView = drawnView === "year" ? "month" : drawnView;
+  const calendarView = calendarRoute.view === "year" ? "month" : calendarRoute.view;
   const calendarRange = calendarWindow(calendarView, new Date(calendarRoute.date), SPACE_DATES);
   const space: SpaceDetail = {
     id: "Space1",
@@ -520,6 +519,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     icalBaseUrl: "https://cloud.example.test",
     // The live cursor the page was rendered at, as the server sends it: a page without one refreshes when it starts.
     eventCursor: "7-1",
+    snapshotAt: SPACE_NOW,
     snapshotDay: "2026-10-15",
     itemsResult: { ...result(items, state === "huge" ? hugeItems.length : items.length), page },
     kanbanBuckets: buckets(items),

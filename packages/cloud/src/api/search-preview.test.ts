@@ -105,7 +105,7 @@ describe("search reader previews", () => {
       appId: "demo",
       capabilityId: "read",
       origin: "http",
-      viewLevel: 2,
+      viewLevel: 2, // a page that names no level
       input: { id: "ref-1" },
     });
     expect(call?.request.signal).toBeInstanceOf(AbortSignal);

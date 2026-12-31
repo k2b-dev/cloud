@@ -57,6 +57,8 @@ export default function MailMessageBody(props: {
   html: string | null;
   plainText: string | null;
   attachments: Array<{ id: string; contentId: string | null; contentType: string; sizeBytes: number }>;
+  /** False while the attachments still load; the pictures in the text follow once they are there. */
+  attachmentsLoaded: boolean;
   remoteContent: MessageRemoteContent;
   linksDisabled?: boolean;
   /** The host's defaults for the frame's text, after the frame's own; a message's own styles still win (v2). */
@@ -406,8 +408,13 @@ export default function MailMessageBody(props: {
         setLoadedRemoteIds(new Set<string>());
         setRemoteLoading(false);
         setRemoteOutcome("none");
-        return;
       }
+    }),
+  );
+  const inlineImagesReady = createMemo(() => imagesAllowed() && props.attachmentsLoaded);
+  createEffect(
+    on(inlineImagesReady, (ready) => {
+      if (!ready) return;
       const controller = new AbortController();
       onCleanup(() => controller.abort());
       void loadCidImages(controller.signal).catch((error) => {

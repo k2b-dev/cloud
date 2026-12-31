@@ -1825,6 +1825,8 @@ const expandedToCalendarItem = (event: ExpandedRecurringEvent & { calendarItem?:
 
   return {
     ...source,
+    // A client can leave the start out. Its reader needs it to see that someone moved the series.
+    recurrence: source.recurrence && { ...source.recurrence, dtstart: source.recurrence.dtstart ?? source.startsAt },
     id: event.id,
     startsAt: new Date(event.start).toISOString(),
     endsAt: event.end ? new Date(event.end).toISOString() : null,
@@ -2306,7 +2308,7 @@ export const update = async (params: {
   }
   // Before the transaction: on a cold cache the setting would take a second connection.
   const zones = await seriesZones(params.dateConfig);
-  const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
+  const result = await sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
     const leaving =
@@ -2643,17 +2645,13 @@ export const update = async (params: {
     if (completes && completed) await publishItemEvent(tx, "item.completed", id, current.spaceId);
     await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.updated", spaceId: current.spaceId, itemId: id });
     if (completes) await publishDependentsChange(tx, { spaceId: current.spaceId, blockerItemId: id });
-    return { ok: true, data: updated };
+    // The answer is what this change left, before anyone else can go on from it.
+    const item = await get({ id: updated.id }, tx);
+    if (!item) throw new Error("Failed to load updated item");
+    return { ok: true, data: item };
   });
-  if (!result.ok) return result;
-
-  const item = await get({ id: result.data.id });
-  if (!item) {
-    return { ok: false, error: "Failed to load updated item", status: 500 };
-  }
-
-  spacesLive.wake();
-  return { ok: true, data: item };
+  if (result.ok) spacesLive.wake();
+  return result;
 };
 
 /**
@@ -2668,7 +2666,13 @@ export const splitRecurring = async (params: {
 }): Promise<MutationResult<SpaceItem>> => {
   const zones = await seriesZones(params.dateConfig);
   const result = await withShortId("item", (shortId) =>
-    sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
+    sql.begin(async (tx): Promise<MutationResult<SpaceItem>> => {
+      // The answer is what this change left, before anyone else can go on from it.
+      const load = async (id: string): Promise<MutationResult<SpaceItem>> => {
+        const item = await get({ id }, tx);
+        if (!item) throw new Error("Failed to load split series");
+        return { ok: true, data: item };
+      };
       const [source] = await tx<DbItem[]>`
       SELECT
         id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date, estimated_duration_minutes, priority,
@@ -2755,7 +2759,7 @@ export const splitRecurring = async (params: {
       `;
         await moveSeriesRows(tx, { seriesId: source.id, targetId: source.id, moved: plan.moved });
         await publishSpaceChange(tx, { type: "item.updated", spaceId: source.space_id, itemId: source.id });
-        return { ok: true, data: { id: source.id } };
+        return load(source.id);
       }
 
       await tx`
@@ -2827,16 +2831,11 @@ export const splitRecurring = async (params: {
       await publishItemEvent(tx, "item.created", created.id, source.space_id);
       await publishSpaceChange(tx, { type: "item.created", spaceId: source.space_id, itemId: created.id });
 
-      return { ok: true, data: { id: created.id } };
+      return load(created.id);
     }),
   );
-  if (!result.ok) return result;
-
-  const item = await get({ id: result.data.id });
-  if (!item) return { ok: false, error: "Failed to load split series", status: 500 };
-
-  spacesLive.wake();
-  return { ok: true, data: item };
+  if (result.ok) spacesLive.wake();
+  return result;
 };
 
 /** The series an event belongs to, locked for a change of its events. */

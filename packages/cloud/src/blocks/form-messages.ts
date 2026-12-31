@@ -12,6 +12,15 @@ const formMessages = i18n.define({
       formTooLong: ({ count }: { count: number }) => (count === 1 ? "Enter at most 1 character." : `Enter at most ${count} characters.`),
       formTooSmall: ({ value }: { value: string }) => `Enter ${value} or more.`,
       formTooLarge: ({ value }: { value: string }) => `Enter ${value} or less.`,
+      formDate: "Enter a valid date.",
+      formTooEarly: ({ value }: { value: string }) => `Enter ${value} or later.`,
+      formTooLate: ({ value }: { value: string }) => `Enter ${value} or earlier.`,
+      formTimeSkipped: ({ time, used }: { time: string; used: string }) =>
+        `The clocks go forward on this day, so there is no ${time}. ${used} is used.`,
+      formTimeFirst: ({ time }: { time: string }) =>
+        `The clocks go back on this day, so ${time} comes twice. This is the first one, before the change.`,
+      formTimeSecond: ({ time }: { time: string }) =>
+        `The clocks go back on this day, so ${time} comes twice. This is the second one, after the change.`,
       formStep: ({ value }: { value: string }) => `Use steps of ${value}.`,
       formOption: "Choose one of the options.",
       formChanged: "This form has changed. Reload it and try again.",
@@ -36,6 +45,14 @@ const formMessages = i18n.define({
       formTooLong: ({ count }) => `Höchstens ${count} Zeichen eingeben.`,
       formTooSmall: ({ value }) => `${value} oder mehr eingeben.`,
       formTooLarge: ({ value }) => `${value} oder weniger eingeben.`,
+      formDate: "Ein gültiges Datum eingeben.",
+      formTooEarly: ({ value }) => `${value} oder später eingeben.`,
+      formTooLate: ({ value }) => `${value} oder früher eingeben.`,
+      formTimeSkipped: ({ time, used }) => `An diesem Tag wird die Uhr vorgestellt, ${time} gibt es nicht. Es gilt ${used}.`,
+      formTimeFirst: ({ time }) =>
+        `An diesem Tag wird die Uhr zurückgestellt, ${time} gibt es zweimal. Das hier ist die erste, vor der Umstellung.`,
+      formTimeSecond: ({ time }) =>
+        `An diesem Tag wird die Uhr zurückgestellt, ${time} gibt es zweimal. Das hier ist die zweite, nach der Umstellung.`,
       formStep: ({ value }) => `Nur Schritte von ${value} sind möglich.`,
       formOption: "Eine der Optionen wählen.",
       formChanged: "Dieses Formular hat sich geändert. Bitte neu laden und erneut versuchen.",

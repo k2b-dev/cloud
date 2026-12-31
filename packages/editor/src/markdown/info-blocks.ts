@@ -1,7 +1,13 @@
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import { type MarkdownInfoBlockType, NOTICE_CARD_CLASSES, renderMarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
+import {
+  type MarkdownInfoBlock,
+  type MarkdownInfoBlockType,
+  NOTICE_CARD_CLASSES,
+  renderMarkdownInfoBlock,
+  scanMarkdownInfoBlock,
+} from "@k2b/ui";
 import {
   type CursorZoneState,
   cursorZoneStateField,
@@ -13,13 +19,13 @@ import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
 import { connectReferences, drawnReferences, inlinePieces, pieceHtml, type ReferenceUrls } from "./_lib/inline-references";
 import { type LinkDefinitions, linkDefinitions } from "./_lib/link-target";
-import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START } from "./lib/markdown-context";
+import { literalMarkdownLines, NOTEBOOK_DIRECTIVE_START, noticeQuotes, withoutQuoteSigns } from "./lib/markdown-context";
 import { applyLigatures } from "./ligatures";
 import type { MarkdownUrlOptions } from "./urls";
 
 /** Optional inline presentation for an application with its own references. */
 export type DecorateBody = {
-  /** The body's HTML with the references drawn. The source starts at `from` in the note. */
+  /** The body's HTML with the references drawn. The source starts at `from` in the note; the `>` of a quote are spaces in it. */
   html: (body: string, source: string, from: number) => string;
   /** Adds what a person can do with them once they are in the page. */
   connect: (body: HTMLElement) => void;
@@ -28,8 +34,11 @@ export type DecorateBody = {
 type InfoBlockData = {
   bodyFrom: number;
   type: MarkdownInfoBlockType;
+  word?: string;
   title?: string;
   content: string;
+  /** The content as it stands in the note from `bodyFrom` on, with spaces for the signs of a quote. */
+  source: string;
   /** The addresses of the note that a link of the notice may name by a word. */
   addresses: LinkDefinitions;
 };
@@ -68,6 +77,25 @@ const renderContent = (content: string, urls: ReferenceUrls | null): string => {
     .replace(/\u0000PIECE(\d+)\u0000/g, (_match, index: string) => finished[Number(index)] ?? "");
 };
 
+/**
+ * Where a place of the content stands in its source. Only the beginning of a line differs, so a place keeps its distance
+ * from the end of its line. The places come in their order.
+ */
+const placesInSource = (content: string, source: string): ((at: number) => number) => {
+  const [lines, written] = [content.split("\n"), source.split("\n")];
+  let line = 0;
+  let end = lines[0]!.length;
+  let writtenEnd = written[0]!.length;
+  return (at) => {
+    while (at > end) {
+      line++;
+      end += lines[line]!.length + 1;
+      writtenEnd += written[line]!.length + 1;
+    }
+    return at - end + writtenEnd;
+  };
+};
+
 class InfoBlockWidget extends HtmlWidget {
   constructor(
     private blockData: InfoBlockData,
@@ -80,23 +108,25 @@ class InfoBlockWidget extends HtmlWidget {
   }
 
   override drawn(): DrawnPart[] {
-    const { addresses, bodyFrom, content } = this.blockData;
+    const { addresses, bodyFrom, content, source } = this.blockData;
     if (!this.urls) return [];
+    const placeOf = placesInSource(content, source);
     return drawnReferences(content, referenceUrls(this.urls, addresses, this.locale), true).map(({ url, from }) => ({
       kind: "link",
       url,
-      from: bodyFrom + from,
+      from: bodyFrom + placeOf(from),
     }));
   }
 
   override html() {
-    const { addresses, bodyFrom, content, title, type } = this.blockData;
+    const { addresses, bodyFrom, content, source, title, type, word } = this.blockData;
     const body = renderContent(content, this.urls ? referenceUrls(this.urls, addresses, this.locale) : null);
     // The shared callout with its type icon and tone colour, as in Book; the editor preview renders inline formatting only.
     const card = renderMarkdownInfoBlock({
       type,
+      word,
       title,
-      bodyHtml: applyLigatures(this.decorateBody?.html(body, content, bodyFrom) ?? body),
+      bodyHtml: applyLigatures(this.decorateBody?.html(body, source, bodyFrom) ?? body),
       locale: this.locale,
     });
     return `<div class="cm-notice-card-widget cursor-pointer" contenteditable="false" tabindex="0">${card}</div>`;
@@ -126,8 +156,10 @@ class InfoBlockWidget extends HtmlWidget {
       other.decorateBody === this.decorateBody &&
       other.blockData.bodyFrom === this.blockData.bodyFrom &&
       other.blockData.type === this.blockData.type &&
+      other.blockData.word === this.blockData.word &&
       other.blockData.title === this.blockData.title &&
       other.blockData.content === this.blockData.content &&
+      other.blockData.source === this.blockData.source &&
       sameAddresses(other.blockData.addresses, this.blockData.addresses)
     );
   }
@@ -139,24 +171,35 @@ class InfoBlockWidget extends HtmlWidget {
   override get estimatedHeight() {
     // At 16px / 26px, count each title and unwrapped body line, plus 32px padding, 2px border and a 4px title gap.
     // The icon sits beside the text and adds no height. A wrapped line measures taller; CodeMirror corrects the height once the notice renders.
-    const lines = this.blockData.content.split("\n").length + (this.blockData.title ? 1 : 0);
-    return lines * 26 + 34 + (this.blockData.title ? 4 : 0);
+    const { content, title, type, word } = this.blockData;
+    // A word other than the five types is the heading of a notice without a title.
+    const heading = title || (word && renderMarkdownInfoBlock({ type, word, bodyHtml: "" }).includes(NOTICE_CARD_CLASSES.title));
+    const lines = content.split("\n").length + (heading ? 1 : 0);
+    return lines * 26 + 34 + (heading ? 4 : 0);
   }
 }
 
-/** Finds notices with the same block scanner as the book view, so every
- *  directive ends at its own `:::` and code or list content stays source. */
+/**
+ * The notices of a note, in both forms, from the same reader as the book view: a `:::` notice ends at its own `:::`,
+ * a quote ends where Markdown ends it, and code or list content stays source.
+ */
 export const noticesIn = (text: string) => {
-  if (!text.includes(":::")) return [];
+  if (!/:::|\[!/.test(text)) return [];
   const literal = literalMarkdownLines(text);
-  const found: { from: number; to: number; bodyFrom: number; notice: NonNullable<ReturnType<typeof scanMarkdownInfoBlock>> }[] = [];
+  const quotes = noticeQuotes(text);
+  const found: { from: number; to: number; bodyFrom: number; notice: MarkdownInfoBlock; source: string }[] = [];
   let from = 0;
   for (const [index, line] of text.split("\n").entries()) {
-    const notice = NOTEBOOK_DIRECTIVE_START.test(line) && !literal.has(index) ? scanMarkdownInfoBlock(text.slice(from)) : null;
+    const notice = literal.has(index)
+      ? undefined
+      : NOTEBOOK_DIRECTIVE_START.test(line)
+        ? scanMarkdownInfoBlock(text.slice(from))
+        : quotes.get(from);
     if (notice?.closed) {
-      const to = from + text.slice(from, from + notice.length).replace(/\n$/, "").length;
-      const bodyFrom = from + line.length + 1 + notice.body.length - notice.body.trimStart().length;
-      found.push({ from, to, bodyFrom, notice });
+      const block = text.slice(from, from + notice.length).replace(/\n$/, "");
+      const source = notice.word === undefined ? notice.body : withoutQuoteSigns(block.slice(line.length + 1));
+      const bodyFrom = from + line.length + 1 + source.length - source.trimStart().length;
+      found.push({ from, to: from + block.length, bodyFrom, notice, source: source.trim() });
     }
     from += line.length + 1;
   }
@@ -171,16 +214,17 @@ const findInfoBlocks = (state: EditorState, locale: string, decorateBody?: Decor
   if (!notices.length) return { decorations: Decoration.none, atomicDecorations: Decoration.none, ranges };
   const addresses = linkDefinitions(state);
 
-  for (const { from, to, bodyFrom, notice } of notices) {
+  for (const { from, to, bodyFrom, notice, source } of notices) {
     const sourceVisibleStart = state.doc.lineAt(Math.max(from - 1, 0)).from;
     const sourceVisibleEnd = state.doc.lineAt(Math.min(to + 1, state.doc.length)).to;
     ranges.push({ from: sourceVisibleStart, to: sourceVisibleEnd });
 
     // Cursor is inside the block → don't render the widget so the user
-    // can edit the raw `:::xxx` markers.
+    // can edit the raw markers.
     if (selectionIntersectsRange(cursor, sourceVisibleStart, sourceVisibleEnd)) continue;
 
-    const blockData = { type: notice.type, title: notice.title, content: notice.body.trim(), bodyFrom, addresses };
+    const { type, word, title, body } = notice;
+    const blockData = { type, word, title, content: body.trim(), source, bodyFrom, addresses };
     decorations.push(
       Decoration.replace({
         widget: new InfoBlockWidget(blockData, from, locale, decorateBody, urls),

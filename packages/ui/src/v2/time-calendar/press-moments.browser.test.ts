@@ -632,6 +632,55 @@ test('the "+" stands in its place once another view has come in below a resting 
   });
 }, 20_000);
 
+test('the "+" is reckoned once more when another view stands, and nothing asks for a frame after that', async () => {
+  await pages.open(scene({ step: "2weeks", manual: true }), WIDE, async (page) => {
+    await runClock(page, 1000);
+    const at = await inDay(page, "2027-03-20", 0.8);
+    await page.mouse.move(at.x, at.y);
+    await runClock(page, 200);
+    /** Lets the browser say all that it has to say, and the calendar answer. */
+    const settle = async () => {
+      for (let round = 0; round < 4; round++) {
+        await nextFrames(page);
+        await runClock(page, 200);
+      }
+    };
+    const left = () => page.evaluate(() => document.querySelector<HTMLElement>(".k2-tcal-plus")!.style.left);
+    // settled: the view waits just before its end, where it lacks less than a px of its width, and that is the subject
+    const lacks = await page.evaluate(() => {
+      const area = document.querySelector<HTMLElement>(".k2-tcal-area")!;
+      window.calendarPage.calendar!.open("week");
+      const [comes] = area.getAnimations();
+      comes!.pause();
+      comes!.currentTime = 130;
+      return Math.abs(area.getBoundingClientRect().width - area.offsetWidth);
+    });
+    expect(lacks).toBeGreaterThan(0.7);
+    expect(lacks).toBeLessThan(1);
+    await settle();
+    await page.evaluate(() => document.querySelector(".k2-tcal-area")!.getAnimations()[0]!.finish());
+    await settle();
+    const stands = await left();
+    // how many frames the calendar has asked for since it stands
+    const asked = await page.evaluateHandle(() => {
+      const clock = window.calendarPage.clock!;
+      const { frame } = clock;
+      const asked = { frames: 0 };
+      clock.frame = (run) => {
+        asked.frames++;
+        return frame(run);
+      };
+      return asked;
+    });
+    await runClock(page, 500);
+    expect(await asked.evaluate(({ frames }) => frames)).toBe(0);
+    await page.mouse.move(at.x + 1, at.y);
+    await runClock(page, 100);
+    expect(await asked.evaluate(({ frames }) => frames)).toBeGreaterThan(0);
+    expect(stands).toBe(await left());
+  });
+}, 20_000);
+
 test("while the weeks change their look in a zoom, a press opens its event, and the focus comes back into the picture", async () => {
   await pages.open(scene({ events: manyEvents(3000), manual: true }), WIDE, async (page) => {
     const frames = (count: number) =>
