@@ -56,7 +56,7 @@ beforeAll(async () => {
       const cells = draws === "other" ? Array.from({ length: 12 }, () => <i>Cell</i>) : [];
       const lines = "Line\\n".repeat(draws === "fewer" ? 5 : 150);
       if (draws === "cells first") return [<p style="white-space:pre">{lines}</p>, <i>Cell</i>, <i>Cell</i>, <i>Cell</i>, <div class="area" style="height:300px;overflow:auto">{lines}</div>];
-      const content = () => [<p style="white-space:pre">{lines}</p>, cells, <b id="place">Place</b><button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
+      const content = () => [<p style="white-space:pre">{lines}</p>, cells, <b id="place">Place</b>, <button class="target">Press</button>, <input class="target" name="target" value="" />, <p style="white-space:pre">{lines}</p>];
       return asked.get("where") === "inside" ? <div class="area" style="height:300px;overflow:auto">{content()}</div> : <section>{content()}</section>;
     }`,
   );
