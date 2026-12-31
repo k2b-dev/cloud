@@ -1380,6 +1380,89 @@ describe("an account", () => {
     return opened;
   };
 
+  test("the application can say what a level covers, in the list, for each choice and at an account of Code", async () => {
+    await withPage(new Server(usual()), {}, async (tab) => {
+      expect(await line(tab, "Scale")).toContain("Can view · Key until");
+      await tab.evaluate(
+        ([scale, code]) =>
+          Reflect.get(
+            window,
+            "setLimits",
+          )({
+            [scale]: { read: "Only two boxes", admin: "All boxes from now on" },
+            [code]: { write: "All boxes" },
+            new: { admin: "Every box" },
+          }),
+        [uuid(2), uuid(6)] as const,
+      );
+      await section(tab).getByText("Can view · Only two boxes · Key until", { exact: false }).waitFor();
+      expect(await line(tab, "Weekly order")).toContain("Can edit · All boxes · Code");
+      // Nothing is said about this one, so its line has no gap.
+      expect(await line(tab, "Website form")).toContain("Can edit · Key until");
+
+      const opened = await openAccount(tab, "Scale");
+      await opened.getByText("Only two boxes").waitFor();
+      await opened.getByRole("radio", { name: /Manage/ }).check();
+      await opened.getByText("All boxes from now on").waitFor();
+      expect(await visibleCount(opened.getByText("Only two boxes"))).toBe(0);
+      await clean(tab);
+      await opened.getByRole("radio", { name: /View/ }).check();
+      await opened.getByText("Only two boxes").waitFor();
+      await opened.getByRole("button", { name: "Close" }).first().click();
+      await allClosed(tab);
+
+      const code = await openAccount(tab, "Weekly order");
+      await code.getByText("All boxes").waitFor();
+      await code.getByRole("button", { name: "Close" }).first().click();
+      await allClosed(tab);
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("radio", { name: /Manage/ }).check();
+      await create.getByText("Every box").waitFor();
+    });
+  });
+
+  test("the page hears of every change of an account, also of one whose answer got lost, and of nothing else", async () => {
+    const server = new Server(usual());
+    const changes = (tab: Page) => tab.evaluate(() => Reflect.get(window, "changes")() as number);
+    await withPage(server, {}, async (tab) => {
+      await section(tab).getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      expect(await changes(tab)).toBe(0);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Harbour scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(1);
+
+      const saved = await openAccount(tab, "Website form");
+      await saved.getByRole("radio", { name: /View/ }).check();
+      await saved.getByRole("button", { name: "Save" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(2);
+
+      // A key changes neither who has access nor what they may do.
+      const keyed = await openAccount(tab, "Website form");
+      await keyed.getByRole("button", { name: "Delete", exact: true }).click();
+      await question(tab).getByRole("button", { name: "Delete key" }).click();
+      await keyed.getByText("The program cannot sign in").waitFor();
+      expect(await changes(tab)).toBe(2);
+      await keyed.getByRole("button", { name: "Delete service account" }).click();
+      await question(tab).getByRole("button", { name: "Delete service account" }).click();
+      await allClosed(tab);
+      expect(await changes(tab)).toBe(3);
+
+      server.loseAnswer = "gateway";
+      const lost = await openAccount(tab, "Label printer");
+      await lost.getByRole("radio", { name: /View/ }).check();
+      await lost.getByRole("button", { name: "Save" }).click();
+      await lost.getByText("Your change may have been made already.", { exact: false }).waitFor();
+      expect(await changes(tab)).toBe(4);
+    });
+  });
+
   test("changes its name and level only when somebody changed them", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {

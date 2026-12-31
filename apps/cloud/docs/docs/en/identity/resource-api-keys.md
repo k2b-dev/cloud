@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Offer service accounts and API keys for the objects of your application, and end them with the object.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Resource API keys
@@ -232,9 +232,16 @@ export function ItemAccounts(props: { item: { id: string; level: "read" | "write
 }
 ```
 
-`type` is the full type with the ID of your application, and `id` is the ID of the
-object. There are no other props. The section finds the routes and the levels itself. It
-loads the list in the browser, page by page, and says so when loading fails.
+| Prop | Required | What it does |
+| --- | --- | --- |
+| `type` | Yes | The full type with the ID of your application |
+| `id` | Yes | The ID of the object |
+| `onChange()` | No | Runs after somebody created, changed or deleted an account here. Use it if your page also shows the access of the accounts in another place, and load that place again. It also runs after a request that failed or got no answer, because the change may have happened. A new or deleted key does not run it |
+| `accessNote({ accountId, level })` | No | Returns what a level covers at one account, or `undefined`. Use it if the same level can cover more or less in your application, as in Mail with "Assigned conversations only". Write a short phrase in the language of the person. It stands beside the level in the list, and below the chosen level in the dialog. `accountId` is `null` for a new account |
+
+The section finds the routes and the levels itself. It loads the list in the browser,
+page by page, and says so when loading fails. It does not notice when another part of your
+page changes the access of an account. Mount the section again after such a change.
 
 People can do all of this in the section:
 

@@ -23,8 +23,11 @@ const open = (search: string) => {
   navigate(search, { scroll: "manual", viewTransition: false });
   show(new URL(window.location.href));
 };
+/** What the application says about a level at one account, by its ID or "new". */
+const [limits, setLimits] = createSignal<Record<string, Partial<Record<string, string>>>>({});
+const [changes, setChanges] = createSignal(0);
 // For the test: a step to another address of the page, and an app that shows another object without one.
-Object.assign(window, { openAddress: open, showObject: setObject });
+Object.assign(window, { openAddress: open, showObject: setObject, setLimits, changes });
 const chosen = new URL(window.location.href).searchParams.has("object");
 const Page = () => {
   onCleanup(listenPopState(({ url }) => show(url)));
@@ -39,7 +42,12 @@ const Page = () => {
             </Show>
           </Section>
           <Show when={view() !== "boxes"}>
-            <ServiceAccounts type="shelves.shelf" id={object()} />
+            <ServiceAccounts
+              type="shelves.shelf"
+              id={object()}
+              onChange={() => setChanges((count) => count + 1)}
+              accessNote={({ accountId, level }) => limits()[accountId ?? "new"]?.[level]}
+            />
           </Show>
         </Pane>
       </Workspace>

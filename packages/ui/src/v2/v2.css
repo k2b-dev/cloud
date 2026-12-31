@@ -26283,7 +26283,8 @@
 .k2-ui .k2-settings-panel {
   --k2-edge: 0px;
 }
-.k2-ui .k2-settings-panel > :not(:first-child) {
+/* a dialog that opens from a part of the panel stands beside it in the page, and keeps its own place in the window */
+.k2-ui .k2-settings-panel > :not(:first-child, .k2-dialog, .k2-backdrop) {
   margin-block-start: 16px;
 }
 .k2-ui .k2-settings-panel > .k2-field[data-setting] + .k2-field[data-setting] {

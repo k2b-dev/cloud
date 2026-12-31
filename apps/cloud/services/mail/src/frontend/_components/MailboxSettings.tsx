@@ -364,26 +364,19 @@ export default function MailboxSettings(
     return level === "admin" ? messages().accessManageCoversMailbox : messages().accessAssignedOnly;
   };
   const serviceAccounts = () => (
-    <>
-      <Show when={accessRead() === "failed"}>
-        <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void readAccessAgain() }}>
-          {messages().failedLoadMailboxSettings}
-        </Notice>
-      </Show>
-      <Show when={accessSaved()} keyed>
-        {(_count) => (
-          <ServiceAccounts
-            type="mail.mailbox"
-            id={mailboxId}
-            accessNote={serviceAccountNote}
-            onChange={() => {
-              void readAccessAgain();
-              props.onWorkspaceChange();
-            }}
-          />
-        )}
-      </Show>
-    </>
+    <Show when={accessSaved()} keyed>
+      {(_count) => (
+        <ServiceAccounts
+          type="mail.mailbox"
+          id={mailboxId}
+          accessNote={serviceAccountNote}
+          onChange={() => {
+            void readAccessAgain();
+            props.onWorkspaceChange();
+          }}
+        />
+      )}
+    </Show>
   );
   onCleanup(() => {
     accessDialog.abort();
@@ -579,6 +572,10 @@ export default function MailboxSettings(
         props.reloadError ? (
           <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void props.onReload() }}>
             {props.reloadError}
+          </Notice>
+        ) : accessRead() === "failed" ? (
+          <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void readAccessAgain() }}>
+            {messages().accessNotReadAgain}
           </Notice>
         ) : undefined
       }

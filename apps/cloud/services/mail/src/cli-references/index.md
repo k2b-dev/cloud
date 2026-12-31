@@ -255,7 +255,7 @@ cld mail configure --mailbox <mailbox-id> --sync disabled
 cld mail configure --mailbox <mailbox-id> --sync enabled
 ```
 
-Mailbox deletion is reversible. It retains the Cloud mirror and never deletes provider mail. A restored mailbox remains paused until an admin verifies diagnostics and explicitly enables synchronization again.
+Mailbox deletion is reversible, except for the service accounts and the Code of the mailbox. It retains the Cloud mirror and never deletes provider mail. The service accounts of the mailbox end with their API keys, and `mailbox restore` does not bring them back. Create new ones after the restore. Other people, groups, and service accounts have their access again. A restored mailbox remains paused until an admin verifies diagnostics and explicitly enables synchronization again.
 
 ```bash
 cld mail delete <mailbox-id> --yes
@@ -275,8 +275,9 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `write` can also change and send mail.
 - `admin` can configure the mailbox, providers, access, and references.
 
-This is the access at the mailbox. Every change also needs a sign-in that may
-write, even an internal comment.
+This is the access at the mailbox. Every change of the mailbox also needs a
+sign-in that may write, even an internal comment. Showing that somebody is viewing
+a conversation is no change of the mailbox, see the paragraph on presence below.
 
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
 available to people, groups, and service accounts with `read` or `write`; `ls` and `access list`
@@ -287,9 +288,11 @@ and send or schedule them. Assigned `read` permits comments on those conversatio
 Personal reminders and presence are only for people, and for a program with all
 rights of a person. `read` on the mailbox is enough for reminders and for seeing
 who else is there. Setting or cancelling a reminder also needs a sign-in that may
-write. Composing presence needs `write` on the mailbox and a sign-in that may
-write. A service account with rights of its own can use neither, whatever its
-access.
+write. Viewing presence needs `read` on the conversation. A personal API key that
+may only read can start and end it, but an OAuth sign-in needs one that may write.
+Composing presence needs `write` on the conversation and a sign-in that may write.
+A service account with rights of its own can use neither reminders nor presence,
+whatever its access.
 
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
@@ -322,6 +325,31 @@ cld mail access revoke <mailbox-id> --access-id <access-id> --yes
 ```
 
 Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` renews a direct grant at rest and refuses one that counts with `409`; change that one with `access set`, the agent-friendly idempotent command. `access set` also renews a grant at rest, except with `--access-id`: then the grant stays at rest. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
+
+### Service accounts of a mailbox
+
+A mailbox can have service accounts of its own for programs. They belong to the
+mailbox and not to a person. These commands are a plugin of their own. If you choose
+a profile with `--profile`, add it to each command:
+
+```bash
+cld plugins install service-accounts
+cld service-accounts ls mail.mailbox <mailbox-id>
+cld service-accounts add mail.mailbox <mailbox-id> --name "Order form" --level write --out ./form.key
+cld service-accounts set mail.mailbox <mailbox-id> <account-id> --level read
+cld service-accounts replace-key mail.mailbox <mailbox-id> <account-id> --out ./form-new.key --yes
+cld service-accounts rm mail.mailbox <mailbox-id> <account-id> --yes
+```
+
+They need `admin` on the whole mailbox and a sign-in with the scope `admin`. The
+levels are `read`, `write` and `admin`. `ls` also lists the account of the
+mailbox's Code, which cannot be changed there.
+
+A new account gets the scope `mailbox`. Limit it with
+`cld mail access set <mailbox-id> --service-account <account-id> --permission write --scope assigned`.
+`service-accounts set --level read` and `--level write` keep the scope.
+`--level admin` changes it to `mailbox`, and a lower level later does not bring the
+limit back. In other mailboxes the account can get `read` or `write`, but not `admin`.
 
 ## Connect a provider and identity
 

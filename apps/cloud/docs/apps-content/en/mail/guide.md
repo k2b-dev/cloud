@@ -5,7 +5,7 @@ section: Work
 order: 111
 description: Pick up a shared request, write and send replies, organize email, and fix common Mail problems.
 tags: [mail, email, collaboration, guide]
-updated: 2026-12-22
+updated: 2026-12-31
 ---
 
 # Work through email in Mail
@@ -209,8 +209,11 @@ A mailbox manager can share these access levels:
 | **View assigned only** | Read and comment only on conversations assigned to that account |
 | **Edit assigned only** | View assigned conversations, reply, forward, schedule, move, tag, summarize, snooze, and finish them |
 
-For every change, even an internal note, a program also needs a sign-in that may
-write.
+For every change of the mailbox, even an internal note, a program also needs a
+sign-in that may write. Showing others that you are reading a conversation is no
+such change. A program with your personal API key can do that also when the key
+may only read, but a program that signed in through OAuth needs a sign-in that may
+write. Showing that you are writing needs **Edit** and a sign-in that may write.
 
 A mailbox always keeps at least one administrator with an active account: a
 person who is neither locked nor expired, an active service account of the
@@ -237,6 +240,33 @@ same entry, the access comes back. If you manage it in another way, for example
 through a group, add the account again. If your entry is removed, the entry of the
 account is removed with it. Being a Cloud administrator is not enough to share a
 mailbox with such an account.
+
+## Give a program access to a mailbox
+
+A website form, a script, or an import gets a service account that belongs to the
+mailbox. It keeps working when the person who created it leaves.
+
+1. As a manager of the whole mailbox, open **Mailbox settings → Service accounts**.
+2. Choose **New service account**, give it a name, and choose the lowest level that
+   works.
+3. Copy the API key and store it in the program. Mail shows the key only once.
+
+The list shows each account with its level, the end of its key, and its last use. If
+the mailbox has Code, its account is in the same list, and you can only read it there.
+
+A new account reaches the whole mailbox. To limit it, open **Access** and choose
+**View assigned only** or **Edit assigned only**. The list then says **Assigned
+conversations only** beside the level. **Manage** always covers the whole mailbox, so
+it ends this limit. If you go back to **Edit** later, the account keeps the whole
+mailbox until you limit it again under **Access**.
+
+With **Manage**, the account can also change the settings and the access of this
+mailbox. In every other mailbox that somebody shares with it, it can have at most
+**Edit**.
+
+On the command line, use
+[`cld service-accounts`](/en/docs/identity/resource-api-keys) with the type
+`mail.mailbox` and the ID of the mailbox.
 
 ## Choose where a folder's mail appears
 
@@ -508,6 +538,11 @@ With Manage access, use **Mailbox settings → Delete mailbox** and review the
 confirmation. This pauses and hides the mailbox while retaining its mail and
 collaboration data. It does not delete provider mail. **Its Code is permanently
 deleted and will not return with the mailbox.** Effects in other apps remain.
+
+**The mailbox's service accounts are also deleted, and their API keys stop working at
+once.** Restoring the mailbox does not bring them back, so create new ones and give the
+programs their new keys. People, groups, and service accounts from elsewhere get their
+access back with the mailbox.
 
 Open the mailbox overview's **… → Deleted mailboxes** and choose **Restore**.
 Restoration leaves synchronization paused. Check the connection and mailbox

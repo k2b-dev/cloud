@@ -258,6 +258,7 @@ export const mailSettingsMessages = i18n.define({
       accessWholeMailbox: "Whole mailbox",
       accessAssignedOnly: "Assigned conversations only",
       accessManageCoversMailbox: "The whole mailbox. Until now, it was assigned conversations only.",
+      accessNotReadAgain: "Your change may be saved, but the access could not be loaded again. The lists here can be out of date.",
       automaticReplies: "Automatic replies",
       automaticRepliesDescription: "Choose who may manage absences and acknowledgements.",
       managementAccess: "Management access",
@@ -1171,6 +1172,8 @@ export const mailSettingsMessages = i18n.define({
       accessWholeMailbox: "Ganzes Postfach",
       accessAssignedOnly: "Nur zugewiesene Unterhaltungen",
       accessManageCoversMailbox: "Das ganze Postfach. Bisher waren es nur zugewiesene Unterhaltungen.",
+      accessNotReadAgain:
+        "Deine Änderung ist vielleicht gespeichert, aber der Zugriff konnte nicht neu geladen werden. Die Listen hier können veraltet sein.",
       automaticReplies: "Automatische Antworten",
       automaticRepliesDescription: "Lege fest, wer Abwesenheitsnotizen und Empfangsbestätigungen verwalten darf.",
       managementAccess: "Verwaltungszugriff",
