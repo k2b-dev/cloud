@@ -1,23 +1,6 @@
 # Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/accounts/src/api/account-requests.ts | 3
-apps/cloud/services/accounts/src/api/accounts.ts | 1
-apps/cloud/services/accounts/src/api/action-notice.ts | 1
-apps/cloud/services/accounts/src/api/groups.ts | 11
-apps/cloud/services/accounts/src/api/notifications.ts | 5
+apps/cloud/services/accounts/src/api/groups.ts | 4
 apps/cloud/services/accounts/src/api/service-accounts.ts | 1
-apps/cloud/services/accounts/src/api/users.ts | 19
-apps/cloud/services/accounts/src/api/widgets.ts | 1
-apps/cloud/services/accounts/src/frontend/activity/notification.page.tsx | 1
-apps/cloud/services/accounts/src/frontend/activity/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/groups/detail/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/groups/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/groups/relations/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/requests/page.tsx | 1
 apps/cloud/services/accounts/src/frontend/service-accounts/DirectoryAccessSection.tsx | 1
-apps/cloud/services/accounts/src/frontend/users/detail/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/users/new/page.tsx | 1
-apps/cloud/services/accounts/src/frontend/users/page.tsx | 1
-apps/cloud/services/accounts/src/search.ts | 2

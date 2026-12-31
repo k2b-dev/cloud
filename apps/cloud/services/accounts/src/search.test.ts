@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import { UniversalSearchDataSchema, type User } from "@k2b/cloud/contracts";
+import type { RequestAuthority } from "@k2b/cloud/server";
 import { accountsCapabilities } from "./capabilities";
 import { searchAccounts, serviceAccountHref } from "./search";
 
@@ -23,12 +24,19 @@ const user: User = {
   manages: [],
   managesGroupIds: [],
 };
+/** The sign-in of this person in the browser. */
+const authorityOf = (person: User): RequestAuthority => ({
+  actor: { kind: "user", user: person },
+  accessSubject: { type: "user", userId: person.id },
+  credentialKind: "session",
+  scopes: [],
+});
 test("account projection preserves admin-only targets and the Core actor", async () => {
   const roleSets: User["roles"][] = [["user"], ["user", "admin"]];
   for (const roles of roleSets) {
     const result = await searchAccounts(
       { query: "Ada", tags: [], limit: 7 },
-      { actor: { kind: "user", user: { ...user, roles } }, locale: "en" },
+      { authority: authorityOf({ ...user, roles }), locale: "en" },
       async (request) => {
         expect(request.actor).toMatchObject({ userId: user.id, roles });
         expect(request.kinds).toEqual(roles.includes("admin") ? ["user", "group", "service_account"] : ["group"]);
@@ -52,14 +60,13 @@ test("guests and invalid resource scopes never query the directory", async () =>
   };
   const input = { query: "", tags: [], limit: 1 };
   expect(
-    (await searchAccounts(input, { actor: { kind: "user", user: { ...user, roles: ["guest"], profile: "guest" } }, locale: "de" }, list))
-      .ok,
+    (await searchAccounts(input, { authority: authorityOf({ ...user, roles: ["guest"], profile: "guest" }), locale: "de" }, list)).ok,
   ).toBe(false);
   expect(
     (
       await searchAccounts(
         { ...input, scope: { type: "accounts.group", id: "group" } },
-        { actor: { kind: "user", user }, locale: "en" },
+        { authority: authorityOf(user), locale: "en" },
         list,
       )
     ).ok,
@@ -69,39 +76,51 @@ test("guests and invalid resource scopes never query the directory", async () =>
 });
 
 test("directory descriptions stay inside the shared search contract", async () => {
-  const result = await searchAccounts(
-    { query: "team", tags: [], limit: 10 },
-    { actor: { kind: "user", user }, locale: "en" },
-    async () => ({
-      items: [
-        {
-          kind: "group",
-          group: {
-            id: "12345678-1234-4234-8234-123456789abc",
-            provider: "local",
-            name: "Team",
-            description: "x".repeat(4000),
-            gidnumber: null,
-            personalOwner: null,
-          },
+  const result = await searchAccounts({ query: "team", tags: [], limit: 10 }, { authority: authorityOf(user), locale: "en" }, async () => ({
+    items: [
+      {
+        kind: "group",
+        group: {
+          id: "12345678-1234-4234-8234-123456789abc",
+          provider: "local",
+          name: "Team",
+          description: "x".repeat(4000),
+          gidnumber: null,
+          personalOwner: null,
         },
-      ],
-      total: 1,
-      page: 1,
-      perPage: 10,
-      hasNext: false,
-    }),
-  );
+      },
+    ],
+    total: 1,
+    page: 1,
+    perPage: 10,
+    hasNext: false,
+  }));
   if (!result.ok) throw new Error("Expected result");
   expect(UniversalSearchDataSchema.safeParse(result.data.data).success).toBe(true);
   expect(result.data.data[0]?.preview).toHaveLength(2000);
   expect(result.data.data[0]?.links[0]?.href).toBe("/app/accounts/groups/12345678-1234-4234-8234-123456789abc");
 });
 
-test("a found service account opens where it lives now: its record, or the account list", () => {
-  const account = { id: "sa-1", name: "Export bot" };
-  expect(serviceAccountHref({ ...account, kind: "agent" })).toBe("/app/accounts/users/sa-1");
-  expect(serviceAccountHref({ ...account, kind: "standalone" })).toBe("/app/accounts/users/sa-1");
-  expect(serviceAccountHref({ ...account, kind: "resource_bound" })).toBe("/app/accounts/users/sa-1");
-  expect(serviceAccountHref({ ...account, kind: "code" })).toBe("/app/accounts/users?q=Export+bot");
+test("a call without a person says what is missing, in the language of the request, and never reads the directory", async () => {
+  const never = async () => {
+    throw new Error("The directory was read");
+  };
+  const input = { query: "", tags: [], limit: 1 };
+  expect(await searchAccounts(input, { locale: "en" }, never)).toEqual({
+    ok: false,
+    error: {
+      code: "ONLY_FOR_PEOPLE",
+      status: 400,
+      message: "The search in Accounts needs a person. Sign in as a person, or use an API key with all rights of a person.",
+    },
+  });
+  expect(await searchAccounts(input, { locale: "de" }, never)).toMatchObject({
+    error: { message: expect.stringContaining("Die Suche in Zugänge braucht eine Person.") },
+  });
+});
+
+test("a found service account opens where it lives now: its record, or the person's own page", () => {
+  for (const kind of ["agent", "standalone", "resource_bound"])
+    expect(serviceAccountHref({ id: "sa-1", kind })).toBe("/app/accounts/users/sa-1");
+  expect(serviceAccountHref({ id: "sa-1", kind: null })).toBe("/me/service-accounts");
 });
