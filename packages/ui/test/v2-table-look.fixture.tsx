@@ -1,13 +1,18 @@
-import type { JSX } from "solid-js";
+import { createSignal, type JSX, onMount } from "solid-js";
 import {
   Bar,
   Button,
+  Chip,
   type Column,
   ColumnMenu,
   createTableLayout,
+  Dialog,
   Dot,
   Group,
+  Icon,
+  List,
   Pane,
+  Row,
   Table,
   type TableGroup,
   type TableLayoutValue,
@@ -18,7 +23,9 @@ import {
 // Every form of the shared Table with the same made-up orders (src/v2/table-look.browser.test.ts): plain, with groups,
 // as a window over many rows, with personal columns, with boxes, with a "…" and every kind of control in its cells, as a
 // tree, inside a card, with rows that do nothing and as whole rows to choose. In each of them "b" is chosen and "d" is
-// open where the form can.
+// open where the form can. "amounts" holds money in two columns with sums in its group heads, "runs" many short groups
+// that scroll with the page. "amounts-dialog" holds the money table in a dialog; "amounts-nested" holds it in a row's
+// details, beside a list there and a popup in a cell.
 
 export type TableLook =
   | "plain"
@@ -34,7 +41,11 @@ export type TableLook =
   | "values"
   | "long-values"
   | "touch"
-  | "frozen";
+  | "frozen"
+  | "amounts"
+  | "runs"
+  | "amounts-dialog"
+  | "amounts-nested";
 
 type Order = { id: string; name: string; customer: string; state: string; amount: string; late: boolean };
 const orders: Order[] = [
@@ -103,6 +114,49 @@ const withControls: Column<Order>[] = [
   columns[3]!,
 ];
 
+/** Money in (a badge elsewhere), money out (the quiet variant) and a plain number, in turn. */
+const money = (row: Order) => {
+  const at = orders.findIndex((order) => order.id === row.id) % 3;
+  if (at === 0) return <Chip amount="in">+ 1,250.00 €</Chip>;
+  if (at === 1)
+    return (
+      <Chip amount="out" variant="mark">
+        − 532.30 €
+      </Chip>
+    );
+  return "80.00 €";
+};
+const amounts: Column<Order>[] = [
+  { title: "Order", cell: (row) => row.name, width: { min: 120, default: 200 }, rest: true },
+  { title: "Balance", cell: money, align: "end", width: { fixed: 160 } },
+  { title: "Customer", cell: (row) => row.customer, width: { fixed: 200 }, filter: "customer" },
+  { title: "Amount", cell: money, align: "end", width: { fixed: 160 } },
+];
+const summed = (row: Order): TableGroup => ({ ...group(row), meta: "1,200.00 €" });
+
+const flat = (label: string) => (
+  <Table
+    label={label}
+    rows={orders.slice(0, 3)}
+    rowKey={key}
+    columns={amounts.map(({ filter, ...column }) => column)}
+    phone={(row) => ({ lines: [row.name, row.customer], time: money(row) })}
+  />
+);
+/** A popup that opens from a cell and a list inside a cell or a row's details keep the badge. */
+const badge = () => <Chip amount="in">+ 9.00 €</Chip>;
+
+/** Opens after mount, as a person's press would: the server renders no open dialog. */
+const InDialog = () => {
+  const [open, setOpen] = createSignal(false);
+  onMount(() => setOpen(true));
+  return (
+    <Dialog open={open()} title="Order" wide onOpenChange={setOpen} foot={<Button>Close</Button>}>
+      {flat("In a dialog")}
+    </Dialog>
+  );
+};
+
 const Personal = (props: { initial?: TableLayoutValue }) => {
   const layout = createTableLayout<Order>({
     initial: props.initial,
@@ -168,6 +222,64 @@ const Controls = (props: { long?: boolean }) => (
 );
 
 const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
+  amounts: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={amounts}
+      open={open}
+      current="d"
+      group={summed}
+      sort={{ column: 1, direction: "ascending" }}
+      filters={() => (
+        <button type="button" class="k2-th-filter" aria-label="Filter">
+          <Icon name="filter" />
+        </button>
+      )}
+      phone={(row) => ({ lines: [row.name, row.customer], time: money(row) })}
+    />
+  ),
+  "amounts-dialog": () => <InDialog />,
+  "amounts-nested": () => (
+    <Table
+      label="Orders"
+      rows={orders.slice(0, 2)}
+      rowKey={key}
+      columns={[
+        { title: "Order", cell: (row: Order) => row.name, rest: true },
+        {
+          title: "Popup",
+          cell: () => (
+            <div popover="auto" id="from-cell">
+              {badge()}
+            </div>
+          ),
+        },
+        {
+          title: "List",
+          cell: () => (
+            <List label="In a cell">
+              <Row lines={["Deposit"]} end={badge()} />
+            </List>
+          ),
+        },
+      ]}
+      expand={{
+        open: "a",
+        content: () => (
+          <>
+            {flat("In the details")}
+            <List label="In the details, as a list">
+              <Row lines={["Deposit"]} end={badge()} />
+            </List>
+          </>
+        ),
+      }}
+      phone={(row) => ({ lines: [row.name, row.customer] })}
+    />
+  ),
+  runs: () => <Table label="Orders" rows={many.slice(0, 60)} rowKey={key} columns={columns} group={run} phone={phone} />,
   plain: () => <Table label="Orders" rows={orders} rowKey={key} columns={columns} open={open} current="d" phone={phone} />,
   groups: () => (
     <Table

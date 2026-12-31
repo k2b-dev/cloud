@@ -394,8 +394,9 @@ export default function SyncScreen(props: SyncScreenProps) {
                   },
                   {
                     title: t().actions,
-                    // the button, and beside it what became of the start: a chip and a second button
+                    // the button, and beside it what became of the start: a chip and a second button, under it without room
                     rest: true,
+                    wrap: true,
                     cell: (row) => <RunNow appId={row.appId} schedulerId={row.schedulerId} scheduleId={row.id} lastRunId={row.lastRunId} />,
                     drop: true,
                   },

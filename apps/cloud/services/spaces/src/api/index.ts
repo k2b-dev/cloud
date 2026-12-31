@@ -2574,12 +2574,15 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Create item",
       description:
-        "Create a new item (event, todo, or ticket). requestKey deduplicates identical retries by the same actor for 24 hours. A task deadline is YYYY-MM-DD (all-day, default) or an ISO date-time (timed); deadlineAllDay identifies date-only responses.",
+        "Create a new item (event, todo, or ticket). requestKey deduplicates identical retries by the same actor for 24 hours. A task deadline is YYYY-MM-DD (all-day, default) or an ISO date-time (timed); deadlineAllDay identifies date-only responses. With recurringEventId and recurrenceId the item takes the place of one event of a series; send the recurrence of the series as read with the event as expectedRecurrence. If the series repeats in another way or starts at another time by now, nothing is created and the answer is RECURRENCE_CONFLICT (409).",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceItemSchema, "Created item"),
         400: jsonResponse(ErrorResponseSchema, "Invalid request"),
-        409: jsonResponse(ErrorResponseSchema, "Occurrence or request-key conflict (IDEMPOTENCY_CONFLICT / CREATE_RESULT_GONE)"),
+        409: jsonResponse(
+          ErrorResponseSchema,
+          "Occurrence, repetition or request-key conflict (RECURRENCE_CONFLICT / IDEMPOTENCY_CONFLICT / CREATE_RESULT_GONE)",
+        ),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Space not found"),
       },
@@ -2696,13 +2699,15 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Spaces"],
       summary: "Split recurring item",
-      description: "Atomically split a recurring series and move future occurrence data to the new series.",
+      description:
+        "Atomically split a recurring series and move future occurrence data to the new series. recurrenceId names the event by its time in the series; send the recurrence of the series as read with it as expectedRecurrence. If the series repeats in another way or starts at another time by now, nothing changes and the answer is RECURRENCE_CONFLICT (409).",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceItemSchema, "Created recurring series"),
         400: jsonResponse(ErrorResponseSchema, "Invalid request"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Item or occurrence not found"),
+        409: jsonResponse(ErrorResponseSchema, "The series repeats in another way or starts at another time than expected"),
       },
     }),
     v("json", SplitRecurringItemSchema),
@@ -2737,13 +2742,14 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Delete events of a recurring item",
       description:
-        "Delete one event of a recurring series, or that event and all following ones, in one step. itemId is the series; recurrenceId is the original time of the event. Events changed on their own go with their date. A series with no event left is deleted. Deleting an event again changes nothing and answers removed false.",
+        "Delete one event of a recurring series, or that event and all following ones, in one step. itemId is the series; recurrenceId is the original time of the event. Events changed on their own go with their date. A series with no event left is deleted. Deleting an event again changes nothing and answers removed false. Send the recurrence of the series as read with the event as expectedRecurrence: if the series repeats in another way or starts at another time by now, nothing changes and the answer is RECURRENCE_CONFLICT (409).",
       ...requiresAuth,
       responses: {
         200: jsonResponse(RecurrenceRemovalSchema, "What was deleted"),
         400: jsonResponse(ErrorResponseSchema, "Invalid request"),
         403: jsonResponse(ErrorResponseSchema, "Access denied"),
         404: jsonResponse(ErrorResponseSchema, "Item or occurrence not found"),
+        409: jsonResponse(ErrorResponseSchema, "The series repeats in another way or starts at another time than expected"),
       },
     }),
     v("json", RemoveRecurrenceSchema),

@@ -1500,6 +1500,13 @@ const mutationError = <T>(result: Exclude<MutationResult<T>, { ok: true }>, cont
   return fail(localizeSpacesError(error, context.locale));
 };
 
+const REPETITION_CHANGED = {
+  ok: false,
+  status: 409,
+  code: "RECURRENCE_CONFLICT",
+  error: "Repetition changed; reload and review the current repetition",
+} as const;
+
 const itemMutationResult = async (result: MutationResult<SpaceItem>, summary: (item: SpaceItem) => string, context: SpaceCapability) => {
   if (!result.ok) return mutationError(result, context);
   const [item] = await spacesPublicResources.projectItems([result.data]);
@@ -2205,11 +2212,21 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
     );
   });
 
+type NamedOccurrence = NonNullable<z.infer<typeof ItemDeleteInputSchema>["occurrence"]>;
 /** The series an item delete with `occurrence` changes, named by itself or by a changed event of it. */
-const seriesOfOccurrence = async (item: SpaceItem, internalId: string, occurrence: { recurrenceId: string }) => {
-  if (item.recurrence) return internalId;
+const seriesOfOccurrence = async (
+  item: SpaceItem,
+  internalId: string,
+  occurrence: NamedOccurrence,
+  context: SpaceCapability,
+): Promise<Result<string>> => {
+  if (item.recurrence) return ok(internalId);
   const own = item.recurrenceId && Date.parse(item.recurrenceId) === Date.parse(occurrence.recurrenceId);
-  return own && item.recurringEventId ? spacesPublicResources.resolvePublicId("items", item.recurringEventId) : null;
+  const seriesId = own && item.recurringEventId ? await spacesPublicResources.resolvePublicId("items", item.recurringEventId) : null;
+  if (seriesId) return ok(seriesId);
+  // It was part of a series when somebody read it.
+  if (occurrence.expectedRecurrence) return mutationError(REPETITION_CHANGED, context);
+  return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
 };
 
 const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, context: SpaceCapability) =>
@@ -2218,29 +2235,29 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     if (!resolved.ok) return resolved;
     const { item, proof, internalId } = resolved.data;
     const t = spacesMessages(context.locale);
-    const series = seriesDeleteMessages(context.locale);
+    const words = seriesDeleteMessages(context.locale);
     const change = { access: context.authority, actor: spaceActivityActor(context) };
     const deleted = (summary: string) =>
       ok({ data: { itemId: input.itemId, deleted: true as const }, summary: boundedCapabilitySummary(summary) });
 
     if (input.occurrence) {
-      const seriesId = await seriesOfOccurrence(item, internalId, input.occurrence);
-      if (!seriesId) return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
+      const series = await seriesOfOccurrence(item, internalId, input.occurrence, context);
+      if (!series.ok) return series;
       // One event goes by its own title, which a changed one may have; read it before it is gone.
       const ownTitle =
         item.recurrence && input.occurrence.scope === "this"
           ? (await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: input.occurrence.recurrenceId }))
               ?.title
           : undefined;
-      const result = await authorizedSpace.removeRecurrence(proof, { id: seriesId, data: input.occurrence, ...change });
+      const result = await authorizedSpace.removeRecurrence(proof, { id: series.data, data: input.occurrence, ...change });
       if (!result.ok) return mutationError(result, context);
       const message = !result.data.removed
-        ? series.occurrenceAlreadyDeleted
+        ? words.occurrenceAlreadyDeleted
         : result.data.seriesDeleted && item.recurrence
-          ? series.deletedSeries
+          ? words.deletedSeries
           : input.occurrence.scope === "this"
-            ? series.deletedOccurrence
-            : series.deletedFollowing;
+            ? words.deletedOccurrence
+            : words.deletedFollowing;
       return deleted(message({ title: ownTitle ?? item.title }));
     }
 
@@ -2248,9 +2265,9 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     if (!result.ok) return mutationError(result, context);
     return deleted(
       item.recurrence
-        ? series.deletedSeries({ title: item.title })
+        ? words.deletedSeries({ title: item.title })
         : item.recurringEventId
-          ? series.deletedOccurrence({ title: item.title })
+          ? words.deletedOccurrence({ title: item.title })
           : t.deletedItem({ kind: isEvent(item) ? t.event : t.task, title: item.title }),
     );
   });
@@ -3477,10 +3494,7 @@ export const spacesCapabilities = defineCapabilities({
             : Promise.resolve(undefined),
         ]);
         if (input.expectedRecurrence !== undefined && !sameRecurrence(input.expectedRecurrence, resolved.data.item.recurrence, dateConfig))
-          return mutationError(
-            { ok: false, status: 409, code: "RECURRENCE_CONFLICT", error: "Repetition changed; reload and review the current repetition" },
-            context,
-          );
+          return mutationError(REPETITION_CHANGED, context);
         const allDay = input.allDay ?? resolved.data.item.allDay;
         const recurrence =
           input.recurrence === undefined
@@ -3586,7 +3600,7 @@ export const spacesCapabilities = defineCapabilities({
       target: "space",
       title: "Delete Space item",
       description:
-        "Permanently delete one task or event from a writable Space. The itemId of a repeating series without occurrence deletes every event of it. To delete one date or the rest of a series, pass occurrence with the event's recurrenceId from spaces.event.agenda; a request about one meeting on one day is scope this. A single event changed on its own deletes only itself.",
+        "Permanently delete one task or event from a writable Space. The itemId of a repeating series without occurrence deletes every event of it. To delete one date or the rest of a series, pass occurrence with the event's recurrenceId from spaces.event.agenda, and that entry's recurrence as expectedRecurrence; RECURRENCE_CONFLICT requires reading the events again. A request about one meeting on one day is scope this. A single event changed on its own deletes only itself.",
       input: ItemDeleteInputSchema,
       data: ItemDeleteDataSchema,
       destructive: true,
@@ -3597,8 +3611,12 @@ export const spacesCapabilities = defineCapabilities({
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
         const { item, internalId } = resolved.data;
-        if (input.occurrence && !(await seriesOfOccurrence(item, internalId, input.occurrence)))
-          return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
+        if (input.occurrence) {
+          const series = await seriesOfOccurrence(item, internalId, input.occurrence, context);
+          if (!series.ok) return series;
+          if (await spacesService.item.isRemovalOutdated({ id: series.data, data: input.occurrence }))
+            return mutationError(REPETITION_CHANGED, context);
+        }
         return ok({
           message: await reviewItemDelete(item, internalId, input.occurrence, context),
           details: [{ label: isEvent(resolved.data.item) ? t.event : t.task, value: resolved.data.item.title }],

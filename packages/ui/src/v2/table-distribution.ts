@@ -10,6 +10,8 @@ export type SizedColumn = {
   exact?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
+  /** Its cells hold two texts, so it gets more room while they stand beside each other (cell-pairs.ts). */
+  pair?: boolean;
 };
 
 /** Widths that people gave columns, by the column's id. */
@@ -19,6 +21,8 @@ export type Widths = Readonly<Record<string, number>>;
 export const OPEN_WIDTH: Width = { min: 52, default: 200 };
 /** The last column holds a row's button in many tables, so it never gets narrower than one can press. */
 export const LAST_MIN_PX = 52;
+/** The most a column gets for a second text beside the first. */
+const PAIR_PX = 160;
 
 /** A line moves a column unless the application fixes its width. A personal layout keeps only declared widths. */
 export const movable = (width: ColumnWidth | undefined, personal: boolean): Width | undefined =>
@@ -35,6 +39,7 @@ type Size = {
   min: number;
   saved: boolean;
   rest?: boolean;
+  pair?: boolean;
   grip: boolean;
 };
 
@@ -80,6 +85,22 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
     properties[`--k2-col-${index}`] =
       `clamp(${min}px, calc((100cqi - ${wanted}px)${shares > 1 ? ` / ${shares}` : ""}), ${Math.max(min, OPEN_WIDTH.default)}px)`;
 
+  // While two texts stand beside each other (`--k2-pair-on`, cell-pairs.ts), the columns that hold them share what the
+  // table has beyond the defaults of all columns, up to 160 px each. The column with the free width gets its share anyway.
+  // A width that a person gave a column stays as it is. It changes nothing for the others while there is room for all.
+  const pairs = columns.filter((column) => column.pair).length;
+  const growing = others.filter((column) => column.pair && !column.saved);
+  const declared = reserved + sum(columns, (column) => column.declared ?? Math.max(column.min, OPEN_WIDTH.default));
+  const taken = wanted + shares * OPEN_WIDTH.default;
+  const share = `(100cqi - ${declared}px) / ${pairs}`;
+  const room = columns.some((column) => column.saved) ? `min(${share}, (100cqi - ${taken}px) / ${growing.length})` : share;
+  const grow = () => {
+    for (const { index } of growing) {
+      const name = `--k2-col-${index}`;
+      properties[name] = `calc(${properties[name]} + var(--k2-pair-on, 0) * clamp(0px, ${room}, ${PAIR_PX}px))`;
+    }
+  };
+
   if (!personal) {
     for (const { index, want } of others) if (want !== undefined) properties[`--k2-col-${index}`] = `${want}px`;
     properties[`--k2-col-${target.index}`] = "auto";
@@ -91,6 +112,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
     const given = target.saved ? target.want : undefined;
     const kept = given === undefined ? least : given < least ? given : Math.max(least, Math.min(given, start - rest));
     properties["--k2-table-least"] = `${rest + kept}px`;
+    grow();
     return properties;
   }
 
@@ -103,13 +125,14 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
       properties[`--k2-col-${index}`] = min === want ? `${min}px` : `clamp(${min}px, calc(100cqi - ${total - want}px), ${want}px)`;
     total -= want - min;
   }
-  const taken = others.map((column) => ` - var(--k2-col-${column.index})`).join("");
-  properties[`--k2-col-${target.index}`] = `max(${target.min}px, calc(100cqi - ${reserved}px${taken}))`;
+  grow();
+  const beside = others.map((column) => ` - var(--k2-col-${column.index})`).join("");
+  properties[`--k2-col-${target.index}`] = `max(${target.min}px, calc(100cqi - ${reserved}px${beside}))`;
   return properties;
 }
 
 const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolean) =>
-  columns.map(({ id, width, rest, exact, from }, index) => {
+  columns.map(({ id, width, rest, exact, from, pair }, index) => {
     const saved = Object.hasOwn(widths, id) ? widths[id] : undefined;
     const declared = width && columnPx(width);
     const want = saved ?? declared;
@@ -124,6 +147,8 @@ const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolea
       grip: movable(width, personal) !== undefined,
       rest,
       exact,
+      // a width without a line to move is exact
+      pair: pair && movable(width, false) !== undefined,
       from: from ?? 0,
     };
   });

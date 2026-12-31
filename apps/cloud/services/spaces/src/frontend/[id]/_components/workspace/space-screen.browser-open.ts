@@ -8,6 +8,8 @@ export type OpenOptions = {
   failSearch?: boolean;
   /** Answers first; `undefined` falls through to the fixture's own answers. */
   api?: Api;
+  /** The language of the page; English without it. */
+  locale?: string;
 };
 
 /**
@@ -23,6 +25,7 @@ export const spaceOpener =
       now: SPACE_NOW,
       pageMenu: true,
       state,
+      locale: options.locale,
       api: async (url: URL, route: Route) => {
         const own = await options.api?.(url, route);
         if (own !== undefined) return own;

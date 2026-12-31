@@ -56,19 +56,21 @@ const paint = async (page: Page, lines: readonly Line[]): Promise<Rgb[][]> => {
 const same = (a: Rgb, b: Rgb) => a.every((value, at) => value === b[at]);
 
 // 40, 44 and 52 px are the heights rows have; 110 % is the browser's zoom, which gives a page so many pixels
-for (const [height, scale] of [
+for (const [height, scale, beside] of [
   [40, 1],
   [44, 1.1],
   [52, 1.5],
   [40, 1.5],
   [52, 1],
   [44, 2],
+  // two lines that stand beside each other
+  [40, 1, "beside"],
 ] as const)
   test(
-    `what a press reaches is what the pointer tints, in rows of ${height} px at ${Math.round(scale * 100)} % of the pixels`,
+    `what a press reaches is what the pointer tints, in rows of ${height} px${beside ? " with two texts in a line" : ""} at ${Math.round(scale * 100)} % of the pixels`,
     () =>
       within(
-        { scene: "heights", row: height },
+        beside ? { scene: "heights", row: 52, beside: true } : { scene: "heights", row: height },
         async (page) => {
           // the pointer's answer is there at once, so one picture per place is enough; the hint would stand in the pictures
           await page.addStyleTag({ content: "* { transition: none !important; } .k2-ui .k2-tip { display: none !important; }" });

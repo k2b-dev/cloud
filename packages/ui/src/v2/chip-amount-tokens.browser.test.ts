@@ -53,7 +53,8 @@ const markup = (locale: string, variant?: "mark" | "mixed" | "ledger") =>
   );
 
 // One amount column, as an app with the approved direction language draws it: money in as a badge, money out as a mark,
-// and a plain number, under each other in one table column and at the end of list rows. On the desktop the column also
+// and a plain number, under each other in one table column (where a table draws both without badge) and at the end of
+// list rows. On the desktop the column also
 // stands between two others; a phone table of three columns takes its phone form instead.
 const ledger = (wide: boolean) =>
   renderToString(() =>
@@ -160,7 +161,6 @@ for (const theme of ["light", "dark"])
                 const background = luminance(ground);
                 return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
               };
-              const mark = element.getAttribute("data-variant") === "mark";
               const arrow = getComputedStyle(element.querySelector(".k2-icon")!);
               return {
                 color: style.color,
@@ -168,24 +168,21 @@ for (const theme of ["light", "dark"])
                 background: style.backgroundColor,
                 weight: style.fontWeight,
                 rowWeight: getComputedStyle(element.closest("tr")!).fontWeight,
-                contrast: ratio(mark ? surface : style.backgroundColor),
-                arrowContrast: ratio(mark ? surface : arrow.backgroundColor),
+                contrast: ratio(surface),
                 circle: arrow.borderRadius,
               };
             }, direction);
             expect(found.color).toBe(found.expected);
             expect(found.contrast).toBeGreaterThanOrEqual(4.5);
-            expect(found.arrowContrast).toBeGreaterThanOrEqual(4.5);
             expect(found.weight).toBe(found.rowWeight);
             expect(found.weight).toBe("400");
-            if (variant === "mark") {
-              expect(found.background).toBe("rgba(0, 0, 0, 0)");
-              expect(Number.parseFloat(found.circle)).toBeGreaterThanOrEqual(10);
-            }
+            // a cell draws no badge and no circle, whatever the application writes (#7567)
+            expect(found.background).toBe("rgba(0, 0, 0, 0)");
+            expect(found.circle).toBe("0px");
             expect(await chip.ariaSnapshot()).toContain(direction === "in" ? 'img "incoming"' : 'img "outgoing"');
           }
           // the row's three looks: the name a step bolder (the table sets it, #7367), the quiet line under it and the
-          // amounts in the weight of the row; a badge and a mark look the same, and nothing else has words here
+          // amounts in the weight of the row, and nothing else has words here
           const looks = await page.locator("tbody tr").evaluate((row) => {
             const found: Record<string, string[]> = {};
             const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -223,7 +220,7 @@ test("the direction names follow the inherited German locale", async () => {
 });
 
 for (const theme of ["light", "dark"])
-  test(`${theme}: badge and mark share the primary baseline and centre their circles on the amount capitals`, async () => {
+  test(`${theme}: both amounts share the primary baseline and centre their arrows on the amount capitals`, async () => {
     const page = await open(theme, true, "mixed");
     try {
       const found = await page.locator("tbody tr").evaluate((row) => {
@@ -248,7 +245,6 @@ for (const theme of ["light", "dark"])
           const textCentre = y - context.measureText("H").actualBoundingBoxAscent / 2;
           const circle = chip.querySelector(".k2-icon")!.getBoundingClientRect();
           return {
-            mark: chip.getAttribute("data-variant") === "mark",
             baseline: y,
             circleOffset: Math.abs(circle.top + circle.height / 2 - textCentre),
             height: chip.getBoundingClientRect().height,
@@ -263,9 +259,9 @@ for (const theme of ["light", "dark"])
       for (const amount of found.amounts) {
         expect(Math.abs(amount.baseline - found.primary), JSON.stringify(found)).toBeLessThanOrEqual(1);
         expect(amount.circleOffset, JSON.stringify(amount)).toBeLessThanOrEqual(1);
-        expect(amount.height).toBe(amount.mark ? 20 : 32);
-        expect(amount.circleHeight).toBe(20);
-        expect(amount.circleWidth).toBe(20);
+        expect(amount.height).toBe(20);
+        expect(amount.circleHeight).toBe(14);
+        expect(amount.circleWidth).toBe(14);
       }
     } finally {
       await page.close();

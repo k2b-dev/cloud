@@ -30,6 +30,8 @@ export type CellsLook = {
   locale?: "en" | "de";
   /** Height of the rows: 40 px with one line, 44 with a mark, 52 with two lines. */
   row?: 40 | 44 | 52;
+  /** The two lines of a row of 52 px may stand beside each other where there is room; its rows are 40 px then. */
+  beside?: boolean;
   count?: number;
   /** The app builds its columns anew with every state. */
   rebuilt?: boolean;
@@ -124,7 +126,13 @@ export const CellsFixture = (props: CellsLook) => {
       width: { min: 140, default: 240 },
       rest: true,
     },
-    { title: "Customer", cell: (row) => row.customer, width: { min: 120, default: 180 } },
+    // text that wraps keeps two lines under each other
+    {
+      title: "Customer",
+      cell: (row) => row.customer,
+      width: { min: 120, default: 180 },
+      ...(props.row === 52 && !props.beside ? { wrap: true } : {}),
+    },
   ];
   const decision: TableColumn<Order> = {
     title: "Decision",
