@@ -22,6 +22,7 @@ import { grantBaseAccess } from "./access";
 import { testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
+import { runTransfer } from "./transfer-jobs";
 
 // A person begins an upload with one sign-in and goes on with another, as they really do it: every request goes through
 // the public routes of Core with a real session or API key.
@@ -161,6 +162,21 @@ describe("A Grids upload and the sign-ins of a person", () => {
       }),
     );
   const refused = { status: 403, body: { code: "STREAM_DENIED" } };
+  const api = new Hono<AuthContext>().route("/api/grids", gridsApi);
+  /** A request to the API of Grids. */
+  const call = async (by: SignIn, method: string, path: string, body?: object) =>
+    answerOf(
+      await api.request(`https://cloud.example.test/api/grids${path}`, {
+        method,
+        headers: {
+          ...by,
+          origin: "https://cloud.example.test",
+          ...(body instanceof Uint8Array ? {} : { "content-type": "application/json" }),
+        },
+        ...(body === undefined ? {} : { body: body instanceof Uint8Array ? new Blob([new Uint8Array(body)]) : JSON.stringify(body) }),
+      }),
+    );
+  const Row = z.looseObject({ id: z.string() });
   /** The files that the base knows. Bytes of a write that lost the race are not one of them, and the file sweep removes them. */
   const uploadsOf = async (baseId: string) => (await sql`SELECT id FROM grids.file_uploads WHERE base_id = ${baseId}::uuid`).length;
   const filesOf = async (baseId: string) => (await must(await openEngine(baseId)).store.query("SELECT sha256 FROM grids_files")).length;
@@ -235,6 +251,32 @@ describe("A Grids upload and the sign-ins of a person", () => {
         const save = (by: SignIn) => act(by, "record.create", base, crypto.randomUUID(), { table: "entry", values: { scan: file.ref } });
         for (const by of [ben.browser, anna.alone]) expect(await save(by)).toMatchObject({ status: 403, body: { code: "FILE_UNCLAIMED" } });
         expect((await save(saves)).status).toBe(200);
+      }
+    },
+    60_000,
+  );
+
+  uploadTest(
+    "two keys upload the same bytes for two records: both are saved, whoever saves first, and a third record gets nothing",
+    async () => {
+      const { first: other } = await anna.replaced();
+      for (const second of [anna.key, other]) {
+        const base = await newBase();
+        const upload = async (by: SignIn) => {
+          const { stream } = await prepare(by, base, crypto.randomUUID());
+          return Stored.parse((await transfer(by, "write", stream.id)).body).data.file.ref;
+        };
+        const scan = await upload(anna.key);
+        expect(await upload(other)).toBe(scan);
+        const records = `/bases/${base}/tables/entry/records`;
+        const { body } = await call(anna.browser, "POST", records, { values: {} });
+        const { record } = z.looseObject({ record: z.looseObject({ id: z.number(), revision: z.number() }) }).parse(body);
+        // The browser changes a record, and one of the keys creates the other one.
+        const change = { revision: record.revision, values: { scan } };
+        expect((await call(anna.browser, "PATCH", `${records}/${record.id}`, change)).status).toBe(200);
+        expect((await call(second, "POST", records, { values: { scan } })).status).toBe(200);
+        for (const by of [anna.browser, anna.key, other])
+          expect(await call(by, "POST", records, { values: { scan } })).toMatchObject({ status: 403, body: { code: "FILE_UNCLAIMED" } });
       }
     },
     60_000,
@@ -345,20 +387,6 @@ describe("A Grids upload and the sign-ins of a person", () => {
     "an import, a saved query and a hold go on in the other sign-in through the API of Grids",
     async () => {
       const base = await newBase();
-      const api = new Hono<AuthContext>().route("/api/grids", gridsApi);
-      const call = async (by: SignIn, method: string, path: string, body?: object) =>
-        answerOf(
-          await api.request(`https://cloud.example.test/api/grids${path}`, {
-            method,
-            headers: {
-              ...by,
-              origin: "https://cloud.example.test",
-              ...(body instanceof Uint8Array ? {} : { "content-type": "application/json" }),
-            },
-            ...(body === undefined ? {} : { body: body instanceof Uint8Array ? new Blob([new Uint8Array(body)]) : JSON.stringify(body) }),
-          }),
-        );
-      const Row = z.looseObject({ id: z.string() });
       for (const [begins, goesOn] of [
         [anna.key, anna.browser],
         [anna.browser, anna.key],
@@ -379,6 +407,81 @@ describe("A Grids upload and the sign-ins of a person", () => {
         for (const by of [begins, goesOn]) expect((await call(by, "POST", `/bases/${base}/retention/holds`, hold)).status).toBe(200);
         for (const by of [begins, goesOn])
           expect((await call(by, "DELETE", `/bases/${base}/retention/holds/${hold.id}`, release)).status).toBe(200);
+      }
+    },
+    60_000,
+  );
+
+  /** The account of another base, with Read at `base` and a key for each of the limits. */
+  const visitor = async (base: string, ...limits: (string[] | null)[]) => {
+    const account = must(
+      await serviceAccounts.createResourceBound({ name: "Scale", appId: "grids", resourceType: "base", resourceId: await newBase() }),
+    );
+    const principal = { type: "service_account" as const, serviceAccountId: account.id };
+    must(await grantBaseAccess({ baseId: base, principal, permission: "read", caller: anna.identity }));
+    const signIns: SignIn[] = [];
+    for (const scopes of limits) {
+      const { token } = must(await serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Scale", scopes }));
+      signIns.push({ authorization: `Bearer ${token}` });
+    }
+    return signIns;
+  };
+
+  uploadTest(
+    "with Read at a base, a sign-in that only reads sees and downloads an export, and one that may write also starts, retries and cancels it",
+    async () => {
+      const base = await newBase();
+      const [reads, writes] = (await visitor(base, ["read"], ["read", "write"])) as [SignIn, SignIn];
+      const [full] = (await visitor(base, null)) as [SignIn];
+      const start = (by: SignIn) => call(by, "POST", "/transfers", { kind: "export", key: crypto.randomUUID(), baseId: base });
+      expect((await call(reads, "GET", `/bases/${base}`)).status).toBe(200);
+      expect(await start(reads)).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+      for (const [by, sees] of [
+        [writes, reads],
+        [full, full],
+      ] as const) {
+        const started = await start(by);
+        expect(started.status).toBe(200);
+        const transferPath = `/transfers/${Row.parse(started.body).id}`;
+        for (const step of ["cancel", "retry"]) {
+          expect((await call(reads, "POST", `${transferPath}/${step}`)).status).toBe(403);
+          expect((await call(by, "POST", `${transferPath}/${step}`)).status).toBe(200);
+        }
+        const { id } = Row.parse(started.body);
+        await runTransfer(id, 2, { signal: new AbortController().signal, heartbeat: async () => {} });
+        expect(await call(sees, "GET", transferPath)).toMatchObject({ status: 200, body: { id, status: "ready" } });
+        expect(JSON.stringify((await call(sees, "GET", "/transfers")).body)).toContain(id);
+        const file = await api.request(`https://cloud.example.test/api/grids${transferPath}/download`, { headers: sees });
+        expect(file.status).toBe(200);
+        expect((await file.arrayBuffer()).byteLength).toBeGreaterThan(0);
+      }
+    },
+    60_000,
+  );
+
+  uploadTest(
+    "with Read at a base, a sign-in that only reads runs queries and reads holds, and only one that may write saves a query",
+    async () => {
+      const base = await newBase();
+      const closed = await newBase();
+      const [reads, writes] = (await visitor(base, ["read"], ["read", "write"])) as [SignIn, SignIn];
+      const [full] = (await visitor(base, null)) as [SignIn];
+      for (const by of [reads, writes, full]) {
+        expect((await call(by, "GET", `/bases/${base}/retention/holds`)).status).toBe(200);
+        expect((await call(by, "GET", `/bases/${closed}/retention/holds`)).status).toBe(404);
+        expect((await call(by, "POST", `/bases/${base}/sql`, { sql: "SELECT scan FROM entry" })).status).toBe(200);
+        expect((await call(by, "GET", `/bases/${base}/sql/saved`)).status).toBe(200);
+        const allowed = by === reads ? 403 : 200;
+        const saved = await call(by, "POST", `/bases/${base}/sql/saved`, { name: "Mine", sql: "SELECT 1" });
+        expect(saved.status).toBe(allowed);
+        if (allowed === 403) continue;
+        const query = `/bases/${base}/sql/saved/${Row.parse(saved.body).id}`;
+        for (const [method, body] of [["PATCH", { name: "Other" }], ["DELETE"]] as const) {
+          expect((await call(reads, method, query, body)).status).toBe(403);
+          expect((await call(by, method, query, body)).status).toBe(200);
+        }
+        const hold = { id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" };
+        expect((await call(by, "POST", `/bases/${base}/retention/holds`, hold)).status).toBe(403);
       }
     },
     60_000,

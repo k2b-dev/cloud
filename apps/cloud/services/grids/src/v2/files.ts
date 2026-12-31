@@ -385,12 +385,16 @@ export async function checkFileRefs(
     const redeemed = keys.filter((_, index) => held[index]);
     let unclaimed = fresh.filter((_, index) => !held[index]);
     if (unclaimed.length && ctx.own) {
-      // A person sets in the browser what their program uploaded, and the other way round.
+      // A person sets in the browser what their program uploaded, and the other way round. A field uses up one upload:
+      // the same bytes from a second sign-in wait for another record.
       const others = (await ctx.own()).filter((id) => id !== ctx.actor);
-      const theirs = unclaimed.flatMap((entry) => others.flatMap((id) => keysOf([entry], id)));
-      const found = theirs.length ? await heldOf(theirs) : [];
-      redeemed.push(...theirs.filter((_, index) => found[index]));
-      unclaimed = unclaimed.filter((_, n) => !found.slice(n * others.length, (n + 1) * others.length).some(Boolean));
+      const theirs = unclaimed.map((entry) => others.flatMap((id) => keysOf([entry], id)));
+      const wanted = theirs.flat();
+      const answers = wanted.length ? await heldOf(wanted) : [];
+      const found = new Set(wanted.filter((_, index) => answers[index]));
+      const used = theirs.map((candidates) => candidates.find((key) => found.has(key)));
+      redeemed.push(...used.filter((key) => key !== undefined));
+      unclaimed = unclaimed.filter((_, index) => used[index] === undefined);
     }
     if (unclaimed[0])
       return fail({ code: "FILE_UNCLAIMED", message: `${unclaimed[0].field} names a file that was not uploaded for it.`, status: 403 });
