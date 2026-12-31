@@ -16,6 +16,7 @@ export type AiCatalogFixtureState =
   | "unreachable"
   | "badkey"
   | "modeldraft"
+  | "modelpaused"
   | "detailfail"
   | "detailempty"
   | "listempty"
@@ -155,6 +156,15 @@ export const classesFixture = (input: AiFixtureInput): AiClassesData => {
   };
 };
 
+const pausedGrant = {
+  id: "55555555-5555-4555-8555-555555555555",
+  principal: { type: "service_account" as const, serviceAccountId: "66666666-6666-4666-8666-666666666666" },
+  displayName: "Nachtlauf",
+  permission: "read" as const,
+  createdAt: "2026-10-02T09:00:00.000Z",
+  atRest: true as const,
+};
+
 export const providersFixture = (input: AiFixtureInput): AiProvidersData => {
   const catalog = catalogFor(input.state);
   const { overview, index } = indexOf(catalog);
@@ -171,13 +181,14 @@ export const providersFixture = (input: AiFixtureInput): AiProvidersData => {
             {
               id: "44444444-4444-4444-8444-444444444444",
               principal:
-                input.state === "modeldraft"
+                input.state === "modeldraft" || input.state === "modelpaused"
                   ? { type: "user" as const, userId: "33333333-3333-4333-8333-333333333333" }
                   : { type: "authenticated" as const },
-              displayName: input.state === "modeldraft" ? "Jona Beispiel" : undefined,
+              displayName: input.state === "modeldraft" || input.state === "modelpaused" ? "Jona Beispiel" : undefined,
               permission: "read" as const,
               createdAt: "2026-10-02T09:00:00.000Z",
             },
+            ...(input.state === "modelpaused" ? [pausedGrant] : []),
           ],
           revision: 1,
         },

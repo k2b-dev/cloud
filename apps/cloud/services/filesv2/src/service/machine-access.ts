@@ -403,7 +403,7 @@ export async function grantStorage(
   if (principal.type === "service_account") {
     const account = await serviceAccounts.get({ id: principal.serviceAccountId });
     if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-      throw new FilesError("forbidden", 403);
+      throw new FilesError("account_not_shareable", 403);
   } else if (principal.type !== "user" && principal.type !== "group") throw new FilesError("forbidden", 403);
   const id = await sql.begin(async (tx) => {
     if (!(await lockAccessMutationAuthority({ subject: filesSubject(actor), principal }, tx))) throw new FilesError("forbidden", 403);
@@ -425,11 +425,11 @@ export async function grantStorage(
     >`SELECT a.id FROM filesv2.storage_access s JOIN auth.access a ON a.id=s.access_id WHERE s.base_id=${baseId}::uuid AND s.path=${path} AND ${match} FOR UPDATE OF s,a`;
     if (existing) {
       const changed = await updateAccess({ id: existing.id, permission }, tx);
-      if (!changed.ok) throw new FilesError("invalid_configuration", 400);
+      if (!changed.ok) throw new FilesError("grant_refused", 400);
       return existing.id;
     }
     const result = await createAccess({ principal, permission }, tx);
-    if (!result.ok) throw new FilesError("invalid_configuration", 400);
+    if (!result.ok) throw new FilesError("grant_refused", 400);
     await tx`INSERT INTO filesv2.storage_access(base_id,path,access_id) VALUES(${baseId}::uuid,${path},${result.data.id}::uuid)`;
     return result.data.id;
   });

@@ -4,6 +4,7 @@ import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contra
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
 import {
+  accessAtRest,
   buildAccessPrincipalCondition,
   createAccess,
   deleteAccess,
@@ -85,6 +86,8 @@ export type AiSkillAccess = {
   avatarHash?: string | null;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
+  /** The person who owns this account does not manage the Skill through the entry's basis now, so it gives nothing until they do. */
+  atRest?: true;
   createdAt: string;
 };
 
@@ -150,6 +153,7 @@ type SkillAccessRow = {
   display_name: string | null;
   avatar_hash: string | null;
   service_account_kind: ServiceAccountKind | null;
+  at_rest: boolean;
 };
 
 type SkillSummaryRow = Pick<SkillRow, "id" | "short_id" | "name" | "description" | "revision" | "created_at" | "updated_at"> & {
@@ -449,17 +453,17 @@ const requireSkill = async (
 // Transaction callers need grant state only; presentation may use other connections and registry I/O.
 const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillAccess[]> => {
   const rows = await db<SkillAccessRow[]>`
-    SELECT skill_access.short_id, access.user_id, access.group_id, access.service_account_id, access.authenticated_only,
-           access.permission, access.created_at,
+    SELECT skill_access.short_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only,
+           a.permission, a.created_at, ${accessAtRest()} AS at_rest,
            COALESCE(NULLIF(users.display_name, ''), users.uid, groups.name) AS display_name,
            users.avatar_hash, service_accounts.kind AS service_account_kind
     FROM ai.skill_access skill_access
-    JOIN auth.access access ON access.id = skill_access.access_id
-    LEFT JOIN auth.users users ON users.id = access.user_id
-    LEFT JOIN auth.groups groups ON groups.id = access.group_id
-    LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = access.service_account_id
+    JOIN auth.access a ON a.id = skill_access.access_id
+    LEFT JOIN auth.users users ON users.id = a.user_id
+    LEFT JOIN auth.groups groups ON groups.id = a.group_id
+    LEFT JOIN auth.service_accounts service_accounts ON service_accounts.id = a.service_account_id
     WHERE skill_access.skill_id = ${skillId}::uuid
-    ORDER BY access.created_at, access.id
+    ORDER BY a.created_at, a.id
   `;
   return rows.map((row) => ({
     id: row.short_id,
@@ -477,6 +481,7 @@ const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillA
     displayName: row.display_name ?? undefined,
     ...(row.user_id ? { avatarHash: row.avatar_hash } : {}),
     serviceAccountKind: row.service_account_kind ?? undefined,
+    ...(row.at_rest ? { atRest: true as const } : {}),
     createdAt: iso(row.created_at),
   }));
 };

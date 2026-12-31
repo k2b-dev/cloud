@@ -898,10 +898,6 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       "an account of an object": () =>
         addAccountOf({ kind: "resource_bound", app_id: "demo", resource_type: "item", resource_id: `item-${++count}` }),
       "an account of the organization": () => addAccountOf({ kind: "standalone" }),
-      "the account of an application": () => {
-        const app = `demo-${++count}`;
-        return addAccountOf({ kind: "resource_bound", app_id: app, resource_type: "cloud.app", resource_id: app });
-      },
       "the account of a Code": async () => (await insertCodeAccount(`demo.item:${crypto.randomUUID()}`)).id,
     };
 
@@ -944,6 +940,17 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         const id = await share(thing, { serviceAccountId: account }, level);
         expect(await levelOf(thing, account)).toBe(level);
         expect((await getAccess({ id }))?.atRest).toBeUndefined();
+      }
+    });
+
+    test("gives the account with which an app signs in nothing", async () => {
+      const app = `demo-${++count}`;
+      const account = await addAccountOf({ kind: "resource_bound", app_id: app, resource_type: "cloud.app", resource_id: app });
+      for (const level of ["read", "write"] as const) {
+        const thing: Thing = { ids: [] };
+        const id = await share(thing, { serviceAccountId: account }, level);
+        expect(await levelOf(thing, account)).toBe("none");
+        expect(await getAccess({ id })).toMatchObject({ permission: level, atRest: true });
       }
     });
 

@@ -57,8 +57,8 @@ export const aiQuotas = {
     );
     // A limit is an entry of the settings and no grant, so it needs no basis: it limits an account whoever owns it. That is why
     // the account is compared here, and only with the settings. The settings refuse a public limit.
-    const serviceAccountId = sql`NULLIF(g->'principal'->>'serviceAccountId','')::uuid`;
     const matches = () => {
+      const serviceAccountId = sql`NULLIF(g->'principal'->>'serviceAccountId','')::uuid`;
       const { user, group, authenticated } = buildAccessPrincipalTierConditions({
         subject,
         columns: {

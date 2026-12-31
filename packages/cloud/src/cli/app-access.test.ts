@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { accessMessages } from "../access/messages";
 import type { AccessEntry } from "../contracts/shared";
 import type { AppAccessSnapshot } from "../services/app-access-management";
 import { createAppAccessCommands } from "./app-access";
@@ -87,6 +88,53 @@ test("use/manage flags become read/admin only at the transport boundary", async 
     await expect(mod().run(ctx)).rejects.toThrow();
     expect(requests).toHaveLength(0);
   }
+});
+
+test("the list says when an entry does not count now", async () => {
+  const resting: AccessEntry = {
+    id: "33333333-3333-4333-8333-333333333333",
+    principal: { type: "service_account", serviceAccountId: "44444444-4444-4444-8444-444444444444" },
+    displayName: "Night script",
+    permission: "read",
+    atRest: true,
+    createdAt: "2026-01-01T00:00:00Z",
+  };
+  const listed = async (entries: AccessEntry[], locale = "en", flags = {}) => {
+    const { ctx, output } = context(["access", "list"], flags, () => Response.json({ ...snapshot, entries }));
+    ctx.options.output = "text";
+    ctx.options.locale = locale;
+    await mod().run(ctx);
+    return output;
+  };
+  const [rows, note] = await listed([entry, resting]);
+  expect(rows).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
+  // The page shows the same sentence.
+  expect(note).toBe(accessMessages.resolve(["en"]).t.atRest);
+  expect((await listed([entry, resting], "de")).at(-1)).toBe(accessMessages.resolve(["de"]).t.atRest);
+  expect(await listed([entry])).toHaveLength(1);
+  // The sentence belongs to a row: without one that is paused, it does not stand there.
+  const hidden: AccessEntry = { ...resting, serviceAccountKind: "resource_bound" };
+  const [without, ...rest] = await listed([entry, hidden]);
+  expect(without).toHaveLength(1);
+  expect(rest).toEqual([]);
+  const all = await listed([entry, hidden], "en", { "include-service-accounts": true });
+  expect(all[0]).toMatchObject([{ permission: "admin" }, { principal: "Night script", permission: "read (paused)" }]);
+  expect(all[1]).toBe(accessMessages.resolve(["en"]).t.atRest);
+});
+
+test("set adds a paused service account again instead of only changing its level", async () => {
+  const principal = { type: "service_account" as const, serviceAccountId: "44444444-4444-4444-8444-444444444444" };
+  const resting: AccessEntry = { ...entry, principal, permission: "read", atRest: true };
+  const { ctx, requests } = context(
+    ["access", "set"],
+    { "service-account": principal.serviceAccountId, permission: "use" },
+    (_path, init) =>
+      Response.json(
+        init?.method === "POST" ? { entry: { ...resting, atRest: undefined }, canUse: true } : { ...snapshot, entries: [resting] },
+      ),
+  );
+  await mod().run(ctx);
+  expect(JSON.parse(String(requests.at(-1)?.init?.body))).toEqual({ action: "grant", principal, permission: "read" });
 });
 
 test("set reuses existing grants and revoke retains the shared confirmation guard", async () => {

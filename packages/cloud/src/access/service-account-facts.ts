@@ -7,6 +7,9 @@ import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, S
  */
 type AccountFacts = {
   kind?: ServiceAccountKind | null;
+  appId?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
   owner?: ServiceAccountOwner;
   access?: ServiceAccountAccess;
   managedBy?: ServiceAccountManager | null;
@@ -23,6 +26,14 @@ export const isCodeAccount = (account: AccountFacts): boolean =>
 export const usesOwnerRights = (account: AccountFacts): boolean =>
   account.access === undefined ? account.kind === "user_delegated" : account.access === "owner";
 
+/**
+ * The person whose current rights this account uses, such as the account of a personal key or of a personal agent, or
+ * null for an account with rights of its own. The facts alone say it: the database fills them for every account, while
+ * the older `kind` and `delegatedUserId` stay empty for an account that Cloud keeps for a person.
+ */
+export const actsForPersonId = (account: Pick<AccountFacts, "owner" | "access">): string | null =>
+  account.access === "owner" && account.owner?.kind === "person" ? account.owner.userId : null;
+
 /** A person gave this account rights of its own: it reaches only what this person shared with it, and what is public. */
 export const isOwnAccountOfPerson = (account: Pick<AccountFacts, "owner" | "access">): boolean =>
   account.owner?.kind === "person" && account.access === "own";
@@ -32,3 +43,14 @@ export const isOrganizationAccount = (account: AccountFacts): boolean =>
   account.owner === undefined || account.managedBy === undefined
     ? account.kind === "standalone" || account.kind === "agent"
     : account.owner.kind === "organization" && account.managedBy === null && !isCodeAccount(account);
+
+/**
+ * An app itself signs in with this account; an app can have several. The Code of an app is not one, although it belongs to
+ * the app too. `signInAccountOfAppSql()` asks the same in a query.
+ */
+export const isSignInAccountOfApp = (account: AccountFacts): boolean =>
+  account.resourceType === "cloud.app" && account.resourceId === account.appId;
+
+/** Belongs to one object or to an app, and ends with it. The account of a Code has rules of its own, so it is not one. */
+export const isAccountOfObject = (account: AccountFacts): boolean =>
+  !isCodeAccount(account) && (account.owner === undefined ? account.kind === "resource_bound" : account.owner.kind === "resource");
