@@ -51,6 +51,7 @@ import {
 import { ActionButton, Button, CopyButton } from "./button";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
+import { holdsContent } from "./holds-content";
 import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
@@ -1300,7 +1301,7 @@ export const Row = (incoming: RowProps) => {
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
       data-beside={props.action && props.actionBeside ? "" : undefined}
-      data-marks={marks() !== undefined ? "" : undefined}
+      data-marks={holdsContent(marks) ? "" : undefined}
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
       data-end={end() !== undefined || props.action ? "" : undefined}
@@ -1542,7 +1543,7 @@ export const Row = (incoming: RowProps) => {
           {end()}
         </span>
       </Show>
-      <Show when={marks() !== undefined}>
+      <Show when={holdsContent(marks)}>
         <span class="k2-row-marks">{marks()}</span>
       </Show>
       <Show when={states() !== undefined}>
@@ -2217,7 +2218,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         lead={shape.form?.avatar && !selection() ? "avatar" : shape.form?.mark ? "mark" : undefined}
         selection={!!selection()}
         time={time() !== undefined}
-        marks={marks() === undefined ? false : marks}
+        marks={holdsContent(marks) ? marks : false}
       />
     );
   };
