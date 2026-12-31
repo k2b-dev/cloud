@@ -77,7 +77,7 @@ The working surface of an app: one per screen.
 - `head`: a `Bar` across the main column (56 px; a standalone phone
   navigation row with a sidebar is 44 px).
 - `top`: the page as a whole across every column, under the head and
-  above a list and its open detail alike (a mirror's figure, its last sync
+  above a list and its open detail alike (a mirror's last sync
   and its exceptions; a `Band` or a port's `Canvas`). It keeps its place
   when a detail opens or closes; a line parts it from the columns. On the
   phone it scrolls away with the list and gives way while a detail is the
@@ -307,7 +307,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   `closeSide(event.currentTarget)` or pass a ref inside the context column.
   This leaves a column beside the main pane in place.
 - A detail that grows on a large screen is the same part: under the
-  detail's one `head` (and what spans both, such as a hero band), a
+  detail's one `head` (and what spans both, such as a `Cover`), a
   `Pane.Split` of what it is (a `Pane`) and who and what happened (a `Pane
   side`, `width={{ min: 280, default: 320 }}`). It stands in two columns
   from 720 px of the detail (a window of ~1680 px beside a list of 640 px)
@@ -447,7 +447,7 @@ cuts, from its start, until the fold takes over.
 
 A block of free height with one line below. `tone`: `note`, `ai`, `yours`,
 `bad`, `warn`, `app` (the app's tint, for the one statement that belongs to
-it, such as a hero without a picture above it) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
+it, such as the name of a place without a `Cover`) (meaning only). Holds `Text`, `Row`, `Prose`, `Tiles`,
 fields. An email message in a reader is one `Band`; chat bubbles follow `conversations.tsx`. `print`: the band alone prints,
 without the page around it and without a script, such as a legal text.
 
@@ -475,16 +475,16 @@ never links. Put the destination on `Cells.Cell href`, not on its state.
 
 ### Figures
 
-The head of a page whose question is a number ("311 server errors",
-"192 accounts"): `value`, `label` and `meta` (under it), `tone="app"`,
-`trend` ([bar geometry](look.md#1-leading-figures), `label` between `from` and `to` under
+The head of a page that people open [to read this number](rules.md#numbers-above-a-list),
+such as "€48,310.20", the balance of an account:
+`value`, `label` and `meta` (under it), `tone="app"`,
+`trend` ([bar geometry](look.md#1-figures), `label` between `from` and `to` under
 them, `status`), `figures`
 (up to three `{ label, value, unit?, status?, link?, wide? }` at the end,
 24 px each side of a line; `wide` leaves in a pane under 1180 px; in a
 pane under 600 px the rest share equal columns under the main figure; a
 value too long for its column breaks between its words, the state's dot
-before the first). Only where the figure answers
-the page's question, once per screen, at the top; never decoration.
+before the first). Once per page, at the top.
 `href` and `onNavigate` on `Figures` or a side figure make the number a quiet
 “›” target. A side figure with `status` stays plain. A number's `href` takes
 precedence over a separate `link`, so a target appears only once.
@@ -496,7 +496,7 @@ Linked words shorten with an ellipsis before the chevron; the full value stays i
 `loading` moves nothing, as what is there keeps its room unseen (value,
 unit, dot, link, history); a value not there yet (`""`, also `meta=""`) is
 a short bar of its line. Values that come or change may take more room, as
-any text. A refresh after the first render is said once ("Accounts: Loading…").
+any text. A refresh after the first render is said once ("Account balance: Loading…").
 
 `Figures.List` (`figures`, `label`, `loading`) is the figures alone, for a statement
 a ported screen draws in its `Canvas`: put it at the end of that row.
@@ -1323,7 +1323,7 @@ cut mid-word: give their column room, wrap or drop a lesser column.
 `type`: `meta` 12/16, `row` 13/20 (default), `body` 14/20, `lead` 18/24.
 `weight` (`"strong"` 600, `"medium"` 500 for a state or amount that stands
 out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
-`app`: the app's ink at 4.5:1, such as the hero's state), `href`
+`app`: the app's ink at 4.5:1, for what belongs to the app), `href`
 (underlined words that lead somewhere; blue is only for the main action),
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
@@ -2313,7 +2313,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   a lead with `status` stays plain. A fact's `href` links its value, named by the
   complete fact. Facts that wrap out of sight leave the tab order after
   mount. Omit links for state words or targets already shown on this page.
-  `lead` (the one statement, "7 unread"; cut with "…"
+  `lead` (the one statement, "Synced 09:42", not a
+  [count](rules.md#numbers-above-a-list); cut with "…"
   first where it does not fit, its whole words as a hint on hover),
   `status` (`ok`, `warn`, `bad`: the sign of the state before the lead in
   its colour, a check, a circle with "!", a triangle; the lead says it in
@@ -2360,8 +2361,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   head itself is hidden unless it holds a search, which stays as its symbol.
   In an `Inline` with a chip (a folder's sharing) the path behaves the same,
   and on the phone it gives way there too while the chip stays.
-  A head whose start holds only a quiet `Text` (a list's count, "12
-  Groups") beside its search gives way on the phone in the same way.
+  A head whose start holds only a quiet `Text` beside its search gives way
+  on the phone in the same way.
 - `Steps`: `label`, `items: { label, meta?, href?, onNavigate?, state: "done" | "now" |
   "next" | "partial" | "late" | "ended" | "failed" | "skipped" }[]`,
   `vertical?`; a way of a few steps, such as a delivery's way inside its

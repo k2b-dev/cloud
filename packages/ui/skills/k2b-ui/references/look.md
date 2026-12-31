@@ -18,7 +18,6 @@ Top three:   1. <the one thing that matters today>
              2. <second>
              3. <third>
 Secondary:   <what can wait, fold or move to the detail>
-Leading figure, if useful: <question answered>
 Eye path:    <first> → <second> → <third>
 390 px:      <what the phone shows, in order>
 1024 px:     <what gives way: drawer, dropped columns, context below>
@@ -60,10 +59,9 @@ Apply the [review checklist](gold.md#review-checklist) at all four widths.
 
 ## The rules
 
-### 1. Leading figures
+### 1. Figures
 
-Use [the screen rules](rules.md#before-building-a-screen) to decide whether
-a leading figure belongs. Omit it when the work itself is the main content.
+First check [whether the page takes one](rules.md#numbers-above-a-list).
 
 `Figures` uses 600 30/34 with −0.01em tracking. The label uses body
 type at 400 14/20. Its `Spark` is 56 px tall with 6 px bars, 3 px gaps
@@ -90,8 +88,8 @@ rows too. Never wrap the name in strong text (`v2-table-names` reports it). With
 `open` the name has no line at rest. The line shows while the pointer is where a
 click opens the row; the keyboard's focus shows its ring alone.
 
-Every overview number, in a hero or a strip of figures, leads to what it
-counts with a quiet “›” after it. These limits apply to both rules:
+Every overview number leads to what it counts with a quiet “›” after it.
+These limits apply to both rules:
 
 - A state is not a reference: keep its dot and word in its tone, including
   a state count or `Chip`. Never turn it into a link. The enclosing tile
@@ -121,8 +119,8 @@ omit it when the whole target is visible here.
 ### 2. The app's colour says whose thing it is
 
 The shell's tint (page background, rail) says where you are. The app's
-own colour, the owner colour, marks what belongs to it: the hero figure
-and its chart, the open row, the current tab's underline, the current
+own colour, the owner colour, marks what belongs to it: the number of
+`Figures` and its chart, the open row, the current tab's underline, the current
 sidebar entry and the head of the open object. It is never decoration.
 
 Use the owning primitive's semantic colours.
@@ -130,7 +128,7 @@ Use the owning primitive's semantic colours.
 | Tone | Mix | Used for |
 | --- | --- | --- |
 | tint (`--k2-app-tint-mix`) | 7 % on the surface; 18 % in dark | object head, open row, current sidebar entry |
-| ink (`--k2-app-text`) | host's readable ink, else 80 % with black; 55 % with white in dark | hero figure, current entry, open row's name |
+| ink (`--k2-app-text`) | host's readable ink, else 80 % with black; 55 % with white in dark | number of `Figures`, current entry, open row's name |
 
 Rows of another app on your page carry that app's colour, not yours.
 
@@ -181,7 +179,7 @@ one state colour for what stands out. An accent is colour OR weight, never
 both: "2 damaged" is red in 400, not red in 500. Keep units the same
 size, only quiet. Numbers in a column (a table's end column, the time or
 amount at a row's end) use tabular figures, which are not a new style. A
-title, a sentence, a headline figure, a date in running text or in a text
+title, a sentence, the number of `Figures`, a date in running text or in a text
 column, and a count that stands alone use the font's own proportional
 figures: a tabular "1" leaves a gap on both sides. Codes such as `B-05-1`
 and `EP-2023` use the row's font and size, with proportional figures, also
@@ -370,8 +368,8 @@ OK, no chip in every row.
 
 ### 8. Six type roles
 
-`Text` exposes meta, row, body and lead. Message previews and the main
-figure use their own roles.
+`Text` exposes meta, row, body and lead. Message previews and `Figures`
+use their own roles.
 
 | Step | Value | For |
 | --- | --- | --- |
@@ -380,7 +378,7 @@ figure use their own roles.
 | preview | 400 12.5px/20px | message preview |
 | body | 400 14px/20px | reading text, section heads (600) |
 | lead | 600 18px/24px | the open object's name, a phone title |
-| figure | 600 30px/34px | the hero figure, once per screen |
+| figure | 600 30px/34px | the number of `Figures`, on the [few pages that take one](rules.md#numbers-above-a-list) |
 
 Numbers in a column use tabular figures; a figure that stands alone does not.
 A count is meta text, never a heading.
@@ -519,16 +517,15 @@ and air, not from grey grounds. A screen that stacks grey bands (a grey
 group head, a grey hint row, boxed figure tiles) reads as an old admin
 page even when every value is right.
 
-A calm screen still needs a centre: the open object or the main figure in
-[the app's colour](#2-the-apps-colour-says-whose-thing-it-is), a clear step
+A calm screen still needs a centre: the open object in [the app's
+colour](#2-the-apps-colour-says-whose-thing-it-is) or the list, a clear step
 in type and real data. Do not imitate depth with bevels, gloss or textures.
 Add no colour without a meaning.
 
-- **No grey bands.** Group heads, a "next step" line and a strip of stage
-  counts stand on the surface. A column head is quiet meta words (500
-  12px/16px, subtle) over the clear line. It stands on the quiet grey
-  (`--k2-n50`), and on the surface where the table has groups, so that these
-  lead. A group head keeps its own type. Otherwise grey ground is only for
+- **No grey bands.** Group heads and a "next step" line stand on the
+  surface. A column head is quiet meta words (500 12px/16px, subtle) over
+  the clear line. It stands on the quiet grey (`--k2-n50`), and on the
+  surface where the table has groups, so that these lead. A group head keeps its own type. Otherwise grey ground is only for
   state and furniture: hover, pressed, the sidebar's ground, the track of
   a segmented control, code.
 - **Colour sits on the sign, not on the words.** A state that is fine
@@ -550,12 +547,6 @@ Add no colour without a meaning.
   light surface and a pencil. Focus shows the field frame. The type size
   never changes. See [subtle controls](primitives.md#controls) for touch and table cells.
   Reserve link styling for navigation.
-- **A strip of stages, not boxes.** Pipeline counts stand in one row of
-  equal columns without frames or dividers: the state's sign and name, the
-  number (600 22px/26px, the one size outside the type steps, only here)
-  with one meta beside it, and a 2 px line under
-  each column. The active filter colours its line in the state's colour; a
-  stage at zero turns subtle.
 - **The next step is one line.** An amber dot, a bold "Now", one
   sentence, one quiet text action with "→", and the due time at the end.
   No band, no box.
