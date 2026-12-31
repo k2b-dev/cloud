@@ -280,6 +280,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
             ]),
         {
           title: t().colUse,
+          rest: true,
           cell: (model) => (model.enabled ? classes(model) : <StateWord muted>{t().disabled}</StateWord>),
         },
       ]}

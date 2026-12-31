@@ -359,7 +359,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               {
                 title: t().title,
                 // four columns fit beside an open entry; the kind is in the entry's form
-                width: { min: 180, default: 220 },
+                width: { min: 160, default: 172 },
                 // one line per row (identity rule 4); the kind has its own column
                 cell: (row) => row.title,
               },
@@ -369,8 +369,8 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 // no state of an announcement is a problem: live in words, scheduled and expired quieter
                 cell: (row) => <StateWord muted={row.state !== "active"}>{t()[row.state]}</StateWord>,
               },
-              { title: t().published, width: { min: 140, default: 140 }, drop: true, cell: (row) => row.published },
-              { title: t().expires, width: { min: 140, default: 140 }, drop: true, cell: (row) => row.expires },
+              { title: t().published, width: { min: 140, default: 160 }, drop: true, cell: (row) => row.published },
+              { title: t().expires, width: { min: 140, default: 168 }, drop: true, cell: (row) => row.expires },
             ]}
           />
         </Pane>

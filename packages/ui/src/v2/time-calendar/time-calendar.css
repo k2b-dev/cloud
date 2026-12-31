@@ -18,8 +18,9 @@
   /* Fingers scroll here, but two of them never zoom the page. */
   touch-action: pan-x pan-y;
 }
-/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
-.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
+/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look, and so does what the page
+   puts here. */
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item, .k2-tcal-controls *, .k2-tcal-instead *)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -29,7 +30,7 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)):focus-visible {
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item, .k2-tcal-controls *, .k2-tcal-instead *)):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
@@ -267,8 +268,42 @@
   opacity: 0.33;
   cursor: default;
 }
-.k2-ui .k2-tcal-head .k2-icon {
+.k2-ui .k2-tcal-head > :not(.k2-tcal-controls) .k2-icon,
+.k2-ui .k2-tcal-controls > .k2-btn > .k2-icon {
   font-size: 16px;
+}
+/* The page's own controls. A button without words looks and answers like the button for the list. */
+.k2-ui .k2-tcal-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: -6px;
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--k2-secondary);
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+/* The mark of a filter stays at the symbol, however large the button is. */
+.k2-ui .k2-tcal-controls > .k2-btn[data-icon-only][data-marked]::before {
+  right: calc(50% - 12px);
+  top: calc(50% - 12px);
+}
+.k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:is(:disabled, [aria-disabled="true"]) {
+  opacity: 0.33;
 }
 .k2-ui .k2-tcal-list-button {
   flex: none;
@@ -286,6 +321,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-nav > button:hover:not(:disabled),
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only]:hover:not(:disabled, [aria-disabled="true"]),
   .k2-ui .k2-tcal-list-button:hover {
     background: var(--k2-secondary);
     color: var(--k2-text);
@@ -459,6 +495,10 @@
     min-width: 44px;
     height: 44px;
   }
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+    width: 44px;
+    height: 44px;
+  }
   .k2-ui .k2-tcal-points {
     display: flex;
   }
@@ -522,6 +562,25 @@
   min-height: 0;
 }
 
+/* What the page shows instead of the days. They keep their size below it, so nothing has to find its place again. */
+.k2-ui .k2-tcal[data-instead] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.k2-ui .k2-tcal[data-instead] > :is(.k2-tcal-area, .k2-tcal-instead) {
+  grid-area: 2 / 1;
+}
+.k2-ui .k2-tcal[data-instead] > .k2-tcal-area {
+  visibility: hidden;
+}
+.k2-ui .k2-tcal-instead {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
 /* ---- The phone: the slider gets a line of its own under the title ---- */
 @container k2-tcal (width < 560px) {
   .k2-ui .k2-tcal-head {
@@ -534,6 +593,13 @@
     margin-right: -9px;
   }
   .k2-ui .k2-tcal-nav > button {
+    height: 34px;
+  }
+  .k2-ui .k2-tcal-controls {
+    margin-right: -4px;
+  }
+  .k2-ui .k2-tcal-controls > .k2-btn[data-variant="ghost"][data-icon-only] {
+    width: 34px;
     height: 34px;
   }
   .k2-ui .k2-tcal-nav > .k2-tcal-arrow {
@@ -713,7 +779,7 @@
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number::before {
   content: "";
@@ -724,7 +790,7 @@
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-day[data-today][data-first-of-month] > .k2-tcal-number::before {
@@ -1172,6 +1238,10 @@
   white-space: nowrap;
   color: var(--k2-subtle);
 }
+/* The pages have places that stay, and lie where they would lie without them. */
+.k2-ui :is(.k2-tcal-page-places, .k2-tcal-page-place) {
+  display: contents;
+}
 .k2-ui .k2-tcal-heads {
   position: absolute;
   top: 0;
@@ -1207,7 +1277,7 @@
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
   margin-left: 5px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
   content: "";
@@ -1218,7 +1288,7 @@
   width: 24px;
   height: 24px;
   border-radius: 12px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-whole-days {
@@ -1654,13 +1724,45 @@
   margin-top: 6px;
   border-top: 1px solid var(--k2-line);
 }
-.k2-ui .k2-tcal-chosen > h3 {
+.k2-ui .k2-tcal-chosen-head {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 50px;
+  padding: 10px 16px 6px;
+}
+.k2-ui .k2-tcal-chosen-head > h3 {
   margin: 0;
-  padding: 16px 16px 12px;
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
+}
+.k2-ui .k2-tcal-chosen-head > button {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border-radius: 8px;
+  background: var(--k2-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+/* 44 px for a finger */
+.k2-ui .k2-tcal-chosen-head > button::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+/* The page's own floating button gives way to the one in the list. */
+@media (width < 560px) {
+  .k2-ui .k2-ws:has(.k2-tcal-chosen-head > button) > .k2-fab {
+    display: none;
+  }
 }
 .k2-ui .k2-tcal-chosen-list {
   flex: 1;
@@ -1829,8 +1931,11 @@
   grid-column: 1;
   min-height: 0;
 }
-/* A place for every year the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-year > :not(.k2-tcal-year-page) {
+/* A place for every year the browser can snap to. The few that are drawn stand alone in theirs. */
+.k2-ui .k2-tcal-year-place {
+  contain: size layout style;
+  display: grid;
+  grid-template: 100% / 100%;
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
@@ -1848,7 +1953,7 @@
   box-sizing: border-box;
   padding: 4px 20px 16px;
 }
-.k2-ui .k2-tcal-year[data-loose] > .k2-tcal-year-page {
+.k2-ui .k2-tcal-year[data-loose] .k2-tcal-year-page {
   row-gap: 22px;
   padding-bottom: 22px;
 }
@@ -1928,14 +2033,14 @@
 }
 .k2-ui .k2-tcal-date[aria-current="date"] {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::before {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::after {
-  background: #fff;
+  background: var(--k2-tcal-today-ink, #fff);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-date:hover:not([aria-current="date"])::before,
@@ -2103,9 +2208,9 @@
 }
 .k2-ui [data-today] > .k2-tcal-list-date {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   font-size: 17px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-list-day > h3 :is(b, small) {
   display: block;
@@ -2585,4 +2690,19 @@
 }
 .k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
   margin-right: auto;
+}
+
+/* ---- The help with the shortcuts, in a dialog of the page ---- */
+.k2-ui .k2-tcal-keys {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.k2-ui .k2-tcal-keys > div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  align-items: baseline;
+}
+.k2-ui .k2-tcal-keys dd {
+  margin: 0;
 }

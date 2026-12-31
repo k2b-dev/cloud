@@ -233,7 +233,7 @@ for (const attached of [false, true])
   });
 
 for (const attached of [false, true])
-  test(`all head grips show just their dots and stop at the flexible edge (${attached ? "attached" : "island"})`, async () => {
+  test(`only the line under the pointer shows, and it stops where the next column has its least (${attached ? "attached" : "island"})`, async () => {
     const { page, errors } = await open(attached);
     try {
       const heads = page.locator("thead th");
@@ -249,20 +249,13 @@ for (const attached of [false, true])
       await settled(page);
       const grips = page.locator(".k2-cgrip");
       expect(await grips.count()).toBeGreaterThan(1);
-      expect(
-        await grips.evaluateAll((list) =>
-          list.every((el) => {
-            const dots = getComputedStyle(el, "::before");
-            return (
-              getComputedStyle(el).opacity === "1" &&
-              dots.boxShadow === "none" &&
-              dots.backgroundColor === "rgba(0, 0, 0, 0)" &&
-              dots.backgroundImage.includes("radial-gradient")
-            );
-          }),
-        ),
-      ).toBe(true);
+      const blue = () =>
+        grips.evaluateAll((list) => list.map((el) => getComputedStyle(el, "::before").backgroundColor === "rgb(37, 99, 235)"));
+      expect(await blue()).not.toContain(true);
       const grip = grips.first();
+      await hoverInPlace(grip);
+      await settled(page);
+      expect((await blue()).map((shows, index) => (shows ? index : -1)).filter((index) => index >= 0)).toEqual([0]);
       await grip.press("End");
       await settled(page);
       const limit = await geometry();

@@ -183,9 +183,10 @@ See [rule 8](rules.md#the-rules) and [line weights](look.md#6-two-line-weights).
 
 ## Habits that pass the checks and still look wrong
 
-- A grey band of your own behind a column head, a hint line or a row of
-  stage tiles, or framed tiles with dividers for counts: heads stand on the
-  surface, counts stand in a frameless strip, a hint is one line
+- A row of counts above a list, in tiles or without a frame: see
+  [numbers above a list](rules.md#numbers-above-a-list).
+- A grey band of your own behind a column head or a hint line: heads stand
+  on the surface (a `Table` grounds its own), a hint is one line
   ([calm surfaces](look.md#13-calm-surfaces-light-lines-no-grey-bands)).
 - A state written in green or blue in every row of a column: grey words,
   the colour on the sign.

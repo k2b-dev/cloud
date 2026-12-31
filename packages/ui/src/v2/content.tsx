@@ -32,8 +32,6 @@ import { announce } from "./announce";
 import type { CollectionSelection } from "./behavior/collection-selection";
 import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
-import { useGrip } from "./behavior/resize";
-import { measureColumnGrip } from "./behavior/table-grip";
 import { useTip } from "./behavior/tip";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
@@ -49,6 +47,7 @@ import {
   virtualTailHeight,
 } from "./behavior/virtual";
 import { ActionButton, Button, CopyButton } from "./button";
+import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
@@ -94,7 +93,7 @@ export type TextProps = {
   mono?: boolean;
   /**
    * A colour of meaning, never decoration. `app` is the app's ink (the page's own accent with `Workspace accent`),
-   * readable at 4.5:1 on the surface and on the app's tint: for what belongs to it, such as the hero's state.
+   * readable at 4.5:1 on the surface and on the app's tint: for what belongs to the app.
    */
   tone?: Status | "ai" | "draft" | "app";
   /** The words lead to this page: they keep the ink of the text and are underlined (blue is only the main action). */
@@ -1553,10 +1552,14 @@ export const Row = (incoming: RowProps) => {
 
 // ── Table ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Two lines of a cell: the line itself and a quiet second line under it. */
+/**
+ * Two texts of a cell: the text itself and a quiet second one. In a table with column widths they stand beside each other
+ * as soon as it is 80 px wider than its columns, and its rows are then as high as in any other table; else the second text
+ * stands under the first. Put one fact in each: a cell holds at most two.
+ */
 export type CellLines = { lines: readonly [JSX.Element, JSX.Element] };
 
-/** What a cell shows: one line, or two lines named as such (`{ lines: [first, second] }`). */
+/** What a cell shows: one text, or two texts named as such (`{ lines: [first, second] }`). */
 export type CellValue = JSX.Element | CellLines;
 
 /**
@@ -1597,7 +1600,7 @@ export type Column<T> = {
   hideable?: boolean;
   /** The head of the column. */
   title: string;
-  /** What a cell shows: one line, or two lines named as such. Receives the app's current row object. */
+  /** What a cell shows: one text, or two texts named as such. Receives the app's current row object. */
   cell: (row: T) => CellValue;
   /** Numbers and amounts stand at the end, in tabular figures that line up; other columns keep proportional ones. */
   align?: "start" | "end";
@@ -1613,20 +1616,23 @@ export type Column<T> = {
    */
   avatar?: (row: T) => Person | undefined;
   /**
-   * A column that can be dragged wider or narrower: its minimum and default in px; `{ fixed }`: one width, no grip. The
-   * column is exactly that wide; cut text never widens it.
+   * A column that people can make wider or narrower: its minimum and default in px; `{ fixed }`: one width, no line to
+   * drag. The column is exactly that wide; cut text never widens it. While two texts of a cell stand beside each other,
+   * their column gets up to 160 px more, unless its width is `{ fixed }`. Without a width it is 200 px wide, and narrower
+   * (down to 52 px) where the table has no room. The last column never gets narrower than 52 px.
    */
   width?: ColumnWidth;
   /**
    * A text column that wraps between words and is never cut; only a word wider than the column breaks inside it. The row
    * grows with its longest text, every other cell stays on its first line. Without a `rest` column, the first column
-   * that wraps takes the rest of the row, so its text needs few lines; its `width` is its least.
+   * that wraps takes the free width, so its text needs few lines; its `width` is its least.
    */
   wrap?: boolean;
   /**
-   * The column takes the rest of the row, such as the name, so a quiet column after it ("Modified") keeps its width
-   * at the end; without it the first column that wraps takes the rest, else the last column. Its `width` (or nothing) is its least: where the table has
-   * less room than all widths together, it scrolls sideways instead of squeezing the columns. One column per table.
+   * The column takes the free width. Name it when it is not the one that opens the row, such as a long message after a
+   * time. Without it the first column that wraps takes the free width, else the first column that is not `{ fixed }`.
+   * Its `width` is its least: where the table has less room than all widths together, it scrolls sideways instead of
+   * squeezing the columns. One column per table.
    */
   rest?: boolean;
   /** Drops away on the phone (rule 7: columns drop, they do not shrink). */
@@ -1682,7 +1688,7 @@ type TableBase<T> = {
    * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
    * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
    * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
-   * The head stands on the grey ground, and in a table with groups on white, so that the groups lead.
+   * The head stands on the grey ground, with and without groups; the head of a group stands on a lighter one.
    */
   head?: boolean;
   /** The rows. */
@@ -1894,38 +1900,6 @@ const SortButton = (props: { title: string; target: SortTarget; sorted?: SortTar
   );
 };
 
-/**
- * Each grip sits at the start of a header. It moves the edge facing the flexible column, which absorbs the change.
- */
-const ColumnGrip = (props: {
-  label: string;
-  start: boolean;
-  width: { min: number; default: number };
-  value: number;
-  onChange: (px: number) => void;
-}) => {
-  const grip = useGrip({
-    label: () => props.label,
-    value: () => props.value,
-    onChange: (px) => props.onChange(px),
-    min: () => props.width.min,
-    reset: () => props.width.default,
-    direction: () => (props.start ? -1 : 1),
-    measure: (element) => {
-      const head = props.start ? element.parentElement : element.parentElement?.previousElementSibling;
-      const scroller = element.closest(".k2-table-scroll");
-      return head && scroller ? measureColumnGrip(head, scroller) : undefined;
-    },
-    // the table's visible width and every column head
-    observe: (element) => {
-      const scroller = element.closest(".k2-table-scroll");
-      const heads = element.parentElement?.parentElement?.children ?? [];
-      return scroller ? [scroller, ...heads] : [...heads];
-    },
-  });
-  return <span class="k2-cgrip" data-start={props.start ? "" : undefined} {...grip} />;
-};
-
 /** Two lines only when they are named so: an array of two parts (a fragment) stays one line. */
 const isPair = (value: CellValue): value is CellLines =>
   typeof value === "object" &&
@@ -2045,11 +2019,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const list = source();
     return "visible" in list ? list : undefined;
   });
-  const personal = createTableColumns(layout);
-  const columns = createMemo(() => {
-    const list = source();
-    return "visible" in list ? personal.columns() : list;
-  });
+  const personal = createTableColumns<T>(
+    layout,
+    () => {
+      const list = source();
+      return "visible" in list ? [] : list;
+    },
+    () => (selection() ? 1 : 0),
+    () => reserved(),
+    (): ReadonlySet<number> | undefined => (pairable() ? pairs().at : undefined),
+  );
+  const columns = personal.columns;
   const sortDirection = (column: Column<T>, index: number) =>
     column.sort?.direction ?? (props.sort?.column === index ? props.sort.direction : undefined);
   const treeConfig = createMemo(() => props.tree);
@@ -2086,29 +2066,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const said = useBehaviorMessages();
   const grid = () => selection() !== undefined || props.sticky === true;
   let head: HTMLTableSectionElement | undefined;
-  // a focus in the head shows its grips; the head's own focus events say so, which a focus in the body never reaches
-  const [headFocused, setHeadFocused] = createSignal(false);
-  const leaveHead = (event: FocusEvent) => {
-    if (!(event.relatedTarget instanceof Node && head?.contains(event.relatedTarget))) setHeadFocused(false);
-  };
   const sized = () => !!layout() || grid() || columns().some((column) => column.width);
-  /** The width of column `index` when it can be dragged, else nothing. */
-  const dragWidth = (index: number) => {
-    const width = columns()[index]?.width;
-    // the column that takes the rest of the row has no width of its own to drag
-    return draggable(width) && index !== restIndex() ? width : undefined;
-  };
-  // the column that takes the rest of the row: the one marked `rest`, else the first that wraps, so the free width goes
-  // to the text that needs lines and not to a quiet column at the end
-  const restIndex = () => {
-    const marked = columns().findIndex((column) => column.rest);
-    return marked >= 0 ? marked : columns().findIndex((column) => column.wrap);
-  };
-  // Before the flexible column the preceding head grows towards it. After it the following head grows towards it.
-  const gripIndex = (index: number) => {
-    const rest = restIndex();
-    return rest >= 0 && rest < index ? index : index - 1;
-  };
   const key = (row: T, index: number) => props.rowKey?.(row) ?? String(index);
 
   // ── Rows in levels (`tree`) ──
@@ -2625,6 +2583,26 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const lines = createMemo(() =>
     virtual()?.lines === 2 || loading()?.lines === 2 || [...values().values()].some((row) => row.some(isPair)) ? "2" : "1",
   );
+  // Whether the two texts of a cell can stand beside each other (cell-pairs.ts): not where text wraps, no column declares
+  // a width, the rows stand in levels or a whole row is chosen.
+  const pairable = createMemo(
+    () =>
+      lines() === "2" &&
+      !treeConfig() &&
+      !selectRow() &&
+      columns().some((column) => column.width) &&
+      !columns().some((column) => column.wrap),
+  );
+  const beside = watchPairs(
+    () => (virtualized() ? scroller() : undefined),
+    () => pairRule(),
+  );
+  // a cut text of two shows in full under the pointer: the tip finds the words (pair-hint.ts)
+  createEffect(() => lines() === "2" && tipText());
+  /** The table was not seen yet: the server's picture has to fit both forms. */
+  const eitherForm = () => pairable() && beside() === undefined;
+  /** A height of the window that holds `rows` rows; in the server's picture the rule adds what these are higher under each other. */
+  const roomOf = (px: number, rows: () => number) => (eitherForm() ? `calc(${px}px + ${rows()} * var(--k2-pair-more, 0px))` : `${px}px`);
   // where each row of the tree stands now, by its key
   const places = createMemo(() => {
     const out = new Map<string, TreePlace>();
@@ -2702,7 +2680,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   /** The phone's rows stand as high as their lines, at least `phoneRowHeight`, and the window measures them. */
   const phoneMeasured = () => virtual()?.phoneRowHeight === "auto";
-  const rowHeight = createMemo(() => (selectRow() ? 68 : lines() === "2" ? 52 : columns().some((column) => column.mark) ? 44 : 40));
+  // Until the table was seen its rows count as low as they can be, so the first picture has enough of them for both forms.
+  const rowHeight = createMemo(() =>
+    selectRow() ? 68 : lines() === "2" && !(pairable() && (beside() ?? true)) ? 52 : columns().some((column) => column.mark) ? 44 : 40,
+  );
   // a level's row of more keeps the room it held while loading when its load fails, so the rows below it stay where
   // they are; the table's own tail has nothing below it and takes the status height
   const moreHeight = (more: MoreRow, phone = false) =>
@@ -2800,6 +2781,24 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return out;
   });
   const visibleItems = createMemo(() => windowed.indices().map((index) => items()[index]!));
+  // The cells of the rows in the window are made here, before the columns are drawn, so their widths know in the server's
+  // picture too which of them hold two texts.
+  const windowCells = mapArray(
+    () => (virtualized() && (!loading() || retainingRows()) ? visibleItems().filter((item) => "row" in item) : []),
+    (item) => ({ item, cells: cellsFor(createMemo(() => item.row)) }),
+  );
+  const cellsInWindow = createMemo(() => new Map<TableItem<T>, () => CellValue[]>(windowCells().map(({ item, cells }) => [item, cells])));
+  // The columns that hold two texts, as the first rows show it. It stays so while the columns stay: another order, a filter
+  // or a later row moves no column.
+  const pairs = createMemo<{ of: string; at: ReadonlySet<number> }>(
+    (known) => {
+      const of = JSON.stringify(columns().map((column) => column.id ?? column.title));
+      if (known.at.size > 0 && known.of === of) return known;
+      const rows = virtualized() ? [...cellsInWindow().values()].map((cells) => cells()) : [...values().values()];
+      return { of, at: new Set(rows.flatMap((row) => row.flatMap((value, index) => (isPair(value) ? [index] : [])))) };
+    },
+    { of: "", at: new Set() },
+  );
   // rows that came into the window are measured once they stand
   createEffect(() => {
     windowed.indices();
@@ -3277,26 +3276,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return [...(from ? [String(from)] : []), ...(!layout() && column.drop ? ["drop"] : [])];
     }),
   );
-  // The widths the grips gave columns, by index; a column keeps its default until then.
-  const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
-  const columnWidth = (index: number) => {
-    const width = columns()[index]?.width;
-    return sizes()[index] ?? (width ? columnPx(width) : undefined);
-  };
-  const sizeOf = (px: number | undefined) => (px === undefined ? undefined : { width: `${px}px` });
-  // with a column that takes the rest (the one marked `rest` or the first that wraps, else the last one of a small
-  // table): every width together, the rest's own as its least, is the table's least, so a place narrower than that
-  // scrolls sideways instead of squeezing the rest to nothing (Pulse's targets at 1024: a menu of 56 px at 0); in a
-  // narrow pane the columns that `drop` leave, and their widths with them
-  const leastOf = (narrow: boolean, below = Number.POSITIVE_INFINITY) =>
-    restIndex() < 0 && (grid() || !sized())
-      ? undefined
-      : `${columns().reduce(
-          (sum, column, index) => sum + ((narrow && column.drop) || (column.from ?? 0) >= below ? 0 : (columnWidth(index) ?? 0)),
-          reserved(),
-        )}px`;
-  const least = () => (layout() ? undefined : leastOf(false));
-  const leastNarrow = () => (!layout() && columns().some((column) => column.drop) ? leastOf(true) : undefined);
   // A table with a phone form also takes it where its pane is narrower than its declared columns, not only below
   // 480 px: between the two it would scroll sideways and cut its last columns, which no check of the page's width
   // sees (#6117). The width is the columns' declared defaults with the rows' "…", never what a grip or a kept width
@@ -3304,26 +3283,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // (`k2-pane`, as the 480 px rule does) through a rule made per table, on the server too, so the first picture is
   // already right. A grid table (`select`, `sticky`) keeps scrolling sideways; a table without widths always fits.
   const fitId = createUniqueId();
-  // Use the same pane container as the phone form, including on the first server paint.
-  const steps = createMemo(() =>
-    [...new Set(columns().flatMap((c) => (c.from !== undefined && Number.isFinite(c.from) && c.from > 0 ? [c.from] : [])))].sort(
-      (a, b) => b - a,
-    ),
-  );
-  const columnRules = () =>
-    steps()
-      .map((px) => {
-        const scope = `.k2-ui .k2-table[data-steps="${fitId}"]`;
-        const cell = `[data-from="${px}"]`;
-        const least = leastOf(false, px);
-        const narrow = leastOf(true, px);
-        const width = least ? `${scope} { min-width:max(100%, ${least}); }` : "";
-        const phone =
-          narrow && narrow !== least ? `@container k2-pane (width < 480px) { ${scope} { min-width:max(100%, ${narrow}); } }` : "";
-        const spare = `${scope} > colgroup > [data-spare="${px}"] { display:table-column; }`;
-        return `@container k2-pane (width < ${px}px) { ${scope} > colgroup > ${cell}, ${scope} > :is(thead,tbody) > tr > ${cell} { display:none; } ${spare} ${width}${phone} }`;
-      })
-      .join(" ");
   const fitPx = () => {
     if (props.phone && layout()) return 660;
     if (!props.phone || grid() || !sized()) return undefined;
@@ -3346,6 +3305,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
     );
   };
+  // Two texts of a cell stand beside each other from a width of the table on, by a rule made per table as well.
+  const pairRule = createMemo(() =>
+    pairable()
+      ? pairRules(
+          fitId,
+          personal.sized(),
+          reserved(),
+          layout() !== undefined,
+          columns().some((column) => column.mark),
+        )
+      : undefined,
+  );
   // Keep the first sticky column clear of the select-all target, including its touch padding.
   const stickyLeft = () => `${selectionWidth()}px`;
   const firstSticky = (index: number) => (props.sticky && index === 0 ? "last" : undefined);
@@ -3359,7 +3330,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     nameId?: () => string | undefined,
   ) => {
     const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
-    if (!column.mark && !column.avatar) return lines;
+    // two texts stand in one place of their own, which decides how they stand to each other, as beside a lead
+    const pair = () => isPair(value());
+    if (!column.mark && !column.avatar)
+      return (
+        <Show when={pair()} fallback={lines}>
+          <span class="k2-cell-lead">
+            <span class="k2-cell-lines" data-pair="" data-k2-tip="">
+              {lines}
+            </span>
+          </span>
+        </Show>
+      );
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
     const person = createMemo(() => column.avatar?.(row()));
@@ -3370,12 +3352,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return !!name && holdsName(cellText(value()), name);
     });
     return (
-      <Show when={Boolean(mark() || person())} fallback={lines}>
+      <Show when={Boolean(mark() || person() || pair())} fallback={lines}>
         <span class="k2-cell-lead">
           <Show when={mark()} fallback={<Show when={person()}>{(person) => <Avatar {...person()} decorative={named()} />}</Show>}>
             {(mark) => <Mark {...mark()} />}
           </Show>
-          <span class="k2-cell-lines">{lines}</span>
+          <span class="k2-cell-lines" data-pair={pair() ? "" : undefined} data-k2-tip={pair() ? "" : undefined}>
+            {lines}
+          </span>
         </span>
       </Show>
     );
@@ -3464,7 +3448,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <span class="k2-skel" />
             </span>
             <Show when={lines() === "2"}>
-              <span class="k2-cell-line" data-second="">
+              <span class="k2-cell-line" data-second="" data-under="">
                 <span class="k2-skel" />
               </span>
             </Show>
@@ -3593,8 +3577,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         data-scroll-preserve={props.scrollKey}
         data-k2-part="Table"
         data-layout={layout() ? "" : undefined}
+        // its columns without a width share the room, which they measure in the table's own width
+        data-shares={personal.shared() ? "" : undefined}
+        data-pairs={pairable() ? "" : undefined}
         data-k2-owner={props.color ? "" : undefined}
-        style={custom({ "--k2-app": props.color })}
+        style={custom({ "--k2-app": props.color, "--k2-table-own": personal.shared() })}
         data-phone={props.phone ? "" : undefined}
         data-k2-fit={fitPx() === undefined ? undefined : fitId}
         data-grid={grid() ? "" : undefined}
@@ -3609,18 +3596,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         <table
           ref={setTableRoot}
           class="k2-table"
-          data-steps={layout() || steps().length ? fitId : undefined}
+          data-steps={personal.ruled() ? fitId : undefined}
           data-layout={layout()?.key ?? (layout() ? "" : undefined)}
-          data-reserved={layout() ? reserved() : undefined}
+          data-reserved={reserved()}
           data-preferences={layout() ? JSON.stringify(layout()?.value()) : undefined}
           data-lines={lines()}
+          data-pairs={pairable() ? fitId : undefined}
           data-select-row={selectRow() ? "" : undefined}
           data-sized={sized() ? "" : undefined}
           data-grid={grid() ? "" : undefined}
           // a column that leads with the thing's mark makes every row 44 px, as the mockup's lists
           data-marks={columns().some((column) => column.mark) ? "" : undefined}
-          data-rest={least() ? "" : undefined}
-          style={custom({ "--k2-table-least": least(), "--k2-table-least-narrow": leastNarrow() })}
+          style={personal.ruled() ? undefined : custom(personal.widths())}
           aria-label={props.label}
           aria-busy={loading() ? "true" : undefined}
           aria-rowcount={virtualized() ? (continuation()?.hasMore() || morePositions().length > 0 ? -1 : items().length + 1) : undefined}
@@ -3645,51 +3632,35 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             else focusRow(stop);
           }}
         >
-          <Show when={sized() || spares().length > 0}>
-            <colgroup>
-              <Show when={selection()}>
-                <col style={sizeOf(selectionWidth())} />
-              </Show>
-              {/* every column is its default wide; the one marked `rest` (or the first that wraps) takes the rest of the
-                  row, else the last one of a small table */}
-              <For each={columns()}>
-                {(column, index) => (
-                  <col
-                    data-column={layout() ? column.id : undefined}
-                    data-min={layout() && draggable(column.width) ? column.width.min : undefined}
-                    data-default={layout() && column.width ? columnPx(column.width) : undefined}
-                    data-rest={layout() && column.rest ? "" : undefined}
-                    // a column that drops leaves its width too, so the cells after it keep theirs
-                    data-drop={!layout() && column.drop ? "" : undefined}
-                    data-from={personal.from(column)}
-                    style={
-                      layout()
-                        ? { width: `var(--k2-preview, var(--k2-col-${index()}, auto))` }
-                        : index() === restIndex()
-                          ? undefined
-                          : grid() || restIndex() >= 0 || index() < columns().length - 1
-                            ? sizeOf(columnWidth(index()))
-                            : undefined
-                    }
-                  />
-                )}
-              </For>
-              <Show when={actions().length > 0}>
-                <col data-row-action="" style={{ width: `${actionWidth()}px` }} />
-              </Show>
-              <Show when={props.menu}>
-                <col data-row-menu="" />
-              </Show>
-              <For each={spares()}>{(spare) => <col data-spare={spare} />}</For>
-            </colgroup>
-          </Show>
-          <thead
-            ref={head}
-            data-hidden={props.head === false ? "" : undefined}
-            data-focused={headFocused() ? "" : undefined}
-            onFocusIn={() => setHeadFocused(true)}
-            onFocusOut={leaveHead}
-          >
+          <colgroup>
+            <Show when={selection()}>
+              <col style={{ width: `${selectionWidth()}px` }} />
+            </Show>
+            {/* the table's own style or its rules give each column its width (table-distribution.ts) */}
+            <For each={columns()}>
+              {(column, index) => (
+                <col
+                  data-column={personal.sized()[index()]?.id}
+                  data-min={draggable(column.width) ? column.width.min : undefined}
+                  data-default={column.width ? columnPx(column.width) : undefined}
+                  data-rest={personal.sized()[index()]?.rest ? "" : undefined}
+                  data-pair={pairable() && pairs().at.has(index()) ? "" : undefined}
+                  // a column that drops leaves its width too, so the cells after it keep theirs
+                  data-drop={!layout() && column.drop ? "" : undefined}
+                  data-from={personal.from(column)}
+                  style={{ width: `var(--k2-preview, var(--k2-col-${index()}, auto))` }}
+                />
+              )}
+            </For>
+            <Show when={actions().length > 0}>
+              <col data-row-action="" style={{ width: `${actionWidth()}px` }} />
+            </Show>
+            <Show when={props.menu}>
+              <col data-row-menu="" />
+            </Show>
+            <For each={spares()}>{(spare) => <col data-spare={spare} />}</For>
+          </colgroup>
+          <thead ref={head} data-hidden={props.head === false ? "" : undefined}>
             <tr>
               <Show when={selection()}>
                 {(select) => (
@@ -3728,33 +3699,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                     data-after-grip={personal.after(index()) ? "" : undefined}
                     data-sticky={firstSticky(index())}
                     style={firstSticky(index()) ? custom({ "--k2-sticky-left": stickyLeft() }) : undefined}
-                    data-rest-min={
-                      !layout() && index() === (restIndex() < 0 && !grid() ? columns().length - 1 : restIndex())
-                        ? (columnWidth(index()) ?? 0)
-                        : undefined
-                    }
                     aria-sort={sortDirection(column, index())}
                   >
                     {/* without a head the column's name is only for assistive technology: no grip, no sort */}
                     <Show when={props.head !== false} fallback={<span class="k2-hidden-text">{column.title}</span>}>
-                      {/* Only a resizable edge gets a grip. */}
-                      <Show when={personal.pair(index())}>{(pair) => <PairGrip pair={pair()} index={index()} />}</Show>
-                      <Show when={!layout() && index() > 0 && dragWidth(gripIndex(index()))}>
-                        {(width) => (
-                          <ColumnGrip
-                            start={gripIndex(index()) === index()}
-                            label={columns()[gripIndex(index())]?.title ?? ""}
-                            width={width()}
-                            value={columnWidth(gripIndex(index())) ?? width().default}
-                            onChange={(px) => setSizes((sizes) => ({ ...sizes, [gripIndex(index())]: px }))}
-                          />
-                        )}
-                      </Show>
                       <Show
                         when={column.sort?.disabled ? undefined : column.sort}
                         fallback={
                           <>
-                            {column.filter ? <span class="k2-th-title">{column.title}</span> : column.title}
+                            <span class="k2-th-title">{column.title}</span>
                             <SortArrow sorted={sortDirection(column, index())} />
                           </>
                         }
@@ -3768,14 +3721,16 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                           return props.filters(name());
                         }}
                       </Show>
+                      {/* The line after a column that moves, while the next one moves too. It stands at the end of the head, so
+                          it comes last here too: the Tab key goes from the heading to its line to the next heading. */}
+                      <Show when={personal.pair(index())}>{(pair) => <PairGrip pair={pair()} index={index()} />}</Show>
                     </Show>
                   </th>
                 )}
               </For>
-              {/* This narrow column has no visible title. Give each action the same header context as the other cells.
-                  A table without column widths has no col elements: its first row sets the widths. */}
+              {/* This narrow column has no visible title. Give each action the same header context as the other cells. */}
               <Show when={actions().length > 0}>
-                <th scope="col" data-row-action="" style={sizeOf(actionWidth())}>
+                <th scope="col" data-row-action="">
                   <span class="k2-hidden-text">{ui().actions}</span>
                 </th>
               </Show>
@@ -3899,7 +3854,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         const reason = createUniqueId();
                         // Paging or virtual can change while the keyed row stays mounted. Dispose the old mode's
                         // cell computations and read the current mode's cache without retaining the initial choice.
-                        const rowCells = createMemo(() => (virtualized() ? cellsFor(current) : () => values().get(item)!));
+                        // A row on its way out of the window keeps the cells it had.
+                        const rowCells = createMemo<() => CellValue[]>((before) =>
+                          virtualized() ? (cellsInWindow().get(item) ?? before ?? cellsFor(current)) : () => values().get(item)!,
+                        );
                         const rowKey = key(current(), item.index);
                         // in a tree: the row's place now, read by its key (the element stays while the row stays)
                         const inTree = item.tree !== undefined;
@@ -4053,7 +4011,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             </For>
             <Show when={(!loading() || retainingRows()) && windowed.tail() > 0}>
               <tr class="k2-virtual-gap" aria-hidden="true">
-                <td style={{ height: `${windowed.tail()}px` }} />
+                <td
+                  style={{
+                    height: roomOf(
+                      windowed.tail(),
+                      () =>
+                        items()
+                          .slice(visibleItems().length)
+                          .filter((item) => "row" in item).length,
+                    ),
+                  }}
+                />
               </tr>
             </Show>
             <Show when={!treeConfig() && continuation()?.hasMore()}>
@@ -4063,7 +4031,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 data-virtual-index={items().length}
                 aria-busy={continuation()?.loadingMore() ? "true" : undefined}
               >
-                <td colSpan={span()} style={{ height: `${windowed.size(items().length)}px` }}>
+                <td colSpan={span()} style={{ height: roomOf(windowed.size(items().length), () => (paging.failed() ? 0 : 3)) }}>
                   <Show when={paging.failed()} fallback={<LoadingRows {...props.loadingShape} rows={3} lines={virtual()?.lines ?? 1} />}>
                     <Failed text={virtualWords().failed} onRetry={() => void paging.retry(moreRow)} />
                   </Show>
@@ -4076,10 +4044,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           <div class="k2-table-room" aria-hidden="true" style={{ height: `${endRoom()}px` }} />
         </Show>
         {/* inside the scroller, so no `:first-child` or `:last-child` of the column around the table counts it */}
-        <Show when={layout() || steps().length > 0}>
-          <style data-k2-rule="">{layout() ? personal.rules(fitId, reserved()) : columnRules()}</style>
+        <Show when={personal.ruled()}>
+          <style data-k2-rule="">{personal.rules(fitId)}</style>
         </Show>
         <Show when={fitPx()}>{(px) => <style data-k2-rule="">{fitRule(px())}</style>}</Show>
+        <Show when={pairRule()}>{(rule) => <style data-k2-rule="">{rule()}</style>}</Show>
       </div>
       <Show when={props.phone}>
         {(phone) => (

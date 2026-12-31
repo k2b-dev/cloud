@@ -1,126 +1,301 @@
-import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js";
+import { type Accessor, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
 import { type GripOptions, useGrip } from "./behavior/resize";
 import type { Column } from "./content";
-import { tableRules } from "./table-distribution";
-import type { TableLayout } from "./table-layout";
-import { draggable, type Width } from "./types";
+import {
+  hasSteps,
+  LAST_MIN_PX,
+  movable,
+  moveLine,
+  OPEN_WIDTH,
+  type SizedColumn,
+  sharesRoom,
+  tableRules,
+  tableWidths,
+  type Widths,
+} from "./table-distribution";
+import { breakpoint, type TableLayout } from "./table-layout";
+import { columnPx, type Width } from "./types";
 
-export type Pair = { left: Width; right: Width | undefined; label: string; resize: (left: number | null, right: number | null) => void };
+type Heads = { left: HTMLTableCellElement; right: HTMLTableCellElement };
 
-export function createTableColumns<T>(layout: Accessor<TableLayout<T> | undefined>) {
+/** The two columns beside a line. Which one follows it depends on the columns that show now, so the heads say it. */
+export type Pair = {
+  label: string;
+  left: Width;
+  right: (head: HTMLTableCellElement) => Width | undefined;
+  /** Give both columns a width, or put both back to their defaults (`null`). */
+  resize: (left: number | null, right: number | null, heads: Heads) => void;
+};
+
+const isHead = (element: Element | null): element is HTMLTableCellElement => element?.matches("th") ?? false;
+
+export function nextHead(left: HTMLTableCellElement) {
+  let next = left.nextElementSibling;
+  while (next && !next.getClientRects().length) next = next.nextElementSibling;
+  return isHead(next) ? next : undefined;
+}
+
+/** A line's new widths in a table that keeps them only while it stands. `at` finds the column of a head. */
+export function moveColumns(
+  columns: readonly SizedColumn[],
+  widths: Widths,
+  at: (head: HTMLTableCellElement) => SizedColumn | undefined,
+  { left, right }: Heads,
+  a: number | null,
+  b: number | null,
+): Widths {
+  const first = at(left);
+  const second = at(right);
+  if (!first || !second) return widths;
+  const shown = new Map<string, number>();
+  for (const head of left.parentElement?.children ?? []) {
+    const column = isHead(head) && head.getClientRects().length ? at(head) : undefined;
+    if (column) shown.set(column.id, head.getBoundingClientRect().width);
+  }
+  const place = left.closest(".k2-table-scroll");
+  // a default wider than the table's place would take the line out of sight: it stops where the next column has its least
+  if (a === null && first.width && place && columnPx(first.width) > place.clientWidth) {
+    const least = leastOf(right, movable(second.width, false) ?? OPEN_WIDTH);
+    const start = left.getBoundingClientRect().left - place.getBoundingClientRect().left + place.scrollLeft;
+    const min = movable(first.width, false)?.min ?? OPEN_WIDTH.min;
+    return moveColumns(columns, widths, at, { left, right }, Math.max(min, place.clientWidth - Math.abs(start) - least), least);
+  }
+  const changes = new Map([
+    [first.id, a],
+    [second.id, b],
+  ]);
+  return moveLine(columns, widths, changes, a === null ? new Map() : shown);
+}
+
+/** The least a column takes: the last one keeps room for a button. */
+const leastOf = (head: HTMLTableCellElement, width: Width) => {
+  const next = nextHead(head);
+  return next && !next.matches("[data-row-action], [data-row-menu]") ? width.min : Math.max(LAST_MIN_PX, width.min);
+};
+
+/**
+ * The columns of a table and their widths. `list` holds the columns of a table without a personal layout, `lead` counts the
+ * cells before the first of them, and `reserved` is the room of the cells that are no columns.
+ */
+export function createTableColumns<T>(
+  layout: Accessor<TableLayout<T> | undefined>,
+  list: Accessor<readonly Column<T>[]>,
+  lead: Accessor<number>,
+  reserved: Accessor<number>,
+  /** The columns whose cells hold two texts, by index, in a table that can stand them beside each other. */
+  twoTexts: Accessor<ReadonlySet<number> | undefined>,
+) {
   const columns = createMemo(() => {
     const model = layout();
-    return model?.columns().filter((column) => model.visible(column, Infinity)) ?? [];
+    return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
   });
+  /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
   const from = (column: Column<T>) => {
     const model = layout();
     return model ? model.from(column.id ?? "") || undefined : column.from;
   };
-  const declared = createMemo(() =>
-    columns().map((column) => ({
-      id: column.id,
+  const sized = createMemo((): SizedColumn[] => {
+    const model = layout();
+    const all = columns();
+    // an application that names no column gives the free width to the one that opens the row (`free`)
+    const named = all.find((column) => column.rest) ?? all.find((column) => column.wrap);
+    return all.map((column, index) => ({
+      id: (model && column.id) || String(index),
       width: column.width,
-      rest: column.rest,
-      from: from(column),
-    })),
-  );
-  const rules = (id: string, reserved: number) => tableRules(id, declared(), layout()?.value().widths ?? {}, reserved);
+      rest: column === named,
+      from: (model ? from(column) : breakpoint(column)) || undefined,
+    }));
+  });
+  /** Read only when the widths are: the cells, which say where two texts stand, come after the columns. */
+  const filled = () => {
+    const at = twoTexts();
+    return at?.size ? sized().map((column, index) => (at.has(index) ? { ...column, pair: true } : column)) : sized();
+  };
+  // The widths the lines gave the columns of a table that keeps none; they last while the table stands.
+  const [moved, setMoved] = createSignal<Widths>({});
+  const widths = () => {
+    const model = layout();
+    return model ? (model.value().widths ?? {}) : moved();
+  };
+  const at = (head: HTMLTableCellElement) => sized()[head.cellIndex - lead()];
   const pairs = createMemo(() => {
     const model = layout();
     const pairs = new Map<number, Pair>();
     const after = new Set<number>();
-    let previous = -1;
-    const list = columns();
-    if (model)
-      list.forEach((right, index) => {
-        if (!model.visible(right)) return;
-        const left = list[previous];
-        // A responsive fixed column may disappear between two movable columns.
-        // Keep the edge in server markup and let the width rule choose whether it is visible.
-        if (left && draggable(left.width) && (draggable(right.width) || (model.space() === undefined && from(right)))) {
-          pairs.set(previous, {
-            left: left.width,
-            right: draggable(right.width) ? right.width : undefined,
-            label: left.title,
-            resize: (a, b) =>
-              model.resize(
-                new Map([
-                  [left.id, a],
-                  [right.id, b],
-                ]),
-                "grip",
-              ),
+    const all = sized();
+    all.forEach((left, index) => {
+      const width = movable(left.width, model !== undefined);
+      if (!width) return;
+      // A responsive fixed column may leave between two columns that move. Keep the line in the markup, and let the
+      // width rule choose whether it shows.
+      for (let next = index + 1; next < all.length; next += 1) {
+        const right = all[next];
+        if (right && movable(right.width, model !== undefined)) {
+          after.add(next);
+          pairs.set(index, {
+            label: columns()[index]?.title ?? "",
+            left: width,
+            right: (head) => movable(at(head)?.width, layout() !== undefined),
+            resize: (a, b, heads) => {
+              const right = at(heads.right);
+              if (!model) setMoved((widths) => moveColumns(sized(), widths, at, heads, a, b));
+              else if (right)
+                model.resize(
+                  new Map([
+                    [left.id, a],
+                    [right.id, b],
+                  ]),
+                  "grip",
+                );
+            },
           });
-          if (draggable(right.width)) after.add(index);
         }
-        previous = index;
-      });
+        if (!right?.from) break;
+      }
+    });
     return { pairs, after };
   });
   return {
     columns,
+    sized,
     from,
-    rules,
+    /** Whether the widths need rules of their own, because columns leave with the width. */
+    ruled: () => layout() !== undefined || hasSteps(sized()),
+    /** The room the table asks for by itself, where it measures its own width. */
+    shared: () =>
+      sharesRoom(sized()) || twoTexts()
+        ? `${reserved() + sized().reduce((sum, { width }) => sum + columnPx(width ?? OPEN_WIDTH), 0)}px`
+        : undefined,
+    rules: (id: string) => tableRules(id, filled(), widths(), reserved(), layout() !== undefined),
+    widths: () => tableWidths(filled(), widths(), reserved()),
     pair: (i: number) => pairs().pairs.get(i),
     after: (i: number) => pairs().after.has(i),
   };
 }
 
-export function PairGrip(props: { pair: Pair; index: number }) {
-  const grip = useGrip(pairOptions(() => props.pair));
-  return <span class="k2-cgrip" data-pair="" style={{ display: `var(--k2-edge-${props.index})` }} {...grip} />;
-}
-
-export function nextHead(left: HTMLTableCellElement) {
-  let next = left.nextElementSibling;
-  while (next && !next.getClientRects().length) next = next.nextElementSibling;
-  return next instanceof HTMLTableCellElement ? next : undefined;
-}
+/** The line itself reacts to a click or a tap this far to each side of it: 13 px together. */
+const LINE_PX = 7;
+/** A finger that rests moves this little; it is a tap. */
+const REST_PX = 4;
 
 /** Exchange exactly the two rendered widths. A drag previews the pair and commits once, on release. */
-export function pairOptions(pair: Accessor<Pair>): GripOptions {
-  let left: HTMLTableCellElement | undefined;
-  let right: HTMLTableCellElement | undefined;
+export function columnGrip(pair: Accessor<Pair>) {
+  let heads: { left: HTMLTableCellElement; right?: HTMLTableCellElement } | undefined;
+  // the pair as a press found it: columns that come or go during the drag change neither who moves nor by how much
+  let pressed: (Heads & { both: number; now: number; touch: boolean; x: number; moving: boolean }) | undefined;
+  let element: HTMLElement | undefined;
   let preview: HTMLTableColElement[] = [];
   const clear = () => {
     for (const col of preview) col.style.removeProperty("--k2-preview");
     preview = [];
   };
   onCleanup(clear);
-  const total = () => Math.round((left?.getBoundingClientRect().width ?? 0) + (right?.getBoundingClientRect().width ?? 0));
+  const widthOf = (head: HTMLElement) => head.getBoundingClientRect().width;
   const [now, setNow] = createSignal<number>();
-  return {
+  const options: GripOptions = {
     label: () => pair().label,
     direction: () => 1,
     min: () => pair().left.min,
     reset: () => pair().left.default,
     value: () => now() ?? pair().left.default,
-    measure: (element) => {
-      left = element.closest("th") ?? undefined;
-      if (!left || !left.getClientRects().length) return;
-      right = nextHead(left);
-      const neighbour = pair().right;
+    measure: (grip) => {
+      const left = grip.closest("th") ?? undefined;
+      if (!left?.getClientRects().length) return;
+      const right = nextHead(left);
+      heads = { left, right };
+      const neighbour = right && pair().right(right);
       if (!right || !neighbour) return;
-      const width = Math.round(left.getBoundingClientRect().width);
+      const width = Math.round(widthOf(left));
       setNow(width);
-      return { now: width, max: total() - neighbour.min };
+      return { now: width, max: Math.floor(widthOf(left) + widthOf(right)) - leastOf(right, neighbour) };
     },
-    observe: (element) => element.closest("tr")?.children ?? [],
+    observe: (grip) => grip.closest("tr")?.children ?? [],
     onPreview: (px) => {
       if (px === undefined) return clear();
-      const cols = left?.closest("table")?.querySelector("colgroup")?.children;
-      if (!cols || !left || !right) return;
-      const a = cols[left.cellIndex];
-      const b = cols[right.cellIndex];
-      if (!(a instanceof HTMLTableColElement) || !(b instanceof HTMLTableColElement)) return;
-      const both = total();
+      if (!pressed || (pressed.touch && !pressed.moving && Math.abs(px - pressed.now) < REST_PX)) return;
+      pressed.moving = true;
+      const cols = pressed.left.closest("table")?.querySelectorAll<HTMLTableColElement>(":scope > colgroup > col");
+      const a = cols?.[pressed.left.cellIndex];
+      const b = cols?.[pressed.right.cellIndex];
+      if (!a || !b) return;
       preview = [a, b];
       a.style.setProperty("--k2-preview", `${px}px`);
-      b.style.setProperty("--k2-preview", `${both - px}px`);
+      b.style.setProperty("--k2-preview", `${pressed.both - px}px`);
     },
     onChange: (px) => {
-      if (left && px !== Math.round(left.getBoundingClientRect().width)) pair().resize(px, total() - px);
+      const drag = pressed;
+      if (drag?.touch && !drag.moving) return;
+      const { left, right } = drag ?? heads ?? {};
+      if (!left || !right) return;
+      const both = drag?.both ?? widthOf(left) + widthOf(right);
+      if (px !== (drag?.now ?? Math.round(widthOf(left)))) pair().resize(px, both - px, { left, right });
     },
-    onReset: () => pair().resize(null, null),
+    onReset: () => {
+      if (heads?.right) pair().resize(null, null, { left: heads.left, right: heads.right });
+    },
   };
+  const grip = useGrip(options);
+  // While it is dragged, the line runs down to the end of the table, also while the page scrolls below the pointer.
+  createEffect(() => {
+    if (grip["data-dragging"] === undefined || !element) return;
+    const line = element;
+    const table = line.closest("table");
+    const reach = () => {
+      if (table) line.style.setProperty("--k2-grip-line", `${table.getBoundingClientRect().bottom - line.getBoundingClientRect().top}px`);
+    };
+    reach();
+    document.addEventListener("scroll", reach, { capture: true, passive: true });
+    onCleanup(() => document.removeEventListener("scroll", reach, true));
+  });
+  // A finger's target is wider than the line, so it covers a part of both headings. Beyond the line itself a tap goes to
+  // what lies under it, such as the heading that sorts; a drag from anywhere in the target moves the line.
+  const beside = (event: MouseEvent) => {
+    const head = element?.closest("th");
+    if (!head) return false;
+    const { left, right } = head.getBoundingClientRect();
+    return Math.abs((pressed?.x ?? event.clientX) - (getComputedStyle(head).direction === "rtl" ? left : right)) > LINE_PX;
+  };
+  return mergeProps(grip, {
+    ref: (line: HTMLElement) => {
+      element = line;
+      grip.ref(line);
+    },
+    onPointerDown: (event: PointerEvent) => {
+      if (event.button !== 0 || !event.isPrimary || !element || grip["data-dragging"] !== undefined) return;
+      pressed = undefined;
+      if (options.measure(element) && heads?.right) {
+        const { left, right } = heads;
+        const width = widthOf(left);
+        pressed = {
+          left,
+          right,
+          both: width + widthOf(right),
+          now: Math.round(width),
+          touch: event.pointerType !== "mouse",
+          x: event.clientX,
+          moving: false,
+        };
+      }
+      grip.onPointerDown(event);
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (grip["data-dragging"] === undefined) pressed = undefined;
+      grip.onKeyDown(event);
+    },
+    onClick: (event: MouseEvent) => {
+      if (!beside(event)) return;
+      const head = element?.closest("thead");
+      const under = document.elementsFromPoint(event.clientX, event.clientY).find((found) => !found.matches(".k2-cgrip"));
+      const target = under?.closest<HTMLElement>("a, button");
+      if (target && head?.contains(target)) target.click();
+    },
+    onDblClick: (event: MouseEvent) => {
+      if (!beside(event)) grip.onDblClick(event);
+    },
+  });
+}
+
+export function PairGrip(props: { pair: Pair; index: number }) {
+  const grip = columnGrip(() => props.pair);
+  return <span class="k2-cgrip" style={{ "--k2-grip-show": `var(--k2-edge-${props.index})` }} {...grip} />;
 }

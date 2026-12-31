@@ -199,6 +199,52 @@ test("a click elsewhere closes a small window and keeps the focus where it went"
   });
 }, 20_000);
 
+test("whatever of the page had the focus instead gives it back to the event where it stands now, and only when it goes away", async () => {
+  /** What opens in front of the calendar or beside it, and how it goes. */
+  const things = {
+    "a dialog": { tag: "dialog", open: "showModal", close: "close" },
+    "a dialog that leaves the page": { tag: "dialog", open: "showModal", close: "remove" },
+    "a menu": { tag: "div", open: "showPopover", close: "hidePopover" },
+    "a panel": { tag: "aside", open: undefined, close: "remove" },
+    // Its event has left the page, so it gives the focus to a button that stands near.
+    "a question that gives it to something else": { tag: "dialog", open: "showModal", close: "stray" },
+  } as const;
+  for (const step of STEPS)
+    for (const [name, thing] of Object.entries(things)) {
+      await pages.open(scene({ step }), SIZE, async (page) => {
+        await costs(page).focus();
+        await page.evaluate(({ tag, open }) => {
+          const element = document.createElement(tag);
+          element.id = "instead";
+          element.innerHTML = "<button>Yes</button>";
+          if (open === "showPopover") element.popover = "manual";
+          document.body.append(element);
+          if (open) (element as HTMLDialogElement)[open]();
+          element.querySelector("button")!.focus();
+        }, thing);
+        // Its event goes to another day meanwhile, so its element is another one.
+        await DATA["event moved"](page);
+        await settled(page);
+        expect({ step, name, active: await page.evaluate(() => document.activeElement?.textContent) }).toEqual({
+          step,
+          name,
+          active: "Yes",
+        });
+        await page.evaluate((close) => {
+          const element = document.querySelector("#instead") as HTMLDialogElement;
+          if (close !== "stray") return element[close]();
+          const near = document.createElement("button");
+          document.body.append(near);
+          element.close();
+          near.focus();
+        }, thing.close);
+        await settled(page);
+        expect({ step, name, focused: await focused(page) }).toEqual({ step, name, focused: "costs" });
+        expect(await works(page)).toBe(true);
+      });
+    }
+}, 60_000);
+
 test("the focus goes to +n more when the row of an event gets too low for it", async () => {
   await pages.open(scene({ step: "2weeks", events: [...shopEvents(), ...crowd(5)] }), SIZE, async (page) => {
     // the last one of a full day has no room in the month any more

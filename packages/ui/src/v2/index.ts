@@ -195,7 +195,16 @@ export { type Figure, type FigureListProps, Figures, type FiguresProps } from ".
 // A place to drop or pick files, and the whole page as one: a module of its own
 export { type DroppedFolders, FileDrop, type FileDropProps, FileDropTarget, type FileDropTargetProps } from "./file-drop";
 // Lists people filter, sort and group: the statements of a `defineListQuery` declaration, and values that load.
-export { FilterBar, type FilterBarProps, type FilterBarViews, ListOrder, type ListOrderProps, tableFilters, viewIcon } from "./filter-bar";
+export {
+  choiceWords,
+  FilterBar,
+  type FilterBarProps,
+  type FilterBarViews,
+  ListOrder,
+  type ListOrderProps,
+  tableFilters,
+  viewIcon,
+} from "./filter-bar";
 // The page head's script that folds every head before the first paint (each `Workspace` calls it).
 export { foldScript } from "./fold-prepaint";
 export { HeadSearch } from "./head-search";
@@ -352,6 +361,24 @@ export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
 export { TileButton, type TileButtonProps } from "./tile-button";
+// The calendar whose time stretches: a module of its own, so a page without one loads none of it.
+export { TimeCalendar } from "./time-calendar/TimeCalendar";
+export type {
+  TimeCalendarAnswer,
+  TimeCalendarCommand,
+  TimeCalendarController,
+  TimeCalendarDraft,
+  TimeCalendarEvent,
+  TimeCalendarIncoming,
+  TimeCalendarLoad,
+  TimeCalendarNewAnswer,
+  TimeCalendarPlace,
+  TimeCalendarPlaceChange,
+  TimeCalendarProps,
+  TimeCalendarRange,
+  TimeCalendarStep,
+  TimeCalendarTimes,
+} from "./time-calendar/types";
 export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
