@@ -1051,7 +1051,8 @@ const PaneColumn = (incoming: PaneProps) => {
         setBlock();
       });
       return {
-        toolbar: () => (toolbars().length > 0 && !toolbars().some((toolbar) => toolbar.search?.()) ? status() : undefined),
+        toolbar: () =>
+          toolbars().length > 0 && !toolbars().some((toolbar) => toolbar.search?.() || toolbar.ownRow?.()) ? status() : undefined,
         quiet: () => toolbars().length > 0 && toolbars().every((toolbar) => toolbar.quiet()),
         pair,
         tell: setBlock,

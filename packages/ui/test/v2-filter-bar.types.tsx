@@ -14,6 +14,13 @@ export function filterBarTypeContract(search: JSX.Element, end: JSX.Element) {
   <FilterBar {...props} />;
   <FilterBar {...props} search={search} fields={["active"]} />;
   <FilterBar {...props} variant="toolbar" end={end} />;
+  <FilterBar {...props} statements="only" onOpenChange={() => {}} results="" />;
+  // @ts-expect-error A bar of only what is set has no search.
+  <FilterBar {...props} statements="only" search={search} />;
+  // @ts-expect-error Its page puts its own controls beside it.
+  <FilterBar {...props} statements="only" end={end} />;
+  // @ts-expect-error A bar that stays has nobody to tell about its editors.
+  <FilterBar {...props} search={search} onOpenChange={() => {}} />;
   // @ts-expect-error A search-led bar owns its row; toolbar end controls have a different phone contract.
   <FilterBar {...props} variant="toolbar" search={search} end={end} />;
   // @ts-expect-error Worded fields require a search-led bar.

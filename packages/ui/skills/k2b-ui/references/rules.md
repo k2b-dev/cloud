@@ -211,7 +211,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like records to press | `Tiles` | `content.tsx`, `mail.tsx` |
 | the large view of a picture, video or PDF | `Lightbox` (`renderers={null}` on a page with `v2.css` alone) | – |
-| a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"` ([look rule 4](look.md#4-rows-keep-one-height)) | `table.tsx` |
+| a state, tag or count; one amount in a head or headline | `Chip`; table amounts default to plain right-aligned tabular numbers. Approved money-direction language may use row-weight `Chip amount` in rows, `--k2-amount-in`/`-out` and out `variant="mark"`; a `Table` draws both as a bare arrow and figure ([look rule 4](look.md#4-rows-keep-one-height)) | `table.tsx` |
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why; an action that can never apply to this record is left out | `actions.tsx` |

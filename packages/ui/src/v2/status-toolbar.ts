@@ -16,9 +16,15 @@ export type StatusSearch = {
 /**
  * A toolbar in a pane's status, as it counts itself in: `quiet` while it holds nothing set (a FilterBar without a
  * filter); `filter` for a FilterBar, which beside a StatusRow ends that row while it is quiet. A filter bar with its
- * own search line (`search`) leaves the head: it stands above the table, also when another toolbar shares the status.
+ * own search line (`search`) leaves the head: it stands above the table, also when another toolbar shares the status. A
+ * bar of only what is set (`ownRow`) stays below the head, in the page's own row.
  */
-export type StatusToolbar = { quiet: () => boolean; filter?: boolean; search?: () => StatusSearch | undefined };
+export type StatusToolbar = {
+  quiet: () => boolean;
+  filter?: boolean;
+  ownRow?: () => boolean;
+  search?: () => StatusSearch | undefined;
+};
 
 /**
  * A pane learns that its status holds a toolbar of its list (a `StatusRow` or a `FilterBar`), not the line of state of
