@@ -1,19 +1,14 @@
 # Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/spaces/src/api/index.ts | 20
-apps/cloud/services/spaces/src/capabilities.ts | 17
+apps/cloud/services/spaces/src/api/index.ts | 1
+apps/cloud/services/spaces/src/capabilities.ts | 5
 apps/cloud/services/spaces/src/frontend/[id]/_components/edit/AccessSection.tsx | 1
 apps/cloud/services/spaces/src/frontend/[id]/page.tsx | 1
 apps/cloud/services/spaces/src/frontend/[id]/settings.page.tsx | 1
 apps/cloud/services/spaces/src/frontend/calendar/page.tsx | 1
 apps/cloud/services/spaces/src/frontend/page.tsx | 1
-apps/cloud/services/spaces/src/migrate.ts | 1
-apps/cloud/services/spaces/src/permissions.ts | 2
-apps/cloud/services/spaces/src/presentation/assignees.ts | 3
 apps/cloud/services/spaces/src/pwa/page.tsx | 3
-apps/cloud/services/spaces/src/service/access.ts | 18
+apps/cloud/services/spaces/src/service/access.ts | 6
 apps/cloud/services/spaces/src/service/item-templates.ts | 2
-apps/cloud/services/spaces/src/service/items.ts | 14
-apps/cloud/services/spaces/src/service/task-work.ts | 1
-apps/cloud/services/spaces/src/service/wormholes.ts | 2
+apps/cloud/services/spaces/src/service/items.ts | 10

@@ -405,7 +405,7 @@ export const grantSpaceAccess = async (params: {
       // Adding the account of a person again wakes its entry at rest. Any other entry stands already.
       const renewed = known?.atRest
         ? await renewAccess({ id: accessId, permission, resourceAccess }, tx)
-        : fail(err.conflict("This principal already has access to this space"));
+        : fail({ code: "CONFLICT", message: "This principal already has access to this space", status: 409 });
       if (!renewed.ok) return renewed;
     } else {
       const object = await objectFor(resource, accountOf(principal), tx);

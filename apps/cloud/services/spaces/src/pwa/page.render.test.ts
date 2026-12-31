@@ -257,7 +257,7 @@ describe("Spaces in the Cloud app", () => {
     const { response, document } = await render("/pwa/spaces");
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store, no-transform");
-    expect(loadSpy.mock.calls[0]?.[0]).toMatchObject({ userId: person.id, view: "mine" });
+    expect(loadSpy.mock.calls[0]?.[0]).toMatchObject({ reader: { kind: "user", id: person.id }, view: "mine" });
     expect(document.querySelector("h1.k2b-mobile-shell__title")?.textContent).toBe("Spaces");
     expect(document.querySelector('link[rel="manifest"]')).not.toBeNull();
     expect(document.querySelector('.k2b-tab-bar a[aria-current="page"]')?.getAttribute("href")).toBe("/pwa/spaces");

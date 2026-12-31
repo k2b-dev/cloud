@@ -903,6 +903,7 @@ beforeEach(() => {
 
 describe("spaces capabilities", () => {
   test("returns final capability errors in the caller locale", async () => {
+    spyOn(grants, "loadSpaceGrants").mockResolvedValue(["none", "none"]);
     const result = await spacesCapabilities.queries["space.read"].run(
       { id: spaceId },
       { ...serviceAccountContext, locale: "de-CH", actor: { ...serviceAccountContext.actor, scopes: [] } },
@@ -2537,11 +2538,11 @@ describe("spaces capabilities", () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
     const permission = spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
 
-    // This sign-in only reads.
+    // This sign-in only reads, so there is no item for it to write to.
     const denied = await spacesCapabilities.actions["comment.create"].run({ itemId, content: "No author" }, serviceAccountContext);
 
     expect(create).not.toHaveBeenCalled();
-    expect(denied).toMatchObject({ ok: false, error: { code: "FORBIDDEN" } });
+    expect(denied).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 
     spyOn(spacesService.comment, "get").mockResolvedValue(comment);
     permission.mockResolvedValue(["write", "write"]);
@@ -2837,6 +2838,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
     spaceId: spaceUuid,
     emoji: input.emoji,
     actor: { kind: "user", id: userId },
+    reader: { kind: "user", id: userId, locale: "en" },
   });
   const agent = withAuthority({
     ...serviceAccountContext,
@@ -2858,16 +2860,23 @@ test("reaction actions enforce write permission, use actor identity and preserve
     spaceId: spaceUuid,
     emoji: input.emoji,
     actor: { kind: "service_account", id: serviceAccountId },
+    reader: { kind: "service_account", id: serviceAccountId, locale: "en" },
   });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, serviceAccountContext)).ok).toBe(false);
-  // A delegated call uses the person even though its access principal is an account.
-  const delegated = withAuthority({ ...agent, actor: { ...agent.actor, delegatedUser: user }, user });
+  // A program with all rights of a person reacts for this person, and the reaction keeps the program.
+  const delegated = withAuthority({
+    ...agent,
+    actor: { ...agent.actor, delegatedUser: user },
+    accessSubject: { type: "user" as const, userId, delegatedByServiceAccountId: serviceAccountId },
+    user,
+  });
   expect((await spacesCapabilities.actions["reaction.add"].run(input, delegated)).ok).toBe(true);
   expect(add).toHaveBeenLastCalledWith({
     itemId: itemUuid,
     spaceId: spaceUuid,
     emoji: input.emoji,
-    actor: { kind: "user", id: userId },
+    actor: { kind: "service_account", id: serviceAccountId },
+    reader: { kind: "user", id: userId, locale: "en" },
   });
   add.mockResolvedValue({
     ok: false,
@@ -2880,7 +2889,7 @@ test("reaction actions enforce write permission, use actor identity and preserve
   spyOn(spacesService.item.attachments, "list").mockResolvedValue([]);
   const read = await spacesCapabilities.queries["item.read"].run({ id: itemId }, userContext);
   expect(read).toMatchObject({ ok: true, data: { data: { reactions: [{ emoji: "👍", count: 1, own: true, people: [] }] } } });
-  expect(get).toHaveBeenLastCalledWith({ id: itemUuid, viewer: { kind: "user", id: userId } });
+  expect(get).toHaveBeenLastCalledWith({ id: itemUuid, viewer: { kind: "user", id: userId, locale: "en" } });
 });
 
 test("panel place refs select the owning app's public resource reader", () => {

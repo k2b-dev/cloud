@@ -35,7 +35,7 @@ export const getReactionsByItemIds = async (
     WITH reactors AS (
       SELECT DISTINCT ON (r.item_id, r.emoji, holder.kind, holder.id) r.item_id, r.emoji, r.created_at, r.id AS position_id,
         ${reactor} AS id, ${reactorKind} AS kind, holder.kind AS holder_kind, holder.id AS holder_id,
-        holder.kind = ${me.kind} AND holder.id = ${me.id}::uuid AS own
+        (holder.kind, holder.id) = (${me.kind}, ${me.id}::uuid) AS own
       FROM spaces.item_reactions r CROSS JOIN ${holderSql(reactorKind, reactor)} holder
       WHERE r.item_id IN ${db(itemIds)}
         -- The reactions of a person's accounts leave together with the person.

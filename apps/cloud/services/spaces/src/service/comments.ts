@@ -168,6 +168,17 @@ export const isOwn = async (params: { id: string; reader: SpaceReader }): Promis
   return Boolean(author && (await sameHolder(params.reader, author)));
 };
 
+const REFUSALS = {
+  edit: {
+    foreign: { ok: false, error: "Cannot edit another user's comment", status: 403 },
+    late: { ok: false, error: "Comments can only be edited within 10 minutes", status: 403 },
+  },
+  delete: {
+    foreign: { ok: false, error: "Cannot delete another user's comment", status: 403 },
+    late: { ok: false, error: "Comments can only be deleted within 10 minutes", status: 403 },
+  },
+} as const;
+
 /** Locks the comment that this reader may still change, or says why they may not. */
 const lockOwn = async (id: string, reader: SpaceReader, change: "edit" | "delete", db: SqlExecutor): Promise<MutationResult<DbComment>> => {
   const [row] = await db<(DbComment & { open: boolean })[]>`
@@ -175,10 +186,8 @@ const lockOwn = async (id: string, reader: SpaceReader, change: "edit" | "delete
   `;
   if (!row) return { ok: false, error: "Comment not found", status: 404 };
   const author = authorOf(row);
-  if (!author || !(await sameHolder(reader, author, db)))
-    return { ok: false, error: `Cannot ${change} another user's comment`, status: 403 };
-  if (!row.open)
-    return { ok: false, error: `Comments can only be ${change === "edit" ? "edited" : "deleted"} within 10 minutes`, status: 403 };
+  if (!author || !(await sameHolder(reader, author, db))) return REFUSALS[change].foreign;
+  if (!row.open) return REFUSALS[change].late;
   return { ok: true, data: row };
 };
 
