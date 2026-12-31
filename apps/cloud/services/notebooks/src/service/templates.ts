@@ -197,10 +197,13 @@ export const get = (id: string, locale = "en"): TemplateSummary | null => {
   return { id: materialized.id, name: materialized.name, description: materialized.description, icon: materialized.icon };
 };
 
+/** The person who gets the notebook, and who acts for them: the person, or a program with all their rights. */
+type TemplateCreator = { userId: string; actor: { kind: "user" | "service_account"; id: string } };
+
 const createNotes = async (
   template: NotebookTemplate,
   notebook: Notebook,
-  actorId: string,
+  creator: TemplateCreator,
   now: Date,
   locale: string,
 ): Promise<Map<string, notes.Note>> => {
@@ -218,7 +221,8 @@ const createNotes = async (
           notebookId: notebook.id,
           parentId: parent?.id,
         },
-        creatorId: actorId,
+        creatorId: creator.userId,
+        actor: creator.actor,
       }),
     );
     created.set(item.key, note);
@@ -247,7 +251,8 @@ const createNotes = async (
         noteId: note.id,
         yjsState: markdownToYjsUpdate(content),
         contentMd: content,
-        createdBy: actorId,
+        createdBy: creator.userId,
+        contributors: [{ ...creator.actor, lastContributedAt: now }],
       }),
     );
     const saved = await notes.get({ id: note.id });
@@ -261,7 +266,7 @@ const createNotes = async (
 export const instantiate = async (
   templateId: string,
   input: InstantiateTemplateInput,
-  actorId: string,
+  creator: TemplateCreator,
   locale = "en",
 ): Promise<Result<Notebook>> => {
   const { t } = notebookServiceMessages.resolve([locale]);
@@ -277,7 +282,8 @@ export const instantiate = async (
         description: materialized.notebookDescription,
         icon: materialized.icon,
       },
-      creatorId: actorId,
+      creatorId: creator.userId,
+      actor: creator.actor,
       seedWelcome: false,
     }),
   );
@@ -285,7 +291,7 @@ export const instantiate = async (
   try {
     let finalNotebook = notebook;
 
-    const createdNotes = await createNotes(template, finalNotebook, actorId, now, locale);
+    const createdNotes = await createNotes(template, finalNotebook, creator, now, locale);
     if (materialized.homepageNoteKey) {
       const homepage = createdNotes.get(materialized.homepageNoteKey);
       if (!homepage) throw new TemplateError(err.badInput(`template homepage note not found: ${materialized.homepageNoteKey}`));
