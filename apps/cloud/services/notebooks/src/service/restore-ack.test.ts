@@ -117,6 +117,7 @@ if (process.env.NOTEBOOKS_RESTORE_ACK_CHILD !== "1") {
   mock.module("@k2b/cloud", () => ({ lazySync: () => () => ({}), sql: fixtureSql }));
   mock.module("@k2b/cloud/server", () => ({
     REQUEST_IDLE_TIMEOUT_MAX_SECONDS: 240,
+    resolveHistoryActors: async () => [],
     authorizedId() {
       throw new Error("Unexpected permission check during restore");
     },

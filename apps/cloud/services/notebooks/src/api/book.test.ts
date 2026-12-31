@@ -176,6 +176,7 @@ if (process.env.NOTEBOOKS_BOOK_API_TEST !== "1") {
         tag: "team",
         offset: 50,
         limit: 50,
+        locale: "de",
       });
       expect(favorites).not.toHaveBeenCalled();
       permission.mockResolvedValue(["none", "none"]);

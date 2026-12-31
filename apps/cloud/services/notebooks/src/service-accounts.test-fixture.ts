@@ -1,10 +1,11 @@
+import { spyOn } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
-import { type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
+import { oauthTokens, type ServiceAccount, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../scripts/fixtures/caller-address";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
-import { asCore } from "../../../../../scripts/fixtures/platform";
+import { asCore, initializeTestPlatform } from "../../../../../scripts/fixtures/platform";
 import { testShortId } from "../../../../../scripts/fixtures/test-short-id";
 import notebooksApi from "./api";
 import { notebooksCapabilities } from "./capabilities";
@@ -43,10 +44,26 @@ const askWith =
     });
 
 export const accountWorld = () => {
+  const groups: string[] = [];
   const people: string[] = [];
   const notebooks: string[] = [];
   const accounts: string[] = [];
   const keys = new Map<string, string>();
+  const signedIn = new Map<string, { account: ServiceAccount; scopes: string[] }>();
+  const verify = oauthTokens.verifyAccessToken;
+  const oauth = spyOn(oauthTokens, "verifyAccessToken").mockImplementation(async (token, audience) => {
+    const known = signedIn.get(token);
+    return known
+      ? {
+          kind: "service_account",
+          payload: {},
+          serviceAccount: known.account,
+          oauthClientId: "test-client",
+          delegatedUser: null,
+          scopes: known.scopes,
+        }
+      : verify(token, audience);
+  });
 
   const addPerson = async (name: string, admin = false): Promise<Person> => {
     const id = crypto.randomUUID();
@@ -54,6 +71,15 @@ export const accountWorld = () => {
       VALUES (${id}::uuid, ${`${name.toLowerCase()}-${id}`}, 'local', 'user', ${name}, ${admin})`;
     people.push(id);
     return { id, name, api: askWith({ cookie: `session_token=${await createTestSession(id)}` }) };
+  };
+
+  /** A group with this person as its only member. */
+  const addGroup = async (member: Person) => {
+    const id = crypto.randomUUID();
+    await sql`INSERT INTO auth.groups (id, provider, name, cn) VALUES (${id}::uuid, 'local', ${id}, ${id})`;
+    groups.push(id);
+    await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${member.id}::uuid, ${id}::uuid)`;
+    return id;
   };
 
   const addNotebook = async (manager: Person, name: string, text = ""): Promise<Notebook> => {
@@ -103,8 +129,13 @@ export const accountWorld = () => {
       permission,
     });
 
-  /** The one key of the account, with the limit under test. A new key of an own account has none, an OAuth sign-in can. */
+  /** The one key of the account, with the limit under test. A key of an own account never has a limit, but an OAuth sign-in can. */
   const keyOf = async (account: ServiceAccount, scopes: string[] | null) => {
+    if (account.access === "own" && account.kind === null && scopes) {
+      const token = `oauth-${crypto.randomUUID()}`;
+      signedIn.set(token, { account, scopes });
+      return token;
+    }
     const token =
       keys.get(account.id) ??
       must(await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Test key", scopes: null })))
@@ -126,7 +157,7 @@ export const accountWorld = () => {
           kind: "service_account",
           serviceAccount: account,
           delegatedUser: user,
-          ...(scopes === null ? { scopes: [], unscoped: true as const } : { scopes }),
+          ...(scopes === null ? { credentialId: account.id, scopes: [], unscoped: true as const } : { scopes }),
         },
         accessSubject: asPerson
           ? { type: "user", userId: person.id, delegatedByServiceAccountId: account.id }
@@ -155,14 +186,19 @@ export const accountWorld = () => {
   };
 
   const close = async () => {
+    oauth.mockRestore();
     for (const id of notebooks) {
       const rows = await sql<{ id: string }[]>`SELECT access_id AS id FROM notebooks.notebook_access WHERE notebook_id = ${id}::uuid`;
       await sql`DELETE FROM notebooks.notebooks WHERE id = ${id}::uuid`;
       for (const row of rows) await sql`DELETE FROM auth.access WHERE id = ${row.id}::uuid`;
     }
     for (const id of accounts) await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+    for (const id of groups) await sql`DELETE FROM auth.groups WHERE id = ${id}::uuid`;
     for (const id of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   };
 
-  return { addPerson, addNotebook, addAccount, share, signIn, close };
+  /** Only the process of Notebooks ends what belongs to a notebook. */
+  const open = () => initializeTestPlatform("notebooks");
+
+  return { open, addPerson, addGroup, addNotebook, addAccount, share, signIn, close };
 };

@@ -20,6 +20,7 @@ suite("What service accounts reach in Notebooks", () => {
   let books: Record<"home" | "away" | "open" | "common" | "shut", Notebook>;
 
   beforeAll(async () => {
+    await world.open();
     anna = await world.addPerson("Anna");
     bea = await world.addPerson("Bea");
     const add = (name: string) => world.addNotebook(anna, `${name} ${word}`, word);
@@ -105,7 +106,7 @@ suite("What service accounts reach in Notebooks", () => {
       "a closed page": await ask(program, `/notes/${shut.note}`),
       "the PDF of a closed page": program.api
         ? await program
-            .api(`/${shut.shortId}/notes/${shut.note}/pdf`, "POST", {})
+            .api(`/${shut.shortId}/notes/${shut.note}/pdf`, "POST", { markdown: "# Shut" })
             .then(async (response) => `${response.status} ${named(await response.text())}`.trim())
         : "no key",
       "a query at home": await queryIn(program, home),
@@ -131,7 +132,7 @@ suite("What service accounts reach in Notebooks", () => {
       "how many hits": http(reads ? 4 : 2),
       activity: http(across),
       backlinks: http(reads ? linked : "403"),
-      "linked notes": http(reads ? across : "403"),
+      "linked notes": http(reads ? linked : "403"),
       graph: http(reads ? "Home" : "403"),
       "a closed notebook": http("403"),
       "a closed page": http("403"),
@@ -141,7 +142,7 @@ suite("What service accounts reach in Notebooks", () => {
       "capability notebook.list": across,
       "capability notebook.search": across,
       "capability note.search": across,
-      "capability note.links": reads ? across : "404",
+      "capability note.links": reads ? linked : "404",
       "capability note.read of a closed page": "404",
     };
   };
@@ -155,7 +156,8 @@ suite("What service accounts reach in Notebooks", () => {
         if (level !== "none")
           for (const book of [books.home, books.away]) expect((await world.share(anna, book, account.id, level)).status).toBe(200);
         // A sign-in that only reads sees the same: what it may read does not depend on what it may change.
-        for (const scopes of [null, ["notebooks:read"], ["read"], ["read", "write"]])
+        // Code has no key, so each of its calls names a limit.
+        for (const scopes of [...(sort === "Code" ? [] : [null]), ["notebooks:read"], ["read"], ["read", "write"]])
           expect({ level, scopes, ...(await lists(await world.signIn(account, anna, scopes))) }).toEqual({
             level,
             scopes,
@@ -175,7 +177,7 @@ suite("What service accounts reach in Notebooks", () => {
         backlinks: "Away Public Common Shut",
         "a closed notebook": "Shut",
         "capability notebook.search": "Home Away Public Common Shut",
-        "capability note.links": "Home Away Public Common Shut",
+        "capability note.links": "Away Public Common Shut",
       });
     }
     const beas = await world.addAccount("owner", { person: bea, notebook: books.home });
@@ -248,7 +250,7 @@ suite("What service accounts reach in Notebooks", () => {
     const own = await world.addAccount("own", { person: anna, notebook: home });
     expect((await world.share(anna, home, own.id, "admin")).status).toBe(400);
     const keyed = await world.addAccount("of a notebook", { person: anna, notebook: home });
-    expect((await world.share(anna, away, keyed.id, "admin")).status).toBe(400);
+    expect((await world.share(anna, away, keyed.id, "admin")).status).toBe(403);
     expect((await world.share(anna, home, keyed.id, "admin")).status).toBe(200);
     // Named by its short ID, as Cloud names a notebook, it is the same notebook.
     const named = must(
@@ -260,7 +262,7 @@ suite("What service accounts reach in Notebooks", () => {
       }),
     );
     try {
-      expect((await world.share(anna, away, named.id, "admin")).status).toBe(400);
+      expect((await world.share(anna, away, named.id, "admin")).status).toBe(403);
       expect((await world.share(anna, home, named.id, "admin")).status).toBe(200);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id = ${named.id}::uuid`;
@@ -301,9 +303,13 @@ suite("What service accounts reach in Notebooks", () => {
       expect(response.status).toBe(200);
       return ((await response.json()) as { id: string }).id;
     };
-    const annas = await entryOf({ principal: { type: "user", userId: anna.id }, permission: "admin" });
+    const annas = await entryOf({ principal: { type: "user", userId: anna.id }, permission: "write" });
+    const annaGets = async (permission: Level) =>
+      expect((await bea.api(`/${book.shortId}/access/${annas}`, "PATCH", { permission })).status).toBe(200);
     const account = await world.addAccount("own", { person: anna, notebook: home });
+    // It gets access through Anna, so nobody can share the notebook with it before she manages the notebook herself.
     expect((await world.share(bea, book, account.id, "write")).ok).toBe(false);
+    await annaGets("admin");
     expect((await world.share(anna, book, account.id, "write")).status).toBe(200);
     const program = await world.signIn(account, anna);
     const principal = { type: "service_account", serviceAccountId: account.id } as const;
@@ -319,19 +325,25 @@ suite("What service accounts reach in Notebooks", () => {
     });
     const works = { notebook: true, list: 1, search: 1, query: true, live: 1, atRest: [false] };
     const stopped = { notebook: false, list: 0, search: 0, query: false, live: 0, atRest: [true] };
-    const annaGets = async (permission: Level) =>
-      expect((await bea.api(`/${book.shortId}/access/${annas}`, "PATCH", { permission })).status).toBe(200);
     expect(await state()).toEqual(works);
     await annaGets("write");
     expect(await state()).toEqual(stopped);
     await annaGets("admin");
     expect(await state()).toEqual(works);
 
-    // Without the entry that it rests on, the account waits until Anna shares the notebook with it again.
-    expect((await bea.api(`/${book.shortId}/access/${annas}`, "DELETE")).status).toBe(200);
+    // When Anna manages the notebook in another way, she shares it again, and the same entry goes on.
+    await annaGets("write");
+    const throughGroup = await entryOf({ principal: { type: "group", groupId: await world.addGroup(anna) }, permission: "admin" });
     expect(await state()).toEqual(stopped);
-    await entryOf({ principal: { type: "user", userId: anna.id }, permission: "admin" });
-    expect(await state()).toEqual(stopped);
+    expect((await world.share(anna, book, account.id, "write")).status).toBe(200);
+    expect(await state()).toEqual(works);
+
+    // The entry of the account goes with the entry on which it rests.
+    expect((await bea.api(`/${book.shortId}/access/${throughGroup}`, "DELETE")).status).toBe(200);
+    const gone = { ...stopped, atRest: [] };
+    expect(await state()).toEqual(gone);
+    await annaGets("admin");
+    expect(await state()).toEqual(gone);
     expect((await world.share(anna, book, account.id, "read")).status).toBe(200);
     expect(await state()).toEqual(works);
     expect((await world.share(anna, book, account.id, "read")).status).toBe(409);

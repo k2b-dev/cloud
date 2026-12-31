@@ -1,7 +1,7 @@
 import { createSql, sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 
-import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server";
+import { authorizedId, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestAuthority } from "@k2b/cloud/server";
 import { type StoredActor, serviceAccounts } from "@k2b/cloud/services";
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import { err, fail, i18n, ok, type Result } from "@k2b/stdlib";
@@ -41,11 +41,13 @@ import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as workspaceEvents from "./workspace-events";
 
-export type AnnotationContext = { permissions?: NotebookPermissions } & Pick<
-  CapabilityExecutionContext,
-  "actor" | "accessSubject" | "locale" | "requestId" | "signal"
-> &
-  Partial<Pick<CapabilityExecutionContext, "origin" | "authority" | "target">>;
+/** Whoever asks for a page or a route names who signed in. A capability brings it along. */
+export type AnnotationContext = { permissions?: NotebookPermissions } & (
+  | CapabilityExecutionContext
+  | (Pick<CapabilityExecutionContext, "actor" | "accessSubject" | "locale" | "requestId" | "signal"> & {
+      authority: RequestAuthority;
+    } & Partial<Pick<CapabilityExecutionContext, "origin" | "target">>)
+);
 const messages = i18n.define({
   baseLocale: "en",
   messages: {

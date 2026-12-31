@@ -21,6 +21,7 @@ suite("Who stands in a history of Notebooks", () => {
   let accounts: Record<"program" | "own", ServiceAccount>;
 
   beforeAll(async () => {
+    await world.open();
     anna = await world.addPerson("Anna");
     bea = await world.addPerson("Bea");
     book = await world.addNotebook(anna, "Handbook", "alpha beta gamma delta");
@@ -57,9 +58,11 @@ suite("Who stands in a history of Notebooks", () => {
     const night = (await world.signIn(helper, anna)).api!;
     const page = await addPage(anna.api);
     await edit(program, page, "from the backup");
+    const pageId = (await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE short_id = ${page}`)[0]!.id;
+    // A new version is stored only some minutes after the last one.
+    await sql`UPDATE notebooks.note_versions SET created_at = created_at - interval '10 minutes' WHERE note_id = ${pageId}::uuid`;
     await edit(night, page, "from the night job");
 
-    const pageId = (await sql<{ id: string }[]>`SELECT id FROM notebooks.notes WHERE short_id = ${page}`)[0]!.id;
     const everywhere = async () => {
       const versions = await json<unknown>(await bea.api(`/${book.shortId}/notes/${page}/versions`));
       const list = await listPages({
@@ -160,7 +163,7 @@ suite("Who stands in a history of Notebooks", () => {
     suggestionStateBy: { name: string } | null;
     replies: { id: string; author: { name: string }; canEdit: boolean; suggestionStateBy: { name: string } | null }[];
   };
-  const remarks = (page: string) => `/${book.shortId}/notes/${page}/annotations`;
+  const remarks = (page: string) => `/notes/${page}/annotations`;
   const remark = async (reader: Ask, page: string, id: string) => json<Remark>(await reader(`${remarks(page)}/${id}`));
 
   test("a comment, a reply and a decision name who acted, and what a program with all her rights wrote belongs to Anna", async () => {

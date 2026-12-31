@@ -1,6 +1,6 @@
 import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
-import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
+import { type AuthContext, type Authorized, auth, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get } from "@k2b/cloud/services";
 import { loadCodeLanguages } from "@k2b/editor/markdown";
 import type { Context } from "hono";
@@ -181,7 +181,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     isGraphMode ? notebooksService.notebook.graphView({ notebookId, noteId: selected.internalNoteId }) : null,
     isVersionsMode && selected.note && selected.internalNoteId
       ? notebooksService.note.versions
-          .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 } })
+          .list({ noteId: selected.internalNoteId, pagination: { page: 1, perPage: 20, offset: 0 }, locale })
           .catch(() => null)
       : null,
     // Book and its graph have their own navigation. Only tags are shared with the workspace sidebar.
@@ -199,6 +199,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
               permissions,
               actor: c.get("actor"),
               accessSubject: c.get("accessSubject"),
+              authority: auth.getAuthority(c),
               locale: getLocale(c),
               requestId: c.req.raw.headers.get("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
               signal: c.req.raw.signal,

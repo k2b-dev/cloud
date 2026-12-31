@@ -1967,6 +1967,7 @@ const app = new Hono<AuthContext>()
         defaultPresentationMode: notebook!.defaultPresentationMode,
         userId: user.id,
         bypassAccess,
+        locale,
         readFirstView: async (note) => {
           const admitted = await permissions.context.require(permissions.rule, notebook!.id, "read");
           if (!admitted.ok) return { early: null, annotations: null };
@@ -1994,7 +1995,15 @@ const app = new Hono<AuthContext>()
               .list(
                 note.shortId,
                 {},
-                { permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale, requestId, signal },
+                {
+                  permissions,
+                  actor: c.get("actor"),
+                  accessSubject: c.get("accessSubject"),
+                  authority: auth.getAuthority(c),
+                  locale,
+                  requestId,
+                  signal,
+                },
               )
               .catch(() => null),
           ]);

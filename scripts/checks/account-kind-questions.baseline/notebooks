@@ -1,15 +1,13 @@
 # Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.
 # The lists only shrink; the rule never raises counts or adds entries.
 # `bun scripts/check.ts account-kind-questions --fix` lowers or removes entries whose places are gone.
-apps/cloud/services/notebooks/src/api/index.ts | 18
-apps/cloud/services/notebooks/src/api/templates.ts | 3
-apps/cloud/services/notebooks/src/capabilities.ts | 9
+apps/cloud/services/notebooks/src/api/index.ts | 3
+apps/cloud/services/notebooks/src/capabilities.ts | 2
 apps/cloud/services/notebooks/src/frontend/[id]/_components/settings/AccessSection.tsx | 1
 apps/cloud/services/notebooks/src/frontend/[id]/attachments/page.tsx | 1
 apps/cloud/services/notebooks/src/frontend/[id]/notes/page.tsx | 1
 apps/cloud/services/notebooks/src/frontend/[id]/page-data.ts | 1
 apps/cloud/services/notebooks/src/frontend/page.tsx | 1
-apps/cloud/services/notebooks/src/permissions.ts | 6
-apps/cloud/services/notebooks/src/service/access.ts | 11
-apps/cloud/services/notebooks/src/service/annotations.ts | 4
+apps/cloud/services/notebooks/src/service/access.ts | 5
+apps/cloud/services/notebooks/src/service/annotations.ts | 1
 apps/cloud/services/notebooks/src/ws.ts | 2
