@@ -365,7 +365,8 @@ suite("What service accounts reach in Notebooks", () => {
     expect((await anna.api(`/${book.shortId}`, "DELETE")).status).toBe(200);
     for (const { id } of entries) expect(await sql`SELECT 1 FROM auth.access WHERE id = ${id}::uuid`).toHaveLength(0);
     for (const { id } of accounts) expect(await serviceAccounts.getActive({ id })).toBeNull();
-    expect(await ask(await world.signIn(visitor, anna), `/${other.shortId}`)).toBe("Lasting");
+    const still = await (await world.signIn(visitor, anna)).api!(`/${other.shortId}`);
+    expect({ status: still.status, name: ((await still.json()) as { name: string }).name }).toEqual({ status: 200, name: other.name });
     expect(await notebooksService.notebook.remove({ id: book.id })).toMatchObject({ ok: false, status: 404 });
   });
 });
