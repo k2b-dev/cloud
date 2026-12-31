@@ -108,7 +108,7 @@ for (const width of [1352, 1112, 960, 700, 480, 390])
         .evaluate((element) => element.clientWidth);
       const wide = place >= 800;
       const free = (others: number, least: number) => Math.max(place - others, least);
-      const equal = Math.max(52, Math.min(184, place / 4));
+      const equal = Math.max(52, Math.min(200, place / 4));
       const found = await tables(page);
       const wanted: Record<string, number[]> = {
         "names none": [free(290, 120), 200, 90],

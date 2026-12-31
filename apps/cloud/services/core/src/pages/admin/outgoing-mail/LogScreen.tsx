@@ -311,7 +311,7 @@ export default function LogScreen(props: LogScreenProps) {
               columns={[
                 {
                   title: t().message,
-                  width: { min: 160, default: 200 },
+                  width: { min: 140, default: 151 },
                   // one line per row (identity rule 4): the subject; recipients, app and profile have their own place
                   cell: (row) => row.subject,
                 },
