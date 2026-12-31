@@ -292,19 +292,6 @@ export const itemInRange = (item: ShownCalendarItem, range: CalendarRange, dateC
   return start === end ? start >= from && start < to : start < to && end > from;
 };
 
-/**
- * The next timed entry of today after `now`: what the status row names. The server keeps it in the month's first
- * picture, so the row says the same before and after the browser read the cut days (#6092).
- */
-export const nextTodayItem = <T extends ShownCalendarItem>(items: readonly T[], now: string, today: string, dateConfig?: DateContext) => {
-  const at = Date.parse(now);
-  const end = Date.parse(midnight(today, 1, dateConfig));
-  return items
-    .flatMap((item) => (item.type !== "deadline" && item.time.kind === "instant" ? [{ item, start: Date.parse(item.time.start) }] : []))
-    .filter((entry) => entry.start > at && entry.start < end)
-    .sort((left, right) => left.start - right.start)[0];
-};
-
 /** A bounded detail lookup: the first day of a date event, or one millisecond at an instant or deadline. */
 export const itemRange = (item: ShownCalendarItem, dateConfig?: DateContext): CalendarRange => {
   const { start } = itemSpan(item, dateConfig);
@@ -372,17 +359,9 @@ export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup,
   };
 };
 
-export type CalendarStatus =
-  | { kind: "loading"; count: number; total: number }
-  | { kind: "failed"; apps: string[]; count: number }
-  | { kind: "truncated" }
-  | { kind: "busy"; names: string[] }
-  | null;
+export type CalendarStatus = { kind: "loading" } | { kind: "failed"; apps: string[]; count: number } | { kind: "truncated" } | null;
 
-/**
- * The one line of status the head shows, most urgent first: calendars still loading, sources that failed, a read
- * that hit its budget, then calendars that show only busy time.
- */
+/** What the page says about its reads, most urgent first: calendars still loading, sources that failed, a read cut short. */
 export const calendarStatus = (
   selection: readonly string[],
   sources: readonly CalendarSourceView[],
@@ -395,8 +374,7 @@ export const calendarStatus = (
     return entry ? [{ key, ...entry }] : [];
   });
   const stateOf = (key: string) => reads.get(key)?.state ?? "pending";
-  const loading = chosen.filter((entry) => stateOf(entry.key) === "pending").length;
-  if (loading > 0) return { kind: "loading", count: loading, total: chosen.length };
+  if (chosen.some((entry) => stateOf(entry.key) === "pending")) return { kind: "loading" };
   // A source that could not even list its calendars counts as failed, whatever the person chose.
   const failed = [
     ...new Set([
@@ -405,7 +383,5 @@ export const calendarStatus = (
     ]),
   ];
   if (failed.length > 0) return { kind: "failed", apps: failed, count: failed.length };
-  if (chosen.some((entry) => stateOf(entry.key) === "truncated")) return { kind: "truncated" };
-  const busy = chosen.filter((entry) => entry.calendar.visibility === "busy").map((entry) => calendarLabel(entry.source, entry.calendar));
-  return busy.length > 0 ? { kind: "busy", names: busy } : null;
+  return chosen.some((entry) => stateOf(entry.key) === "truncated") ? { kind: "truncated" } : null;
 };

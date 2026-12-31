@@ -652,6 +652,12 @@ small month above the events of the chosen day. For a plain month use
   ones, and `onCreateMore(draft)` leads to your own form.
 - `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
   adds entries to the menu of a free day or hour.
+- `headControls` is the one place in the head for your own control, before
+  "Today": a `Menu icon="filter"` that chooses calendars, with `marked` while
+  the choice differs from the default. It gets the look of the list button.
+  `instead` stands in place of the days when there is nothing to show (an
+  `Empty`, a `Failed`); the head and an open menu in it stay. Build no row
+  above the calendar for either.
 - `onCommandsChange(commands)` hands you Today, Go to, New event and the steps
   with their keys, to register with the page's shortcuts. `accent` colors the
   mark of today.
@@ -2886,7 +2892,10 @@ spacing and level-three section headings.
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
   name). `tip` is the words of its tip where the "…" stands without words and
-  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
+  its name says more than the eye needs, as on `Button`. `marked` draws the small
+  mark of a filter on a button without words while the choice differs from the usual
+  one. `onOpenChange` says when it opens and closes: hold back what would push its
+  button away, such as a warning above it, until it closes. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it
