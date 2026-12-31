@@ -137,7 +137,8 @@ test("the start answers no click before the page's code runs, so none gets lost"
       if (route.request().resourceType() === "script") await held.promise;
       await route.continue();
     });
-    await page.goto(speedtestPage());
+    // only for the document: WebKit holds back `load` as long as the scripts are held
+    await page.goto(speedtestPage(), { waitUntil: "domcontentloaded" });
     expect(await start(page).isDisabled()).toBe(true);
     // a click that is made now waits for the start and then counts
     const clicked = start(page).click();
