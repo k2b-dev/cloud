@@ -1,5 +1,20 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
-import { Button, Chip, type Column, createTableLayout, Dot, Icon, Inline, Pane, Table, type TableProps, Text, Workspace } from "../src/v2";
+import {
+  Avatar,
+  Button,
+  Chip,
+  type Column,
+  createTableLayout,
+  Dot,
+  Icon,
+  Inline,
+  Mark,
+  Pane,
+  Table,
+  type TableProps,
+  Text,
+  Workspace,
+} from "../src/v2";
 
 // Tables whose cells hold two texts (src/v2/table-pairs.browser.test.ts). All names are invented.
 

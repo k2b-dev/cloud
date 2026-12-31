@@ -112,10 +112,10 @@ const pictures = (page: Page) =>
   );
 
 /** Widths of the table: each limit and one pixel less, the steps of a column that comes, and usual places. */
-const widths = () => {
+const widths = (part: number, parts: number) => {
   const { forms, steps } = server;
   const limits = [...Object.values(forms).map((form) => form.from), steps.below, steps.above].flatMap((px) => [px - 1, px]);
-  return [...new Set([358, ...limits, 590, 640, 1112, 1352])];
+  return [...new Set([358, ...limits, 590, 640, 1112, 1352])].sort((a, b) => a - b).filter((_, index) => index % parts === part);
 };
 
 /** The height of the rows of every table at this width, by the rule of the issue. */
@@ -144,22 +144,24 @@ const judge = (found: Awaited<ReturnType<typeof pictures>>, wanted: Record<strin
   }
 };
 
-test("every table turns at its own width and not a pixel before; the server's picture is the live one", () =>
-  withPage("forms", "server", async (page) => {
-    const measure = async () => {
-      const out = [];
-      for (const px of widths()) {
-        const pane = await place(page, px);
-        const found = await pictures(page);
-        judge(found, wanted(px, pane));
-        out.push({ px, found });
-      }
-      return out;
-    };
-    const sent = await measure();
-    await live(page);
-    expect(await measure()).toEqual(sent);
-  }));
+// in parts, so each stays short
+for (const part of [0, 1, 2, 3])
+  test(`every table turns at its own width and not a pixel before; the server's picture is the live one (${part + 1} of 4)`, () =>
+    withPage("forms", "server", async (page) => {
+      const measure = async () => {
+        const out = [];
+        for (const px of widths(part, 4)) {
+          const pane = await place(page, px);
+          const found = await pictures(page);
+          judge(found, wanted(px, pane));
+          out.push({ px, found });
+        }
+        return out;
+      };
+      const sent = await measure();
+      await live(page);
+      expect(await measure()).toEqual(sent);
+    }));
 
 for (const way of ["attach", "fresh"] as const)
   test(`${way === "attach" ? "markup that is attached" : "a table drawn in the browser"} turns at the same widths`, () =>

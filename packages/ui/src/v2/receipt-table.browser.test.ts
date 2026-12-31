@@ -58,9 +58,7 @@ async function hydrate(page: Page) {
 
 async function example(scene: keyof typeof states | "", width: number, exercise: (page: Page) => Promise<void>) {
   const phone = width < 660;
-  // At these heights no row of the first page ends right behind the sticky headings, where its covered line counts as a
-  // double. The rows are 40 px high with their two texts beside each other, and 56 px on the phone.
-  const page = await browser.newPage({ viewport: { width, height: phone ? 700 : 720 }, hasTouch: width < 1024, reducedMotion: "reduce" });
+  const page = await browser.newPage({ viewport: { width, height: 700 }, hasTouch: width < 1024, reducedMotion: "reduce" });
   page.setDefaultTimeout(4000);
   const errors = pageErrors(page);
   try {
@@ -81,8 +79,20 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
     expect(await count(page, "112 receipts").count()).toBe(1);
     await checkGroup(page, "Next 7 days", "15", "€10,399.65");
     await hydrate(page);
+    // Measured at the start of the list: further down a row can end right behind the sticky headings, where its covered
+    // line counts as a double.
+    const start = await viewport(page, width).evaluate((element) => {
+      const { scrollTop } = element;
+      element.scrollTop = 0;
+      return scrollTop;
+    });
+    await settled(page);
     expect(await describeV2Page(page, "#root")).not.toContain("Problems");
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
+    await viewport(page, width).evaluate((element, top) => {
+      element.scrollTop = top;
+    }, start);
+    await settled(page);
     await exercise(page);
     expect(errors).toEqual([]);
   } finally {
