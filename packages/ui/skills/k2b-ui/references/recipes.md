@@ -530,7 +530,7 @@ a versions section. Show sharing in the file facts. `Nav` shows drives with `col
 ![settings-page at 1440 px](../images/settings-page-1440.png)
 ![settings-page at 390 px](../images/settings-page-390.png)
 
-The page starts with its settings. Add `Cells` only for a figure someone acts on.
+The page starts with its settings.
 A `Table` shows a switch for each account type. Its `phone` rows use the same switches. Other settings
 use `Setting` rows in a `SettingsCategory` per topic: a default value, an unsaved change, a unit,
 a warning and a folded setting. A `Pane side` lists the sign-in
@@ -642,7 +642,8 @@ the head for those widths.
 
 Filter invoices by date. Try `open`, `from`, `until` and `months` for the
 calendar, `column` for the same filter in two places, and `report` for a
-custom trigger with a 92-day limit. Only confirmed dates change the total.
+custom trigger with a 92-day limit. Only confirmed dates change the rows.
+No total stands [above the invoices](rules.md#numbers-above-a-list).
 
 ## receipt-table.tsx
 

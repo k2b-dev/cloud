@@ -33,7 +33,7 @@ Amount inks must keep 4.5:1 on their tint and the surface in each theme. A mark 
 
 The mockup becomes the product. A new or rebuilt screen is designed once as an HTML mockup and then ported without reinterpretation:
 
-1. **Brief.** Who uses the screen for what, the three most important things ranked, the one hero, and what 390, 1024, 1440 and 1920 px show.
+1. **Brief.** Who uses the screen for what, the three most important things ranked, and what 390, 1024, 1440 and 1920 px show.
 2. **Mockup.** Plain HTML and CSS on the real v2 tokens and fonts (load `@k2b/ui/fonts/onest.css`, `@k2b/ui/icons/tabler.css` and `@k2b/ui/v2.css`; screenshots after `document.fonts.ready`; `class="k2-ui"` on `<body>`), frames at 390, 1024, 1440 and 1920 px with real, dense data and every state, inside the app's frame. Each block that will be a part is marked with `data-v2="<Part>"`. It is published for review.
 3. **The approved mockup is the specification.** It is ported 1:1: structure, density and values. Nothing is reinterpreted or improved on the way; a better idea goes back into the mockup first.
 4. **Port.** The frame comes from the parts (`Workspace`, `Nav`, `Pane`, the head `Bar`). The body is a `Canvas` with the mockup's markup in `<screen>.port.tsx` and its CSS in `<screen>.port.css`, which reads the v2 tokens only and names the mockup and its version at its top. A mark that names an exported part becomes that part (`Button`, `Menu`, `Dialog`, fields, `Avatar`, `Mark`, `Chip`), which brings keyboard, focus and accessibility. A mark with a dotted role, such as `Row.Title`, only measures the mockup and stays markup. The root of each component that a port file exports carries `data-port`.
