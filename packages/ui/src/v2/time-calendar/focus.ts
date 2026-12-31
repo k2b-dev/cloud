@@ -1,6 +1,6 @@
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { isShown } from "./layers";
+import { isOpenedByPage, isShown } from "./layers";
 
 /** What has the focus, and how to find it or its day again once its element is gone. */
 type Held = {
@@ -94,6 +94,7 @@ export const keepFocus = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
   const watch = new MutationObserver(restore);
   const entered = ({ target }: FocusEvent) => {
     if (!(target instanceof HTMLElement)) return;
+    if (isOpenedByPage(target)) return drop();
     const before = layer && held;
     hold(target);
     if (before && before.id !== undefined && before.id !== held?.id) strayed(target, before);
