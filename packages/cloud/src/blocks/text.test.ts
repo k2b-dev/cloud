@@ -69,3 +69,40 @@ test("a form reads its choices by their labels, never by their stable values", (
   expect(form(["basic_2026", "pro_2026"], "many")).toBe(["Tarif", "Tarif (choice): Basis, Profi", "Weiter"].join("\n"));
   expect(form("pro_2026", "one")).not.toContain("pro_2026");
 });
+
+test("a form reads a day as the same day everywhere and a time with its zone", () => {
+  const read = (locale: string, timeZone?: string) =>
+    blocksText(
+      [
+        {
+          kind: "Form",
+          id: "rent",
+          title: "Rent a bike",
+          fields: [
+            { kind: "date", name: "day", label: "Day", value: "2027-05-01" },
+            { kind: "datetime", name: "pickup", label: "Pick-up", value: "2027-05-01T02:30:00Z" },
+            { kind: "date", name: "back", label: "Back" },
+          ],
+          submit: "Rent",
+          then: { action: "bikes.action.rent" },
+        },
+      ],
+      { locale, timeZone },
+    ).split("\n");
+  const words = (locale: string, timeZone?: string) => read(locale, timeZone).map((line) => line.replaceAll("\u202f", " "));
+  expect(words("en")).toEqual([
+    "Rent a bike",
+    "Day (date): May 1, 2027",
+    "Pick-up (datetime): May 1, 2027, 2:30 AM (UTC)",
+    "Back (date): —",
+    "Rent",
+  ]);
+  expect(words("en", "America/New_York").slice(1, 3)).toEqual([
+    "Day (date): May 1, 2027",
+    "Pick-up (datetime): Apr 30, 2027, 10:30 PM (America/New_York, GMT-4)",
+  ]);
+  expect(words("de", "Asia/Kolkata").slice(1, 3)).toEqual([
+    "Day (date): 01.05.2027",
+    "Pick-up (datetime): 01.05.2027, 08:00 (Asia/Kolkata, GMT+5:30)",
+  ]);
+});
