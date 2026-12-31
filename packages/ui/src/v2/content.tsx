@@ -65,6 +65,7 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { TableLayout } from "./table-layout";
+import { watchTableRoom } from "./table-room";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -3532,6 +3533,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // (pane-head-away.ts); loaded only for such a table. It follows the table's scroller as it stands: an empty state
   // takes its place and gives the head back whole.
   const [scroller, setScroller] = createSignal<HTMLDivElement>();
+  createEffect(() => {
+    const place = scroller();
+    if (!place) return;
+    const room = watchTableRoom(place);
+    createEffect(() => {
+      if (!props.group) return;
+      visibleItems();
+      room.rows();
+    });
+    onCleanup(room.stop);
+  });
   createEffect(() => {
     const model = layout();
     const element = scroller();
