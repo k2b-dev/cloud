@@ -2,14 +2,21 @@ import { Figures } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
-type Report = { errors: number; share: string; requests: string; time: string; apps: string };
+type Account = { balance: string; asOf: string; received: string; paid: string; bank: string };
 
-const today: Report = { errors: 311, share: "0.68% of 45,530 requests", requests: "45,530", time: "84 ms", apps: "3 failing" };
-const perHour = [4, 6, 3, 5, 8, 6, 9, 12, 10, 7, 9, 14, 18, 16, 11, 13, 19, 24, 31, 22, 17, 15, 18, 14];
+const today: Account = {
+  balance: "€48,310.20",
+  asOf: "Business account, 14 December",
+  received: "€12,480.00",
+  paid: "€9,115.60",
+  bank: "sign in again",
+};
+// The balance at the end of each day, in thousands of euros.
+const perDay = [45, 45, 44, 47, 47, 47, 46, 43, 42, 44, 49, 49, 49, 48];
 
 export default showcase(Figures, {
-  lead: "Answers the question of a page with one large number.",
-  start: { label: "Server errors", meta: true, trend: true, figures: true, tone: false, href: false, loading: false, known: true },
+  lead: "Shows the number a page is about, such as the balance of an account.",
+  start: { label: "Account balance", meta: true, trend: true, figures: true, tone: false, href: false, loading: false, known: true },
   options: [
     "label",
     { name: "meta", label: "Second line" },
@@ -32,25 +39,25 @@ export default showcase(Figures, {
   place: "pane",
   height: 200,
   example: (p) => {
-    const [report] = createSignal<Report | undefined>(p.known ? today : undefined);
+    const [account] = createSignal<Account | undefined>(p.known ? today : undefined);
     return (
       <Figures
-        value={report()?.errors ?? ""}
+        value={account()?.balance ?? ""}
         label={p.label}
-        meta={p.meta ? (report()?.share ?? "") : undefined}
+        meta={p.meta ? (account()?.asOf ?? "") : undefined}
         tone={p.tone ? "app" : undefined}
-        href={p.href ? "/errors" : undefined}
-        trend={p.trend ? { values: perHour, label: "Errors per hour", from: "14:00", to: "now", status: "bad" } : undefined}
+        href={p.href ? "/bookings" : undefined}
+        trend={p.trend ? { values: perDay, label: "Balance per day", from: "1 Dec", to: "today" } : undefined}
         figures={
           p.figures
             ? [
-                { label: "Requests", value: report()?.requests ?? "" },
-                { label: "Response time", value: report()?.time ?? "", unit: "median" },
+                { label: "Received", value: account()?.received ?? "", unit: "this month" },
+                { label: "Paid", value: account()?.paid ?? "", unit: "this month" },
                 {
-                  label: "Apps",
-                  value: report()?.apps ?? "",
+                  label: "Bank connection",
+                  value: account()?.bank ?? "",
                   status: "warn",
-                  link: { label: "check", href: "/apps?state=failing" },
+                  link: { label: "open", href: "/settings/bank" },
                 },
               ]
             : undefined

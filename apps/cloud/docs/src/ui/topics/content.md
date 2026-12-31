@@ -41,7 +41,7 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 Use it for single words, facts and short sentences outside the parts that already set their own text. Choose the size with `type`: `meta` for quiet facts, `row` and `body` for normal text, `lead` for an introduction. For emphasis use weight, never a larger size.
 
 - For longer text, lists or Markdown use [Prose](/en/ui/v2/content/prose).
-- For large numbers use [Figures](/en/ui/v2/record-and-detail/figures).
+- For a large number that is the content of the page use [Figures](/en/ui/v2/record-and-detail/figures).
 - For single values with labels use [Facts](/en/ui/v2/content/facts).
 
 #### Details
