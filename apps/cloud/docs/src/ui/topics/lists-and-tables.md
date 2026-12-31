@@ -452,8 +452,6 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
 
-**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows. A right-click, a long press and Shift+F10 open the same menu. If no row has entries, the table leaves the column out.
-
 **Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
 
 - With the keyboard, Tab reaches the line. The left and right arrow keys move it 8 px, with Shift 64 px. Home and End go to the limits, and Enter resets both columns.
@@ -461,6 +459,8 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - In a pane narrower than 480 px only a table with `createTableLayout` has lines to drag.
 - There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
 - Without `createTableLayout` the new widths last until the page loads again.
+
+**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows. A right-click, a long press and Shift+F10 open the same menu. If no row has entries, the table leaves the column out.
 
 **Selection.** Create one `createCollectionSelection({ ids, isDisabled, scope })` and pass `[...selection.selected()]` and `selection.replace` to the table. Tiles of the same data can share it.
 
