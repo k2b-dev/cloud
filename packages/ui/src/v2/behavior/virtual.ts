@@ -718,11 +718,15 @@ export const useVirtualRows = (options: {
     untrack(() => {
       // a list out of sight holds nothing: its scroller may show other content now, such as a record's details
       if (!scroller || restore() || !inSight()) return;
+      const offset = before ?? scroller.scrollTop;
+      // Something brought the list to its top since the rows were held, and its scroll event still comes: a word typed in
+      // the search above it. At its top the list holds nothing (`hold`).
+      if (offset <= origin && !options.paging?.()?.loadPrevious) return;
       for (const place of held) {
         const index = positions().get(place.key);
         if (index === undefined) continue;
         const moved = starts()[index]! - place.start;
-        return (before ?? scroller.scrollTop) + moved;
+        return offset + moved;
       }
     });
   const readPosition = () => {

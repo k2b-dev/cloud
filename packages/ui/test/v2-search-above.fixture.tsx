@@ -11,8 +11,8 @@ export type SearchAboveScene = {
   /** How many tiles stand above the search. */
   tiles?: number;
   /** A table with its column headings (the default), a list in groups, whose heads stick, a table in a section, or a
-   * table that the application draws itself. */
-  list?: "table" | "groups" | "section" | "drawing";
+   * table that the application draws itself. `heads`: the groups under column headings that the application draws. */
+  list?: "table" | "groups" | "heads" | "section" | "drawing";
   /** The page opens with a filter that a person did not set: the orders of 2026. */
   preset?: boolean;
   /** The list keeps a place per search and filters, as the applications do. */
@@ -26,7 +26,7 @@ declare global {
     __searchAbove: {
       tiles: (count: number) => void;
       problem: (on: boolean) => void;
-      set: (key: "year" | "owner", value?: string) => void;
+      set: (key: "year" | "owner" | "status", value?: string) => void;
       reveal: (number: string) => boolean;
     };
   }
@@ -172,7 +172,7 @@ export function SearchAbove(props: SearchAboveScene) {
               </Section>
             </Show>
             <Show
-              when={props.list === "groups"}
+              when={props.list === "groups" || props.list === "heads"}
               fallback={
                 <Table
                   ref={(rows) => {
@@ -195,6 +195,7 @@ export function SearchAbove(props: SearchAboveScene) {
                 ref={(rows) => {
                   handle = rows;
                 }}
+                head={props.list === "heads" ? <div class="app-heads">Number</div> : undefined}
                 label="Orders"
                 items={rows()}
                 rowKey={(order) => order.number}

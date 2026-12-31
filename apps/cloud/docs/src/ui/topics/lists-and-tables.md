@@ -115,7 +115,8 @@ The four items in a quote show quantities with their units and a calculated tota
 
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `<Table scrollKey="orders-rows" … />`. Keep the surrounding `Pane` and the phone stack
-(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.
+(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward. Under
+the search of its list, a table scrolls with the pane, so there `Pane.scrollKey` keeps the place.
 
 Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep their mounted rows, selection and the table's row-opening control when a fresh response supplies new row objects. Reordering moves the existing rows, adding a key mounts one row, and removing a key unmounts it. This applies to the desktop table, its `phone` form and mounted virtual rows. Virtualization still recycles rows outside the window unless they hold focus. Without `rowKey`, replacing row objects remounts their rows.
 
@@ -287,6 +288,8 @@ const next = (current: string) => list?.reveal(nextKey(current));
 `reveal` scrolls to the row and focuses it. It returns `false` for a row that is not loaded. A `Table` with a `rowKey` has the same `ref`.
 
 **Groups.** `group(row)` returns `{ key, label, count? }`. The rows of a group must follow each other. The heading stays in view while its rows scroll.
+
+**Your own column names.** If your rows draw their own columns, pass the line with the names as `head`. It stays in view above the rows, and the headings of groups stand below it. It may have any height, and you can hide it on the phone. For columns of data, use a [`Table`](/en/ui/v2/lists-and-tables/table), which brings its own headings.
 
 **Other row heights.**
 

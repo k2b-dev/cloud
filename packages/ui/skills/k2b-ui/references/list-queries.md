@@ -51,6 +51,7 @@ The search stands directly above its table. Keep this order in every pane:
 - A word or a filter keeps the search in view, above the headings. So does the
   focus in the search, or an open menu or sheet of its filters. No row moves
   when this begins or ends. Later the search leaves with the next scroll.
+- A word leads to the first row, a filter keeps the place.
 - The preset in `base` counts as empty until a person changes it. Clearing it
   counts as a filter. Sort and group never count, because they leave no row out.
 - Late or changing content in `above` never moves the search while somebody

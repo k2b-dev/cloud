@@ -323,38 +323,44 @@ export default function PeopleScreen(props: PeopleScreenProps) {
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().people}>
             <div class="pl pl-list" data-beside={props.open && grouped() ? "" : undefined}>
-              <ColumnHead t={t()} grouped={grouped()} />
-              <div class="pl-under">
-                <Show when={!replacing()} fallback={<RowPlaceholders rows={Math.min(entries().length, 40)} />}>
-                  <VirtualList
-                    label={t().people}
-                    items={entries()}
-                    rowKey={(entry) => entry.id}
-                    restoreKey={`admin-people:${list.pages()[0]?.source ?? source()}`}
-                    marked
-                    // two lines beside an open account
-                    lines={props.open ? 2 : 1}
-                    group={
-                      !grouped()
-                        ? undefined
-                        : (entry) =>
-                            entry.need
-                              ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
-                              : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
-                    }
-                    paging={list}
-                    row={(entry, index) => (
-                      <PersonRow
-                        ctx={ctx()}
-                        entry={entry()}
-                        href={peopleHref(query(), state(), entry().id)}
-                        current={props.open?.id === entry().id}
-                        last={lastOf(index())}
-                      />
-                    )}
-                  />
-                </Show>
-              </div>
+              <Show
+                when={!replacing()}
+                fallback={
+                  <>
+                    <ColumnHead t={t()} grouped={grouped()} />
+                    <RowPlaceholders rows={Math.min(entries().length, 40)} />
+                  </>
+                }
+              >
+                <VirtualList
+                  head={<ColumnHead t={t()} grouped={grouped()} />}
+                  label={t().people}
+                  items={entries()}
+                  rowKey={(entry) => entry.id}
+                  restoreKey={`admin-people:${list.pages()[0]?.source ?? source()}`}
+                  marked
+                  // two lines beside an open account
+                  lines={props.open ? 2 : 1}
+                  group={
+                    !grouped()
+                      ? undefined
+                      : (entry) =>
+                          entry.need
+                            ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
+                            : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
+                  }
+                  paging={list}
+                  row={(entry, index) => (
+                    <PersonRow
+                      ctx={ctx()}
+                      entry={entry()}
+                      href={peopleHref(query(), state(), entry().id)}
+                      current={props.open?.id === entry().id}
+                      last={lastOf(index())}
+                    />
+                  )}
+                />
+              </Show>
             </div>
           </Canvas>
         </Show>

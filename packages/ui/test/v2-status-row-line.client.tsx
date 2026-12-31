@@ -59,7 +59,7 @@ render(
                   <Text type="meta">Stand von heute</Text>
                 </Prose>
               )}
-              <Notice tone="bad" title="Summen konnten nicht geladen werden" />
+              <Notice tone="bad">Summen konnten nicht geladen werden</Notice>
             </>
           }
         >

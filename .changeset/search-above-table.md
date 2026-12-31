@@ -17,4 +17,6 @@ In `@k2b/ui/v2`, the search and the filters of a list stand directly above its t
 </Pane>
 ```
 
+`VirtualList` has the new property `head` for the line with column names that an app draws above its own rows. It stays in view, and the heads of groups stand below it.
+
 A table with `virtual` in such a pane no longer scrolls by itself. It scrolls with the pane.

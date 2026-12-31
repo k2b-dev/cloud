@@ -81,7 +81,7 @@ Above a table or a list, a page shows its tabs, then what needs attention, then 
 `Pane` decides what stays in view. You set nothing for it:
 
 - **Nothing set.** The tiles, the notices and the empty search scroll away with the rows. The column headings stay.
-- **A word or a filter.** The search and the filters stay in view above the headings. No row moves when a filter is set or removed further down in the list.
+- **A word or a filter.** The search and the filters stay in view above the headings. A word leads to the first row, and a filter keeps the place: no row moves when a filter is set or removed further down in the list.
 - **In use.** The search also stays while it has the focus, or while a menu or the sheet of its filters is open. Later it leaves with the next scroll. Press `/` to reach it from anywhere in the list.
 - **A preset.** The filters in `base` count as empty until the person changes them. Order and grouping never count, because they leave no row out.
 - **Late tiles.** Tiles that arrive, change or leave never move the search while somebody uses it.

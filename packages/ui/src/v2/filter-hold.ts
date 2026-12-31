@@ -58,6 +58,8 @@ export const holdFilters = (
   let pressed = false;
   let height = box.getBoundingClientRect().height;
   let room = above.getBoundingClientRect().height;
+  /** The place the browser leaves as it brings the focus into the bar; it goes back there until the person moves on. */
+  let leaving: number | undefined;
   /** The offset at the last scroll, or as this module left it. */
   let last = scroller.scrollTop;
   const scrollTo = (top: number) => {
@@ -109,7 +111,10 @@ export const holdFilters = (
     }
   };
 
+  let frame = 0;
   const sizes = new ResizeObserver(() => {
+    // a pane out of sight, or one that a page swap just took out, has no size; a pane that shows again is as it was
+    if (box.getBoundingClientRect().height === 0) return;
     const next = scrollerOf(column);
     if (next !== scroller) {
       scroller.removeEventListener("scroll", scrolled);
@@ -118,18 +123,15 @@ export const holdFilters = (
       scroller = next;
       scroller.style.overflowAnchor = "none";
       scroller.addEventListener("scroll", scrolled, { passive: true });
-      sizes.observe(scroller);
+      // from the next frame: it stands around the bar, and a delivery that adds such an element ends in an error
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => sizes.observe(scroller));
       last = scroller.scrollTop;
     }
     if (needed) view();
     const before = { height, room };
     height = box.getBoundingClientRect().height;
     room = above.getBoundingClientRect().height;
-    // a pane out of sight has no size, and shows again as it was
-    if (height === 0) {
-      ({ height, room } = before);
-      return;
-    }
     write();
     if (used) above.style.minHeight = `${room}px`;
     const offset = scroller.scrollTop;
@@ -151,6 +153,7 @@ export const holdFilters = (
 
   const byHand = () => {
     own = true;
+    leaving = undefined;
     setSearchUsed(column, false);
   };
   // Back and Forward lead to the place of that entry, also with the focus still in the search
@@ -174,8 +177,9 @@ export const holdFilters = (
     update();
     if (!(event.target instanceof Element) || !bar.contains(event.target) || from <= natural()) return;
     // The bar is over the rows now, wherever they are. The browser may still scroll to where it stood before.
+    leaving = from;
     const back = () => {
-      if (needed && scroller.scrollTop < from) scrollTo(from);
+      if (needed && leaving === from && scroller.scrollTop < from) scrollTo(from);
     };
     back();
     queueMicrotask(back);
@@ -186,6 +190,7 @@ export const holdFilters = (
   const typed = (event: Event) => {
     setSearchUsed(column, true);
     if (!(event.target instanceof HTMLInputElement) || event.target.type !== "search") return;
+    leaving = undefined;
     const top = natural();
     if (scroller.scrollTop > top) scrollTo(top);
   };
@@ -217,6 +222,7 @@ export const holdFilters = (
   return {
     update,
     stop: () => {
+      cancelAnimationFrame(frame);
       sizes.disconnect();
       menus.disconnect();
       scroller.removeEventListener("scroll", scrolled);

@@ -1124,7 +1124,9 @@ one-line mark/avatar; each row is exactly its slot, every line cut to one with "
 (accessors; a row stays by its `rowKey` with its focus and an open menu, recommended for focus, menus and live data) or
 `children(row, index)` (made again for a new object or place); either makes only mounted rows. `group(row) => { key, label, count?, action? }` groups
 consecutive rows with sticky heads; `action` is one quiet text action at the end of the head's line, and a head follows a
-changed label, count or action. Every entry, a head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
+changed label, count or action. `head` is the line with the column names that a screen ported from a mockup draws above its own rows: it stays in
+view, group heads and revealed rows stand below it, and its height is measured (hidden on the phone counts as 0). Never
+make that line sticky yourself; for columns of data use `Table`. Every entry, a group head too, is an item of the list and says where it stands among all of them. Ordinary `List` loads none of the virtualization code.
 A windowed `Table` (`virtual` or `paging`) that fills its pane alone scrolls itself. Beside other content, such as an
 admin page's sections or a notice over the list, it flows with the pane as they do, and the pane's column scrolls it.
 Use `lines` for standard rows, a numeric `rowHeight` for a fixed custom

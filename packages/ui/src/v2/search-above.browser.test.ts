@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { SearchAboveScene } from "../../test/v2-search-above.fixture";
+import { foldScript } from "./fold-prepaint";
 
 // The search of a list stands right above its table and scrolls away with the tiles while it is empty. With a word or a
 // filter in it, or while somebody uses it, it stays in view. No row moves when it begins or ends to stay, and it never
@@ -30,11 +31,16 @@ afterAll(async () => {
 
 const html = (scene: SearchAboveScene, hydrated = true) => {
   const server = render(scene);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${server.script}<style>${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root">${server.html}</div>${hydrated ? `<script>window.__searchAboveScene=${JSON.stringify(scene)}</script><script>${bundle.replaceAll("</script", "<\\/script")}</script>` : ""}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${server.script}<style>${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}.app-heads{height:30px}@media(max-width:599px){.app-heads{display:none}}</style><script>${foldScript}</script></head><body class="k2-ui"><div id="root">${server.html}</div>${hydrated ? `<script>window.__searchAboveScene=${JSON.stringify(scene)}</script><script>${bundle.replaceAll("</script", "<\\/script")}</script>` : ""}</body></html>`;
 };
 
-const withPage = async (scene: SearchAboveScene, width: number, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: width < 1024, reducedMotion: "reduce" });
+const withPage = async (scene: SearchAboveScene, width: number, run: (page: Page) => Promise<void>, zoom = 1) => {
+  const page = await browser.newPage({
+    viewport: { width: width / zoom, height: 800 / zoom },
+    deviceScaleFactor: zoom,
+    hasTouch: width < 1024,
+    reducedMotion: "reduce",
+  });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
   await page.route("https://search.test/**", (route) => {
@@ -147,7 +153,7 @@ const leave = async (page: Page) => {
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await settled(page);
 };
-const set = async (page: Page, key: "year" | "owner", value?: string) => {
+const set = async (page: Page, key: "year" | "owner" | "status", value?: string) => {
   await page.evaluate(([name, next]) => window.__searchAbove.set(name, next), [key, value] as const);
   await settled(page);
 };
@@ -251,6 +257,105 @@ for (const width of [1440, 390]) {
           const seen = await look(page);
           expect(heads, `${list} ${address}`).toBe(seen.searchInView ? seen.bar.bottom : 0);
         });
+  }, 30_000);
+
+  test(`${width}: the heads of groups and a revealed row stand below the headings that an application draws`, async () => {
+    for (const zoom of wide ? [1, 2] : [1])
+      for (const address of ["/orders", "/orders?owner=mira"])
+        await withPage(
+          { address, tiles: 2, list: "heads" },
+          width,
+          async (page) => {
+            /** Where the headings stand, where the head of the group in view stands, and whether the focused row hides. */
+            const places = () =>
+              page.evaluate(() => {
+                const scroll = document.querySelector(".k2-pane > .k2-scroll")!;
+                const view = scroll.getBoundingClientRect().top;
+                const heads = document.querySelector(".k2-virtual-head")!.getBoundingClientRect();
+                const bar = scroll.querySelector(":scope > .k2-filters")!.getBoundingClientRect();
+                const groups = [...scroll.querySelectorAll(".k2-virtual-item[data-group]")].map((head) => head.getBoundingClientRect());
+                const row = document.activeElement?.closest("[data-virtual-index]")?.getBoundingClientRect();
+                return {
+                  heads: Math.round(heads.top - view),
+                  height: heads.height,
+                  under: Math.max(0, Math.round(bar.bottom - view)),
+                  group: Math.round(Math.min(...groups.map((group) => group.top)) - heads.bottom),
+                  row: row && Math.round(row.top - heads.bottom),
+                };
+              });
+            const stand = async (what: string) => {
+              const seen = await places();
+              expect(seen.heads, what).toBe(seen.under);
+              expect(seen.group, what).toBe(0);
+              return seen;
+            };
+            await wheel(page, 9000);
+            expect((await stand("scrolled")).height).toBe(wide ? 30 : 0);
+            // a jump, the arrows and the Tab key: the row stands below the headings and the head of its group
+            for (const number of ["A-3000", "A-0950"]) {
+              expect(await page.evaluate((row) => window.__searchAbove.reveal(row), number)).toBe(true);
+              await settled(page);
+              expect((await stand(number)).row, number).toBeGreaterThanOrEqual(44);
+            }
+            for (const key of ["ArrowUp", "Shift+Tab"]) {
+              for (let step = 0; step < 30; step++) await page.keyboard.press(key);
+              await settled(page);
+              expect((await stand(key)).row, key).toBeGreaterThanOrEqual(44);
+            }
+            // the search begins and ends to stay, and the headings take another height
+            await page.keyboard.press("/");
+            await settled(page);
+            await stand("with the search in use");
+            await page.addStyleTag({ content: ".app-heads { height: 52px !important; }" });
+            await settled(page);
+            expect((await stand("higher headings")).height).toBe(wide ? 52 : 0);
+          },
+          zoom,
+        );
+  }, 60_000);
+
+  test(`${width}: after a reload further down no head of a group stands under the headings, from the first picture on`, async () => {
+    for (const address of ["/orders", "/orders?owner=mira"])
+      await withPage({ address, tiles: 2, list: "heads" }, width, async (page) => {
+        await wheel(page, 9000);
+        const before = await look(page);
+        // every frame from the first one says how far the head of the group in view stands from the headings
+        await page.addInitScript(() => {
+          const seen = new Set<number>();
+          Object.assign(window, { groupsFromHeads: seen });
+          const frame = () => {
+            const scroll = document.querySelector(".k2-pane > .k2-scroll");
+            const heads = document.querySelector(".k2-virtual-head");
+            const groups = [...document.querySelectorAll(".k2-virtual-item[data-group]")];
+            if (scroll && heads && groups.length > 0 && scroll.scrollTop > 2000)
+              seen.add(
+                Math.round(Math.min(...groups.map((group) => group.getBoundingClientRect().top)) - heads.getBoundingClientRect().bottom),
+              );
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        });
+        await page.reload();
+        await ready(page);
+        expect(await look(page)).toEqual(before);
+        expect(await page.evaluate(() => [...Reflect.get(window, "groupsFromHeads")])).toEqual([0]);
+      });
+  }, 30_000);
+
+  test(`${width}: a filter that takes rows away further down keeps the place, and so does its removal`, async () => {
+    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      await wheel(page, 30000);
+      const first = async () => Number((await look(page)).rows[0]!.name.slice(2));
+      const before = await first();
+      expect(before).toBeGreaterThan(400);
+      await set(page, "status", "open");
+      const filtered = await first();
+      expect(filtered % 2).toBe(1);
+      // the search now covers up to three rows, and with every second order gone each row counts for two
+      expect(Math.abs(filtered - before)).toBeLessThanOrEqual(8);
+      await press(page, /Remove.*Status/);
+      expect(Math.abs((await first()) - filtered)).toBeLessThanOrEqual(8);
+    });
   }, 30_000);
 
   test(`${width}: a filter set in the middle of the list, and its removal, move no row`, async () => {
@@ -369,6 +474,28 @@ for (const width of [1440, 390]) {
       expect(all.rows[0]!.name).toBe("A-0001");
     });
   }, 30_000);
+
+  test(`${width}: a word that comes at once with the focus leads to the first result, and so does its removal`, async () => {
+    // "A-" is in every order, so the rows that stood in view are in the result too
+    for (const word of ["A-", "A-4"])
+      for (const tiles of [0, 3])
+        for (const list of ["table", "heads"] as const)
+          await withPage({ address: "/orders", tiles, list, placePerQuery: tiles > 0 }, width, async (page) => {
+            const what = `${word}, ${tiles} tiles, ${list}`;
+            await wheel(page, 30000);
+            await search(page).fill(word);
+            await settled(page);
+            const found = await look(page);
+            expect(found, what).toMatchObject({ held: true, searchInView: true, bar: { top: 0 } });
+            expect(found.rows[0]!.name, what).toBe(word === "A-" ? "A-0001" : "A-4000");
+            await wheel(page, 9000);
+            await search(page).fill("");
+            await settled(page);
+            const all = await look(page);
+            expect(all, what).toMatchObject({ searchInView: true, bar: { top: 0 } });
+            expect(all.rows[0]!.name, what).toBe("A-0001");
+          });
+  }, 90_000);
 
   test(`${width}: tiles that come and go above the rows a person reads move none of them`, async () => {
     for (const address of ["/orders", "/orders?owner=mira"])

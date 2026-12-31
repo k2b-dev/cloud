@@ -1635,10 +1635,12 @@
 /* A table head closes its toolbar block. The scroll owns the relation so a status row may be an island;
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only the last bar joins the
    table. A filter before another bar or separate content keeps its line and wrapping height; the pane asks whether its
-   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). */
+   column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). A search
+   between the head and the table keeps the head's line. The `:not()` stands around the `:has()`: inside its argument
+   every change anywhere would style the whole page again in Chromium (shell-restyle.browser.test.ts). */
 /* one primitive: Pane renders the head and status slots next to each other and the scroller */
 .k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
-.k2-ui .k2-slot:has(+ .k2-scroll:where(:not([data-filters])) > .k2-table-scroll) > .k2-bar:last-child,
+.k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll):where(:not(:has(+ .k2-scroll:where([data-filters])))) > .k2-bar:last-child,
 .k2-ui :where(.k2-pane:has(> .k2-scroll > .k2-table-scroll:first-child)) > .k2-slot:has(+ .k2-scroll > .k2-table-scroll) > .k2-fbar:last-child {
   border-bottom: 0;
 }
@@ -5471,10 +5473,26 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What an app draws above the rows (`VirtualList head`) stays where the headings of a table stay. The heads of groups and
+   a row that is brought into view stand below it: `--k2-virtual-head` is its height, which the list and the page's first
+   script measure (0 where the app hides it). */
+.k2-ui .k2-virtual-head {
+  position: sticky;
+  top: var(--k2-table-offset, 0px);
+  z-index: 3;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-virtual-head + .k2-virtual {
+  --k2-virtual-head: var(--k2-h-columns);
+}
+.k2-ui .k2-virtual-head + .k2-virtual > .k2-virtual-item {
+  --k2-reveal: calc(var(--k2-list-top, 0px) + var(--k2-virtual-head));
+  scroll-margin-top: var(--k2-reveal);
+}
 .k2-ui .k2-virtual-item[data-group] {
   height: 44px;
   position: sticky;
-  top: var(--k2-table-offset, 0px);
+  top: calc(var(--k2-table-offset, 0px) + var(--k2-virtual-head, 0px));
   z-index: 2;
   background: var(--k2-surface);
 }
@@ -5488,7 +5506,7 @@
   scroll-margin-top: var(--k2-reveal, var(--k2-list-top, 0px));
 }
 .k2-ui .k2-virtual[data-grouped] > .k2-virtual-item:not([data-group]) {
-  --k2-reveal: calc(44px + var(--k2-list-top, 0px));
+  --k2-reveal: calc(44px + var(--k2-list-top, 0px) + var(--k2-virtual-head, 0px));
   scroll-margin-top: var(--k2-reveal);
 }
 .k2-ui .k2-table > thead[data-hidden] + tbody {
@@ -22817,7 +22835,7 @@
   }
   /* and for the search of the list in its column, where no head above it draws the line */
   /* one primitive: Pane renders its search and its table in one scroller */
-  .k2-ui [data-k2-column] > .k2-scroll[data-filters]:not([data-slot="head"] ~ *):has(> .k2-table-scroll:where([data-phone])) > .k2-filters > .k2-fbar {
+  .k2-ui [data-k2-column] > .k2-scroll[data-filters]:first-child:has(> .k2-table-scroll:where([data-phone])) > .k2-filters > .k2-fbar {
     border-bottom: var(--k2-hairline);
   }
 

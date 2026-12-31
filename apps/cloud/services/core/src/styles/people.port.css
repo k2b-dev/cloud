@@ -114,19 +114,13 @@
   white-space: nowrap;
 }
 
-/* ── the list: its column head stays in view under the search, and the rows and the groups' heads scroll under it ── */
-.pl-list {
-  --pl-top: var(--k2-table-offset, 0px);
-}
+/* ── the list: its column head stays in view under the search (`VirtualList head`), here also above the shapes of the rows
+   to come ── */
 .pl-list > .pl {
   position: sticky;
-  top: var(--pl-top);
+  top: var(--k2-table-offset, 0px);
   z-index: 3;
   background: var(--k2-surface);
-}
-.pl-list > .pl-under {
-  --k2-list-top: calc(var(--pl-top) + 36px);
-  --k2-table-offset: var(--k2-list-top);
 }
 :is(.pl-cols, .pl-row) {
   display: grid;
@@ -648,9 +642,6 @@ div.pl-line .pl-words > b {
   }
   .pl-cols {
     display: none;
-  }
-  .pl-list > .pl-under {
-    --k2-list-top: var(--pl-top);
   }
   .pl-row {
     grid-template: "sign name when" auto "sign meta state" auto / 24px minmax(0, 1fr) auto;
