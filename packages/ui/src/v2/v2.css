@@ -11574,7 +11574,7 @@
 }
 /* Setting: three places that stay. The name (13, 500) with its hint, the previous or default value, the control in a
    column of 300 px, so the values of a settings page stand in one line. By the width of its column, not of the window:
-   from 860 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
+   from 850 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
    goes under the name. `data-place` names what a row can show, whether it shows now or not, so the row has its height
    from the start. The error and the previous value lie over their place and never size it: the hint, or 16 px of its
    own, does. One line more than the hint has room in the row's lower padding (`--k2-spare`), a longer text ends in "…"
@@ -11682,7 +11682,7 @@
 .k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
   max-width: calc(100% + 6px);
 }
-/* With less than 860 px both stand on a line of their own under the hint, so the name keeps its room. */
+/* With less than 850 px both stand on a line of their own under the hint, so the name keeps its room. */
 .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
   --k2-spare: 0px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px;
@@ -11730,7 +11730,7 @@
   margin-top: 0;
 }
 /* A dialog or popover that holds no pane is left out: the query would answer for the page behind it. */
-@container k2-pane (min-width: 860px) {
+@container k2-pane (min-width: 850px) {
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)),
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"]) {
     grid-template-columns: minmax(0, 1fr) 208px 300px;
@@ -12887,7 +12887,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  /* a card as wide as three places need, 860 px */
+  /* leaves a card of 858 px inside, wide enough for three places */
   max-width: 1160px;
   padding: 20px var(--k2-edge);
 }

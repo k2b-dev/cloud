@@ -203,16 +203,19 @@ test("the previous value takes the place of the default value, on a phone that o
       const hint = "Shown on every page.";
       expect(await shown(page, "Stay signed in")).toEqual(["Default: 12 h", hint]);
       await row(page, "Stay signed in").locator("input").fill("8");
+      await settled(page);
       expect(await shown(page, "Stay signed in")).toEqual(both ? [hint, "changed · was 12"].sort() : ["changed · was 12"]);
       await tell(page, { hours: oneLine });
       expect(await shown(page, "Stay signed in")).toEqual(both ? [oneLine, "changed · was 12"].sort() : [oneLine]);
       await tell(page, { hours: undefined });
       await row(page, "Stay signed in").getByRole("button", { name: "Reset" }).click();
+      await settled(page);
       expect(await shown(page, "Stay signed in")).toEqual(["Default: 12 h", hint]);
     });
   await withRows("de", 1440, async (page) => {
     expect(await shown(page, "Stay signed in")).toContain("Standard: 12 h");
     await row(page, "Name").locator("input").fill("Süd");
+    await settled(page);
     expect(await shown(page, "Name")).toContain("geändert · vorher North");
   });
 }, 20_000);
@@ -239,8 +242,10 @@ test("a cut text is whole for the pointer, the keys and assistive technology, an
       await page.keyboard.press("Tab");
       expect(await was.evaluate((text) => text === document.activeElement)).toBe(true);
       expect(await whole()).toBe(true);
+      await settled(page);
       expect(await places(page)).toEqual(rest);
       // what it lies over does not show through
+      await settled(page);
       expect(
         await was.evaluate((text) => {
           const box = text.getBoundingClientRect();
@@ -304,6 +309,7 @@ test("numbers have one width and are named with their unit once; a secret shows 
   for (const width of [1440, 390])
     await withRows("en", width, async (page) => {
       await page.getByRole("button", { name: "More settings" }).click();
+      await settled(page);
       const widths = await page
         .locator(".k2-input:has(> input[type=number])")
         .evaluateAll((inputs) => inputs.map((input) => Math.round(input.getBoundingClientRect().width)));
