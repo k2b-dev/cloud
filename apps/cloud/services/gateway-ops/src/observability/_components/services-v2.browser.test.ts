@@ -217,6 +217,23 @@ for (const view of [desktop, phone])
     }
   }, 60_000);
 
+test("the last heading of the NATS nodes is whole in a window of 1112 px", async () => {
+  const { tab, context, errors } = await open({ ...desktop, width: 1112 }, "nats", "/admin/observability/infrastructure/nats?many");
+  try {
+    const heading = tab.locator("thead th", { hasText: "Streams und Buckets" });
+    // the words end with "…" in a part of their own; the line to drag reaches out of every cell
+    const words = await heading.evaluate((cell) =>
+      [...cell.querySelectorAll("*")]
+        .filter((part) => getComputedStyle(part).textOverflow === "ellipsis")
+        .map((part) => ({ text: part.textContent, cut: part.scrollWidth > part.clientWidth })),
+    );
+    expect(words).toEqual([{ text: "Streams und Buckets", cut: false }]);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("NATS history offers retry at the same offset when a partial snapshot has no rows", async () => {
   const offsets: string[] = [];
   const { tab, context, errors } = await open(desktop, "nats", "/admin/observability/infrastructure/nats?many", {

@@ -266,6 +266,10 @@ const foreignVariables = new Set([
   "--k2-edit-height",
   "--slider-indicator-size",
   "--k2-slider-zero",
+  "--k2-table-least", // the widths of the columns, which a table writes in its style (table-distribution.ts)
+  "--k2-table-own",
+  "--k2-grip-show",
+  "--k2-grip-line", // how far a dragged line reaches down the table (table-columns.tsx)
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 
