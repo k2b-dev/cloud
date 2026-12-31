@@ -176,10 +176,11 @@ person sees it while they write. At an edge it moves back when it grows, by more
 words, by a larger size, or by another font. So it stays in the picture as long as it is
 narrower than the picture. Moving the text, or straightening or cutting the photo, can
 bring it over an edge. When the photo is then turned or mirrored, the text hangs over the
-edge where that side of the picture went, by the same share of its width or height, and
-the letters stay level. What was cut off stays cut off. After "Mirror", other letters of
-the text can therefore be cut off than before, and the same turns back lead to the same
-place. A text that is longer than a side of the picture is turned in the same way. Any other text
+edge where that side of the picture went, with as much of it in the picture as before, and
+the letters stay level. A long text can be too wide for the turned picture. Then less of
+its height is cut off to make up for that, as far as there is room. What was cut off stays
+cut off. After "Mirror", other letters of the text can be cut off than before, and the
+same turns back lead to the same place. A text that is longer than a side of the picture is turned in the same way. Any other text
 that is wholly in the picture keeps its top left corner on its place in the photo and moves
 in from there when it has to. In an enlarged photo, the
 view follows the words. Beside the picture, a drag still moves the photo.

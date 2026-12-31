@@ -197,27 +197,55 @@ export const fitText = (state: EditState, mark: TextMark, photo: Size, least = 0
   return { ...mark, points: [{ x: next.x / photo.width, y: next.y / photo.height }] };
 };
 
+/** The width or height of a text, and the length of the picture along it. */
+type Axis = { length: number; room: number };
+/** The largest share of its length that the picture can show. */
+const mostOf = ({ length, room }: Axis) => Math.min(1, room / length);
 /**
- * Where a box stands on one axis of the picture: `side` from -1 to 1 in the free room, from the start to the end, and
- * `hidden`, the share of what could be seen of it that lies over the edge on that side.
+ * The share of its length that is seen, for a text of which `share` is to be seen, `times` as much to make up for its other
+ * length. The picture shows at most `mostOf` the axis. What is more than that draws together within the last half pixel, so
+ * that no two shares look alike and the way back is known.
  */
-type Spot = { side: number; hidden: number };
-/** `offset` is from the middle of the picture to the middle of the box. */
-const spotOf = (offset: number, length: number, room: number): Spot => {
+const bend = (share: number, axis: Axis, times: number): number => {
+  const most = mostOf(axis);
+  const from = most - 0.5 / axis.length;
+  return share * times <= from ? share * times : from + ((share - from / times) * (most - from)) / (1 - from / times);
+};
+const unbend = (seen: number, axis: Axis, times: number): number => {
+  const most = mostOf(axis);
+  const from = most - 0.5 / axis.length;
+  return seen <= from ? seen / times : from / times + ((seen - from) * (1 - from / times)) / (most - from);
+};
+/**
+ * How many times as much of a length is to be seen, because the picture is too short for `share` of the other one. So the
+ * same area of the text stays in the picture, as far as there is room.
+ */
+const madeUp = (axis: Axis, share: number, other: Axis): number => {
+  const seen = bend(share, other, 1);
+  return mostOf(axis) === 1 && seen < share ? share / seen : 1;
+};
+
+/**
+ * Where a text stands on one axis: `side` from -1 to 1 in the free room, from the start to the end, and `seen`, the share of
+ * its length that is in the picture. Over an edge, it is the edge on that side.
+ */
+type Spot = { side: number; seen: number };
+/** `offset` is from the middle of the picture to the middle of the text. */
+const spotOf = (offset: number, { length, room }: Axis): Spot => {
   const free = Math.abs(room - length) / 2;
   return {
     side: free ? Math.max(-1, Math.min(1, offset / free)) : Math.sign(offset),
-    hidden: Math.max(0, Math.abs(offset) - free) / (Math.min(length, room) || 1),
+    seen: (Math.min(length, room) - Math.max(0, Math.abs(offset) - free)) / length,
   };
 };
-const offsetOf = ({ side, hidden }: Spot, length: number, room: number): number =>
-  (side * Math.abs(room - length)) / 2 + Math.sign(side) * hidden * Math.min(length, room);
+const offsetOf = ({ side, seen }: Spot, { length, room }: Axis): number =>
+  (side * Math.abs(room - length)) / 2 + Math.sign(side) * (Math.min(length, room) - seen * length);
 
 /**
  * A text after the photo was turned or mirrored. A text that is wholly in the picture and no longer than its sides keeps its
- * corner in the photo and is moved in from there. Any other text is turned as the box that the person saw: as much of its
- * width or height hangs over the edge that now lies where the old edge was, and the same turns back lead to the same place.
- * What the edit cuts off or brings back besides the turn moves nothing.
+ * corner in the photo and is moved in from there. Any other text is turned as the box that the person saw: it hangs over the
+ * edge that now lies where the old edge was, with as much of its area in the picture as before, and the same turns back lead
+ * to the same place. What the edit cuts off or brings back besides the turn moves nothing.
  */
 const turnText = (before: EditState, after: EditState, mark: TextMark, photo: Size): TextMark => {
   const { left, top, width, height, right, down } = boxOf(before, mark, photo);
@@ -240,15 +268,30 @@ const turnText = (before: EditState, after: EditState, mark: TextMark, photo: Si
   const now = waysOf(after, photo, 0);
   const isSideways = Math.abs(along(old.right, now.right)) < 0.5;
   const room = isSideways ? { width: picture.height, height: picture.width } : picture;
-  const across = spotOf(offset.x, width, picture.width);
-  const upright = spotOf(offset.y, height, picture.height);
-  /** The spot that now lies along `way`, counted in its direction. */
-  const spot = (way: Point): Spot => {
-    const [from, direction] = Math.abs(along(old.right, way)) > 0.5 ? [across, old.right] : [upright, old.down];
-    return { ...from, side: from.side * Math.sign(along(direction, way)) };
+  // An empty text has no width, and nothing of it could be seen.
+  const long = width || 1;
+  const wide: Axis = { length: long, room: picture.width };
+  const high: Axis = { length: height, room: picture.height };
+  const across = spotOf(offset.x, wide);
+  const upright = spotOf(offset.y, high);
+  // The shares of the text itself, before a picture that is too short took from them.
+  const share = {
+    across: unbend(across.seen, wide, madeUp(wide, unbend(upright.seen, high, 1), high)),
+    upright: unbend(upright.seen, high, madeUp(high, unbend(across.seen, wide, 1), wide)),
   };
-  const x = offsetOf(spot(now.right), width, room.width) - width / 2;
-  const y = offsetOf(spot(now.down), height, room.height) - height / 2;
+  /** The side and share that now lie along `way`, the side counted in its direction. */
+  const nowAlong = (way: Point) => {
+    const isAcross = Math.abs(along(old.right, way)) > 0.5;
+    const [{ side }, direction] = isAcross ? [across, old.right] : [upright, old.down];
+    return { side: side * Math.sign(along(direction, way)), share: isAcross ? share.across : share.upright };
+  };
+  const [toX, toY] = [nowAlong(now.right), nowAlong(now.down)];
+  const nextWide: Axis = { length: long, room: room.width };
+  const nextHigh: Axis = { length: height, room: room.height };
+  const seenX = bend(toX.share, nextWide, madeUp(nextWide, toY.share, nextHigh));
+  const seenY = bend(toY.share, nextHigh, madeUp(nextHigh, toX.share, nextWide));
+  const x = offsetOf({ side: toX.side, seen: seenX }, nextWide) - width / 2;
+  const y = offsetOf({ side: toY.side, seen: seenY }, nextHigh) - height / 2;
   // A mirrored photo leans the other way when it is straightened.
   const isMirrored = (before.flipX !== after.flipX) !== (before.flipY !== after.flipY);
   const level = waysOf(after, photo, isMirrored ? -before.straighten : before.straighten);

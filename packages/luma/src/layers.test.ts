@@ -277,6 +277,11 @@ describe("a text in a photo that is turned or mirrored", () => {
     const down = Math.max(0, Math.min(y + height, picture.height) - Math.max(y, 0));
     return (across * down) / (width * height);
   };
+  /** What a text that is longer than the picture may lose to know its way back: half a pixel of its width and height. */
+  const slack = (state: EditState) => {
+    const { width, height } = seen(state);
+    return 0.5 / width + 0.5 / height;
+  };
   const place = (state: EditState) => {
     const [point] = state.marks[0]!.points;
     return [point!.x * sheet.width, point!.y * sheet.height];
@@ -313,12 +318,36 @@ describe("a text in a photo that is turned or mirrored", () => {
         // A text that is longer than the picture cannot be seen more than the picture has room for.
         const most = Math.min(1, picture.width / width) * Math.min(1, picture.height / height);
         const least = Math.min(share(state), most);
-        expect([edge, name, share(next) >= least - 1e-9]).toEqual([edge, name, true]);
+        expect([edge, name, share(next) >= least - slack(next)]).toEqual([edge, name, true]);
         const back = run(next, commands[opposite[name as keyof typeof commands]]);
         expect([edge, name, ...near(place(back), place(state))]).toEqual([edge, name, true, true]);
         const twice = name === "mirror" || name === "flip" ? run(state, turn, turn) : run(state, turn, turn, turn, turn);
         expect([edge, name, ...near(place(twice), place(state))]).toEqual([edge, name, true, true]);
       }
+  });
+
+  test("a long text that hangs over an edge keeps what was seen of it after a quarter turn", () => {
+    // Texts of 1200, 1400 and 1600 pixels in a picture of 1600 × 1000, with 45 % of one length over each edge.
+    for (const letters of [60, 70, 80]) {
+      const words = "x".repeat(letters);
+      const long = letters * 20;
+      const free = (1600 - long) / 2;
+      const edges = {
+        top: text(free, -22.5, words),
+        bottom: text(free, 1000 - 27.5, words),
+        left: text(-0.45 * long, 500, words),
+        right: text(1600 - 0.55 * long, 500, words),
+      };
+      for (const [edge, mark] of Object.entries(edges))
+        for (const name of ["right", "left"] as const) {
+          const state = with_(mark);
+          const next = run(state, commands[name]);
+          expect([letters, edge, name, share(state)]).toEqual([letters, edge, name, expect.closeTo(0.55, 9)]);
+          expect([letters, edge, name, share(next)]).toEqual([letters, edge, name, expect.closeTo(0.55, 9)]);
+          const back = run(next, commands[opposite[name]]);
+          expect([letters, edge, name, ...near(place(back), place(state))]).toEqual([letters, edge, name, true, true]);
+        }
+    }
   });
 
   test("a long series of turns and its opposite end where they began, with a crop and a straightened photo", () => {
@@ -339,7 +368,15 @@ describe("a text in a photo that is turned or mirrored", () => {
       const { width: long, picture } = seen(state);
       if (share(state) > 1 - 1e-9 && long <= Math.min(picture.width, picture.height)) continue;
       const way = Array.from({ length: 20 }, () => names[Math.floor(random() * 4)]!);
-      const there = run(state, ...way.map((name) => commands[name]));
+      let there = state;
+      for (const name of way) {
+        const next = run(there, commands[name]);
+        const { width, height, picture } = seen(next);
+        const most = Math.min(1, picture.width / width) * Math.min(1, picture.height / height);
+        const isLess = share(next) < Math.min(share(there), most) - slack(next);
+        expect([series, name, isLess]).toEqual([series, name, false]);
+        there = next;
+      }
       const back = run(there, ...way.toReversed().map((name) => commands[opposite[name]]));
       expect([series, ...near(place(back), place(state))]).toEqual([series, true, true]);
     }
