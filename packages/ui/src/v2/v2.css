@@ -11572,18 +11572,29 @@
   margin-top: 1px;
   font-size: 14px;
 }
-/* Setting: the name (13, 500) and its hint on the left, the control in a column of 300 px beside them, so the values
-   of a settings page stand in one line and are read at a glance; "geändert · vorher …" under the control. No line
-   between settings: a section separates them from the next topic. */
+/* Setting: three places that stay. The name (13, 500) with its hint, the previous or default value, the control in a
+   column of 300 px, so the values of a settings page stand in one line. By the width of its column, not of the window:
+   from 800 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
+   goes under the name. `data-place` names what a row can show, whether it shows now or not, so the row has its height
+   from the start. The error and the previous value lie over their place and never size it: the hint, or 16 px of its
+   own, does. One line more than the hint has room in the row's lower padding (`--k2-spare`), a longer text ends in "…"
+   (`--k2-lines`, setting-room.ts) and opens over the next rows on focus. */
 .k2-ui .k2-field[data-setting] {
+  --k2-spare: 0px;
+  position: relative;
   grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-rows: auto auto;
-  grid-template-areas: "label control" "message was";
-  column-gap: 24px;
+  grid-template-rows: 1fr auto auto 1fr;
+  grid-template-areas: ". control" "label control" "message control" ". control";
+  column-gap: 20px;
   row-gap: 0;
   align-items: center;
   min-height: var(--k2-h-row2);
   padding-block: 8px;
+}
+.k2-ui .k2-field[data-setting][data-place~="error"] {
+  --k2-spare: 16px;
+  min-height: 64px;
+  padding-block: 12px 16px;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-label {
   grid-area: label;
@@ -11592,83 +11603,256 @@
   color: var(--k2-text);
   white-space: normal;
 }
-/* When a label has no second line, centre it on the value spanning both tracks. */
-@container k2-pane (min-width: 600px) {
-  .k2-ui .k2-field[data-setting]:not([data-action], [data-was], :has(> .k2-field-message)) > .k2-field-label {
-    grid-row: 1 / span 2;
-  }
+.k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+  grid-area: control;
+  min-width: 0;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-message {
   grid-area: message;
   align-self: start;
+  position: relative;
 }
-.k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-  grid-area: control;
-  grid-row: 1 / span 2;
-  min-width: 0;
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] {
+  display: block;
 }
-.k2-ui .k2-field[data-setting][data-was] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-  grid-row: 1;
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] > .k2-icon {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+.k2-ui .k2-field[data-setting] > :is(.k2-field-message[data-error], .k2-field-was) > span {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--k2-lines, 1);
+  line-clamp: var(--k2-lines, 1);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-message[data-error] > span {
+  left: 18px;
+  max-width: calc(100% - 18px);
+}
+/* a cut text opens for reading over what stands below it */
+.k2-ui .k2-field[data-setting] > :is(.k2-field-message[data-error], .k2-field-was) > span:focus {
+  z-index: 2;
+  display: block;
+  overflow: visible;
+  border-radius: var(--k2-r-mark);
+  background: var(--k2-surface);
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--k2-surface);
 }
 .k2-ui .k2-field[data-setting] > .k2-field-was {
-  grid-area: was;
-  padding-top: 4px;
-}
-/* a deed of the setting (such as "Auf Standard zurücksetzen") at the end of the name's line, as in a field: the value's
-   column keeps its 300 px, so the deed coming or going moves nothing */
-.k2-ui .k2-field[data-setting][data-action] {
-  grid-template-columns: minmax(0, 1fr) auto 300px;
-  grid-template-areas: "label action control" "message message was";
-}
-.k2-ui .k2-field[data-setting] > .k2-field-action {
-  grid-area: action;
-  display: flex;
-  align-items: center;
-  height: 20px;
-}
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
+  grid-area: message;
+  align-self: start;
   position: relative;
-  height: 20px;
-  padding: 0 6px;
-  gap: 4px;
+  height: 0;
   font: var(--k2-t-meta);
   font-weight: 500;
+  color: var(--k2-blue-ink);
 }
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn > .k2-icon {
-  font-size: 14px;
+/* an error comes before the previous value, the previous value before the hint */
+.k2-ui .k2-field[data-setting]:has(> .k2-field-message[data-error]) > .k2-field-was:not([data-default]),
+.k2-ui .k2-field[data-setting][data-was] > .k2-field-message:not([data-error]) {
+  visibility: hidden;
 }
-/* the press area reaches the grip of a control while the button draws 20 px */
-.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn::after {
-  content: "";
-  position: absolute;
-  inset: -12px -4px;
+/* The default value stands beside the name until the setting is changed. */
+.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] {
+  grid-area: beside;
+  align-self: center;
+  height: 16px;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-action {
+  grid-area: beside;
+  justify-self: start;
+  margin-left: -6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
+  max-width: calc(100% + 6px);
+}
+/* With less than 800 px both stand on a line of their own under the hint, so the name keeps its room. */
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
+  --k2-spare: 0px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px;
+  grid-template-rows: 1fr auto auto 20px 1fr;
+  grid-template-areas: ". . control" "label label control" "message message control" "beside beside control" ". . control";
+  padding-block: 12px;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"])[data-place~="error"] > .k2-field-message {
+  min-height: 32px;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]):not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+  grid-template-rows: 1fr auto 16px 20px 1fr;
+}
+.k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]):not([data-place~="hint"]) > .k2-field-message {
+  min-height: 16px;
+}
+.k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
+  grid-template-areas: ". . control" "label label control" "message message control" "beside deed control" ". . control";
+}
+.k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] > .k2-field-action {
+  grid-area: deed;
+}
+.k2-ui .k2-field[data-setting][data-compact] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+  justify-self: end;
+  max-width: 100%;
+}
+/* Numbers read as one column: every number field of a setting has one width, its unit inside. */
+.k2-ui .k2-field[data-setting] .k2-input:has(> input[type="number"]) {
+  width: 168px;
+  max-width: 100%;
+}
+/* Typing never makes a row taller: a text of several lines scrolls in its lines. */
+.k2-ui .k2-field[data-setting] .k2-input[data-multiline] > textarea {
+  max-height: calc(var(--k2-rows) * 20px);
+}
+/* so do tags: two lines of them, then they scroll */
+.k2-ui .k2-field[data-setting] > .k2-input[data-tags] {
+  height: 64px;
+  align-content: flex-start;
+  overflow-y: auto;
 }
 .k2-ui .k2-sec > .k2-field[data-setting] + .k2-field[data-setting] {
   margin-top: 0;
 }
-/* By the width of its pane, not of the window: below 600 px of pane the name would get less than its room beside the
-   300 px column (a settings pane beside a sidebar and a side column at 800 px of window), so the value goes under it. */
+@container k2-pane (min-width: 800px) {
+  .k2-ui .k2-field[data-setting],
+  .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) 208px 300px;
+    grid-template-rows: 1fr auto auto 1fr;
+    grid-template-areas: ". . control" "label beside control" "message message control" ". . control";
+    padding-block: 8px;
+  }
+  .k2-ui .k2-field[data-setting][data-place]:not([data-place~="hint"]):is([data-place~="default"], [data-place~="action"]) {
+    grid-template-rows: 1fr auto auto 1fr;
+  }
+  .k2-ui .k2-field[data-setting][data-place][data-place~="error"] {
+    --k2-spare: 16px;
+    padding-block: 12px 16px;
+  }
+  .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"])[data-place~="error"] > .k2-field-message {
+    min-height: 16px;
+  }
+  .k2-ui .k2-field[data-setting][data-place][data-place~="action"] {
+    grid-template-areas: ". . control" "label beside control" "message deed control" ". . control";
+  }
+  .k2-ui .k2-field[data-setting][data-place~="action"] > .k2-field-action {
+    grid-area: deed;
+    align-self: start;
+    margin-left: 2px;
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-was {
+    grid-area: beside;
+    align-self: center;
+    height: 16px;
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-was > span {
+    inset: 0 auto auto 0;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    margin-left: 8px;
+    max-width: calc(100% - 8px);
+  }
+  /* beside the hint there is room for both: the previous value is a chip, and the hint and an error stay */
+  .k2-ui .k2-field[data-setting] > .k2-field-was:not([data-default]) > span {
+    margin: -4px 0 0;
+    max-width: 100%;
+    padding: 4px 8px;
+    background: var(--k2-blue-tint);
+    border-radius: 12px;
+  }
+  .k2-ui .k2-field[data-setting]:has(> .k2-field-message[data-error]) > .k2-field-was:not([data-default]),
+  .k2-ui .k2-field[data-setting][data-was] > .k2-field-message:not([data-error]) {
+    visibility: visible;
+  }
+}
 @container k2-pane (max-width: 599px) {
   .k2-ui .k2-field[data-setting] {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "label" "message" "control" "was";
-    row-gap: 4px;
+    grid-template-rows: auto;
+    grid-template-areas: "label" "message" "control";
+    padding-block: 12px;
   }
-  .k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action),
-  .k2-ui .k2-field[data-setting][data-was] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-    grid-row: auto;
+  .k2-ui .k2-field[data-setting][data-place~="error"] {
+    padding-block: 12px 16px;
   }
-}
-/* A setting with a deed needs the deed's room too ("Auf Standard zurücksetzen", about 170 px): below 800 px of pane its
-   name would get less than its room, so the deed stays at the end of the name's line and the value goes under it. */
-@container k2-pane (max-width: 799px) {
-  .k2-ui .k2-field[data-setting][data-action] {
+  .k2-ui .k2-field[data-setting] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+    margin-top: 4px;
+  }
+  /* the error takes the hint's two lines above the control; it has no room below */
+  .k2-ui .k2-field[data-setting][data-place~="hint"][data-place~="error"] {
+    --k2-spare: 0px;
+    padding-bottom: 12px;
+  }
+  .k2-ui .k2-field[data-setting][data-place~="hint"][data-place~="error"] > .k2-field-message {
+    min-height: 32px;
+  }
+  .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr);
+    grid-template-rows: auto;
+    grid-template-areas: "label beside" "message message" "control control";
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span {
+    inset: 0 0 auto auto;
+    text-align: end;
+  }
+  .k2-ui .k2-field[data-setting] > .k2-field-action {
+    justify-self: end;
+    margin: 0;
+  }
+  .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
+    grid-template-areas: "label beside" "message deed" "control control";
+  }
+  /* a short control keeps its place beside the name */
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) {
+    grid-template-columns: minmax(0, 1fr) 45%;
+    grid-template-areas: "label control" "message message";
+  }
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-check) {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "label action" "message message" "control control" "was was";
-    row-gap: 4px;
   }
-  .k2-ui .k2-field[data-setting][data-action] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
-    grid-row: auto;
+  .k2-ui
+    .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"])
+    > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
+    margin-top: 0;
+  }
+  /* without a hint, the place of an error and of the previous value is under the control */
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+    grid-template-rows: auto auto 20px;
+    grid-template-areas: "label" "control" "message";
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"])[data-place~="error"] {
+    --k2-spare: 16px;
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]):is([data-place~="default"], [data-place~="action"]) {
+    grid-template-rows: auto auto 20px;
+    grid-template-areas: "label beside" "control control" "message message";
+  }
+  .k2-ui
+    .k2-field[data-setting][data-place~="default"][data-place~="action"]:not([data-place~="hint"]):is([data-place~="error"], [data-place~="was"]) {
+    grid-template-areas: "label beside" "control control" "message deed";
+  }
+  .k2-ui
+    .k2-field[data-setting][data-compact]:not([data-place~="hint"], [data-place~="default"], [data-place~="action"]):is(
+      [data-place~="error"],
+      [data-place~="was"]
+    ) {
+    grid-template-rows: auto 20px;
+    grid-template-areas: "label control" "message message";
+  }
+  .k2-ui .k2-field[data-setting]:not([data-place~="hint"]) > :is(.k2-field-message, .k2-field-was:not([data-default])) {
+    margin-top: 4px;
   }
 }
 /* Field.Beside: a form whose labels stand in one column beside their controls (the share dialog of the Files mockup:
@@ -12677,6 +12861,84 @@
     top: 50%;
     height: 44px;
     transform: translateY(-50%);
+  }
+}
+/* SettingsCategory: the title and its sentence beside the card with the settings; above it where the column has less
+   than 900 px. The card is a pane of its own to its rows, so they stand by the card's width. */
+.k2-ui .k2-setcat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 1120px;
+  padding: 20px var(--k2-edge) 0;
+}
+.k2-ui .k2-setcat:last-of-type {
+  padding-bottom: 20px;
+}
+.k2-ui .k2-setcat-head > :is(h2, h3, h4) {
+  margin: 0;
+  font: var(--k2-t-body);
+  font-weight: 600;
+  color: var(--k2-text);
+}
+.k2-ui .k2-setcat-head > p {
+  margin: 4px 0 0;
+  max-width: 600px;
+  font: var(--k2-t-meta);
+  color: var(--k2-muted);
+}
+.k2-ui .k2-setcat-card {
+  --k2-edge: 16px;
+  container: k2-pane / inline-size;
+  position: relative;
+  min-width: 0;
+  border: var(--k2-hairline);
+  border-radius: var(--k2-r-card);
+  background: var(--k2-surface);
+}
+/* a text opened for reading lies over the next card too */
+.k2-ui .k2-setcat-card:focus-within {
+  z-index: 1;
+}
+.k2-ui .k2-setcat-card > * + *,
+.k2-ui .k2-setcat-rare > * {
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-setcat-card .k2-field {
+  padding-inline: var(--k2-edge);
+}
+.k2-ui .k2-setcat-card > :first-child {
+  border-start-start-radius: 13px;
+  border-start-end-radius: 13px;
+}
+.k2-ui .k2-setcat-card > :last-child,
+.k2-ui .k2-setcat-card > .k2-disc:last-child > :is(.k2-disc-head:not([data-open]), .k2-disc-body),
+.k2-ui .k2-setcat-card > .k2-disc:last-child .k2-setcat-rare > :last-child {
+  border-end-start-radius: 13px;
+  border-end-end-radius: 13px;
+}
+/* the fold is a row of the card, its settings are rows like the others */
+.k2-ui .k2-setcat-card > .k2-disc > .k2-disc-head {
+  border-radius: 0;
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2-ui .k2-setcat-card > .k2-disc > .k2-disc-body {
+  padding: 0;
+}
+.k2-ui .k2-disc-note {
+  flex: none;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-blue-ink);
+}
+@container k2-pane (min-width: 900px) {
+  .k2-ui .k2-setcat {
+    grid-template-columns: 220px minmax(0, 1fr);
+    column-gap: 40px;
+  }
+  .k2-ui .k2-setcat-head {
+    padding-top: 12px;
   }
 }
 /* something that opens in place: a 44 px row with the title and a chevron, the content under it on the text edge */
@@ -26000,13 +26262,12 @@
 .k2-ui .k2-settings-panel > .k2-field[data-setting] + .k2-field[data-setting] {
   margin-block-start: 0;
 }
-@container k2-pane (min-width: 600px) {
-  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-compact], [data-action]) {
-    grid-template-columns: minmax(0, 1fr) 63%;
-  }
-}
 .k2-ui .k2-settings-panel > .k2-input[data-search] {
   min-height: 38px;
+}
+/* the panel keeps its own distance between its parts */
+.k2-ui .k2-settings-panel > .k2-setcat {
+  padding-block: 0;
 }
 .k2-ui .k2-settings-panel .k2-sh {
   min-height: 21px;
@@ -26018,10 +26279,10 @@
   font-weight: 500;
   color: var(--k2-muted);
 }
-.k2-ui .k2-settings-panel[data-inline] :is(.k2-field[data-setting], .k2-list > .k2-row) {
+.k2-ui .k2-settings-panel[data-inline] :is(.k2-field[data-setting]:not(.k2-setcat *), .k2-list > .k2-row) {
   padding-inline: 0;
 }
-.k2-ui .k2-settings-panel:not([data-inline]) :is(.k2-field[data-setting], .k2-list > .k2-row) {
+.k2-ui .k2-settings-panel:not([data-inline]) :is(.k2-field[data-setting]:not(.k2-setcat *), .k2-list > .k2-row) {
   padding-inline: 7px;
   margin-inline: -7px;
   border-radius: 6px;
@@ -26110,18 +26371,12 @@
 .k2-ui .k2-settings-head > select:focus-visible {
   outline: 2px solid currentColor;
 }
-.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) {
-  grid-template-columns: minmax(0, 1fr) fit-content(50%);
-  grid-template-areas: "label control" "message was";
-  column-gap: 12px;
-}
-.k2-ui .k2-field[data-setting][data-compact]:not([data-action]) > :not(.k2-field-label, .k2-field-message) {
-  justify-self: end;
-  max-width: 100%;
-}
-.k2-ui .k2-settings-panel .k2-field[data-setting]:not(:has(> .k2-field-message), [data-was]) {
-  min-height: 44px;
-  padding-block: 4px;
+/* a row that shows nothing beside its name is one line of 44 px */
+@container k2-pane (min-width: 600px) {
+  .k2-ui .k2-settings-panel .k2-field[data-setting]:not([data-place~="hint"], [data-place~="error"], [data-place~="was"]) {
+    min-height: 44px;
+    padding-block: 4px;
+  }
 }
 .k2-ui .k2-field[data-setting]:focus-within {
   background: var(--k2-canvas);

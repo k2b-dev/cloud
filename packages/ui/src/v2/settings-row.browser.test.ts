@@ -1,0 +1,310 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import { longAddress, type Told } from "../../test/v2-settings-row.fixture";
+
+// The rows of a settings page (`Setting` in a `SettingsCategory`): nothing that a person or the server does to one row
+// moves another. Measured at the widths a page has, and in a narrow column of a wide window.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+let browser: Browser;
+let client: string;
+let render: (scene: string) => { html: string; script: string };
+const temp = mkdtempSync(resolve(tmpdir(), "k2-v2-settings-row-"));
+beforeAll(async () => {
+  const serverFile = resolve(temp, "server.js");
+  await Bun.write(serverFile, await bundleV2Entry("v2-settings-row.server.tsx", "ssr"));
+  ({ render } = await import(serverFile));
+  [client, browser] = await Promise.all([bundleV2Entry("v2-settings-row.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(temp, { recursive: true, force: true });
+});
+
+/** Every row and the head of the fold, by name: where it stands and how high it is. */
+const places = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("[data-k2-part='Setting'], .k2-disc-head")]
+      .filter((row) => row.checkVisibility({ contentVisibilityAuto: true }))
+      .map((row) => {
+        const box = row.getBoundingClientRect();
+        const name = row.querySelector(".k2-field-name, .k2-disc-title")?.textContent;
+        return `${name} ${Math.round(box.top * 10) / 10}+${Math.round(box.height * 10) / 10}`;
+      }),
+  );
+
+const withRows = async (
+  scene: string,
+  width: number,
+  run: (page: Page, hydrate: () => Promise<void>) => Promise<void>,
+  early?: (page: Page) => Promise<void>,
+) => {
+  const phone = width < 600;
+  const page = await browser.newPage({ viewport: { width, height: 1400 }, hasTouch: phone, reducedMotion: "reduce" });
+  page.setDefaultTimeout(4000);
+  const errors = pageErrors(page);
+  try {
+    const server = render(scene);
+    await page.setContent(
+      `<!doctype html><html lang="${scene.slice(0, 2)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${server.script}<style>${css}
+      html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }
+      </style></head><body class="k2-ui"><div id="root" data-scene="${scene}">${server.html}</div></body></html>`,
+    );
+    const hydrate = async () => {
+      await page.addScriptTag({ content: client });
+      await page.locator("#root[data-hydrated]").waitFor();
+      await settled(page);
+    };
+    if (early) await early(page);
+    else await hydrate();
+    await run(page, hydrate);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+const tell = async (page: Page, told: Told) => {
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("tell", { detail })), told);
+  await settled(page);
+};
+const row = (page: Page, name: string) =>
+  page.locator("[data-k2-part='Setting']").filter({ has: page.locator(".k2-field-name", { hasText: new RegExp(`^${name}$`) }) });
+
+const oneLine = "Enter a name.";
+const twoLines = "This name is taken by another workspace. Choose a name that nobody uses yet, or ask its owner to change it first.";
+const endless = `${twoLines} ${twoLines} ${twoLines} ${twoLines} ${twoLines}`;
+
+const columns = [
+  { name: "1440", width: 1440, scene: "" },
+  { name: "390", width: 390, scene: "" },
+  { name: "a narrow column of 1440", width: 1440, scene: ":side" },
+  { name: "960", width: 960, scene: "" },
+  { name: "a dialog at 1440", width: 1440, scene: ":dialog" },
+  { name: "a dialog at 390", width: 390, scene: ":dialog" },
+];
+
+for (const { name, width, scene } of columns)
+  for (const locale of ["en", "de"])
+    test(`no row moves another at ${name} in ${locale}`, async () => {
+      await withRows(`${locale}${scene}`, width, async (page) => {
+        const rest = await places(page);
+        expect(rest.length).toBe(9);
+        const still = async (step: string) => {
+          await settled(page);
+          expect({ step, places: await places(page) }).toEqual({ step, places: rest });
+          // a text of a row never shows outside its row, and never on the control
+          const outside = await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>(".k2-field-message[data-error] > span, .k2-field-was > span")]
+              .filter((text) => text.checkVisibility({ visibilityProperty: true }))
+              .filter((text) => {
+                const box = text.getBoundingClientRect();
+                const row = text.closest("[data-k2-part='Setting']")!;
+                const bounds = row.getBoundingClientRect();
+                const control = row
+                  .querySelector(":scope > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action)")!
+                  .getBoundingClientRect();
+                const over =
+                  box.left < control.right - 1 &&
+                  box.right > control.left + 1 &&
+                  box.top < control.bottom - 1 &&
+                  box.bottom > control.top + 1;
+                return over || box.top < bounds.top || box.bottom > bounds.bottom + 1 || box.right > bounds.right;
+              })
+              .map((text) => text.textContent),
+          );
+          expect({ step, outside }).toEqual({ step, outside: [] });
+        };
+        const input = (label: string) => row(page, label).locator("input, textarea");
+        await input("Name").fill("South");
+        await still("a change, which brings the save bar");
+        for (const [step, error] of [
+          ["one line", oneLine],
+          ["two lines", twoLines],
+          ["far too long", endless],
+        ] as const) {
+          await tell(page, { name: error, fresh: error, hours: error });
+          await still(`an error of ${step}`);
+        }
+        await tell(page, { name: undefined, fresh: undefined, hours: undefined });
+        await still("the errors gone");
+        await input("Stay signed in").fill("99999");
+        await still("a deed that comes with the change");
+        await row(page, "Stay signed in").getByRole("button", { name: "Reset" }).click();
+        await still("a reset");
+        await input("Address").fill("https://a.example.org");
+        await still("a previous value of 200 characters");
+        await input("Short name").fill("s");
+        await input("About").fill("one\ntwo\nthree\nfour\nfive\nsix");
+        await still("a text of six lines");
+        await input("Start").fill("nonsense");
+        await input("Start").blur();
+        await still("a date that nobody can read");
+        await input("Start").fill("");
+        await row(page, "Alerts").getByRole("switch").press("Space");
+        await still("a switch");
+        await page.getByRole("button", { name: locale === "de" ? "Verwerfen" : "Discard" }).click();
+        await still("everything discarded, and the save bar gone");
+        expect(await page.locator(".k2-field-was:not([data-default])").count()).toBe(0);
+      });
+    }, 20_000);
+
+test("the previous value takes the place of the default value, on a phone that of the sentence, and an error comes first", async () => {
+  const shown = (page: Page, name: string) =>
+    row(page, name).evaluate((element) =>
+      [...element.querySelectorAll<HTMLElement>(":scope > .k2-field-message, :scope > .k2-field-was")]
+        .filter((text) => text.checkVisibility({ visibilityProperty: true }))
+        .map((text) => text.textContent)
+        .sort(),
+    );
+  for (const [width, both] of [
+    [1440, true],
+    [390, false],
+  ] as const)
+    await withRows("en", width, async (page) => {
+      const hint = "Shown on every page.";
+      expect(await shown(page, "Stay signed in")).toEqual(["Default: 12 h", hint]);
+      await row(page, "Stay signed in").locator("input").fill("8");
+      expect(await shown(page, "Stay signed in")).toEqual(both ? [hint, "changed · was 12"].sort() : ["changed · was 12"]);
+      await tell(page, { hours: oneLine });
+      expect(await shown(page, "Stay signed in")).toEqual(both ? [oneLine, "changed · was 12"].sort() : [oneLine]);
+      await tell(page, { hours: undefined });
+      await row(page, "Stay signed in").getByRole("button", { name: "Reset" }).click();
+      expect(await shown(page, "Stay signed in")).toEqual(["Default: 12 h", hint]);
+    });
+  await withRows("de", 1440, async (page) => {
+    expect(await shown(page, "Stay signed in")).toContain("Standard: 12 h");
+    await row(page, "Name").locator("input").fill("Süd");
+    expect(await shown(page, "Name")).toContain("geändert · vorher North");
+  });
+}, 20_000);
+
+test("a cut text is whole for the pointer, the keys and assistive technology, and closes again", async () => {
+  for (const width of [1440, 390])
+    await withRows("en", width, async (page) => {
+      const address = row(page, "Address");
+      await address.locator("input").fill("https://a.example.org");
+      await settled(page);
+      const was = address.locator(".k2-field-was > span");
+      const words = `changed · was ${longAddress}`;
+      expect(await was.textContent()).toBe(words);
+      expect(await was.getAttribute("title")).toBe(words);
+      expect(await address.locator("input").getAttribute("aria-describedby")).toContain(
+        (await address.locator(".k2-field-was").getAttribute("id"))!,
+      );
+      const whole = () => was.evaluate((text) => text.scrollHeight <= text.clientHeight + 1);
+      const rest = await places(page);
+      expect(await whole()).toBe(false);
+      await address.locator("input").focus();
+      await page.keyboard.press("Tab");
+      expect(await was.evaluate((text) => text === document.activeElement)).toBe(true);
+      expect(await whole()).toBe(true);
+      expect(await places(page)).toEqual(rest);
+      // what it lies over does not show through
+      expect(
+        await was.evaluate((text) => {
+          const box = text.getBoundingClientRect();
+          return document.elementFromPoint(box.left + 6, box.bottom - 6) === text;
+        }),
+      ).toBe(true);
+      await page.keyboard.press("Shift+Tab");
+      expect(await whole()).toBe(false);
+      // a text that fits is no stop for the Tab key
+      await row(page, "Name").locator("input").fill("South");
+      await settled(page);
+      expect(await row(page, "Name").locator(".k2-field-was > span").getAttribute("tabindex")).toBeNull();
+    });
+}, 20_000);
+
+for (const scene of ["en", "en:dialog"])
+  test(`a folded setting says that it changed, and an error of the server opens the fold and takes the focus (${scene})`, async () => {
+    await withRows(scene, 1440, async (page) => {
+      const fold = page.getByRole("button", { name: /^More settings/ });
+      expect(await fold.getAttribute("aria-expanded")).toBe("false");
+      // with the keys alone
+      await fold.focus();
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("30");
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Enter");
+      expect(await fold.getAttribute("aria-expanded")).toBe("false");
+      expect(await fold.textContent()).toBe("More settings1 changed");
+      const devices = row(page, "Devices").locator("input");
+      expect(await devices.isVisible()).toBe(false);
+      await page.getByRole("button", { name: "Save" }).click();
+      await page.locator(".k2-field-message[data-error]", { hasText: "The server allows 20 devices at most." }).waitFor();
+      await settled(page);
+      expect(await fold.getAttribute("aria-expanded")).toBe("true");
+      expect(await devices.evaluate((input) => input === document.activeElement)).toBe(true);
+      // corrected, it stays open under the hand
+      await tell(page, { devices: undefined });
+      expect(await fold.getAttribute("aria-expanded")).toBe("true");
+    });
+  }, 15_000);
+
+test("an error that typing elsewhere causes in the fold opens it and leaves the focus where the person types", async () => {
+  await withRows("de", 1440, async (page) => {
+    const name = row(page, "Name").locator("input");
+    await page.evaluate(() =>
+      document
+        .querySelector("input")!
+        .addEventListener("input", () => window.dispatchEvent(new CustomEvent("tell", { detail: { devices: "Zu viele Geräte." } }))),
+    );
+    await name.focus();
+    await page.keyboard.type("x");
+    await settled(page);
+    expect(await page.getByRole("button", { name: "Weitere Einstellungen" }).getAttribute("aria-expanded")).toBe("true");
+    expect(await name.evaluate((input) => input === document.activeElement)).toBe(true);
+  });
+});
+
+test("numbers have one width and are named with their unit once; a secret shows neither its value nor its default", async () => {
+  for (const width of [1440, 390])
+    await withRows("en", width, async (page) => {
+      await page.getByRole("button", { name: "More settings" }).click();
+      const widths = await page
+        .locator(".k2-input:has(> input[type=number])")
+        .evaluateAll((inputs) => inputs.map((input) => Math.round(input.getBoundingClientRect().width)));
+      expect(widths).toEqual([168, 168]);
+      expect(await page.getByRole("spinbutton", { name: "Stay signed in h", exact: true }).count()).toBe(1);
+      expect(await row(page, "Stay signed in").locator(".k2-input-end").getAttribute("aria-hidden")).toBe("true");
+      const token = row(page, "Token");
+      expect(await token.textContent()).not.toContain("secret-default");
+      await token.locator("input").fill("new");
+      expect(await token.locator(".k2-field-was").textContent()).toBe("changed");
+    });
+});
+
+for (const scene of ["en", "de", "en:failed", "de:side"])
+  test(`the server's page of ${scene} is the first page of the browser`, async () => {
+    for (const width of [1440, 390]) {
+      const drawn = async (page: Page) => ({
+        places: await places(page),
+        text: await page.locator("#root").evaluate((root) => (root as HTMLElement).innerText),
+        open: await page.locator(".k2-disc-head").getAttribute("aria-expanded"),
+      });
+      let server: Awaited<ReturnType<typeof drawn>>;
+      await withRows(
+        scene,
+        width,
+        async (page, hydrate) => {
+          await hydrate();
+          expect(await drawn(page)).toEqual(server);
+          expect(server.open).toBe(scene === "en:failed" ? "true" : "false");
+          // an error that was there from the start takes nobody's focus
+          expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        },
+        async (page) => {
+          await settled(page);
+          server = await drawn(page);
+        },
+      );
+    }
+  }, 15_000);

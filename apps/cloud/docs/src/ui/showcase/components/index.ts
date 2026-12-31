@@ -131,6 +131,7 @@ import segmentedControlExample from "./segmented-control";
 import selectExample from "./select";
 import selectionBarExample from "./selection-bar";
 import settingExample from "./setting";
+import settingsCategoryExample from "./settings-category";
 import signatureInputExample from "./signature-input";
 import sliderExample from "./slider";
 import sparkExample from "./spark";
@@ -290,6 +291,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   select: selectExample,
   "selection-bar": selectionBarExample,
   setting: settingExample,
+  "settings-category": settingsCategoryExample,
   "signature-input": signatureInputExample,
   slider: sliderExample,
   spark: sparkExample,

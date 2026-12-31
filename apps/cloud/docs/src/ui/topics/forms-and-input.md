@@ -56,7 +56,7 @@ Keep the camera and its controls in place when a scan fails. Pass a short correc
 
 ## A settings page
 
-Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was. Switch the state: nothing changed yet.
+Sign-in of an administration: the state first as key numbers with colour, symbol and word, then the settings by topic. A setting with a value per kind is a table; every other setting is a `Setting` row in the card of its `SettingsCategory`, with its name and hint on the left and its value in a column beside them, so the values stand in one line and read at a glance. The page saves as a whole: a changed setting says what it was, and no row moves. Switch the state: nothing changed yet.
 
 <Example recipe="settings-page" height="720" default="Changed" />
 
@@ -165,9 +165,43 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 <Props of="Field Field.Row Field.Beside Field.Swap" />
 
+### SettingsCategory
+
+Use one category per topic of a settings page. It shows the title and one sentence, and one card with the [Settings](/en/ui/v2/forms-and-input/setting) of the topic. Put the categories directly in a [Pane](/en/ui/v2/frame/pane) or in a tab of a [SettingsDialog](/en/ui/v2/dialogs-and-overlays#settings-in-one-window).
+
+- Put a consequence that concerns the whole topic in `warning`. It stands at the top of the card.
+- Put settings that people need rarely in `rare`. They stand folded at the end of the card.
+- For lists, tables and actions, use a [Section](/en/ui/v2/record-and-detail/section).
+
+#### Details
+
+**Narrow columns.** The title stands beside the card when the column has 900 px or more, and above it otherwise. The width of the column counts, not that of the window.
+
+**Rarely needed settings.** While the fold is closed, it says how many of its settings have an unsaved change (`was`). It opens by itself when one of them has an `error`. If the error comes back from a save, the field with the error takes the focus. The fold is called “More settings”; pass `rareTitle` for another name.
+
+```tsx
+<SettingsCategory
+  title="Sessions"
+  summary="How long people stay signed in on their devices."
+  rare={
+    <Setting label="Devices per person" default="5" error={errors().devices}>
+      <Input type="number" value={devices()} onInput={setDevices} />
+    </Setting>
+  }
+>
+  <Setting label="Stay signed in" hint="After that, people sign in again." default="8 h" error={errors().hours}>
+    <Input type="number" value={hours()} onInput={setHours} end="h" />
+  </Setting>
+</SettingsCategory>
+```
+
+**Saving.** The category only shows. The page saves with an [UnsavedBar](/en/ui/v2/forms-and-input/unsaved-bar), a dialog with `createSettings()`.
+
+<Props of="SettingsCategory" />
+
 ### Setting
 
-Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record-and-detail/section) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
+Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/v2/forms-and-input/settings-category) that names the topic. It takes the same controls as a [Field](/en/ui/v2/forms-and-input/field), and `error`, `required`, `name` and `action` work the same way.
 
 - For a form people fill in and send, use a `Field`.
 - Set `compact` for a small control such as a switch. It then sits at the right edge.
@@ -175,15 +209,27 @@ Use one setting per line on a settings page, inside a [Section](/en/ui/v2/record
 
 #### Details
 
-**Narrow panes.** The setting follows the width of its [Pane](/en/ui/v2/frame/pane), not of the window. Below 600 px, or below 800 px with an `action`, the control moves under the name.
+**Three fixed places.** A row has a place for its name and hint, one for the previous or default value, and one for the control. Typing, a reset, an error and the save bar do not move another row. Pass `error`, `was` and `action` always, with `undefined` while there is nothing to show: the row keeps their place from the start.
 
-**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. “changed · was 7 days” then appears under the control. A draft tells you both:
+**Long texts.** An error has room for one line more than the hint. A longer error or previous value ends in “…”. The whole text shows under the pointer, and opens over the rows below when the text has the focus. A screen reader always hears all of it. Keep an error to one short sentence.
+
+**Narrow columns.** The row follows the width of its column, not of the window. Below 800 px the previous value takes the place of the hint, and an error comes before both. Below 600 px the control moves under the name.
+
+**Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. The row then says “changed · was 7 days”. A draft tells you both:
 
 ```tsx
 <Setting label="Session length" was={draft.changed("length") ? draft.stored().length : undefined}>
   <Select options={lengths} value={draft.value().length} onChange={(length) => draft.set("length", length)} />
 </Setting>
 ```
+
+**Default value.** Pass what applies when nobody sets the value as `default`, such as `default="8 hours"`. It stands where the previous value does and gives way to it.
+
+**Secrets.** With an `Input type="password"`, the row says only “changed”. It never shows `was` or `default`.
+
+**Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in, h”.
+
+**Long values.** A text of several lines keeps its height and scrolls, and so do tags. Set `rows` for more lines of text.
 
 <Props of="Setting" />
 

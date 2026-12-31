@@ -341,6 +341,7 @@ export {
   type SettingsTab,
   useSettingsDialog,
 } from "./settings";
+export { SettingsCategory, type SettingsCategoryProps } from "./settings-category";
 export { SignatureInput, type SignatureInputProps } from "./signature-input";
 // A main action with a menu of its other ways beside it.
 export { SplitButton, type SplitButtonProps } from "./split-button";

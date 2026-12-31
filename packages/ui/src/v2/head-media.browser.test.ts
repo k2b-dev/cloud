@@ -667,16 +667,19 @@ test("a setting stands with its value beside its name, and an unsaved change say
         beside: control.left > label.right,
         width: Math.round(control.width),
         was: was?.textContent,
-        under: was ? was.getBoundingClientRect().top >= control.bottom : false,
+        // in a place of its own, not under the control, where it would move the next row
+        inside: was
+          ? was.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom && was.getBoundingClientRect().top < control.bottom
+          : false,
       };
     });
-    expect(found).toEqual({ beside: true, width: 300, was: "changed · was 12 h", under: true });
+    expect(found).toEqual({ beside: true, width: 168, was: "changed · was 12 h", inside: true });
     // the controls of all settings stand in one line down the page
     const lefts = await page
       .locator("[data-k2-part='Setting'] > :is(.k2-input, .k2-check)")
       .evaluateAll((elements) => [...new Set(elements.map((element) => Math.round(element.getBoundingClientRect().left)))]);
     expect(lefts.length).toBe(1);
-    // the deed of a setting stands at the end of its name's line, between the name and the value, and moves no value
+    // the deed of a setting stands between its name and its control, and moves neither
     const deed = await page.evaluate(() => {
       const setting = document.querySelector("[data-k2-part='Setting'][data-action]")!;
       const button = setting.querySelector(".k2-field-action button")!;
@@ -685,11 +688,11 @@ test("a setting stands with its value beside its name, and an unsaved change say
       const control = setting.querySelector(".k2-input")!.getBoundingClientRect();
       return {
         name: button.textContent?.trim(),
-        between: box.left >= name.right - 1 && box.right <= control.left,
-        top: Math.abs(box.top - name.top) < 4,
+        between: box.right <= control.left,
+        inside: box.top >= name.top && box.bottom <= setting.getBoundingClientRect().bottom,
       };
     });
-    expect(deed).toEqual({ name: "Reset to default", between: true, top: true });
+    expect(deed).toEqual({ name: "Reset to default", between: true, inside: true });
     // the keys follow the eye: the name's deed comes first, then the value it stands before (WCAG 2.4.3)
     await page.locator("[data-k2-part='Setting'][data-action] .k2-field-action button").focus();
     await page.keyboard.press("Tab");

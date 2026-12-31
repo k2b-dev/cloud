@@ -34,6 +34,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "Board",
     "Board.Tile",
     "Section",
+    "SettingsCategory",
     "Pending",
     "Group",
     "List",
@@ -60,7 +61,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   ]);
   // Parts that get their own line when they stand in the flow of a column, and are words inside a bar or a row.
   const flowBlocks = new Set(["Text", "Inline", "Tabs", "Check", "Choice", "Progress", "Button", "Steps", "Path"]);
-  const flow = new Set(["Pane", "Band", "Section", "Group", "Workspace"]);
+  const flow = new Set(["Pane", "Band", "Section", "SettingsCategory", "Group", "Workspace"]);
   // Containers whose children must be primitives (rule 3: fixed places instead of free children).
   const containers: Record<string, string> = {
     "k2-scroll": "Pane",
@@ -71,6 +72,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
     "k2-group-body": "Group",
     "k2-disc-body": "Disclosure",
     "k2-sec": "Section",
+    "k2-setcat-card": "SettingsCategory",
     "k2-band": "Band",
     "k2-board-body": "Board.Tile",
   };
@@ -527,6 +529,11 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
         const text = element.querySelector(".k2-notice-text")?.textContent;
         const end = element.querySelector(".k2-notice-end");
         return `Notice ${element.getAttribute("data-tone")}${title ? ` ${quote(title, 40)}` : ""}: ${quote(text)}${end ? ` ${words(end).join(" ")}` : ""}`;
+      }
+      case "SettingsCategory": {
+        const head = kid(element, ".k2-setcat-head");
+        const summary = head?.querySelector("p")?.textContent;
+        return `${name} ${quote(head?.firstElementChild?.textContent)}${summary ? ` — ${quote(summary)}` : ""}`;
       }
       case "Prose": {
         const paragraphs = [...element.querySelectorAll("p, li, h1, h2, h3, h4")];
