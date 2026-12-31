@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Told } from "../../test/v2-settings-row.fixture";
+import { measureV2Layout } from "./testing/measure-v2-layout";
 
 // The rows of a settings page (`Setting` in a `SettingsCategory`): nothing that a person or the server does to one row
 // moves another. Measured at the widths a page has, and in a narrow column of a wide window.
@@ -355,3 +356,20 @@ for (const scene of ["en", "de", "en:failed", "de:side"])
       );
     }
   }, 15_000);
+
+test("a card whose top edge is all that a window still shows draws no line of its first row", async () => {
+  // a sentence and a warning can be the first row too: the second card starts with its warning
+  for (const width of [1440, 1024, 390])
+    await withRows("en", width, async (page) => {
+      const cards = page.locator(".k2-setcat-card");
+      expect(await cards.count()).toBe(2);
+      const tops = await cards.evaluateAll((found) => found.map((card) => Math.round(card.getBoundingClientRect().top)));
+      for (const top of tops)
+        for (const seen of [2, 12, 23, 38, 60]) {
+          await page.setViewportSize({ width, height: top + seen });
+          await settled(page);
+          const { edge } = await measureV2Layout(page, { root: "#root" });
+          expect({ width, top, seen, edge }).toEqual({ width, top, seen, edge: [] });
+        }
+    });
+}, 30_000);

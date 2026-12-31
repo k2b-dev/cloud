@@ -12922,10 +12922,15 @@
   z-index: 1;
   overflow: visible;
 }
-/* Every row draws the line above it, and the first line lies under the card's own edge. No rule asks which row is the
-   first or the last: through an island such a question makes the browser style the whole page again on every change. */
+/* Every row draws the line above it, and the first line is cut away at the card's own edge. No rule asks which row is
+   the first or the last: through an island such a question makes the browser style the whole page again on every
+   change. */
 .k2-ui .k2-setcat-rows {
   margin-top: -1px;
+  clip-path: inset(1px 0 0);
+}
+.k2-ui .k2-setcat-card[data-reading] > .k2-setcat-rows {
+  clip-path: none;
 }
 .k2-ui .k2-setcat-rows > .k2-field,
 .k2-ui .k2-setcat-rows > .k2-notice,
