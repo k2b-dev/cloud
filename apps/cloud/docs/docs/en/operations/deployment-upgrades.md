@@ -22,15 +22,19 @@ is described for the people who use them. For you, four things matter:
   cannot sign in a converted key.
 - **The first start of Core can take several minutes**, and nobody may interrupt it.
   [Estimate the time and the disk space](#plan-time-and-disk-space) before you begin.
-- **Three sorts of keys end:** keys that only open AI models, keys of people and
-  of the organization with limited scopes, and metrics tokens without the scope
-  `metrics:read`, which could not read the metrics.
+- **Four sorts of keys end:** keys that only open AI models, keys of people and
+  of the organization with limited scopes, metrics tokens without the scope
+  `metrics:read`, which could not read the metrics, and [keys of objects that are gone or in
+  the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends later: at
+  the earliest 10 minutes after the application of the object is ready, if it still does not find
+  the object then. [Until then you can keep these keys](#when-an-application-takes-over-its-accounts).
 - **Keys of a Space, a notebook or another object are refused** until a version of
   their application takes their accounts over. The source keys of Pulse are such keys
   too. You do not have to wait: a key that you create after the update works right away.
-  Metrics tokens go on by themselves as soon as Gateway operations has started. An OAuth
-  client that signs in as the account of an object is refused as well, until the
-  application takes this account over or you link the client to another one.
+  Metrics tokens with the scope `metrics:read` go on by themselves as soon as Gateway
+  operations has started. An OAuth client that signs in as the account of an object is
+  refused as well, until the application takes this account over or you link the client to
+  another one.
 
 ### Find the keys that end
 
@@ -42,10 +46,12 @@ from the new release:
 docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
-Part 3 lists every key that ends, with its owner and its last use. Tell the owners
-to create a new key after the update. Part 5 says how many OAuth clients use the
-account of an object. Part 6 says how many accounts Core disables.
-The output contains names of people, so only administrators may see it.
+Part 3 lists every valid key that ends of people, of the organization and of the metrics, with its
+owner and its last use. Tell the owners to create a new key after the update. It does not list
+[the keys of objects that are gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash), which have a query of their own. Part 5 says how many OAuth clients use the account of an object. Part
+6 says how many accounts Core disables. The output contains names of people, so only
+administrators may see it.
 
 ### Find what is shared publicly with Edit or Manage
 
@@ -89,10 +95,11 @@ update, or to the account of the old key once its application has taken it over.
 
 ### Find the keys of objects that are gone or in the trash
 
-An application that [takes over its accounts](#when-an-application-takes-over-its-accounts) can
-only do so for objects that are there. The accounts of all other objects go on waiting, and
-their keys and OAuth clients stay refused until the object is there again. An object in the
-trash counts as gone.
+An application that [takes over its accounts](#when-an-application-takes-over-its-accounts)
+deletes every account whose object is gone or in the trash, with its keys. An object in the
+trash counts as gone. If somebody restores it after the deletion, it needs new keys. An OAuth
+client that signs in as such an account stays, but no longer has an account. Only the backup from
+before the update brings the accounts and keys back.
 
 A program that still uses such a key stops working with the update.
 
@@ -127,10 +134,10 @@ The query knows only the applications that Cloud ships. For an application from 
 ask its author. The names can contain the titles of deleted objects, so only administrators
 may see the result.
 
-If a program still needs such a key, you can restore the object from the trash before or after
-the update. The old key works again once the application has taken over its account. If the
-object is deleted, create a key at the object that the program really uses, but only after the
-update. A key that you create before it is refused at first, like every old key of an object.
+If a program still needs such a key, restore the object from the trash before you update. The
+old key works again once the application has taken over its account. If the object is deleted,
+create a key at the object that the program really uses, but only after the update. A key that
+you create before it is refused at first, like every old key of an object.
 
 To find the OAuth clients, compare `account_id` with `serviceAccountId` in
 `cld oauth clients list --json`. Link such a client to
@@ -271,8 +278,16 @@ end.
    docker compose -f compose.prod.yml up -d
    ```
 
+   Look at the log of each application as soon as it is ready. A warning says how many old
+   accounts will end if their object is not back by then. **If this number cannot be right, stop
+   all containers of the application within 10 minutes after the first of them became ready.** Go
+   by the first container, because a later one can warn when most of this time is over. After that,
+   [the deletion begins](#when-an-application-takes-over-its-accounts), and only the backup brings
+   back what is deleted.
+
 6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
-   needs no new key, because [metrics tokens go on by themselves](#metrics-tokens-go-on-by-themselves).
+   needs no new key, because [metrics tokens with the scope `metrics:read` go on by
+   themselves](#metrics-tokens-go-on-by-themselves).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
@@ -298,6 +313,9 @@ Either one stops the conversion, and the next start begins it from the start.
    ```
 
 3. Go on with the next step of [Update](#update).
+
+**If Core is `healthy` and its log names no conversion,** it was done already, at an earlier
+start. Go on with the next step.
 
 **If Compose says `unhealthy` or that a dependency failed to start,** go on waiting in the same
 way. Compose says this after about three minutes, also while Core still works. If you started
@@ -351,6 +369,7 @@ GRANT SELECT ON auth.service_account_changeover TO application_role;
 GRANT USAGE ON SCHEMA oauth TO application_role;
 GRANT SELECT (service_account_id) ON oauth.clients TO application_role;
 GRANT SELECT, INSERT ON auth.app_access TO application_role;
+GRANT DELETE ON auth.service_account_groups TO application_role;
 ```
 
 Leave out the two lines with `oauth` if the application OAuth has never run in your installation.
@@ -394,10 +413,29 @@ Each table is needed for something else:
   accounts, and **`oauth.clients`** says which accounts an OAuth client uses. An
   application reads both when it
   [takes over the accounts of its objects](#when-an-application-takes-over-its-accounts).
-  Without the grants, such an application does not start.
 - **`auth.app_access`** exists already and holds the lists of who may enter an application.
-  An application that takes over its accounts lets them go on entering it. Without the grant,
-  it does not start.
+  An application that takes over its accounts lets them go on entering it.
+- **`auth.service_account_groups`** exists already and holds the groups of the service
+  accounts. An application that takes over its accounts needs the grant only to delete those
+  [whose object is gone](#when-an-application-takes-over-its-accounts), after its start. The
+  deletion also needs `DELETE` on `auth.service_accounts`. If PostgreSQL refuses the deletion, the
+  application works all the same. Its log names the table, and it tries again every 10 minutes.
+
+  A missing grant is no way to keep these accounts, because other rights of the role can be enough.
+  To keep them, [stop all containers of the application in
+  time](#when-an-application-takes-over-its-accounts).
+
+  The takeover itself needs `SELECT`, `INSERT` and `UPDATE` on `auth.service_accounts`, `SELECT` and
+  `UPDATE` on `auth.service_account_credentials`, and `SELECT`, `INSERT`, `UPDATE` and `DELETE` on
+  `auth.access`. Your roles may have these rights from before.
+
+**Grant all of them. A start without an error does not prove that they are there,** because
+PostgreSQL checks a right only when a statement needs it. An application that takes over its accounts
+reads `auth.service_account_changeover`, `auth.service_accounts` and
+`auth.service_account_credentials` at every start. It needs the other rights only if old accounts
+wait for it, and some only for certain accounts. If one is missing that the takeover needs, the
+application does not start. If one is missing that only the deletion needs, the application works,
+and its log says so only when the deletion begins.
 
 Do not grant write access to `auth.deleted_service_accounts` and
 `auth.changeover_disabled_accounts`. Only an application from elsewhere
@@ -411,7 +449,7 @@ service account of its own with the name of the token. Your monitoring goes on w
 token, and so does a metrics source of Pulse that reads `/metrics`.
 
 Every other metrics token ends, because it could not read the metrics.
-[Part 3 of the counting](#find-the-keys-that-end) lists these tokens before the update. If you
+[Part 3 of the counting](#find-the-keys-that-end) lists the valid ones before the update. If you
 need a new key, see
 [Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
 
@@ -423,18 +461,19 @@ key in its details. Enter it in the program that sends the data.
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.
 
-An old key works again when its application
-[takes over its account](#when-an-application-takes-over-its-accounts). If you do not want
-that, revoke it in **Accounts**, where its account shows **Waiting for its app**.
+An old key works again when its application [takes over its
+account](#when-an-application-takes-over-its-accounts), unless [its object is gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). If you do not want that, revoke
+it in **Accounts**, where its account shows **Waiting for its app**.
 
 ### Link OAuth clients of objects to another account
 
-A program can sign in as the account of an object with an OAuth client instead of a
-key. After the update this account waits, so Cloud refuses the program. It works again when
-the application of the object
-[takes over its accounts](#when-an-application-takes-over-its-accounts). Nobody can end the
-wait by hand. If the program cannot wait, link its client to the account of a new key at the
-same object:
+A program can sign in as the account of an object with an OAuth client instead of a key. After
+the update this account waits, so Cloud refuses the program. It works again when the application
+of the object [takes over its accounts](#when-an-application-takes-over-its-accounts), unless
+[the object is gone or in the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash).
+Nobody can end the wait by hand. If the program cannot wait, link its client to the account of a
+new key at the same object:
 
 1. Find the clients. `serviceAccountId` in the list is the account that a client uses,
    and the second command says whether this account is waiting for its app:
@@ -463,10 +502,10 @@ only an API key: give such a program a key instead.
 
 ### When an application takes over its accounts
 
-A version of an application that can do this takes over all its accounts when it starts.
-You do nothing. Its release notes say so. Afterwards every old key has an account of its
-own. The access of this account at the object is the same as before, or less. The audit log
-says which keys ended.
+A version of an application that can do this takes over all its accounts when it starts. You do
+nothing. Its release notes say so. Afterwards every old key of an object that is there has an
+account of its own. The access of this account at the object is the same as before, or less. The
+audit log says which keys ended.
 
 After the takeover, an account has access only at its own object, and it can still enter its
 own application. Every other permission is removed. The audit log says for each account how
@@ -482,24 +521,52 @@ Two more things are different from before:
 - Every old key can read what is public, also one whose scopes opened nothing. Revoke a key
   that must not do this.
 
-An account whose object is gone or in the trash goes on waiting, and its keys stay refused.
-The application starts all the same. If you need such a key, restore the object and start the
-application again. If a program uses the key of a deleted object for another object, create a
-new key there. You can [find these
-accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update.
+An account whose object is gone or in the trash is deleted with its keys, as when somebody
+deletes an object today. This also holds for an account that is disabled, that has no valid key,
+or that an OAuth client uses. [Find these
+accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update, because
+only the backup brings them back. **Take an object that you still need out of the trash before the
+update. If its accounts are already deleted, create new keys there.** An account that was created
+after the update stays, because its key works.
 
-As soon as the application is ready, a warning in its log says how many accounts of a type wait
-for this reason (`accounts`). If this number cannot be right, look for the cause. A table of the
-application can be empty, for example, because its data is not restored yet. If one of its
-takeovers failed and the application started all the same, the log says why there is no number.
+The application deletes them 10 minutes after it is ready, so this holds up neither its start nor
+another application. As soon as it is ready, a warning in its log says how many accounts of a
+type will end if their object is not back by then (`accounts`). **If this number cannot be right,
+stop all containers of the application within 10 minutes after the first of them became ready.**
+Nothing is deleted then. Each container has its own 10 minutes, so one that was ready earlier
+deletes the accounts earlier than the log of a later one says. The number is wrong, for example, if
+a table of the application is empty because its data is not restored yet. Find the cause before you
+start the application again: each container then warns again and waits another 10 minutes.
 
-The application is not ready until it has taken over all its accounts. In our measurements
-with made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred
-keys, and up to eight and a half minutes for 20,000. Your installation can be faster or
-slower. The log says at the start how many accounts there are, then twice a minute how far
-it is. Its last line says how long it took, how many permissions it removed
-(`removedGrants`), and for how many accounts it found no object (`objectMissing`). These lines
-come at every start as long as such accounts are there.
+Right before the deletion, the application looks once more: an account whose object is back by
+then stays, and the next start takes it over with its old keys. An object that comes back while its
+accounts are being deleted can lose them, as if it came back right after. It then works as usual
+and needs new keys.
+
+The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
+something blocks the deletion or [a grant that only the deletion
+needs](#grant-access-to-separate-database-roles) is missing, the application works all the same.
+Its log says why, and it tries again every 10 minutes. A failure does not start this time anew, so
+the next attempt can begin soon after it. A restart does no harm.
+
+If a takeover failed in one container and this container started all the same, it deletes nothing
+before its next start, and its log says why. Another container of the application in which all
+takeovers succeeded still deletes the accounts whose object is gone. To keep them all, stop all
+containers of the application.
+
+The audit log has an entry for each account and each valid key that ended, with the reason.
+Histories go on showing the account with the name of its key, or as "API key" if it had none,
+several, or an OAuth client.
+
+The application is not ready until it has taken over all its accounts. In our measurements with
+made-up data this took about 10 to 25 ms for each key: a few seconds for some hundred keys, and
+up to eight and a half minutes for 20,000. Your installation can be faster or slower. The log
+says at the start how many accounts there are, then twice a minute how far it is. Its last line
+says how long it took, how many permissions it removed (`removedGrants`), and for how many accounts
+it found no object (`objectMissing`). Not all of these end: another takeover of the application can
+know the object, and an account that was created after the update stays. [The warning after the
+start](#when-an-application-takes-over-its-accounts) says how many will end if their object is not
+back by then, and the last line of the deletion says how many have ended.
 
 With several thousand keys, the health check can call the application unhealthy meanwhile.
 Read its log. As long as the number grows, wait. You can also stop the application and
@@ -519,13 +586,14 @@ blocked the accounts for five minutes. The accounts that it had already taken ov
 others still wait, and other applications are not affected. Fix the cause and start the
 application again. It goes on where it stopped.
 
-An account that you disabled stays disabled, also every account that its other keys get. If
+An account that you disabled stays disabled if its object is there, also every account that its
+other keys get. If
 you disable an account while its application takes it over, you can get the answer that it was
 just taken over. Then nothing is disabled. Search for the keys that you want to stop, because
 each has an account of its own now, and disable these accounts.
 
-An account that had no valid key left is disabled too. You can still
-[show, disable and enable](#check-the-result) all of them. An account without a key
+An account that had no valid key left is disabled too, if its object is there. You can still
+[show, disable and enable](#check-the-result) all these accounts. An account without a key
 opens nothing after you enable it. Its keys do not come back, so create a new account with
 a key at the object instead.
 
@@ -561,9 +629,11 @@ cld admin service-accounts keys list --search "<name of the key>" --json
 
 ### Check the result
 
-Run the command that counts again. It now says when the changeover ran, how many
-accounts wait for each application, and which accounts it disabled. An application that
-you removed long ago can stand there too, and so can accounts whose object is gone. To enable a disabled account:
+Run the command that counts again. It now says when the changeover ran, how many accounts wait
+for each application, and which accounts it disabled. An application that you removed long ago
+can stand there too. A disabled account in this list whose object is [gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) is deleted later, also if you
+enable it. To enable a disabled account:
 
 ```bash
 cld admin service-accounts enable <account-id> --yes

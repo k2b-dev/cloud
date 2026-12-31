@@ -78,12 +78,15 @@ test("SIGTERM closes every open socket with 1012, lets a running request finish,
     expect((await until("stopping")).status).toBe(503);
     // The accepted request still runs, so nothing it may use has stopped.
     expect(events.some(({ event }) => event === "stop-outbox" || event === "stop-lifecycle")).toBe(false);
+    // Only the deletion of accounts has, because an operator stops the application to keep them.
+    expect(events.some(({ event }) => event === "stop-ending-accounts")).toBe(true);
     expect(child.exitCode).toBeNull();
     child.stdin.write("finish\n");
     child.stdin.flush();
     expect(await (await held).text()).toBe("finished");
     const exit = await within(child.exited, "The application did not exit after its last request");
     expect({ exit, stderr: exit === 0 ? "" : await errors }).toEqual({ exit: 0, stderr: "" });
+    expect(await errors).toContain("could not be stopped");
     expect(performance.now() - signaled).toBeLessThan(SHUTDOWN_BUDGET_MS);
 
     await output;
@@ -104,6 +107,7 @@ test("SIGTERM closes every open socket with 1012, lets a running request finish,
     const count = (name: string) => events.filter(({ event }) => event === name).length;
     expect(count("start-access-watch")).toBeGreaterThan(0);
     expect(count("stop-access-watch")).toBe(count("start-access-watch"));
+    expect(count("stop-ending-accounts")).toBe(2);
   } finally {
     for (const socket of sockets) socket.close();
     if (child.exitCode === null) child.kill("SIGKILL");
