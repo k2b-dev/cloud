@@ -11574,7 +11574,7 @@
 }
 /* Setting: three places that stay. The name (13, 500) with its hint, the previous or default value, the control in a
    column of 300 px, so the values of a settings page stand in one line. By the width of its column, not of the window:
-   from 800 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
+   from 860 px all three stand side by side; below, the previous value takes the hint's place; below 600 px the control
    goes under the name. `data-place` names what a row can show, whether it shows now or not, so the row has its height
    from the start. The error and the previous value lie over their place and never size it: the hint, or 16 px of its
    own, does. One line more than the hint has room in the row's lower padding (`--k2-spare`), a longer text ends in "…"
@@ -11667,9 +11667,10 @@
   font-weight: 400;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
+.k2-ui .k2-field[data-setting] > .k2-field-was[data-default] > span:not(:focus) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .k2-ui .k2-field[data-setting] > .k2-field-action {
   grid-area: beside;
@@ -11681,7 +11682,7 @@
 .k2-ui .k2-field[data-setting] > .k2-field-action > .k2-btn {
   max-width: calc(100% + 6px);
 }
-/* With less than 800 px both stand on a line of their own under the hint, so the name keeps its room. */
+/* With less than 860 px both stand on a line of their own under the hint, so the name keeps its room. */
 .k2-ui .k2-field[data-setting]:is([data-place~="default"], [data-place~="action"]) {
   --k2-spare: 0px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px;
@@ -11706,6 +11707,7 @@
 }
 .k2-ui .k2-field[data-setting][data-compact] > :not(.k2-field-label, .k2-field-message, .k2-field-was, .k2-field-action) {
   justify-self: end;
+  width: fit-content;
   max-width: 100%;
 }
 /* Numbers read as one column: every number field of a setting has one width, its unit inside. */
@@ -11713,9 +11715,10 @@
   width: 168px;
   max-width: 100%;
 }
-/* Typing never makes a row taller: a text of several lines scrolls in its lines. */
+/* Typing never makes a row taller: a text of several lines keeps its lines, three at least, and scrolls in them. */
 .k2-ui .k2-field[data-setting] .k2-input[data-multiline] > textarea {
-  max-height: calc(var(--k2-rows) * 20px);
+  min-height: calc(max(var(--k2-rows), 3) * 20px);
+  max-height: calc(max(var(--k2-rows), 3) * 20px);
 }
 /* so do tags: two lines of them, then they scroll */
 .k2-ui .k2-field[data-setting] > .k2-input[data-tags] {
@@ -11727,7 +11730,7 @@
   margin-top: 0;
 }
 /* A dialog or popover that holds no pane is left out: the query would answer for the page behind it. */
-@container k2-pane (min-width: 800px) {
+@container k2-pane (min-width: 860px) {
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)),
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):is([data-place~="default"], [data-place~="action"]) {
     grid-template-columns: minmax(0, 1fr) 208px 300px;
@@ -11759,19 +11762,22 @@
     height: 16px;
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was > span {
-    inset: 0 auto auto 0;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
     margin-left: 8px;
     max-width: calc(100% - 8px);
   }
-  /* beside the hint there is room for both: the previous value is a chip, and the hint and an error stay */
+  /* beside the hint there is room for both: the previous value is a chip as high as the name's line, and the hint and an
+     error stay */
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was:not([data-default]) > span {
-    margin: -4px 0 0;
+    margin: -2px 0 0;
     max-width: 100%;
-    padding: 4px 8px;
+    padding: 2px 8px;
     background: var(--k2-blue-tint);
-    border-radius: 12px;
+    border-radius: 10px;
+  }
+  .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)) > .k2-field-was:not([data-default]) > span:not(:focus) {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *)):has(> .k2-field-message[data-error]) > .k2-field-was:not([data-default]),
   .k2-ui .k2-field[data-setting]:not(:where(.k2-dialog *, .k2-pop *))[data-was] > .k2-field-message:not([data-error]) {
@@ -11815,13 +11821,24 @@
   .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] {
     grid-template-areas: "label beside" "message deed" "control control";
   }
+  /* on the first line of the hint */
+  .k2-ui .k2-field[data-setting][data-place~="default"][data-place~="action"] > .k2-field-action {
+    align-self: start;
+    margin-top: -2px;
+  }
   /* a short control keeps its place beside the name */
   .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) {
-    grid-template-columns: minmax(0, 1fr) 45%;
+    grid-template-columns: minmax(0, 1fr) 50%;
     grid-template-areas: "label control" "message message";
   }
   .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-check) {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]):has(> .k2-input > input[type="number"]) {
+    grid-template-columns: minmax(0, 1fr) 168px;
+  }
+  .k2-ui .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"]) > :is(.k2-field-message, .k2-field-was) {
+    margin-top: 4px;
   }
   .k2-ui
     .k2-field[data-setting][data-compact]:not([data-place~="default"], [data-place~="action"])
@@ -12870,7 +12887,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  max-width: 1120px;
+  /* a card as wide as three places need, 860 px */
+  max-width: 1160px;
   padding: 20px var(--k2-edge);
 }
 .k2-ui .k2-setcat + .k2-setcat {

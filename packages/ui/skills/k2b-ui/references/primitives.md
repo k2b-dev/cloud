@@ -1659,7 +1659,7 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   one control as child. One setting of a settings page in three fixed
   places: the name (13, 500) with its hint, the previous or default value,
   the control in a column of 300 px. By its column, not the window: below
-  800 px the previous value takes the hint's place, below 600 px the
+  860 px the previous value takes the hint's place, below 600 px the
   control goes under the name; an error comes before both. Nothing in a
   row moves another row: pass `error`, `was` and `action` always, also
   while they are `undefined`, so their place stands from the start. An

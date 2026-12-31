@@ -76,8 +76,11 @@ export type FieldIds = {
   labelFor?: (id: () => string) => void;
   /** A typed control says here why it refused its text, once the page asked (`createTypedFields`). */
   refusal?: (said: () => Refusal | undefined) => void;
-  /** Inside a `Setting`: a unit is part of the control's name, and a secret says here that its value is never shown. */
-  setting?: { secret: () => void };
+  /**
+   * Inside a `Setting`, asked by its `Input`: gives a number's unit the id under which it is read with the name, and
+   * keeps the values of a password out of the row.
+   */
+  setting?: (type: string | undefined, end: () => unknown) => () => string | undefined;
   /** What an empty part of a `DateTimeInput` says while the other part is filled in: no save may take it for "no moment". */
   missing?: () => string | undefined;
 };
@@ -249,7 +252,11 @@ export const Setting = (props: SettingProps) => {
         ref: (element) => {
           row = element;
         },
-        secret: () => setSecret(true),
+        input: (type, end) => {
+          if (type === "password") setSecret(true);
+          const unit = type === "number" ? createUniqueId() : undefined;
+          return () => (typeof end() === "string" ? unit : undefined);
+        },
         beside: () => (words() ? beside : undefined),
         // the places that a value of this row can take, whether it shows now or not
         place: (typed) =>
@@ -283,7 +290,8 @@ export const Setting = (props: SettingProps) => {
 /** What makes a field a row of settings: `Setting` hands it in, so a plain `Field` carries none of it. */
 type SettingRow = {
   ref: (element: HTMLElement) => void;
-  secret: () => void;
+  /** Handed to the row's control as `FieldIds.setting`. */
+  input: NonNullable<FieldIds["setting"]>;
   /** The id of the previous or default value, while one shows. */
   beside: () => string | undefined;
   /** The places the row keeps, by whether its control can refuse a text itself. */
@@ -342,7 +350,7 @@ const FieldFrame = (frame: {
         get described() {
           return [error() || props.hint ? message : undefined, frame.setting?.beside()].filter(Boolean).join(" ") || undefined;
         },
-        setting: frame.setting && { secret: frame.setting.secret },
+        setting: frame.setting?.input,
         group: () => {
           grouped = true;
         },
@@ -720,9 +728,7 @@ export const Input = (incoming: InputProps) => {
   });
   const invalid = () => field?.invalid || props.invalid;
   // the unit of a setting's number ("Stay signed in h") is read with its name
-  const unit = field?.setting && props.type === "number" ? createUniqueId() : undefined;
-  const named = () => unit !== undefined && !!field?.label && typeof end() === "string";
-  if (props.type === "password") field?.setting?.secret();
+  const unit = field?.setting?.(props.type, end);
   const shared = () => ({
     id: field?.control ?? props.id,
     name: props.name ?? field?.name,
@@ -734,7 +740,7 @@ export const Input = (incoming: InputProps) => {
     placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
-    "aria-labelledby": named() ? `${field?.label} ${unit}` : undefined,
+    "aria-labelledby": unit?.() && `${field?.label} ${unit()}`,
     "aria-invalid": invalid() ? ("true" as const) : undefined,
     "aria-describedby": [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined,
     required: field?.required || undefined,
@@ -853,9 +859,9 @@ export const Input = (incoming: InputProps) => {
       <Show when={end() !== undefined || reveal()}>
         <span
           class="k2-input-end"
-          id={named() ? unit : undefined}
+          id={unit?.()}
           // heard once, with the name
-          aria-hidden={named() ? "true" : undefined}
+          aria-hidden={unit?.() && "true"}
           data-unit={props.variant === "subtle" && typeof end() === "string" ? "" : undefined}
         >
           {/* in the server's markup already, so the field keeps its width when the page comes alive */}

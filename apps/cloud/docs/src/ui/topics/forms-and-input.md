@@ -213,7 +213,7 @@ Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/
 
 **Long texts.** An error has room for one line more than the hint. A longer error or previous value ends in “…”. The whole text shows under the pointer, and opens over the rows below when the text has the focus. A screen reader always hears all of it. Keep an error to one short sentence.
 
-**Narrow columns.** The row follows the width of its column, not of the window. Below 800 px the previous value takes the place of the hint, and an error comes before both. Below 600 px the control moves under the name.
+**Narrow columns.** The row follows the width of its column, not of the window. Below 860 px the previous value takes the place of the hint, and an error comes before both. Below 600 px the control moves under the name.
 
 **Unsaved changes.** On a page that saves as a whole, pass the stored value as `was` while it differs. The row then says “changed · was 7 days”. A draft tells you both:
 
@@ -229,7 +229,7 @@ Use one setting per line on a settings page, inside a [SettingsCategory](/en/ui/
 
 **Numbers and units.** All number fields have the same width. Pass the unit as plain text, such as `end="h"`. A screen reader then hears it with the name: “Stay signed in h”.
 
-**Long values.** A text of several lines keeps its height and scrolls, and so do tags. Set `rows` for more lines of text.
+**Long values.** A text of several lines keeps three lines and scrolls, and so do tags with two lines. Set `rows` for more lines of text.
 
 <Props of="Setting" />
 

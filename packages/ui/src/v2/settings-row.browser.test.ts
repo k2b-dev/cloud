@@ -119,6 +119,39 @@ for (const { name, width, scene } of columns)
               .map((text) => text.textContent),
           );
           expect({ step, outside }).toEqual({ step, outside: [] });
+          // and no text of a row lies over another one
+          const over = await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>("[data-k2-part='Setting']")]
+              .filter((row) => row.checkVisibility({ contentVisibilityAuto: true }))
+              .flatMap((row) => {
+                const lines = [
+                  ...row.querySelectorAll<HTMLElement>(".k2-field-name, .k2-field-message > span, .k2-field-was > span, .k2-field-action"),
+                ]
+                  .filter((text) => text.checkVisibility({ visibilityProperty: true }))
+                  .map((text) => {
+                    const range = document.createRange();
+                    range.selectNodeContents(text);
+                    const box = text.getBoundingClientRect();
+                    const words = range.getBoundingClientRect();
+                    return {
+                      text: text.textContent,
+                      left: Math.max(box.left, words.left),
+                      right: Math.min(box.right, words.right),
+                      top: Math.max(box.top, words.top),
+                      bottom: Math.min(box.bottom, words.bottom),
+                    };
+                  });
+                return lines.flatMap((one, index) =>
+                  lines
+                    .slice(index + 1)
+                    .filter(
+                      (two) => one.left < two.right - 1 && two.left < one.right - 1 && one.top < two.bottom - 1 && two.top < one.bottom - 1,
+                    )
+                    .map((two) => `${one.text} / ${two.text}`),
+                );
+              }),
+          );
+          expect({ step, over }).toEqual({ step, over: [] });
         };
         const input = (label: string) => row(page, label).locator("input, textarea");
         await input("Name").fill("South");
