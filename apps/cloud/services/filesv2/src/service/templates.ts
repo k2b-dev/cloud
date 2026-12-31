@@ -283,7 +283,7 @@ export function createTemplateService(files = filesService) {
       if (principal.type === "service_account") {
         const account = await serviceAccounts.get({ id: principal.serviceAccountId });
         if (!account || account.status !== "active" || !["standalone", "agent", "code"].includes(account.kind ?? ""))
-          throw new FilesError("forbidden", 403);
+          throw new FilesError("account_not_shareable", 403);
       }
       const authorityUser = userFromActor(actor);
       if (!authorityUser) throw new FilesError("admin_required", 403);
@@ -309,7 +309,7 @@ export function createTemplateService(files = filesService) {
         const [template] = await tx<{ id: string }[]>`SELECT id FROM filesv2.templates WHERE id=${id}::uuid FOR UPDATE`;
         if (!template) throw new FilesError("not_found", 404);
         const result = await createAccess({ principal, permission: "read" }, tx);
-        if (!result.ok) throw new FilesError("invalid_configuration", 400);
+        if (!result.ok) throw new FilesError("grant_refused", 400);
         await tx`INSERT INTO filesv2.template_access(template_id,access_id) VALUES(${id}::uuid,${result.data.id}::uuid)`;
         await recordAudit(tx, call, "grant", id, grantMetadata(result.data.id, principal, "read"));
         return result.data.id;

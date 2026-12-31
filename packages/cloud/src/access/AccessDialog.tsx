@@ -138,6 +138,7 @@ export function AccessDialog(
     load,
     saving,
     failed,
+    failure,
     rows,
     changes,
     lastManagers,
@@ -265,7 +266,7 @@ export function AccessDialog(
           </>
         }
         line={kindLine(row())}
-        wrapLine={isCodeAccount(row().display.serviceAccountKind)}
+        wrapLine={row().entry?.atRest || isCodeAccount(row().display.serviceAccountKind)}
         end={
           <Show
             when={row().next && canEdit()}
@@ -592,6 +593,13 @@ export function AccessDialog(
           <Show when={failed()}>
             <NoticeCard tone="danger" role="alert">
               <span>{t().saveFailed({ count: changes().length })}</span>{" "}
+              <Show when={failure()}>
+                {(reason) => (
+                  <>
+                    <span>{reason()}</span>{" "}
+                  </>
+                )}
+              </Show>
               <Button variant="secondary" size="sm" onClick={() => void save()}>
                 {t().retry}
               </Button>

@@ -1,3 +1,4 @@
+import { accessMessages } from "../access/messages";
 import { principalLabel } from "../access/principal-label";
 import type { AccessEntry, EntityListItem, PermissionLevel, Principal } from "../contracts";
 import type { CloudResourceRef } from "../contracts/capabilities";
@@ -124,6 +125,8 @@ const principalKey = (principal: Principal): string => {
       return "public";
   }
 };
+
+const restMessages = (locale?: string) => accessMessages.resolve(locale ? [locale] : []).t;
 
 const entryDisplayName = (entry: AccessEntry, locale?: string): string => principalLabel(entry, locale);
 
@@ -263,14 +266,9 @@ const entryTypeLabel = (entry: AccessEntry): string => {
   return "service account";
 };
 
-// Resource-bound service accounts back resource API keys, which are managed with those keys.
-const accessRows = (
-  entries: AccessEntry[],
-  options: { includeServiceAccounts?: boolean; scopes?: readonly string[]; locale?: string } = {},
-) =>
+const accessRows = (entries: AccessEntry[], options: { scopes?: readonly string[]; locale?: string } = {}) =>
   entries
-    .filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound")
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       const rank = permissionRank(b.permission) - permissionRank(a.permission);
       if (rank !== 0) return rank;
       return entryDisplayName(a, options.locale).localeCompare(entryDisplayName(b, options.locale));
@@ -297,7 +295,9 @@ export const printAccessEntries = (
   options: { includeServiceAccounts?: boolean; jsonValue?: unknown; scopes?: readonly string[] } = {},
 ) => {
   if (printStructured(ctx, options.jsonValue ?? entries)) return;
-  const rows = accessRows(entries, { ...options, locale: ctx.options.locale });
+  // Resource-bound service accounts back resource API keys, which are managed with those keys.
+  const shown = entries.filter((entry) => options.includeServiceAccounts || entry.serviceAccountKind !== "resource_bound");
+  const rows = accessRows(shown, { scopes: options.scopes, locale: ctx.options.locale });
   if (rows.length === 0) {
     ctx.print("No direct grants.");
     return;
@@ -309,8 +309,7 @@ export const printAccessEntries = (
     ...(options.scopes ? [{ key: "scope" as const, label: "SCOPE" }] : []),
     { key: "accessId", label: "ACCESS ID" },
   ]);
-  if (entries.some((entry) => entry.atRest))
-    ctx.print("Paused: the service account belongs to a person who no longer manages access here. It counts again when they do.");
+  if (shown.some((entry) => entry.atRest)) ctx.print(restMessages(ctx.options.locale).atRest);
 };
 
 const printPrincipalEntities = (ctx: CloudCliContext, payload: EntitiesResponse) => {
@@ -472,10 +471,7 @@ export const createAccessCommands = <TResource extends AccessResource>(adapter: 
         const updated = { resource, accessId: flags.accessId, permission, scope, action: "updated", ...(paused ? { atRest: true } : {}) };
         if (!printStructured(ctx, updated)) {
           ctx.print(`Updated ${flags.accessId} to ${permission}${scopeSuffix(scope)} on ${resource.label}.`);
-          if (paused)
-            ctx.print(
-              "This entry is still paused and gives no access. If the person who owns the service account manages access here, `access grant` for the same service account makes it count again.",
-            );
+          if (paused) ctx.print(restMessages(ctx.options.locale).stillAtRest);
         }
         return;
       }
