@@ -2,12 +2,15 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { inLockOrder } from "../../../../scripts/fixtures/lock-order";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { deletePerson } from "../services/account-lifecycle/delete-person";
 import { accounts } from "../services/accounts";
 import { settleBackgroundIndexBuilds } from "../services/concurrent-index";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
 import { createTestSession } from "../services/session/session.test-fixture";
 import * as platformSettings from "../services/settings";
 import { prepareAgents } from "./agents/agents.test-fixture";
+import { inBrowser } from "./agents/chat-access.test-fixture";
+import { AiMessageDraftError } from "./message-drafts";
 import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { drainQueuedMessages } from "./message-queue";
 import { aiAssignmentFixture, aiModelFixture, aiSettingsFixture } from "./model-fixture";
@@ -53,7 +56,7 @@ suiteFor(
 )("a message is sent once, and no text is lost", () => {
   useRegisteredTestApp("core", { kind: "signedIn" });
   const agents = prepareAgents();
-  const people = {} as Record<"anna" | "ben", { id: string; token: string }>;
+  const people = {} as Record<"anna" | "ben" | "leaving", { id: string; token: string }>;
   let settingsSpy: { mockRestore(): void };
   let chat: Chat;
 
@@ -456,6 +459,59 @@ suiteFor(
       expect(lost!.status).toBe(first === "send" ? 200 : 409);
       await accountedFor("Field words", "Waiting words");
     });
+  for (const place of ["their own chat", "a chat of a shared agent"] as const)
+    for (const action of ["save", "send"] as const)
+      for (const first of [action, "removal"] as const)
+        test(`a person is removed while they ${action} a draft in ${place}, the ${first} first: neither blocks the other`, async () => {
+          const id = await agents.addPerson("Example leaving");
+          people.leaving = { id, token: await createTestSession(id) };
+          if (place === "their own chat") chat = await aiConversations.createConversation({ ownerUserId: id });
+          else {
+            const team = await agents.addTeam({ grants: [{ principal: { type: "user", userId: id }, level: "read" }] });
+            await sql`UPDATE ai.conversations SET agent_id = ${team.id}::uuid, private_to = NULL WHERE id = ${chat.id}::uuid`;
+          }
+          const leaving = as("leaving");
+          expect((await leaving("PUT", "/draft", { expectedRevision: 0, content: text("Seen text") })).status).toBe(200);
+          const actions = {
+            save: async () => (await leaving("PUT", "/draft", { expectedRevision: 1, content: text("Newer text") })).status,
+            // The route opens a chat only for its owner so far, so a message in the chat of a shared agent goes to the store.
+            send: async () =>
+              place === "their own chat"
+                ? (await send({ draftRevision: 1 }, leaving)).status
+                : aiConversations
+                    .submitChatTurn({
+                      conversationId: chat.id,
+                      modelId: "mock-sends",
+                      runConfig: { kind: "chat", input: "Seen text", toolSource: { kind: "none" }, writerOrigin: { kind: "person", id } },
+                      userMessage: { role: "user", content: text("Seen text") },
+                      sendKey: { key: crypto.randomUUID(), senderId: id, inputHash: "seen" },
+                      draft: { authority: await inBrowser(id), revision: 1 },
+                    })
+                    .then(
+                      () => 201,
+                      (error) => {
+                        if (error instanceof AiMessageDraftError && error.reason === "not_found") return 404;
+                        throw error;
+                      },
+                    ),
+            removal: () =>
+              sql.begin(async (tx) => {
+                await tx`SELECT 1 FROM auth.users WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+                await deletePerson(tx, id);
+                return 0;
+              }),
+          };
+          const [won, second] = await inLockOrder(
+            // In a chat that stays, the two only meet at the draft.
+            place === "their own chat"
+              ? chatLock
+              : (holder) => holder`SELECT 1 FROM ai.message_drafts WHERE conversation_id = ${chat.id}::uuid FOR UPDATE`,
+            [actions[first], actions[first === action ? "removal" : action]],
+          );
+          expect(first === action ? won : second).toBe(first !== action ? 404 : action === "save" ? 200 : 201);
+          expect(await sql`SELECT 1 FROM auth.users WHERE id = ${id}::uuid`).toHaveLength(0);
+          expect(await sql`SELECT 1 FROM ai.message_drafts WHERE user_id = ${id}::uuid`).toHaveLength(0);
+        });
   test("the queue starts a message at the moment when the person takes it back: it is in one place", async () => {
     for (const first of ["start", "take back"] as const) {
       chat = await aiConversations.createConversation({ ownerUserId: people.anna.id });

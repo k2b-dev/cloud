@@ -22,7 +22,7 @@ type FieldMessage = { message: Omit<Parameters<Chat["saveDraft"]>[0], "conversat
 export const NEW_DRAFT = "new";
 const EMPTY: ChatField = { text: "", mentions: [], attachments: [], quotes: [] };
 /** The typed text of a chat that the server does not have yet, and the version it is based on. */
-const KeptSchema = z.object({ text: z.string(), base: z.number().int().nonnegative() });
+const KeptSchema = z.object({ text: z.string(), base: z.number().int().nonnegative(), emptied: z.boolean().optional() });
 const SAVE_AFTER_MS = 2_000;
 
 const isEmpty = (field: ChatField) => !field.text.trim() && !field.attachments.length && !field.quotes.length;
@@ -41,6 +41,8 @@ export const createChatDraft = (input: {
   online: Accessor<boolean>;
   /** Reads the files' upload states, so that a finished upload is stored too. */
   message: (field: ChatField) => FieldMessage;
+  /** Whether this device keeps a message with these words that the server has not confirmed yet. */
+  unsent: (key: string, text: string) => boolean;
   saveFailed: () => string;
 }) => {
   const { chat } = input;
@@ -62,12 +64,22 @@ export const createChatDraft = (input: {
 
   // ---- what only this device has
   const storeId = (key: string) => (key === NEW_DRAFT ? `assistant.composer:${key}` : `assistant.draft:${key}`);
+  /** Fields whose content went into a message. What the version they are based on holds does not belong to them any more. */
+  const emptied = new Set<string>();
+  /** What the start sent while its chat does not exist yet. The field is empty already. */
+  let starting = "";
   const keep = (key: string) => {
     const { text } = untrack(() => field(key));
-    const value = key === NEW_DRAFT ? text : JSON.stringify({ text, base: session(key).baseRevision });
+    const value =
+      key === NEW_DRAFT
+        ? [starting, text].filter(Boolean).join("\n")
+        : JSON.stringify({ text, base: session(key).baseRevision, emptied: emptied.has(key) });
     pwaDrafts.write(input.userId, storeId(key), value);
   };
-  const forget = (key: string) => pwaDrafts.remove(input.userId, storeId(key));
+  const forget = (key: string) => {
+    emptied.delete(key);
+    pwaDrafts.remove(input.userId, storeId(key));
+  };
   /** Texts that came from the device alone: their files and quotes are still to come from the version they are based on. */
   const textOnly = new Set<string>();
   /** Texts from before an update of the app, which did not say what they are based on. */
@@ -97,7 +109,7 @@ export const createChatDraft = (input: {
       const local = session(key);
       local.baseRevision = value.base;
       editComposerSession(local);
-      textOnly.add(key);
+      (value.emptied ? emptied : textOnly).add(key);
       keep(key);
     }
     if (former !== undefined) pwaDrafts.remove(input.userId, `assistant.composer:${key}`);
@@ -128,6 +140,8 @@ export const createChatDraft = (input: {
     const fromDevice = textOnly.delete(key);
     if (fromDevice && draft.revision === local.baseRevision) setField(key, { ...saved, text: now.text, mentions: [] });
     if (unknownBase.delete(key) && isEmpty(saved)) local.baseRevision = draft.revision;
+    // The message arrived and took the stored text along, or that text is the message, which this device still keeps.
+    if (emptied.has(key) && (isEmpty(saved) || input.unsent(key, saved.text))) local.baseRevision = draft.revision;
     const same = () => (isEmpty(now) || (fromDevice && now.text.trim() === saved.text.trim()) ? "replace" : shows(now, saved) && "same");
     const seen = observeComposerRevision(local, draft.revision, same);
     if (seen === "hydrate") hydrate(key, draft);
@@ -168,6 +182,7 @@ export const createChatDraft = (input: {
       const saved = await chat.saveDraft({ ...message, conversationId: key, expectedDraftRevision: local.baseRevision });
       if (saved) {
         confirmComposerSave(local, saved.revision, generation);
+        emptied.delete(key);
         // A file that is still on its way keeps the field unsaved; its end saves again.
         if (!complete) local.dirty = true;
         if (!local.dirty) forget(key);
@@ -181,6 +196,8 @@ export const createChatDraft = (input: {
       return null;
     });
   };
+
+  const afterSaves = <T>(key: string, action: (base: number) => Promise<T>) => exclusively(key, (local) => action(local.baseRevision));
 
   const edit = (key: string, next: Partial<ChatField>, keepIt = true) => {
     setField(key, { ...untrack(() => field(key)), ...next });
@@ -219,15 +236,26 @@ export const createChatDraft = (input: {
     fieldOf: field,
     edit,
     save,
-    /** Runs a send of this chat's field after every save of it. `base` is the version that the field shows. */
-    sending: <T>(key: string, send: (base: number) => Promise<T>) => exclusively(key, (local) => send(local.baseRevision)),
+    /** Runs after every save of this chat's field, and no other one runs until it ends. `base` is the version that the field shows. */
+    afterSaves,
     /**
-     * The field's content is in a message now, and what the person wrote since then stays. `stored`: the server has that
-     * message. One that it refused waits on this device, and the draft becomes empty.
+     * Sends what this chat's field held, as `afterSaves` does. However long that waits, the stored text stays until the
+     * message takes it. The caller keeps the message on this device before.
      */
-    taken: (key: string, stored: boolean) => {
-      if (!isEmpty(field(key))) return;
-      if (!stored) return edit(key, {});
+    sending: <T>(key: string, send: (base: number) => Promise<T>) => {
+      emptied.add(key);
+      edit(key, { quotes: [] });
+      return afterSaves(key, send);
+    },
+    /** The start's words are on their way into a new chat. This device keeps them until `taken`, or until the field has them back. */
+    starting: (text: string) => {
+      starting = text;
+      if (text) keep(NEW_DRAFT);
+    },
+    /** The field's content is somewhere else for good. What the person wrote since then stays. */
+    taken: (key: string) => {
+      if (key === NEW_DRAFT) starting = "";
+      if (!isEmpty(field(key))) return keep(key);
       session(key).dirty = false;
       forget(key);
     },

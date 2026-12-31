@@ -145,9 +145,12 @@ The controller holds the text in the input of the person who looks at the page:
 - `loadDraft(id)` reads it again, for example after an update on the `draft` channel.
 - `knowDraft(id, draft)` takes over a draft that another request answered.
 - `send` and `queueMessage` with `besideDraft: true` send a message that is not the text in
-  the input, such as **Continue**. The draft stays as it is. If you keep a message for another
-  attempt, for example over a reload, store a key with it before you send, and pass
-  `besideDraft: { key }` each time. Then it arrives once.
+  the input, such as **Continue**. The draft stays as it is.
+- `sendKey` names the message. If you keep a message for another attempt, for example over a
+  reload, store it with a key before you send, and pass the same `sendKey` each time. Then it
+  arrives once. Remove your copy only when `send` or `queueMessage` returned `true`.
+- A file that is still to be uploaded does not hold back the words: the controller stores the
+  text in the draft first, and then the text with the file.
 - `hasArrived(id, key)` asks the server for that key. `false` can also mean that nobody could ask.
 
 The text belongs to this person alone; see

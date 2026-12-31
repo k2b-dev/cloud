@@ -311,8 +311,9 @@ const MAP_RESULT = {
   anchor: true,
   map: { reference: true, id: MAP.id, conversationId: MAP.conversationId, revision: MAP.revision, title: MAP.title, kind: MAP.kind },
 };
-/** The person's text in each chat, as the server stores it. */
-const drafts = new Map<string, AiConversationDraft>();
+/** The person's text in each chat, as the server stores it, also after a reload. */
+const drafts = new Map<string, AiConversationDraft>(JSON.parse(sessionStorage.getItem("harness-drafts") ?? "[]"));
+const createdChats = () => Number(sessionStorage.getItem("harness-created") ?? 0);
 /** `serverDraft=1`: every chat holds a text that another device stored, such as a computer. */
 const draftOf = (id: string): AiConversationDraft =>
   drafts.get(id) ??
@@ -322,10 +323,13 @@ const draftOf = (id: string): AiConversationDraft =>
 const storeDraft = (id: string, content: AiConversationDraft["content"]) => {
   const next = { content, revision: draftOf(id).revision + 1, updatedAt: NOW };
   drafts.set(id, next);
+  sessionStorage.setItem("harness-drafts", JSON.stringify([...drafts]));
   return next;
 };
 const detailOf = (id: string): Detail | null => {
-  const conversation = CHATS.find((entry) => entry.id === id);
+  const conversation =
+    CHATS.find((entry) => entry.id === id) ??
+    (/^neu-\d+$/.test(id) && Number(id.slice(4)) <= createdChats() ? chat(id, "Neuer Chat", 0) : undefined);
   if (!conversation) return null;
   const base = { conversation: { ...conversation, unreadCompletion: false }, hasMoreMessages: false, timeline: [] };
   // `code=1`: Gustav submitted a Code version and asks one question before it goes on.
@@ -576,6 +580,11 @@ type Harness = {
   stored: (chat: string) => string;
   /** The messages that the server took, each with its chat, also before a reload. */
   sent: () => Array<{ chat: string; key: string; content?: unknown }>;
+  /** The requests since a test emptied this list. */
+  steps: string[];
+  /** The page never hears of the `nth` request like `step`: it does not arrive, or with `after` its answer is lost. */
+  stop: { step: string; nth: number; after: boolean } | null;
+  stopped: boolean;
 };
 const pending: Array<() => void> = [];
 const harness: Harness = {
@@ -588,6 +597,9 @@ const harness: Harness = {
       .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join(""),
   sent: () => JSON.parse(sessionStorage.getItem("harness-sent") ?? "[]"),
+  steps: [],
+  stop: null,
+  stopped: false,
   release: () => {
     for (const resume of pending.splice(0)) resume();
   },
@@ -598,7 +610,6 @@ const json = (body: unknown, status = 200) =>
 /** A stream that stays open and says nothing, like a chat whose answer has not moved on yet. */
 const quietStream = () =>
   new Response(new ReadableStream({ start() {} }), { status: 200, headers: { "content-type": "text/event-stream" } });
-let created = 0;
 let lost = false;
 const dictations: Array<{
   id: string;
@@ -796,8 +807,8 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   if (url.pathname.endsWith("/archive")) return json({ ok: true, discardedQueuedMessages: 0 });
   if (/\/(restore|pin)$/.test(url.pathname)) return json(ALL.find((entry) => url.pathname.includes(`/${entry.id}/`)) ?? {});
   if (method === "POST" && url.pathname === "/api/ai/conversations") {
-    created += 1;
-    return json(chat(`neu-${created}`, "Neuer Chat", 0));
+    sessionStorage.setItem("harness-created", String(createdChats() + 1));
+    return json(chat(`neu-${createdChats()}`, "Neuer Chat", 0));
   }
   if (url.pathname === `/api/ai/conversations/messe/maps/${MAP.id}`) return json({ map: MAP });
   // The background map of the dialog: one plain colour.
@@ -857,8 +868,9 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
     return json(storeDraft(own[1]!, body.content));
   }
   if (own?.[2] === "turns") {
-    const body = JSON.parse(String(init?.body)) as { key: string; draftRevision?: number };
+    const body = JSON.parse(String(init?.body)) as { key: string; draftRevision?: number; content?: unknown };
     if (body.draftRevision !== undefined) {
+      body.content = draftOf(own[1]!).content;
       if (body.draftRevision !== draftOf(own[1]!).revision) return json({ code: "draft_conflict", message: "Another text is stored" }, 409);
       storeDraft(own[1]!, []);
     }
@@ -869,11 +881,36 @@ const answer = async (input: RequestInfo | URL, init?: RequestInit): Promise<Res
   }
   const asked = /\/sends\/([^/]+)$/.exec(url.pathname);
   if (asked) return json({ sent: harness.sent().some(({ key }) => key === asked[1]) ? { turn: null, message: null } : null });
+  if (method === "POST" && /\/files$/.test(url.pathname)) return json({ file: storedFile(init?.body) });
   if (/\/viewed$/.test(url.pathname)) return json({});
   return json({});
 };
-window.fetch = Object.assign(answer, { preconnect: () => {} });
-// Uploads report their progress over XMLHttpRequest; `upload=progress` stops at 64 %, `upload=fail` fails.
+const never = () => {
+  harness.stopped = true;
+  return new Promise<never>(() => {});
+};
+const stoppable = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+  const step = `${(init?.method ?? "GET").toUpperCase()} ${path.replace(/[0-9a-f-]{36}/, "…")}`;
+  harness.steps.push(step);
+  const { stop } = harness;
+  const here = stop?.step === step && harness.steps.filter((other) => other === step).length === stop.nth;
+  if (here && !stop.after) return never();
+  const response = await answer(input, init);
+  return here ? never() : response;
+};
+window.fetch = Object.assign(stoppable, { preconnect: () => {} });
+const storedFile = (form: unknown) => {
+  const file = form instanceof FormData ? form.get("file") : null;
+  return {
+    path: `/${file instanceof File ? file.name : "file"}`,
+    mediaType: "image/jpeg",
+    size: file instanceof File ? file.size : 1,
+    version: 1,
+  };
+};
+// Uploads report their progress over XMLHttpRequest; `upload=progress` stops at 64 %, `upload=wait` goes on from there with
+// `release()`, `upload=fail` fails.
 class FakeUpload extends EventTarget {}
 class FakeRequest extends EventTarget {
   upload = new FakeUpload();
@@ -892,9 +929,13 @@ class FakeRequest extends EventTarget {
       }
       this.upload.dispatchEvent(Object.assign(new Event("progress"), { lengthComputable: true, loaded: size * 0.64, total: size }));
       if (mode === "progress") return;
-      this.status = 200;
-      this.response = { file: { path: `/${file instanceof File ? file.name : "file"}`, mediaType: "image/jpeg", size, version: 1 } };
-      this.dispatchEvent(new Event("load"));
+      const finish = () => {
+        this.status = 200;
+        this.response = { file: storedFile(form) };
+        this.dispatchEvent(new Event("load"));
+      };
+      if (mode === "wait") pending.push(finish);
+      else finish();
     }, 50);
   }
   abort() {}

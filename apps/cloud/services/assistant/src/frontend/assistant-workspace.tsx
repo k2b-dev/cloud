@@ -1545,7 +1545,8 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
         const conversation = await createConversation(false, true, place?.ref);
         if (!conversation || chat.activeConversationId() !== conversation.id) return false;
         if (place) {
-          besideDraft = true;
+          // While a file uploads, the words wait in the draft, unless another text is stored there.
+          besideDraft = input.files?.length && !chat.draftOf(conversation.id)?.content.length ? undefined : true;
           await chat.refreshActiveConversation();
           pagePlace.update({ ...place, conversationId: conversation.id });
           // The panel may have followed the page to another place meanwhile; this message belongs to the new chat only.

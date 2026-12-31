@@ -681,6 +681,49 @@ describe("Gustav at a place", () => {
     }
   }, 60_000);
 
+  test("while a file of the first message at a place uploads, its words are the stored draft", async () => {
+    const h = await open(panel, { place: "u_marta", initial: true, answers: { u_marta: available("u_marta", null) } });
+    try {
+      await h.page.getByRole("heading", { name: "Frag Gustav zu Marta Beispiel" }).waitFor();
+      let finishUpload!: () => void;
+      const upload = new Promise<void>((resolve) => {
+        finishUpload = resolve;
+      });
+      await h.page.route("**/api/ai/conversations/*/files", async (route) => {
+        await upload;
+        await route.fulfill({ json: { file: { path: "/Beleg.txt", mediaType: "text/plain", size: 5, version: 1 } } });
+      });
+      const saved: string[] = [];
+      h.page.on("request", (request) => {
+        if (request.method() === "PUT" && request.url().endsWith("/draft"))
+          saved.push(
+            request
+              .postDataJSON()
+              .content.map((part: { type: string; text?: string }) => part.text ?? part.type)
+              .join(" + "),
+          );
+      });
+      await h.page
+        .locator("input[type=file]")
+        .last()
+        .setInputFiles([{ name: "Beleg.txt", mimeType: "text/plain", buffer: Buffer.from("Beleg") }]);
+      const composer = h.page.getByRole("textbox").last();
+      await composer.click();
+      await h.page.keyboard.type("Prüf diesen Beleg");
+      await h.page.keyboard.press("Enter");
+      await poll(() => saved.length, 1);
+      expect(saved).toEqual(["Prüf diesen Beleg"]);
+      expect(h.turns).toEqual([]);
+      finishUpload();
+      await poll(() => h.turns.length, 1);
+      expect(saved).toEqual(["Prüf diesen Beleg", "Prüf diesen Beleg + file"]);
+      expect(h.sent[0]).toMatchObject({ key: expect.any(String), draftRevision: 2 });
+      expect(h.errors).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  }, 60_000);
+
   test("withdrawing consent removes stale starters and offers the shell's context question", async () => {
     const h = await open(panel, { place: "u_marta", initial: true, answers: { u_marta: available("u_marta", null) } });
     try {

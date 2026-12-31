@@ -450,6 +450,51 @@ describe("AI controller draft submission", () => {
       dispose();
     });
 
+  for (const stored of ["", "Analyze"])
+    test.skipIf(isServer)(`a file that uploads does not hold back the words (${stored ? "stored before" : "not stored yet"})`, async () => {
+      const current = conversation("new-chat");
+      const saves: string[] = [];
+      let finishUpload!: (response: Response) => void;
+      const upload = new Promise<Response>((resolve) => {
+        finishUpload = resolve;
+      });
+      const parts = (text: string) => (text ? [{ type: "text" as const, text }] : []);
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          const path = String(request);
+          if (path.endsWith("/files") && init?.method === "POST") return upload;
+          if (path.endsWith("/draft") && init?.method === "PUT") {
+            const body = JSON.parse(String(init.body)) as { expectedRevision: number; content: AiConversationDraft["content"] };
+            saves.push(
+              `${body.expectedRevision}: ${body.content.map((part) => (part.type === "text" ? part.text : part.type)).join(" + ")}`,
+            );
+            return Response.json({ content: body.content, revision: body.expectedRevision + 1, updatedAt: null });
+          }
+          return Response.json({ message: "Refused" }, { status: 422 });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      let dispose!: () => void;
+      const controller = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: current.id,
+          initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: { content: parts(stored), revision: 1, updatedAt: null },
+          streamTransport: { subscribe: () => ({ close() {} }) },
+        });
+      });
+      const sending = controller.send({ message: "Analyze", files: [new File(["a,b"], "demo.csv", { type: "text/csv" })] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const words = stored ? [] : ["1: Analyze"];
+      expect(saves).toEqual(words);
+      finishUpload(Response.json({ file: { path: "/demo.csv", size: 3, mediaType: "text/csv", version: 1 } }));
+      expect(await sending).toBe(false);
+      expect(saves).toEqual([...words, `${1 + words.length}: Analyze + file`]);
+      dispose();
+    });
+
   test.skipIf(isServer)("keeps the key of a send after a lost response and asks the server for this key only", async () => {
     const current = conversation("own-chat");
     let reads = 0;
@@ -617,7 +662,7 @@ describe("AI controller draft submission", () => {
       });
       try {
         const key = crypto.randomUUID();
-        expect(await controller.send({ content: [{ type: "text", text: "Once" }], besideDraft: { key } })).toBe(true);
+        expect(await controller.send({ content: [{ type: "text", text: "Once" }], besideDraft: true, sendKey: key })).toBe(true);
         expect(keys).toEqual([key]);
         expect(controller.uncertainSubmissions()).toEqual({});
         expect(controller.conversation()?.title).toBe("As the server has it");

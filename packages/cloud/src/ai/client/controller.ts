@@ -61,9 +61,11 @@ type ComposerDraftInput = {
   expectedDraftRevision?: number;
   /**
    * This message is not the text in the input, such as "Continue" after a failed turn. It brings its content along, and
-   * the draft stays as it is. A caller that keeps the message for another attempt names its key each time.
+   * the draft stays as it is.
    */
-  besideDraft?: true | { key: string };
+  besideDraft?: true;
+  /** The key of the message, for a caller that keeps it for another attempt and names the same key each time. */
+  sendKey?: string;
   message?: string;
   content?: AiUserContentPart[];
   files?: File[];
@@ -925,13 +927,28 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     conversationId: string | null,
   ): Promise<{ conversationId: string; content: AiDraftContentPart[]; revision: number } | null> => {
     if (!conversationId || uncertainSubmissions()[conversationId] !== undefined) return null;
+    let base = input.expectedDraftRevision ?? (drafts()[conversationId] ?? (await loadDraft(conversationId)))?.revision;
+    // A file can take long, and the page can end meanwhile. So the words do not wait for it.
+    if (base !== undefined && input.files?.length) {
+      const words = await composerContent({ ...input, files: undefined }, conversationId);
+      if (words && draftWords(words) && draftWords(words) !== draftWords(drafts()[conversationId]?.content ?? [])) {
+        const saved = await storeDraftContent(conversationId, words, base);
+        if (!saved) return null;
+        base = saved.revision;
+      }
+    }
     const content = await composerContent(input, conversationId);
-    const base = input.expectedDraftRevision ?? (drafts()[conversationId] ?? (await loadDraft(conversationId)))?.revision;
     if (!content || base === undefined) {
       draftSaveFailures.set(conversationId, "failed");
       if (content) setConversationError(conversationId, "Failed to save conversation draft");
       return null;
     }
+    return storeDraftContent(conversationId, content, base);
+  };
+
+  const draftWords = (content: readonly AiDraftContentPart[]) =>
+    content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const storeDraftContent = async (conversationId: string, content: AiDraftContentPart[], base: number) => {
     try {
       const draft = await request<AiConversationDraft>(
         `/conversations/${conversationId}/draft`,
@@ -957,7 +974,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** What a send is made of: the text in the input, saved first and named by its version, or content that it brings along. */
   const prepareSend = async (input: ComposerDraftInput, conversationId: string) => {
-    const key = typeof input.besideDraft === "object" ? input.besideDraft.key : crypto.randomUUID();
+    const key = input.sendKey ?? crypto.randomUUID();
     if (!input.besideDraft) {
       const saved = await persistComposerDraft(input, conversationId);
       return saved && { key, content: saved.content, revision: saved.revision, body: { key, draftRevision: saved.revision } };
@@ -1088,7 +1105,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         compactedAt: null,
         // Until the server checks them, the message shows its quotes as the composer held them.
         meta: {
-          ...(typeof input.besideDraft === "object" ? { sendKey: input.besideDraft.key } : {}),
+          ...(input.sendKey ? { sendKey: input.sendKey } : {}),
           ...(input.quotes?.length ? { quotes: pendingQuotes(input.quotes) } : {}),
         },
         createdAt: new Date().toISOString(),
@@ -1201,6 +1218,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
             draftContent: submitted?.content,
             expectedDraftRevision: submitted?.revision,
             ...(input.besideDraft ? { besideDraft: input.besideDraft } : {}),
+            sendKey: input.sendKey,
             model: input.model,
           };
           return false;

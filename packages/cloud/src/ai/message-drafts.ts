@@ -47,8 +47,12 @@ const draftPerson = async (authority: RequestAuthority | null, conversationId: s
   return authority.actor.user.id;
 };
 
-/** Every writer locks the chat first and the draft second. */
+/**
+ * Every writer locks the chat first, then the person, and the draft last. The removal of a person holds the person and then
+ * takes the drafts along, also in chats that stay. So nobody may wait for the person with a draft in hand.
+ */
 const lockDraft = async (tx: SQL, conversationId: string, userId: string): Promise<AiConversationDraft> => {
+  if (!(await tx`SELECT 1 FROM auth.users WHERE id = ${userId}::uuid FOR KEY SHARE`).length) throw new AiMessageDraftError("not_found");
   const [row] = await tx<DraftRow[]>`SELECT content, revision, updated_at FROM ai.message_drafts
     WHERE conversation_id = ${conversationId}::uuid AND user_id = ${userId}::uuid FOR UPDATE`;
   return toDraft(row);
