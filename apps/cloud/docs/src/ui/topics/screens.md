@@ -46,7 +46,7 @@ Choose a screen to try its controls, switch between layouts and copy the SolidJS
 
 <Example recipe="start" height="560" default="Notebooks" />
 
-## Table with a status row
+## Table with a search
 
 <Example recipe="table" height="440" default="Rows" />
 

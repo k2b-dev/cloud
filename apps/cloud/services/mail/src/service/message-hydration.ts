@@ -934,6 +934,12 @@ export type MessageTextContent = (
 type AttachmentContent = Pick<HydratedPart, "blob" | "sizeBytes" | "transferEncoding">;
 
 /**
+ * Asked before each step that converts or cleans the text of a message. After the first `false` no
+ * further step starts, and the read fails.
+ */
+type MayConvert = () => boolean;
+
+/**
  * Reads the text and the attachments of a message with the one parser that decides what a person
  * sees, for a whole source and for the copy without attachments that comes first.
  */
@@ -942,12 +948,20 @@ const readMessageParts = async (params: {
   mimeStructure: Record<string, unknown>;
   readAttachment: (attachment: AttachmentStream, index: number) => Promise<AttachmentContent>;
   signal?: AbortSignal;
+  mayConvert?: MayConvert;
 }): Promise<Pick<MessageTextContent, "parts" | "plainText" | "sanitizedHtml" | "remoteImages">> => {
+  const mayConvert = params.mayConvert ?? (() => true);
+  const assertMayConvert = (): void => {
+    if (!mayConvert()) throw Object.assign(new Error("The text of the message is left to a later read"), { code: "TEXT_READ_STOPPED" });
+  };
   const parser = new MailParser({
     skipHtmlToText: false,
     skipTextToHtml: true,
     skipImageLinks: true,
-    maxHtmlLengthToParse: MAX_HYDRATION_HTML_LENGTH,
+    // The parser reads this right before it converts each HTML part, and skips a longer one.
+    get maxHtmlLengthToParse() {
+      return mayConvert() ? MAX_HYDRATION_HTML_LENGTH : 0;
+    },
     checksumAlgo: "sha256",
   });
   const parts: HydratedPart[] = [];
@@ -1001,9 +1015,11 @@ const readMessageParts = async (params: {
     }
     await parsePipeline;
 
+    assertMayConvert();
     plainText = deriveMessageText(plainText, originalHtml);
     if (plainText) await addText("text/plain", plainText, "normalized-plain");
     if (originalHtml) await addText("text/html", originalHtml, "original-html");
+    assertMayConvert();
     const sanitized = originalHtml ? sanitizeIncomingMailHtmlWithRemoteImages(originalHtml) : null;
     return { parts, plainText, sanitizedHtml: sanitized?.html ?? null, remoteImages: sanitized?.remoteImages ?? [] };
   } finally {
@@ -1027,6 +1043,7 @@ const readStoredSource = async (params: {
   source: Awaited<ReturnType<typeof storeMessageSource>>;
   mimeStructure: Record<string, unknown>;
   signal?: AbortSignal;
+  mayConvert?: MayConvert;
 }): Promise<MessageTextContent> => {
   const { blob: storedSource, prefix } = params.source;
   const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
@@ -1039,6 +1056,7 @@ const readStoredSource = async (params: {
       return { blob, sizeBytes: blob.byteLength, transferEncoding: null };
     },
     signal: params.signal,
+    mayConvert: params.mayConvert,
   });
   const facts = readHeaderFacts(headers);
   const receiptSource =
@@ -1057,11 +1075,13 @@ export const readMessageText = async (params: {
   source: Readable;
   mimeStructure: Record<string, unknown>;
   signal?: AbortSignal;
+  mayConvert?: MayConvert;
 }): Promise<MessageTextContent> =>
   readStoredSource({
     source: await storeMessageSource(undefined, params.source, undefined, params.signal),
     mimeStructure: params.mimeStructure,
     signal: params.signal,
+    mayConvert: params.mayConvert,
   });
 
 /**
@@ -1074,6 +1094,7 @@ export const readFirstText = async (params: {
   plan: FirstTextPlan;
   mimeStructure: Record<string, unknown>;
   signal?: AbortSignal;
+  mayConvert?: MayConvert;
 }): Promise<MessageTextContent | null> => {
   const headers = await readMessageRootHeaders(Readable.from([params.source]));
   const content = await readMessageParts({
@@ -1085,6 +1106,7 @@ export const readFirstText = async (params: {
       return { blob: null, sizeBytes: announced ? firstAttachmentSize(announced) : 0, transferEncoding: announced?.encoding || null };
     },
     signal: params.signal,
+    mayConvert: params.mayConvert,
   });
   const attachments = content.parts.filter((part) => part.attachment).map((part) => part.partPath);
   if (!attachmentsMatchPlan(params.plan, attachments)) return null;
