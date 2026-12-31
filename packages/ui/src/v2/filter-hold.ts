@@ -1,0 +1,234 @@
+import { layerOrigin } from "./behavior/layer-origin";
+import { setTyping } from "./behavior/search-typing";
+
+/**
+ * A FilterBar with its own search line above a table or a list (`Pane status`): what the stylesheet cannot know.
+ *
+ * The bar keeps its place in the column's flow, whatever it does. While it is held (`data-filters="held"` on the
+ * column: a word or a filter is set, or somebody uses the bar) it sticks to the column's top; else it scrolls away. So
+ * no row moves as it begins or ends to stay, and nothing here moves it while somebody scrolls. This module
+ * - says whether somebody uses the bar: the focus is in it, or one of its menus or editors is open;
+ * - lets it go only with the person's own next scroll, so it never leaves from under the pointer or the finger;
+ * - writes its height (`--k2-filters-h`), below which the column heads and the rows stand;
+ * - keeps the search on its place while what stands above it (`Pane above`) comes, goes or changes, and the rows on
+ *   theirs while the bar over them grows or shrinks;
+ * - brings the list back to its first row when somebody types a word further down.
+ */
+
+/** The keys that scroll a list, on the page or through its rows. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** What scrolls the column: the column itself, or the page of a stacked split around it. */
+const scrollerOf = (column: HTMLElement): HTMLElement => {
+  for (let element: HTMLElement | null = column; element; element = element.parentElement)
+    if (/^(auto|scroll)$/.test(getComputedStyle(element).overflowY)) return element;
+  return document.documentElement;
+};
+
+export type FilterHold = {
+  /** The query or an editor changed: whether the bar is needed is read again. */
+  update: () => void;
+  stop: () => void;
+};
+
+export const holdFilters = (
+  bar: HTMLElement,
+  options: {
+    /** A word or a filter is set. */
+    set: () => boolean;
+    /** An editor, the filter sheet or a dialog of the bar is open. */
+    editing: () => boolean;
+    /** The bar stays although nothing is set: while somebody uses it, and until they scroll on. */
+    stay: (on: boolean) => void;
+  },
+): FilterHold | undefined => {
+  const box = bar.closest<HTMLElement>(".k2-filters");
+  const column = box?.parentElement;
+  const above = column?.querySelector<HTMLElement>(":scope > .k2-above");
+  if (!box || !column || !above || typeof ResizeObserver === "undefined") return;
+  let scroller = scrollerOf(column);
+  let needed = false;
+  let used = false;
+  /** The person scrolled on their own since the bar was last needed. */
+  let own = false;
+  /** How far this module moved a column that stood at its top, to keep the search on its place. */
+  let pushed = 0;
+  let pressed = false;
+  let height = box.getBoundingClientRect().height;
+  let room = above.getBoundingClientRect().height;
+  /** The offset at the last scroll, or as this module left it. */
+  let last = scroller.scrollTop;
+  const scrollTo = (top: number) => {
+    scroller.scrollTop = top;
+    last = scroller.scrollTop;
+  };
+  const viewTop = () => (scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop);
+  /** The offset at which the bar reaches the top of the view. */
+  const natural = () => above.getBoundingClientRect().bottom - viewTop() + scroller.scrollTop;
+  const held = () => needed || options.set();
+
+  // The column can always scroll as far as the bar's own place, so a search with few results stays where it is.
+  const view = () => column.style.setProperty("--k2-filters-view", `${scroller.clientHeight}px`);
+  const write = () => column.style.setProperty("--k2-filters-h", `${height}px`);
+
+  const uses = () => {
+    if (options.editing() || bar.querySelector('[aria-expanded="true"]')) return true;
+    for (let element = document.activeElement ?? undefined; element; element = layerOrigin(element)) if (bar.contains(element)) return true;
+    return false;
+  };
+  const failed = () => above.querySelector('.k2-notice[data-tone="bad"]') !== null;
+  /** Nobody uses the bar any more: what stands above it takes its own height again. */
+  const settle = () => {
+    if (used) return;
+    above.style.minHeight = "";
+    // what came above the search meanwhile comes into view now, unless the person scrolled on or a filter is set
+    if (pushed > 0 && Math.abs(scroller.scrollTop - pushed) < 1 && (!options.set() || failed())) scrollTo(0);
+    pushed = 0;
+  };
+  // after the click that ends the use, so nothing moves between a press and its release
+  const later = () => setTimeout(settle);
+  const update = () => {
+    const now = uses();
+    if (!now) setTyping(column, false);
+    if (now && !used) above.style.minHeight = `${room}px`;
+    if (!now && used && !pressed) later();
+    used = now;
+    if (now || options.set()) {
+      if (!needed) view();
+      needed = true;
+      own = false;
+      options.stay(true);
+    } else if (needed) {
+      needed = false;
+      own = false;
+      if (scroller.scrollTop <= natural()) options.stay(false);
+    }
+  };
+
+  const sizes = new ResizeObserver(() => {
+    const next = scrollerOf(column);
+    if (next !== scroller) {
+      scroller.removeEventListener("scroll", scrolled);
+      sizes.unobserve(scroller);
+      scroller = next;
+      scroller.addEventListener("scroll", scrolled, { passive: true });
+      sizes.observe(scroller);
+      last = scroller.scrollTop;
+    }
+    if (needed) view();
+    const before = { height, room };
+    height = box.getBoundingClientRect().height;
+    room = above.getBoundingClientRect().height;
+    // a pane out of sight has no size, and shows again as it was
+    if (height === 0) {
+      ({ height, room } = before);
+      return;
+    }
+    write();
+    if (used) above.style.minHeight = `${room}px`;
+    const offset = scroller.scrollTop;
+    let moved = 0;
+    if (room !== before.room && (offset > 0 || (held() && (used || !failed())))) moved += room - before.room;
+    // over the rows, a line more or less of the bar would move them
+    if (height !== before.height && offset > natural() - moved) moved += height - before.height;
+    if (!moved) return;
+    // the browser held the rows itself (scroll anchoring): their place in the view is the same as before
+    if (Math.abs(offset - last - moved) < 1) {
+      last = offset;
+      return;
+    }
+    const top = offset === 0 || (pushed > 0 && Math.abs(offset - pushed) < 1);
+    scrollTo(Math.max(0, offset + moved));
+    if (top) pushed = scroller.scrollTop;
+  });
+  const scrolled = () => {
+    last = scroller.scrollTop;
+    if (needed) return;
+    if (own || last <= natural()) options.stay(false);
+    if (last <= 0) column.style.removeProperty("--k2-filters-view");
+  };
+
+  const byHand = () => {
+    own = true;
+    setTyping(column, false);
+  };
+  // Back and Forward lead to the place of that entry, also with the focus still in the search
+  const travelled = () => setTyping(column, false);
+  const keyed = (event: KeyboardEvent) => {
+    if (SCROLL_KEYS.has(event.key)) byHand();
+  };
+  // a press on the scroller itself: its scrollbar
+  const press = (event: Event) => {
+    pressed = true;
+    if (event.target === scroller) byHand();
+  };
+  const release = () => {
+    pressed = false;
+    if (!used) later();
+  };
+  const focused = (event: FocusEvent) => {
+    const from = last;
+    update();
+    if (!(event.target instanceof Element) || !bar.contains(event.target) || from <= natural()) return;
+    // The bar is over the rows now, wherever they are. The browser may still scroll to where it stood before.
+    const back = () => {
+      if (needed && scroller.scrollTop < from) scrollTo(from);
+    };
+    back();
+    queueMicrotask(back);
+    requestAnimationFrame(back);
+  };
+  const left = () => queueMicrotask(update);
+  // A word typed further down: the first result stands right under the bar, which stays where it is.
+  const typed = (event: Event) => {
+    if (!(event.target instanceof HTMLInputElement) || event.target.type !== "search") return;
+    setTyping(column, true);
+    const top = natural();
+    if (scroller.scrollTop > top) scrollTo(top);
+  };
+  const menus = new MutationObserver(update);
+
+  write();
+  if (options.set()) needed = true;
+  if (needed) view();
+  sizes.observe(box);
+  sizes.observe(above);
+  sizes.observe(scroller);
+  menus.observe(bar, { attributes: true, attributeFilter: ["aria-expanded"], subtree: true });
+  scroller.addEventListener("scroll", scrolled, { passive: true });
+  column.addEventListener("wheel", byHand, { passive: true });
+  column.addEventListener("touchmove", byHand, { passive: true });
+  document.addEventListener("pointerdown", press, true);
+  document.addEventListener("pointerup", release, true);
+  document.addEventListener("pointercancel", release, true);
+  document.addEventListener("keydown", keyed, true);
+  document.addEventListener("focusin", focused);
+  document.addEventListener("focusout", left);
+  bar.addEventListener("input", typed);
+  window.addEventListener("popstate", travelled, true);
+  window.addEventListener("ssr:nav-popstate", travelled, true);
+  update();
+  return {
+    update,
+    stop: () => {
+      sizes.disconnect();
+      menus.disconnect();
+      scroller.removeEventListener("scroll", scrolled);
+      column.removeEventListener("wheel", byHand);
+      column.removeEventListener("touchmove", byHand);
+      document.removeEventListener("pointerdown", press, true);
+      document.removeEventListener("pointerup", release, true);
+      document.removeEventListener("pointercancel", release, true);
+      document.removeEventListener("keydown", keyed, true);
+      document.removeEventListener("focusin", focused);
+      document.removeEventListener("focusout", left);
+      bar.removeEventListener("input", typed);
+      window.removeEventListener("popstate", travelled, true);
+      window.removeEventListener("ssr:nav-popstate", travelled, true);
+      setTyping(column, false);
+      above.style.minHeight = "";
+      column.style.removeProperty("--k2-filters-h");
+      column.style.removeProperty("--k2-filters-view");
+    },
+  };
+};

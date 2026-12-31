@@ -380,7 +380,7 @@ Use `Pending` above a table or a list for work that needs attention first. Each 
 - Leave out `count` for a hint without a number.
 - Without items it renders nothing, so you need no condition around it.
 - Pass `loading` while the first items load. Placeholders then hold the space. During a refresh, keep the old items.
-- Put it in the same [`Pane`](/en/ui/v2/frame/pane) as the table and do not add a second scroll area. It scrolls away, and the column headings stay in view.
+- Put it in `above` of the [`Pane`](/en/ui/v2/frame/pane) that holds the table. It then stands before the search. [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) says what scrolls away and what stays in view.
 
 ```tsx
 <Pending

@@ -609,7 +609,7 @@ describe("the log list on v2", () => {
     try {
       expect(await tab.getByText(/smtp.example.org/).count()).toBeGreaterThan(0);
       await tab
-        .locator(".k2-table-scroll:visible")
+        .locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)")
         .first()
         .evaluate((element) => {
           element.scrollTop = element.scrollHeight;

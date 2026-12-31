@@ -8,7 +8,7 @@ Search, filters, order and grouping share one query. A link, reload or history s
 
 ## A table people filter
 
-The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table: press a tile to filter by it, and press it again to clear the filter.
+The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the search: press a tile to filter by it, and press it again to clear the filter.
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 
@@ -63,6 +63,30 @@ A standalone filter bar directly above a table shares the line below its column 
 - The state belongs in the address, shared by a link.
 - Sort and grouping are choices people make.
 - Keep the controls quiet and place a count on the tab for the current view.
+
+#### The search above its table
+
+Above a table or a list, a page shows its tabs, then what needs attention, then the search with its filters, then the rows:
+
+```tsx
+<Pane
+  head={<Bar start={<Tabs label="Views" items={views} />} />}
+  above={<Pending label="Waiting work" items={waiting()} />}
+  status={<FilterBar statements="below" search={search} query={orderQuery} state={state()} onChange={change} />}
+>
+  <Table label="Orders" rows={rows()} columns={columns} />
+</Pane>
+```
+
+`Pane` decides what stays in view. You set nothing for it:
+
+- **Nothing set.** The tiles, the notices and the empty search scroll away with the rows. The column headings stay.
+- **A word or a filter.** The search and the filters stay in view above the headings. No row moves when a filter is set or removed further down in the list.
+- **In use.** The search also stays while it has the focus, or while a menu or the sheet of its filters is open. Later it leaves with the next scroll. Press `/` to reach it from anywhere in the list.
+- **A preset.** The filters in `base` count as empty until the person changes them. Order and grouping never count, because they leave no row out.
+- **Late tiles.** Tiles that arrive, change or leave never move the search while somebody uses it.
+
+This holds for a `FilterBar` with a `search` in the `status` of a pane. A bar without a search, and a search in a head, stay with the head.
 
 ### Search field
 

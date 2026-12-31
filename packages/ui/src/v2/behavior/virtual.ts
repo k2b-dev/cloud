@@ -5,6 +5,7 @@ import { isServer } from "solid-js/web";
 import { announce } from "../announce";
 import { heights } from "../tokens";
 import { layerOrigin } from "./layer-origin";
+import { typesAbove } from "./search-typing";
 
 /** The app owns query pages and rows; UI consumes only its continuation state. */
 export type VirtualPaging = Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore"> & {
@@ -555,7 +556,7 @@ export const useVirtualRows = (options: {
         shownKey = key;
         saved = undefined;
         // the old name's restore, if one still runs, is over
-        setRestore(placeOf(key) ?? untrack(initialPlace));
+        setRestore((typesAbove(untrack(options.root)) ? undefined : placeOf(key)) ?? untrack(initialPlace));
       },
       { defer: true },
     ),
@@ -897,6 +898,9 @@ export const useVirtualRows = (options: {
           if (scroller) disconnect = core?.connect(scroller);
           // Observe ancestors too: opening a contextual panel can change the owning scrollport without changing row height.
           for (let element: HTMLElement | null = root; element; element = element.parentElement) observer.observe(element);
+          // what stands above the list in its column (its tiles, its search) moves its start without a new size for it
+          for (const box of root.closest(".k2-scroll")?.querySelectorAll(":scope > :is(.k2-above, .k2-filters)") ?? [])
+            observer.observe(box);
         };
       });
       /**

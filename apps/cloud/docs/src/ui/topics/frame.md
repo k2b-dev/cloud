@@ -135,7 +135,8 @@ Without `sidebarCookie`, listen with `onSidebarCollapsedChange` of `attachWorksp
 
 A pane is one column of the page. It scrolls on its own and adds no padding: lists, tables and sections bring their own.
 
-- `head` holds a [Bar](/en/ui/v2/frame/bar) or [Tabs](/en/ui/v2/frame/tabs), `status` a [StatusRow](/en/ui/v2/frame/status-row) or a filter bar. Both stay in view while the content scrolls.
+- `head` holds a [Bar](/en/ui/v2/frame/bar) or [Tabs](/en/ui/v2/frame/tabs), `status` a [StatusRow](/en/ui/v2/frame/status-row) or a filter bar. Both stay in view while the content scrolls, except a filter bar with a search.
+- `above` holds [Pending](/en/ui/v2/lists-and-tables/pending) or a notice above the search of a list. [FilterBar](/en/ui/v2/filter-sort-group/filter-bar) says in which order they stand and what stays in view.
 - `foot` holds the buttons that end a form, the main one last.
 - Several columns stand in a [Pane.Split](/en/ui/v2/lists-and-tables/pane-split). Only there does `width` have an effect.
 - `detail` marks the open entry of a list. Give it a `back`: on the phone it is a page of its own and needs a way back.

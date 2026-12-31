@@ -197,6 +197,8 @@ A column that scrolls, with no padding: everything in it reaches both edges.
 - `head` (a `Bar` or `Tabs`), `status` (what stays under the head while
   the column scrolls: a `StatusRow` of 52 px above a list, or a `Bar` of 40 px
   with the state of an open entry above a reader), `label`.
+- `above`: `Pending` or a `Notice` between the head and the search of the
+  list. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 - `width={{ min, default }}`: only inside `Pane.Split`; puts a grip on its
   line. A drag or the keys (arrows 8 px, Shift 64 px, Home and End to the
   limits, Enter or a double click back to the default) move the width.
@@ -890,7 +892,8 @@ the number as `meta`, the state chip in `end`, the deed as `action`.
 
 ### Pending
 
-Use `Pending` above a list in the same scrolling pane. Supply a `label`,
+Use `Pending` in `Pane above`. See the
+[order above a table](list-queries.md#search-above-a-list-or-table). Supply a `label`,
 which names the section for screen readers, and one item per kind of work.
 Each item is a tile with `label`, optional `mark`, `count`, `detail`,
 `amount`, `due`, `end` and a destination (`href` or `onOpen`). An empty array
@@ -990,8 +993,8 @@ to supply the target and current direction together. For manual sorting,
 `Table sort` takes the active column and direction for `aria-sort`. Use
 `columns[].sort.pending` for the requested direction during a
 [server sort](list-queries.md). Column titles stay in view when the pane
-scrolls. The `sticky` option pins the first column horizontally. A preceding
-`Pending` scrolls out of view above the pinned titles and group.
+scrolls. The `sticky` option pins the first column horizontally. What scrolls
+away above them is in the [order above a table](list-queries.md#search-above-a-list-or-table).
 
 Give supplementary columns a minimum pane width with `from: 900` (CSS pixels).
 Keep the opening column and the column that takes the rest visible. A hidden
@@ -2509,8 +2512,8 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
 ### FilterBar
 
 Use `query` from `defineListQuery` in `@k2b/ui/v2/list-query`, `state` and
-`onChange`. See [list queries](list-queries.md) for search, counts, statement
-placement, ordering, history and view choices. `fields` and
+`onChange`. See [list queries](list-queries.md) for the order above a table,
+search, counts, statement placement, ordering, history and view choices. `fields` and
 `statements="below"` are mutually exclusive. `variant="toolbar"` takes
 external search. `base` supplies the filters for Reset. `names` holds
 resolved labels per field. `note` holds quiet supporting text. A field with

@@ -60,6 +60,7 @@ export default function ItemsPane(props: Props) {
       head={props.head(() => content().count())}
       label={props.currentView === "table" ? t.table : t.list}
       scrollKey={`spaces-${props.currentView}-${props.space.id}`}
+      above={content().above()}
       status={content().status()}
     >
       {content().body((list) => (
@@ -247,16 +248,18 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
         />
       </Show>
     ),
+    // A failed load stands once, red, at the head of the pane; rows of another address leave instead of passing for its result.
+    above: () => (
+      <Show when={view.error()}>
+        {(error) => (
+          <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
+            {error().message}
+          </Notice>
+        )}
+      </Show>
+    ),
     body: (List: typeof ItemList) => (
       <>
-        {/* A failed load stands once, red, at the head of the rows; rows of another address leave instead of passing for its result. */}
-        <Show when={view.error()}>
-          {(error) => (
-            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void view.refresh() }]}>
-              {error().message}
-            </Notice>
-          )}
-        </Show>
         <Show when={!view.failedElsewhere()}>
           <Show when={isTable && page() > 1 && !empty()}>
             <Bar

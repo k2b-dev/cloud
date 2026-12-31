@@ -343,11 +343,11 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               />
             </>
           }
+          above={<Show when={props.registry}>{(registry) => <KeyCells cells={registry().cells} />}</Show>}
         >
           <Show when={props.registry}>
             {(registry) => (
               <>
-                <KeyCells cells={registry().cells} />
                 <Table
                   virtual={{ lines: 2 }}
                   label={t().registeredNotificationKinds}

@@ -607,9 +607,9 @@ the headers, the filter sheet and the grouping menu.
 - Try the sortable headings with the keyboard. Use `tableOrder` for the
   direction and target. Place `ListOrder sort={false}` in `FilterBar quick`
   to keep the grouping button beside the filter on phones.
-- The pending example puts `Pending` above the table in the pane's
-  scrolling content. Each tile sets the status filter and takes it away
-  again. An empty array leaves just the table.
+- The pending example puts `Pending` in `Pane above`, between the tabs and the
+  search. See the [order above a table](list-queries.md#search-above-a-list-or-table). Each tile sets the
+  status filter and takes it away again. An empty array leaves no gap.
 - The address opens the order in a `Pane detail`. Close and Back keep the list mounted.
 
 ## article-table.tsx
@@ -766,7 +766,8 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 ![states at 1440 px](../images/states-1440.png)
 ![states at 390 px](../images/states-390.png)
 
-The active tab shows the result count. Keep `FilterBar` above the list.
+The active tab shows the result count. The problem and the notice stand in
+`Pane above`, before the search. See the [order above a table](list-queries.md#search-above-a-list-or-table).
 Use `welcome` before the first delivery. With no matches, `Empty` shows
 `search` or `filter`. Its `inlineAction` clears the search or filters.
 `Failed` shows `error` with an underlined retry. `Done` announces the

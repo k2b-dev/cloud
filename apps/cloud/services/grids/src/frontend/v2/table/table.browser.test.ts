@@ -64,7 +64,7 @@ async function scrollPage(tab: Page, expected: number) {
   // The page count is published before the virtualizer measures its new scroll range.
   await settled(tab);
   const offset = await tab.locator(".k2-table-scroll:visible, .k2-table-phone:visible").evaluate((element) => {
-    const scroll = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    const scroll = element.closest<HTMLElement>(".k2-scroll")!;
     scroll.scrollTop = scroll.scrollHeight;
     return scroll.scrollTop;
   });
@@ -78,7 +78,7 @@ const held = async (tab: Page) => {
   const end = await tab.waitForFunction(() => {
     const element = document.querySelector<HTMLTableElement>("table.k2-table");
     if (!element) return 0;
-    const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    const scroller = element.closest<HTMLElement>(".k2-scroll")!;
     scroller.scrollTop = scroller.scrollHeight;
     const last = element.tBodies[0]?.lastElementChild;
     const index = last instanceof HTMLElement && last.matches("tr[data-virtual-index]") ? Number(last.dataset.virtualIndex) + 1 : 0;
@@ -96,7 +96,7 @@ const held = async (tab: Page) => {
  */
 const heads = (tab: Page) =>
   table(tab).evaluate((element) => {
-    const scroller = element.closest(".k2-table-scroll, .k2-scroll")!;
+    const scroller = element.closest(".k2-scroll")!;
     const head = element.querySelector("thead th")!;
     return {
       stuck: Math.round(head.getBoundingClientRect().top) === Math.round(scroller.getBoundingClientRect().top),
@@ -108,7 +108,7 @@ const heads = (tab: Page) =>
 /** The pane's scroller: its offset, and the place of the first row whose top is in view. */
 const place = (tab: Page) =>
   table(tab).evaluate((element) => {
-    const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+    const scroller = element.closest<HTMLElement>(".k2-scroll")!;
     const top = scroller.getBoundingClientRect().top + (scroller.querySelector("thead")?.getBoundingClientRect().height ?? 0);
     const first = [...element.querySelectorAll<HTMLElement>("[data-virtual-index]")].find(
       (row) => row.getBoundingClientRect().top >= top - 1,
@@ -119,7 +119,7 @@ const place = (tab: Page) =>
 const still = (tab: Page) =>
   tab.waitForFunction(
     () => {
-      const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll");
+      const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-scroll");
       if (!scroller) return false;
       const now = String(scroller.scrollTop);
       const same = scroller.dataset.testTop === now;
@@ -132,7 +132,7 @@ const still = (tab: Page) =>
 /** Waits until a drawn row stands at the top of the pane's view, under the sticky column head. */
 const covered = (tab: Page) =>
   tab.waitForFunction(() => {
-    const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll");
+    const scroller = document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-scroll");
     if (!scroller) return false;
     const top = scroller.getBoundingClientRect().top + (scroller.querySelector("thead")?.getBoundingClientRect().height ?? 0);
     return [...scroller.querySelectorAll<HTMLElement>("[data-virtual-index]")].some((row) => {
@@ -531,14 +531,14 @@ describe("Tabelle", () => {
       // and the placeholder for loading more can never masquerade as the last record.
       await scrollPage(tab, 200);
       await scrollPage(tab, 214);
-      await tab.locator(".k2-table-scroll").evaluate((element) => {
+      await tab.locator(".k2-scroll:has(> .k2-table-scroll)").evaluate((element) => {
         element.scrollTop = 0;
       });
       await table(tab).locator('tbody tr[data-virtual-index="1"]').waitFor();
       await settled(tab);
       // Hold delivery of the scroll, as a busy browser can, while layout and its frames still settle.
       await table(tab).evaluate((element) => {
-        const scroller = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
+        const scroller = element.closest<HTMLElement>(".k2-scroll")!;
         const hold = (event: Event) => {
           if (event.target !== scroller) return;
           event.stopImmediatePropagation();
@@ -557,9 +557,7 @@ describe("Tabelle", () => {
         return count;
       });
       await tab.waitForFunction(
-        () =>
-          document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")?.dataset.testScrollHeld ===
-          "true",
+        () => document.querySelector<HTMLElement>(".k2-table")?.closest<HTMLElement>(".k2-scroll")?.dataset.testScrollHeld === "true",
       );
       await settled(tab);
       expect(finished).toBe(false);
@@ -1440,7 +1438,7 @@ describe("Tabelle", () => {
       await scrollPage(tab, 214);
       // a place in the second page, far past the server's first
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       const there = await place(tab);
@@ -1465,8 +1463,7 @@ describe("Tabelle", () => {
           },
           { times: 1 },
         );
-        const restored = (offset: number) =>
-          document.querySelector(".k2-table")?.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")?.scrollTop === offset;
+        const restored = (offset: number) => document.querySelector(".k2-table")?.closest<HTMLElement>(".k2-scroll")?.scrollTop === offset;
         try {
           const reading = tab.waitForRequest("**/__grids-view**");
           await navigate();
@@ -1489,7 +1486,7 @@ describe("Tabelle", () => {
       await comesBack(() => tab.reload());
       // Back from a record: as after the reload
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       expect(await place(tab)).toEqual(there);
@@ -1520,7 +1517,7 @@ describe("Tabelle", () => {
       // near the place, then the last 100 px with the wheel, as a person scrolls: in Chromium the window can miss a lone
       // jump of the offset after pages were appended until the next scroll comes (an engine matter of its own)
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 1050 * 40 - 100;
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 1050 * 40 - 100;
       });
       await tab.locator(".k2-table-scroll").hover();
       await tab.mouse.wheel(0, 100);
@@ -1541,7 +1538,7 @@ describe("Tabelle", () => {
       // 2,400 of the 2,500 customers stand again: the 100 after them are still to load
       // The history entry already holds the desired count before any response arrives.
       // Wait until those rows have actually extended the table.
-      await tab.waitForFunction(() => (document.querySelector(".k2-table-scroll")?.scrollHeight ?? 0) >= 2400 * 40);
+      await tab.waitForFunction(() => (document.querySelector(".k2-scroll:has(> .k2-table-scroll)")?.scrollHeight ?? 0) >= 2400 * 40);
       await covered(tab);
       expect(asked.map((body) => body.limit)).toEqual([1000, 1000, 300]);
       // the same place: the offset and the first row in view
@@ -1560,7 +1557,7 @@ describe("Tabelle", () => {
       await scrollPage(tab, 200);
       await scrollPage(tab, 214);
       await table(tab).evaluate((element) => {
-        element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop = 150 * 40;
+        element.closest<HTMLElement>(".k2-scroll")!.scrollTop = 150 * 40;
       });
       await settled(tab);
       // the rows a reload reads again wait until the test lets them through
@@ -1606,7 +1603,7 @@ describe("Tabelle", () => {
           const offset = await scrollPage(tab, 100 * (next + 1));
           const current = await tab
             .locator(".k2-table-scroll:visible, .k2-table-phone:visible")
-            .evaluate((element) => element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop);
+            .evaluate((element) => element.closest<HTMLElement>(".k2-scroll")!.scrollTop);
           expect(current).toBe(offset);
           expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
         }

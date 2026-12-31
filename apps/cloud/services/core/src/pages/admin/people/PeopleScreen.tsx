@@ -274,46 +274,42 @@ export default function PeopleScreen(props: PeopleScreenProps) {
               />
             }
           />
-          <FilterBar
-            history="manual"
-            statements="below"
-            search={
-              <Input
-                type="search"
-                icon="search"
-                name="q"
-                label={t().searchPeople}
-                placeholder={t().searchPeople}
-                value={state().search ?? ""}
-                send={{
-                  action: props.open ? `${PEOPLE_PATH}/${props.open.id}` : PEOPLE_PATH,
-                  params: query().serialize({ ...state(), search: undefined }),
-                  onSearch: search,
-                  clearOnEscape: true,
-                }}
-              />
-            }
-            resultsState={failed() ? "error" : replacing() || list.loading() ? "loading" : undefined}
-            query={query()}
-            state={state()}
-            onChange={(next) => navigation.navigate(next, { replace: true })}
-            base={base()}
-            icons={FILTER_ICONS}
-            names={{ "member-of": props.groupNames }}
-            timeZone={props.timeZone}
-            results={resultCount()}
-          />
-          {/* the columns' names stay while the rows scroll under them */}
-          <Show when={listed() && !failed()}>
-            <Canvas label={t().people}>
-              <ColumnHead t={t()} grouped={grouped()} />
-            </Canvas>
-          </Show>
         </>
       }
+      // on the phone the figures stand under the tabs and scroll away with the rows
+      above={<Canvas label={t().people}>{hero(true)}</Canvas>}
+      status={
+        <FilterBar
+          history="manual"
+          statements="below"
+          search={
+            <Input
+              type="search"
+              icon="search"
+              name="q"
+              label={t().searchPeople}
+              placeholder={t().searchPeople}
+              value={state().search ?? ""}
+              send={{
+                action: props.open ? `${PEOPLE_PATH}/${props.open.id}` : PEOPLE_PATH,
+                params: query().serialize({ ...state(), search: undefined }),
+                onSearch: search,
+                clearOnEscape: true,
+              }}
+            />
+          }
+          resultsState={failed() ? "error" : replacing() || list.loading() ? "loading" : undefined}
+          query={query()}
+          state={state()}
+          onChange={(next) => navigation.navigate(next, { replace: true })}
+          base={base()}
+          icons={FILTER_ICONS}
+          names={{ "member-of": props.groupNames }}
+          timeZone={props.timeZone}
+          results={resultCount()}
+        />
+      }
     >
-      {/* on the phone the figures stand under the tabs and scroll away with the rows */}
-      <Canvas label={t().people}>{hero(true)}</Canvas>
       <Show
         when={!failed()}
         fallback={
@@ -327,35 +323,38 @@ export default function PeopleScreen(props: PeopleScreenProps) {
         <Show when={listed()} fallback={empty()}>
           <Canvas label={t().people}>
             <div class="pl pl-list" data-beside={props.open && grouped() ? "" : undefined}>
-              <Show when={!replacing()} fallback={<RowPlaceholders rows={Math.min(entries().length, 40)} />}>
-                <VirtualList
-                  label={t().people}
-                  items={entries()}
-                  rowKey={(entry) => entry.id}
-                  restoreKey={`admin-people:${list.pages()[0]?.source ?? source()}`}
-                  marked
-                  // two lines beside an open account
-                  lines={props.open ? 2 : 1}
-                  group={
-                    !grouped()
-                      ? undefined
-                      : (entry) =>
-                          entry.need
-                            ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
-                            : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
-                  }
-                  paging={list}
-                  row={(entry, index) => (
-                    <PersonRow
-                      ctx={ctx()}
-                      entry={entry()}
-                      href={peopleHref(query(), state(), entry().id)}
-                      current={props.open?.id === entry().id}
-                      last={lastOf(index())}
-                    />
-                  )}
-                />
-              </Show>
+              <ColumnHead t={t()} grouped={grouped()} />
+              <div class="pl-under">
+                <Show when={!replacing()} fallback={<RowPlaceholders rows={Math.min(entries().length, 40)} />}>
+                  <VirtualList
+                    label={t().people}
+                    items={entries()}
+                    rowKey={(entry) => entry.id}
+                    restoreKey={`admin-people:${list.pages()[0]?.source ?? source()}`}
+                    marked
+                    // two lines beside an open account
+                    lines={props.open ? 2 : 1}
+                    group={
+                      !grouped()
+                        ? undefined
+                        : (entry) =>
+                            entry.need
+                              ? { key: "need", label: t().needYouHead, count: number(figures()?.needs ?? 0) }
+                              : { key: "rest", label: t().everyoneElse, count: number((figures()?.total ?? 0) - (figures()?.needs ?? 0)) }
+                    }
+                    paging={list}
+                    row={(entry, index) => (
+                      <PersonRow
+                        ctx={ctx()}
+                        entry={entry()}
+                        href={peopleHref(query(), state(), entry().id)}
+                        current={props.open?.id === entry().id}
+                        last={lastOf(index())}
+                      />
+                    )}
+                  />
+                </Show>
+              </div>
             </div>
           </Canvas>
         </Show>

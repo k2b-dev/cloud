@@ -24,6 +24,9 @@ export function prepaint(
   steps: typeof measureSteps,
 ): void {
   if (!scope) return;
+  // the height of a list's search, under which its column heads stand while the search stays (filter-hold.ts)
+  for (const box of scope.querySelectorAll<HTMLElement>(".k2-filters"))
+    box.parentElement?.style.setProperty("--k2-filters-h", `${box.getBoundingClientRect().height}px`);
   // A way of steps (`Steps`) runs across where its words fit and down where they do not, as the live way does once it
   // comes alive (`k2Alive`, components.tsx). Until then a new width or a late font folds it again, also on a page that
   // never comes alive, since a way that runs down needs no script.

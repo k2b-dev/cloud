@@ -192,21 +192,25 @@ export default function NatsScreen(props: NatsScreenProps) {
               />
             </>
           }
+          above={
+            <>
+              <Show when={props.ignored}>
+                {(text) => (
+                  <Notice tone="warn" title={t().invalidFilters}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={props.clusterNotice}>
+                {(notice) => (
+                  <Notice tone={notice().tone} title={notice().title}>
+                    {notice().text}
+                  </Notice>
+                )}
+              </Show>
+            </>
+          }
         >
-          <Show when={props.ignored}>
-            {(text) => (
-              <Notice tone="warn" title={t().invalidFilters}>
-                {text()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={props.clusterNotice}>
-            {(notice) => (
-              <Notice tone={notice().tone} title={notice().title}>
-                {notice().text}
-              </Notice>
-            )}
-          </Show>
           <Section icon="server" title={t().cluster} count={props.nodes.length} summary={t().nodeScope}>
             <Table
               virtual={{ lines: props.stream ? 1 : 2 }}

@@ -164,7 +164,7 @@ const open = async (view: View, address: string, options: { failed?: boolean; sa
 /** Read every window of a short sample, including repeated names and sticky headings in their original positions. */
 const readRows = async (tab: Page, headings: boolean) => {
   const rows = await readThroughRows(
-    tab.locator(".k2-table-scroll:visible"),
+    tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)"),
     (tr, headings) => {
       if (tr.hasAttribute("data-group") !== headings) return undefined;
       const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
@@ -599,7 +599,7 @@ describe("the account list on v2", () => {
     const { context, tab, errors } = await open(wide, "/app/accounts/users", { sample: "huge" });
     try {
       await tab.route("**/api/accounts/accounts?**", (route) => route.fulfill({ status: 403, json: {} }), { times: 1 });
-      await tab.locator(".k2-table-scroll:visible").evaluate((el) => {
+      await tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)").evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       const retry = tab.getByRole("button", { name: "Erneut versuchen" });
@@ -622,7 +622,7 @@ describe("the account list on v2", () => {
         if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
         return route.fallback();
       });
-      await tab.locator(".k2-table-scroll:visible").evaluate((el) => {
+      await tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)").evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });
       const again = tab.getByRole("button", { name: "Erneut versuchen" });
@@ -631,7 +631,7 @@ describe("the account list on v2", () => {
       // A retry can still be mounted below the fold if spacer replacement lost the scroll offset.
       expect(
         await again.evaluate((button) => {
-          const view = button.closest(".k2-table-scroll")!.getBoundingClientRect();
+          const view = button.closest(".k2-scroll")!.getBoundingClientRect();
           const box = button.getBoundingClientRect();
           return box.top >= view.top && box.bottom <= view.bottom + 1;
         }),
@@ -673,7 +673,7 @@ describe("the account list on v2", () => {
         await shoot(tab, "huge-light-" + view.name);
         await expectClean(tab);
         expect(seen.api).toEqual([]);
-        const viewport = tab.locator(view.touch ? ".k2-pane > .k2-scroll" : ".k2-table-scroll:visible").last();
+        const viewport = tab.locator(".k2-pane > .k2-scroll:visible").last();
         for (let next = 2; next <= 13; next++) {
           await viewport.evaluate((el) => {
             el.scrollTop = el.scrollHeight;

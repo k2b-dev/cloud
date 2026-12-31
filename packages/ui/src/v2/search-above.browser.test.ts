@@ -1,0 +1,404 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type { SearchAboveScene } from "../../test/v2-search-above.fixture";
+
+// The search of a list stands right above its table and scrolls away with the tiles while it is empty. With a word or a
+// filter in it, or while somebody uses it, it stays in view. No row moves when it begins or ends to stay, and it never
+// moves while somebody types in it. The list holds 5,000 orders and draws only the rows in view.
+
+const css = await Bun.file(join(import.meta.dir, "v2.css")).text();
+const root = mkdtempSync(join(tmpdir(), "search-above-"));
+let browser: Browser;
+let bundle: string;
+let render: typeof import("../../test/v2-search-above.server").render;
+
+beforeAll(async () => {
+  const file = join(root, "render.js");
+  await Bun.write(file, await bundleV2Entry("v2-search-above.server.tsx", "ssr"));
+  ({ render } = await import(file));
+  [browser, bundle] = await Promise.all([launchBrowser(), bundleV2Entry("v2-search-above.client.tsx", "dom")]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+const html = (scene: SearchAboveScene, hydrated = true) => {
+  const server = render(scene);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${server.script}<style>${css}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}</style></head><body class="k2-ui"><div id="root">${server.html}</div>${hydrated ? `<script>window.__searchAboveScene=${JSON.stringify(scene)}</script><script>${bundle.replaceAll("</script", "<\\/script")}</script>` : ""}</body></html>`;
+};
+
+const withPage = async (scene: SearchAboveScene, width: number, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: width < 1024, reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  const errors = pageErrors(page);
+  await page.route("https://search.test/**", (route) => {
+    const url = new URL(route.request().url());
+    const body = url.pathname === "/orders" ? html({ ...scene, address: url.pathname + url.search }) : "<!doctype html><h1>One order</h1>";
+    return route.fulfill({ contentType: "text/html; charset=utf-8", body });
+  });
+  try {
+    await page.goto(`https://search.test${scene.address}`);
+    await ready(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+const ready = async (page: Page) => {
+  await page.locator("#root[data-hydrated]").waitFor();
+  await settled(page);
+};
+
+/** What a person sees of the list: the place of its parts, and the first ten rows that nothing covers. */
+const look = (page: Page) =>
+  page.evaluate(() => {
+    const scroll = document.querySelector<HTMLElement>(".k2-pane > .k2-scroll")!;
+    const view = scroll.getBoundingClientRect();
+    const place = (selector: string) => {
+      const part = [...scroll.querySelectorAll(selector)].find((element) => element.getClientRects().length > 0);
+      if (!part) return undefined;
+      const box = part.getBoundingClientRect();
+      return { top: Math.round(box.top - view.top), bottom: Math.round(box.bottom - view.top) };
+    };
+    const bar = place(":scope > .k2-filters")!;
+    const heads = place("thead");
+    const rows = [...scroll.querySelectorAll<HTMLElement>("[data-virtual-index]")]
+      .map((row) => ({ row, box: row.getBoundingClientRect(), name: /A-\d{4}/.exec(row.textContent ?? "")?.[0] }))
+      .filter(({ box, name }) => name && box.height > 0)
+      // a row that something covers at its upper edge is not in view: the search, the headings, the head of its group
+      .filter(({ row, box }) => row.contains(document.elementFromPoint(box.left + 40, box.top + 3)))
+      .map(({ box, name }) => ({ name: name!, top: Math.round(box.top - view.top), bottom: Math.round(box.bottom - view.top) }));
+    return {
+      offset: Math.round(scroll.scrollTop),
+      held: scroll.dataset.filters === "held",
+      tiles: place(".k2-pending-tile"),
+      bar,
+      search: place(".k2-fbar-search input")!.top,
+      /** The bar stands in view, at the top of the column or on its own place. */
+      searchInView: bar.top >= 0 && bar.bottom > 20 && bar.top < view.height,
+      heads,
+      rows: rows.slice(0, 10),
+    };
+  });
+type Look = Awaited<ReturnType<typeof look>>;
+
+/** The rows right under what stays above them: no row hides there, and no gap opens. */
+const expectRowsUnderHeads = (seen: Look, group = 0) => {
+  const top = seen.held && seen.bar.top === 0 ? seen.bar.bottom : 0;
+  if (seen.heads) expect(seen.heads.top).toBe(top);
+  const free = (seen.heads?.bottom ?? top) + group;
+  const first = seen.rows[0]!;
+  expect(first.top).toBeGreaterThanOrEqual(free - 4);
+  expect(first.top - free).toBeLessThan(first.bottom - first.top);
+};
+/** The same rows on the same pixels, as far as both pictures show them. */
+const expectSameRows = (before: Look, after: Look) => {
+  const kept = after.rows.filter((row) => before.rows.some((other) => other.name === row.name));
+  expect(kept.length).toBeGreaterThan(5);
+  for (const row of kept) {
+    const was = before.rows.find((other) => other.name === row.name)!.top;
+    expect(Math.abs(row.top - was), `${row.name} moved from ${was} to ${row.top}`).toBeLessThanOrEqual(1);
+  }
+};
+
+const wheel = async (page: Page, by: number) => {
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height - 60);
+  const before = (await look(page)).offset;
+  await page.mouse.wheel(0, by);
+  await page.waitForFunction((from) => document.querySelector(".k2-pane > .k2-scroll")!.scrollTop !== from, before);
+  await settled(page);
+};
+const press = async (page: Page, name: string | RegExp, how: "mouse" | "finger" | "keyboard" = "mouse") => {
+  const button = page.locator(".k2-filters").getByRole("button", { name }).first();
+  if (how === "finger") await button.tap();
+  else if (how === "keyboard") {
+    await button.focus();
+    await page.keyboard.press("Enter");
+  } else await button.click();
+  await settled(page);
+};
+const leave = async (page: Page) => {
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await settled(page);
+};
+const set = async (page: Page, key: "year" | "owner", value?: string) => {
+  await page.evaluate(([name, next]) => window.__searchAbove.set(name, next), [key, value] as const);
+  await settled(page);
+};
+const search = (page: Page) => page.getByRole("searchbox", { name: "Search orders" });
+
+for (const width of [1440, 390]) {
+  const wide = width === 1440;
+
+  test(`${width}: tiles, search and headings stand in this order, and the empty search scrolls away with the tiles`, async () => {
+    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      const top = await look(page);
+      expect(top.held).toBe(false);
+      expect(top.tiles!.top).toBeGreaterThanOrEqual(0);
+      expect(top.bar.top).toBeGreaterThanOrEqual(top.tiles!.bottom);
+      expect(wide ? top.heads!.top : top.rows[0]!.top).toBeGreaterThanOrEqual(top.bar.bottom);
+      for (const by of [700, 900, 40000, 90000]) {
+        await wheel(page, by);
+        const seen = await look(page);
+        expect(seen.held).toBe(false);
+        expect(seen.bar.bottom).toBeLessThanOrEqual(0);
+        expectRowsUnderHeads(seen);
+      }
+      await wheel(page, -200000);
+      expect(await look(page)).toEqual(top);
+    });
+  }, 30_000);
+
+  test(`${width}: a word or a filter in the address keeps the search in view from the first picture on`, async () => {
+    for (const [address, preset, held] of [
+      ["/orders", false, false],
+      ["/orders?q=1", false, true],
+      ["/orders?owner=mira", false, true],
+      ["/orders?year=2026&owner=mira", true, true],
+      // the preset of the page, as a person finds it, is no filter of theirs
+      ["/orders", true, false],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      try {
+        await page.setContent(html({ address, preset, tiles: 2 }, false));
+        await settled(page);
+        expect((await look(page)).held, `${address} ${preset}`).toBe(held);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 30_000);
+
+  test(`${width}: with a filter the search stays and the rows scroll under it and the headings`, async () => {
+    await withPage({ address: "/orders?owner=mira&year=2026&place=north", tiles: 3 }, width, async (page) => {
+      for (const by of [700, 900, 40000, 90000]) {
+        await wheel(page, by);
+        const seen = await look(page);
+        expect(seen).toMatchObject({ held: true, searchInView: true });
+        expect(seen.bar.top).toBe(0);
+        expectRowsUnderHeads(seen);
+      }
+      // a row far away comes whole into view, and the keys lead through the rows without hiding one
+      for (const number of ["A-3000", "A-0400"]) {
+        expect(await page.evaluate((row) => window.__searchAbove.reveal(row), number)).toBe(true);
+        await settled(page);
+        expect((await look(page)).rows.map((row) => row.name)).toContain(number);
+      }
+      for (let step = 0; step < 12; step++) await page.keyboard.press("Shift+Tab");
+      await settled(page);
+      const focused = await page.evaluate(
+        () => /A-\d{4}/.exec(document.activeElement?.closest("[data-virtual-index]")?.textContent ?? "")?.[0],
+      );
+      expect(focused).toBeDefined();
+      expect((await look(page)).rows[0]!.name <= focused!).toBe(true);
+    });
+  }, 30_000);
+
+  test(`${width}: the heads of groups stand under the search that stays`, async () => {
+    await withPage({ address: "/orders?owner=mira", tiles: 2, list: "groups" }, width, async (page) => {
+      await wheel(page, 9000);
+      const seen = await look(page);
+      const group = await page.evaluate(() => {
+        const view = document.querySelector(".k2-pane > .k2-scroll")!.getBoundingClientRect().top;
+        return [...document.querySelectorAll("[data-group]")].map((head) => Math.round(head.getBoundingClientRect().top - view));
+      });
+      expect(group).toContain(seen.bar.bottom);
+      expectRowsUnderHeads(seen, 44);
+      expect(await page.evaluate(() => window.__searchAbove.reveal("A-0150"))).toBe(true);
+      await settled(page);
+      expect((await look(page)).rows.map((row) => row.name)).toContain("A-0150");
+    });
+  }, 30_000);
+
+  test(`${width}: a filter set in the middle of the list, and its removal, move no row`, async () => {
+    for (const how of ["mouse", "keyboard", ...(wide ? [] : ["finger"])] as ("mouse" | "keyboard" | "finger")[])
+      await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+        await wheel(page, 6000);
+        const before = await look(page);
+        expect(before.searchInView).toBe(false);
+        // from elsewhere, as a tile, a heading or Back does it
+        await set(page, "owner", "mira");
+        const on = await look(page);
+        expect(on).toMatchObject({ held: true, searchInView: true, bar: { top: 0 } });
+        expectSameRows(before, on);
+        expectRowsUnderHeads(on);
+        await wheel(page, 300);
+        const filtered = await look(page);
+        await press(page, /Remove.*Person responsible/, how);
+        const off = await look(page);
+        expectSameRows(filtered, off);
+        // the search does not leave under the pointer, the finger or the focus that took the filter away
+        expect(off).toMatchObject({ searchInView: true, search: filtered.search });
+        await leave(page);
+        const left = await look(page);
+        expect(left).toMatchObject({ searchInView: true, search: filtered.search });
+        expectSameRows(off, left);
+        await wheel(page, 300);
+        const gone = await look(page);
+        expect(gone).toMatchObject({ held: false, searchInView: false });
+        expectRowsUnderHeads(gone);
+      });
+  }, 60_000);
+
+  test(`${width}: "/" shows the search over the rows, and it stays while it or a menu is in use`, async () => {
+    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      await wheel(page, 6000);
+      const before = await look(page);
+      await page.keyboard.press("/");
+      await settled(page);
+      const focused = await look(page);
+      expect(await search(page).evaluate((input) => input === document.activeElement)).toBe(true);
+      expect(focused).toMatchObject({ offset: before.offset, held: true, searchInView: true });
+      expectSameRows(before, focused);
+      await wheel(page, 500);
+      expect(await look(page)).toMatchObject({ searchInView: true, search: focused.search });
+      // the menu of the filters, or their sheet on the phone, is drawn outside the bar
+      await press(page, /Filter/);
+      const open = await look(page);
+      expect(open).toMatchObject({ searchInView: true, search: focused.search });
+      await page.keyboard.press("Escape");
+      await settled(page);
+      await leave(page);
+      const closed = await look(page);
+      expect(closed).toMatchObject({ searchInView: true, search: focused.search });
+      expectSameRows(open, closed);
+      await wheel(page, 500);
+      expect(await look(page)).toMatchObject({ held: false, searchInView: false });
+    });
+  }, 30_000);
+
+  test(`${width}: the search keeps its place while a person types and while tiles come, change and go`, async () => {
+    for (const tiles of [0, 3])
+      await withPage({ address: "/orders", tiles }, width, async (page) => {
+        const start = await look(page);
+        await search(page).click();
+        const still = async (what: string) => {
+          await settled(page);
+          expect((await look(page)).search, what).toBe(start.search);
+        };
+        const change = (count: number) => page.evaluate((next) => window.__searchAbove.tiles(next), count);
+        await still("with the focus");
+        await page.keyboard.type("A-1");
+        await still("with a word");
+        for (const count of [4, 1, 0, 2]) {
+          await change(count);
+          await still(`${count} tiles with a word`);
+        }
+        await page.evaluate(() => window.__searchAbove.problem(true));
+        await still("a notice");
+        await page.keyboard.type("zz");
+        await still("no order matches");
+        for (let sign = 0; sign < 5; sign++) await page.keyboard.press("Backspace");
+        await still("empty again");
+        await change(5);
+        await still("5 tiles without a word");
+        await leave(page);
+        // nobody uses it any more: what came above it comes into view
+        const seen = await look(page);
+        expect(seen.offset).toBe(0);
+        expect(seen.tiles!.top).toBeGreaterThanOrEqual(0);
+        expect(seen.bar.top).toBeGreaterThanOrEqual(seen.tiles!.bottom);
+      });
+  }, 60_000);
+
+  test(`${width}: the first word typed further down leads to the first result, with the search where it was`, async () => {
+    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      await wheel(page, 30000);
+      await page.keyboard.press("/");
+      await settled(page);
+      const { search: place } = await look(page);
+      await page.keyboard.type("A-4");
+      await settled(page);
+      const found = await look(page);
+      expect(found).toMatchObject({ search: place, held: true, searchInView: true });
+      expect(found.rows[0]!.name).toBe("A-4000");
+      await page.keyboard.type("999");
+      await settled(page);
+      const one = await look(page);
+      expect(one.search).toBe(place);
+      expect(one.rows.map((row) => row.name)).toEqual(["A-4999"]);
+    });
+  }, 30_000);
+
+  test(`${width}: tiles that come and go above the rows a person reads move none of them`, async () => {
+    for (const address of ["/orders", "/orders?owner=mira"])
+      await withPage({ address, tiles: 1 }, width, async (page) => {
+        await wheel(page, 6000);
+        const before = await look(page);
+        for (const count of [5, 0, 3]) {
+          await page.evaluate((next) => window.__searchAbove.tiles(next), count);
+          await settled(page);
+          const after = await look(page);
+          expect(after.rows).toEqual(before.rows);
+          expect(after.searchInView).toBe(before.searchInView);
+        }
+      });
+  }, 30_000);
+
+  test(`${width}: the preset of a page counts as empty until a person changes it`, async () => {
+    await withPage({ address: "/orders", tiles: 2, preset: true }, width, async (page) => {
+      await wheel(page, 6000);
+      const before = await look(page);
+      expect(before).toMatchObject({ held: false, searchInView: false });
+      await set(page, "year");
+      const cleared = await look(page);
+      expect(cleared).toMatchObject({ held: true, searchInView: true });
+      expectSameRows(before, cleared);
+      await set(page, "year", "2026");
+      const back = await look(page);
+      expect(back.searchInView).toBe(true);
+      expectSameRows(cleared, back);
+      await wheel(page, 200);
+      expect(await look(page)).toMatchObject({ held: false, searchInView: false });
+    });
+  }, 30_000);
+
+  test(`${width}: after a reload, Back and Forward the page stands where it was`, async () => {
+    for (const address of ["/orders", "/orders?owner=mira&q=A-2"])
+      await withPage({ address, tiles: 3 }, width, async (page) => {
+        await wheel(page, 7000);
+        const before = await look(page);
+        await page.reload();
+        await ready(page);
+        expect(await look(page)).toEqual(before);
+        await page.locator(`a[href="/orders/${before.rows[3]!.name}"]:visible`).first().click();
+        await page.getByRole("heading", { name: "One order" }).waitFor();
+        await page.goBack();
+        await ready(page);
+        const back = await look(page);
+        expect({ ...back, rows: [] }).toEqual({ ...before, rows: [] });
+        expectSameRows(before, back);
+        await page.goForward();
+        await page.getByRole("heading", { name: "One order" }).waitFor();
+        await page.goBack();
+        await ready(page);
+        expectSameRows(before, await look(page));
+      });
+  }, 60_000);
+
+  test(`${width}: Back takes a filter away and moves no row`, async () => {
+    await withPage({ address: "/orders", tiles: 3 }, width, async (page) => {
+      // the first tile sets the filter
+      await page.locator(".k2-pending-tile button").first().click();
+      await settled(page);
+      expect((await look(page)).held).toBe(true);
+      await wheel(page, 6000);
+      const filtered = await look(page);
+      expect(filtered.searchInView).toBe(true);
+      await page.goBack();
+      await page.locator('.k2-scroll:not([data-filters="held"]), .k2-filters:not(:has([aria-label^="Remove filter"]))').first().waitFor();
+      await settled(page);
+      const off = await look(page);
+      expectSameRows(filtered, off);
+      expect(off.searchInView).toBe(true);
+    });
+  }, 30_000);
+}

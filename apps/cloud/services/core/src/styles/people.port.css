@@ -114,7 +114,19 @@
   white-space: nowrap;
 }
 
-/* ── the list: its column head stands in the pane's head, so the rows scroll under it ── */
+/* ── the list: its column head stays in view under the search, and the rows and the groups' heads scroll under it ── */
+.pl-list {
+  --pl-top: var(--k2-list-top, 0px);
+}
+.pl-list > .pl-cols {
+  position: sticky;
+  top: var(--pl-top);
+  z-index: 3;
+  background: var(--k2-surface);
+}
+.pl-list > .pl-under {
+  --k2-list-top: calc(var(--pl-top) + 36px);
+}
 :is(.pl-cols, .pl-row) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 178px 18% 196px 116px;
@@ -635,6 +647,9 @@ div.pl-line .pl-words > b {
   }
   .pl-cols {
     display: none;
+  }
+  .pl-list > .pl-under {
+    --k2-list-top: var(--pl-top);
   }
   .pl-row {
     grid-template: "sign name when" auto "sign meta state" auto / 24px minmax(0, 1fr) auto;

@@ -3253,7 +3253,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       `@container k2-pane (width < ${px}px) { ` +
       `.k2-ui .k2-scroll:has(> ${scroll}) > .k2-bar:where([data-status-row]), ` +
       `.k2-ui .k2-slot:has(+ .k2-scroll > ${scroll}) > :is(.k2-bar, .k2-fbar):last-child, ` +
-      `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
+      `.k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > ${scroll}) > .k2-fbar, ` +
+      `.k2-ui [data-k2-column] > .k2-scroll[data-filters]:not([data-slot="head"] ~ *):has(> ${scroll}) > .k2-filters > .k2-fbar { border-bottom: var(--k2-hairline); } ` +
       `.k2-ui ${scroll}:has(+ .k2-table-phone) { display: none; } ` +
       `.k2-ui .k2-table-phone[data-k2-fit="${fitId}"] { display: flex; flex-direction: column; min-width: 0; } }`
     );
@@ -3481,7 +3482,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!rows || empty() || !(virtualized() || grid())) return;
     const column = rows.parentElement;
     const pane = column?.parentElement;
-    if (!column?.matches(".k2-scroll") || !pane?.matches(".k2-pane")) return;
+    // under the search of the list the table scrolls with its column, so the record's head stays as it is
+    if (!column?.matches(".k2-scroll:not([data-filters])") || !pane?.matches(".k2-pane")) return;
     if (!pane.querySelector(':scope > [data-slot="head"] > .k2-ohead')) return;
     const stops: (() => void)[] = [];
     let gone = false;

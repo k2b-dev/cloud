@@ -1,0 +1,172 @@
+import { navigate } from "@k2b/ssr/nav";
+import { createSignal, onMount, Show } from "solid-js";
+import { LocaleProvider } from "../src/intl/locale";
+import { Bar, Empty, FilterBar, Input, Notice, Pane, Pending, Row, Table, Tabs, VirtualList, Workspace } from "../src/v2";
+import type { RowsHandle } from "../src/v2/behavior/virtual";
+import { defineListQuery, field } from "../src/v2/list-query";
+
+export type SearchAboveScene = {
+  /** The address of the page: its filters are the state of the list on the server and in the browser. */
+  address: string;
+  /** How many tiles stand above the search. */
+  tiles?: number;
+  /** A table with its column headings (the default), or a list in groups, whose heads stick. */
+  list?: "table" | "groups";
+  /** The page opens with a filter that a person did not set: the orders of 2026. */
+  preset?: boolean;
+  rows?: number;
+};
+
+declare global {
+  interface Window {
+    __searchAboveScene: SearchAboveScene;
+    __searchAbove: {
+      tiles: (count: number) => void;
+      problem: (on: boolean) => void;
+      set: (key: "year" | "owner", value?: string) => void;
+      reveal: (number: string) => boolean;
+    };
+  }
+}
+
+const only = (label: string, options: [string, string][]) =>
+  field.choice({ label, multiple: false, options: options.map(([value, label]) => ({ value, label })) });
+
+// Every order is of 2026, of Mira and in the north. So these filters change no row, and a row that moves is the fault of
+// the search above it.
+const query = defineListQuery({
+  key: "orders",
+  sort: { fixed: { field: "number", direction: "asc", label: "Number" } },
+  search: { label: "Search orders" },
+  fields: {
+    year: only("Year of the invoice", [["2026", "2026"]]),
+    owner: only("Person responsible", [["mira", "Mira Oswald"]]),
+    place: only("Place of delivery", [["north", "Northern warehouse"]]),
+    status: only("Status", [
+      ["open", "Open"],
+      ["done", "Done"],
+    ]),
+  },
+});
+
+const allOrders = Array.from({ length: 5000 }, (_, index) => ({
+  number: `A-${String(index + 1).padStart(4, "0")}`,
+  status: index % 2 ? "done" : "open",
+}));
+
+const tile = (index: number) => ({ mark: { icon: "tool" }, label: `Task ${index + 1}`, count: index + 2, detail: "In the workshop" });
+
+export function SearchAbove(props: SearchAboveScene) {
+  const orders = allOrders.slice(0, props.rows);
+  const base = props.preset ? (query.set(query.reset(), "year", "2026") ?? query.reset()) : undefined;
+  const start = new URL(props.address, "https://search.test").searchParams;
+  const [state, setState] = createSignal(base && !start.size ? base : query.parse(start).state);
+  const [tiles, setTiles] = createSignal(props.tiles ?? 0);
+  const [problem, setProblem] = createSignal(false);
+  const rows = () => {
+    const word = state().search?.toLowerCase() ?? "";
+    const status = state().filters.status;
+    return orders.filter((order) => order.number.toLowerCase().includes(word) && (!status || order.status === status));
+  };
+  const change = (next: ReturnType<typeof state>) => setState(next);
+  // as a filter set in the bar: an entry of the history, so Back takes it away again
+  const pressTile = () => {
+    const next = query.set(state(), "owner", "mira") ?? state();
+    navigate(`/orders?${query.serialize(next)}`, { scroll: "manual", viewTransition: false });
+    change(next);
+  };
+  let handle: RowsHandle | undefined;
+  onMount(() => {
+    window.__searchAbove = {
+      tiles: setTiles,
+      problem: setProblem,
+      set: (key, value) => setState(value === undefined ? query.clear(state(), key) : (query.set(state(), key, value) ?? state())),
+      reveal: (number) => handle?.reveal(number) ?? false,
+    };
+  });
+  return (
+    <LocaleProvider locale="en">
+      <Workspace>
+        <Pane
+          label="Orders"
+          scrollKey="orders"
+          head={<Bar start={<Tabs label="Views" items={[{ label: "Orders", href: "/orders", current: true }]} />} />}
+          above={
+            <>
+              <Show when={problem()}>
+                <Notice tone="bad" title="The totals could not be loaded" />
+              </Show>
+              <Pending
+                label="Upcoming work"
+                items={Array.from({ length: tiles() }, (_, index) => ({
+                  ...tile(index),
+                  // the first tile sets a filter, as the tiles of the recipe do
+                  ...(index === 0 && {
+                    current: state().filters.owner === "mira",
+                    onOpen: pressTile,
+                  }),
+                }))}
+              />
+            </>
+          }
+          status={
+            <FilterBar
+              statements="below"
+              history={props.preset ? "manual" : "push"}
+              query={query}
+              state={state()}
+              base={base}
+              onChange={change}
+              search={
+                <Input
+                  type="search"
+                  icon="search"
+                  label="Search orders"
+                  placeholder="Search orders"
+                  value={state().search ?? ""}
+                  onInput={(word) => change(query.set(state(), "q", word) ?? state())}
+                />
+              }
+              results={`${rows().length} orders`}
+            />
+          }
+        >
+          <Show when={rows().length > 0} fallback={<Empty fill text="No orders match." />}>
+            <Show
+              when={props.list === "groups"}
+              fallback={
+                <Table
+                  ref={(rows) => {
+                    handle = rows;
+                  }}
+                  label="Orders"
+                  rows={rows()}
+                  rowKey={(order) => order.number}
+                  virtual={{ restoreKey: "orders" }}
+                  open={(order) => ({ href: `/orders/${order.number}` })}
+                  phone={(order) => ({ lines: [order.number, order.status] })}
+                  columns={[
+                    { title: "Number", width: { fixed: 160 }, cell: (order) => order.number },
+                    { title: "Status", cell: (order) => order.status },
+                  ]}
+                />
+              }
+            >
+              <VirtualList
+                ref={(rows) => {
+                  handle = rows;
+                }}
+                label="Orders"
+                items={rows()}
+                rowKey={(order) => order.number}
+                restoreKey="orders"
+                group={(order) => ({ key: order.number.slice(0, 4), label: `${order.number.slice(0, 4)}…` })}
+                row={(order) => <Row lines={[order().number]} href={`/orders/${order().number}`} />}
+              />
+            </Show>
+          </Show>
+        </Pane>
+      </Workspace>
+    </LocaleProvider>
+  );
+}

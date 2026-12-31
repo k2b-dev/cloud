@@ -14,6 +14,7 @@ import {
   onMount,
   children as resolveChildren,
   Show,
+  untrack,
   useContext,
 } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -24,6 +25,7 @@ import { usePopover } from "./behavior/popover";
 import { Button } from "./button";
 import { Check, Field, Input } from "./controls";
 import { DatePicker } from "./date-picker";
+import { type FilterHold, holdFilters } from "./filter-hold";
 import { type FilterMessages, useFilterMessages } from "./filter-messages";
 import {
   type choiceTree,
@@ -745,7 +747,16 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
   const quietOrder = () => !props.fields?.length && shown().length === 0;
   const quiet = () => search() === undefined && quietOrder();
   const displayed = createMemo(() => [...new Set([...(props.fields ?? []), ...shown()])]);
-  useStatusToolbar({ quiet, filter: true, ownRow: below });
+  // Whether something is set, decided here alone: a word or a filter that differs from the page's own start (`base`).
+  // The grouping and the order are neither: they leave no row out, and the list itself shows them.
+  const set = createMemo(
+    () => stateText(props.query, { ...props.state, sort: base().sort, group: base().group }) !== stateText(props.query, base()),
+  );
+  // the bar stays in view while something is set, and while somebody uses it (filter-hold.ts)
+  const [stays, setStays] = createSignal(false);
+  const [box, setBox] = createSignal<JSX.Element>();
+  const searchBar = { box, held: () => set() || stays(), block: () => !below() };
+  useStatusToolbar({ quiet, filter: true, search: () => (search() === undefined ? undefined : searchBar) });
 
   const fieldCount = () => active().filter(([key, definition]) => !isDefault(key, definition)).length;
   // the end of the bar is made once and read from here: reading the prop again would make its JSX again
@@ -936,6 +947,31 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     if (flow) watch.observe(flow);
     onCleanup(() => watch.disconnect());
   });
+  createEffect(() => {
+    if (search() === undefined || !root) return;
+    let hold: FilterHold | undefined;
+    let gone = false;
+    // once the pane stands around the bar
+    queueMicrotask(() => {
+      if (gone || !root) return;
+      hold = holdFilters(root, {
+        set: () => untrack(set),
+        editing: () => untrack(() => open() !== undefined || sheet() !== undefined || saving() !== undefined),
+        stay: setStays,
+      });
+    });
+    createEffect(
+      on(
+        () => [set(), open(), sheet(), saving()],
+        () => hold?.update(),
+        { defer: true },
+      ),
+    );
+    onCleanup(() => {
+      gone = true;
+      hold?.stop();
+    });
+  });
   createEffect(
     on(
       () => [displayed().length, quiet(), stateText(props.query, props.state), names(), open()],
@@ -1102,7 +1138,7 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
     </>
   );
 
-  return (
+  const bar = (
     <div
       ref={root}
       class="k2-fbar"
@@ -1270,6 +1306,8 @@ export const FilterBar = <F extends Fields, S extends string, G extends string>(
       </Show>
     </div>
   );
+  setBox(bar);
+  return bar;
 };
 
 // ── Statement ──────────────────────────────────────────────────────────────────────────────────────────────────

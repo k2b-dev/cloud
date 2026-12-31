@@ -363,16 +363,18 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
               end={<ColumnMenu layout={layout} />}
             />
           }
+          above={
+            <Show when={navigation.failed()}>
+              {(failure) => (
+                <Notice tone="bad" actions={[{ label: "Try again", onClick: failure().retry }]}>
+                  {scope(failure().target) === scope(state())
+                    ? "The receipts could not be sorted."
+                    : "Could not load the requested receipts."}
+                </Notice>
+              )}
+            </Show>
+          }
         >
-          <Show when={navigation.failed()}>
-            {(failure) => (
-              <Notice tone="bad" actions={[{ label: "Try again", onClick: failure().retry }]}>
-                {scope(failure().target) === scope(state())
-                  ? "The receipts could not be sorted."
-                  : "Could not load the requested receipts."}
-              </Notice>
-            )}
-          </Show>
           <Table
             ref={table}
             label="All receipts"

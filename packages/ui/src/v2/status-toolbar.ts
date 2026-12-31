@@ -1,11 +1,24 @@
-import { createContext, onCleanup, useContext } from "solid-js";
+import { type Accessor, createContext, type JSX, onCleanup, useContext } from "solid-js";
+
+/**
+ * A FilterBar with its own search line, as it tells its pane: the pane stands it in the column, right above the table or
+ * the list, where it scrolls away while nothing is set.
+ */
+export type StatusSearch = {
+  /** What the bar renders: the pane finds it among the parts of its status by this, the same on the server. */
+  box: Accessor<JSX.Element>;
+  /** The bar stays in view: a word or a filter is set, or somebody uses it (filter-hold.ts). */
+  held: Accessor<boolean>;
+  /** Its statements stand in its own line (no `statements="below"`): the head above it has the block's height and no line. */
+  block: Accessor<boolean>;
+};
 
 /**
  * A toolbar in a pane's status, as it counts itself in: `quiet` while it holds nothing set (a FilterBar without a
- * filter); `filter` for a FilterBar, which beside a StatusRow ends that row while it is quiet. A filter
- * with its own search line stays below the head even when another toolbar shares the status.
+ * filter); `filter` for a FilterBar, which beside a StatusRow ends that row while it is quiet. A filter bar with its
+ * own search line (`search`) leaves the head: it stands above the table, also when another toolbar shares the status.
  */
-export type StatusToolbar = { quiet: () => boolean; filter?: boolean; ownRow?: () => boolean };
+export type StatusToolbar = { quiet: () => boolean; filter?: boolean; search?: () => StatusSearch | undefined };
 
 /**
  * A pane learns that its status holds a toolbar of its list (a `StatusRow` or a `FilterBar`), not the line of state of
