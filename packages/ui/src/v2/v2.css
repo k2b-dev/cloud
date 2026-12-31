@@ -1643,8 +1643,7 @@
    the closing bar is chosen outside :has(), where the shipped sheet skips empty islands. Only the last bar joins the
    table. A filter before another bar or separate content keeps its line and wrapping height; the pane asks whether its
    column starts with the table, as no `:has(+ …)` may ask a place (WebKit asks that on every insert, #5652). A search
-   between the head and the table keeps the head's line. The `:not()` stands around the `:has()`: inside its argument
-   every change anywhere would style the whole page again in Chromium (shell-restyle.browser.test.ts). */
+   between the head and the table keeps the head's line. */
 /* one primitive: Pane renders the head and status slots next to each other and the scroller */
 .k2-ui .k2-scroll:has(> .k2-table-scroll) > .k2-bar:where([data-status-row]),
 .k2-ui .k2-slot:has(+ .k2-scroll > .k2-table-scroll):where(:not(:has(+ .k2-scroll:where([data-filters])))) > .k2-bar:last-child,
@@ -22879,7 +22878,8 @@
   .k2-ui .k2-slot[data-pair]:has(+ .k2-scroll > .k2-table-scroll:where([data-phone])) > .k2-fbar {
     border-bottom: var(--k2-hairline);
   }
-  /* and for the search of the list in its column, where no head above it draws the line */
+  /* and for the search of the list in its column, where no head above it draws the line. `:first-child` says that: a
+     `:not(… ~ *)` would style the whole page again after every change (shell-restyle.browser.test.ts). */
   /* one primitive: Pane renders its search and its table in one scroller */
   .k2-ui [data-k2-column] > .k2-scroll[data-filters]:first-child:has(> .k2-table-scroll:where([data-phone])) > .k2-filters > .k2-fbar {
     border-bottom: var(--k2-hairline);
