@@ -368,6 +368,14 @@ every form on purpose, such as the size of the DOM. Known findings live in
 `scripts/checks/visible-counts.baseline`. Its counts can only decrease;
 `bun scripts/check.ts visible-counts --fix` lowers them.
 
+Name an element by what it is, not by its number among the matches. Playwright
+looks for `locator.nth(index)` again at every use. When the page draws one more
+match before it, the same number means another element, and a click even scrolls
+to it. A test of the calendar measured the meeting on screen, and then clicked
+the one of the week before, which had just been read in. A helper that searches
+for an element therefore returns a locator with its id, its day, or another
+attribute that stays.
+
 Scroll-driven animations, such as the navigation label fade in `@k2b/ui`,
 keep running and never finish. Before waiting for page animations to stop or
 awaiting their `finished` promises, select only the document timeline with

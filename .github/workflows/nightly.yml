@@ -654,7 +654,9 @@ jobs:
   ubuntu-next:
     # Early warning for the ubuntu-latest migration; never gates anything.
     runs-on: ubuntu-26.04
-    timeout-minutes: 60
+    # The job has needed up to 59 minutes: 15 for the checks and 43 for the tests.
+    # A job at its limit turns the whole nightly run red without a broken test.
+    timeout-minutes: 90
     steps:
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -674,7 +676,7 @@ jobs:
         # Retry the prefetch as in ci.yml; the test reuses Bun's cached runtime.
         timeout-minutes: 7
         run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run apps/cloud/cli/scripts/build.ts
-      # One shard of ci.yml's size; the checks before it already take 10 to 14 minutes.
+      # One shard of ci.yml's size; the checks before it already take 9 to 15 minutes.
       - run: bun run test --shard 1/15
 
   dependencies:
