@@ -28,13 +28,13 @@ export type ServiceAccountsBefore = {
   type: string;
   /**
    * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: ten
-   * minutes after the start, Cloud asks every takeover under this old name once more. If none of them knows the object then,
-   * its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a wrong `null` can
-   * end the keys of a living object. It also receives ids of today, if a key was created under the old type with one: find
-   * these objects too, or throw. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever
-   * this answers. Answer every id that it receives: a missing answer stops the takeover, and so do two different ones for the
-   * same id. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR SHARE`: the deletion of an
-   * object then waits, instead of meeting this transaction in a deadlock.
+   * minutes after the application is ready, Cloud asks every takeover under this old name once more. If none of them knows the
+   * object then, its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a
+   * wrong `null` can end the keys of a living object. It also receives ids of today, if a key was created under the old type
+   * with one: find these objects too, or throw. An object that `resourceEnded()` reported counts as gone until
+   * `resourceRestored()`, whatever this answers. Answer every id that it receives: a missing answer stops the takeover, and so
+   * do two different ones for the same id. An id can be any text. Read with `tx` only, and lock the rows with `ORDER BY id FOR
+   * SHARE`: the deletion of an object then waits, instead of meeting this transaction in a deadlock.
    */
   objects: (tx: TransactionSQL, ids: readonly string[]) => Promise<readonly { before: string; id: string | null }[]>;
   /**
@@ -60,10 +60,14 @@ export type AccountRow = {
 };
 /** An account whose object a takeover does not know, exactly as it read the account. */
 export type MissingAccount = Pick<AccountRow, "id" | "object_before" | "awaits_app">;
-/** One call of the application, remembered before anything can fail. */
 export type Takeover = Pick<Source, "appId" | "type" | "before"> & {
   /** Only a takeover that is done knows them. */
   missing?: readonly MissingAccount[];
+};
+/** One call of the application, remembered before anything can fail. */
+type Call = Pick<Source, "appId" | "type"> & {
+  /** Missing if the options could not be read. Nothing reads them again, because that would fail again. */
+  takeover?: Takeover;
   failure?: string;
 };
 type KeyRow = {
@@ -134,20 +138,20 @@ const failedPackage = ({ appId, before }: Source) => `The service accounts of ${
 const failedAt = ({ appId, before }: Source, account: Taken) =>
   `Service account ${account.id} at ${appId}.${before.type}/${account.object_before} could not be taken over`;
 
-/** Every takeover of this process, also one that Cloud refused at once. */
-export const takeovers: Takeover[] = [];
+/** Every call of this process, also one that Cloud refused at once. */
+export const takeovers: Call[] = [];
 /**
  * Why nobody knows which accounts of this application have lost their object. The lookup of one type does not know the
  * objects of another, and an application can start although a takeover failed. So a single one that is not done is enough,
  * and then this process ends no account of the application. It says nothing about another process, which knows its own.
  */
 export const whyUnknown = (appId: string): string | undefined => {
-  const open = takeovers.find((takeover) => takeover.appId === appId && !takeover.missing);
+  const open = takeovers.find((call) => call.appId === appId && !call.takeover?.missing);
   return open && `the takeover of ${appId}.${open.type} ${open.failure === undefined ? "is not done" : `failed: ${open.failure}`}`;
 };
 /** All takeovers under the same old name. Each lookup knows only the objects of its own type, so no single one can end an account. */
 export const takeoversLike = ({ appId, before }: Takeover) =>
-  takeovers.filter((other) => other.appId === appId && other.before.type === before.type);
+  takeovers.flatMap(({ takeover: other }) => (other?.appId === appId && other.before.type === before.type ? other : []));
 export const typesOf = (takeover: Takeover) =>
   [...new Set(takeoversLike(takeover).map(({ appId, type }) => `${appId}.${type}`))].join(", ");
 /** Accounts under one old name, and one of the takeovers under it. */
@@ -159,7 +163,7 @@ export type AccountsWithoutObject = { takeover: Takeover; accounts: MissingAccou
 export const accountsWithoutObject = (): AccountsWithoutObject[] =>
   [
     ...Map.groupBy(
-      takeovers.filter(({ appId }) => whyUnknown(appId) === undefined),
+      takeovers.flatMap(({ appId, takeover }) => (takeover && whyUnknown(appId) === undefined ? takeover : [])),
       ({ appId, before }) => `${appId}.${before.type}`,
     ).values(),
   ].flatMap((alike) => {
@@ -622,14 +626,22 @@ export const takeOverServiceAccounts = async <const Definitions extends Pick<Cap
   options: ServiceAccountsBefore,
 ): Promise<void> => {
   const { appId } = connections();
-  // The deletion asks again minutes later. The application may use its object for another type by then.
-  const before = { ...options };
-  const takeover: Takeover = { appId, type, before };
-  takeovers.push(takeover);
+  const call: Call = { appId, type };
+  takeovers.push(call);
   try {
+    // Read once, by name: the deletion asks again minutes later, and the application may use its object for another type by
+    // then. The object can also be of a class, whose method needs it as `this`.
+    const { type: typeBefore, objects, scopes } = options;
+    const before: ServiceAccountsBefore = {
+      type: typeBefore,
+      objects: (tx, ids) => objects.call(options, tx, ids),
+      scopes: scopes && { ...scopes },
+    };
+    const takeover: Takeover = { appId, type, before };
+    call.takeover = takeover;
     takeover.missing = await takeOver({ appId, type, before, declaration: declarationOf(appId, capabilities, type, before) });
   } catch (error) {
-    takeover.failure = errorText(error);
+    call.failure = errorText(error);
     throw error;
   }
 };

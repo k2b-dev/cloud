@@ -1598,6 +1598,23 @@ suiteFor(
         () => takeOverDrawers({ ...drawersBefore, objects: async () => [] }),
         "library.drawer failed: The application did not say what became of library.bookcase/gone-1",
       ],
+      ...Object.fromEntries(
+        (["type", "objects", "scopes"] as const).map((field): [string, [run: () => Promise<void>, why: string]] => [
+          `whose ${field} cannot be read`,
+          [
+            () => {
+              const unreadable = { ...drawersBefore };
+              Object.defineProperty(unreadable, field, {
+                get: () => {
+                  throw new Error("The settings are not loaded");
+                },
+              });
+              return takeOverDrawers(unreadable);
+            },
+            "library.drawer failed: The settings are not loaded",
+          ],
+        ]),
+      ),
     };
     for (const [name, [run, why]] of Object.entries(failing))
       test.each(["before", "after"])(

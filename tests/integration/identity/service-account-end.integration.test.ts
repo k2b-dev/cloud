@@ -687,6 +687,56 @@ suiteFor(
       expect(asked).toBe(0);
       expect(await existing([account])).toBe(1);
     });
+
+    test("nothing ends either if the options of a takeover cannot be read after the start", async () => {
+      const account = await addAccount("drawer-5");
+      await start(takeOver.shelf);
+      drawers.set("drawer-5", "today-5");
+      expect(left.map(({ accounts }) => accounts.map(({ id }) => id))).toEqual([[account.id]]);
+      await as(LIBRARY, async () => {
+        const unreadable: ServiceAccountsBefore = {
+          ...drawersBefore,
+          get objects(): ServiceAccountsBefore["objects"] {
+            throw new Error("The settings are not loaded");
+          },
+        };
+        await expect(takeOver.drawer(unreadable)).rejects.toThrow("The settings are not loaded");
+      });
+      expect(await logged(pass)).toEqual([
+        [
+          expect.stringMatching(/could be ended: the takeover of library\.drawer failed: The settings are not loaded\. /),
+          { type: "library.shelf", left: 1 },
+        ],
+        [DONE, { type: "library.shelf", accounts: 0, left: 1, seconds: expect.any(Number) }],
+      ]);
+      expect(await existing([account])).toBe(1);
+    });
+  });
+
+  test("an application can keep its lookup in a class", async () => {
+    class Shelves implements ServiceAccountsBefore {
+      #asked = 0;
+      get type() {
+        return shelvesBefore.type;
+      }
+      get asked() {
+        return this.#asked;
+      }
+      objects(...[tx, ids]: Parameters<ServiceAccountsBefore["objects"]>) {
+        this.#asked++;
+        return shelvesBefore.objects(tx, ids);
+      }
+    }
+    const shelves = new Shelves();
+    const living = await addAccount((await addShelf()).oldId, { status: "waiting" });
+    const gone = await addAccount(crypto.randomUUID(), { status: "waiting" });
+    await startLibrary(shelves);
+    expect(await signsIn(living.token)).toBe(true);
+    expect(shelves.asked).toBe(1);
+    await pass();
+    expect(shelves.asked).toBe(2);
+    expect(await existing([gone])).toBe(0);
+    expect(await signsIn(living.token)).toBe(true);
   });
 
   test.each(["a takeover is refused", "the application stops"])(

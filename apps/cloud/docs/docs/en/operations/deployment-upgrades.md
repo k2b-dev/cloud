@@ -97,9 +97,9 @@ update, or to the account of the old key once its application has taken it over.
 
 An application that [takes over its accounts](#when-an-application-takes-over-its-accounts)
 deletes every account whose object is gone or in the trash, with its keys. An object in the
-trash counts as gone. If somebody restores it later, it needs new keys. An OAuth client that
-signs in as such an account stays, but no longer has an account. Only the backup from before
-the update brings the accounts and keys back.
+trash counts as gone. If somebody restores it after the deletion, it needs new keys. An OAuth
+client that signs in as such an account stays, but no longer has an account. Only the backup from
+before the update brings the accounts and keys back.
 
 A program that still uses such a key stops working with the update.
 
@@ -279,9 +279,10 @@ end.
    ```
 
    Look at the log of each application as soon as it is ready. A warning says how many old
-   accounts end 10 minutes later because their object is gone. **If this number cannot be right,
-   stop all containers of the application at once.** You can keep these accounts
-   [only in these 10 minutes](#when-an-application-takes-over-its-accounts).
+   accounts will end because their object is gone. **If this number cannot be right, stop all
+   containers of the application within 10 minutes after the first of them became ready.** Go by
+   the first container, because a later one can warn when most of this time is over.
+   [After that, you can no longer keep these accounts](#when-an-application-takes-over-its-accounts).
 
 6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
    needs no new key, because [metrics tokens with the scope `metrics:read` go on by
@@ -518,10 +519,10 @@ deletes an object today. This also holds for an account that is disabled, that h
 or that an OAuth client uses. [Find these
 accounts](#find-the-keys-of-objects-that-are-gone-or-in-the-trash) before the update, because
 only the backup brings them back. **Take an object that you still need out of the trash before the
-update. If it is too late, create new keys there.** An account that was created after the update
-stays, because its key works.
+update. If its accounts are already deleted, create new keys there.** An account that was created
+after the update stays, because its key works.
 
-The application deletes them 10 minutes after its start, so this holds up neither its start nor
+The application deletes them 10 minutes after it is ready, so this holds up neither its start nor
 another application. As soon as it is ready, a warning in its log says how many accounts of a
 type will end (`accounts`). **If this number cannot be right, stop all containers of the
 application within 10 minutes after the first of them became ready.** Nothing is deleted then. Each
@@ -531,9 +532,9 @@ because its data is not restored yet. Find the cause before you start the applic
 container then warns again and waits another 10 minutes.
 
 Right before the deletion, the application looks once more: an account whose object is back by
-then stays, and the next start takes it over. An object that comes back while its accounts are
-being deleted can lose them, as if it came back right after. It then works as usual and needs new
-keys.
+then stays, and the next start takes it over with its old keys. An object that comes back while its
+accounts are being deleted can lose them, as if it came back right after. It then works as usual
+and needs new keys.
 
 The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
 something blocks the deletion or [a grant that only the deletion

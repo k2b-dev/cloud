@@ -488,19 +488,24 @@ await app.start({
 | Field | Required | What it says |
 | --- | --- | --- |
 | `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts end if it is still missing 10 minutes after the start. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts end if it is still missing 10 minutes after your application is ready. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
 The function throws before it changes anything if `type` names another one of them,
 because it cannot tell whose the accounts are.
 
+Cloud reads the three fields once, when you call the function. It calls `objects` as a method of
+the object that you pass, so that can also be an instance of a class. Do not change what `objects`
+reads there, because Cloud calls it again after the start.
+
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
 does in the example. One `null` is not the end yet: Cloud asks once more right before the deletion.
 Only if the object is missing then too, Cloud deletes its accounts with their keys, as
 [`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
-later needs new keys. A missing answer stops the takeover, and so do two different answers for the
-same stored ID, for example if your query finds a living and a deleted object with it.
+after the deletion needs new keys. A missing answer stops the takeover, and so do two different
+answers for the same stored ID, for example if your query finds a living and a deleted object with
+it.
 
 **A wrong `null` can end the keys of an object that is still there, and only a backup brings them
 back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
@@ -531,7 +536,8 @@ after. All accounts from before with the same old `type` and the same stored ID 
 transaction, with their keys and grants. If an object has accounts under two old types or two
 stored IDs, they can end in two transactions, and an object that comes back in between can lose
 only a part of its keys. The object then works as usual. So tell people in your release notes to
-**bring an object back before the update. If it is too late, they create new keys at the object.**
+**bring an object back before the update. If its accounts are already deleted, they create new keys
+at the object.**
 
 If `objects` throws or says nothing to the database for five seconds during the deletion, only
 the accounts of this one transaction stay. Cloud goes on with the others and tries these again
