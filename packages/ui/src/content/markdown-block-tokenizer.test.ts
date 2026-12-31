@@ -90,3 +90,27 @@ test.each([
     for (const spy of spies) spy.mockRestore();
   }
 });
+
+test.each([
+  [
+    "quotes that go deeper",
+    (depth: number) => Array.from({ length: depth }, (_, level) => `${"> ".repeat(level + 1)}word\nrest ${level}\n`).join(""),
+  ],
+  [
+    "quotes that come back",
+    (depth: number) => Array.from({ length: depth }, (_, level) => `${"> ".repeat(depth - level)}rest ${level}\n`).join("") + "rest\n",
+  ],
+])("a line without a sign is read once at each level of a quote: %s", (_name, text) => {
+  const depth = 14;
+  const source = `> [!note] Box\n\n${text(depth)}`;
+  const rule = spyOn(Lexer.rules.block.gfm.blockquote, "exec");
+  try {
+    expect(findMarkdownInfoBlocks(source)).toHaveLength(1);
+    const reads = new Map<string, number>();
+    for (const [lines] of rule.mock.calls) reads.set(lines, (reads.get(lines) ?? 0) + 1);
+    expect(reads.size).toBeGreaterThan(depth / 2);
+    expect(Math.max(...reads.values())).toBeLessThanOrEqual(depth);
+  } finally {
+    rule.mockRestore();
+  }
+});
