@@ -715,11 +715,6 @@ const SplitContext = createContext<(entry: SplitEntry) => void>();
 const ContextualContext = createContext<Accessor<boolean>>();
 /** What a list of resolved children holds that renders something (`Show` and `{open && …}` leave the rest). */
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
-/** A bar of unsaved changes floats over the column: it is no part of what the column holds. */
-const floats = (item: unknown) =>
-  typeof Element !== "undefined" && item instanceof Element
-    ? item.classList.contains("k2-unsaved")
-    : typeof item === "object" && item !== null && "t" in item && String(item.t).includes('class="k2-unsaved"');
 /** The motif of a place that waits for a choice; alone, so an island with a Workspace loads no other. */
 const Preview = () => (
   <MotifFrame name="preview" auto>
@@ -1062,8 +1057,9 @@ const PaneColumn = (incoming: PaneProps) => {
   const splitOnly = () => {
     const split = hosted();
     if (!split || rolls() || foot()) return false;
-    const items = content.toArray().filter((item) => rendered(item) && !floats(item));
-    return items.length === (split.styled() ? 2 : 1) && items.some((item) => item === split.box);
+    const items = content.toArray().filter(rendered);
+    // (a bar of unsaved changes floats over the column)
+    return items.length === (split.styled() ? 2 : 1) + (float.unsaved() ? 1 : 0) && items.some((item) => item === split.box);
   };
   // The head and its status, above the column or, for a head that scrolls away, first in it. A head with a toolbar in
   // its bar is one block; any other status keeps its own place under the head (the bar that told the block takes it

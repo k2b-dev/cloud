@@ -20388,27 +20388,32 @@
   inherits: false;
   initial-value: 0px;
 }
+@property --k2-unsaved-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 @property --k2-unsaved-ground {
   syntax: "<color>";
   inherits: false;
   initial-value: transparent;
 }
 /* The room hangs out of the column's end and takes no place in it: a drawing that fills the pane, a foot at the bottom
-   and a short form stand as without the bar, and the column scrolls as much further. A column that keeps the room of a
-   SelectionBar adds only what that lacks (`--k2-unsaved-kept`); under a bar that stands in the column's flow (below)
-   only the colour goes on (`--k2-unsaved-under`). */
+   and a short form stand as without the bar, and the column scrolls as much further. It lies over the room that a
+   column keeps for a SelectionBar or a dock, so the longer of the two counts. Under a bar that stands in the column's
+   flow (below) only the colour goes on (`--k2-unsaved-under`). */
 .k2-ui .k2-scroll:has(> .k2-unsaved),
 .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
   scroll-padding-bottom: var(--k2-unsaved-room);
 }
-.k2-ui .k2-scroll:has(> .k2-unsaved):has(> .k2-selbar) {
-  --k2-unsaved-kept: var(--k2-selbar-room);
+.k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest]),
+.k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll {
+  --k2-unsaved-end: max(var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
 }
 .k2-ui .k2-scroll:is(:has(> .k2-unsaved), [data-k2-unsaved-rest])::after,
 .k2-ui .k2-scroll[data-split-only]:has(> .k2-unsaved) > .k2-split > .k2-pane > .k2-scroll::after {
-  --k2-unsaved-rest: inherit;
+  --k2-unsaved-end: inherit;
   --k2-unsaved-ground: inherit;
-  --k2-unsaved-end: max(var(--k2-unsaved-room, 0px) - var(--k2-unsaved-kept, 0px), var(--k2-unsaved-rest));
   content: "";
   flex: none;
   box-sizing: content-box;
@@ -26424,9 +26429,7 @@
 .k2-ui .k2-ws[data-k2-touch] .k2-pane:has(> .k2-scroll > .k2-unsaved) {
   --k2-unsaved-room: calc(var(--k2-bars-tall, var(--k2-bars-height)) + var(--k2-touch-bottom) + 60px + 12px);
 }
-/* the dock keeps a room at the column's end already */
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll:has(> .k2-unsaved) {
-  --k2-unsaved-kept: var(--k2-selbar-room);
   scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room));
 }
 @container k2-pane (max-width: 479px) {
@@ -26749,8 +26752,8 @@
   }
 }
 .k2-ui .k2-ws[data-dock] > .k2-ws-main > .k2-pane > .k2-scroll > .k2-table-scroll:is([data-grid], [data-virtual]) {
-  padding-bottom: var(--k2-selbar-room);
-  scroll-padding-bottom: var(--k2-selbar-room);
+  padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px), var(--k2-unsaved-rest));
+  scroll-padding-bottom: max(var(--k2-selbar-room), var(--k2-unsaved-room, 0px));
 }
 /* A portrait or product mark stays beside the box. Selecting it must not change
    where a person reads the name or hide the picture that identifies it. */

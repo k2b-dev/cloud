@@ -96,7 +96,10 @@ const watches = () => {
     const follows = innerWidth < 1024 && window.__unsavedRoom === "list" ? ", .k2-seam, .k2-seam ~ *" : "";
     const before = [...document.querySelectorAll("#root *")]
       // (what is 1 px wide is a text for screen readers)
-      .filter((element) => !element.closest(`.k2-unsaved, .k2-fab, .k2-tray${follows}`) && element.getBoundingClientRect().width > 1)
+      .filter(
+        (element) =>
+          !element.closest(`.k2-unsaved, .k2-fab, .k2-touch-action, .k2-tray${follows}`) && element.getBoundingClientRect().width > 1,
+      )
       .map((element) => [element, at(element)] as const);
     return () => {
       for (const [element, place] of before)
@@ -109,7 +112,7 @@ const watches = () => {
     const bar = document.querySelector(".k2-unsaved")?.getBoundingClientRect();
     if (!bar || !(active instanceof HTMLElement) || active.closest(".k2-unsaved, [popover]")) return undefined;
     const says = (what: string, box: { top: number; bottom: number }) =>
-      box.bottom > bar.top + 0.5 || box.bottom <= 0
+      box.bottom > bar.top + 0.5
         ? `${what} at ${Math.round(box.top)} to ${Math.round(box.bottom)}, bar at ${Math.round(bar.top)}`
         : undefined;
     const box = active.getBoundingClientRect();
@@ -231,8 +234,12 @@ for (const width of [1440, 390])
     test(`${width} px, ${name}: the field with the focus stands above the bar, by key, press and the first change`, async () => {
       await open({ width, page: name }, async (page) => {
         const wrong: string[] = [];
-        const found = async (what: string, act: () => Promise<unknown>) =>
-          void wrong.push(...(await watching(page, "__covered", act)).map((one) => `${what}: ${one}`));
+        const found = async (what: string, act: () => Promise<unknown>) => {
+          wrong.push(...(await watching(page, "__covered", act)).map((one) => `${what}: ${one}`));
+          // and in the window, once the page rests: WebKit gives a field the focus a frame before it scrolls there
+          const top = await page.evaluate(() => document.activeElement?.closest(".k2-field")?.getBoundingClientRect().top ?? 0);
+          if (top < 0) wrong.push(`${what}: ${Math.round(-top)} px above the window`);
+        };
         const fields = page.locator(".k2-field input:visible");
         const last = page.getByRole("textbox", { name: "Letztes Feld" });
         // the first change brings the bar over the field: each one that stands at the bottom of the window
@@ -291,17 +298,16 @@ for (const width of [1440, 390])
           expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("INPUT");
           await found(`press, ${share}`, () => page.keyboard.type("x"));
         }
-        // the browser's own jump to a field that is not valid: Chromium gives it the focus between the scripts of a frame
-        // and its picture and scrolls later, so the page follows in the frame after
+        // the browser's own jump to a field that is not valid, from no field: one with the focus may have been scrolled away
         for (const at of ["top", "middle"] as const) {
           await scrollTo(page, at);
-          const jump = await watching(page, "__covered", () =>
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await found(`invalid, ${at}`, () =>
             last.evaluate((input: HTMLInputElement) => {
               input.setCustomValidity("Fehlt noch.");
               input.reportValidity();
             }),
           );
-          wrong.push(...jump.filter((one) => !one.startsWith("frame 1:")).map((one) => `invalid, ${at}: ${one}`));
           expect(await last.evaluate((input) => document.activeElement === input)).toBe(true);
         }
         await last.evaluate((input: HTMLInputElement) => input.setCustomValidity(""));

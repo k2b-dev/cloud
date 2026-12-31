@@ -9,7 +9,6 @@ import { confirm } from "./overlays";
 import { PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
 import { useUnsavedMessages } from "./unsaved-messages";
-import { type UnsavedRoom, watchUnsavedRoom } from "./unsaved-room";
 
 /**
  * Changes that are not fields of one form, such as a list of grants that is edited and saved as a whole: how many
@@ -94,11 +93,8 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
   let bar: HTMLElement | undefined;
   /** Where the focus was before it reached the bar, to take it back there when the bar leaves. */
   let before: HTMLElement | undefined;
-  /** The field with the focus, also while a list or a calendar that opened at it has it. */
-  let field: HTMLElement | undefined;
-  /** Whether a pointer is down: the page never moves under it. */
-  let pressed = false;
-  let room: UnsavedRoom | undefined;
+  /** Keeps the room of the bar while the page is measured without it. */
+  let hold: (() => void) | undefined;
 
   /** Runs `change`, which may take the bar away: the focus it held goes back to where it was before. */
   const leaving = (change: () => void) => {
@@ -197,30 +193,23 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
     }),
   );
 
-  // the room around the bar follows its real height, while it is there, and the field with the focus stands above it
+  // The room around the bar follows its real height, while it is there, and the field with the focus stands above it.
+  // That second part loads on its own, mostly before the first change; without it the last field can still be scrolled
+  // above the bar (v2.css).
+  const [room, setRoom] = createSignal<typeof import("./unsaved-room")>();
+  onMount(() => {
+    import("./unsaved-room").then(setRoom, () => {});
+  });
   createEffect(() => {
     if (!shown() || !bar) return;
     onCleanup(barsRoom(bar));
-    const watch = watchUnsavedRoom(
-      bar,
-      () => field,
-      () => pressed,
-    );
-    room = watch;
-    onCleanup(watch.stop);
+    hold = room()?.watchRoom(bar);
   });
 
   onMount(() => {
     const remember = (event: FocusEvent) => {
-      if (!(event.target instanceof HTMLElement)) return;
-      if (!bar?.contains(event.target)) before = event.target;
-      if (!event.target.closest("[popover]")) field = event.target;
+      if (event.target instanceof HTMLElement && !bar?.contains(event.target)) before = event.target;
     };
-    if (document.activeElement instanceof HTMLElement) field = document.activeElement;
-    const press = (event: PointerEvent) => {
-      pressed = event.type === "pointerdown";
-    };
-    const presses = ["pointerdown", "pointerup", "pointercancel"] as const;
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !dirty() || saving()) return;
       if (event.target instanceof Element && event.target.closest(ownedEscape)) return;
@@ -230,12 +219,10 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         if (yes) discard();
       });
     };
-    document.addEventListener("focusin", remember, true);
+    document.addEventListener("focusin", remember);
     document.addEventListener("keydown", escape);
-    for (const type of presses) document.addEventListener(type, press, true);
     onCleanup(() => {
-      for (const type of presses) document.removeEventListener(type, press, true);
-      document.removeEventListener("focusin", remember, true);
+      document.removeEventListener("focusin", remember);
       document.removeEventListener("keydown", escape);
     });
     protectUnsavedInput({
@@ -255,7 +242,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
         ref={(element) => {
           bar = element;
           // before it leaves the page, so nothing jumps in between
-          onCleanup(() => room?.hold());
+          onCleanup(() => hold?.());
         }}
         class="k2-unsaved"
         data-k2-part="UnsavedBar"

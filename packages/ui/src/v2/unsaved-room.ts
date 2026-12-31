@@ -1,3 +1,5 @@
+import { onCleanup } from "solid-js";
+
 /**
  * What the `UnsavedBar` owes the page it floats over (v2.css draws the room at the end of the column):
  *
@@ -40,15 +42,16 @@ const letGo = (end: HTMLElement) => {
   end.style.removeProperty("--k2-unsaved-rest");
   end.removeAttribute("data-k2-unsaved-rest");
 };
-/** How far the room reaches beyond what the column holds. */
+/** How far the room reaches beyond what the column holds; read from the column, as WebKit does not tell a script about its `::after`. */
 const roomOf = (end: HTMLElement) => {
-  const style = getComputedStyle(end, end.classList.contains("k2-table-scroll") ? null : "::after");
-  // (what lies under a bar in the column's flow is drawn back over it)
-  return (Number.parseFloat(style.paddingBottom) || 0) + Math.min(0, Number.parseFloat(style.marginTop) || 0);
+  const style = getComputedStyle(end);
+  return (
+    Number.parseFloat(end.classList.contains("k2-table-scroll") ? style.paddingBottom : style.getPropertyValue("--k2-unsaved-end")) || 0
+  );
 };
 
-/** Keeps of the held room only what is in sight; returns whether something is left. */
-const trim = (end: HTMLElement): boolean => {
+/** Keeps of the held room only what is in sight, or was with the page scrolled to `top`; returns whether something is left. */
+const trim = (end: HTMLElement, top = Number.POSITIVE_INFINITY): boolean => {
   const rest = Number.parseFloat(end.style.getPropertyValue("--k2-unsaved-rest"));
   if (!rest) {
     letGo(end);
@@ -57,7 +60,7 @@ const trim = (end: HTMLElement): boolean => {
   const scroller = scrollerOf(end);
   const content = Math.max(scroller.clientHeight, scroller.scrollHeight - roomOf(end));
   // a pixel more, for the fractions `scrollHeight` leaves out; a page pulled past its end asks for no more than it has
-  const seen = Math.min(rest, Math.ceil(scroller.scrollTop + scroller.clientHeight - content) + 1);
+  const seen = Math.min(rest, Math.ceil(Math.min(top, scroller.scrollTop) + scroller.clientHeight - content) + 1);
   if (seen > 1) keep(end, seen);
   // nothing of it is in sight, or the stylesheet's own room is as large
   if (seen <= 1 || roomOf(end) > seen) letGo(end);
@@ -139,22 +142,37 @@ const caretInRichText = (host: HTMLElement): { top: number; bottom: number } | u
 const writes = (element: Element | null | undefined): element is HTMLElement =>
   element instanceof HTMLTextAreaElement || (element instanceof HTMLElement && element.isContentEditable);
 
-export type UnsavedRoom = {
-  /** Before the bar leaves the page: its room stays while the page is measured without it. */
-  hold: () => void;
-  /** After it has left: keeps what of the room is in sight, until the person scrolls away from it. */
-  stop: () => void;
-};
+/** The element that has the focus, or had it before a popover that opened at it. */
+let focused = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+/** Whether a pointer is down: the page never moves under it. */
+let pressed = false;
+// from when a page that may show the bar has loaded this part: before the first change, whose field it asks for
+document.addEventListener(
+  "focusin",
+  ({ target }) => {
+    if (target instanceof HTMLElement && !target.closest("[popover]")) focused = target;
+  },
+  true,
+);
+for (const type of ["pointerdown", "pointerup", "pointercancel"] as const)
+  document.addEventListener(
+    type,
+    () => {
+      pressed = type === "pointerdown";
+    },
+    true,
+  );
 
 /**
- * Watches the page under a bar that shows. `focused` is the element that has the focus, or had it before a popover that
- * opened at it; `pressed` whether a pointer is down.
+ * Watches the page under a bar that shows, until the computation that calls it runs again or ends. What it returns is for
+ * the moment before the bar leaves the page: its room stays while the page is measured without it. After that what of the
+ * room is in sight stays until the person scrolls away from it.
  */
-export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | undefined, pressed: () => boolean): UnsavedRoom => {
+export const watchRoom = (bar: HTMLElement): (() => void) => {
   const place = bar.closest<HTMLElement>(".k2-scroll, .k2-dialog");
   const pane = place?.closest<HTMLElement>(".k2-pane");
   // in a dialog's foot the bar is docked and covers nothing
-  if (!place?.classList.contains("k2-scroll") || !pane || typeof ResizeObserver === "undefined") return { hold: () => {}, stop: () => {} };
+  if (!place?.classList.contains("k2-scroll") || !pane || typeof ResizeObserver === "undefined") return () => {};
   const column = place;
   const document = bar.ownerDocument;
   let ends: HTMLElement[] = [];
@@ -180,8 +198,7 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
 
   const reveal = () => {
     const active = document.activeElement;
-    // (a browser that jumps to an invalid field may say later that it has the focus)
-    const field = active?.closest("[popover]") ? focused() : active;
+    const field = active?.closest("[popover]") ? focused : active;
     if (!(field instanceof HTMLElement) || !field.isConnected || bar.contains(field) || !pane.contains(field)) return;
     if (!field.closest(fields) && !field.matches(":focus-visible")) return;
     const edge = bar.getBoundingClientRect().top;
@@ -209,9 +226,10 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
 
   let frame = 0;
   let left = 0;
-  let resized = false;
+  /** Where the page stood when the bar came or changed its height, until the stylesheet knows that height. */
+  let stood: Map<HTMLElement, number> | undefined;
   const next = () => {
-    if (!pressed()) reveal();
+    if (!pressed) reveal();
     left -= 1;
     if (left > 0) {
       frame = requestAnimationFrame(next);
@@ -219,8 +237,9 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
     }
     frame = 0;
     // the stylesheet knows the bar's height now (`barsRoom` writes it in the next frame)
-    if (resized) for (const end of ends) trim(end);
-    resized = false;
+    // (somebody who has scrolled on since then sees the stylesheet's room)
+    if (stood) for (const end of ends) trim(end, stood.get(end));
+    stood = undefined;
   };
   /** In the next frame, before it is painted, and in the one after, when an editor has drawn its own change. */
   const soon = () => {
@@ -230,27 +249,27 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
   /** The bar came or has another height: the room is there at once, whatever the stylesheet knows. */
   const fit = () => {
     ends = endsOf(column);
+    stood = new Map(ends.map((end) => [end, scrollerOf(end).scrollTop]));
     for (const end of ends) keep(end, Math.max(roomOf(end), needed()));
     paint();
-    resized = true;
-    if (!pressed()) reveal();
+    if (!pressed) reveal();
     soon();
   };
   const moved = (event: KeyboardEvent) => {
-    if (/^(Arrow|Home|End|Page)/.test(event.key) && writes(focused())) soon();
+    if (/^(Arrow|Home|End|Page)/.test(event.key) && writes(focused)) soon();
   };
   const selected = () => {
-    if (writes(focused())) soon();
+    if (writes(focused)) soon();
   };
   // before the click, so a list or a calendar opens at the field's last place
   const released = () => {
-    if (!pressed()) reveal();
+    if (!pressed) reveal();
   };
 
   fit();
   const sizes = new ResizeObserver((entries) => {
     if (entries.some((entry) => entry.target === bar)) fit();
-    else if (!pressed()) reveal();
+    else if (!pressed) reveal();
   });
   sizes.observe(bar, { box: "border-box" });
   sizes.observe(column);
@@ -258,7 +277,7 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
   for (const root of [document.documentElement, document.body]) themes.observe(root, { attributeFilter: ["class", "data-theme"] });
   let watched: HTMLElement | undefined;
   const follow = () => {
-    const field = focused();
+    const field = focused;
     if (field !== watched) {
       if (watched && watched !== column) sizes.unobserve(watched);
       watched = field && pane.contains(field) ? field : undefined;
@@ -275,33 +294,31 @@ export const watchUnsavedRoom = (bar: HTMLElement, focused: () => HTMLElement | 
   document.addEventListener("mouseup", released, true);
   document.addEventListener("pointerup", soon, true);
 
-  return {
-    hold,
-    stop: () => {
-      cancelAnimationFrame(frame);
-      sizes.disconnect();
-      themes.disconnect();
-      pane.removeEventListener("focusin", follow);
-      pane.removeEventListener("input", soon);
-      pane.removeEventListener("keydown", moved);
-      pane.removeEventListener("invalid", soon, true);
-      document.removeEventListener("selectionchange", selected);
-      document.removeEventListener("mouseup", released, true);
-      document.removeEventListener("pointerup", soon, true);
-      for (const end of ends) {
-        const gone = () => {
-          if (trim(end)) return false;
-          end.style.removeProperty("--k2-unsaved-ground");
-          return true;
-        };
-        if (gone()) continue;
-        const scroller = scrollerOf(end);
-        const away = () => {
-          // a bar that has come back keeps the room itself
-          if (pane.querySelector(".k2-unsaved") || gone()) scroller.removeEventListener("scroll", away);
-        };
-        scroller.addEventListener("scroll", away, { passive: true });
-      }
-    },
-  };
+  onCleanup(() => {
+    cancelAnimationFrame(frame);
+    sizes.disconnect();
+    themes.disconnect();
+    pane.removeEventListener("focusin", follow);
+    pane.removeEventListener("input", soon);
+    pane.removeEventListener("keydown", moved);
+    pane.removeEventListener("invalid", soon, true);
+    document.removeEventListener("selectionchange", selected);
+    document.removeEventListener("mouseup", released, true);
+    document.removeEventListener("pointerup", soon, true);
+    for (const end of ends) {
+      const gone = () => {
+        if (trim(end)) return false;
+        end.style.removeProperty("--k2-unsaved-ground");
+        return true;
+      };
+      if (gone()) continue;
+      const scroller = scrollerOf(end);
+      const away = () => {
+        // a bar that has come back keeps the room itself
+        if (pane.querySelector(".k2-unsaved") || gone()) scroller.removeEventListener("scroll", away);
+      };
+      scroller.addEventListener("scroll", away, { passive: true });
+    }
+  });
+  return hold;
 };
