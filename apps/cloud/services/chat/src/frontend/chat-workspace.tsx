@@ -10,6 +10,7 @@ import { type LinkNavigateEvent, listenPopState, navigate, protectUnsavedInput, 
 import type { DateContext } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import {
+  afterPress,
   announce,
   Button,
   Dropdown,
@@ -161,6 +162,9 @@ export type ChatWorkspaceProps = {
   /** The line about this device above the chats that this device showed last; the browser checks it again. */
   deviceNotice?: DeviceNotice;
 };
+
+/** The rows of the chats in both forms of the list: v2's `ChatListV2` and the phone app's `ChatList`. */
+const CHAT_ROWS = '[data-k2-part="VirtualList"], .chat-list__row';
 
 const liveDictationSource: DictationSource = {
   async devices() {
@@ -589,7 +593,25 @@ export function ChatWorkspaceView(
   }
 
   const sortRows = () => setOrder(rows().map((row) => row.id));
-  const listRows = createMemo(() => {
+  // While a chat's row is pressed the list stands still: a row that moves before the release gets no click, and the chat
+  // would not open. The list catches up as soon as the press is over.
+  const [listPressed, setListPressed] = createSignal(false);
+  onMount(() => {
+    let press: AbortController | undefined;
+    const hold = (event: PointerEvent) => {
+      if (!event.isPrimary || !(event.target instanceof Element) || !event.target.closest(CHAT_ROWS)) return;
+      press?.abort();
+      press = afterPress(event, () => setListPressed(false));
+      setListPressed(true);
+    };
+    document.addEventListener("pointerdown", hold, true);
+    onCleanup(() => {
+      press?.abort();
+      document.removeEventListener("pointerdown", hold, true);
+    });
+  });
+  const whilePressed = <T,>(live: () => T) => createMemo<T>((shown) => (listPressed() && shown !== undefined ? shown : live()));
+  const sortedRows = createMemo(() => {
     const rank = new Map(order().map((id, index) => [id, index]));
     const known = rows()
       .filter((row) => row.kind !== "system" && rank.has(row.id))
@@ -601,11 +623,19 @@ export function ChatWorkspaceView(
       return retainedUnread.has(row.id);
     });
   });
+  const shownRows = whilePressed(rows);
+  const listRows = whilePressed(sortedRows);
   // The store may hold the next chat a moment before the address names it; the chat it holds is what shows.
   const openChat = () => {
     const current = chat();
     return current && current.status !== "no-access" && current.conversation ? current : null;
   };
+  // v1's list shows the open chat's threads under its row, so another chat that opens moves the rows below. That waits for
+  // the end of a press as well; what the threads say stays live.
+  const listChat = createMemo<ReturnType<typeof openChat>>((shown) => {
+    const current = openChat();
+    return listPressed() && shown !== undefined && shown?.id !== current?.id ? shown : current;
+  });
   // Open Info only when requested, then keep its search, pages and filters for
   // this chat just as the eager panel did. Changing chats disposes that state.
   const [infoMounted, setInfoMounted] = createSignal(props.panel === "info");
@@ -1606,7 +1636,7 @@ export function ChatWorkspaceView(
     setListError(null);
     try {
       await loadList(async () => {
-        const previous = listRows().map((row) => row.id);
+        const previous = sortedRows().map((row) => row.id);
         await live.loadMoreSidebar();
         setOrder([
           ...previous,
@@ -2707,7 +2737,7 @@ export function ChatWorkspaceView(
     href: (id: string) => listHref(panelHref(id, null)),
     pending: listPending() || listLoading(),
     onPersonal: (id: string, patch: z.infer<typeof PersonalConversationSchema>) => void personal(id, patch),
-    activeId: openChat()?.id ?? null,
+    activeId: listChat()?.id ?? null,
     held: held(),
     viewerId: props.viewerId,
     dateConfig: props.dateConfig,
@@ -2716,17 +2746,17 @@ export function ChatWorkspaceView(
     onMarkRead: markRead,
     onMarkUnread: (id: string) => void markUnread(id),
     threads:
-      openChat() && threaded()
+      listChat() && chatHasThreads(listChat()!.conversation)
         ? {
-            threads: openChat()?.threads ?? null,
-            status: openChat()?.threadsStatus ?? ("loading" as const),
-            view: route().threads ? null : (openChat()?.view ?? null),
+            threads: listChat()?.threads ?? null,
+            status: listChat()?.threadsStatus ?? ("loading" as const),
+            view: route().threads ? null : (listChat()?.view ?? null),
             canAdmin: canCreateThread(),
             system: system(),
             total: conversation()?.summaryCursor == null ? conversation()?.threads : undefined,
             creating: creatingThread(),
             onOverview: openOverview,
-            onNavigate: (view: ThreadView, event: LinkNavigateEvent) => openView(openChat()!.id, view, event),
+            onNavigate: (view: ThreadView, event: LinkNavigateEvent) => openView(listChat()!.id, view, event),
             onCreate: () => void createThread(),
             onRetry: () => void store?.refreshThreads(),
           }
@@ -2737,7 +2767,7 @@ export function ChatWorkspaceView(
       state={systemList}
       list={listProps()}
       current={conversation()}
-      updates={rows()}
+      updates={shownRows()}
       unavailableId={chat()?.status === "no-access" ? chat()!.id : null}
       expanded={systemExpanded()}
       onExpanded={setSystemExpanded}
@@ -2748,7 +2778,7 @@ export function ChatWorkspaceView(
     <V1.ChatList
       rows={entries()}
       {...listProps()}
-      activeId={openChat()?.id ?? null}
+      activeId={listChat()?.id ?? null}
       viewerId={props.viewerId}
       dateConfig={props.dateConfig}
       now={now}
@@ -3685,7 +3715,7 @@ export function ChatWorkspaceView(
   /** The discussions about places, as v1's section shows them: the known ones and the open one. */
   const systemRows = () => {
     const found = new Map(
-      rows()
+      shownRows()
         .filter((row) => row.kind === "system")
         .map((row) => [row.id, row]),
     );

@@ -677,6 +677,7 @@ export const documentedOnlyUiCatalogExports = {
   renderMarkdownLink: "Documented MarkdownView link markup for renderers that know more about a link than its URL.",
   renderSafeMarkdown: "Documented MarkdownView safe renderer.",
   resolveAppWorkspaceSidebarWidth: "Documented AppWorkspace sidebar-state helper.",
+  afterPress: "Documented input helper that says when a press is over, to keep a list still while one of its rows is pressed.",
   attachResizeSeparator: "Documented ResizeSeparator installer for server-rendered markup.",
   resizePanesSplit: "Documented programmatic Panes resize helper.",
   safeAppWorkspacePanelId: "Documented AppWorkspace panel-id helper.",

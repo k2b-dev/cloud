@@ -264,7 +264,8 @@ export const catalogContextFiles = Object.fromEntries(Object.entries(catalogCont
 
 export const standaloneUiContextFiles = {
   "getting-started.md": "Portable package installation, style scoping, theming, and SSR setup guide.",
-  "input-mode.md": "Pointer input modes, persistent keyboard hints, and the installInputModeController helper.",
+  "input-mode.md":
+    "Pointer input modes, persistent keyboard hints, a list that stands still during a press, and the installInputModeController and afterPress helpers.",
   "motion.md": "Motion tokens, interaction budgets, reduced motion, and the prefersReducedMotion helper.",
   "primary-scope.md": "AI primary actions, selection, focus, and inherited portal scopes in light and dark themes.",
   "focus.md": "Focus ring placement inside clipping containers, focus tokens, and the k2b-focus-inset class.",

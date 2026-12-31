@@ -97,3 +97,32 @@ It starts with `visibility: hidden`, keeping its box while hiding it from
 assistive technology. `data-k2b-kbd="on"` makes it visible. Use it for optional
 hints that repeat a shortcut, such as toolbar labels. Shortcut lists and help
 always show their keys; see [Kbd](/en/ui/content/kbd).
+
+## Keep a list still during a press
+
+A browser sends a click only when press and release meet the same element. A
+list that sorts itself anew in between moves the pressed row away, and the
+person presses for nothing. Hold the order while a row is pressed, and let the
+list catch up afterwards. `afterPress` says when the press is over, for a mouse
+and for a finger, also when it ends as a scroll, a menu or outside the page:
+
+```tsx
+import { afterPress } from "@k2b/ui";
+
+const [pressed, setPressed] = createSignal(false);
+const shown = createMemo<readonly Row[]>((before) => (pressed() && before ? before : rows()));
+let press: AbortController | undefined;
+const hold = (event: PointerEvent) => {
+  press?.abort();
+  press = afterPress(event, () => setPressed(false));
+  setPressed(true);
+};
+onCleanup(() => press?.abort());
+
+<div onPointerDown={hold}>
+  <For each={shown()}>{(row) => <Item row={row} />}</For>
+</div>;
+```
+
+The search fields of `@k2b/ui/v2`, such as `Select` and `Lookup`, do this
+themselves.
