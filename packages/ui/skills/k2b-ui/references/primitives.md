@@ -180,7 +180,7 @@ and `sidebarCookie` for the initial rail and persistence.
   and the folds of the `Nav`, and answers `Dialog.confirm` and `useToast`; the
   drawer, the alert dialog and the toaster load on their first use, a grip
   when the pointer or the focus reaches it. A `Table` with column widths
-  stands inside the Workspace, or its column grips do nothing. A command of
+  stands inside the Workspace, or the lines between its headings do nothing. A command of
   the page, such as "Narrow navigation" in a search, calls
   `toggleWorkspaceSidebar()`: it does what the seam and Mod+Alt+S do. What
   takes a function (a `primary` or `Nav` entry with `onClick`, a group menu)
@@ -985,10 +985,11 @@ When a table scrolls within a column, give its own viewport a unique history key
 For personal columns use one `createTableLayout({ columns, key, initial })` with
 `<ColumnMenu layout={layout} />` in the bar and `columns={layout}` on `Table`.
 Only declare permitted columns. Give each a unique, stable `id`. Set
-`hideable: false` on required columns and `rest: true` on a flexible one.
-Columns without a width share spare room and keep at least 44 px each.
-A grip changes just its two neighbors. Both widths keep priority over
-automatic sizes until the user resets the pair with Enter or a double click.
+`hideable: false` on required columns. The [free width](#table-columns) goes
+to one column, as in every table. A column without a width has no line to drag.
+The line between two headings changes just the two columns beside it. Both
+widths keep priority over automatic sizes until the user resets the pair
+with Enter or a double click.
 Explicit choices override `from`. A hidden sort field has a shortcut to show it.
 Follow [list queries](list-queries.md) for sort links. Use the same
 layout in the compact menu. See [phone rows](#table-columns).
@@ -1007,8 +1008,8 @@ controls. Omit the key for a temporary layout, or use `value` and `onChange`
 instead of `key` and `initial` for an app-owned preference.
 
 The table fills its container. Automatic widths yield before saved ones.
-A grip trades width only with the next visible resizable neighbor, stopping
-at either minimum. Release to commit, Escape to cancel, Enter or double
+A line trades width only between the column before it and the next visible
+one, and stops at either minimum. No line shows beside a `{ fixed }` column. Release to commit, Escape to cancel, Enter or double
 click to reset both. `layout.reset()` restores the whole layout.
 
 For one editable value at a time, use `Table rowKey` with a stable column
@@ -1233,16 +1234,36 @@ with the quiet line, the column head with the clear one). A column: `title`, `ce
 returning one value or `{ lines: [line, quietLine] }` (52 px data rows, also
 with `select`; text top-aligned, the checkbox centred), `align: "end"` for
 numbers and amounts (their figures tabular; every other column keeps proportional figures), `width={{ min, default }}` (exactly that wide, cut text
-never widens it, a grip in the head that a drag or the keys move; it shows while the head is under the pointer or holds the focus, and while dragged; on touch screens it stays visible with a 42 × 46 px target; `{ fixed }`: one width, no grip), `wrap` (a text column
+never widens it; the line after its heading moves it, by a drag or the keys; `{ fixed }`: one width, no line to drag), `wrap` (a text column
 breaks between words and is never cut; the row grows with it), `drop` (leaves on the phone with its width; the other columns keep theirs), `sort` (its head is pressed to sort:
 `{ href }` to the page sorted so, with `onNavigate` to open it in place, or
 `{ onSort }` for a deed). The phone rows have no heads: a sort given by
 `href` stays in the address there; offer another order on the phone in the
-page itself if it needs one. In a simple table, `rest`, the first
-wrapping column or finally the last column takes spare width. Personal
-layouts distribute spare width among automatic and eligible flexible
-columns. When minimum widths exceed the pane, it scrolls sideways. Chips,
-`Progress`, text buttons are fine in cells. `open(row) => { href } | {
+page itself if it needs one.
+
+One column takes the free width: the one with `rest`, else the first with
+`wrap`, else the first that is not `{ fixed }` (the first one if all are). If
+that column is hidden or leaves in a narrow pane, the rule runs again over the
+columns that stay. Every other column keeps its declared width. A column
+without a width is 200 px wide and gets narrower, down to 52 px, where the
+table has no room. So declare a width for a column that holds more than a
+short word, such as chips beside a meter, and set `rest: true` on a long text
+that does not open the row (a log message after its time, an error after a
+status). The last column never gets narrower than 52 px, so its button can be
+pressed. When the declared widths exceed the pane, a table scrolls sideways; a
+personal layout first shrinks automatic widths to their minimum.
+
+People move the line between two headings. 13 px around it react, and it turns
+blue under the pointer, with the focus and down the whole table during a drag.
+The column before it gains what the next one gives, down to the next one's
+minimum (the last column: 52 px). No other line moves. The arrow keys move it 8 px, with Shift 64;
+Home and End go to the limits; Enter or a double click puts both columns back;
+Escape cancels a drag. On a touch screen a short line marks each place to
+drag, with a target of 42 × 46 px. A tap in that target, but beside the line
+itself, goes to the heading under it. In a pane narrower than 480 px only a
+personal layout has lines to drag. Do not add a second handle.
+
+Chips, `Progress`, text buttons are fine in cells. `open(row) => { href } | {
 onOpen }` makes each row open its entry. A column's `mark(row)` leads its
 cell with the thing's `Mark` (a base's symbol 24 px; a file's thumbnail
 or type 32, and every mark of that table with it; the table's rows are

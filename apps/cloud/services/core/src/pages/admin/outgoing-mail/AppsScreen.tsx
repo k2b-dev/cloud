@@ -260,6 +260,7 @@ export default function AppsScreen(props: {
               { title: t().access, width: { min: 180, default: 220 }, cell: (row) => accessLabel(row, props.profiles, t()) },
               {
                 title: t().logAccess,
+                rest: true,
                 drop: true,
                 cell: (row) => (row.appId === CORE_APP_ID ? "–" : logLabel(row, props.apps, t())),
               },

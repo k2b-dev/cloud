@@ -496,6 +496,13 @@ const attach = (element: HTMLElement, options: AttachOptions, rendered: boolean)
         })
         .catch(() => {});
     });
+    // a tap beside a line between two column heads sorts by the heading under it, also before the line is alive
+    listen(grip, "click", (event) => {
+      if (handle || !(event instanceof MouseEvent)) return;
+      void withLive(bind)
+        .then((live) => live?.click?.(event))
+        .catch(() => {});
+    });
     stops.push(() => handle?.stop());
   };
 

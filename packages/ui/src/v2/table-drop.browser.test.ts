@@ -67,7 +67,7 @@ for (const width of [1440, 390])
       await open(page);
       const now = await layout(page);
       if (width < 480) expect(now.cells).toEqual({ Name: 200, Betrag: now.table - 200 });
-      else expect(now.cells).toEqual({ Auftrag: 120, Name: 200, Betrag: now.table - 320 });
+      else expect(now.cells).toEqual({ Auftrag: 120, Name: now.table - 320, Betrag: 200 });
       expect(now.sideways).toBe(false);
       if (shots) {
         mkdirSync(shots, { recursive: true });
