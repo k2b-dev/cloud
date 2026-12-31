@@ -14,8 +14,8 @@ updated: 2026-12-31
 
 **Breaking:** The API keys of a venue are service accounts now, one for each key. The settings
 of a venue show them under **Service accounts**. `cld venue api-keys` and the routes under
-`/api/venue/venues/<id>/api-keys` are gone. An older `cld` gets `410` with the code
-`API_KEYS_MOVED` and reads which commands to use.
+`/api/venue/venues/<id>/api-keys` are gone. Run `cld venue api-keys list <venue>` with an older
+`cld` to read there which commands to use.
 
 | Before | Now |
 | --- | --- |
@@ -66,11 +66,11 @@ What else changes:
 - **The valid keys from before work on.** Venue
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
-  its scopes. Its account keeps its ID and gets the name of the key.
-- **A key can have a new account.** If an OAuth client signs in with the same account as a key,
-  the client keeps the account with its ID, and the key gets an account of its own. The old ID
-  then no longer leads to the key. A script that stored the ID of an account finds the right one
-  by the ID of the key: `cld service-accounts ls --json` shows it in `key.id`.
+  its scopes, and its account gets the name of the key. The takeover leaves an account its grant at
+  its own venue and its entry to Venue, and removes every other grant.
+- **A key can have a new account.** If several keys, or a key and an OAuth client, used the same
+  account, only one of them keeps its ID. Find the account of a key by the ID of the key:
+  `cld service-accounts ls --json` shows it in `key.id`.
 - **A service account sees the venues that are shared with it,** whoever it belongs to. Before,
   the service account of a venue saw no other venue. One account is an exception:
   [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)

@@ -536,7 +536,7 @@ the object that you pass, so that can also be an instance of a class. Do not cha
 reads there, because Cloud calls it again after the start.
 
 Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. One `null` is not the end yet: Cloud asks once more right before the deletion.
+does in the example. One `null` is not the end yet: Cloud asks again right before the deletion.
 Only if the object is missing then too, Cloud deletes its accounts with their keys, as
 [`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
 after the deletion needs new keys. A missing answer stops the takeover, and so do two different
@@ -573,9 +573,9 @@ The deletion begins 10 minutes after `app.start()` has made your application rea
 few accounts at a time. The log says at the start how many accounts will end if their object is not
 back by then. If this number cannot be right, an operator has to stop all containers of the
 application within 10 minutes after the first of them became ready, because each container has its
-own 10 minutes. Cloud calls `objects` once more in the transaction that deletes, so it can run at
-any time while your application works. An object that is back by then keeps its accounts, and the
-next start takes them over.
+own 10 minutes. Cloud calls `objects` again in every transaction that deletes, so it can run several
+times and while your application works. It must have no effect of its own. An object that is back by
+then keeps its accounts, and the next start takes them over.
 
 An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
 after. All accounts from before with the same old `type` and the same stored ID end in one
@@ -585,15 +585,9 @@ only a part of its keys. The object then works as usual. So tell people in your 
 **bring an object back before the update. If its accounts are already deleted, they create new keys
 at the object.**
 
-If something else holds a lock for a moment during the deletion, Cloud tries this one transaction
-again in the same pass, up to 20 times with half a second in between. This also holds if `objects`
-throws the error of such a lock conflict. Its accounts stay for the next pass only if all these
-attempts fail, or if `objects` throws another error or says nothing to the database for five
-seconds. Cloud then goes on with the others. After three such failures under one old `type`, the
-other accounts under this old `type` stay for the next pass, too. Accounts under another old
-`type` still end in this pass. Passes follow a fixed beat of 10 minutes, and a failure does not
-start it anew, so the next pass can begin soon after it. Your application goes on, and its log says
-why.
+A short lock conflict during the deletion is tried again in the same pass, also if `objects` throws
+its error. If it lasts longer than about ten seconds, or after any other error, the accounts stay
+for a later pass. Your application goes on, and its log says why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if

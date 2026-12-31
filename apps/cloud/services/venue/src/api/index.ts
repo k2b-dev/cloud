@@ -253,7 +253,7 @@ const publicRoutes = new Hono<AuthContext>()
     },
   );
 
-/** Older `cld` programs still call these routes, and print this message. */
+/** `cld venue api-keys list` of an older `cld` prints this. A sign-in that only reads gets `403` before it for every change. */
 const keysHaveMoved = (c: Context<AuthContext>) =>
   respond(
     c,

@@ -538,7 +538,7 @@ suite("Venue routes with public IDs", () => {
           403,
         ],
         ["reader", "GET", `/api/venue/venues/${cafe}/access`, undefined, 403],
-        // Keys of a venue moved to its service accounts. An older `cld` reads where they are now.
+        // Keys of a venue moved to its service accounts. The old routes say so to whoever gets this far.
         ["reader", "GET", `/api/venue/venues/${cafe}/api-keys`, undefined, 410],
         ["reader", "POST", `/api/venue/venues/${cafe}/api-keys`, { name: "Reader key", permission: "read" }, 410],
         ["reader", "DELETE", `/api/venue/venues/${cafe}`, undefined, 403],

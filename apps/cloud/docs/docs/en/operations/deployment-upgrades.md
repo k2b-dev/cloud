@@ -540,7 +540,7 @@ deletes the accounts earlier than the log of a later one says. The number is wro
 a table of the application is empty because its data is not restored yet. Find the cause before you
 start the application again: each container then warns again and waits another 10 minutes.
 
-Right before the deletion, the application looks once more: an account whose object is back by
+Right before the deletion, the application looks again: an account whose object is back by
 then stays, and the next start takes it over with its old keys. An object that comes back while its
 accounts are being deleted can lose them, as if it came back right after. It then works as usual
 and needs new keys.
@@ -551,10 +551,11 @@ all these lines in the logs of all containers, not only the last one. Together, 
 how many have ended.
 
 If something else holds a lock for a moment, the application tries these accounts again in the same
-pass, for about ten seconds. If they are still blocked then, or if [a grant that only the deletion
-needs](#grant-access-to-separate-database-roles) is missing, they wait for the next pass, and the
-application works all the same. Its log says why. A pass begins every 10 minutes. A failure does not
-start this time anew, so the next pass can begin soon after it. A restart does no harm.
+pass, for about ten seconds. If they are still blocked then, or after any other error, they wait for
+a later pass, and the application works all the same. Its log says why, for example that [a grant
+that only the deletion needs](#grant-access-to-separate-database-roles) is missing. A pass begins
+every 10 minutes. A failure does not start this time anew, so the next pass can begin soon after it.
+A restart does no harm.
 
 If a takeover failed in one container and this container started all the same, it deletes nothing
 before its next start, and its log says why. Another container of the application in which all

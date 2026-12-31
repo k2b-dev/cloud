@@ -388,7 +388,7 @@ suiteFor(
       expect(await shown(neighbour, other)).toBe("admin");
     });
 
-    test("the entry of a person's account counts while the person manages the venue", async () => {
+    test("the entry of a person's account counts while the entry of the person on which it rests allows Manage", async () => {
       const { at, manager, editor } = await staff("Library café");
       const second = await person("Tom Test");
       await share(at, { type: "user", userId: second.user.id }, "admin");
@@ -460,15 +460,13 @@ suiteFor(
       await add();
       const [entry] = await entries();
       expect(await entries()).toEqual([{ id: entry!.id, basis: direct.id }]);
-      const lowered = await api(second.headers, "PATCH", `/venues/${at.shortId}/access/${direct.id}`, { permission: "write" });
-      expect(lowered.status).toBe(200);
-      expect(await shown(screen, at)).toBe(403);
-
-      // The person manages the venue again, now through a group. Their own entry stays at "Edit".
+      // The person manages the venue the whole time, because a group gives them that too. Only their own entry goes to "Edit".
       const [team] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
         VALUES (${`venue-${crypto.randomUUID()}`}, 'Boathouse team', 'local') RETURNING id`;
       await sql`INSERT INTO auth.user_groups_v2 (user_id, group_id) VALUES (${manager.user.id}::uuid, ${team!.id}::uuid)`;
       const group = await share(at, { type: "group", groupId: team!.id }, "admin");
+      const lowered = await api(second.headers, "PATCH", `/venues/${at.shortId}/access/${direct.id}`, { permission: "write" });
+      expect(lowered.status).toBe(200);
       expect(await shown(manager, at)).toBe("admin");
       expect(await shown(screen, at)).toBe(403);
       await add();

@@ -27,10 +27,11 @@ export type ServiceAccountsBefore = {
    */
   type: string;
   /**
-   * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: ten
-   * minutes after the application is ready, Cloud asks every takeover under this old name once more. If none of them knows the
-   * object then, its accounts from before end with their keys, for good. So throw if you cannot know the answer, because a
-   * wrong `null` can end the keys of a living object. It also receives ids of today, if a key was created under the old type
+   * The public id of each object today, or `null` for one that is gone or in the trash. One `null` is not the end yet: at
+   * the earliest ten minutes after the application is ready, Cloud asks every takeover under this old name again, right before
+   * it deletes. If none of them knows the object then, its accounts from before end with their keys, for good. So throw if you
+   * cannot know the answer, because a wrong `null` can end the keys of a living object. Cloud can call this several times, so
+   * it must have no effect of its own. It also receives ids of today, if a key was created under the old type
    * with one: find these objects too, or throw. If an id can mean two objects, do not choose one: throw, or answer `null` if
    * its keys shall end. An object that `resourceEnded()` reported counts as gone until `resourceRestored()`, whatever this
    * answers. Answer every id that it receives: a missing answer stops the takeover, and so do two different ones for the same
