@@ -11,7 +11,7 @@ Nobody can create a key only for AI models any more, and a new key for an accoun
 
 The routes under `/api/me/api-keys` are gone. They answer `410` and name the page, so an older `cld` tells people where to go. Use `/api/me/service-accounts`. `@k2b/cloud/contracts` no longer exports `CreateUserApiKeySchema`, `CreateUserApiKeyResponseSchema` and their types.
 
-If your application shows the service accounts of an object: on a phone, the line with the access, the key and its last use wraps and is no longer cut off. The dialog of an account reads the last use again when somebody looks at it, for example right after replacing a key.
+If your application shows the service accounts of an object: on a phone, the line with the access, the key and its last use wraps and is no longer cut off. The dialog of an account reads the last use again when somebody looks at it, for example right after replacing a key. When somebody else deleted the account, the dialog says so and offers no change any more. The mark of a key that ends soon counts the days to the date that stands beside it.
 
 The pages **Service accounts** and **Sign-in and devices** answer only the person who signed in, like the routes under `/api/me/service-accounts`.
 

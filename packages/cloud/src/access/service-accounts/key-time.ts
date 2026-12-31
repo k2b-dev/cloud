@@ -30,26 +30,28 @@ export const keyEndLine = (key: KeyTime, context: TimeContext): string => {
   return key.state === "expired" ? context.t.keyEnded({ date }) : context.t.keyUntil({ date });
 };
 
+/** The calendar day of the person as a number, so two of them say how many days lie between. */
+const dayNumber = (value: string | Date, context: Pick<TimeContext, "timeZone">) =>
+  Date.parse(dates.formatDateKey(value, { timeZone: zoneOf(context) })) / DAY_MS;
+
 /** "today at 09:40", "yesterday at 16:02", "on 22 Dec 2026", by the calendar days of the person. */
 export const usedWhen = (lastUsedAt: string, context: TimeContext): string => {
   const { t, locale, now = new Date() } = context;
-  const timeZone = zoneOf(context);
-  const key = (date: Date) => dates.formatDateKey(date, { timeZone });
-  const used = new Date(lastUsedAt);
-  const time = dates.formatTime(used, { locale, timeZone });
-  if (key(used) === key(now)) return t.today({ time });
-  const [year = 0, month = 1, date = 1] = key(now).split("-").map(Number);
-  const yesterday = new Date(Date.UTC(year, month - 1, date - 1)).toISOString().slice(0, 10);
-  return key(used) === yesterday ? t.yesterday({ time }) : t.onDay({ date: personDay(lastUsedAt, context) });
+  const time = dates.formatTime(new Date(lastUsedAt), { locale, timeZone: zoneOf(context) });
+  const days = dayNumber(now, context) - dayNumber(lastUsedAt, context);
+  if (days === 0) return t.today({ time });
+  return days === 1 ? t.yesterday({ time }) : t.onDay({ date: personDay(lastUsedAt, context) });
 };
 
-/** What a mark at the account says about the end of its key, or null while there is nothing to do. */
-export const keyEndMark = (key: KeyTime, { t, now = new Date() }: TimeContext): { label: string; status: "warn" | "bad" } | null => {
+/** What a mark at the account says about the end of its key, in calendar days like its date, or null while there is nothing to do. */
+export const keyEndMark = (key: KeyTime, context: TimeContext): { label: string; status: "warn" | "bad" } | null => {
+  const { t, now = new Date() } = context;
   if (!key.expiresAt) return null;
   if (key.state === "expired") return { label: t.ended, status: "bad" };
-  const days = Math.floor((Date.parse(key.expiresAt) - now.getTime()) / DAY_MS);
+  const left = Date.parse(key.expiresAt) - now.getTime();
   // An end before now although the key works: the device has the wrong time, so it cannot count the days.
-  if (days >= SOON_DAYS || days < 0) return null;
+  if (left >= SOON_DAYS * DAY_MS || left < 0) return null;
+  const days = dayNumber(key.expiresAt, context) - dayNumber(now, context);
   return { label: days === 0 ? t.endsToday : t.endsIn({ days }), status: "warn" };
 };
 

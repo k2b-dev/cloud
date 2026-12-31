@@ -4,6 +4,7 @@ import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from 
 import { insideMobileApp } from "../../browser/app-session";
 import type { CloudResourceRef } from "../../contracts/capabilities";
 import { AccountRows } from "./AccountRows";
+import { accountList } from "./account-list";
 import { accountLine } from "./account-words";
 import { type AccountPage, accepted, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { serviceAccountMessages } from "./messages";
@@ -66,17 +67,16 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   const open = (account: Shown | null) => setOpened({ object: object(), account });
   createEffect(on(object, () => setOpened(null), { defer: true }));
   const inApp = insideMobileApp();
-  const refresh = async (id: string | undefined) => {
-    // Not `refresh`: that joins a request on its way, which may have left before the change.
-    const read = await list.invalidate().then(
-      () => true,
-      () => false,
-    );
-    // The list shows a failure and keeps its rows from before. They are no answer to what the account is now.
-    return read ? accounts().find((account) => account.id === id) : undefined;
-  };
+  const { listed, read, failed } = accountList(list, accounts);
   const add = () => open(null);
   const empty = () => known() && accounts().length === 0;
+  const stale = () => (
+    <Show when={failed() === "list"}>
+      <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
+        {t().refreshFailedText}
+      </Notice>
+    </Show>
+  );
 
   return (
     <>
@@ -94,6 +94,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             <Loading rows={3} lines={2} lead="avatar" />
           </Match>
           <Match when={empty()}>
+            {stale()}
             <Empty
               illustration={<Illustration name="welcome" />}
               text={t().empty}
@@ -101,17 +102,17 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             />
           </Match>
           <Match when={true}>
-            <Show when={list.error() && !list.loadingMore()}>
-              <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
-                {t().refreshFailedText}
-              </Notice>
-            </Show>
+            {stale()}
             <AccountRows
               label={t().title}
               accounts={accounts()}
               line={(account) => accountLine(account, context())}
               time={context()}
-              paging={{ hasMore: list.hasMore, loadingMore: list.loadingMore, loadMore: list.loadMore, error: list.error }}
+              paging={
+                failed() === "list"
+                  ? undefined
+                  : { hasMore: list.hasMore, loadingMore: list.loadingMore, loadMore: list.loadMore, error: list.error }
+              }
               onOpen={open}
             />
           </Match>
@@ -133,7 +134,7 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
             <ServiceAccountDialog
               home={home}
               account={shown.account}
-              refresh={refresh}
+              list={{ listed, read }}
               // An answer that comes late never closes the dialog that somebody opened since.
               close={() => setOpened((now) => (now === shown ? null : now))}
             />

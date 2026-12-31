@@ -53,21 +53,6 @@ describe("confirm identity", () => {
     expect(dom.window.location.search).toBe("?add=passkey");
   });
 
-  test("keeps the first draft that the browser has room for", async () => {
-    const { dom, assign } = mount("/me/service-accounts");
-    const { signInAgain } = await import("./confirm-identity");
-    const storage = Object.getPrototypeOf(dom.window.sessionStorage) as Storage;
-    const store = storage.setItem;
-    const full = spyOn(storage, "setItem").mockImplementation(function (this: Storage, name, value) {
-      if (value.includes("photo")) throw new Error("QuotaExceededError");
-      store.call(this, name, value);
-    });
-    signInAgain({ key: "continue", value: "service-account" }, [{ name: "Backup", picture: "photo" }, { name: "Backup" }]);
-    full.mockRestore();
-    expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:continue=service-account")).toBe('{"name":"Backup"}');
-    expect(assign).toHaveBeenCalledTimes(1);
-  });
-
   test("a tab without room for the draft keeps the person on the page", async () => {
     const { dom, assign } = mount("/me/security");
     const { confirmIdentity } = await import("./confirm-identity");
@@ -104,9 +89,24 @@ describe("confirm identity", () => {
     const { dom } = mount("/me/security?add=passkey&reauthenticate=1#top");
     dom.window.sessionStorage.setItem("k2b:confirm-identity:add=passkey", JSON.stringify({ name: "Laptop" }));
     const { takeReturnIntent } = await import("./confirm-identity");
-    expect(takeReturnIntent({ key: "add", value: "passkey" })).toEqual({ draft: { name: "Laptop" }, signedIn: true });
+    expect(takeReturnIntent({ key: "add", value: "passkey" })).toEqual({ draft: { name: "Laptop" } });
     expect(dom.window.location.pathname + dom.window.location.search + dom.window.location.hash).toBe("/me/security#top");
     expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:add=passkey")).toBeNull();
     expect(takeReturnIntent({ key: "add", value: "passkey" })).toBeNull();
+  });
+
+  test("a page that needs time finds the draft again after a reload, until it forgets it", async () => {
+    const { dom } = mount("/me/service-accounts?continue=service-account&reauthenticate=1");
+    const stored = "k2b:confirm-identity:continue=service-account";
+    dom.window.sessionStorage.setItem(stored, JSON.stringify({ name: "Backup" }));
+    const { readReturnIntent } = await import("./confirm-identity");
+    const intent = { key: "continue", value: "service-account" };
+    expect(readReturnIntent(intent)).toMatchObject({ draft: { name: "Backup" }, signedIn: true });
+    const again = readReturnIntent(intent);
+    expect(again).toMatchObject({ draft: { name: "Backup" }, signedIn: true });
+    again?.forget();
+    expect(dom.window.location.search).toBe("");
+    expect(dom.window.sessionStorage.getItem(stored)).toBeNull();
+    expect(readReturnIntent(intent)).toBeNull();
   });
 });

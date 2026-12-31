@@ -17,7 +17,7 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { ProfilePictureChange, ProfilePictureState } from "../../account/ProfilePictureDialog";
 import { insideMobileApp } from "../../browser/app-session";
@@ -25,6 +25,7 @@ import { randomRobotAvatar } from "../../contracts/avatar";
 import { renderAvatarSvg } from "../../shared/avatar-art";
 import { AccountFace, AccountPortrait, nameProblem } from "./AccountFace.port";
 import type { AccountDraft, AccountHome, HomeAccount } from "./account-home";
+import type { AccountList } from "./account-list";
 import { accountImage } from "./account-words";
 import { changed, refusalText, ServiceAccountError } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
@@ -75,11 +76,8 @@ export function ServiceAccountDialog(props: {
   account: HomeAccount | null;
   /** What somebody had entered before they left to sign in again. */
   draft?: AccountDraft;
-  /**
-   * Something changed, or somebody else changed it: reads the list again and answers what the account is now. Undefined
-   * when the list could not be read or does not have the account: then the dialog keeps what it knows.
-   */
-  refresh: (id: string | undefined) => Promise<HomeAccount | undefined>;
+  /** The list behind the dialog. It is read again when something changed, here or elsewhere. */
+  list: AccountList;
   close: () => void;
 }) {
   const { home, draft } = props;
@@ -133,7 +131,9 @@ export function ServiceAccountDialog(props: {
   /** The mobile app may change an account, but it creates and deletes neither accounts nor keys. */
   const inApp = insideMobileApp();
   const managed = () => account()?.managedBy ?? null;
-  const usable = () => account()?.status === "active";
+  /** Somebody deleted the account elsewhere, or the person lost what it belongs to: there is nothing left to change. */
+  const [deleted, setDeleted] = createSignal(false);
+  const usable = () => account()?.status === "active" && !deleted();
   const image = () => {
     const known = account();
     return known ? accountImage(known) : pictureSource(picture());
@@ -141,7 +141,7 @@ export function ServiceAccountDialog(props: {
   const shownName = () => name().trim() || t().one;
   const dirty = () => {
     const known = account();
-    if (managed()) return false;
+    if (managed() || deleted()) return false;
     return known ? name().trim() !== known.name || access() !== known.access : name().trim() !== "" || pictureChanged();
   };
 
@@ -179,16 +179,40 @@ export function ServiceAccountDialog(props: {
   const leaveKeyStep = () => {
     if (step() === "validity" && !usable()) goTo("form");
   };
+  // The row and the dialog never say two things about the same key. A row with the key that the dialog has knows at least as
+  // much about its use, whichever read brought it. Everything else in the row can be from before a change.
+  createEffect(() => {
+    const known = account();
+    if (!known) return;
+    const key = props.list.listed(known.id)?.key;
+    if (key && key !== known.key && key.id === known.key?.id) setAccount({ ...known, key });
+  });
+  /** The list was read and does not have the account. It can stand on a page that was not, so the server is asked for it. */
+  const isDeleted = (id: string) =>
+    home
+      .picture(id)
+      .load()
+      .then(
+        () => false,
+        (cause) => cause instanceof ServiceAccountError && cause.status === 404,
+      );
   /**
-   * Reads the list again, and the dialog follows it as the row does. An answer that was asked for before a change says
-   * nothing about the account after it: every change reads again itself.
+   * Reads the list again, and the dialog follows it. A list that could not be read says nothing about the account, and
+   * neither does an answer that was asked for before a change: every change reads again itself.
    */
-  const readAgain = async (id: string) => {
+  const readAgain = async (id: string, leavesKeyStep = true) => {
     const before = changes;
-    const now = await props.refresh(id);
-    if (!now || changes !== before || gone.signal.aborted) return;
-    follow(now);
-    leaveKeyStep();
+    if (!(await props.list.read()) || gone.signal.aborted) return;
+    const now = props.list.listed(id);
+    if (now) {
+      if (changes !== before) return;
+      follow(now);
+      if (leavesKeyStep) leaveKeyStep();
+    } else if (!deleted() && (await isDeleted(id)) && !gone.signal.aborted && !deleted()) {
+      setDeleted(true);
+      // A new key that is in sight stays until the person is done with it.
+      if (step() === "form" || step() === "validity") goTo("form");
+    }
   };
   /**
    * Somebody looks at the account: what it is now, such as when its key was last used, comes from the server. A read that
@@ -196,7 +220,7 @@ export function ServiceAccountDialog(props: {
    */
   const look = () => {
     const known = account();
-    if (known && !busy() && !gone.signal.aborted) void readAgain(known.id);
+    if (known && !deleted() && !busy() && !gone.signal.aborted) void readAgain(known.id);
   };
   onMount(() => {
     look();
@@ -232,7 +256,7 @@ export function ServiceAccountDialog(props: {
       access: access(),
       withKey: withKey(),
       wanted: wanted(),
-      picture: picture(),
+      picture: known ? undefined : picture(),
     });
     if (left) return;
     leaving = false;
@@ -240,13 +264,12 @@ export function ServiceAccountDialog(props: {
   };
   /** Shows the refusal, and what is true now: after an answer that got lost the change may have happened. */
   const refused = async (cause: Error) => {
+    if (deleted()) return;
     if (home.signInAgain && cause instanceof ServiceAccountError && cause.code === "REAUTHENTICATE") return signInAgain(home.signInAgain);
     setError(refusalText(cause, t()));
-    const before = changes;
-    const now = await props.refresh(account()?.id);
-    if (!now || changes !== before) return;
-    follow(now);
-    if (cause instanceof ServiceAccountError) leaveKeyStep();
+    const known = account();
+    if (known) await readAgain(known.id, cause instanceof ServiceAccountError);
+    else await props.list.read();
   };
   function act<V = void>(run: (vars: V) => Promise<void>) {
     return mutation.create<void, V>({
@@ -277,7 +300,7 @@ export function ServiceAccountDialog(props: {
     setAccount(made.account);
     if (made.key) goToKey({ token: made.key.token, from: "created" });
     else goTo("ready");
-    void props.refresh(made.account.id);
+    void props.list.read();
   });
   const save = act<void>(async () => {
     const known = account();
@@ -289,7 +312,7 @@ export function ServiceAccountDialog(props: {
         ...(chosen === null || chosen === known.access ? {} : { access: chosen }),
       }),
     );
-    void props.refresh(known.id);
+    void props.list.read();
     props.close();
   });
   const makeKey = act<void>(async () => {
@@ -314,7 +337,7 @@ export function ServiceAccountDialog(props: {
   const remove = act(async (accountId: string) => {
     await changed(t().lostChange, () => home.remove(accountId));
     toast(t().removed, { status: "ok" });
-    void props.refresh(undefined);
+    void props.list.read();
     props.close();
   });
   const busy = () => [create, save, makeKey, deleteKey, remove].some((deed) => deed.loading());
@@ -392,12 +415,13 @@ export function ServiceAccountDialog(props: {
         },
         deletePhoto: () => home.picture(known.id).deletePhoto(),
       });
-      if (!changed) return;
+      if (!changed) return look();
       changes++;
       setAccount((now) => now && { ...now, avatarHash: changed.avatarHash });
       void readAgain(known.id);
     } catch {
       if (!gone.signal.aborted) toast(t().robotFailed, { status: "bad" });
+      look();
     }
   };
 
@@ -507,6 +531,20 @@ export function ServiceAccountDialog(props: {
     );
   };
 
+  const deletedNotice = () => (
+    <Notice tone="warn" title={t().deleted}>
+      {t().deletedText}
+    </Notice>
+  );
+  /** Whatever was typed can still be read, and nothing can be pressed but Close. */
+  const deletedForm = () => (
+    <>
+      {deletedNotice()}
+      <Canvas label={t().one}>
+        <AccountFace image={image()} name={name()} words={t()} disabled onName={setName} onRobot={() => {}} />
+      </Canvas>
+    </>
+  );
   const form = () => (
     <>
       <Show when={account()?.status === "disabled"}>
@@ -620,7 +658,7 @@ export function ServiceAccountDialog(props: {
         </Show>
       }
       footStart={
-        <Show when={step() === "form" && account() && !managed() && !inApp}>
+        <Show when={step() === "form" && account() && !managed() && !deleted() && !inApp}>
           <Button variant="text" danger disabled={busy()} mutation={remove} failed={false} action={askToRemove}>
             {t().remove}
           </Button>
@@ -628,7 +666,7 @@ export function ServiceAccountDialog(props: {
       }
       foot={
         <Switch>
-          <Match when={managed()}>
+          <Match when={managed() || (deleted() && step() === "form")}>
             <Button onClick={() => props.close()}>{t().close}</Button>
           </Match>
           <Match when={step() === "form"}>
@@ -666,6 +704,7 @@ export function ServiceAccountDialog(props: {
       }
     >
       <Switch>
+        <Match when={deleted() && step() === "form"}>{deletedForm()}</Match>
         <Match when={managed() && home.ReadOnly && account()}>{(known) => <Dynamic component={home.ReadOnly} account={known()} />}</Match>
         <Match when={step() === "form"}>{form()}</Match>
         <Match when={step() === "validity"}>
@@ -673,6 +712,7 @@ export function ServiceAccountDialog(props: {
           <KeyValidityField t={t()} value={plan().validity} disabled={busy()} onChange={choose} keep={keptEnd()} />
         </Match>
         <Match when={true}>
+          <Show when={deleted()}>{deletedNotice()}</Show>
           <Canvas label={account()?.name ?? t().one}>
             <AccountPortrait image={image()} />
           </Canvas>
@@ -681,7 +721,9 @@ export function ServiceAccountDialog(props: {
             fallback={
               <>
                 <Text>{t().readyWithoutKey}</Text>
-                <home.Ready access={access()} withKey={false} />
+                <Show when={!deleted()}>
+                  <home.Ready access={access()} withKey={false} />
+                </Show>
               </>
             }
           >
@@ -694,7 +736,7 @@ export function ServiceAccountDialog(props: {
                   copied={copied()}
                   onCopied={() => setCopied(true)}
                 />
-                <Show when={key().from === "created"}>
+                <Show when={key().from === "created" && !deleted()}>
                   <home.Ready access={access()} withKey />
                 </Show>
               </>

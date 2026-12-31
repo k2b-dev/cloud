@@ -328,6 +328,22 @@ const line = async (tab: Page, name: string) =>
 const dialog = (tab: Page, name: string | RegExp) => tab.getByRole("dialog", { name });
 const DISABLED = "An administrator has disabled this service account. Only an administrator can enable it.";
 const question = (tab: Page) => tab.getByRole("alertdialog");
+/** What the dialog says about an account that the server no longer has for this person. */
+const DELETED = {
+  en: { title: "This service account is no longer available", close: "Close", name: "Name" },
+  de: { title: "Dieses Dienstkonto ist nicht mehr verfügbar", close: "Schließen", name: "Name" },
+};
+/** Nothing in the frame can be pressed but the ways out of it. */
+const onlyCloses = async (frame: Locator, close: string) => {
+  const names = await frame
+    .locator("button:not(:disabled)")
+    .evaluateAll((all) => all.map((one) => one.getAttribute("aria-label") ?? one.textContent));
+  expect(new Set(names)).toEqual(new Set([close]));
+};
+/** The person comes back to this tab from another one. */
+const comeBackTo = (tab: Page) => tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+/** Every way to try again that the page offers. */
+const retries = (tab: Page) => tab.getByRole("button", { name: /^(Try again|Retry)$/ });
 /** Nothing stands over the page. The title that went away says less: another step of the dialog can have taken its place. */
 const allClosed = async (tab: Page) => {
   for (const role of ["dialog", "alertdialog"] as const) await tab.getByRole(role).first().waitFor({ state: "detached" });
@@ -494,7 +510,7 @@ describe("the section", () => {
       expect(await line(tab, "Weekly order")).toContain("Darf bearbeiten · Code · zuletzt heute um 04:02");
       // 08:40 in London is 21:40 of the same day in Auckland, where it is 23:00 now.
       expect(await line(tab, "Website form")).toContain("Darf bearbeiten · Schlüssel bis 30. Juni 2027 · zuletzt heute um 21:40");
-      expect(await line(tab, "Scale")).toContain("Läuft in 19 Tagen ab");
+      expect(await line(tab, "Scale")).toContain("Läuft in 20 Tagen ab");
     });
   });
 
@@ -514,6 +530,28 @@ describe("the section", () => {
       await picture(tab, `empty-${view.name}`);
       await tab.getByRole("button", { name: "New service account" }).click();
       await dialog(tab, "New service account").waitFor();
+    });
+  });
+
+  test("a list that was empty and cannot be read again says so and can be tried again", async () => {
+    const server = new Server([]);
+    await withPage(server, {}, async (tab) => {
+      await tab.getByRole("button", { name: "New service account" }).click();
+      const create = dialog(tab, "New service account");
+      await create.getByRole("textbox", { name: "Name" }).fill("Scale");
+      server.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const ready = dialog(tab, "Scale is ready");
+      await ready.getByRole("button", { name: "Copy" }).click();
+      await ready.getByRole("button", { name: "Done" }).click();
+      await allClosed(tab);
+      await section(tab).getByText("The list may be out of date").waitFor();
+      await clean(tab);
+      await picture(tab, "empty-stale-1440");
+      server.refuse = undefined;
+      await retries(tab).click();
+      await row(tab, "Scale").waitFor();
+      expect(await retries(tab).count()).toBe(0);
     });
   });
 
@@ -593,6 +631,33 @@ describe("the section", () => {
       }
       expect(await section(tab).getByText("Sensor 120", { exact: true }).count()).toBe(1);
       expect(server.requests.filter(({ path }) => path.endsWith("/harbour%201"))).toHaveLength(3);
+    });
+  });
+
+  test("one failure of the list has one message and one way to try again", async () => {
+    const server = new Server(Array.from({ length: 120 }, (_, index) => account(index + 1, `Sensor ${index + 1}`)));
+    await withPage(server, {}, async (tab) => {
+      await row(tab, "Sensor 1").first().waitFor();
+      const [stale, more] = [tab.getByText("The list may be out of date"), tab.getByText("Couldn't load more entries")];
+      server.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+      for (let turn = 0; turn < 60 && (await more.count()) === 0; turn++) {
+        await tab.mouse.move(900, 600);
+        await tab.mouse.wheel(0, 900);
+        await settled(tab);
+      }
+      expect([await stale.count(), await more.count(), await retries(tab).count()]).toEqual([0, 1, 1]);
+
+      await row(tab, "Sensor 50").click();
+      await stale.waitFor();
+      await tab.keyboard.press("Escape");
+      await allClosed(tab);
+      expect([await stale.count(), await more.count(), await retries(tab).count()]).toEqual([1, 0, 1]);
+
+      server.refuse = undefined;
+      await retries(tab).click();
+      await stale.waitFor({ state: "detached" });
+      await settled(tab);
+      expect(await retries(tab).count()).toBe(0);
     });
   });
 
@@ -1270,7 +1335,10 @@ describe("an account", () => {
     });
   });
 
-  test("shows a use of the new key as soon as a slow list has answered", async () => {
+  test.each([
+    ["can", false],
+    ["cannot", true],
+  ])("shows a use of the new key as soon as a slow list has answered, when the list %s be read after that", async (_, fails) => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {
       const arrives = Promise.withResolvers<void>();
@@ -1289,7 +1357,11 @@ describe("an account", () => {
       );
       await fresh.getByRole("button", { name: "Done" }).click();
       await opened.getByText("Never used").waitFor();
+      let reads = 0;
+      server.refuse = (method, path) =>
+        fails && method === "GET" && path === `${server.path}/harbour%201` && reads++ > 0 ? { status: 502, html: true } : undefined;
       arrives.resolve();
+      if (fails) await tab.getByText("The list may be out of date").waitFor();
       await opened.getByText("Last used today at 10:59").waitFor();
       expect(await line(tab, "Website form")).toContain("last used today at 10:59");
     });
@@ -1459,7 +1531,7 @@ describe("an account", () => {
         });
       });
 
-    test.each([desktop, phone])("$name: an account that is gone gets no key, and the field still says what was asked for", async (view) => {
+    test.each([desktop, phone])("$name: an account that somebody deleted says so, and nothing can be changed any more", async (view) => {
       const server = new Server([account(1, "Harbour gate")]);
       await withPage(server, { view }, async (tab) => {
         const opened = await openAccount(tab, "Harbour gate");
@@ -1467,12 +1539,54 @@ describe("an account", () => {
         server.accounts = [];
         const step = dialog(tab, "Replace the API key?");
         await step.getByRole("button", { name: "Replace key" }).click();
-        await step.getByText("This no longer exists, or you no longer have access.").waitFor();
-        expect((await field(tab).innerText()).trim()).toBe("As before, until Jun 30, 2027");
+        await opened.getByText(DELETED.en.title).waitFor();
+        await onlyCloses(opened, "Close");
+        expect(await opened.getByText("This no longer exists, or you no longer have access.").count()).toBe(0);
+        await clean(tab);
         await tab.keyboard.press("Escape");
         await allClosed(tab);
         await section(tab).getByRole("button", { name: "New service account" }).waitFor();
       });
+    });
+  });
+
+  test.each([
+    { ...desktop, locale: "en" },
+    { ...phone, locale: "de" },
+  ] as const)(
+    "$name-$locale: that somebody deleted elsewhere, or whose object the person lost, says so when they come back to the page",
+    async ({ locale, ...view }) => {
+      const server = new Server(usual());
+      const gone = DELETED[locale];
+      await withPage(server, { view, locale }, async (tab) => {
+        await row(tab, "Website form").click();
+        const opened = tab.getByRole("dialog");
+        await opened.getByRole("textbox", { name: gone.name }).fill("Order form");
+        await settled(tab);
+        server.accounts = server.accounts.filter(({ id }) => id !== uuid(1));
+        await comeBackTo(tab);
+        await opened.getByText(gone.title).waitFor();
+        await onlyCloses(opened, gone.close);
+        await clean(tab);
+        await picture(tab, `deleted-elsewhere-${view.name}-${locale}`);
+        await opened.getByRole("button", { name: gone.close }).last().click();
+        await allClosed(tab);
+        expect(server.changes()).toEqual([]);
+      });
+    },
+  );
+
+  test("that moved to a page of the list that was not read is still there", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await settled(tab);
+      server.accounts = [...Array.from({ length: 60 }, (_, index) => account(index + 100, `Sensor ${index + 1}`)), ...server.accounts];
+      await comeBackTo(tab);
+      await row(tab, "Sensor 1").first().waitFor();
+      await settled(tab);
+      expect(await opened.getByText(DELETED.en.title).count()).toBe(0);
+      expect(await opened.getByRole("button", { name: "Replace" }).isEnabled()).toBe(true);
     });
   });
 

@@ -17,6 +17,8 @@ const personMessages = i18n.define({
         "The program loses all access at once, and work in the background with this service account stops. An email scheduled with it is not sent and goes back to the drafts. Its name stays in the history.",
       notManager: "This sign-in cannot change your service accounts. Sign in to Cloud in the browser yourself.",
       gone: "This service account or its key no longer exists.",
+      deleted: "This service account no longer exists",
+      deletedText: "It was deleted in the meantime, and its key no longer works.",
       appMissing: "Cloud does not answer at the moment. Try again shortly.",
 
       ownGroup: "Only where you add them",
@@ -54,6 +56,8 @@ const personMessages = i18n.define({
         "Das Programm verliert sofort jeden Zugriff, und Arbeit im Hintergrund mit diesem Dienstkonto endet. Eine damit geplante E-Mail wird nicht gesendet und kommt zurück in die Entwürfe. Im Verlauf bleibt der Name stehen.",
       notManager: "Mit dieser Anmeldung kannst du deine Dienstkonten nicht ändern. Melde dich selbst im Browser bei Cloud an.",
       gone: "Dieses Dienstkonto oder seinen Schlüssel gibt es nicht mehr.",
+      deleted: "Dieses Dienstkonto gibt es nicht mehr",
+      deletedText: "Es wurde inzwischen gelöscht, und sein Schlüssel gilt nicht mehr.",
       appMissing: "Cloud antwortet gerade nicht. Versuche es gleich noch einmal.",
 
       ownGroup: "Nur, wo du sie hinzufügst",

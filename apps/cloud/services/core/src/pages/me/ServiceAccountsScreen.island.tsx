@@ -2,7 +2,7 @@ import { usePersonServiceAccounts } from "@k2b/cloud/account/service-accounts";
 import { Button, Pane } from "@k2b/ui/v2";
 import { type ComponentProps, Show } from "solid-js";
 import AccountWorkspace, { useAccountMessages } from "./AccountWorkspace";
-import { signInAgain, takeReturnIntent } from "./confirm-identity";
+import { readReturnIntent, signInAgain } from "./confirm-identity";
 
 /** Back from signing in again: the dialog for the account opens with what the person had entered. */
 const RETURN = { key: "continue", value: "service-account" };
@@ -20,8 +20,8 @@ export default function ServiceAccountsScreen(
     now: props.now,
     timeZone: props.timeZone,
     mayCreate: props.mayCreate,
-    signInAgain: (drafts) => signInAgain(RETURN, drafts),
-    takeDraft: () => takeReturnIntent(RETURN),
+    signInAgain: (draft) => signInAgain(RETURN, draft),
+    returned: () => readReturnIntent(RETURN),
   });
   const primary = () => {
     const create = accounts.create();
