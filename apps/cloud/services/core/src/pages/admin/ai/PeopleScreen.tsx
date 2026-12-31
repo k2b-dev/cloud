@@ -307,7 +307,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               columns={[
                 {
                   title: t().account,
-                  width: { min: 180, default: 240 },
+                  width: { min: 180, default: 210 },
                   // slot for #4208/#4223 (DP): Column avatar of the account (it replaces the Avatar in the cell)
                   sort: sorted("label"),
                   cell: (row) => (
@@ -324,7 +324,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                   sort: sorted("cost"),
                   cell: (row) => amount(row.cost),
                 },
-                { title: t().current, width: { min: 240, default: 300 }, drop: true, cell: (row) => <Allowance row={row} /> },
+                { title: t().current, width: { min: 240, default: 286 }, drop: true, cell: (row) => <Allowance row={row} /> },
                 {
                   title: t().lastUsed,
                   width: { min: 130, default: 150 },
@@ -332,7 +332,13 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                   sort: sorted("lastUsed"),
                   cell: (row) => (row.lastUsed ? date(row.lastUsed) : "—"),
                 },
-                { title: t().tokens, drop: true, align: "end", cell: (row) => `${n(row.input)} / ${n(row.output)}` },
+                {
+                  title: t().tokens,
+                  width: { min: 130, default: 199 },
+                  drop: true,
+                  align: "end",
+                  cell: (row) => `${n(row.input)} / ${n(row.output)}`,
+                },
               ]}
             />
           </Section>

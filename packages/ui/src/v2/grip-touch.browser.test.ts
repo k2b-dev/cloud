@@ -7,8 +7,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-grips.client";
 
 // On a touch screen a column grip stays visible (#4291) with a 42 × 46 px target from the first press.
-// The column title stays sortable beside it. A focus in the head shows the
-// grips as a pointer on it does. Fixture: test/v2-grips.client.tsx (a table with two column grips) in a 1400 px window,
+// The column title stays sortable beside it. A focus shows the line it is on
+// and no other. Fixture: test/v2-grips.client.tsx (a table with two column grips) in a 1400 px window,
 // a tablet held across: below 768 px the column grips leave (the table's columns follow their pane). Chromium and
 // WebKit.
 
@@ -42,10 +42,12 @@ const withPage = async (run: (page: Page) => Promise<void>, touch: boolean) => {
   }
 };
 
-/** Whether each column grip shows (its opacity). */
+/** Whether each column grip shows its line. */
 const shown = (page: Page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".k2-table thead .k2-cgrip")].map((grip) => getComputedStyle(grip).opacity === "1"),
+    [...document.querySelectorAll<HTMLElement>(".k2-table thead .k2-cgrip")].map(
+      (grip) => getComputedStyle(grip, "::before").backgroundColor !== "rgba(0, 0, 0, 0)",
+    ),
   );
 
 test("touch: both sides of each 42 × 46 grip work from the first press, including after a tap elsewhere", async () => {
@@ -76,11 +78,11 @@ test("touch: both sides of each 42 × 46 grip work from the first press, includi
   }, true);
 });
 
-test("a focus in the head shows every grip of it, as a pointer on the head does", async () => {
+test("a focus shows the line it is on, and no other", async () => {
   await withPage(async (page) => {
     expect(await shown(page)).toEqual([false, false]);
     await page.locator('.k2-cgrip[aria-label="Betreff"]').focus();
     await settled(page);
-    expect(await shown(page)).toEqual([true, true]);
+    expect(await shown(page)).toEqual([true, false]);
   }, false);
 });

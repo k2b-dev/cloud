@@ -138,18 +138,27 @@ export default function SqlScreen(props: SqlScreenProps) {
     if (c.state().kind === "empty" && band().kind === "neutral") return undefined;
     return band().title && band().message !== band().title ? `${band().title} · ${band().message}` : (band().title ?? band().message);
   };
-  const columns = createMemo(() =>
-    (result()?.columns ?? []).map((column, index) => ({
-      title: column.name,
-      width: { min: 78, default: Math.min(320, Math.max(120, column.name.length * 9 + 40)) },
-      align: NUMERIC.test(column.type.replace(/^Nullable\((.*)\)$/, "$1")) ? ("end" as const) : ("start" as const),
-      // The console shows what the query returned, so numbers keep their raw digits (IDs, years, ports).
-      cell: (row: unknown[]) => {
-        const value = row[index];
-        return value === null || value === undefined ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value);
-      },
-    })),
-  );
+  // The console shows what the query returned, so numbers keep their raw digits (IDs, years, ports).
+  const cellText = (value: unknown) =>
+    value === null || value === undefined ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value);
+  const columns = createMemo(() => {
+    const { columns: list, rows } = result() ?? { columns: [], rows: [] };
+    // A column is as wide as its name and its longest value ask for. The values stop at an even share of the room beside
+    // the navigator (815 px in a window of 1440), so long ones do not push the last columns out of sight.
+    const share = Math.floor(815 / list.length);
+    return list.map((column, index) => {
+      const numeric = NUMERIC.test(column.type.replace(/^Nullable\((.*)\)$/, "$1"));
+      const longest = rows.reduce((length, row) => Math.max(length, cellText(row[index]).length), 0);
+      // figures of equal width are wider than letters
+      const values = Math.min(share, Math.ceil(longest * (numeric ? 9 : 7.5) + 32));
+      return {
+        title: column.name,
+        width: { min: 78, default: Math.max(120, Math.min(320, column.name.length * 9 + 40), values) },
+        align: numeric ? ("end" as const) : ("start" as const),
+        cell: (row: unknown[]) => cellText(row[index]),
+      };
+    });
+  });
   let editor: HTMLTextAreaElement | undefined;
   const focusEditor = () => editor?.focus({ preventScroll: true });
   const insert = (field: string) => {

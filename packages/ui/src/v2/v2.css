@@ -4901,13 +4901,15 @@
   /* the ground of the head; a sorted or filtered head and a held first column stand on it too */
   --k2-head-ground: var(--k2-n50);
   width: 100%;
+  /* the least the columns need together (table-distribution.ts): a place narrower than that scrolls sideways */
+  min-width: max(100%, var(--k2-table-least, 0px));
   border-collapse: separate;
   border-spacing: 0;
   table-layout: fixed;
 }
 /* A head that spans all columns still counts one that the width hides, and a table gives a counted column without cells
    its share of the width. For each column that can leave stands one at the end without a width to see, shown while it is
-   gone (`columnRules`, `tableRules`), so the span ends with the last visible column. WebKit takes a width of 0 for none
+   gone (`tableRules`), so the span ends with the last visible column. WebKit takes a width of 0 for none
    and gives the column a share after all. */
 .k2-ui .k2-table > colgroup > [data-spare] {
   display: none;
@@ -4931,6 +4933,9 @@
   background-image: linear-gradient(var(--k2-table-line), var(--k2-table-line));
   background-repeat: no-repeat;
   background-size: 1px 100%;
+}
+.k2-ui .k2-table:dir(rtl) > :where(thead, tbody) > tr > :where(th, td) {
+  background-position: right;
 }
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + th,
 .k2-ui .k2-table > :where(thead, tbody) > tr > [data-select] + td,
@@ -5965,19 +5970,6 @@
 .k2-ui .k2-scroll > .k2-table-scroll[data-virtual] {
   flex: none;
   overflow: visible;
-}
-.k2-ui .k2-table[data-grid] {
-  width: max-content;
-  min-width: 100%;
-}
-/* a column takes the rest of the row (Column rest): the table spans its place and never goes below every width
-   together (set by the table), so it scrolls sideways instead of squeezing a column */
-.k2-ui .k2-table[data-rest] {
-  --k2-table-least: 0px;
-  /* without columns that drop, the narrow pane's least is the same (set by the table otherwise) */
-  --k2-table-least-narrow: var(--k2-table-least);
-  width: 100%;
-  min-width: max(100%, var(--k2-table-least));
 }
 .k2-ui .k2-table[data-grid] th {
   overflow: visible;
@@ -7057,11 +7049,12 @@
 
 /* Table widths are container-relative, including on the server's first paint. The head and the sticky group
    below it use the same height. A coarse pointer gets the entire 42 × 46 target on its first touch. */
-.k2-ui .k2-table-scroll[data-layout] {
+.k2-ui .k2-table-scroll:is([data-layout], [data-shares]) {
   container: k2-columns / inline-size;
 }
-.k2-ui .k2-table[data-layout] {
-  width: 100%;
+/* A container does not ask for room by itself. Where the place takes its width from the table, the columns' own counts. */
+.k2-ui .k2-table-scroll[data-shares] {
+  contain-intrinsic-inline-size: var(--k2-table-own);
 }
 .k2-ui .k2-table > thead:not([data-hidden]) > tr > :is(th, td[data-row-menu]) {
   height: var(--k2-table-head, var(--k2-h-columns));
@@ -7070,43 +7063,50 @@
   -webkit-touch-callout: none;
 }
 .k2-ui .k2-table[data-layout] .k2-th-sort {
-  display: inline-flex;
-  align-items: center;
-  max-width: 100%;
   min-height: calc(var(--k2-table-head, var(--k2-h-columns)) - 2px);
-}
-.k2-ui .k2-table[data-layout] .k2-th-sort > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .k2-ui .k2-table[data-layout] .k2-th-sort:focus-visible {
   outline-offset: -2px;
 }
+/* A heading ends with "…" in its own column, however narrow a line makes it. */
+.k2-ui .k2-table th:not([data-filter]) > :is(.k2-th-sort, .k2-th-title) {
+  display: inline-flex;
+  align-items: center;
+  max-width: calc(100% - var(--k2-th-lock, 0px) - var(--k2-th-arrow, 0px));
+  vertical-align: middle;
+}
+.k2-ui .k2-table th:not([data-filter]) > .k2-th-title,
+.k2-ui .k2-table th:not([data-filter]) > .k2-th-sort > span {
+  display: inline-block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The line between two headings moves the columns beside it: 13 px react, the line in their middle. It lies under a held
+   first column, and over everything while it is dragged. A finger that moves down the page scrolls it. */
 .k2-ui .k2-cgrip {
-  --k2-dot: var(--k2-n500);
+  --k2-grip-size: 13px;
+  --k2-grip-start: 6px;
+  --k2-grip-ink: var(--k2-blue);
+  /* the table says so where a column beside the line has left (table-distribution.ts) */
+  display: var(--k2-grip-show, block);
   position: absolute;
-  inset-inline-start: -9px;
+  inset-inline-end: calc(var(--k2-grip-start) - var(--k2-grip-size));
   top: 0;
-  bottom: 0;
-  width: 18px;
-  z-index: 4;
+  /* the head's lower border is part of it */
+  bottom: -1px;
+  width: var(--k2-grip-size);
+  z-index: 2;
   cursor: col-resize;
-  touch-action: none;
+  touch-action: pan-y;
   outline: none;
-  opacity: 0;
 }
-.k2-ui .k2-cgrip[data-pair] {
-  inset-inline: auto -9px;
-}
-.k2-ui .k2-cgrip:is(:focus-visible, :active, [data-dragging]),
-.k2-ui .k2-table thead[data-focused] .k2-cgrip {
-  opacity: 1;
-}
-@media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-cgrip:hover,
-  .k2-ui .k2-table thead:hover .k2-cgrip {
-    opacity: 1;
-  }
+.k2-ui .k2-cgrip::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--k2-grip-start);
+  width: 2px;
+  pointer-events: none;
 }
 @media (hover: none), (any-pointer: coarse) {
   .k2-ui .k2-table:has(> thead .k2-cgrip, > thead .k2-th-filter) {
@@ -7122,38 +7122,39 @@
     font-size: 18px;
   }
   .k2-ui .k2-cgrip {
-    opacity: 1;
-    width: 42px;
-    height: 46px;
-    inset-inline-start: -21px;
+    --k2-grip-size: 42px;
+    --k2-grip-start: 21px;
   }
-  .k2-ui .k2-cgrip[data-pair] {
-    inset-inline: auto -21px;
+  /* a finger has no hover: a short stronger line says where to drag */
+  .k2-ui .k2-cgrip::before {
+    inset-block: 13px;
+    background: var(--k2-n300);
   }
-  .k2-ui .k2-table[data-layout] th:has(> .k2-cgrip[data-pair]):is([data-align="end"], [data-filter]) {
+  .k2-ui .k2-table[data-layout] th:has(> .k2-cgrip):is([data-align="end"], [data-filter]) {
     padding-inline-end: 22px;
   }
   .k2-ui .k2-table[data-layout] th[data-after-grip]:not([data-align="end"]) {
     padding-inline-start: 22px;
   }
 }
-.k2-ui .k2-cgrip::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 3px;
-  height: 15px;
-  background: radial-gradient(circle, var(--k2-dot) 1.4px, transparent 1.5px) center / 3px 5px repeat-y;
-  pointer-events: none;
-}
-.k2-ui .k2-cgrip:is(:focus-visible, [data-dragging]) {
-  --k2-dot: var(--k2-blue);
-}
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-cgrip:hover {
-    --k2-dot: var(--k2-blue);
+  .k2-ui .k2-cgrip:hover::before {
+    inset-block: 0;
+    background: var(--k2-grip-ink);
   }
+}
+.k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus])::before,
+.k2-ui .k2-cgrip[data-dragging]::before {
+  inset-block: 0;
+  background: var(--k2-grip-ink);
+}
+.k2-ui .k2-cgrip[data-dragging] {
+  z-index: 4;
+}
+/* down the whole table (`columnGrip`) */
+.k2-ui .k2-cgrip[data-dragging]::before {
+  inset-block-end: auto;
+  height: var(--k2-grip-line, 100%);
 }
 .k2-ui .k2-cgrip:focus-visible:not([data-pointer-focus]) {
   outline: 2px solid var(--k2-blue);
@@ -7163,6 +7164,12 @@
 @media (forced-colors: active) {
   .k2-ui .k2-cgrip:focus-visible {
     outline-color: Highlight;
+  }
+  .k2-ui .k2-cgrip {
+    --k2-grip-ink: Highlight;
+  }
+  .k2-ui .k2-cgrip::before {
+    forced-color-adjust: none;
   }
 }
 .k2-ui .k2-table th:has(> .k2-cgrip) {
@@ -22633,11 +22640,6 @@
   .k2-ui .k2-table > colgroup > [data-spare="drop"] {
     display: table-column;
   }
-  /* the columns that drop leave with their widths (their `<col>` too), so the cells after them keep theirs and the
-     table's least is the width of the columns that stay */
-  .k2-ui .k2-table[data-rest] {
-    min-width: max(100%, var(--k2-table-least-narrow));
-  }
   .k2-ui .k2-cells {
     grid-auto-flow: row;
   }
@@ -26575,8 +26577,8 @@
 .k2-ui .k2-table[data-select-row][data-grid] :is(th, td)[data-select] {
   width: 56px;
 }
-/* Stretch only an unshared sort target. Filter buttons and resize grips keep their own areas. */
-.k2-ui .k2-table[data-select-row] th:not([data-filter]) > .k2-th-sort:only-child::after {
+/* Stretch only an unshared sort target. Filter buttons, locks and the line between two columns keep their own areas. */
+.k2-ui .k2-table[data-select-row] th:not([data-filter], :has(> .k2-cell-lock)) > .k2-th-sort::after {
   content: "";
   position: absolute;
   inset: 0;
