@@ -3,10 +3,10 @@ import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
 import type { AccessSubject } from "../server/services/access";
 import { aiBudgetUnits, aiDecimalUnits, hasBillableAiPricing } from "../shared/ai-costs";
-import { chatCountsForPersonSql } from "./agents/chat-access";
 import { type AiAutomationBudget, AiAutomationBudgetError, exhaustedAutomationBudget } from "./automation-budget";
 import { readProviderCost } from "./provider-pricing";
 import { AiQuotaError, aiQuotas } from "./quotas";
+import { aiCallCountsForSql } from "./structured-runs";
 import { AiTurnFailure, AiTurnInferenceLimit } from "./turn-failure";
 import type { AiChatTurnRunConfig, AiModelProfile } from "./types";
 
@@ -138,7 +138,7 @@ export async function beginAiCall(
     const serviceId = context.subject?.type === "service_account" ? context.subject.serviceAccountId : null;
     await db`INSERT INTO ai.inference_calls(id,request_id,user_id,service_account_id,credential_id,model_profile_id,model_id,requested_class,resolved_class,provider_model,kind,task,
       turn_id,turn_attempt,conversation_id,workflow_run_id,step_key,trace_id,app_id,workflow_id,workflow_name,workflow_version,pricing,cost,lease_expires_at,code_id,automation_owner,automation_attempt)
-      VALUES(${id}::uuid,${context.requestId},CASE WHEN ${serviceId}::uuid IS NULL THEN COALESCE(${userId ?? null}::uuid,(SELECT ${chatCountsForPersonSql("chat")} FROM ai.conversations chat WHERE chat.id=${context.conversationId ?? null}::uuid)) ELSE NULL END,
+      VALUES(${id}::uuid,${context.requestId},${serviceId ? sql`NULL::uuid` : aiCallCountsForSql(userId, context.conversationId)},
         ${serviceId}::uuid,${context.credentialId ?? null}::uuid,${profile.id},${profile.modelId},${context.modelRef?.requestedClass ?? null},${context.modelRef?.class ?? null},${profile.model},${context.kind},${context.task},${context.turnId ?? null}::uuid,
         (SELECT attempt FROM ai.turns WHERE id=${context.turnId ?? null}::uuid),${context.conversationId ?? null}::uuid,
         ${context.workflowRunId ?? null}::uuid,${context.stepKey ?? null},${context.traceId ?? null},COALESCE(${workflow?.app ?? context.appId ?? null},(SELECT launched_by_app_id FROM ai.conversations WHERE id=${context.conversationId ?? null}::uuid),'core'),${workflow?.id ?? null}::uuid,${workflow?.name ?? null},${workflow?.revision ?? null},

@@ -236,9 +236,9 @@ the person or the service account that gave it is deleted, and keeps only their 
 turn until a later release, and it can only name a job of the same chat. Core adds both
 columns without reading the tables, and builds no index for them yet.
 
-Only Core writes to these tables. The Assistant reads two columns of `ai.agents` when its page
-opens. If it has a database role of its own,
-[grant it this right](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+Only Core writes to these tables. The Assistant reads four columns of `ai.agents` and two of
+`ai.agent_access` when somebody opens its page or a chat. If it has a database role of its own,
+[grant it these rights](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
 No other application needs rights on these tables.
 
 ### Shared agents
