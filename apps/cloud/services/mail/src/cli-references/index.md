@@ -312,7 +312,7 @@ cld --json mail access set <mailbox-id> --access-id <access-id> --permission adm
 cld mail access revoke <mailbox-id> --access-id <access-id> --yes
 ```
 
-Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` fails when a direct grant already exists; `access set` is the agent-friendly idempotent command. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
+Use exactly one of `--user`, `--group`, `--service-account`, or `--access-id` where supported. `access grant` renews a direct grant at rest and refuses one that counts with `409`; change that one with `access set`, the agent-friendly idempotent command. `access set` also renews a grant at rest, except with `--access-id`: then the grant stays at rest. Effective access can also come from group membership or authenticated-user access, so revoking one direct entry does not necessarily remove every effective permission.
 
 ## Connect a provider and identity
 
@@ -642,7 +642,7 @@ cld --json mail conversation update \
 cld --json mail conversation activity <conversation-id>
 ```
 
-`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Only its owner is offered an account of a person with rights of its own. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
+`conversation users` lists active people and service accounts with rights of their own that have mailbox-wide write/admin access or assigned-only read/write access, including nested local group grants. Each account has `scope: "mailbox" | "assigned"`; platform administrator status alone does not make a user eligible. Code and the account with which an app itself signs in are never listed. An account of a person with rights of its own is listed only when its owner asks, also through a program with all rights of the owner, or when the account itself asks. Changing assignees requires mailbox-wide write/admin access, even for removing yourself.
 
 `conversation update --assignee` replaces the whole set. Repeat the flag or separate usernames, IDs, or `me` with commas; `--unassign` clears the set. Collaboration returns `assignees` in assignment-time order, with user ID breaking ties. Lists and search return `assigneeUserIds` arrays. “Mine” means the current user is in that set.
 
