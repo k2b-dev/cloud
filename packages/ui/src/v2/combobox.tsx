@@ -83,6 +83,8 @@ export const Combobox = (incoming: ComboboxProps) => {
     // one more than the list shows, so it knows whether more match
     limit: () => Math.min(limit() + 1, 50),
     minChars: () => props.minChars ?? 1,
+    // an app may change the typed text, or put another one there
+    text: () => input?.value ?? props.value,
   });
   // the suggestion the text came from, until it is typed on; and the last text taken, which a text no one chose
   // goes back to without `allowCustom`
@@ -100,10 +102,11 @@ export const Combobox = (incoming: ComboboxProps) => {
     editing = false;
     if (custom()) taken = { text: props.value, item: chosen() };
   };
-  // the edit ends without taking the text: it goes back to the last one taken
+  // the edit ends without taking the text: it goes back to the last one taken, and what was searched for the typed one,
+  // found, failed or still under way, is no answer to it
   const back = () => {
     editing = false;
-    found.stop();
+    found.reset();
     const to = taken;
     if (props.value !== to.text || chosen() !== to.item) {
       setChosen(to.item);
@@ -148,7 +151,7 @@ export const Combobox = (incoming: ComboboxProps) => {
   const show = (next: boolean) => {
     // a closing list (Escape, Tab, a press outside) ends the search that waits or loads, its signal aborted, and
     // forgets what it had not found yet
-    if (!next && (found.phase() === "waiting" || found.phase() === "loading")) found.reset();
+    if (!next) found.cancel();
     // a list opened again (the arrows) after such an end loads for the text at once, so it opens
     const text = props.value.trim();
     if (next && found.phase() === "idle" && text.length >= (props.minChars ?? 1)) found.run(text);
@@ -203,7 +206,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         if (details?.reason !== "item-press") return;
         const item = found.items().find((each) => each.value === value);
         if (!item) return;
-        found.stop();
+        found.cancel();
         take(item.label, item);
       },
       disabled: props.disabled,

@@ -150,8 +150,11 @@ export const Lookup = (incoming: LookupProps) => {
     (rows.find((row) => row.tabIndex === 0) ?? rows[0])?.focus();
   };
   // A person wants from the search into a list that still answers an earlier text: the focus goes there with the answer,
-  // unless they do something else first.
+  // unless they do something else first: another key, new text, a press in the search, or the focus leaves it.
   let wanted = false;
+  const stay = () => {
+    wanted = false;
+  };
   const follow = () => {
     ask();
     wanted = true;
@@ -298,9 +301,11 @@ export const Lookup = (incoming: LookupProps) => {
           value={query()}
           onInput={(event) => {
             setReview(false);
-            wanted = false;
+            stay();
             search(event.currentTarget.value);
           }}
+          onPointerDown={stay}
+          onBlur={stay}
           // on the element itself, so a key that is used up goes no further
           on:keydown={(event) => {
             // keys of an input method's composition stay with the text being composed
@@ -313,7 +318,7 @@ export const Lookup = (incoming: LookupProps) => {
             } else if (event.key === "Enter") enter(event);
             // on the way into the list Space is no letter
             else if (event.key === " " && wanted) event.preventDefault();
-            else wanted = false;
+            else stay();
           }}
         />
       </div>

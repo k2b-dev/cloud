@@ -30,6 +30,8 @@ export const useLookupSearch = (options: {
   load: () => LookupLoad;
   limit: () => number;
   minChars: () => number;
+  /** The text that the field shows now; by default the last one searched for. */
+  text?: () => string;
   /** Every list a search brings, before it shows. */
   onItems?: (items: readonly LookupItem[]) => void;
   /** A press is on a row (`watchRows`): what the list shows waits until it is over. */
@@ -43,8 +45,6 @@ export const useLookupSearch = (options: {
   const [loadedFor, setLoadedFor] = createSignal("");
   const [answered, setAnswered] = createSignal(false);
 
-  /** The text of the last search, asked or still waiting. */
-  let wanted = "";
   let running: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +58,6 @@ export const useLookupSearch = (options: {
 
   const run = (text: string) => {
     stop();
-    wanted = text;
     const controller = new AbortController();
     running = controller;
     setPhase("loading");
@@ -101,8 +100,7 @@ export const useLookupSearch = (options: {
       return;
     }
     setPhase("waiting");
-    wanted = text.trim();
-    timer = setTimeout(() => run(wanted), lookupTiming.debounce);
+    timer = setTimeout(() => run(text.trim()), lookupTiming.debounce);
   };
   /** Ends what waits or loads and forgets the matches, such as when the field is emptied. */
   const reset = () => {
@@ -112,13 +110,20 @@ export const useLookupSearch = (options: {
     setItems([]);
     setPhase("idle");
   };
+  /** Ends what waits or loads, and only that: an answer or a failure stays. */
+  const cancel = () => {
+    if (underWay(phase())) reset();
+  };
   const now = () => ({ phase: phase(), slow: slow(), items: items(), counts: counts(), loadedFor: loadedFor(), answered: answered() });
   const seen = createMemo((before: ReturnType<typeof now>) => (options.held() ? before : now()), untrack(now));
   /** The list does not answer the typed text yet: its search waits or loads, or the answer waits for the end of a press. */
   const behind = createMemo(() => underWay(phase()) || underWay(seen().phase) || seen().items !== items());
-  /** Asks for the typed text at once, without the rest of the pause and also after a failure. */
+  /** Asks for the text in the field at once, without the rest of the pause and also after a failure. */
   const ask = () => {
-    if (phase() === "waiting" || phase() === "error") run(wanted);
+    if (phase() !== "waiting" && phase() !== "error") return;
+    const text = (options.text?.() ?? query()).trim();
+    if (text.length < options.minChars()) search(text);
+    else run(text);
   };
   /**
    * Enter in the search field, the same in every field: it never chooses from a list that is `behind`. It asks for the typed
@@ -151,7 +156,7 @@ export const useLookupSearch = (options: {
     enter,
     run,
     search,
-    stop,
+    cancel,
     reset,
   };
 };

@@ -7,19 +7,27 @@ import { Button, Combobox, Dialog, Field, Lookup, type LookupLoad, Pane, Select,
 // one than for "mar". Every search stands in `loads` with the time it was asked at; the next one of `waits` says after how many
 // milliseconds it answers, and without one the test answers it. A search answers also when the field no longer waits for it, as
 // a slow server does. `changes` holds every `onChange` of the application, and `sent` and `closed` count what the form and
-// the dialog did. `reset` forgets all of it, and what is chosen.
+// the dialog did. `reset` forgets all of it, and what is chosen. `put` is the application that changes the text of a Combobox.
 
 export type Part = "custom" | "only" | "lookup" | "one" | "select" | "several";
 type Load = { query: string; at: number; aborted: boolean; answer: () => void; fail: () => void };
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __late: { loads: Load[]; waits: (number | "fail")[]; changes: string[]; sent: number; closed: number; reset: () => void };
+    __late: {
+      loads: Load[];
+      waits: (number | "fail")[];
+      changes: string[];
+      sent: number;
+      closed: number;
+      reset: () => void;
+      put: (text: string) => void;
+    };
   }
 }
 
 const NAMES = ["Alma Berg", "Mara Brandt", "Marc Ebert", "Marta Falk", "Martin Haas", "Norma Kern", "Otto Lang"];
-window.__late = { loads: [], waits: [], changes: [], sent: 0, closed: 0, reset: () => {} };
+window.__late = { loads: [], waits: [], changes: [], sent: 0, closed: 0, reset: () => {}, put: () => {} };
 const late = window.__late;
 const load: LookupLoad = (query, { signal, limit }) =>
   new Promise((done, fail) => {
@@ -48,6 +56,7 @@ const Fields = (props: { part: Part }) => {
     setChosen([]);
     Object.assign(late, { loads: [], waits: [], changes: [], sent: 0, closed: 0 });
   };
+  late.put = setText;
   const typed = (next: string, item?: { value: string }) => {
     late.changes.push(`${next}|${item?.value ?? ""}`);
     setText(next);

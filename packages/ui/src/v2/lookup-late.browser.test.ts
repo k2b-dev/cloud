@@ -353,6 +353,136 @@ for (const part of ["lookup", "one"] as const)
     });
   }, 30_000);
 
+for (const part of ["lookup", "one"] as const)
+  test(`${part}: the focus stays in the search for whoever is back there before the answer to the arrow down`, async () => {
+    await withPage(part, 1440, async (page) => {
+      const places = { elsewhere: page.getByRole("button", { name: "Add" }), search: input(page) };
+      for (const way of [["elsewhere", "search"], ["search"]] as const) {
+        await start(page, part);
+        await type(page, part, "r");
+        for (const place of way) await places[place].click();
+        await end(page, "mar");
+        expect({ way, focused: await input(page).evaluate((element) => element === document.activeElement) }).toEqual({
+          way,
+          focused: true,
+        });
+        await press(page, "End");
+        await letters(page, "tin");
+        await press(page, "Enter");
+        expect({ way, text: await input(page).inputValue(), ...(await seen(page)) }).toEqual({
+          way,
+          text: "martin",
+          asked: ["mar", "martin"],
+          changes: [],
+          sent: 0,
+          closed: 0,
+        });
+      }
+      // whoever leaves the search stays where they went
+      await start(page, part);
+      await type(page, part, "r");
+      await page.getByRole("button", { name: "Add" }).focus();
+      await end(page, "mar");
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Add");
+    });
+  }, 30_000);
+
+/** The person switches to another window for five seconds: the browser takes the focus from the field and gives it back. */
+const away = async (page: Page) => {
+  await input(page).evaluate((element) => {
+    document.hasFocus = () => false;
+    element.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+  });
+  await pass(page, 5000);
+  await input(page).evaluate((element) => {
+    document.hasFocus = () => true;
+    element.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: null }));
+  });
+};
+
+for (const part of PARTS)
+  test(`${part}: another window during a search leaves no list that is busy for ever, and Enter asks for no text that is gone`, async () => {
+    for (const pause of [50, PAUSE + 100])
+      await withPage(part, 1440, async (page) => {
+        await start(page, part);
+        await letters(page, "r");
+        await pass(page, pause);
+        await away(page);
+        const { asked } = await seen(page);
+        for (const query of new Set(asked)) await end(page, query);
+        expect({ pause, busy: await page.locator('[role="listbox"][aria-busy="true"]').count() }).toEqual({ pause, busy: 0 });
+        if (part !== "only") {
+          expect({ pause, text: await input(page).inputValue(), asked }).toEqual({ pause, text: "mar", asked: ["mar"] });
+          return;
+        }
+        // the text went back to the last one taken, so nothing on screen is a match for it
+        expect({ pause, text: await input(page).inputValue(), rows: await rows(page) }).toEqual({ pause, text: "", rows: [] });
+        await press(page, "Enter");
+        await press(page, "ArrowDown");
+        await press(page, "Enter");
+        await pass(page, 1000);
+        expect({ pause, asked: (await seen(page)).asked, chosen: await chosen(page) }).toEqual({ pause, asked, chosen: [] });
+        // typing goes on as before
+        await letters(page, "mar");
+        await press(page, "Enter");
+        await end(page, "mar");
+        await press(page, "ArrowDown");
+        await press(page, "Enter");
+        expect({ pause, chosen: await chosen(page) }).toEqual({ pause, chosen: ["Mara Brandt"] });
+      });
+  }, 30_000);
+
+for (const way of ["Escape", "leave"] as const)
+  test(`only: after a failed search and ${way === "Escape" ? "Escape" : "a way out of the field"}, the list opens for the text that is back`, async () => {
+    await withPage("only", 1440, async (page) => {
+      await start(page, "only");
+      await input(page).fill("Norma Kern");
+      await press(page, "Enter");
+      await end(page, "Norma Kern");
+      await press(page, "Enter");
+      expect(await chosen(page)).toEqual(["Norma Kern"]);
+      await input(page).fill("mar");
+      expect(await busy(page)).toBe("true");
+      await pass(page, PAUSE);
+      await end(page, "mar", "fail");
+      if (way === "Escape") {
+        await press(page, "Escape");
+        await press(page, "Escape");
+      } else {
+        await page.getByRole("button", { name: "Add" }).focus();
+        await input(page).focus();
+      }
+      expect(await input(page).inputValue()).toBe("Norma Kern");
+      await press(page, "ArrowDown");
+      await press(page, "Enter");
+      expect((await seen(page)).asked).toEqual(["Norma Kern", "mar", "Norma Kern"]);
+      await end(page, "Norma Kern");
+      expect(await rows(page)).toEqual(["Norma Kern"]);
+    });
+  }, 30_000);
+
+test("only: Enter asks for the text in the field, also when the application changed it", async () => {
+  await withPage("only", 1440, async (page) => {
+    for (const how of ["waiting", "failed"] as const) {
+      await start(page, "only");
+      await letters(page, "r");
+      if (how === "failed") {
+        await pass(page, PAUSE);
+        await end(page, "mar", "fail");
+      }
+      await page.evaluate(() => window.__late.put("Otto Lang"));
+      await press(page, "Enter");
+      expect({ how, asked: (await seen(page)).asked.at(-1), chosen: await chosen(page) }).toEqual({ how, asked: "Otto Lang", chosen: [] });
+      await page.evaluate(() => window.__late.put(""));
+      await end(page, "Otto Lang", "fail");
+      const { asked } = await seen(page);
+      // an empty field has nothing to search for
+      await press(page, "Enter");
+      expect({ how, asked: (await seen(page)).asked, rows: await rows(page) }).toEqual({ how, asked, rows: [] });
+    }
+  });
+}, 30_000);
+
 for (const width of [1440, 390])
   for (const part of PARTS)
     test(`${part}, ${width} px: a press on a row takes this row, also while the search waits and loads`, async () => {
