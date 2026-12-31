@@ -3161,11 +3161,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     else if (rowKey.startsWith(MORE_ROW)) loadMore({ parent: rowKey === MORE_ROW ? null : rowKey.slice(MORE_ROW.length) }, true);
     else event.currentTarget.querySelector<HTMLElement>(".k2-row-open")?.click();
   };
+  // one answer for every list of columns, so an app that builds its columns anew with each state keeps a rest that runs
+  const hasActions = createMemo(() => columns().some(holdsActions));
   // A press that begins in a cell of actions or on the "…" and ends on another cell gives its click to the row.
   let pressedAction = false;
   createEffect(() => {
     const element = tableRoot();
-    if (!element || !(menuColumn() || columns().some(holdsActions))) return;
+    if (!element || !(menuColumn() || hasActions())) return;
     const pressing = (event: PointerEvent) => {
       const cell = event.target instanceof Element ? event.target.closest("td[data-actions], td[data-row-menu]:has(> button)") : null;
       pressedAction = cell !== null;
@@ -3175,7 +3177,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   });
   createEffect(() => {
     const element = tableRoot();
-    if (element && columns().some(holdsActions)) onCleanup(restPresses(element));
+    if (element && hasActions()) onCleanup(restPresses(element));
   });
   const selected = (row: T, index: number) => selection()?.selected.includes(key(row, index)) ?? false;
   // A click anywhere on a row that opens something opens it, unless it was meant for a control in the row.

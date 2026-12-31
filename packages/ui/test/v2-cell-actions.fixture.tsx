@@ -31,6 +31,8 @@ export type CellsLook = {
   /** Height of the rows: 40 px with one line, 44 with a mark, 52 with two lines. */
   row?: 40 | 44 | 52;
   count?: number;
+  /** The app builds its columns anew with every state. */
+  rebuilt?: boolean;
   /** Without a column of actions, to compare the speed. */
   bare?: boolean;
   initial?: TableLayoutValue;
@@ -198,7 +200,7 @@ export const CellsFixture = (props: CellsLook) => {
       label="Orders"
       rows={extra.none ? [] : rows()}
       rowKey={(row) => row.id}
-      columns={all}
+      columns={props.rebuilt && status() ? all.map((column) => ({ ...column })) : all}
       open={open}
       menu={menu}
       phone={phone}

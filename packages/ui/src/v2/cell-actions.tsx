@@ -1,9 +1,8 @@
+import { Link } from "@k2b/ssr/nav";
 import { createComputed, createMemo, Index, on, onCleanup, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import { announce } from "./announce";
 import { useCellActionMessages } from "./cell-action-messages";
 import type { Column } from "./content";
-import { linkOr } from "./link";
 import { Icon } from "./marks";
 import { tipText } from "./tips";
 import type { ColumnWidth, OnNavigate } from "./types";
@@ -186,36 +185,60 @@ export const ActionCell = <T,>(props: { column: ActionsColumn<T>; row: () => T }
     waits = undefined;
   });
 
+  const face = (part: () => Part) => (
+    <>
+      <Icon name={part().icon} />
+      <Show when={words()}>
+        <span class="k2-act-word">{part().text}</span>
+        <Show when={part().back}>{(back) => <Icon name={back()} />}</Show>
+      </Show>
+    </>
+  );
+
   return (
     <span class="k2-acts" ref={root} data-form={words() ? "words" : "symbols"}>
       <Index each={parts()}>
         {(part, index) => (
           <Show when={part()} fallback={<span />}>
             {(part) => (
-              <Dynamic
-                component={linkOr(part().href, "button")}
-                class="k2-act"
-                type={part().href === undefined ? "button" : undefined}
-                href={part().href}
-                onNavigate={part().onNavigate}
-                onClick={() => press(index, part())}
-                data-state={part().state === "ready" ? undefined : part().state}
-                data-live={isLive(part()) ? "" : undefined}
-                data-danger={part().danger ? "" : undefined}
-                aria-label={`${part().says}: ${name()}`}
-                aria-disabled={isLive(part()) ? undefined : "true"}
-                aria-busy={part().state === "running" ? "true" : undefined}
-                aria-pressed={part().pressed}
-                aria-description={part().reason}
-                data-k2-tip={tipText(part().tip)}
-                data-k2-slot={`act-${index}`}
+              <Show
+                when={part().href}
+                fallback={
+                  // written out, not `linkOr`: a long list draws dozens of these while it scrolls
+                  <button
+                    type="button"
+                    class="k2-act"
+                    onClick={() => press(index, part())}
+                    data-state={part().state === "ready" ? undefined : part().state}
+                    data-live={isLive(part()) ? "" : undefined}
+                    data-danger={part().danger ? "" : undefined}
+                    aria-label={`${part().says}: ${name()}`}
+                    aria-disabled={isLive(part()) ? undefined : "true"}
+                    aria-busy={part().state === "running" ? "true" : undefined}
+                    aria-pressed={part().pressed}
+                    aria-description={part().reason}
+                    data-k2-tip={tipText(part().tip)}
+                    data-k2-slot={`act-${index}`}
+                  >
+                    {face(part)}
+                  </button>
+                }
               >
-                <Icon name={part().icon} />
-                <Show when={words()}>
-                  <span class="k2-act-word">{part().text}</span>
-                  <Show when={part().back}>{(back) => <Icon name={back()} />}</Show>
-                </Show>
-              </Dynamic>
+                {(href) => (
+                  <Link
+                    class="k2-act"
+                    href={href()}
+                    onNavigate={part().onNavigate}
+                    data-live=""
+                    data-danger={part().danger ? "" : undefined}
+                    aria-label={`${part().says}: ${name()}`}
+                    data-k2-tip={tipText(part().tip)}
+                    data-k2-slot={`act-${index}`}
+                  >
+                    {face(part)}
+                  </Link>
+                )}
+              </Show>
             )}
           </Show>
         )}

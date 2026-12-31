@@ -164,6 +164,13 @@ test("a refetch that draws the rows again does not end the rest", () =>
     expect(await log(page)).toEqual(["approve o1"]);
   }));
 
+for (const delay of [-1, 50])
+  test(`columns that are built anew with every state do not end the rest, ${delay < 0 ? "with the answer at once" : "with an answer after 50 ms"}`, () =>
+    within({ delay, rebuilt: true }, async (page) => {
+      await hurry(page, await place(page, "Oak shelf"), 24);
+      expect(await log(page)).toEqual(["approve o1"]);
+    }));
+
 test("a row that somebody else takes away does not hand a click to the next one", () =>
   within({}, async (page) => {
     const { x, y } = await place(page, "Oak shelf");
