@@ -63,6 +63,7 @@ const due = new Set<HTMLElement>();
 /** Follows the size of a table and its place. `rows` measures once more, after the rows changed. */
 export const watchTableRoom = (place: HTMLElement) => {
   const parts = [place, ...place.querySelectorAll(":scope > .k2-table")];
+  let frame = 0;
   if (typeof ResizeObserver !== "undefined") {
     // in the next frame: a table that gives up its area inside this delivery changes sizes that then stay undelivered
     sizes ??= new ResizeObserver((entries) => {
@@ -78,14 +79,21 @@ export const watchTableRoom = (place: HTMLElement) => {
         measure(places);
       });
     });
-    for (const part of parts) {
-      watched.set(part, place);
-      sizes.observe(part);
-    }
+    // after the first delivery: another table of the page puts its phone rows in there, which moves this one, and a box that
+    // is seen for the first time in the same delivery stays undelivered
+    frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        for (const part of parts) {
+          watched.set(part, place);
+          sizes?.observe(part);
+        }
+      });
+    });
   }
   return {
     rows: () => measure([place]),
     stop: () => {
+      cancelAnimationFrame(frame);
       for (const part of parts) {
         watched.delete(part);
         sizes?.unobserve(part);
