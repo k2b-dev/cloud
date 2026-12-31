@@ -250,6 +250,13 @@ export const storedPersonChatAccessSql = (
 };
 
 /**
+ * The account of a stored person is still there but does not count now, because it is locked or expired. It can count again,
+ * so work that must not get lost waits. For a deleted person it is false.
+ */
+export const storedPersonRestsSql = (userId: SQLQuery): SQLQuery =>
+  sql`EXISTS (SELECT 1 FROM auth.users resting_person WHERE resting_person.id = ${userId} AND NOT ${personCounts(sql`resting_person.id`)})`;
+
+/**
  * The person for whom a chat counts in usage, limits and reports, as an SQL value, or `NULL` for nobody: the person of a
  * personal agent, the one person of a private chat, and the person who started a chat without an agent. The chat of a team
  * counts for nobody, and neither does one that an account started.
