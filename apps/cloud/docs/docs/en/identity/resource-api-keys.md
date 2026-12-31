@@ -550,9 +550,11 @@ only a part of its keys. The object then works as usual. So tell people in your 
 at the object.**
 
 If `objects` throws or says nothing to the database for five seconds during the deletion, only
-the accounts of this one transaction stay. Cloud goes on with the others and tries these again
-after 10 minutes. After three such failures it leaves the rest for then, too. Your application
-goes on, and its log says why.
+the accounts of this one transaction stay for the next pass, and Cloud goes on with the others.
+After three such failures under one old `type`, the other accounts under this old `type` stay for
+the next pass, too. Accounts under another old `type` still end in this pass. Passes follow a
+fixed beat of 10 minutes, and a failure does not start it anew, so the next pass can begin soon
+after it. Your application goes on, and its log says why.
 
 **Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
 `resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if

@@ -43,11 +43,12 @@ const LOOKUP_IDLE_MS = 5_000;
 const DELETION_IDLE_MS = 1_000;
 const ATTEMPTS = 20;
 const PAUSE_MS = 500;
-/** So a pass ends soon if nothing works, for example because a right is missing or the application hangs. */
+/** Under one old name. A pass gives up there soon if nothing works, for example because a right is missing. */
 const FAILURES_PER_PASS = 3;
 /**
- * Between two passes, and before the first one. An application that says for a moment that its objects are gone, for example
- * because its table is still empty while a backup is restored, has this long to know better. Nobody can undo a deletion.
+ * From the start of one pass to the next, and before the first one. An application that says for a moment that its objects are
+ * gone, for example because its table is still empty while a backup is restored, has this long to know better. Nobody can undo
+ * a deletion.
  */
 const PASS_EVERY_MS = 10 * 60_000;
 const MINUTES = PASS_EVERY_MS / 60_000;
@@ -191,7 +192,7 @@ const endAccounts = async (task: AccountsWithoutObject, stopped: () => boolean):
   // Whoever stops the application knows why it did not finish.
   if (whyNot && !stopped())
     log.warn(
-      `Not all service accounts from before could be ended: ${whyNot}. The application works all the same and tries again in ${MINUTES} minutes`,
+      `Not all service accounts from before could be ended: ${whyNot}. The application works all the same. The next pass tries again, and it can begin soon. If these accounts must stay, stop all containers of the application now`,
       { ...about, left: left.length },
     );
   log.info("Ended service accounts from before whose object no longer exists", {

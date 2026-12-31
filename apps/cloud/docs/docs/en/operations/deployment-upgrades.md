@@ -546,7 +546,8 @@ and needs new keys.
 The last line in the log says how many have ended (`accounts`) and how many are left (`left`). If
 something blocks the deletion or [a grant that only the deletion
 needs](#grant-access-to-separate-database-roles) is missing, the application works all the same.
-Its log says why, and it tries again every 10 minutes. A restart does no harm.
+Its log says why, and it tries again every 10 minutes. A failure does not start this time anew, so
+the next attempt can begin soon after it. A restart does no harm.
 
 If a takeover failed in one container and this container started all the same, it deletes nothing
 before its next start, and its log says why. Another container of the application in which all

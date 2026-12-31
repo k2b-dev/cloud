@@ -679,7 +679,9 @@ suiteFor(
       hooks.before = () => void asked++;
       expect(await logged(pass)).toEqual([
         [
-          expect.stringMatching(/could be ended: the takeover of library\.drawer failed: .*tries again in 10 minutes$/),
+          expect.stringMatching(
+            /could be ended: the takeover of library\.drawer failed: .*The next pass tries again, and it can begin soon\. If .*, stop all containers of the application now$/,
+          ),
           { type: "library.shelf, library.drawer", left: 1 },
         ],
         [DONE, { type: "library.shelf, library.drawer", accounts: 0, left: 1, seconds: expect.any(Number) }],
@@ -882,6 +884,25 @@ suiteFor(
     expect(await existing(accounts)).toBe(0);
   }, 30_000);
 
+  test("three failures under one old name do not keep the accounts under another one", async () => {
+    const accounts = await addMissing(31);
+    const crateId = crypto.randomUUID();
+    const crate = await addAccount(crateId, { at: [LIBRARY, "crate"] });
+    let fails = false;
+    const objects: ServiceAccountsBefore["objects"] = async (tx, ids) => {
+      if (fails && !ids.includes(crateId)) throw new Error("The table of the shelves is locked");
+      return shelvesBefore.objects(tx, ids);
+    };
+    await start(async () => {
+      for (const type of [shelvesBefore.type, "crate"]) await takeOverServiceAccounts(library, "shelf", { type, objects });
+    });
+    fails = true;
+    await pass();
+    expect(await existing(accounts)).toBe(31);
+    expect(await existing([crate])).toBe(0);
+    expect(left.map((task) => task.accounts.length)).toEqual([31]);
+  });
+
   test("an application that hangs holds up neither another application nor people who change access, and loses its transaction", async () => {
     const accounts = await addMissing(1);
     await startLibrary();
@@ -912,7 +933,9 @@ suiteFor(
 
     expect(await hanging).toEqual([
       [
-        expect.stringMatching(/idle-in-transaction timeout \(25P03\).*ran no statement for 5 seconds.*tries again in 10 minutes$/),
+        expect.stringMatching(
+          /idle-in-transaction timeout \(25P03\).*ran no statement for 5 seconds.*The next pass tries again, and it can begin soon\. If .*, stop all containers of the application now$/,
+        ),
         { type: "library.shelf", left: 1 },
       ],
       [DONE, { type: "library.shelf", accounts: 0, left: 1, seconds: expect.any(Number) }],
