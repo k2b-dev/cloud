@@ -2057,9 +2057,9 @@ describe("how long a key works", () => {
     });
   });
 
-  test("a key for a quarter of an hour says its time: where it is shown, in the list, in the dialog and as before", async () => {
+  test.each([desktop, phone])("$name: a key for a quarter of an hour says its time wherever its end is named", async (view) => {
     const server = new Server(usual());
-    await withPage(server, {}, async (tab) => {
+    await withPage(server, { view }, async (tab) => {
       const create = await startNew(tab);
       await choose(tab, create, "15 minutes");
       await create.getByRole("button", { name: "Create", exact: true }).click();
@@ -2067,12 +2067,14 @@ describe("how long a key works", () => {
       await ready.getByText("Key until Mar 10, 2027, 11:15").waitFor();
       expect(sent(server)[0]?.key).toEqual({ expiresAt: "2027-03-10T10:15:00.000Z" });
       await clean(tab);
+      await picture(tab, `validity-short-key-object-${view.name}`);
       await ready.getByRole("button", { name: "Copy" }).click();
       await ready.getByRole("button", { name: "Done" }).click();
       await allClosed(tab);
       await row(tab, "Harbour scale").first().waitFor();
       expect(await line(tab, "Harbour scale")).toContain("Key until Mar 10, 2027, 11:15");
       expect(await line(tab, "Harbour scale")).toContain("Ends today");
+      await picture(tab, `validity-short-key-list-object-${view.name}`);
 
       await openStep(tab, "Harbour scale");
       const replace = dialog(tab, "Replace the API key?");
