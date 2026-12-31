@@ -242,7 +242,8 @@ suite("events of a series that somebody else changed", () => {
         const first = await WAYS[way]!(two, seen, all[3]!, expected);
         const after = await two.numbered();
         const again = await WAYS[way]!(two, seen, all[3]!, expected);
-        expect({ kind, way, first, again: again as object }).toEqual({
+        const answers: unknown = { kind, way, first, again };
+        expect(answers).toEqual({
           kind,
           way,
           first: { status: 200, body: { removed: true, seriesDeleted: false } },
