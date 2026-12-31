@@ -24,7 +24,7 @@ import { apiClient } from "@/api/client";
 import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
 import { repeatSentence, sameRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
-import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
+import { AlreadyThereError, ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { assigneeChoice } from "./item-form/assignee-choice";
 import { createItemDraft, type ItemText } from "./item-form/draft";
@@ -70,6 +70,8 @@ export default function ItemForm(props: ItemFormProps) {
   /** Why the last attempt to save failed; the main action offers another one until the item can be saved. */
   const [failure, setFailure] = createSignal("");
   const [again, setAgain] = createSignal(false);
+  /** What an earlier try created already, with other fields. */
+  const [made, setMade] = createSignal<AlreadyThereError["item"]>();
   /** A sentence under a field goes as soon as someone changes that field. */
   const correct = (...names: (keyof FieldErrors)[]) => {
     if (names.some((name) => errors()[name])) setErrors({});
@@ -148,11 +150,25 @@ export default function ItemForm(props: ItemFormProps) {
       {words}
     </Text>
   );
+  /** What stands there from an earlier try opens in a tab of its own, so nothing that was typed here is lost. */
+  const failureStatus = () => (
+    <>
+      {failureText(failure())}
+      <Show when={made()}>
+        {(item) => (
+          <Button variant="text" icon="external-link" onClick={() => void window.open(item().href, "_blank", "noopener")}>
+            {spaces.calendarOpenTab}
+          </Button>
+        )}
+      </Show>
+    </>
+  );
   const failed = (error: Error) =>
     batch(() => {
       // fetch says with a TypeError that no server answered
       setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
       setAgain(true);
+      if (error instanceof AlreadyThereError) setMade(error.item);
       if (!(error instanceof ChangedMeanwhileError)) return;
       setRefused(REFUSED[error.code]);
       setRefusals((count) => count + 1);
@@ -162,7 +178,6 @@ export default function ItemForm(props: ItemFormProps) {
       Promise.resolve(props.onSubmit(data, abortSignal, changes)),
     onError: failed,
   });
-  let attempt: { input: string; key: string } | undefined;
   let confirming = false;
   const typed = createTypedFields();
   const submit = async () => {
@@ -176,6 +191,7 @@ export default function ItemForm(props: ItemFormProps) {
     setRefused(undefined);
     setErrors({});
     setFailure("");
+    setMade(undefined);
     // A date or time that is none, or a moment without its day or its time, says so at its field.
     if (!typed.check()) {
       setAgain(false);
@@ -199,11 +215,6 @@ export default function ItemForm(props: ItemFormProps) {
     const changes = draft.changes();
     if (changes.title !== undefined) changes.expectedTitle = replaced.title ?? undefined;
     if (changes.description !== undefined) changes.expectedDescription = replaced.description;
-    if (isNew) {
-      const input = JSON.stringify(data);
-      if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
-      data.requestKey = attempt.key;
-    }
     if (props.beforeSubmit) {
       confirming = true;
       try {
@@ -289,7 +300,7 @@ export default function ItemForm(props: ItemFormProps) {
       onOpenChange={(open) => !open && props.onCancel()}
       status={
         failure() ? (
-          <Show when={changedPart()} fallback={failureText(failure())}>
+          <Show when={changedPart()} fallback={failureStatus()}>
             {(part) => (
               <Canvas label={{ title: spaces.title, description: spaces.description, repeat: t.repeat }[part()]}>
                 <ChangedText>{failureText(t.notSaved({ reason: changedNotice(part()) }))}</ChangedText>
