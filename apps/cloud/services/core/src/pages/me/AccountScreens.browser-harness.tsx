@@ -1,9 +1,9 @@
+import { registerGlobalSearchHost } from "@k2b/cloud/browser/testing";
+import GlobalSearchTrigger from "@k2b/cloud/ssr/GlobalSearchTrigger";
+import { createGlobalSearchHost } from "@k2b/cloud/ssr/global-search-host";
 import { LocaleProvider } from "@k2b/ui";
 import { Button, Pane } from "@k2b/ui/v2";
 import { render } from "solid-js/web";
-import { registerGlobalSearchHost } from "../../../../../../../packages/cloud/src/browser/search-bridge";
-import GlobalSearchTrigger from "../../../../../../../packages/cloud/src/ssr/GlobalSearchTrigger";
-import { createGlobalSearchHost } from "../../../../../../../packages/cloud/src/ssr/global-search-host";
 import AccountWorkspace from "./AccountWorkspace";
 import { phones, quietSettings, securityProps, userView } from "./account-screens.fixture";
 import { useProfileActions } from "./profile-actions";

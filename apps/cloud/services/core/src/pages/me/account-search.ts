@@ -101,6 +101,8 @@ export const accountSettingQueries = {
     input: UniversalSearchInputSchema,
     data: UniversalSearchDataSchema,
     openWorld: false,
+    // Code never searches as a person at the browser, so it would only ever get an empty list.
+    code: false,
     universalSearch: {
       lookup: true,
       tags: [{ tag: ACCOUNT_SEARCH_TAG, title: "My account", description: "Find a setting of your account.", aliases: ["profil"] }],

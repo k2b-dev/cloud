@@ -300,11 +300,14 @@ const screens: { path: Path; query?: string; name: string }[] = [
 ];
 
 /** What a setting's place on its page looks like for a person who came from the search. */
-const placeOf = (tab: Page, id: string) =>
-  tab.evaluate((place) => {
-    const found = document.querySelectorAll(`[id="${place}"]`);
+const placeOf = async (tab: Page, id: string) => {
+  await tab.evaluate((place) => {
     location.hash = "";
     location.hash = `#${place}`;
+  }, id);
+  await settled(tab);
+  return tab.evaluate((place) => {
+    const found = document.querySelectorAll(`[id="${place}"]`);
     const box = found[0]?.getBoundingClientRect();
     return {
       count: found.length,
@@ -312,6 +315,7 @@ const placeOf = (tab: Page, id: string) =>
       inView: !!box && box.height > 0 && box.top > -1 && box.top < innerHeight - 40 && box.left >= 0 && box.right <= innerWidth + 1,
     };
   }, id);
+};
 
 describe("the settings of the account in the Cloud search", () => {
   const people: { name: string; user: User; freeIpa?: boolean; requests?: boolean }[] = [
