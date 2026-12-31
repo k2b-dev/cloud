@@ -361,11 +361,18 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         complete: waiting === 0,
       };
     },
-    unsent: (key, { text, attachments }) =>
+    // Only if it holds nothing that the message does not have: what another device added to the same words is no part of it.
+    unsent: (key, { text, attachments, quotes }) =>
       keptMessages(key).some(
         (kept) =>
           kept.text.trim() === text.trim() &&
-          (text.trim() || (attachments.length && attachments.every(({ name }) => kept.lost.includes(name)))),
+          (text.trim() || attachments.length) &&
+          attachments.length <= kept.lost.length &&
+          aiChatAttachments(attachments).every(({ name }) =>
+            // The server adds a number to a name that the chat has already.
+            [name, name.replace(/-\d+(?=\.[^.]*$|$)/, "")].some((known) => kept.lost.includes(known)),
+          ) &&
+          quotes.every(({ messageId, text }) => kept.quotes.some((quote) => quote.messageId === messageId && quote.text === text)),
       ),
   });
   const attachments = () => draft.field().attachments;

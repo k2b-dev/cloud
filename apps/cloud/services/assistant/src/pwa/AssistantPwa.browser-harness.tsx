@@ -574,8 +574,8 @@ type Harness = {
   fail: Set<string>;
   hold: Set<string>;
   release: () => void;
-  /** Another device of the person stores this text, without this page hearing of it. */
-  elsewhere: (chat: string, text: string) => void;
+  /** Another device of the person stores this text, without this page hearing of it. `more` is a file or a quote beside it. */
+  elsewhere: (chat: string, text: string, ...more: AiConversationDraft["content"]) => void;
   /** What the server holds as the person's text. */
   stored: (chat: string) => string;
   /** The messages that the server took, each with its chat, also before a reload. */
@@ -591,7 +591,7 @@ const harness: Harness = {
   requests: [],
   fail: new Set(params.get("fail")?.split(",").filter(Boolean) ?? []),
   hold: new Set(params.get("hold")?.split(",").filter(Boolean) ?? []),
-  elsewhere: (chat, text) => void storeDraft(chat, [{ type: "text", text }]),
+  elsewhere: (chat, text, ...more) => void storeDraft(chat, [{ type: "text", text }, ...more]),
   stored: (chat) =>
     draftOf(chat)
       .content.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -905,8 +905,10 @@ for (const method of ["setItem", "removeItem"] as const) {
 window.fetch = Object.assign(noted, { preconnect: () => {} });
 const storedFile = (form: unknown) => {
   const file = form instanceof FormData ? form.get("file") : null;
+  const name = file instanceof File ? file.name : "file";
   return {
-    path: `/${file instanceof File ? file.name : "file"}`,
+    // `taken=1`: the chat has a file of that name already, so the server adds a number.
+    path: `/${params.get("taken") ? name.replace(".", "-2.") : name}`,
     mediaType: "image/jpeg",
     size: file instanceof File ? file.size : 1,
     version: 1,

@@ -28,7 +28,7 @@ type Harness = {
   requests: string[];
   left: Left[];
   note: (at: string) => void;
-  elsewhere: (chat: string, text: string) => void;
+  elsewhere: (chat: string, text: string, ...more: object[]) => void;
   fail: Set<string>;
   hold: Set<string>;
   release: () => void;
@@ -467,6 +467,109 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("Und wie alt ist es?");
       expect(await field(page).inputValue()).toBe("Und wie alt ist es?");
       expect(await page.getByText("Der gespeicherte Entwurf wurde geändert.").count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  for (const after of ["in the open app", "after a restart"])
+    test.concurrent(`a photo and a quote that another device added to the words stay in the draft, ${after}`, async () => {
+      const context = await newContext();
+      const more = {
+        photo: { type: "file", path: "/Rückseite.png", version: 1, mediaType: "image/png", size: 1 },
+        quote: { type: "quote", messageId: "m1", from: "assistant", text: "Das Etikett klebt innen." },
+      };
+      const added = async (part: object) => {
+        const page = await open(context, `${CHAT}&fail=/turns:net`);
+        await field(page).fill(WORDS);
+        await tapSend(page);
+        const retry = page.locator(".assistant-pwa-hint--warning:visible button");
+        await retry.waitFor();
+        await page.evaluate(([words, part]) => (window as unknown as { harness: Harness }).harness.elsewhere("pflege", words, part), [
+          WORDS,
+          part,
+        ] as const);
+        if (after === "after a restart") {
+          await page.reload();
+          await page.waitForSelector("body[data-ready]", { state: "attached" });
+        }
+        await inHarness(page, (harness) => harness.fail.clear());
+        // The server has a newer draft than the one that this message names, so it refuses it.
+        if (after === "in the open app") await retry.click();
+        await sendAgain(page).waitFor();
+        const stored = () => page.evaluate(() => new Map(JSON.parse(sessionStorage.getItem("harness-drafts") ?? "[]")).get("pflege"));
+        const both = { content: [{ type: "text", text: WORDS }, part] };
+        await passTime(page);
+        expect(await stored()).toMatchObject(both);
+        await sendAgain(page).click();
+        await waitInPage(page, "the message arrives", arrived);
+        await passTime(page);
+        expect(await stored()).toMatchObject(both);
+        expect(await field(page).inputValue()).toBe(WORDS);
+        await page.close();
+      };
+      try {
+        await added(more.photo);
+        await added(more.quote);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  test.concurrent("Send again takes its words out of the draft, also if the server gave their photo another name", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&fail=/turns:net&taken=1`);
+    try {
+      await field(page).fill(WORDS);
+      await attach(page);
+      await page.locator(".k2b-chat-composer__attachment").waitFor();
+      await tapSend(page);
+      await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
+      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).toContain("Etikett-2.png");
+      await page.reload();
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+      await inHarness(page, (harness) => harness.fail.clear());
+      await page.getByRole("button", { name: "Nur den Text senden" }).click();
+      await waitInPage(page, "the message arrives", arrived);
+      await passTime(page);
+      expect(await page.evaluate(() => sessionStorage.getItem("harness-drafts"))).not.toContain("Etikett");
+      expect(await field(page).inputValue()).toBe("");
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test.concurrent("a new photo or a removed quote keeps the unchanged words over a restart, beside a newer text", async () => {
+    const context = await newContext();
+    const quote = { type: "quote", messageId: "m1", from: "assistant", text: "Das Etikett klebt innen." };
+    const store = (page: Page, text: string, ...more: object[]) =>
+      page.evaluate(([text, more]) => (window as unknown as { harness: Harness }).harness.elsewhere("pflege", text, ...more), [
+        text,
+        more,
+      ] as const);
+    const restart = async (page: Page) => {
+      await page.reload();
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+    };
+    const changed = async (change: (page: Page) => Promise<void>) => {
+      const page = await open(context, "screen=chat-offline&chat=pflege");
+      await store(page, WORDS, quote);
+      await restart(page);
+      expect(await field(page).inputValue()).toBe(WORDS);
+      await change(page);
+      await passTime(page);
+      await store(page, "Text vom Computer");
+      await restart(page);
+      await page.getByText("Der gespeicherte Entwurf wurde geändert.").waitFor();
+      expect(await field(page).inputValue()).toBe(WORDS);
+      await page.close();
+    };
+    try {
+      await changed(async (page) => {
+        await attach(page);
+        await page.locator(".k2b-chat-composer__attachment").first().waitFor();
+      });
+      await changed((page) => page.getByRole("button", { name: "Zitat entfernen" }).click());
     } finally {
       await context.close();
     }

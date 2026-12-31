@@ -681,6 +681,47 @@ describe("Gustav at a place", () => {
     }
   }, 60_000);
 
+  for (const end of ["refused", "lost, but it arrived"])
+    test(`a first message at a place is ${end}: the text that another tab stored there stays word for word`, async () => {
+      const [mine, other] = ["Schreib Marta wegen Freitag", "Text of the other tab"];
+      const h = await open(panel, {
+        place: "u_marta",
+        initial: true,
+        savedTexts: { Pmarta: other },
+        answers: { u_marta: available("u_marta", null) },
+      });
+      try {
+        await h.page.getByRole("heading", { name: "Frag Gustav zu Marta Beispiel" }).waitFor();
+        await h.setAnswer("u_marta", available("u_marta", "Pmarta"));
+        await h.page.route("**/api/ai/conversations/*/turns", (route) =>
+          end === "refused" ? route.fulfill({ status: 422, json: { message: "Refused" } }) : route.abort("failed"),
+        );
+        await h.page.route("**/api/ai/conversations/*/sends/*", (route) =>
+          route.fulfill({ json: { sent: { turn: { id: "t", status: "queued" }, message: null } } }),
+        );
+        const composer = h.page.getByRole("textbox").last();
+        await composer.fill(mine);
+        await composer.press("Enter");
+        const card = h.page.getByText("Der gespeicherte Entwurf wurde geändert.");
+        const check = h.page.getByRole("button", { name: "Sendestatus prüfen", exact: true });
+        await (end === "refused" ? card : check).waitFor();
+        expect(await composer.inputValue()).toBe(mine);
+        if (end === "refused") expect(await h.page.locator("body").innerText()).toContain(other);
+        else {
+          await check.click();
+          await check.waitFor({ state: "detached" });
+          expect(await card.count()).toBe(0);
+        }
+        // Longer than the pause after which the field saves itself.
+        await h.page.waitForTimeout(2_300);
+        expect(h.drafts).toEqual([]);
+        expect(await composer.inputValue()).toBe(end === "refused" ? mine : other);
+        expect(h.errors).toEqual([]);
+      } finally {
+        await h.close();
+      }
+    }, 60_000);
+
   test("while a file of the first message at a place uploads, its words are the stored draft", async () => {
     const h = await open(panel, { place: "u_marta", initial: true, answers: { u_marta: available("u_marta", null) } });
     try {

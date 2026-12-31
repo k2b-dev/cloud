@@ -235,11 +235,15 @@ export const createChatDraft = (input: {
 
   const afterSaves = <T>(key: string, action: (base: number) => Promise<T>) => exclusively(key, (local) => action(local.baseRevision));
 
-  /** `keepIt`: this device keeps only the text of a field, so nothing else has to be written. */
+  /**
+   * `keepIt`: this device keeps the text of a field with every change of it, also of a file or a quote. The composer empties
+   * the text of a message first and its files after it: what this device kept stays until it keeps the message.
+   */
   const edit = (key: string, next: Partial<ChatField>, keepIt = next.text !== undefined) => {
-    setField(key, { ...untrack(() => field(key)), ...next });
+    const changed = { ...untrack(() => field(key)), ...next };
+    setField(key, changed);
     editComposerSession(session(key));
-    if (keepIt) keep(key);
+    if (keepIt || changed.text.trim()) keep(key);
     touch();
   };
 

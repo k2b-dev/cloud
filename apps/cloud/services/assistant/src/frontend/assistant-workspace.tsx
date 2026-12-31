@@ -902,11 +902,23 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     }
     if (!submitted) return;
     submitted.returned = true;
-    const next = restoreIntoDraft(
-      { ...submitted.field, quotes: [] },
-      { text: composerDraft(key), attachments: composerAttachmentsFor(key), mentions: [...mentionsFor(key)], quotes: [...quotesFor(key)] },
-    );
+    const local = session(key);
+    // Nobody wrote in the field since: the chat opened during this send and brought the text of another tab along.
+    const stored = !local.dirty && fieldHasContent(key);
+    const written = stored
+      ? { text: "", attachments: [], mentions: [], quotes: [] }
+      : {
+          text: composerDraft(key),
+          attachments: composerAttachmentsFor(key),
+          mentions: [...mentionsFor(key)],
+          quotes: [...quotesFor(key)],
+        };
+    const next = restoreIntoDraft({ ...submitted.field, quotes: [] }, written);
     batch(() => {
+      if (stored) {
+        setQuotesFor(key, input.quotes ?? []);
+        local.conflict = true;
+      }
       setComposerDraft(key, next.text, true);
       setMentionsFor(key, next.mentions);
       setComposerAttachmentsFor(key, next.attachments);
