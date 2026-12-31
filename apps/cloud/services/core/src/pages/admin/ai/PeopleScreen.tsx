@@ -222,83 +222,72 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           }
         />
       }
-    >
-      <Pane.Split>
-        <Pane
-          label={t().perPerson}
-          scrollKey="admin-ai-people"
-          width={selected() ? { min: 480, default: 720 } : undefined}
-          above={
-            <>
-              {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
-              <Cells>
-                <Cells.Cell
-                  icon="receipt"
-                  color={AI_COLOR}
-                  label={`${t().costShort} (${unit()})`}
-                  value={amount(report().overview.cost)}
-                  meta={quotaRangeLabel(t(), q().range)}
-                  // slot for #4208/#4223 (DP): Cells trend, the cost per step (report().timeline cost) as a spark with t().costTrend
-                />
-                <Cells.Cell
-                  icon="users"
-                  label={t().active}
-                  value={n(report().overview.accounts)}
-                  meta={props.data.config.enabled ? t().limitsOn : t().disabled}
-                />
-                <Cells.Cell
-                  icon="coins"
-                  label={t().output}
-                  value={report().overview.calls && !report().overview.measured ? "—" : n(report().overview.output)}
-                  meta={t().tokens}
-                />
-                <Cells.Cell
-                  icon="ruler-measure"
-                  label={t().recordedCalls}
-                  value={`${n(report().overview.measured)} / ${n(report().overview.calls)}`}
-                  meta={`${n(report().overview.unknown)} ${t().unknown} · ${n(report().overview.estimated)} ${t().estimates}`}
-                />
-              </Cells>
-              <Show when={!props.data.config.enabled}>
-                <Notice tone="note" icon="gauge-off" actions={[{ label: t().openRules, href: "/admin/ai?sec=budgets" }]}>
-                  {t().disabledHint}
-                </Notice>
-              </Show>
-              <Section icon="chart-line" color={AI_COLOR} title={t().timeline} count={unit()} summary={t().chartHint}>
-                <Canvas label={t().timeline} height={140}>
-                  <Show
-                    when={hasPoints(costSeries())}
-                    fallback={<Empty illustration={<Illustration name="filter" />} text={t().noUsage} />}
-                  >
-                    <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => amount(value)} axis={axis} />
-                  </Show>
-                </Canvas>
-              </Section>
-            </>
-          }
-          status={
-            <FilterBar
-              history="manual"
-              statements="below"
-              search={
-                <Input
-                  type="search"
-                  icon="search"
-                  label={t().search}
-                  placeholder={t().searchShort}
-                  value={q().search}
-                  name="search"
-                  send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
-                />
-              }
-              query={query()}
-              state={state()}
-              onChange={change}
-              timeZone={props.data.timeZone}
-              results={t().accountsCount({ count: n(report().total) })}
+      top={
+        <FilterBar
+          history="manual"
+          statements="below"
+          search={
+            <Input
+              type="search"
+              icon="search"
+              label={t().search}
+              placeholder={t().searchShort}
+              value={q().search}
+              name="search"
+              send={{ action: searchTarget().pathname, params: searchTarget().searchParams, clearOnEscape: true, onSearch: search }}
             />
           }
-        >
+          query={query()}
+          state={state()}
+          onChange={change}
+          timeZone={props.data.timeZone}
+          results={t().accountsCount({ count: n(report().total) })}
+        />
+      }
+    >
+      <Pane.Split>
+        <Pane label={t().perPerson} scrollKey="admin-ai-people" width={selected() ? { min: 480, default: 720 } : undefined}>
+          {/* k2b-ui gap: Hero figure (#4360); the strip of key figures leads until the figure type 30 exists. */}
+          <Cells>
+            <Cells.Cell
+              icon="receipt"
+              color={AI_COLOR}
+              label={`${t().costShort} (${unit()})`}
+              value={amount(report().overview.cost)}
+              meta={quotaRangeLabel(t(), q().range)}
+              // slot for #4208/#4223 (DP): Cells trend, the cost per step (report().timeline cost) as a spark with t().costTrend
+            />
+            <Cells.Cell
+              icon="users"
+              label={t().active}
+              value={n(report().overview.accounts)}
+              meta={props.data.config.enabled ? t().limitsOn : t().disabled}
+            />
+            <Cells.Cell
+              icon="coins"
+              label={t().output}
+              value={report().overview.calls && !report().overview.measured ? "—" : n(report().overview.output)}
+              meta={t().tokens}
+            />
+            <Cells.Cell
+              icon="ruler-measure"
+              label={t().recordedCalls}
+              value={`${n(report().overview.measured)} / ${n(report().overview.calls)}`}
+              meta={`${n(report().overview.unknown)} ${t().unknown} · ${n(report().overview.estimated)} ${t().estimates}`}
+            />
+          </Cells>
+          <Show when={!props.data.config.enabled}>
+            <Notice tone="note" icon="gauge-off" actions={[{ label: t().openRules, href: "/admin/ai?sec=budgets" }]}>
+              {t().disabledHint}
+            </Notice>
+          </Show>
+          <Section icon="chart-line" color={AI_COLOR} title={t().timeline} count={unit()} summary={t().chartHint}>
+            <Canvas label={t().timeline} height={140}>
+              <Show when={hasPoints(costSeries())} fallback={<Empty illustration={<Illustration name="filter" />} text={t().noUsage} />}>
+                <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => amount(value)} axis={axis} />
+              </Show>
+            </Canvas>
+          </Section>
           <Section icon="users" title={t().users} count={n(report().total)}>
             <Table
               virtual={{ lines: 1 }}

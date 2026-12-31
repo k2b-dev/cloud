@@ -11,8 +11,11 @@ export type SearchAboveScene = {
   /** How many tiles stand above the search. */
   tiles?: number;
   /** A table with its column headings (the default), a list in groups, whose heads stick, a table in a section, or a
-   * table that the application draws itself. `heads`: the groups under column headings that the application draws. */
-  list?: "table" | "groups" | "heads" | "section" | "drawing";
+   * table that the application draws itself. `heads`: the groups under column headings that the application draws.
+   * `table-groups`: the table in groups. `rows`: the list without them. */
+  list?: "table" | "table-groups" | "rows" | "groups" | "heads" | "section" | "drawing";
+  /** The list opens at this order. */
+  initialKey?: string;
   /** The page opens with a filter that a person did not set: the orders of 2026. */
   preset?: boolean;
   /** The list keeps a place per search and filters, as the applications do. */
@@ -78,6 +81,7 @@ export function SearchAbove(props: SearchAboveScene) {
     navigate(`/orders?${query.serialize(next)}`, { scroll: "manual", viewTransition: false });
     change(next);
   };
+  const groupOf = (order: { number: string }) => ({ key: order.number.slice(0, 4), label: `${order.number.slice(0, 4)}…` });
   const restoreKey = () => (props.placePerQuery ? `orders:${query.serialize(state())}` : "orders");
   let handle: RowsHandle | undefined;
   onMount(() => {
@@ -172,7 +176,7 @@ export function SearchAbove(props: SearchAboveScene) {
               </Section>
             </Show>
             <Show
-              when={props.list === "groups" || props.list === "heads"}
+              when={props.list === "rows" || props.list === "groups" || props.list === "heads"}
               fallback={
                 <Table
                   ref={(rows) => {
@@ -181,7 +185,10 @@ export function SearchAbove(props: SearchAboveScene) {
                   label="Orders"
                   rows={rows()}
                   rowKey={(order) => order.number}
-                  virtual={{ restoreKey: restoreKey() }}
+                  virtual={{ restoreKey: restoreKey(), initialKey: props.initialKey }}
+                  group={
+                    props.list === "table-groups" ? (order) => ({ key: groupOf(order).key, head: () => groupOf(order).label }) : undefined
+                  }
                   open={(order) => ({ href: `/orders/${order.number}` })}
                   phone={(order) => ({ lines: [order.number, order.status] })}
                   columns={[
@@ -200,7 +207,8 @@ export function SearchAbove(props: SearchAboveScene) {
                 items={rows()}
                 rowKey={(order) => order.number}
                 restoreKey={restoreKey()}
-                group={(order) => ({ key: order.number.slice(0, 4), label: `${order.number.slice(0, 4)}…` })}
+                initialKey={props.initialKey}
+                group={props.list === "rows" ? undefined : groupOf}
                 row={(order) => <Row lines={[order().number]} href={`/orders/${order().number}`} />}
               />
             </Show>

@@ -1,5 +1,5 @@
 import { layerOrigin } from "./behavior/layer-origin";
-import { setSearchUsed } from "./behavior/search-use";
+import { handSearch, searchUsedAbove, setSearchUsed, takeSearch } from "./behavior/search-use";
 
 /**
  * A FilterBar with its own search line above a table or a list (`Pane status`): what the stylesheet cannot know.
@@ -13,6 +13,7 @@ import { setSearchUsed } from "./behavior/search-use";
  * - keeps the search on its place while what stands above it (`Pane above`) comes, goes or changes, and the rows on
  *   theirs while the bar over them grows or shrinks;
  * - brings the list back to its first row when somebody types a word further down;
+ * - keeps the search on its place when the server's answer brings a new pane, whatever scrolls around it;
  * - tells the list below that a person changes its search or filters (`setSearchUsed`), so it stays where it is and does
  *   not go to a place that was kept for the new query.
  */
@@ -200,7 +201,13 @@ export const holdFilters = (
   // Some browsers hold the rows on their place themselves while something above them changes (scroll anchoring), at a
   // moment nobody can tell. This module does it alone, so no change counts twice.
   scroller.style.overflowAnchor = "none";
-  if (options.set()) needed = true;
+  // the pane before this one had the search in use: the bar stays in view, as if it were still that one
+  const past = takeSearch(column);
+  if (past !== undefined) {
+    setSearchUsed(column, true);
+    options.stay(true);
+  }
+  if (options.set() || past !== undefined) needed = true;
   if (needed) view();
   sizes.observe(box);
   sizes.observe(above);
@@ -218,10 +225,20 @@ export const holdFilters = (
   bar.addEventListener("input", typed);
   window.addEventListener("popstate", travelled, true);
   window.addEventListener("ssr:nav-popstate", travelled, true);
+  if (past !== undefined) {
+    // less stands above the search now than before: its room stays while somebody uses the search
+    const short = -(natural() + past);
+    if (short > 0 && uses()) {
+      above.style.minHeight = `${room + short}px`;
+      room = above.getBoundingClientRect().height;
+    }
+    scrollTo(natural() + past);
+  }
   update();
   return {
     update,
     stop: () => {
+      if (used && searchUsedAbove(column) && box.getClientRects().length > 0) handSearch(column, scroller.scrollTop - natural());
       cancelAnimationFrame(frame);
       sizes.disconnect();
       menus.disconnect();

@@ -78,6 +78,8 @@ Above a table or a list, a page shows its tabs, then what needs attention, then 
 </Pane>
 ```
 
+One exception: a filter or a search that also changes the figures or the chart above the list, such as a period, stands above them. Leave it in `status`, and put the figures at the start of the content instead of in `above`.
+
 `Pane` decides what stays in view. You set nothing for it:
 
 - **Nothing set.** The tiles, the notices and the empty search scroll away with the rows. The column headings stay.

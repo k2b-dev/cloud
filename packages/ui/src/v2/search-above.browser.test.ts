@@ -228,6 +228,39 @@ for (const width of [1440, 390]) {
     });
   }, 30_000);
 
+  for (const list of ["table", "table-groups", "rows", "groups"] as const)
+    test(`${width}, ${list}: the arrow keys and a list that opens at a row bring no row under the search`, async () => {
+      /** The order at the upper edge of a row that something covers there. */
+      const covered = (page: Page, number?: string) =>
+        page.evaluate((number) => {
+          const rows = [...document.querySelectorAll<HTMLElement>("[data-virtual-index]:not([data-group])")];
+          const row = number
+            ? rows.find((row) => row.getClientRects().length > 0 && row.textContent?.includes(number))
+            : document.activeElement?.closest<HTMLElement>("[data-virtual-index]");
+          if (!row) return `no row ${number ?? "has the focus"}`;
+          const box = row.getBoundingClientRect();
+          return row.contains(document.elementFromPoint(box.left + 40, box.top + 2)) ? undefined : row.textContent;
+        }, number);
+      await withPage({ address: "/orders?owner=mira&year=2026&place=north", tiles: 1, list }, width, async (page) => {
+        await page.locator("[data-virtual-index] a").filter({ visible: true }).first().focus();
+        for (let step = 0; step < 30; step++) await page.keyboard.press("ArrowDown");
+        const hidden: unknown[] = [];
+        for (let step = 0; step < 24; step++) {
+          await page.keyboard.press("ArrowUp");
+          await settled(page);
+          const row = await covered(page);
+          if (row) hidden.push(row);
+        }
+        expect(hidden).toEqual([]);
+      });
+      await withPage({ address: "/orders?owner=mira", tiles: 1, list, initialKey: "A-0300" }, width, async (page) => {
+        expect(await covered(page, "A-0300")).toBeUndefined();
+        // right under what stays above it, not somewhere further down
+        const seen = await look(page);
+        expect(seen.rows[0]!.name).toBe("A-0300");
+      });
+    }, 30_000);
+
   test(`${width}: the heads of groups stand under the search that stays`, async () => {
     await withPage({ address: "/orders?owner=mira", tiles: 2, list: "groups" }, width, async (page) => {
       await wheel(page, 9000);

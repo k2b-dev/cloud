@@ -44,6 +44,10 @@ The search stands directly above its table. Keep this order in every pane:
 </Pane>
 ```
 
+One exception: a filter or a search that also changes the figures or the chart
+above the list, such as a period, stands above them, in the same `status`, with
+the figures at the start of `children`.
+
 `Pane` does the scrolling, so set nothing for it:
 
 - Rows 2 and 3 scroll away with the list while the search is empty. The column
