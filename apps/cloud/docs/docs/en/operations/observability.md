@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # Observability
@@ -460,14 +460,47 @@ shared chat components.
 
 ## Scrape platform metrics
 
-Use **Admin > Observability > Metrics** to create a dedicated scrape token.
-Send it as a Bearer token to `/metrics` from Pulse or a Prometheus-compatible
-collector. The token is restricted to metrics; anonymous requests are rejected.
+An administrator reads the metrics in the browser, and a monitoring system reads
+`/metrics` with the API key of a service account of the metrics. Give each monitoring
+system an account of its own, so that you can stop one without the others.
+
+1. Open **Admin > Observability > Metrics** and create an account under
+   **Service accounts**. Only administrators can do this. You can also use the CLI,
+   which writes the key to a new file that only you can read:
+
+   ```bash
+   cld service-accounts add gateway-ops.metrics cloud --name "Prometheus" --out ./metrics.key
+   ```
+
+   The key ends after 90 days. `--expires never` creates one without an end.
+
+2. Send the key as a Bearer token to `/metrics`, from Pulse or from a
+   Prometheus-compatible collector:
+
+   ```yaml
+   scrape_configs:
+     - job_name: cloud
+       scheme: https
+       metrics_path: /metrics
+       authorization:
+         credentials_file: /etc/prometheus/metrics.key
+       static_configs:
+         - targets: ["cloud.example.org"]
+   ```
+
+The account needs no further access. It can read the metrics and what is public in Cloud,
+and it opens no page of the administration. Only its API key works: an OAuth client that
+signs in as this account gets `403`.
+
+To replace a key, open its account and choose **Replace**, or run
+`cld service-accounts replace-key`. The old key stops at once. Accounts of metrics tokens from
+before stand in the same list, see
+[Metrics tokens go on by themselves](/en/docs/operations/deployment-upgrades#metrics-tokens-go-on-by-themselves).
 
 If Pulse reaches `/metrics` through an internal address, a Cloud admin releases
 the host or `host:port` for that base under **Administration → Pulse → Internal
 targets**. For example, release the gateway service name and port used by the
-metrics source. Revocation blocks its next scrape.
+metrics source. When you withdraw the release, the next scrape is blocked.
 
 Gateway Ops caches each snapshot for 15 seconds and shares concurrent refreshes.
 Collectors have bounded response times. A timed-out collector keeps its execution

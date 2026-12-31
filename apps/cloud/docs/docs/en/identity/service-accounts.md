@@ -88,12 +88,31 @@ manages it (`managedBy`). Every resolver of the platform applies this table:
 | Owned by a person, with rights of its own (`access: "own"`) | Yes, View or Edit, while its [basis](#an-account-of-a-person-with-rights-of-its-own) counts | No | No | Yes, but only for reading |
 | Owned by the organization | Yes | Yes | No | Yes |
 | Owned by an object, such as an API key at a Space | Yes | No | No | Yes, but only for reading |
-| Kept by an app for itself | Yes | No | No | Yes |
+| With which an app itself signs in | No | No | No | Yes |
 | Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
 
 An API key of an object and Code read what is public and never change it, also
 when the public share allows Edit or Manage. To let them write, share the target
 with their account.
+
+### The account with which an app signs in
+
+An app signs in with an account of its own, `cloud.app/<appId>`. This account only
+proves which app is calling, so it gets nothing through shares. It reads and uses
+what is public. This holds for every object, for the list of who may use an app, and
+for AI models.
+
+`createAccess()`, `updateAccess()` and `renewAccess()` refuse every level except
+`none` for it with the code `ACCOUNT_ONLY_SIGNS_APP_IN` and status `403`. An entry
+for it counts nowhere, and you can still delete it. The access lists of Cloud for apps, AI
+models, Projects and Skills return `atRest: true` for it. A list of your own gets the value
+from [`accessAtRest()`](#show-what-is-at-rest).
+
+If your app does work that needs access, give the work an account of its own with
+[`ensureManagedServiceAccount()`](/en/docs/identity/resource-api-keys#keep-an-account-for-your-application)
+and share the target with that account. Calls from your app to other apps need no share.
+
+### Who keeps a resource manageable
 
 Only an account of the organization that was created by hand keeps a resource
 manageable. The platform and the database refuse `admin` for every account that
@@ -372,8 +391,9 @@ If the object comes back, or inherits the entry again, the permission counts aga
 
 ### Show what is at rest
 
-A permission is **at rest** if its basis exists but does not count now. The row
-stays, and `AccessEntry.atRest` is `true`. A list that you read with your own query
+A permission is **at rest** if its basis exists but does not count now. So is every
+entry for [the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+The row stays, and `AccessEntry.atRest` is `true`. A list that you read with your own query
 gets the value from `accessAtRest()`, for the table alias `a`:
 
 ```ts
@@ -390,7 +410,8 @@ permission with an inherited basis is shown at rest.
 
 If somebody adds the account again and it has an entry at the object, call
 `renewAccess({ id, permission, resourceAccess })` instead of answering that it
-exists already. An entry at rest gets a new basis and the new level. An entry that
+exists already. An entry at rest gets a new basis and the new level, unless an app
+signs in with the account. An entry that
 counts stays as it is, and the answer is `409`.
 
 If the basis is deleted, the database deletes the permission with it. Your own
@@ -544,14 +565,16 @@ and can list all keys that end beforehand.
 | Personal key with any scope, also one only for AI models | Ended |
 | Valid key of an account of the organization with the scope `admin` | Works as before and has no limit any more |
 | Any other key of an account of the organization, also one only for AI models | Ended |
-| Key of a Space, a notebook or another object, also a metrics token or a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| Key of a Space, a notebook or another object, also a source key of Pulse | Refused until the application of the object has taken its account over. A new key works right away |
+| Metrics token with the scope `metrics:read` | Works again as soon as Gateway operations has started |
+| Any other metrics token | Ended, because it could not read the metrics |
 | OAuth client that signs in as the account of an object | Refused in the same way. It works right away with the account of a new key |
 | Key of an application | Works as before |
 
 If one of your keys has ended, create a new one. A key of an object that is refused can
 be replaced the same way: create a new key at the object and enter it where the old one
-was used. For monitoring and data collection, see
-[Replace metrics tokens and source keys](/en/docs/operations/deployment-upgrades#replace-metrics-tokens-and-source-keys).
+was used. For the programs that send data to Pulse, see
+[Replace the source keys of Pulse](/en/docs/operations/deployment-upgrades#replace-the-source-keys-of-pulse).
 For a program with an OAuth client, an administrator can
 [link the client to another account](/en/docs/operations/deployment-upgrades#link-oauth-clients-of-objects-to-another-account).
 
