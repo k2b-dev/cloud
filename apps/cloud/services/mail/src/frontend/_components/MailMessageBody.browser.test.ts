@@ -168,6 +168,7 @@ const withOpenedMessage = async (
           html,
           plainText: null,
           attachments,
+          attachmentsLoaded: true,
           remoteContent: {
             imageIds: remoteIds,
             allowedByRule,
@@ -1231,6 +1232,7 @@ describe("plain mail message copy", () => {
           plainText:
             "Hello Sam,\n\nthe meeting moves to Thursday.\nRoom 4 stays booked: https://example.com/rooms/4\n\nOn Monday, Sam Example wrote:\n> Is the meeting still on?",
           attachments: [],
+          attachmentsLoaded: true,
           remoteContent: { imageIds: [], allowedByRule: false, allowRules: [], sender: null, domain: null },
         }),
       );

@@ -942,8 +942,10 @@
   white-space: nowrap;
   color: var(--k2-muted);
 }
-/* Both have a short form for narrow days. */
-.k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
+/* Both have a short form for narrow days. Two selectors, not one `:is()`: only a class that stands alone above a `+`
+   lets the browser skip the rule elsewhere. */
+.k2-ui .k2-tcal-more > span + span,
+.k2-ui .k2-tcal-number > span + span {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -996,7 +998,8 @@
   .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
+  .k2-ui .k2-tcal-more > span + span,
+  .k2-ui .k2-tcal-number > span + span {
     display: inline;
   }
 }
@@ -1142,18 +1145,22 @@
 .k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
   display: none;
 }
+/* The heads of the week before stand to the left of the picture and can be higher than those in it. So the column with the
+   times lies above all heads, and only the corner above the column. */
 .k2-ui .k2-tcal-hours-pages {
   position: relative;
+  isolation: isolate;
   width: calc(var(--tcal-left) + 61 * var(--tcal-page));
 }
 .k2-ui .k2-tcal-hours-head {
   position: sticky;
-  z-index: 2;
+  z-index: 5;
   top: 0;
 }
 .k2-ui .k2-tcal-corner {
   position: sticky;
-  z-index: 6;
+  z-index: 7;
+  top: 0;
   left: 0;
   box-sizing: border-box;
   width: var(--tcal-left);
@@ -1229,11 +1236,10 @@
 }
 .k2-ui .k2-tcal-net {
   position: relative;
-  isolation: isolate;
 }
 .k2-ui .k2-tcal-times {
   position: sticky;
-  z-index: 5;
+  z-index: 6;
   left: 0;
   width: var(--tcal-left);
   height: 100%;

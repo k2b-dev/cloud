@@ -18,6 +18,7 @@ import { createMailbox } from "./mailboxes";
 import { createBlobReadable } from "./message-blobs";
 import { hydrateMessageFromSource } from "./message-hydration";
 import { openMessageSource } from "./message-inspector";
+import { areAttachmentsStored, awaitsFirstText, isMessageTextStored } from "./message-text-state";
 import { getConversationViewCounts, getMessage, listConversations, openAttachment } from "./messages";
 import { removeUnsentOutboundMessage } from "./outbound-message-projection";
 import { searchMessages } from "./search";
@@ -521,6 +522,11 @@ suite("Mail conversation keeps", () => {
         (short_id, mailbox_id, draft_id, command_id, sender_identity_id, selected_binding_id, stable_message_id, message_id, requested_at, mime_date)
         SELECT ${newShortId()}, ${mailboxId}::uuid, ${draft!.id}::uuid, command.id, ${identity!.id}::uuid, ${binding!.id}::uuid,
           '<kept-unsent@example.test>', ${item.id}::uuid, command.created_at, command.created_at FROM mail.commands command WHERE command.id = ${command!.id}::uuid RETURNING id`;
+        // A reply that waits for its send time has its text and its files, and counts for nothing yet.
+        const [waiting] = await db<{ counts: boolean; files: boolean; first_text: boolean }[]>`
+          SELECT ${isMessageTextStored(db`message`)} AS counts, ${areAttachmentsStored(db`message`)} AS files, ${awaitsFirstText(db`message`)} AS first_text
+          FROM mail.message_contents message WHERE message.id = ${item.id}::uuid`;
+        expect(waiting).toEqual({ counts: false, files: true, first_text: false });
         await db`UPDATE mail.outbox_submissions SET state = 'cancelled' WHERE id = ${outbox!.id}::uuid`;
         await removeUnsentOutboundMessage(db, outbox!.id);
         const [afterCancel] = await db<
@@ -684,6 +690,37 @@ suite("Mail conversation keeps", () => {
       data: { deletedOnServer: true, plainText: expect.stringContaining("The customer was informed.") },
     });
     await releaseConversationKeep(scope(id, cloudAdmin));
+  });
+
+  test("the export names every message that Mail has not loaded completely", async () => {
+    const id = await conversation();
+    const states = [
+      { status: "complete", attempt: 0, code: null },
+      { status: "envelope", attempt: 0, code: null },
+      { status: "failed", attempt: 5, code: "FETCH_FAILED" },
+      { status: "failed", attempt: 5, code: "MESSAGE_TOO_LARGE" },
+    ];
+    const items = [];
+    for (const _ of states) items.push(await message(id));
+    // Keeping starts a failed download again, so the states come after it.
+    await keepConversation(scope(id, writer));
+    for (const [index, { status, attempt, code }] of states.entries()) {
+      await sql`UPDATE mail.message_contents SET hydration_status = ${status}, hydration_attempt = ${attempt}, hydration_error_code = ${code},
+        plain_text = CASE WHEN ${status === "complete"} THEN plain_text END WHERE id = ${items[index]!.id}::uuid`;
+    }
+    try {
+      const exported = await exportKeptConversations(cloudAdmin, [{ mailboxId, conversationId: id }]);
+      if (!exported.ok) throw new Error(exported.error.message);
+      const document = KeptConversationExportSchema.parse(await new Response(exported.data).json());
+      expect(document.conversations[0]?.messages.map((item) => item.attachmentsState)).toEqual([
+        undefined,
+        "loading",
+        "failed",
+        "too_large",
+      ]);
+    } finally {
+      await releaseConversationKeep(scope(id, cloudAdmin));
+    }
   });
 
   test("kept view, counts and structured search include hidden folders", async () => {

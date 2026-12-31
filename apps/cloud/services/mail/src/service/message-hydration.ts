@@ -20,7 +20,7 @@ import { databaseErrorFacts } from "./database-errors";
 import { allowedEmailInlineStyles } from "./email-inline-style-policy";
 import { type MailActivityChange, mailLive } from "./live";
 import { assertMailboxTransportFence, type MailboxTransportFence } from "./mailbox-transport-fence";
-import { createBlobReadable, type StoredBlob, storeReadableBlob } from "./message-blobs";
+import { createBlobReadable, pendingAttachmentBlob, type StoredBlob, storeReadableBlob } from "./message-blobs";
 import {
   extractMessageProtocolFacts,
   MAX_MESSAGE_HEADER_BYTES,
@@ -30,10 +30,12 @@ import {
 import { parseMessageReceiptSource, recordMessageReceipt } from "./message-receipts";
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
+import { isMessageTextStored, MAX_HYDRATION_ATTEMPTS } from "./message-text-state";
 import { estimateHydrationWorkingSet, withProcessingMemory } from "./processing-memory-budget";
 import { oweReceivedEventTogether, publishOwedReceivedEvent } from "./received-event";
 import { SEARCH_CHUNK_CHARACTERS, splitSearchText } from "./search-chunks";
 import { messageLinkDomains } from "./security-evidence";
+import { attachmentsMatchPlan, type FirstTextPlan, firstAttachmentSize, isAnnouncedSize, LARGE_MESSAGE_BYTES } from "./text-first";
 
 type HydratedPart = {
   partPath: string;
@@ -43,14 +45,16 @@ type HydratedPart = {
   disposition: string | null;
   contentId: string | null;
   filename: string | null;
-  blob: StoredBlob;
+  /** Null while only the text of the message is here. */
+  blob: StoredBlob | null;
+  sizeBytes: number;
   attachment: boolean;
 };
 
 const log = logger("mail:hydration");
 
-// Hydration stops retrying at this attempt count; a permanent failure jumps to it.
-const MAX_HYDRATION_ATTEMPTS = 5;
+/** The source is larger than Mail loads. */
+const MESSAGE_TOO_LARGE = "MESSAGE_TOO_LARGE";
 
 // Match the existing 1 MiB blob buffer in UTF-16 code units. A text[] batch uses at most
 // 3 MiB UTF-8 (+ quotes/separators); JSON would expand control characters sixfold.
@@ -599,7 +603,7 @@ const applyVerifiedConversationTransition = async (params: { db: typeof sql; mes
       message.in_reply_to,
       message.reference_ids,
       message.protocol_facts,
-      message.hydration_status = 'complete' AS loaded,
+      ${isMessageTextStored(sql`message`)} AS loaded,
       EXISTS (
         SELECT 1
         FROM mail.message_addresses sender
@@ -615,7 +619,7 @@ const applyVerifiedConversationTransition = async (params: { db: typeof sql; mes
         WHERE newer_link.conversation_id = conversation.id
           AND newer_link.added_by <> 'list'
           AND (
-            ${isTimelineMessage({ id: sql`newer_message.id`, hydrationStatus: sql`newer_message.hydration_status` })}
+            ${isTimelineMessage({ id: sql`newer_message.id`, textStored: isMessageTextStored(sql`newer_message`) })}
             OR ${isTerminalHydrationFailure({
               hydrationStatus: sql`newer_message.hydration_status`,
               hydrationAttempt: sql`newer_message.hydration_attempt`,
@@ -748,8 +752,17 @@ export const lockMessageConversations = async (db: typeof sql, messageIds: strin
   `;
 };
 
-/** Applies the work-state transition of messages whose hydration just failed for the last time. */
-const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, messageIds: string[]): Promise<MailActivityChange[]> => {
+/**
+ * Applies the work-state transition of messages whose hydration just failed for the last time. A
+ * message whose text is stored had its transition with the text.
+ */
+const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, failedIds: string[]): Promise<MailActivityChange[]> => {
+  if (failedIds.length === 0) return [];
+  const withoutText = await db<{ id: string }[]>`
+    SELECT message.id FROM mail.message_contents message
+    WHERE message.id = ANY(${toPgUuidArray(failedIds)}::uuid[]) AND NOT ${isMessageTextStored(sql`message`)}
+  `;
+  const messageIds = withoutText.map((message) => message.id);
   if (messageIds.length === 0) return [];
   await lockMessageConversations(db, messageIds);
   const events: MailActivityChange[] = [];
@@ -774,7 +787,28 @@ const applyTerminalHydrationFailureTransitions = async (db: TransactionSQL, mess
  * message the provider keeps listing without a source uses up its attempts and ends as failed.
  * Returns the messages whose attempt was counted.
  */
-export const recordMissingMessageSources = async (messageIds: string[], transportFence: MailboxTransportFence): Promise<string[]> => {
+export const recordMissingMessageSources = (messageIds: string[], transportFence: MailboxTransportFence): Promise<string[]> =>
+  countHydrationAttempt(messageIds, transportFence, { code: "MESSAGE_SOURCE_MISSING" });
+
+/**
+ * Counts an attempt to fetch only the text of a large message, when no download of the whole message
+ * can follow that would count: Mail lost its turn, or the message is too large to load.
+ */
+export const recordFailedFirstText = (
+  messageId: string,
+  transportFence: MailboxTransportFence,
+  failure: { code: string; tooLarge: boolean },
+): Promise<string[]> =>
+  countHydrationAttempt([messageId], transportFence, {
+    code: failure.code,
+    ...(failure.tooLarge ? { lastCode: MESSAGE_TOO_LARGE } : {}),
+  });
+
+const countHydrationAttempt = async (
+  messageIds: string[],
+  transportFence: MailboxTransportFence,
+  { code, lastCode = code }: { code: string; lastCode?: string },
+): Promise<string[]> => {
   const { recorded, events } = await sql.begin(async (tx) => {
     await assertMailboxTransportFence(transportFence, tx);
     // Keeping a conversation locks it before it retries the conversation's failed messages, so the
@@ -793,7 +827,7 @@ export const recordMissingMessageSources = async (messageIds: string[], transpor
       UPDATE mail.message_contents
       SET
         hydration_attempt = hydration_attempt + 1,
-        hydration_error_code = 'MESSAGE_SOURCE_MISSING',
+        hydration_error_code = CASE WHEN hydration_attempt + 1 >= ${MAX_HYDRATION_ATTEMPTS} THEN ${lastCode} ELSE ${code} END,
         hydration_status = CASE WHEN hydration_attempt + 1 >= ${MAX_HYDRATION_ATTEMPTS} THEN 'failed' ELSE hydration_status END
       WHERE id = ANY(${toPgUuidArray(messageIds)}::uuid[])
         AND hydration_status IN ('envelope', 'headers', 'body', 'failed')
@@ -851,7 +885,7 @@ export const releaseExpiredHydrationClaims = async (): Promise<{ id: string; mai
 const isMimeNode = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-const parseMimeStructure = (value: unknown): Record<string, unknown> => {
+export const parseMimeStructure = (value: unknown): Record<string, unknown> => {
   const parsed: unknown = typeof value === "string" ? JSON.parse(value) : value;
   return isMimeNode(parsed) ? parsed : {};
 };
@@ -882,9 +916,12 @@ export const hydrationHtmlBytes = (structure: unknown, sourceBytes: number): num
   return missing ? sourceBytes : total;
 };
 
-/** What Mail keeps of a message's source, read and converted before the transaction that stores it. */
-export type MessageTextContent = {
-  source: StoredBlob;
+/** What Mail keeps of a message, read and converted before the transaction that stores it. */
+export type MessageTextContent = (
+  | { source: StoredBlob; pendingBlobId: null }
+  /** The text of a large message. Its attachments name this blob until they are loaded. */
+  | { source: null; pendingBlobId: string }
+) & {
   parts: HydratedPart[];
   plainText: string;
   sanitizedHtml: string | null;
@@ -894,19 +931,18 @@ export type MessageTextContent = {
   receipt: ReturnType<typeof parseMessageReceiptSource>;
 };
 
+type AttachmentContent = Pick<HydratedPart, "blob" | "sizeBytes" | "transferEncoding">;
+
 /**
- * Stores a message's source and parts as blobs and derives its text. It writes nothing that a
- * person sees: `storeMessageText` does, and blobs that no message takes are cleaned up later.
+ * Reads the text and the attachments of a message with the one parser that decides what a person
+ * sees, for a whole source and for the copy without attachments that comes first.
  */
-export const readMessageText = async (params: {
+const readMessageParts = async (params: {
   source: Readable;
   mimeStructure: Record<string, unknown>;
-  /** Only names the message in a log line; a message that is not stored yet has none. */
-  messageId?: string;
-  expectedSize?: number | null;
+  readAttachment: (attachment: AttachmentStream, index: number) => Promise<AttachmentContent>;
   signal?: AbortSignal;
-  onSourceStored?: (source: StoredBlob) => Promise<void>;
-}): Promise<MessageTextContent> => {
+}): Promise<Pick<MessageTextContent, "parts" | "plainText" | "sanitizedHtml" | "remoteImages">> => {
   const parser = new MailParser({
     skipHtmlToText: false,
     skipTextToHtml: true,
@@ -918,31 +954,41 @@ export const readMessageText = async (params: {
   let plainText = "";
   let originalHtml: string | null = null;
   let attachmentIndex = 0;
-  let parseSource: Readable | null = null;
   let parsePipeline: Promise<void> | null = null;
+  const addText = async (contentType: "text/plain" | "text/html", content: string, fallbackPath: string): Promise<void> => {
+    const blob = await storeReadableBlob(readableFromText(content), Buffer.byteLength(content), params.signal);
+    // The server names the part of the text and the parser those of the files. When they divide the
+    // message differently, both can mean the same path, and a path names one part.
+    const announced = findPartPath(params.mimeStructure, contentType);
+    const taken = parts.some(({ partPath }) => partPath === announced);
+    parts.push({
+      partPath: announced === null || taken ? fallbackPath : announced,
+      contentType,
+      charset: "utf-8",
+      transferEncoding: null,
+      disposition: "inline",
+      contentId: null,
+      filename: null,
+      blob,
+      sizeBytes: blob.byteLength,
+      attachment: false,
+    });
+  };
   try {
-    const { blob: storedSource, prefix } = await storeMessageSource(params.messageId, params.source, params.expectedSize, params.signal);
-    await params.onSourceStored?.(storedSource);
-
-    const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
-    const complete = prefix?.length === storedSource.byteLength ? prefix : undefined;
-    parseSource = complete ? Readable.from([complete]) : createBlobReadable(storedSource);
-    parsePipeline = pipeline(parseSource, parser);
+    parsePipeline = pipeline(params.source, parser);
     for await (const value of parser as AsyncIterable<AttachmentStream | MessageText>) {
       if (value.type === "attachment") {
         const attachment = value as AttachmentStream & { partId?: string };
         attachmentIndex += 1;
         try {
-          const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
           parts.push({
+            ...(await params.readAttachment(attachment, attachmentIndex - 1)),
             partPath: optionalStorableText(attachment.partId) || `attachment-${attachmentIndex}`,
             contentType: optionalStorableText(attachment.contentType) || "application/octet-stream",
             charset: null,
-            transferEncoding: null,
             disposition: optionalStorableText(attachment.contentDisposition) || "attachment",
             contentId: optionalStorableText(attachment.contentId),
             filename: optionalStorableText(attachment.filename),
-            blob,
             attachment: true,
           });
         } finally {
@@ -956,61 +1002,167 @@ export const readMessageText = async (params: {
     await parsePipeline;
 
     plainText = deriveMessageText(plainText, originalHtml);
-
-    if (plainText) {
-      const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText), params.signal);
-      parts.push({
-        partPath: findPartPath(params.mimeStructure, "text/plain") ?? "normalized-plain",
-        contentType: "text/plain",
-        charset: "utf-8",
-        transferEncoding: null,
-        disposition: "inline",
-        contentId: null,
-        filename: null,
-        blob,
-        attachment: false,
-      });
-    }
-    if (originalHtml) {
-      const blob = await storeReadableBlob(readableFromText(originalHtml), Buffer.byteLength(originalHtml), params.signal);
-      parts.push({
-        partPath: findPartPath(params.mimeStructure, "text/html") ?? "original-html",
-        contentType: "text/html",
-        charset: "utf-8",
-        transferEncoding: null,
-        disposition: "inline",
-        contentId: null,
-        filename: null,
-        blob,
-        attachment: false,
-      });
-    }
-
-    const protocolFacts = storableValue(extractMessageProtocolFacts((name) => headers.getFirst(name)));
-    const receiptSource =
-      protocolFacts.deliveryStatus || /(?:^|;)\s*report-type\s*=\s*["']?disposition-notification\b/iu.test(protocolFacts.contentType ?? "")
-        ? complete && complete.length <= 2 * 1024 * 1024
-          ? complete.toString("utf8")
-          : await readReceiptSource(storedSource)
-        : null;
-    const receipt = receiptSource ? storableValue(parseMessageReceiptSource(receiptSource)) : null;
+    if (plainText) await addText("text/plain", plainText, "normalized-plain");
+    if (originalHtml) await addText("text/html", originalHtml, "original-html");
     const sanitized = originalHtml ? sanitizeIncomingMailHtmlWithRemoteImages(originalHtml) : null;
-    return {
-      source: storedSource,
-      parts,
-      plainText,
-      sanitizedHtml: sanitized?.html ?? null,
-      remoteImages: sanitized?.remoteImages ?? [],
-      selectedHeaders: storableValue(selectedHeaders(headers)),
-      protocolFacts,
-      receipt,
-    };
+    return { parts, plainText, sanitizedHtml: sanitized?.html ?? null, remoteImages: sanitized?.remoteImages ?? [] };
   } finally {
     // A caller's memory reservation lasts until a failed parser has stopped consuming its source.
     parser.destroy();
-    parseSource?.destroy();
+    params.source.destroy();
     await parsePipeline?.catch(() => undefined);
   }
+};
+
+const readHeaderFacts = (headers: Headers): Pick<MessageTextContent, "selectedHeaders" | "protocolFacts"> => ({
+  selectedHeaders: storableValue(selectedHeaders(headers)),
+  protocolFacts: storableValue(extractMessageProtocolFacts((name) => headers.getFirst(name))),
+});
+
+/**
+ * Reads a stored source: it stores its parts as blobs and derives its text. It writes nothing that a
+ * person sees: `storeMessageText` does, and blobs that no message takes are cleaned up later.
+ */
+const readStoredSource = async (params: {
+  source: Awaited<ReturnType<typeof storeMessageSource>>;
+  mimeStructure: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<MessageTextContent> => {
+  const { blob: storedSource, prefix } = params.source;
+  const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
+  const complete = prefix?.length === storedSource.byteLength ? prefix : undefined;
+  const content = await readMessageParts({
+    source: complete ? Readable.from([complete]) : createBlobReadable(storedSource),
+    mimeStructure: params.mimeStructure,
+    readAttachment: async (attachment) => {
+      const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
+      return { blob, sizeBytes: blob.byteLength, transferEncoding: null };
+    },
+    signal: params.signal,
+  });
+  const facts = readHeaderFacts(headers);
+  const receiptSource =
+    facts.protocolFacts.deliveryStatus ||
+    /(?:^|;)\s*report-type\s*=\s*["']?disposition-notification\b/iu.test(facts.protocolFacts.contentType ?? "")
+      ? complete && complete.length <= 2 * 1024 * 1024
+        ? complete.toString("utf8")
+        : await readReceiptSource(storedSource)
+      : null;
+  const receipt = receiptSource ? storableValue(parseMessageReceiptSource(receiptSource)) : null;
+  return { source: storedSource, pendingBlobId: null, ...content, ...facts, receipt };
+};
+
+/** Stores the source of a message and reads it. */
+export const readMessageText = async (params: {
+  source: Readable;
+  mimeStructure: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<MessageTextContent> =>
+  readStoredSource({
+    source: await storeMessageSource(undefined, params.source, undefined, params.signal),
+    mimeStructure: params.mimeStructure,
+    signal: params.signal,
+  });
+
+/**
+ * Reads the text of a large message from its copy with empty attachments (`readWithoutLargeFiles`), or
+ * returns null when the parser does not find the attachments that the server announced. A delivery
+ * receipt is read from the whole message only.
+ */
+export const readFirstText = async (params: {
+  source: Buffer;
+  plan: FirstTextPlan;
+  mimeStructure: Record<string, unknown>;
+  signal?: AbortSignal;
+}): Promise<MessageTextContent | null> => {
+  const headers = await readMessageRootHeaders(Readable.from([params.source]));
+  const content = await readMessageParts({
+    source: Readable.from([params.source]),
+    mimeStructure: params.mimeStructure,
+    readAttachment: async (attachment, index) => {
+      attachment.content.resume();
+      const announced = params.plan.attachments[index];
+      return { blob: null, sizeBytes: announced ? firstAttachmentSize(announced) : 0, transferEncoding: announced?.encoding || null };
+    },
+    signal: params.signal,
+  });
+  const attachments = content.parts.filter((part) => part.attachment).map((part) => part.partPath);
+  if (!attachmentsMatchPlan(params.plan, attachments)) return null;
+  return { source: null, pendingBlobId: await pendingAttachmentBlob(), ...content, ...readHeaderFacts(headers), receipt: null };
+};
+
+/** The same HTML twice differs only in the IDs its remote images got. */
+const withoutRemoteImageIds = (html: string | null): string | null =>
+  html?.replaceAll(/ data-mail-remote-image="[0-9a-f-]{36}"/g, " data-mail-remote-image") ?? null;
+
+type ListedAttachment = {
+  id: string;
+  short_id: string;
+  part_path: string;
+  filename: string | null;
+  content_type: string;
+  disposition: string | null;
+  content_id: string | null;
+  transfer_encoding: string | null;
+  size_bytes: number;
+};
+
+/**
+ * The files that were listed with the first text, by part path, or none when a single one of them is
+ * not certainly the file that the whole message has in its place. Then every file gets a new ID, and
+ * an ID that somebody noted meanwhile finds nothing instead of another file.
+ */
+const sameAttachments = (listed: ListedAttachment[], parts: HydratedPart[]): Map<string, { id: string; shortId: string }> => {
+  const byPath = new Map(listed.map((attachment) => [attachment.part_path, attachment]));
+  const files = parts.filter((part) => part.attachment);
+  const same =
+    files.length === listed.length &&
+    files.every((file) => {
+      const first = byPath.get(file.partPath);
+      return (
+        first !== undefined &&
+        first.filename === file.filename &&
+        first.content_type === file.contentType &&
+        first.disposition === file.disposition &&
+        first.content_id === file.contentId &&
+        isAnnouncedSize({ encoding: first.transfer_encoding ?? "", firstBytes: Number(first.size_bytes), bytes: file.sizeBytes })
+      );
+    });
+  return new Map(same ? listed.map(({ part_path, id, short_id }) => [part_path, { id, shortId: short_id }]) : []);
+};
+
+/**
+ * Prepares a message whose text a person may already read for its whole content. Its attachments keep
+ * their IDs, and an unchanged text keeps its remote images, so nothing on the screen changes place.
+ */
+const replaceFirstText = async (
+  tx: TransactionSQL,
+  messageId: string,
+  text: MessageTextContent,
+): Promise<{ attachments: Map<string, { id: string; shortId: string }>; keepsHtml: string | null }> => {
+  const [stored] = await tx<{ sanitized_html: string | null; image_urls: string[] }[]>`
+    SELECT sanitized_html, COALESCE((
+      SELECT jsonb_agg(image.source_url ORDER BY image.position) FROM mail.message_remote_images image WHERE image.message_id = message.id
+    ), '[]'::jsonb) AS image_urls
+    FROM mail.message_contents message WHERE id = ${messageId}::uuid
+  `;
+  const listed = await tx<ListedAttachment[]>`
+    SELECT attachment.id, attachment.short_id, part.part_path, attachment.filename, attachment.content_type,
+      attachment.disposition, attachment.content_id, part.transfer_encoding, attachment.size_bytes
+    FROM mail.attachments attachment
+    JOIN mail.message_parts part ON part.id = attachment.part_id
+    WHERE attachment.message_id = ${messageId}::uuid
+  `;
+  // Its own statement: the unique IDs below are free only once their rows are gone.
+  await tx`DELETE FROM mail.message_parts WHERE message_id = ${messageId}::uuid`;
+  const html = stored?.sanitized_html ?? null;
+  const sameImages =
+    stored?.image_urls.length === text.remoteImages.length &&
+    text.remoteImages.every((image, index) => stored.image_urls[index] === image.sourceUrl);
+  return {
+    attachments: sameAttachments(listed, text.parts),
+    keepsHtml: html !== null && sameImages && withoutRemoteImageIds(html) === withoutRemoteImageIds(text.sanitizedHtml) ? html : null,
+  };
 };
 
 /**
@@ -1020,6 +1172,11 @@ export const readMessageText = async (params: {
  * commit and starts its `message.received` event here. Otherwise it started the event as it
  * appeared, and its text changes nothing about events.
  *
+ * A text without a source is that of a large message: it counts like the text of a complete message,
+ * and its attachments are listed without their bytes. `tooLarge` says that Mail never loads them. The
+ * call that later stores the whole message passes `replacesFirstText`: what the text decided, such as
+ * the work status, stays as it is.
+ *
  * Every transaction that stores or gives up a text locks in this order, so none waits for another
  * in a circle: remote resource, folder, mailbox, source hash, message, conversation (by ID), and
  * then what hangs on them. The caller holds the locks through the mailbox and checked that nothing
@@ -1027,18 +1184,44 @@ export const readMessageText = async (params: {
  */
 export const storeMessageText = async (
   tx: TransactionSQL,
-  { messageId, mailboxId, text, arrives = false }: { messageId: string; mailboxId: string; text: MessageTextContent; arrives?: boolean },
+  {
+    messageId,
+    mailboxId,
+    text,
+    arrives = false,
+    tooLarge = false,
+    replacesFirstText = false,
+  }: {
+    messageId: string;
+    mailboxId: string;
+    text: MessageTextContent;
+    arrives?: boolean;
+    tooLarge?: boolean;
+    replacesFirstText?: boolean;
+  },
 ): Promise<{ canonicalMessageId: string | null; hasAttachments: boolean; activity: boolean }> => {
-  const duplicate = await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: text.source.contentHash, arrives });
+  const { source, pendingBlobId } = text;
+  const [left] = replacesFirstText
+    ? await tx<{ conversation_id: string }[]>`SELECT conversation_id FROM mail.conversation_messages WHERE message_id = ${messageId}::uuid`
+    : [];
+  const duplicate = source
+    ? await mergeVerifiedDuplicate({ db: tx, messageId, sourceHash: source.contentHash, arrives })
+    : { canonicalMessageId: null, duplicateFound: false };
   if (duplicate.canonicalMessageId) {
+    // The message counted for its conversation with its text and is gone now.
+    if (left) await refreshConversationTimeline(tx, left.conversation_id);
     if (arrives) await publishOwedReceivedEvent(tx, duplicate.canonicalMessageId, { withText: true });
     return { canonicalMessageId: duplicate.canonicalMessageId, hasAttachments: false, activity: false };
   }
   const hasAttachments = text.parts.some((part) => part.attachment);
+  const first = replacesFirstText ? await replaceFirstText(tx, messageId, text) : null;
+  const sanitizedHtml = first?.keepsHtml ?? text.sanitizedHtml;
+  const keepsImages = first !== null && first.keepsHtml !== null;
   const replaceProjection = async (db: typeof sql): Promise<void> => {
     const searchChunks = splitSearchText(text.plainText);
     const incoming = text.parts.map((part) => ({
       id: randomUUID(),
+      attachment_id: part.attachment ? (first?.attachments.get(part.partPath)?.id ?? randomUUID()) : null,
       part_path: part.partPath,
       content_type: part.contentType,
       charset: part.charset,
@@ -1046,10 +1229,10 @@ export const storeMessageText = async (
       disposition: part.disposition,
       content_id: part.contentId,
       filename: part.filename,
-      size_bytes: part.blob.byteLength,
-      blob_id: part.blob.id,
-      checksum: part.blob.contentHash,
-      short_id: part.attachment ? newShortId() : null,
+      size_bytes: part.sizeBytes,
+      blob_id: part.blob?.id ?? null,
+      checksum: part.blob?.contentHash ?? null,
+      short_id: part.attachment ? (first?.attachments.get(part.partPath)?.shortId ?? newShortId()) : null,
     }));
     // Each projection is a set, not one round trip per MIME part, search chunk or image.
     // Dependencies on DELETE RETURNING make replacement precede unique-key inserts;
@@ -1057,7 +1240,7 @@ export const storeMessageText = async (
     await db`
       WITH incoming AS (
         SELECT * FROM jsonb_to_recordset(${incoming}::jsonb) AS part(
-          id uuid, part_path text, content_type text, charset text, transfer_encoding text,
+          id uuid, attachment_id uuid, part_path text, content_type text, charset text, transfer_encoding text,
           disposition text, content_id text, filename text, size_bytes bigint, blob_id uuid,
           checksum text, short_id text
         )
@@ -1067,14 +1250,15 @@ export const storeMessageText = async (
         INSERT INTO mail.message_parts (id, message_id, part_path, content_type, charset,
           transfer_encoding, disposition, content_id, filename, size_bytes, blob_id, hydration_status)
         SELECT part.id, ${messageId}::uuid, part.part_path, part.content_type, part.charset,
-          part.transfer_encoding, part.disposition, part.content_id, part.filename, part.size_bytes, part.blob_id, 'complete'
+          part.transfer_encoding, part.disposition, part.content_id, part.filename, part.size_bytes, part.blob_id,
+          CASE WHEN part.blob_id IS NULL THEN 'pending' ELSE 'complete' END
         FROM incoming part CROSS JOIN (SELECT count(*) FROM removed_parts) removed
         RETURNING id
       ), attachments AS (
-        INSERT INTO mail.attachments (short_id, message_id, part_id, filename, content_type,
+        INSERT INTO mail.attachments (id, short_id, message_id, part_id, filename, content_type,
           disposition, content_id, checksum, size_bytes, blob_id)
-        SELECT part.short_id, ${messageId}::uuid, part.id, part.filename, part.content_type,
-          part.disposition, part.content_id, part.checksum, part.size_bytes, part.blob_id
+        SELECT part.attachment_id, part.short_id, ${messageId}::uuid, part.id, part.filename, part.content_type,
+          part.disposition, part.content_id, part.checksum, part.size_bytes, COALESCE(part.blob_id, ${pendingBlobId}::uuid)
         FROM incoming part JOIN inserted_parts inserted ON inserted.id = part.id
         WHERE part.short_id IS NOT NULL
       ), removed_search AS (
@@ -1087,11 +1271,11 @@ export const storeMessageText = async (
         FROM unnest(${toPgTextArray(searchChunks.slice(0, SEARCH_WRITE_BATCH_CHUNKS))}::text[]) WITH ORDINALITY AS chunk(text, ordinality)
         CROSS JOIN (SELECT count(*) FROM removed_search) removed
       ), removed_images AS (
-        DELETE FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid RETURNING id
+        DELETE FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid AND NOT ${keepsImages} RETURNING id
       )
       INSERT INTO mail.message_remote_images (id, message_id, position, source_url, source_host)
       SELECT image.id, ${messageId}::uuid, image.position, image."sourceUrl", image."sourceHost"
-      FROM jsonb_to_recordset(${text.remoteImages}::jsonb)
+      FROM jsonb_to_recordset(${keepsImages ? [] : text.remoteImages}::jsonb)
         AS image(id uuid, position integer, "sourceUrl" text, "sourceHost" text)
       CROSS JOIN (SELECT count(*) FROM removed_images) removed
     `;
@@ -1112,27 +1296,31 @@ export const storeMessageText = async (
     UPDATE mail.message_contents
     SET
       -- Empty text after successful HTML conversion is a known empty body, not an unloaded one.
-      plain_text = ${text.plainText || (text.sanitizedHtml !== null ? "" : null)},
-      sanitized_html = ${text.sanitizedHtml},
+      -- A first text is never NULL either, because its presence tells that the text is here, and it stays the same later.
+      plain_text = ${text.plainText || (sanitizedHtml !== null || !source || replacesFirstText ? "" : null)},
+      sanitized_html = ${sanitizedHtml},
       selected_headers = selected_headers || ${text.selectedHeaders}::jsonb,
       protocol_facts = ${text.protocolFacts}::jsonb,
-      source_hash = ${text.source.contentHash},
-      hydration_status = 'complete',
-      hydration_error_code = NULL,
+      source_hash = ${source?.contentHash ?? null},
+      hydration_status = ${source ? "complete" : tooLarge ? "failed" : "body"},
+      hydration_attempt = CASE WHEN ${tooLarge} THEN ${MAX_HYDRATION_ATTEMPTS} ELSE hydration_attempt END,
+      hydration_error_code = ${tooLarge ? MESSAGE_TOO_LARGE : null},
       hydration_claim_id = NULL,
       hydration_claimed_at = NULL,
-      hydrated_at = now()
+      hydrated_at = CASE WHEN ${source !== null} THEN now() ELSE hydrated_at END
     WHERE id = ${messageId}::uuid
   `;
-  if (hasAttachments) {
+  // The index of files names only what can be opened.
+  if (hasAttachments && source) {
     // Which parts the stored body shows in place, by the reader's rule.
     const shown = bodyReferencedContentIds(
-      text.sanitizedHtml,
+      sanitizedHtml,
       text.parts.filter((part) => part.attachment).map((part) => part.contentId),
     );
-    await indexMessageAttachments(tx, messageId, { contentIds: shown, linkDomains: messageLinkDomains(text.sanitizedHtml) });
+    await indexMessageAttachments(tx, messageId, { contentIds: shown, linkDomains: messageLinkDomains(sanitizedHtml) });
   }
-  const workStateEvent = duplicate.duplicateFound ? null : await applyVerifiedConversationTransition({ db: tx, messageId });
+  const workStateEvent =
+    duplicate.duplicateFound || replacesFirstText ? null : await applyVerifiedConversationTransition({ db: tx, messageId });
   const receiptEvent =
     duplicate.duplicateFound || !text.receipt
       ? null
@@ -1148,6 +1336,8 @@ export const hydrateMessageFromSource = async (params: {
   claimId?: string;
   transportFence?: MailboxTransportFence;
   signal?: AbortSignal;
+  /** Runs once the whole source is stored, before it is read. From then on the provider is not needed. */
+  onSourceStored?: () => Promise<void>;
 }): Promise<{ status: "hydrated" | "already_complete" | "deduplicated"; sourceHash?: string; canonicalMessageId?: string }> => {
   const claimId = params.claimId ?? randomUUID();
   const claimed = await claimMessage(params.messageId, claimId);
@@ -1170,7 +1360,7 @@ export const hydrateMessageFromSource = async (params: {
         UPDATE mail.message_contents
         SET
           hydration_status = 'failed',
-          hydration_error_code = 'MESSAGE_TOO_LARGE',
+          hydration_error_code = ${MESSAGE_TOO_LARGE},
           hydration_attempt = ${MAX_HYDRATION_ATTEMPTS},
           hydration_claim_id = NULL,
           hydration_claimed_at = NULL
@@ -1183,7 +1373,7 @@ export const hydrateMessageFromSource = async (params: {
       );
     });
     if (events.length > 0) mailLive.wake();
-    throw Object.assign(new Error("Message source is too large to hydrate"), { code: "MESSAGE_TOO_LARGE" });
+    throw Object.assign(new Error("Message source is too large to hydrate"), { code: MESSAGE_TOO_LARGE });
   }
 
   const processing: { sourceBlob?: StoredBlob } = {};
@@ -1197,8 +1387,30 @@ export const hydrateMessageFromSource = async (params: {
   // ImapFlow can emit an error without ending its download stream while admission waits.
   params.source.on("error", onSourceError);
 
+  const storeSource = async (): Promise<Awaited<ReturnType<typeof storeMessageSource>>> => {
+    if (sourceError) throw sourceError;
+    const stored = await storeMessageSource(params.messageId, params.source, params.expectedSize, params.signal);
+    processing.sourceBlob = stored.blob;
+    await sql.begin(async (tx) => {
+      if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
+      const [current] = await tx<{ id: string }[]>`
+        UPDATE mail.message_contents
+        SET source_blob_id = ${stored.blob.id}::uuid, source_hash = ${stored.blob.contentHash}
+        WHERE id = ${params.messageId}::uuid AND hydration_status = 'hydrating'
+          AND hydration_claim_id = ${claimId}::uuid
+        RETURNING id
+      `;
+      if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
+    });
+    await params.onSourceStored?.();
+    return stored;
+  };
+
   try {
     const sourceBytes = Math.max(Number(claimed.size_bytes), params.expectedSize ?? 0);
+    // Storing a source needs one buffer, however long it takes. A large one is stored first, so it
+    // does not keep the memory that reads other messages for as long as its download runs.
+    const storedFirst = sourceBytes > LARGE_MESSAGE_BYTES ? await storeSource() : null;
     return await withProcessingMemory(
       {
         weightBytes: estimateHydrationWorkingSet({ sourceBytes, htmlBytes: hydrationHtmlBytes(claimed.mime_structure, sourceBytes) }) || 1,
@@ -1206,34 +1418,18 @@ export const hydrateMessageFromSource = async (params: {
         signal: AbortSignal.any([...(params.signal ? [params.signal] : []), sourceFailed.signal]),
       },
       async () => {
-        if (sourceError) throw sourceError;
-        const text = await readMessageText({
-          messageId: params.messageId,
-          source: params.source,
+        const text = await readStoredSource({
+          source: storedFirst ?? (await storeSource()),
           mimeStructure: parseMimeStructure(claimed.mime_structure),
-          expectedSize: params.expectedSize,
           signal: params.signal,
-          onSourceStored: async (storedSource) => {
-            processing.sourceBlob = storedSource;
-            await sql.begin(async (tx) => {
-              if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
-              const [current] = await tx<{ id: string }[]>`
-                UPDATE mail.message_contents
-                SET source_blob_id = ${storedSource.id}::uuid, source_hash = ${storedSource.contentHash}
-                WHERE id = ${params.messageId}::uuid AND hydration_status = 'hydrating'
-                  AND hydration_claim_id = ${claimId}::uuid
-                RETURNING id
-              `;
-              if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
-            });
-          },
         });
-        const sourceHash = text.source.contentHash;
+        const sourceHash = processing.sourceBlob?.contentHash;
+        if (!sourceHash) throw new Error("Message source was not stored");
         const stored = await sql.begin(async (tx) => {
           if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
           await lockMessageSource(tx, claimed.mailbox_id, sourceHash);
-          const [current] = await tx<{ id: string }[]>`
-            SELECT id
+          const [current] = await tx<{ has_first_text: boolean }[]>`
+            SELECT ${isMessageTextStored(sql`message_contents`)} AS has_first_text
             FROM mail.message_contents
             WHERE id = ${params.messageId}::uuid
               AND hydration_status = 'hydrating'
@@ -1241,7 +1437,12 @@ export const hydrateMessageFromSource = async (params: {
             FOR UPDATE
           `;
           if (!current) throw Object.assign(new Error("Message hydration claim was lost"), { code: "HYDRATION_CLAIM_LOST" });
-          return storeMessageText(tx, { messageId: params.messageId, mailboxId: claimed.mailbox_id, text });
+          return storeMessageText(tx, {
+            messageId: params.messageId,
+            mailboxId: claimed.mailbox_id,
+            text,
+            replacesFirstText: current.has_first_text,
+          });
         });
         if (stored.activity) mailLive.wake();
         if (stored.canonicalMessageId) return { status: "deduplicated", sourceHash, canonicalMessageId: stored.canonicalMessageId };
@@ -1257,7 +1458,7 @@ export const hydrateMessageFromSource = async (params: {
     error = sourceError ?? error;
     params.source.destroy();
     // A changed transport, or a JMAP download its own lease or job stopped, leaves the message as it was.
-    const restored = ["MAILBOX_TRANSPORT_CHANGED", JMAP_HYDRATION_INTERRUPTED, MAIL_STORAGE_UNAVAILABLE].includes(
+    const restored = ["MAILBOX_TRANSPORT_CHANGED", JMAP_HYDRATION_INTERRUPTED, MAIL_STORAGE_UNAVAILABLE, "SYNC_BUSY"].includes(
       normalizeErrorCode(error),
     );
     if (restored) {

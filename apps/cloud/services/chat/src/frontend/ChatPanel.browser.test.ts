@@ -2508,6 +2508,9 @@ for (const openFailure of [false, true]) {
       await composer.fill("Other conversation's draft");
       await page.locator(`a[href="/app/chat/c/${older}"]:visible`).click();
       await page.waitForURL(`**/app/chat/c/${older}`);
+      // After a reload the page knows no chat, so the one that Back leads to shows only with the server's answer.
+      await page.reload();
+      await page.locator('html[data-fixture-ready="true"]').waitFor();
       await composer.fill("Original conversation's draft");
       await page.route(`**/api/chat/conversations/${other}/snapshot*`, async (route) => {
         await opening;

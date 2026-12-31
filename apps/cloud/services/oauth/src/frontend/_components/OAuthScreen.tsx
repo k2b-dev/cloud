@@ -756,7 +756,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
           marks: unused(client) ? unusedMark(t().unusedShort) : undefined,
         })}
         columns={[
-          // the name in its weight; a small neutral badge right after it only where the client is not the usual.
+          // the name; a small neutral badge right after it only where the client is not the usual.
           // The name gives way first, so the badge always stands whole.
           {
             title: t().client,
@@ -764,7 +764,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
             // in the cell's own text flow, not an Inline: the cell cuts a long name with “…”, a flex row would clip it bare
             cell: (client) => (
               <>
-                <Text weight="strong">{badge(client) && !props.open ? inLine(client.name) : client.name}</Text>
+                {badge(client) && !props.open ? inLine(client.name) : client.name}
                 {/* beside an open client the list is narrow; the open one says its kind in its head */}
                 <Show when={!props.open && badge(client)}>
                   {(word) => (

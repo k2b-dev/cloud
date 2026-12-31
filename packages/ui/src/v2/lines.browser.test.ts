@@ -75,14 +75,16 @@ const lines = (page: Page) =>
     };
   });
 
-test("lines: rows and cells part with the quiet line, heads, seams and sections with the clear one, in light and dark", async () => {
+test("lines: rows part with the quiet line, the cells of a table with its own, heads, seams and sections with the clear one, in light and dark", async () => {
   for (const theme of [undefined, "dark"] as const) {
     const page = await open({ theme, app: "#0f766e" });
     try {
       const quiet = `1px ${await resolved(page, "var(--k2-line-subtle)")}`;
       const clear = `1px ${await resolved(page, "var(--k2-line)")}`;
-      expect(quiet).not.toBe(clear);
-      expect(await lines(page)).toEqual({ row: quiet, cell: quiet, columnHead: clear, head: clear, section: clear, seam: clear });
+      // a table has one line of its own between its rows and between its columns
+      const cell = `1px ${await resolved(page, "var(--k2-table-line)")}`;
+      expect(new Set([quiet, clear, cell]).size).toBe(3);
+      expect(await lines(page)).toEqual({ row: quiet, cell, columnHead: clear, head: clear, section: clear, seam: clear });
       expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
     } finally {
       await page.close();
@@ -108,7 +110,7 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
       expect(await background('table[aria-label="Belege"] tr[aria-current] > td')).toBe(await tint("#7c3aed"));
       // a row chosen in a selection keeps the blue of a selection, apart from the open row (Mail's "2 ausgewählt")
       expect(await background('table[aria-label="Belege"] tr[data-selected] > td')).toBe(await resolved(page, "var(--k2-blue-tint)"));
-      // A marked row parts by its tint alone: its line keeps its width and loses its ink.
+      // A marked row of a list parts by its tint alone: its line keeps its width and loses its ink. A table keeps its line.
       const under = (selector: string) =>
         page.evaluate((target) => {
           const element = document.querySelector(target);
@@ -116,12 +118,9 @@ test("the open row is tinted in the colour of the app its rows belong to: the pa
           const style = getComputedStyle(element);
           return `${style.borderBottomWidth} ${style.borderBottomColor}`;
         }, selector);
-      for (const selector of [
-        ".k2-list > .k2-row[data-current]",
-        'table[aria-label="Positionen"] tr[aria-current] > td',
-        'table[aria-label="Belege"] tr[data-selected] > td',
-      ])
-        expect([selector, await under(selector)]).toEqual([selector, "1px rgba(0, 0, 0, 0)"]);
+      expect(await under(".k2-list > .k2-row[data-current]")).toBe("1px rgba(0, 0, 0, 0)");
+      for (const selector of ['table[aria-label="Positionen"] tr[aria-current] > td', 'table[aria-label="Belege"] tr[data-selected] > td'])
+        expect([selector, await under(selector)]).toEqual([selector, `1px ${await resolved(page, "var(--k2-table-line)")}`]);
       // the row after the open one keeps its quiet line
       expect(await under(".k2-list > .k2-row[data-current] + .k2-row")).toBe(`1px ${await resolved(page, "var(--k2-line-subtle)")}`);
     } finally {

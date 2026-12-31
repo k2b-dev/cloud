@@ -163,6 +163,7 @@ function MessageV2(props: {
   const c = () => props.controller;
   const attachmentHref = (id: string) => fileHref(props.mailboxId, props.message.id, id);
   const attachments = createMemo(() => messageFiles(props.message));
+  const attachmentsLoaded = () => props.message.attachmentsState === "complete";
   const downloadAll = async () => {
     const files = attachments().map((attachment) => ({
       name: attachment.filename?.trim() || props.text.attachments,
@@ -221,7 +222,9 @@ function MessageV2(props: {
     },
     onSplitMessage: (messageId) => c().splitMessage(messageId),
     get otherActions() {
-      return attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : [];
+      return attachmentsLoaded() && attachments().length > 1
+        ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }]
+        : [];
     },
     get copyActions() {
       return [
@@ -328,6 +331,29 @@ function MessageV2(props: {
       </Show>
     );
   };
+  /** Under the files of a message whose text came first: that they still load, or why they are missing. */
+  const attachmentsState = () => {
+    const failure = () =>
+      bodyRequest.error()
+        ? t().bodyRequestFailed
+        : bodyRequest.data() === "unavailable"
+          ? t().attachmentsUnavailable
+          : t().attachmentsLoadFailed;
+    return (
+      <Show when={!attachmentsLoaded() && props.message.attachments.length > 0 && !linksDisabled()}>
+        <div role="status" data-mail-attachments-state={props.message.attachmentsState}>
+          <Show
+            when={props.message.attachmentsState === "failed" && !bodyRequest.loading()}
+            fallback={
+              <Empty quiet text={props.message.attachmentsState === "too_large" ? t().attachmentsTooLarge : t().attachmentsLoading} />
+            }
+          >
+            <Failed quiet text={failure()} onRetry={() => void bodyRequest.mutate(true)} />
+          </Show>
+        </div>
+      </Show>
+    );
+  };
   // what its delivery or the security check says about it, above its text
   const notices = () =>
     props.message.delivery || flagged() ? (
@@ -418,6 +444,7 @@ function MessageV2(props: {
               html={props.message.sanitizedHtml}
               plainText={props.message.plainText}
               attachments={props.message.attachments}
+              attachmentsLoaded={attachmentsLoaded()}
               remoteContent={props.message.remoteContent}
               linksDisabled={linksDisabled()}
               onOpenImageSettings={() => void c().openSettings("images")}
@@ -435,13 +462,16 @@ function MessageV2(props: {
           : attachments().map((attachment) => ({
               icon: mailV2FileIcon(attachment.contentType, attachment.filename ?? ""),
               name: attachment.filename?.trim() || props.text.attachments,
-              size: mailV2FileSize(attachment.sizeBytes, locale()),
-              href: attachmentHref(attachment.id),
+              size: attachmentsLoaded()
+                ? mailV2FileSize(attachment.sizeBytes, locale())
+                : `${mailV2FileSize(attachment.sizeBytes, locale())} · ${props.message.attachmentsState === "loading" ? t().attachmentLoading : t().attachmentMissing}`,
+              href: attachmentsLoaded() ? attachmentHref(attachment.id) : undefined,
               image: props.chat && attachmentPreviewKind(attachment.contentType, attachment.sizeBytes) === "image",
               open: () => props.openFile(attachmentHref(attachment.id)),
             }))
       }
       attachmentsLabel={props.text.attachments}
+      attachmentsState={attachmentsState()}
     />
   );
 }
@@ -472,9 +502,10 @@ export default function MailReaderV2(props: {
   let outline: HTMLDetailsElement | undefined;
   const [chat, setChat] = createSignal(false);
   const [selectedFile, selectFile] = createSignal<string | null>(null);
+  // The files that Mail has. Those that still load stand at their message.
   const files = createMemo(() =>
     data().detailMessages.flatMap((message) =>
-      messageFiles(message).map((file) => ({
+      (message.attachmentsState === "complete" ? messageFiles(message) : []).map((file) => ({
         file,
         href: fileHref(data().mailbox.id, message.id, file.id),
         when: mailV2ThreadTime(message.internalDate, props.dateConfig),

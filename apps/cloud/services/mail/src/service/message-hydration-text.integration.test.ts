@@ -195,6 +195,7 @@ suite("Mail hydration of text Postgres cannot store", () => {
       ].join("\r\n"),
     );
     const meter = await meterSql();
+    const counts: number[] = [];
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (attempt) await sql`UPDATE mail.message_contents SET hydration_status = 'headers' WHERE id = ${messageId}::uuid`;
@@ -203,7 +204,8 @@ suite("Mail hydration of text Postgres cannot store", () => {
         });
         // Whole-body cost, including blobs, claims, projection and attachment indexing.
         // Search chunks and twenty remote images add no round trips of their own.
-        expect(statements, `projection with ${count} attachments, attempt ${attempt}`).toHaveLength(count === 0 ? 18 : 46);
+        // The second time, the text of the message is already there: its attachments keep their IDs and its work status stays.
+        counts.push(statements.length);
         expect(statements.filter((statement) => statement.startsWith("WITH incoming AS"))).toHaveLength(1);
         const [stored] = await sql<{ images: number; chunks: number; attachments: number; indexed: number }[]>`
           SELECT (SELECT count(*)::int FROM mail.message_remote_images WHERE message_id = ${messageId}::uuid) AS images,
@@ -214,6 +216,7 @@ suite("Mail hydration of text Postgres cannot store", () => {
         expect(stored).toMatchObject({ images: 20, attachments: count, indexed: count });
         expect(stored?.chunks).toBeGreaterThan(1);
       }
+      expect(counts).toEqual(count === 0 ? [18, 20] : [46, 48]);
     } finally {
       await meter.close();
     }

@@ -91,6 +91,8 @@ const insertAttachmentFiles = (db: SqlClient, attachments: SqlFragment, bodyRefe
     COALESCE(${bodyReferences}, false), COALESCE(${linkDomains}, ARRAY[]::text[])
   FROM mail.attachments a
   JOIN mail.message_contents mc ON mc.id = a.message_id
+  -- An attachment that still loads is indexed when it is stored.
+  JOIN mail.message_part_blobs blob ON blob.id = a.blob_id AND blob.complete
   LEFT JOIN LATERAL (
     SELECT address.normalized_email, address.display_name
     FROM mail.message_addresses address

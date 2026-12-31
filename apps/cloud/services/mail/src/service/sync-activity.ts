@@ -31,8 +31,8 @@ export const countFolderSyncTrigger = (trigger: FolderSyncTrigger, folders = 1):
   triggers[trigger] = (triggers[trigger] ?? 0) + folders;
 };
 
-export const countFolderBatch = (outcome: FolderBatchOutcome): void => {
-  batches[outcome] = (batches[outcome] ?? 0) + 1;
+export const countFolderBatch = (outcome: FolderBatchOutcome, folders = 1): void => {
+  batches[outcome] = (batches[outcome] ?? 0) + folders;
 };
 
 /** The counts since the last call; the process report and tests read them. */
