@@ -81,6 +81,8 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
+import { REQUEST_ID_HEADER, REQUEST_ID_ISSUED_HEADER, withoutAccountMark } from "../runtime/request-id";
+import { isRunningRequestId } from "../runtime/request-sql";
 import { actorCredentialScopeCeiling, credentialScopeCeiling, hasCredentialScope, signInLimitAllows } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
@@ -373,6 +375,8 @@ type CapabilityDispatchObservation = {
   destructive: boolean;
   invocationId?: string;
   leaseId?: string;
+  /** Core made the request ID for this one call, so the ID of nobody else's request can equal it. */
+  requestIdIssued?: boolean;
 };
 
 type CapabilityPrincipal = { type: "user" | "service_account"; id: string } | null;
@@ -865,7 +869,8 @@ const runCapabilityDispatch = async (
     }
   }
   deadline.check();
-  headers.set("x-request-id", requestId);
+  headers.set(REQUEST_ID_HEADER, requestId);
+  if (observed.requestIdIssued) headers.set(REQUEST_ID_ISSUED_HEADER, "1");
   headers.set(CAPABILITY_ORIGIN_HEADER, params.origin);
   // Core draws what it asks for itself; any other caller names the blocks it knows, and one that names none gets text.
   const coreReads = params.origin === "assistant" || params.origin === "choice" || params.origin === "mcp";
@@ -1332,7 +1337,11 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
   };
   deadline.signal.addEventListener("abort", onAbort, { once: true });
   try {
-    const requestId = normalizeInvocationRequestId(params.request.headers.get("x-request-id")) ?? crypto.randomUUID();
+    const sentRequestId = normalizeInvocationRequestId(params.request.headers.get(REQUEST_ID_HEADER));
+    const requestId = (sentRequestId && withoutAccountMark(sentRequestId)) || crypto.randomUUID();
+    // The Assistant makes a new ID for each of its calls. An ID that it passes on from a request was chosen by the caller.
+    observed.requestIdIssued =
+      sentRequestId === undefined || ((params.origin === "assistant" || params.origin === "choice") && !isRunningRequestId(sentRequestId));
     const startedAt = new Date();
     let outcome: CapabilityDispatchOutcome;
     try {

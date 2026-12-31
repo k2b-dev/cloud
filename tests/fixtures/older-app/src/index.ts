@@ -2,7 +2,7 @@
 // of its own, and asks who may read them only the way that version documents. The test copies it out of the repository.
 import { realpathSync } from "node:fs";
 import { defineApp, defineCapabilities, sql } from "@k2b/cloud";
-import { defineLive } from "@k2b/cloud/events";
+import { type AppEventEnvelope, appEvents, defineLive } from "@k2b/cloud/events";
 import {
   type AccessSubject,
   type AuthContext,
@@ -13,6 +13,7 @@ import {
   resolveDisplayNames,
 } from "@k2b/cloud/server";
 import { mandates, serviceAccountCredentials } from "@k2b/cloud/services";
+import { createAppEventBroker } from "@k2b/cloud/services/app-events";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { z } from "zod";
@@ -43,6 +44,9 @@ const attempt = async (run: () => Promise<{ ok: true; data: unknown } | { ok: fa
 };
 
 const live = defineLive({ appId: APP, event: z.object({ n: z.number() }) });
+const filled = z.strictObject({ with: z.string().max(40) });
+/** The events that reached its own subscription, as that version understands them. */
+const heard: AppEventEnvelope[] = [];
 const capabilities = defineCapabilities({
   protocolVersion: 2,
   types: {
@@ -76,7 +80,12 @@ const capabilities = defineCapabilities({
   },
   actions: {},
   commands: {},
+  events: { "box.filled": { version: 1, title: "Box filled", description: "Somebody filled a box.", subject: "box", schema: filled } },
+  subscribes: { "olderapp.box.filled": { version: 1, schema: filled, run: async (event) => void heard.push(event) } },
 });
+const events = appEvents(capabilities);
+/** Core of that version, for a message that a newer application sent. */
+const olderCore = createAppEventBroker();
 
 const router = new Hono<AuthContext>()
   .basePath(`/api/${APP}`)
@@ -87,7 +96,21 @@ const router = new Hono<AuthContext>()
     const [level] = await levelsOf(c.req.param("box"), [c.get("accessSubject")]);
     return !level || level === "none" ? c.json({ message: "Box not found" }, 404) : c.json({ level });
   })
-  // The rest is only for the test, so without a sign-in: the list of who has access.
+  .post("/boxes/:box/fill", auth.requireRole("authenticated"), async (c) => {
+    const envelope = await sql.begin((tx) =>
+      events.publish(tx, "box.filled", { subject: c.req.param("box"), data: { with: "apples" }, requestId: c.req.header("x-request-id") }),
+    );
+    events.wake();
+    return c.json(envelope);
+  })
+  // The rest is only for the test, so without a sign-in.
+  .get("/heard", (c) => c.json(heard))
+  .post("/core/accept", async (c) => {
+    const { message, sequence } = await c.req.json<{ message: unknown; sequence: number }>();
+    await olderCore.accept(message, sequence);
+    return c.json({ ok: true });
+  })
+  // The list of who has access.
   .get("/boxes/:box/access", async (c) => {
     const entries = await Promise.all((await accessIdsOf(c.req.param("box"))).map((id) => getAccess({ id })));
     return c.json(await resolveDisplayNames(entries.filter((entry) => entry !== null)));

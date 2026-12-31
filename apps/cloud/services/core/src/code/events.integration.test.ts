@@ -846,6 +846,32 @@ suiteFor("database", "nats")("Code event delivery to durable run admission", () 
       { event_subject_key: `${place.type}:${place.id}` },
     ]);
   });
+  test("Code never learns which account caused an event, and Core keeps it beside the event", async () => {
+    const [account] = await sql<
+      { id: string }[]
+    >`INSERT INTO auth.service_accounts (name, kind) VALUES ('Robot', 'standalone') RETURNING id`;
+    const caused = { ...event(90, "item-a"), cause: { requestId: "req-1" } };
+    const reader = spyOn(catalogProvider, "readResourcePrincipals").mockImplementation(async ({ principals }) => ({
+      state: "checked",
+      readable: [...principals],
+    }));
+    const ownerCheck = spyOn(ownerChecks, "checkCodeOwnerBeforeRun").mockResolvedValue(true);
+    try {
+      await broker.accept({ ...caused, serviceAccountId: account!.id }, ++sequence);
+      await broker.work();
+      const kept = await sql<
+        { service_account_id: string | null }[]
+      >`SELECT service_account_id FROM events.app_events WHERE id = ${caused.id}::uuid`;
+      expect(kept.map((row) => row.service_account_id)).toEqual([account!.id]);
+      const [claimed] = await claimCodeRuns(1, limits);
+      const lease = await codeRunnerLease(claimed!, async () => "fixture-run-token");
+      expect(lease?.input).toEqual(caused);
+      expect(JSON.stringify([await runs(), lease])).not.toContain(account!.id);
+    } finally {
+      reader.mockRestore();
+      ownerCheck.mockRestore();
+    }
+  });
   test("an event with a group that an earlier Core failed for Code runs when it is delivered or started again", async () => {
     const group = { type: "fixture.collection", id: "collection-b" };
     const undelivered = { ...event(78, "item-a"), group };

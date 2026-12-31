@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { redis, sql } from "@k2b/cloud";
 import type { AuthContext } from "@k2b/cloud/server";
-import { toPgTextArray } from "@k2b/cloud/services";
+import { audit, toPgTextArray } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { z } from "zod";
+import { withRequestSql } from "../../../../../../scripts/fixtures/app-runtime";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { tinyJpeg, tinyPng, withCameraMetadata } from "../../../../../../scripts/fixtures/image-metadata";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
@@ -38,7 +39,7 @@ suite("Chat message attachments", () => {
   });
   const server = new Hono<AuthContext>().route("/api/chat", chatApi);
   const upload = (
-    person: Person,
+    person: Pick<Person, "headers">,
     conversation: string,
     file = new File(["notes"], "notes.txt", { type: "text/plain" }),
     thread?: string,
@@ -46,13 +47,14 @@ suite("Chat message attachments", () => {
     const form = new FormData();
     form.append("file", file);
     if (thread) form.append("thread", thread);
-    return server.request(`https://cloud.example.test/api/chat/conversations/${conversation}/attachments`, {
+    const incoming = new Request(`https://cloud.example.test/api/chat/conversations/${conversation}/attachments`, {
       method: "POST",
       headers: { ...person.headers, "x-forwarded-for": uniqueCallerAddress() },
       body: form,
     });
+    return withRequestSql(incoming, () => server.fetch(incoming));
   };
-  const uploaded = async (person: Person, conversation: string, file?: File, thread?: string) => {
+  const uploaded = async (person: Pick<Person, "headers">, conversation: string, file?: File, thread?: string) => {
     const response = await upload(person, conversation, file, thread);
     expect(response.status).toBe(201);
     return AttachmentViewSchema.parse(await response.json());
@@ -302,6 +304,27 @@ suite("Chat message attachments", () => {
     expect(left.map((row) => row.short_id).sort()).toEqual([kept.id, foreign.id].sort());
     expect((await download(owner, chat.shortId, removed.id)).status).toBe(404);
     expect((await discard(await f.person(), removed.id)).status).toBe(404);
+  });
+
+  test("the audit log names the request of an upload and of its removal as the caller sent it", async () => {
+    const owner = await f.person();
+    const chat = await f.fixture(owner);
+    const requestId = `sent-${crypto.randomUUID()}`;
+    for (const sender of [owner.headers, await f.credential(owner, ["read", "write"])]) {
+      const headers = { ...sender, "x-request-id": requestId };
+      const { id } = await uploaded({ headers }, chat.shortId);
+      expect((await f.request(headers, `/${chat.shortId}/attachments/${id}`, "DELETE")).status).toBe(200);
+    }
+    const written = await sql`SELECT action, actor_account_kind, metadata->>'requestId' FROM audit.events
+      WHERE target_id = ${chat.shortId} AND action LIKE 'chat.attachment.%' ORDER BY id`.values();
+    expect([...written]).toEqual([
+      ["chat.attachment.upload", "person", requestId],
+      ["chat.attachment.discard", "person", requestId],
+      ["chat.attachment.upload", "service_account", requestId],
+      ["chat.attachment.discard", "service_account", requestId],
+    ]);
+    // An administrator who searches the log for the ID finds all four.
+    expect((await audit.list({ filter: { search: requestId } })).items).toHaveLength(4);
   });
 
   test("concurrent sends cannot reuse one upload and concurrent uploads respect the pending cap", async () => {

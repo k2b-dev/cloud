@@ -5,6 +5,7 @@ import { type AuthContext, createAccess, type PermissionLevel } from "@k2b/cloud
 import { accounts, serviceAccountCredentials, toPgUuidArray } from "@k2b/cloud/services";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
+import { withRequestSql } from "../../../../../../scripts/fixtures/app-runtime";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
 import { chatCapabilities } from "../capabilities";
@@ -30,8 +31,8 @@ export const messageFixtures = () => {
   const chats: string[] = [];
   const groups: string[] = [];
   const accessIds: string[] = [];
-  const request = (headers: Record<string, string>, path: string, method = "GET", body?: unknown) =>
-    server.request(`https://cloud.example.test/api/chat/conversations${path}`, {
+  const request = (headers: Record<string, string>, path: string, method = "GET", body?: unknown) => {
+    const incoming = new Request(`https://cloud.example.test/api/chat/conversations${path}`, {
       method,
       headers: {
         "x-forwarded-for": uniqueCallerAddress(),
@@ -40,6 +41,9 @@ export const messageFixtures = () => {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    // As `app.start()` runs every request, so Chat learns which account acts in it.
+    return withRequestSql(incoming, () => server.fetch(incoming));
+  };
   const person = async (name = "Lea Müller"): Promise<Person> => {
     const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name)
       VALUES (${`chat-message-${crypto.randomUUID()}`}, 'local', 'user', ${name}, ${name}) RETURNING id`;

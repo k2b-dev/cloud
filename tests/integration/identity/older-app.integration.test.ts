@@ -10,6 +10,7 @@ import { createIdentityChildInvocationRoutes } from "../../../packages/cloud/src
 import { appAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { type AuthContext, auth, createAccess, type RequestAuthority, requireInvocation } from "../../../packages/cloud/src/server";
+import { appEventBroker, startAppEventBroker } from "../../../packages/cloud/src/services/app-events";
 import { type Mandate, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
 import { serviceAccounts } from "../../../packages/cloud/src/services/service-accounts";
@@ -297,6 +298,61 @@ suiteFor(
     expect((await attempts(own)).map(({ ok }) => ok)).toEqual([false, false, false]);
     expect((await attempts(agent)).map(({ ok }) => ok)).toEqual([true, true, true]);
   });
+
+  test("its events and those with an account pass between it and Core of today, in both directions", async () => {
+    const stopBroker = await startAppEventBroker();
+    try {
+      const token = await addKey(agent, ["read", "write"]);
+      const Envelope = z.looseObject({ id: z.uuid(), cause: z.unknown() });
+      const heard = async (id: string) => {
+        let found: z.infer<typeof Envelope> | undefined;
+        const arrived = async () => {
+          found = z
+            .array(Envelope)
+            .parse(await (await fetch(`${base}/heard`)).json())
+            .find((event) => event.id === id);
+          return found !== undefined;
+        };
+        await until(arrived, "the event reaches the older application", 20);
+        return found!;
+      };
+      const stored = async (id: string) => {
+        const [row] = await sql<{ state: string; envelope: unknown; account: string | null }[]>`
+          SELECT state, envelope, service_account_id AS account FROM events.app_events WHERE id = ${id}::uuid`;
+        return row;
+      };
+      // It knows nothing of accounts, so Core of today keeps none for what it publishes.
+      const answer = await fetch(`${base}/boxes/one/fill`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "x-request-id": "older-1" },
+      });
+      expect(answer.status).toBe(200);
+      const published = Envelope.parse(await answer.json());
+      expect((await heard(published.id)).cause).toEqual({ requestId: "older-1" });
+      expect(await stored(published.id)).toMatchObject({ state: "accepted", account: null });
+
+      // Core of today keeps the account of an event, and gives this application the event as before, in the first attempt.
+      const message = () => ({ ...published, id: crypto.randomUUID(), serviceAccountId: agent });
+      const byCore = message();
+      await appEventBroker.accept(byCore, 1_000);
+      expect(await stored(byCore.id)).toMatchObject({ state: "accepted", account: agent });
+      expect((await heard(byCore.id)).cause).toEqual({ requestId: "older-1" });
+      const delivered = async () => {
+        const [delivery] = await sql<{ state: string; attempts: number }[]>`
+          SELECT state, attempts FROM events.app_deliveries WHERE event_id = ${byCore.id}::uuid`;
+        return delivery?.state === "done" && delivery.attempts === 1;
+      };
+      await until(delivered, "the first attempt delivers the event", 20);
+
+      // The other way round: Core of that version accepts what an application of today sends, without the account.
+      const byOlderCore = message();
+      expect(await post("/core/accept", { message: byOlderCore, sequence: 1_001 })).toEqual({ ok: true });
+      const { serviceAccountId: _account, ...event } = byOlderCore;
+      expect(await stored(byOlderCore.id)).toMatchObject({ state: "accepted", envelope: event, account: null });
+    } finally {
+      await stopBroker();
+    }
+  }, 60_000);
 
   test("it cannot create, widen or resume a mandate for an account with all rights of Anna, and gives such a call no more than Anna has", async () => {
     const account = valueOf(await serviceAccounts.createUserDelegated({ name: "Night work", delegatedUserId: anna })).id;

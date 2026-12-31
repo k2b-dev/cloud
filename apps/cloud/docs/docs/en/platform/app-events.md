@@ -559,6 +559,94 @@ ID. `subject.type` and optional `place.type` are full Type IDs. `place` has
 correlation metadata, not a user's authority. `group`, when the application
 declares one, has `{ type, id }` too.
 
+An event never says who made the change, unless the application writes it into
+`data`. See [Name the request of a change](#name-the-request-of-a-change).
+
+## Name the request of a change
+
+Pass `requestId` to `publish()` in a route or a capability that changes
+something itself: the `x-request-id` header of the request, or
+`context.requestId` of the capability. Leave it out in jobs, in work that goes
+on after the answer, and when you report a change that somebody made earlier.
+
+```ts
+app.post("/items/:id/rename", async (c) => {
+  await sql.begin(async (tx) => {
+    // ...change the item...
+    await events.publish(tx, "item.renamed", {
+      subject: item.id,
+      data: { name: item.name },
+      requestId: c.req.header("x-request-id"),
+    });
+  });
+  events.wake();
+  return c.json(item);
+});
+```
+
+The event then has the ID as `cause.requestId`, exactly as the caller sent it.
+When a service account acts in this request, Cloud also keeps the ID of the
+account beside the event. Core needs it to recognize what an account caused
+itself. **Nobody who receives the event gets the account**: no handler of an
+application, no Code, and no command of `cld`. An event does not show that Cloud
+knows an account, and two events do not show that the same account caused them.
+
+The account can be seen in two other places:
+
+- **In the database**, while the event waits to be sent. An application with the
+  [right on this table](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles)
+  can read and write the accounts of the waiting events of all applications.
+  Applications that share one database role all have this right.
+- **In the administration**, in the raw data of a message that could not be
+  delivered to Core. Only administrators see it.
+
+Two rules follow for everything that uses the account:
+
+- **It says nothing about access or authorship.** It never decides who may do
+  something, and no history, message or page names it as the author. It only
+  serves to skip events that an agent or a script caused itself.
+- **It can be missing or wrong.** What starts because of events needs its own
+  limit against endless repetition, and does not rely on the account alone.
+
+Cloud keeps the account only if `requestId` is exactly the ID of the request
+that runs at this moment, in this process. It keeps nothing in every other case:
+
+- A person acts, whether they signed in with a browser, a phone or a program
+  that uses OAuth.
+- `publish()` gets no `requestId`, or the ID of another request.
+- The request is not signed in yet, or its answer is already there.
+- Core is older than `@k2b/cloud` in the application, or the application has a
+  database role of its own without the
+  [right on the new table](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles).
+  The event is not held back, and the application logs a warning.
+
+`publish()` has no field for the account. An application that passes `cause` or
+`serviceAccountId` gets a type error, and `publish()` throws.
+
+### The request ID of a service account
+
+Whoever calls Cloud can choose `x-request-id`. In a request of a service account
+the application therefore sees the sent ID with an ending, for example
+`req-17~sa-Vq3x0ZkP1aE`. Two requests of different accounts never have the same
+ID, even if both sent `req-17`. The same call sent again keeps its ID. The
+ending does not show which account it is, and two different IDs of one account
+have different endings. Cloud removes such an ending from every ID that comes in.
+Do not take the ID apart, and compare it only as a whole.
+
+Only your application sees the ending. What Cloud keeps and sends on has the ID
+as the caller sent it: `cause.requestId` of an event, the history of
+capabilities, and the audit log, there also as `requestId` in the `metadata` of
+an entry. The only exception is an ID that already had such an ending when the
+caller sent it: Cloud keeps it without the ending. So an administrator finds a
+call with the ID that the caller knows. The history of capabilities and the
+search of the audit log also accept the whole ID with the ending. What your
+application stores itself, such as its log entries or its own tables, has the ID
+with the ending. There, search for the beginning of the ID.
+
+An ID that has more than 185 characters or contains something else than visible
+ASCII stays as it was sent, and Cloud keeps no account for such a request. A
+route that got no ID has none to name. For a capability, Cloud makes an ID.
+
 ## Publish in the domain transaction
 
 Create the publisher with `appEvents(capabilities)` from
@@ -571,7 +659,8 @@ event key, and `{ subject, data, requestId? }`, where `subject` is the subject
 ID. For an event with a place, also pass its ID as `place`, and for an event
 with a group its ID as `group`. Cloud derives the
 Type IDs, the event type and version, and the source app from the declaration;
-`requestId` becomes `cause.requestId` in the envelope.
+`requestId` becomes `cause.requestId` in the envelope, see
+[Name the request of a change](#name-the-request-of-a-change).
 
 An optional fourth argument `{ id }` names the event with an ID of your own,
 unique per app. Use it when the fact can be published again after a crash, for

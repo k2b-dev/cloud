@@ -4,9 +4,12 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { SQL } from "bun";
+import { z } from "zod";
 import { addPageReader, prepareAssistantPage } from "../../../apps/cloud/services/assistant/src/frontend/page.test-fixture";
 import { migrate as changeOverToAgents } from "../../../apps/cloud/services/core/src/migrate/core/agent-changeover";
+import { migrate as migrateAppEvents } from "../../../apps/cloud/services/core/src/migrate/core/app-events";
 import { migrate as migrateAuth } from "../../../apps/cloud/services/core/src/migrate/core/auth";
+import { migrate as migrateEvents } from "../../../apps/cloud/services/core/src/migrate/core/events";
 import { migrate as migrateRoomAccess } from "../../../apps/cloud/services/core/src/migrate/core/room-access-events";
 import { migrate as changeOver } from "../../../apps/cloud/services/core/src/migrate/core/service-account-changeover";
 import { toReleaseSchema } from "../../../apps/cloud/services/core/test/service-account-release.test-fixture";
@@ -15,8 +18,12 @@ import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
 import { migrateFormerChatDrafts, migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
+import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
+import { appEventFromOutbox, appEventOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
+import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
 import { bindPlatformClients, createSql, redis, sql } from "../../../packages/cloud/src/runtime/clients";
 import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import { setRequestAccount, withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
 import { createAccess, deleteAccess, getEffectivePermission, resolveHistoryActors, updateAccess } from "../../../packages/cloud/src/server";
 import { audit, serviceAccountCredentials, serviceAccounts } from "../../../packages/cloud/src/services";
 import { takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
@@ -34,6 +41,21 @@ const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
 const ONLY_CORE = [...AGENT_TABLES, ...MESSAGE_TABLES];
+const changed = z.strictObject({ by: z.string().max(40) });
+const events = defineCapabilities({
+  protocolVersion: 2,
+  types: { item: { title: "Item", description: "An item." } },
+  events: {
+    changed: {
+      version: 1,
+      title: "Changed",
+      description: "An item changed.",
+      subject: "item",
+      schema: changed,
+    },
+  },
+});
+bindAppEvents("inventory", events);
 
 databaseSuite()("an application with a database role of its own", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
@@ -132,6 +154,8 @@ databaseSuite()("an application with a database role of its own", () => {
     await migrateFormerChatDrafts(sql);
     await changeOver();
     await changeOverToAgents();
+    await migrateEvents();
+    await migrateAppEvents();
     added = (await tables()).filter((name) => !before.has(name)).sort();
 
     const text = await Bun.file(notes).text();
@@ -166,6 +190,79 @@ databaseSuite()("an application with a database role of its own", () => {
   test("without the grants the account of an object can neither be found nor created", async () => {
     expect(await refused(() => serviceAccounts.getByResource(object))).toBe("42501");
     expect(await refused(() => serviceAccounts.getOrCreateResourceBound({ ...object, name: "Import" }))).toBe("42501");
+  });
+
+  test("its events go on without a grant, and from the grant on Cloud keeps the service account of an event", async () => {
+    const accountId = valueOf(await serviceAccounts.createStandalone({ name: "Robot" })).id;
+    const publish = (by: string, requestId?: string) =>
+      sql.begin((tx) => appEvents(events).publish(tx, "changed", { subject: "item-1", data: { by }, requestId }));
+    const publishAs = async (kind: "person" | "service_account", id: string) => {
+      const request = new Request("http://inventory.test/", { headers: { "x-request-id": "req-1" } });
+      await withRequestSql(request, async () => {
+        setRequestAccount({ kind, id, personId: null, signInName: null, names: [] });
+        await publish(kind, request.headers.get("x-request-id")!);
+        return new Response(null, { status: 204 });
+      });
+    };
+    /** Publishes one event of each kind, and then delivers what waits. */
+    const publishAndDeliver = async () => {
+      const sent: unknown[] = [];
+      await asApplication(async () => {
+        await publish("nobody");
+        await publishAs("person", person);
+        await publishAs("service_account", accountId);
+        const outbox = appEventOutbox("inventory", async (row) => {
+          const { data, cause, serviceAccountId } = appEventFromOutbox(row);
+          sent.push([changed.parse(data).by, cause?.requestId, serviceAccountId]);
+        });
+        await outbox.reconcile();
+      });
+      return sent;
+    };
+    const waiting = () => sql`SELECT payload->'data'->>'by' FROM events.outbox WHERE kind = 'event' ORDER BY seq`.values();
+    const accounts = () => sql`SELECT service_account_id FROM events.outbox_accounts`.values();
+    const withoutAccount = [
+      ["nobody", undefined, undefined],
+      ["person", "req-1", undefined],
+      ["service_account", "req-1", undefined],
+    ];
+    /** What the release before writes and deletes, in its own words. */
+    const byEarlierRelease = async (id: string) => {
+      const payload = { v: 1, data: { by: "earlier" }, cause: { requestId: "req-1" } };
+      await application`SELECT events.enqueue(${id}::uuid, 'inventory', 'event', 'k', ${JSON.stringify(payload)}::text::jsonb)`;
+      return () => application`DELETE FROM events.outbox WHERE id = ANY(${application.array([id], "uuid")})`;
+    };
+
+    const warnings = spyOn(console, "warn").mockImplementation(() => undefined);
+    const told = () =>
+      warnings.mock.calls.map((line) => Bun.inspect(line)).filter((line) => line.includes("no service account for app events"));
+    try {
+      expect(await publishAndDeliver()).toEqual(withoutAccount);
+      expect(await publishAndDeliver()).toEqual(withoutAccount);
+      expect(await waiting()).toEqual([]);
+      // One line, and it names the table and the way out.
+      expect(told()).toEqual([expect.stringMatching(/events\.outbox_accounts.*#grant-access-to-separate-database-roles/)]);
+
+      const id = crypto.randomUUID();
+      const remove = await byEarlierRelease(id);
+      // A newer application beside it has the right already. The one of the release before still deletes the event.
+      await sql`INSERT INTO events.outbox_accounts VALUES (${id}::uuid, ${accountId}::uuid)`;
+      await remove();
+      expect([await waiting(), await accounts()]).toEqual([[], []]);
+      // The rights of the owner work only in the triggers. Nobody else can use them.
+      expect(await refused(() => application`SELECT 1 FROM events.outbox_accounts`)).toBe("42501");
+      expect(await sql`SELECT has_function_privilege(${role}, 'events.forget_outbox_account()', 'EXECUTE')`.values()).toEqual([[false]]);
+
+      const needed = grants.filter((grant) => grant.includes("events.outbox_accounts"));
+      expect(needed).toHaveLength(1);
+      await sql.unsafe(needed[0]!).simple();
+      expect(await publishAndDeliver()).toEqual([...withoutAccount.slice(0, 2), ["service_account", "req-1", accountId]]);
+      await (await byEarlierRelease(crypto.randomUUID()))();
+      expect([await waiting(), await accounts()]).toEqual([[], []]);
+      expect(told()).toHaveLength(1);
+    } finally {
+      warnings.mockRestore();
+    }
   });
 
   test("with exactly the grants from the update notes it does all its work", async () => {

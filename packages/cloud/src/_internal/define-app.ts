@@ -93,7 +93,7 @@ import "../events/app-access";
 import { createNestedCapabilityQuery } from "../capabilities/nested";
 import { PWA_ASSET_MANIFEST_PATH } from "../contracts/pwa-assets";
 import { connections } from "../runtime/connections";
-import { renderRequestPoolBusy, withRequestSql } from "../runtime/request-sql";
+import { mintRequestId, renderRequestPoolBusy, withRequestSql } from "../runtime/request-sql";
 import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { matchedRouteTemplate, routeTemplate } from "../server/middleware/route-template";
 import { runtime as runtimeMiddleware } from "../server/middleware/runtime";
@@ -1156,7 +1156,7 @@ export const defineApp = <
                 idempotencyKey,
                 locale: requestLocale,
                 ...(kind === "query" && isDashboardWidgetSize(widgetSize) ? { widget: { size: widgetSize } } : {}),
-                requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? crypto.randomUUID(),
+                requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? mintRequestId(),
                 origin: CapabilityOriginSchema.catch("http").parse(c.req.header(CAPABILITY_ORIGIN_HEADER)),
                 signal: c.req.raw.signal,
               },
@@ -1221,7 +1221,7 @@ export const defineApp = <
                   accessSubject: c.get("accessSubject"),
                   user: actor.kind === "user" ? actor.user : actor.delegatedUser,
                   locale: resolveLocale(c.req.raw.headers, await get<string>("app.locale")),
-                  requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? crypto.randomUUID(),
+                  requestId: normalizeInvocationRequestId(c.req.header("x-request-id")) ?? mintRequestId(),
                   origin: CapabilityOriginSchema.catch("http").parse(c.req.header(CAPABILITY_ORIGIN_HEADER)),
                   signal: c.req.raw.signal,
                 },
