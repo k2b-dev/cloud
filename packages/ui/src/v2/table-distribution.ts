@@ -8,7 +8,7 @@ export type SizedColumn = {
   rest?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
-  /** Its cells hold two texts, so it gets more room while they stand beside each other (table-pairs.ts). */
+  /** Its cells hold two texts, so it gets more room while they stand beside each other (cell-pairs.ts). */
   pair?: boolean;
 };
 
@@ -76,7 +76,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
     properties[`--k2-col-${index}`] =
       `clamp(${min}px, calc((100cqi - ${wanted}px)${shares > 1 ? ` / ${shares}` : ""}), ${Math.max(min, OPEN_WIDTH.default)}px)`;
 
-  // While two texts stand beside each other (`--k2-pair-on`, table-pairs.ts), the columns that hold them share what the
+  // While two texts stand beside each other (`--k2-pair-on`, cell-pairs.ts), the columns that hold them share what the
   // table has beyond the defaults of all columns, up to 160 px each. The column with the free width gets its share anyway.
   // A width that a person gave a column stays as it is. It changes nothing for the others while there is room for all.
   const pairs = columns.filter((column) => column.pair).length;

@@ -27106,7 +27106,7 @@
 
 /* ── Two texts of a cell (Table `{ lines: [first, second] }`, #7371) ─────────────────────────────────────────
    A table with column widths stands them beside each other as soon as it is 80 px wider than its columns, else under each
-   other. It asks its own width by a rule of its own (table-pairs.ts), which switches these properties for all rows at
+   other. It asks its own width by a rule of its own (cell-pairs.ts), which switches these properties for all rows at
    once; here stand their values for the texts under each other. A table without that rule keeps the form it has above.
    Every table sets them for itself and each rule names only the cells of its own table, so a table in the details of a
    row takes nothing from the one around it. */

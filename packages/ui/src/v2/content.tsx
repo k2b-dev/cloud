@@ -47,6 +47,7 @@ import {
   virtualTailHeight,
 } from "./behavior/virtual";
 import { ActionButton, Button, CopyButton } from "./button";
+import { pairRules, watchPairs } from "./cell-pairs";
 import { MarkCheck } from "./controls";
 import { Failed } from "./failed";
 import { linkOr } from "./link";
@@ -64,7 +65,6 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { TableLayout } from "./table-layout";
-import { pairRules, watchPairs } from "./table-pairs";
 import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
@@ -2583,7 +2583,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const lines = createMemo(() =>
     virtual()?.lines === 2 || loading()?.lines === 2 || [...values().values()].some((row) => row.some(isPair)) ? "2" : "1",
   );
-  // Whether the two texts of a cell can stand beside each other (table-pairs.ts): not where text wraps, no column declares
+  // Whether the two texts of a cell can stand beside each other (cell-pairs.ts): not where text wraps, no column declares
   // a width, the rows stand in levels or a whole row is chosen.
   const pairable = createMemo(
     () =>
