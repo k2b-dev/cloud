@@ -278,6 +278,18 @@ suiteFor(
     expect(await models(own.token)).toEqual(await models(owner.token));
     expect(await models(organizationWithoutModel.token)).toEqual([]);
 
+    // Every new model starts like this. "All signed-in people" are people, so Anna's accounts have it and no other account.
+    await allow({ type: "authenticated" });
+    for (const { token } of [owner, own]) {
+      expect(await models(token)).toEqual([MODEL, "cloud/balanced"]);
+      expect(await chat(token)).toBe(ANSWERED);
+    }
+    for (const { token } of [organization, organizationWithoutModel]) {
+      expect(await models(token)).toEqual([]);
+      expect(await chat(token)).toBe("404 model_not_found");
+    }
+    expect(await chat(notAdded.token)).toBe("401 invalid_api_key");
+
     // Switched off, the address answers nobody, also not a new key.
     await settings.set("ai.openai_api_enabled", false);
     try {
