@@ -1056,12 +1056,18 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In Notebooks it
-also reaches the notebooks that were shared with its account. The key of a Pulse
-source only sends data to its source and reads nothing, also when somebody shares
-a base with its account. In another
-application it cannot create a resource at the top level and has no personal
-views.
+An API key at a resource keeps its binding to that resource. In Notebooks and
+Mail it also reaches the notebooks and mailboxes that were shared with its
+account. The key of a Pulse source only sends data to its source and reads
+nothing, also when somebody shares a base with its account. In another
+application it cannot create a resource at the top level.
+Only in Mail does its account have personal views of its own.
+
+Mail asks only for access entries, also for the account of a mailbox and for an
+[account of a person with rights of its own](#an-account-of-a-person-with-rights-of-its-own).
+Pinned and hidden mailboxes, private saved views and "Mine" belong to the person
+for an account with all rights of this person, and to the account itself for every
+other one.
 
 ## Use a service account from the CLI
 

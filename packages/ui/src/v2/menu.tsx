@@ -791,7 +791,8 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
               trigger?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
             }
           }}
-          {...(props.item.submenuBelow ? { anchor: below } : {})}
+          // no spread: it would be read again with every new entry, and make the open submenu anew, without its focus
+          anchor={props.item.submenuBelow ? below : undefined}
           sideOffset={4}
           collisionPadding={edgeRoom}
         >

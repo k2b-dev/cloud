@@ -243,7 +243,7 @@ suite("Mail default sender setup through the API", () => {
       messageId: message.messageId,
     }));
     try {
-      const response = await setupSending("owner");
+      const response = await setupSending("owner", "de");
       expect(response.status).toBe(200);
       expect(await response.json()).toMatchObject({
         fromAddress: "sender-setup@example.test",
@@ -251,6 +251,7 @@ suite("Mail default sender setup through the API", () => {
         status: "verified",
       });
       expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0]?.[1].subject).toBe("Bestätigung der Absenderidentität in Cloud Mail");
     } finally {
       send.mockRestore();
     }

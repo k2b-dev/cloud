@@ -76,14 +76,15 @@ cld mail admin mailbox access revoke <mailbox-id> --access-id <access-id> --yes
 
 `--scope mailbox|assigned` applies to both `access grant` and `access set`,
 including the administrator commands above. Omit it on `set` to preserve the
-current scope. Assigned access supports people, groups, and service accounts of the organization with `read` or `write`;
+current scope. Assigned access supports people, groups, and service accounts with `read` or `write`;
 mailbox administration requires mailbox scope.
 
 Permissions are `read`, `write`, and `admin`. `grant` creates a new direct
-entry and fails if that principal already has one. `set` is idempotent: with an
-access id it updates that entry; with exactly one `--user`, `--group`, or
-`--service-account` it resolves the principal and creates or updates the direct
-grant. `revoke` requires `--yes` and removes only the selected direct entry;
+entry or renews one at rest (`atRest: true`). If the principal already has an
+entry that counts, it fails with `409`; change that entry with `set`. `set` is
+idempotent: with an access id it updates that entry, and an entry at rest stays
+at rest; with exactly one `--user`, `--group`, or `--service-account` it resolves
+the principal and creates, renews, or updates the direct grant. `revoke` requires `--yes` and removes only the selected direct entry;
 inherited access can still remain. Add a replacement administrator before
 removing the last mailbox administrator.
 
