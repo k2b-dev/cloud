@@ -378,7 +378,6 @@ test("an island with a Workspace, a Nav and a Menu loads no tree and no menu pan
         "surfaces/person-color.ts",
         "v2/board.tsx",
         "v2/behavior/board.tsx",
-        "v2/behavior/table-grip.ts",
         "v2/behavior/virtual.ts",
         "v2/virtual-list.tsx",
         "v2/virtual-messages.ts",

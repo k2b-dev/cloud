@@ -21,6 +21,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
+// a badge with its arrow needs a column that declares its width
+const amountWidth = { min: 100, default: 200 };
 const markup = (locale: string, variant?: "mark" | "mixed" | "ledger") =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -34,12 +36,14 @@ const markup = (locale: string, variant?: "mark" | "mixed" | "ledger") =>
             {
               title: "Received",
               align: "end",
+              width: amountWidth,
               cell: () =>
                 createComponent(Chip, { amount: "in", variant: variant === "mark" ? "mark" : undefined, children: "+ 1.250,00 €" }),
             },
             {
               title: "Paid",
               align: "end",
+              width: amountWidth,
               cell: () => createComponent(Chip, { amount: "out", variant: variant ? "mark" : undefined, children: "− 532,30 €" }),
             },
           ],
@@ -70,7 +74,7 @@ const ledger = (wide: boolean) =>
                   rows: ["in", "out", "plain"],
                   columns: [
                     { title: "Entry", cell: (kind) => `Order ${kind}` },
-                    { title: "Amount", align: "end", cell: amount },
+                    { title: "Amount", align: "end", width: amountWidth, cell: amount },
                     { title: "Booked", cell: () => "3 Nov." },
                   ],
                 }),
@@ -81,7 +85,7 @@ const ledger = (wide: boolean) =>
             rows: ["in", "out", "plain"],
             columns: [
               { title: "Entry", cell: (kind) => `Order ${kind}` },
-              { title: "Amount", align: "end", cell: amount },
+              { title: "Amount", align: "end", width: amountWidth, cell: amount },
             ],
           }),
           createComponent(List, {

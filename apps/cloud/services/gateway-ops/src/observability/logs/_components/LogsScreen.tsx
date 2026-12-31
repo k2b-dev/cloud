@@ -495,9 +495,9 @@ export default function LogsScreen(props: LogsScreenProps) {
                 })}
                 columns={[
                   { title: t().at, width: { min: 110, default: 120 }, cell: (row) => row.time },
-                  { title: t().level, width: { min: 96, default: 110 }, cell: (row) => levelChip(row.level) },
+                  { title: t().level, width: { min: 96, default: 106 }, cell: (row) => levelChip(row.level) },
                   { title: t().source, width: { min: 90, default: 120 }, cell: (row) => row.source, drop: true },
-                  { title: t().message, width: { min: 240, default: 480 }, cell: (row) => row.message },
+                  { title: t().message, width: { min: 240, default: 480 }, rest: true, cell: (row) => row.message },
                   {
                     title: t().request,
                     width: { min: 90, default: 120 },
@@ -514,7 +514,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                     },
                     drop: true,
                   },
-                  { title: t().duration, width: { min: 80, default: 100 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
+                  { title: t().duration, width: { min: 80, default: 104 }, align: "end", cell: (row) => row.duration ?? "—", drop: true },
                 ]}
               />
             </Show>
