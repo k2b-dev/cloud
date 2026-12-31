@@ -84,8 +84,9 @@ these five cases:
   steps, ended with `Operation too slow`. Every step that runs code or tests was
   skipped. Nothing else in the run is red except `gate`.
 - **The machine was too slow, and nothing is red.** The job ran into its limit
-  and has a log, and no test and no check of the job had failed by then. Without
-  the [lost time](#lost-time) the job would have ended within its limit.
+  and has a log, one step took many times as long as in green runs, and no test
+  and no check of the job had failed by then. Without the
+  [lost time](#lost-time) the job would have ended within its limit.
 - **The machine was many times too slow, and tests ran into their own time
   limit.** Nothing else is red, and all four points are true for each red test:
 
@@ -113,15 +114,27 @@ The lost time is the measured time minus the usual time. Add it to the usual tim
 of the whole job. If the sum is more than the limit, the machine explains why the
 job did not end. If it is not, look for a hang in the change first.
 
-- **A step that runs before the tests,** such as the download of the repository,
-  counts when the change cannot affect it. Its usual time is what the same step
-  took in recent green runs, not an estimate.
-- **A test suite** counts when the pull request changes neither its package nor
-  one of its declared dependencies. Its usual time is the median of at least two green
-  runs of the same day. If the parts were cut in a new way that day, it is the
-  weight in `scripts/test-weights.json`.
-- **Any other step that runs code or checks of the repository** does not count.
-  The change may have made it slow or made it hang.
+Only time lost in steps that the change cannot affect counts, such as the
+download of the repository or the upload of a build cache. Such a step can be
+anywhere in the job, and the job needs no tests. The usual time is what the same
+step took in recent green runs, not an estimate. The time of a slow step that
+runs code, tests or checks of the repository does not count: the change may have
+made it slow or made it hang.
+
+Test suites are the one exception. The time of a suite counts when both are true:
+
+- The pull request changes neither its package nor one of its declared
+  dependencies.
+- The machine was slow in the whole job: every measured test took at least three
+  times as long, from the start of the job to its end. This holds also when
+  nothing is red. If only one suite was slow, or one test hung, the machine is not
+  the reason.
+
+The usual time of a suite is the median of at least two green runs of the same day
+that ran the same test files in it. If a green run of the day shows that the parts
+were cut in a new way, it is the weight in `scripts/test-weights.json`. A suite counts at most with its
+usual time multiplied by the slowdown of the job. What it took beyond that is not
+explained by the machine.
 
 In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
 the download of the repository took 13 min 39 s instead of less than 25 s, so
@@ -134,10 +147,11 @@ green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
 The last three cases need a proof, as a comment in
 [#6685](https://github.com/k2b-dev/cloud/issues/6685), before anything starts. It
 names the run, the job and the commit. For code that never arrived, it also names
-the attempts. For a slow step before the tests, it shows the calculation above.
+the attempts. For a slow step that is no test suite, it names the step and shows
+the calculation above.
 
-For a unit, WebKit or integration job, a script compares the logs and prints the
-rest of the comment:
+If a test is red, or the time was lost in test suites, a script compares the logs
+and prints the rest of the comment:
 
 ```bash
 bun scripts/compare-slow-job.ts --commit <sha> --red <job> --green <job> <job>
@@ -157,11 +171,19 @@ The script is strict where the logs leave a doubt:
 - A test that reached its limit and has a second error is not met. One thing is
   no second error: Bun ends the browser of a test at its limit, and the step that
   was waiting for it fails right after. A hook at its limit is always not met.
-- Fewer than 20 tests to compare give no answer.
-- The test that was stopped must not have run longer than the slowdown explains.
+- Fewer than 20 tests to compare give no answer. Neither does a quarter of the job
+  in which no measured test ended, or a red test without a usual time.
+- A green run that ran other test files in a suite does not count for this suite.
+- The test that was stopped must not have printed an error. It must not have run
+  longer than its usual time multiplied by the slowdown, but one second is always
+  fine. If no green run shows which test it was, there is no answer.
+- Of a suite that was stopped, only the tests that passed there and in a green run
+  count as lost time. By its weight, only the time beyond the whole weight counts.
 
 Only the package of a test and its declared dependencies decide whether the change
-can reach it. Some packages also read the source of others without declaring it.
+can reach it. A changed file outside every package can reach every test, except a
+release entry and `scripts/test-weights.json`. A suite that belongs to no package
+can be reached by every change. Some packages also read the source of others without declaring it.
 If the change is in one of those, the script prints a `Note`. Look whether the red
 test, or a slow test in the lost time, is the one that reads it. If it is, the
 change can reach this test after all, and the job does not start again.

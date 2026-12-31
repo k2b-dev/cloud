@@ -13,14 +13,14 @@ const graph: Graph = new Map([
   ["packages/e", pack("@x/e")],
   ["packages/f", pack("@x/f")],
 ]);
-const weights: TestWeights = { browser: {}, unit: { "@x/a one": 100, "@x/a two": 300 }, integration: {} };
+const weights: TestWeights = { browser: {}, unit: { "@x/a one": 200, "@x/a two": 200 }, integration: {} };
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
 const tested = "c".repeat(40);
 
 /** What one test prints: its time, and for a red one the lines before and after its `(fail)`. */
-type Entry = { name: string; seconds: number; red?: { before?: string[]; after?: string[] } };
+type Entry = { name: string; seconds: number; file?: string; red?: { before?: string[]; after?: string[] } };
 type Job = {
   start?: string;
   shard?: string;
@@ -49,7 +49,10 @@ const jobLog = ({ start = "2026-12-30T03:00:00Z", shard = "4/9", suites, cut, en
   for (const [index, suite] of suites.entries()) {
     const from = at;
     print(`=== ${suite.name} ===`, "$ bun test --timeout 30000", "##[group]src/x.test.ts:");
-    for (const { name, seconds, red } of suite.tests) {
+    let current = "src/x.test.ts";
+    for (const { name, seconds, red, file = "src/x.test.ts" } of suite.tests) {
+      if (file !== current) print(`##[group]${file}:`);
+      current = file;
       at += seconds * 1000;
       if (red) print(...(red.before ?? []), `(fail) ${name} [${(seconds * 1000).toFixed(2)}ms]`, ...(red.after ?? []));
       else print(`(pass) ${name} [${(seconds * 1000).toFixed(2)}ms]`);
@@ -171,16 +174,16 @@ describe("a red test on a slow machine", () => {
     expect(judge(text, [green()]).verdict).toBe("met");
   });
 
-  test("a test without a usual time, or with a name that is used twice, is not met", () => {
+  test("a test without a usual time, or with a name that is used twice, gives no answer", () => {
     const unknown = judge(slow({ ...atLimit, name: "new" }), [green()]);
-    expect(point(unknown, '"new"').verdict).toBe("not met");
+    expect(point(unknown, '"new"').verdict).toBe("no answer");
     const twice = green(undefined, {
       suites: [
         { name: "@x/a one", tests: [...usualTests(0), { name: "waits", seconds: 2 }, { name: "waits", seconds: 4 }] },
         { name: "@x/a two", tests: usualTests(20) },
       ],
     });
-    expect(point(judge(slow(), [twice]), '"waits"').verdict).toBe("not met");
+    expect(point(judge(slow(), [twice]), '"waits"').verdict).toBe("no answer");
   });
 
   test("a job that was slow only in its second half is not met, and names the quick tests", () => {
@@ -196,7 +199,7 @@ describe("a red test on a slow machine", () => {
     expect(slowdown.details).toContain("15 more took less than 3 times as long.");
   });
 
-  test("a stretch of the job without a measured test is not met", () => {
+  test("a stretch of the job without a measured test gives no answer", () => {
     const silent: Entry = { name: "brand new", seconds: 1400 };
     const text = jobLog({
       suites: [
@@ -205,7 +208,7 @@ describe("a red test on a slow machine", () => {
       ],
     });
     const slowdown = point(judge(text, [green()]), "Every measured test");
-    expect(slowdown.verdict).toBe("not met");
+    expect(slowdown.verdict).toBe("no answer");
     expect(slowdown.details.join("\n")).toContain("No measured test ended between");
   });
 
@@ -353,10 +356,10 @@ describe("a job that reached its limit", () => {
     const report = judge(cutJob(30), greens);
     expect(report.verdict).toBe("met");
     const details = point(report, lostTitle).details.join("\n");
-    expect(details).toContain("median of 2 green runs");
     expect(details).toContain("@x/a one, the whole suite: 800 s, usually 200 s, lost 600 s.");
     expect(details).toContain("@x/a two, its 9 tests that passed in both: 360 s, usually 90 s, lost 270 s.");
-    expect(details).toContain("The usual job takes 6.7 min. With the lost 14.5 min that is 21.2 min, more than 20 min.");
+    expect(details).toContain("The usual job takes 6.7 min, the median of 2 green runs of the day.");
+    expect(details).toContain("With the lost 14.5 min the usual job takes 21.2 min, more than 20 min.");
     expect(point(report, "stopped").details[0]).toContain('it was "case 29". It had run for 35.0 s; usually it is done after 10.0 s.');
   });
 
@@ -369,8 +372,8 @@ describe("a job that reached its limit", () => {
     const report = judge(cutJob(60), [greens[0]!, usual("2026-12-30T02:00:00Z", "4/10")]);
     const lost = point(report, lostTitle);
     expect(lost.verdict).toBe("met");
-    expect(lost.details[0]).toContain("weight in scripts/test-weights.json: run 2 shows");
-    expect(lost.details).toContain("@x/a one, the whole suite: 800 s, usually 100 s, lost 700 s.");
+    expect(lost.details[0]).toContain("by the weights in scripts/test-weights.json: run 2 shows");
+    expect(lost.details).toContain("@x/a one, the whole suite, by its weight: 800 s, usually 200 s, lost 600 s.");
   });
 
   test("a suite that the change can reach does not count", () => {
@@ -400,9 +403,58 @@ describe("a job that reached its limit", () => {
     expect(point(judge(text, greens), lostTitle).verdict).toBe("not met");
   });
 
+  // The machine is the reason only when the whole job was slow, also when nothing is red.
+  const small: Entry = { name: "small", seconds: 0.2 };
+  const wait: Entry = { name: "one step", seconds: 5 };
+  const alone: [string, Entry[], Entry[], number, Entry[]][] = [
+    ["only the second suite was slow", usualTests(0), usualTests(20, 10).slice(0, 9), 50, []],
+    ["only the first suite was slow", usualTests(0, 5), usualTests(20).slice(0, 19), 5, []],
+    ["one test hung on a machine at normal speed", [...usualTests(0), { ...wait, seconds: 850 }], usualTests(20).slice(0, 14), 5, [wait]],
+    ["one test hung on a slow machine", [...usualTests(0, 3), { ...wait, seconds: 500 }], usualTests(20, 3).slice(0, 3), 20, [wait]],
+    ["the stopped test hung, and one small test was 30 times slower", [...usualTests(0, 5), { ...small, seconds: 6 }], [], 285, [small]],
+  ];
+  test.each(alone)("%s: not met", (_, one, two, after, more) => {
+    const suites = (first: Entry[], second: Entry[]) => [
+      { name: "@x/a one", tests: first },
+      { name: "@x/a two", tests: second },
+    ];
+    const runs = ["2026-12-30T01:00:00Z", "2026-12-30T02:00:00Z"].map((start) =>
+      jobLog({ start, suites: suites([...usualTests(0), ...more], usualTests(20)) }),
+    );
+    expect(judge(jobLog({ suites: suites(one, two), cut: { after } }), runs).verdict).toBe("not met");
+  });
+
+  test("a green run that ran other files in a suite does not count there", () => {
+    const moved = Array.from({ length: 80 }, (_, index) => ({ name: `moved ${index}`, seconds: 10, file: "src/y.test.ts" }));
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0), ...moved] },
+        { name: "@x/a two", tests: usualTests(20).slice(0, 19) },
+      ],
+      cut: { after: 5 },
+    });
+    const report = judge(text, greens);
+    expect(report.verdict).toBe("not met");
+    expect(report.facts).toContain("Left out run 1 for @x/a one: it ran other test files there.");
+    expect(point(report, lostTitle).details.join("\n")).not.toContain("lost 800 s");
+  });
+
+  test("the weight counts for a suite whose part names other files, and nobody knows which test was stopped", () => {
+    const text = cutJob(60)
+      .replace("=== @x/a two ===", "=== @x/a two ===#")
+      .replace(/#\n(.*Z) \$ .*/, "\n$1 $ bun test src/x.test.ts src/y.test.ts");
+    const report = judge(text, greens);
+    expect(report.verdict).toBe("no answer");
+    expect(point(report, "The test that was stopped").verdict).toBe("no answer");
+    const lost = point(report, lostTitle);
+    expect(lost.verdict).toBe("met");
+    expect(lost.details).toContain("@x/a one, the whole suite: 800 s, usually 200 s, lost 600 s.");
+    expect(lost.details).toContain("@x/a two, until it was cut, by its weight: 420 s, usually 200 s, lost 220 s.");
+  });
+
   const stopped: [string, string, Verdict][] = [
     ["a test that ran longer than the machine explains", cutJob(60), "not met"],
-    ["a log that does not say what was stopped", cutJob(30, []), "not met"],
+    ["a log that does not say what was stopped", cutJob(30, []), "no answer"],
     [
       "a stopped test that had printed an error",
       cutJob(30, ["error: expect(received).toBe(expected)", stoppedNotice("@x/a two", "stopped")]),
