@@ -475,6 +475,8 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - There is no line beside a column with `{ fixed }`. With `createTableLayout` there is also none beside a column without a `width`.
 - Without `createTableLayout` the new widths last until the page loads again.
 
+**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows. A right-click, a long press and Shift+F10 open the same menu. The column keeps its room also while no row shown has entries, so nothing moves when one gets them. Leave `menu` out where no row ever has entries: the table then has no such column.
+
 **Selection.** Create one `createCollectionSelection({ ids, isDisabled, scope })` and pass `[...selection.selected()]` and `selection.replace` to the table. Tiles of the same data can share it.
 
 - The checkbox in the head selects the loaded rows.

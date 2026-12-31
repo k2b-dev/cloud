@@ -1737,13 +1737,13 @@ type TableBase<T> = {
    */
   rowAction?: RowActionOf<T> | readonly RowActionOf<T>[];
   /**
-   * The deeds of a row, such as "Rename" and "Move to trash". A "…" at the row's end shows while the pointer is
-   * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
-   * room on every row, so nothing moves. A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * The deeds of a row, such as "Rename" and "Move to trash". A "…" always stands at the end of a row that has some;
+   * while its menu is open the row keeps the pointer's tint. With `menu` its column keeps its room on every row, so
+   * nothing moves; leave `menu` out where no row has deeds, and the table has no such column. A right-click or a long press on the row, and Shift+F10 or the menu key on the
    * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
    * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
    * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
-   * "…" stands on a touch screen. All rows share one menu and one set of listeners, so a long table stays light.
+   * "…" stands there on a touch screen. All rows share one menu and one set of listeners, so a long table stays light.
    */
   menu?: (row: T) => readonly MenuEntry[];
   /**
