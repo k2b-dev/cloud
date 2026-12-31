@@ -62,6 +62,7 @@ to an integer from 1 to 36,500, or `null` to clear the period. Invalid input
 returns 400, insufficient permission 403, a missing or invisible base/table
 404, a stale policy revision or replaced table 409, and unavailable storage
 or identity verification 503. Retention routes return 404 for a base in trash.
+[The sign-in is checked first](/en/docs/reference/grids-trash#why-a-route-answers-403-or-404).
 The screen offers common periods and preserves any other existing period;
 the API accepts the entire day range.
 The read result is a display snapshot and may become stale; writes recheck
@@ -135,7 +136,8 @@ permission-aware services that SSR and CLI code can call directly.
 
 Manage on the base permits setting and releasing holds; Cloud administrator
 status is not a separate requirement. Readers and writers cannot change holds
-or destroy drafts. A caller without Read gets 404.
+or destroy drafts. A caller without Read gets 404, once
+[the sign-in may do what is asked](/en/docs/reference/grids-trash#why-a-route-answers-403-or-404).
 
 Reading holds needs Read on the base, and a sign-in that only reads is enough.
 The account of another base reads the holds of every base that is shared with it

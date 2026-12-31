@@ -23,7 +23,8 @@ an import answers `403` before a byte is stored. The same is checked again
 when the import becomes a base.
 
 To start, retry or cancel an export, the sign-in has to allow writing, also for
-a base that the account only reads. A sign-in that only reads gets `403`. It can
+a base that the account only reads. A sign-in that only reads gets `403`, and
+[this check comes first](/en/docs/reference/grids-trash#why-a-route-answers-403-or-404). It can
 still see the transfers of its person or account and download a finished export.
 
 `accessSubject` owns the transfer and receives its base grant. So a person can
