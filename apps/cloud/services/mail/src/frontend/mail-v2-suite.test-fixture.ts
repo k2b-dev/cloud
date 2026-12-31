@@ -146,6 +146,10 @@ export const answerReplyApi = async (
         return route.fulfill({ json: draft });
       }
       if (rest === "" && method === "GET") return route.fulfill({ json: draft });
+      if (rest === "/intent" && method === "POST") {
+        draft = { ...draft, intent: request.postDataJSON().intent, revision: Number(draft.revision) + 1 };
+        return route.fulfill({ json: draft });
+      }
       if (rest === "/safety-review")
         return route.fulfill({
           json: { revision: draft.revision, fingerprint: "f".repeat(64), warnings: [], contentHash: "a".repeat(64) },

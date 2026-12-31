@@ -133,7 +133,7 @@ describe("MailReplyBox", () => {
         collapse: spyOn({ fn: async () => props.host.leave("closed") }, "fn"),
         send: spyOn({ fn: () => undefined }, "fn"),
         sendAt: spyOn({ fn: (_at: string) => undefined }, "fn"),
-        focusText: () => undefined,
+        focusText: spyOn({ fn: () => undefined }, "fn"),
         selection: () => undefined,
         ready: () => editorReady(),
         text: () => typed,
@@ -748,7 +748,7 @@ describe("MailReplyBox", () => {
         }
       });
 
-      test("a second way of answering the same message follows the first one", async () => {
+      test("a second way of answering the same message counts at once, and the editor takes the caret and keeps its words", async () => {
         for (const last of ["reply", "forward"] as const) {
           const { api } = await mount({ frame: open(), messages: both });
           api().open("reply", { message: older });
@@ -756,13 +756,52 @@ describe("MailReplyBox", () => {
           const all = holdOne((path, intent) => path.endsWith("/draft-seeds") && intent === "reply_all");
           api().open("reply_all", { message: older });
           await waitFor(all.asked);
+          const { controls } = mounts.at(-1)!;
+          const focused = (controls.focusText as Mock<() => void>).mock.calls.length;
           api().open(last, { message: older });
+          if (last === "reply") expect(controls.focusText).toHaveBeenCalledTimes(focused + 1);
+          typed = "Hello Jan";
+          await waitFor(() => seeded()[0] === last);
           all.answer(undefined);
-          await waitFor(() => seeded()[0] === last && mounts.length >= 4);
-          expect(seeded()).toEqual([last, "Msg000"]);
+          await quiet();
+          expect(mounts.map(({ initialSeed }) => initialSeed?.intent)).toEqual(["reply", "reply", ...(last === "forward" ? [last] : [])]);
+          expect(seeded()[1]).toBe("Msg000");
+          if (last === "forward") expect(mounts.at(-1)!.controls.appendText).toHaveBeenCalledWith("Hello Jan");
+          else expect(typed).toBe("Hello Jan");
           dispose();
           mounts = [];
+          typed = "";
         }
+      });
+
+      test("a second choice for a stored draft follows the change that is on its way, and the caret comes with it", async () => {
+        const { api } = await mount({ frame: open(), drafts: () => [summary()] });
+        const change = holdOne((path) => path.endsWith("/intent"));
+        api().open("reply_all", { message });
+        await waitFor(change.asked);
+        const { controls } = mounts.at(-1)!;
+        api().open("reply", { message });
+        // The server changes the draft, so its old editor is given up. The caret comes with the changed draft.
+        expect(controls.focusText).not.toHaveBeenCalled();
+        change.answer(undefined);
+        await waitFor(() => mounts.length === 2);
+        await quiet();
+        // No editor of the older choice stands in between, where words would be lost.
+        expect(mounts).toHaveLength(2);
+        expect(posts("/intent").map(({ body }) => (body as { intent: string }).intent)).toEqual(["reply_all", "reply"]);
+        expect(mounts.at(-1)!.initialDraft?.intent).toBe("reply");
+        expect(host().box!.autofocus).toBe(true);
+      });
+
+      test("Reply again before the editor takes input keeps the text that waits for it", async () => {
+        const [ready, setReady] = createSignal(false);
+        editorReady = ready;
+        localStorage.setItem(`cloud:user:Usr001:mail:reply-box:Box${mailbox}:Conv01:pending`, "Kept from before");
+        const { api } = await mount();
+        api().open("reply", { message });
+        setReady(true);
+        await waitFor(() => (mounts[0]!.controls.appendText as Mock<(text: string) => void>).mock.calls.length > 0);
+        expect(mounts[0]!.controls.appendText).toHaveBeenCalledWith("Kept from before");
       });
 
       test("no field opens while a draft that the list does not name is loading", async () => {
@@ -800,23 +839,43 @@ describe("MailReplyBox", () => {
           reopen = options.reopen;
         });
         try {
-          for (const outcome of ["back", "failed"] as const) {
+          for (const outcome of ["back", "back while writing", "failed"] as const) {
             const { api } = await mount({ frame: open(), messages: withNewer });
             host().delivered!({ submissionId: "Sub001", scheduledAt: null, undoSeconds: 10, undoUntil: now });
             const cancel = holdOne((path) => path.endsWith("/cancel"));
             reopen!("Sub001");
             await waitFor(cancel.asked);
+            const { controls } = mounts[0]!;
+            // The editor of another message takes no caret; the one of this message does.
             api().open("reply", { message });
+            expect(controls.focusText).not.toHaveBeenCalled();
+            api().open("reply", { message: newer });
+            expect(controls.focusText).toHaveBeenCalledTimes(1);
+            if (outcome === "back while writing") {
+              typed = "Hello again";
+              dom.root.querySelector<HTMLElement>("[data-mail-reply-box='mail'] button")!.focus();
+            }
+            if (outcome === "failed") api().open("reply", { message });
             expect(field()).toBeNull();
             await quiet();
             expect(mounts).toHaveLength(1);
-            cancel.answer(outcome === "back" ? undefined : Response.json({ message: "Too late" }, { status: 409 }));
-            await waitFor(() => mounts.length === 2);
+            cancel.answer(outcome === "failed" ? Response.json({ message: "Too late" }, { status: 409 }) : undefined);
+            if (outcome !== "back while writing") await waitFor(() => mounts.length === 2);
             await quiet();
-            if (outcome === "back") expect(mounts.at(-1)!.initialDraft?.id).toBe("Draft2");
-            else expect(seeded()).toEqual(["reply", "Msg001"]);
+            if (outcome === "back") {
+              expect(mounts.at(-1)!.initialDraft?.id).toBe("Draft2");
+              // The last choice was a reply to another message, so the caret does not go into this one.
+              expect(host().box!.autofocus).toBe(false);
+              expect(mounts.at(-1)!.controls.focusText).not.toHaveBeenCalled();
+            } else if (outcome === "back while writing") {
+              // The editor, its words and its caret stay; the first save offers the draft that came back.
+              expect(mounts).toHaveLength(1);
+              expect(controls.forgetLocal).not.toHaveBeenCalled();
+              expect(copies()).toEqual([]);
+            } else expect(seeded()).toEqual(["reply", "Msg001"]);
             dispose();
             mounts = [];
+            typed = "";
           }
         } finally {
           toast.mockRestore();

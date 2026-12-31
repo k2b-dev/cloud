@@ -812,6 +812,131 @@ describe("the first words of a reply on a phone", () => {
     }
   }, 60_000);
 
+  const chooseReplyAll = async (page: Page, id: string) => {
+    await letter(page, id).getByRole("button", { name: "Nachrichtenaktionen" }).click();
+    await page.getByRole("menuitem", { name: "Allen antworten", exact: true }).click();
+  };
+
+  for (const width of [390, 1440]) {
+    test(`Reply while an earlier Reply all is on its way puts the caret into the editor and keeps the words, at ${width} px`, async () => {
+      const { page, room, answered } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1`, width });
+      const all = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+      try {
+        await editorStands(page);
+        await replyTo(page, "DemoMsg1");
+        await editorHasFocus(page);
+        await page.route("**/draft-seeds", async (route) => {
+          all.asked.resolve();
+          await all.answer.promise;
+          await route.fallback();
+        });
+        await chooseReplyAll(page, "DemoMsg1");
+        await all.asked.promise;
+        await replyTo(page, "DemoMsg1");
+        await page.keyboard.type("Hallo Herr ");
+        expect(await written(page)).toBe("Hallo Herr ");
+        await editorHasFocus(page);
+        const answer = page.waitForResponse((response) => response.request().postData()?.includes('"reply_all"') ?? false);
+        all.answer.resolve();
+        await answer;
+        await settled(page);
+        await page.keyboard.type("Brandt");
+        expect(await written(page)).toBe("Hallo Herr Brandt");
+        await untilStored(room, "Hallo Herr Brandt");
+        expect(recipients(room)).toEqual(["einkauf@holzwerk-brandt.example"]);
+        expect(answered).toEqual(["reply DemoMsg3", "reply DemoMsg1", "reply_all DemoMsg1"]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        all.answer.resolve();
+        await page.close();
+      }
+    }, 60_000);
+
+    // The server changes a stored draft itself, so its editor is given up meanwhile, as before.
+    test(`Reply while a stored draft changes to Reply all follows that change, and the caret comes by itself, at ${width} px`, async () => {
+      const { page, room } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1`, width });
+      const change = room.hold("POST /intent");
+      try {
+        await editorStands(page);
+        await replyTo(page, "DemoMsg1");
+        await editorHasFocus(page);
+        await page.keyboard.type("Hallo");
+        await untilStored(room, "Hallo");
+        await chooseReplyAll(page, "DemoMsg1");
+        await change.reached;
+        await replyTo(page, "DemoMsg1");
+        const last = page.waitForResponse((response) => response.request().postData()?.includes('"intent":"reply"') ?? false);
+        change.release();
+        await last;
+        await editorHasFocus(page);
+        await page.keyboard.press("End");
+        await page.keyboard.type(" Herr Brandt");
+        await untilStored(room, "Hallo Herr Brandt");
+        expect(await written(page)).toBe("Hallo Herr Brandt");
+        expect(await notice(page).count()).toBe(0);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        change.release();
+        await page.close();
+      }
+    }, 60_000);
+
+    for (const undo of ["gives the reply back", "comes too late"] as const)
+      test(`Reply while an Undo that ${undo} is on its way puts the caret into the editor and keeps the words, at ${width} px`, async () => {
+        const { page, room } = await openPhone({ path: TWO_PEOPLE, width });
+        const cancel = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+        await page.route("**/scheduled-sends/Dlv001/cancel", async (route) => {
+          cancel.asked.resolve();
+          await cancel.answer.promise;
+          if (undo === "comes too late") await route.fulfill({ status: 409, json: { code: "CONFLICT", message: "Schon gesendet." } });
+          else await route.fulfill({ json: { draftId: "DrfNew", state: "cancelled" } });
+        });
+        let save: ReturnType<Room["hold"]> | undefined;
+        try {
+          await editorStands(page);
+          await replyTo(page, "DemoMsg1");
+          await editorHasFocus(page);
+          await page.keyboard.type("Nur für Brandt");
+          await untilStored(room, "Nur für Brandt");
+          await page.route("**/workspace-detail/Demo01**", (route) => route.continue());
+          await page.locator(".reply").getByRole("button", { name: "Senden", exact: true }).click();
+          await page.locator(".reply .mail-target strong").getByText("Team", { exact: true }).waitFor();
+          await editorStands(page);
+          // The first save of the next reply would find the one before it still in its place, so it waits.
+          save = room.hold("POST /draft-seeds/materialize");
+          await page.locator("[data-k2b-toast-container]").getByRole("button", { name: "Rückgängig" }).click();
+          await cancel.asked.promise;
+          await replyTo(page, "DemoMsg3");
+          await page.keyboard.type("Hallo ");
+          expect(await written(page)).toBe("Hallo ");
+          await editorHasFocus(page);
+          await page.keyboard.type("Team");
+          const answer = page.waitForResponse("**/scheduled-sends/Dlv001/cancel");
+          cancel.answer.resolve();
+          await answer;
+          await settled(page);
+          await page.keyboard.type(" und Mira");
+          expect(await written(page)).toBe("Hallo Team und Mira");
+          expect(await page.locator(".reply .mail-target strong").innerText()).toBe("Team");
+          if (undo === "gives the reply back") {
+            save.release();
+            // The first save finds the reply that came back and offers it; the new words then wait beside it.
+            await page.locator(".reply").getByRole("button", { name: "Vorhandenen Antwortentwurf öffnen" }).click();
+            await page.locator("[data-mail-reply-meanwhile]").getByText("Hallo Team und Mira").waitFor();
+            await page.locator(".reply .mail-target strong").getByText("Holzwerk Brandt", { exact: true }).waitFor();
+            await editorHasFocus(page);
+            expect(await written(page)).toBe("Nur für Brandt");
+            expect(room.content()?.body).toBe("Nur für Brandt");
+          }
+          expect(errorsOf.get(page)).toEqual([]);
+        } finally {
+          save?.release();
+          cancel.answer.resolve();
+          await page.close();
+        }
+      }, 60_000);
+  }
+
   test("while the saved reply to one person loads, the key R opens no field for another", async () => {
     const { page, room } = await openPhone({ path: "?forwarded=1" });
     const save = room.hold("POST /draft-seeds/materialize");
