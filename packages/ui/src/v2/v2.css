@@ -7653,9 +7653,14 @@
   flex-direction: column;
   padding-inline: 8px;
 }
-/* A search with its own clear action already has a keyboard and touch target. */
-.k2-ui .k2-input[data-search] > input:has(+ .k2-input-end > .k2-btn)::-webkit-search-cancel-button {
-  appearance: none;
+/* A search with its own clear action already has a keyboard and touch target. The field's box asks for it and tells its
+   input: with the end in an island, WebKit kept the old answer of `input:has(+ …)` when something came before the end.
+   Not `appearance: none`: WebKit still draws its button then, and a press on it empties the field. */
+.k2-ui .k2-input[data-search]:has(> .k2-input-end > .k2-btn) {
+  --k2-browser-clear: none;
+}
+.k2-ui .k2-input:where([data-search]) > input::-webkit-search-cancel-button {
+  display: var(--k2-browser-clear, block);
 }
 .k2-ui .k2-column-menu > .k2-choice {
   min-height: 36px;
