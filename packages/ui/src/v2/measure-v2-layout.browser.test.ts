@@ -972,8 +972,8 @@ describe("measureV2Layout", () => {
             `<tr><td style="position:relative;top:${top}px;height:39px;padding:0;border-bottom:var(--k2-hairline)"></td></tr>` +
             "</tbody></table></div>",
         );
-      // 30 px up, the row's line lies behind the head, 9 px above the head's own
-      const behind = await open(table(-30));
+      // 45 px up, the line of the row lies behind the head, a few pixels above the head's own
+      const behind = await open(table(-45));
       // 27 px down, it is in sight, 66 px under the head's line
       const below = await open(table(27));
       try {

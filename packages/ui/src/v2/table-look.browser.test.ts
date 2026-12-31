@@ -380,7 +380,9 @@ test("the name is underlined exactly where a press opens the row, and one row sh
 
 // Every form of the table with every kind of row in it: columns and the phone's rows; plain, with groups, as a long
 // list, with personal columns, with boxes, as a tree. `opens`: a press on a row opens it.
-const forms: Record<TableLook, { opens: boolean; phone: boolean }> = {
+// The scenes with sums and many short runs are no forms of their own.
+type FormLook = Exclude<TableLook, "amounts" | "runs">;
+const forms: Record<FormLook, { opens: boolean; phone: boolean }> = {
   plain: { opens: true, phone: true },
   groups: { opens: true, phone: false },
   long: { opens: true, phone: true },
@@ -398,7 +400,7 @@ const forms: Record<TableLook, { opens: boolean; phone: boolean }> = {
 };
 for (const width of [1440, 390])
   test(`${width} px: in every form the name has weight 500, and only the pointer on a row that opens underlines it`, async () => {
-    const check = async (look: TableLook) => {
+    const check = async (look: FormLook) => {
       const { opens, phone } = forms[look];
       const compact = width === 390 && phone;
       await withLook(look, { width }, async (page) => {
@@ -442,7 +444,7 @@ for (const width of [1440, 390])
         }
       });
     };
-    const all = Object.keys(forms) as TableLook[];
+    const all = Object.keys(forms) as FormLook[];
     for (let at = 0; at < all.length; at += 4) await Promise.all(all.slice(at, at + 4).map(check));
   }, 60_000);
 
