@@ -449,8 +449,62 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 | That column is hidden or leaves with `drop` or `from` | The same rules again, for the columns that stay. |
 
 - A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
-- The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
+- The last column is at least 52 px wide, also when you declare less, so its button can be pressed. A column of symbols keeps its own width.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
+
+**Actions in a row.** Give a column `actions` instead of `cell` when people decide about many rows, such as approving orders. Each action fills its part of the cell, as wide as the lines and as high as the row. A click there never opens the row. A column holds text or actions, never both.
+
+One or two actions in words, or what became of them:
+
+```tsx
+{
+  title: "Decision",
+  width: { min: 200, default: 260 },
+  actions: {
+    name: (order) => order.number,
+    words: (order) =>
+      state()[order.id] ?? [
+        { label: "Approve", icon: "check", onClick: () => approve(order.id) },
+        { label: "Reject", icon: "x", danger: true, onClick: () => reject(order.id) },
+      ],
+  },
+}
+
+async function approve(id: string) {
+  put(id, { state: "running", label: "Approving…" });
+  const result = await send(id);
+  if (result.ok) put(id, { state: "done", label: `Approved, ${result.time}`, undo: () => withdraw(id) });
+  else put(id, { state: "failed", label: "Not approved", reason: result.message, retry: () => approve(id) });
+}
+```
+
+One to three symbols, one function for each place:
+
+```tsx
+{
+  title: "Tools",
+  actions: {
+    name: (order) => order.number,
+    symbols: [
+      (order) => ({ label: "Bookmark", icon: "bookmark", pressed: order.kept, onClick: () => toggle(order.id) }),
+      (order) => ({ label: "Print", icon: "printer", href: `/orders/${order.id}/print` }),
+      (order) => (order.draft ? { label: "Delete", icon: "trash", danger: true, onClick: () => remove(order.id) } : undefined),
+    ],
+  },
+}
+```
+
+- `name` says what the row is called. Screen readers hear it after every action, as in "Approve: 2026-114".
+- Return an action, or a state: `running`, `done`, `failed` with its `reason`, or `blocked` with its `reason`. The table supplies the turning symbol, "Undo" and "Try again". With `undo` the whole result takes the action back. After a failure the whole cell tries again.
+- Set `blocked` on an action to keep it in view while it cannot be done. The text says why, and shows in the hint.
+- Set the new state in the same click, before you wait for the server. If you cannot, return the promise from `onClick`. Either way a hurried second click does not run the action again.
+- After a state changes, the cell takes no click until the pointer leaves it or 0.8 seconds pass without a click. This way a double click on "Approve" never presses "Undo". A switch with `pressed` can be clicked again at once.
+- Each symbol is 44 px wide, plus 1 px for the line before the column, and you cannot set a width. Words get 240 px unless you declare a `width`. Choose it for your longest result.
+- The head of a column of symbols shows no text. Its `title` stays for screen readers and in the `ColumnMenu`.
+- If people can hide columns, set `hideable: false` on the column that opens the row. Actions never open it.
+- The phone rows do not show the column. Offer the same actions in `menu`, or on the page of the row.
+
+**The menu of a row.** `menu={(row) => entries}` adds a "…" at the end of each row that has entries. It always shows and fills its cell. A right-click, a long press and Shift+F10 open the same menu. If no row has entries, the table leaves the column out.
 
 **Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
 
@@ -554,7 +608,7 @@ const columns = [
 
 **Coming from `DataTable`.** `ariaLabel` is now `label`, `getRowId` is `rowKey`, a column's `header` is `title`, and `cell` returns the formatted value. Replace `onRowClick` with `open`, and `hasMore`, `loadingMore` and `onLoadMore` with `paging`. Search and filters move into a [`FilterBar`](/en/ui/v2/filter-sort-group/filter-bar). Replace `persist` with `createTableLayout`. Widths saved by the old table are not used.
 
-<Props of="Table Column ColumnMenu" />
+<Props of="Table Column ActionsColumn CellAction CellStatus ColumnMenu" />
 
 <Props of="TableExpand" />
 

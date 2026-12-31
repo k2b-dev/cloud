@@ -1,6 +1,6 @@
 import { type Accessor, createEffect, createMemo, createSignal, mergeProps, onCleanup } from "solid-js";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import type { Column } from "./content";
+import { holdsActions, type TableColumn, widthOf } from "./cell-actions";
 import {
   hasSteps,
   LAST_MIN_PX,
@@ -79,7 +79,7 @@ const leastOf = (head: HTMLTableCellElement, width: Width) => {
  */
 export function createTableColumns<T>(
   layout: Accessor<TableLayout<T> | undefined>,
-  list: Accessor<readonly Column<T>[]>,
+  list: Accessor<readonly TableColumn<T>[]>,
   lead: Accessor<number>,
   reserved: Accessor<number>,
 ) {
@@ -88,7 +88,7 @@ export function createTableColumns<T>(
     return model ? model.columns().filter((column) => model.visible(column, Number.POSITIVE_INFINITY)) : list();
   });
   /** The width below which a column leaves, by the rule of its own. A `drop` outside a personal layout has no such rule. */
-  const from = (column: Column<T>) => {
+  const from = (column: TableColumn<T>) => {
     const model = layout();
     return model ? model.from(column.id ?? "") || undefined : column.from;
   };
@@ -99,8 +99,9 @@ export function createTableColumns<T>(
     const named = all.find((column) => column.rest) ?? all.find((column) => column.wrap);
     return all.map((column, index) => ({
       id: (model && column.id) || String(index),
-      width: column.width,
+      width: widthOf(column),
       rest: column === named,
+      exact: holdsActions(column),
       from: (model ? from(column) : breakpoint(column)) || undefined,
     }));
   });

@@ -1,5 +1,6 @@
 import { deleteCookie, writeJsonCookie } from "@k2b/stdlib/browser";
 import { createMemo, createSignal } from "solid-js";
+import { type ActionsColumn, widthOf } from "./cell-actions";
 import type { Column } from "./content";
 import type { SizedColumn } from "./table-distribution";
 import { draggable } from "./types";
@@ -13,6 +14,8 @@ export type TableLayoutValue = {
 };
 
 export type LayoutColumn<T> = Column<T> & { id: string };
+/** A column of a personal layout, with text or with actions. */
+type AnyLayoutColumn<T> = LayoutColumn<T> | (ActionsColumn<T> & { id: string });
 export type TableLayout<T> = ReturnType<typeof createTableLayout<T>>;
 
 // Match width-cookie.ts, with one encoded value budget across all tables.
@@ -94,14 +97,15 @@ export function breakpoint({ from, drop }: { from?: number; drop?: boolean }) {
   return Math.max(drop ? 480 : 0, from !== undefined && Number.isFinite(from) ? from : 0);
 }
 
-function normalize<T>(columns: readonly LayoutColumn<T>[], input: TableLayoutValue): TableLayoutValue {
+function normalize<T>(columns: readonly AnyLayoutColumn<T>[], input: TableLayoutValue): TableLayoutValue {
   const widths: [string, number][] = [];
   const hidden: string[] = [];
   const shown: string[] = [];
   const hide = new Set(input.hidden);
   const show = new Set(input.shown);
   for (const column of columns) {
-    const { id, width, hideable } = column;
+    const { id, hideable } = column;
+    const width = widthOf(column);
     const px = input.widths?.[id];
     if (draggable(width) && typeof px === "number" && pixelWidth(Math.round(px))) {
       widths.push([id, Math.max(Math.ceil(width.min), Math.round(px))]);
@@ -145,7 +149,7 @@ export function resizeLayout(
   if (changed) return widths.size ? { widths: Object.fromEntries(widths), ...rest } : rest;
 }
 
-type Options<T> = { columns: readonly LayoutColumn<T>[] } & (
+type Options<T> = { columns: readonly AnyLayoutColumn<T>[] } & (
   | { key?: string; initial?: TableLayoutValue; value?: never; onChange?: never }
   | { key?: never; initial?: never; value: () => TableLayoutValue; onChange: (next: TableLayoutValue) => void }
 );
@@ -193,7 +197,7 @@ export function createTableLayout<T>(options: Options<T>) {
     if (first !== undefined) steps.set(first, 0);
     return steps;
   });
-  const visible = (column: LayoutColumn<T>, width = space()) => {
+  const visible = (column: AnyLayoutColumn<T>, width = space()) => {
     const threshold = thresholds().get(column.id);
     return threshold !== undefined && (threshold === 0 || width === undefined || width >= threshold);
   };
@@ -209,7 +213,12 @@ export function createTableLayout<T>(options: Options<T>) {
     change({ ...current, hidden, shown });
   };
   const resize = (changes: ReadonlyMap<string, number | null>, source?: "grip") => {
-    const next = resizeLayout(columns(), value(), changes, source);
+    const next = resizeLayout(
+      columns().map((column) => ({ id: column.id, width: widthOf(column) })),
+      value(),
+      changes,
+      source,
+    );
     if (next) change(next);
   };
   const retry = () => {

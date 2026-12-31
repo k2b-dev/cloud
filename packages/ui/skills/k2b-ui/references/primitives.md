@@ -922,6 +922,16 @@ turns grey, a chosen row and the open row keep their tint. The first column has
 weight 500, because it names the row. An app sets none of this. Inside a `Group`
 a table has a small head and no lines.
 
+For decisions on many rows, give a column `actions` instead of `cell`:
+`{ title: "Decision", width: { min: 200, default: 260 }, actions: { name: (row) => row.number, words: (row) => state()[row.id] ?? [{ label: "Approve", icon: "check", onClick: () => approve(row.id) }] } }`.
+`words` returns one or two actions, or a state: `running`, `done` (with `undo`), `failed`
+(with `reason` and `retry`) or `blocked` (with `reason`). `symbols` takes one to three
+functions, one per place, and the table sets their width. Set the running state inside the
+click, or return the promise. The table draws the states, lets one hurried click act
+once, and never opens the row from such a cell. A switch takes `pressed`. The phone rows do
+not show the column, so offer the same in `menu`. The "…" of `menu` always shows and
+fills its cell; a table whose rows have no entries has no such column.
+
 When a table scrolls within a column, give its own viewport a unique history key, for example
 `scrollKey="orders-rows"` on `Table`. Keep the surrounding `Pane` and the phone stack
 (`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.

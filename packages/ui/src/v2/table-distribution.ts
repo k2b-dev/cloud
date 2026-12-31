@@ -6,6 +6,8 @@ export type SizedColumn = {
   width?: ColumnWidth;
   /** The application names this column for the free width. */
   rest?: boolean;
+  /** The table sets this width itself, so it holds also where the column is the last one (a column of actions). */
+  exact?: boolean;
   /** The column leaves below this width: of the table in a personal layout, else of its pane. */
   from?: number;
 };
@@ -29,6 +31,7 @@ type Size = {
   want?: number;
   /** Its width before anybody moved a line. */
   declared?: number;
+  exact?: boolean;
   min: number;
   saved: boolean;
   rest?: boolean;
@@ -46,7 +49,7 @@ const free = <C extends { rest?: boolean; width?: ColumnWidth }>(columns: readon
  */
 function distribution(visible: readonly Size[], reserved: number, personal: boolean): Record<string, string> {
   const columns = visible.map((column, i) => {
-    if (i < visible.length - 1) return column;
+    if (i < visible.length - 1 || column.exact) return column;
     const least = (px: number | undefined) => px && Math.max(LAST_MIN_PX, px);
     return { ...column, min: Math.max(LAST_MIN_PX, column.min), want: least(column.want), declared: least(column.declared) };
   });
@@ -100,7 +103,7 @@ function distribution(visible: readonly Size[], reserved: number, personal: bool
 }
 
 const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolean) =>
-  columns.map(({ id, width, rest, from }, index) => {
+  columns.map(({ id, width, rest, exact, from }, index) => {
     const saved = Object.hasOwn(widths, id) ? widths[id] : undefined;
     const declared = width && columnPx(width);
     const want = saved ?? declared;
@@ -114,6 +117,7 @@ const sizes = (columns: readonly SizedColumn[], widths: Widths, personal: boolea
       saved: saved !== undefined,
       grip: movable(width, personal) !== undefined,
       rest,
+      exact,
       from: from ?? 0,
     };
   });

@@ -1,0 +1,336 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../test/browser";
+import type {} from "../../test/v2-cell-actions.client";
+import type { CellsLook } from "../../test/v2-cell-actions.fixture";
+import { cellPages, log, type OpenOptions, row } from "../../test/v2-cell-actions.page";
+
+// What a person's presses do in a column of actions (#7368): one press runs an action once, also when it is made in
+// haste, and never opens the row. The page's clock stands still, so each test says how much time passes.
+
+let pages: Awaited<ReturnType<typeof cellPages>>;
+beforeAll(async () => {
+  pages = await cellPages();
+}, launchHookMs);
+afterAll(async () => pages?.close());
+
+const within = async (look: Partial<CellsLook>, run: (page: Page) => Promise<void>, options: OpenOptions = {}) => {
+  const { page, errors, live } = await pages.open({ scene: "work", ...look }, { still: true, ...options });
+  try {
+    await live();
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+const cell = (page: Page, name: string) => row(page, name).locator("td[data-actions]").first();
+/** A place in the first half of the cell with two words: the first action, and the whole result later. */
+const place = async (page: Page, name: string) => {
+  const box = (await cell(page, name).boundingBox())!;
+  return { x: Math.round(box.x + 30), y: Math.round(box.y + box.height / 2) };
+};
+type Point = { x: number; y: number };
+/** Clicks as fast as a hurried person: `gap` ms from one to the next. */
+const hurry = async (page: Page, { x, y }: Point, times: number, gap = 60) => {
+  await page.mouse.move(x, y);
+  for (let click = 1; click <= times; click += 1) {
+    await page.mouse.down({ clickCount: click });
+    await page.mouse.up({ clickCount: click });
+    await page.clock.runFor(gap);
+  }
+};
+const away = (page: Page) => page.mouse.move(1439, 519);
+const words = (page: Page, name: string) => cell(page, name).innerText();
+
+for (const delay of [-1, 0, 50, 300, 900])
+  for (const [times, name, id] of [
+    [2, "Oak shelf", "o1"],
+    [3, "Walnut table", "o2"],
+    [24, "Ash bench", "o3"],
+  ] as const)
+    test(`${times} quick clicks approve once when the answer takes ${delay < 0 ? "no time" : `${delay} ms`}`, () =>
+      within({ delay }, async (page) => {
+        const at = await place(page, name);
+        await hurry(page, at, times);
+        expect(await log(page)).toEqual([`approve ${id}`]);
+        // the clicks go on while the answer arrives
+        await hurry(page, at, 4, Math.max(20, delay / 3));
+        expect(await log(page)).toEqual([`approve ${id}`]);
+        expect(await words(page, name)).toContain("Approved, 14:20");
+      }));
+
+test("a person who comes back takes it back with one click, and the next quick ones do nothing", () =>
+  within({ delay: -1 }, async (page) => {
+    const at = await place(page, "Oak shelf");
+    await hurry(page, at, 2);
+    await away(page);
+    await hurry(page, at, 5);
+    expect(await log(page)).toEqual(["approve o1", "undo o1"]);
+    expect(await words(page, "Oak shelf")).toContain("Reject");
+  }));
+
+for (const answer of ["gone", "last"] as const)
+  test(`quick clicks reach no other row when the row ${answer === "gone" ? "leaves" : "moves to the end"}`, () =>
+    within({ answer, delay: 50 }, async (page) => {
+      const at = await place(page, "Oak shelf");
+      await hurry(page, at, 24);
+      expect(await log(page)).toEqual(["approve o1"]);
+      expect((await place(page, "Walnut table")).y).toBe(at.y);
+      // 0.8 s without a click, and the row that came is as pressable as any other
+      await page.clock.runFor(800);
+      await page.mouse.click(at.x, at.y);
+      expect(await log(page)).toEqual(["approve o1", "approve o2"]);
+    }));
+
+test("a failure under quick clicks does not try again by itself; the whole cell does so on purpose", () =>
+  within({ answer: "failed", delay: 50 }, async (page) => {
+    const at = await place(page, "Oak shelf");
+    await hurry(page, at, 24);
+    expect(await log(page)).toEqual(["approve o1"]);
+    const box = (await cell(page, "Oak shelf").boundingBox())!;
+    await away(page);
+    // at the far end of the cell, where the second word stood
+    await hurry(page, { x: Math.round(box.x + box.width - 5), y: at.y }, 3);
+    expect(await log(page)).toEqual(["approve o1", "retry o1"]);
+  }));
+
+test("an app that only hands over its promise has its action run once as well", () =>
+  within({ promise: true, delay: 300 }, async (page) => {
+    await hurry(page, await place(page, "Oak shelf"), 24);
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
+test("clicks a script sends without a pause between them run the action once", () =>
+  within({ delay: -1 }, async (page) => {
+    await cell(page, "Oak shelf").evaluate((element) => {
+      for (let click = 0; click < 24; click += 1) element.querySelector<HTMLElement>(".k2-act")?.click();
+    });
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
+test("the rest ends after 0.8 s without a click, and every click begins it anew", () =>
+  within({ delay: -1 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    for (let click = 0; click < 4; click += 1) {
+      await page.clock.runFor(790);
+      await page.mouse.click(x, y);
+    }
+    expect(await log(page)).toEqual(["approve o1"]);
+    await page.clock.runFor(801);
+    await page.mouse.click(x, y);
+    expect(await log(page)).toEqual(["approve o1", "undo o1"]);
+  }));
+
+test("the rest ends when the pointer leaves the cell, and moving inside the cell does not end it", () =>
+  within({ delay: -1 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    await page.mouse.move(x + 90, y + 3);
+    await page.mouse.click(x + 90, y + 3);
+    expect(await log(page)).toEqual(["approve o1"]);
+    await page.mouse.move(x, y + 60);
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    expect(await log(page)).toEqual(["approve o1", "undo o1"]);
+  }));
+
+test("an answer that arrives after the pointer left and came back still rests", () =>
+  within({ delay: 300 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    await page.mouse.move(x, y + 100);
+    await page.clock.runFor(200);
+    await page.mouse.move(x, y);
+    await page.clock.runFor(110);
+    expect(await words(page, "Oak shelf")).toContain("Approved");
+    await page.mouse.click(x, y);
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
+test("a refetch that draws the rows again does not end the rest", () =>
+  within({ delay: -1 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    await page.evaluate(() => window.__cells.refresh());
+    await hurry(page, { x, y }, 5);
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
+test("a row that somebody else takes away does not hand a click to the next one", () =>
+  within({}, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.evaluate(() => window.__cells.remove("o1"));
+    await page.mouse.up();
+    await page.mouse.click(x, y);
+    expect(await log(page)).toEqual([]);
+  }));
+
+test("a switch can be pressed again at once, and a symbol beside it as well", () =>
+  within({}, async (page) => {
+    const parts = row(page, "Oak shelf").locator("td[data-actions]").last().locator(".k2-act");
+    const [first, , last] = await Promise.all([0, 1, 2].map((at) => parts.nth(at).boundingBox()));
+    const middle = (box: typeof first) => ({ x: box!.x + 22, y: box!.y + 20 });
+    await hurry(page, middle(first), 4, 40);
+    await page.mouse.click(middle(last).x, middle(last).y);
+    expect(await log(page)).toEqual([...Array.from({ length: 4 }, () => "bookmark o1"), "delete o1"]);
+  }));
+
+test("no press in a cell of actions opens the row, wherever it begins and ends", () =>
+  within({ scene: "states" }, async (page) => {
+    // every state, the blocked symbol and the empty place among them; two pixels from each edge and in the middle
+    for (const name of ["Oak shelf", "Walnut table", "Ash bench", "Maple chair", "Pine door", "Birch frame"])
+      for (const box of await row(page, name)
+        .locator("td[data-actions]")
+        .evaluateAll((cells) => cells.map((element) => element.getBoundingClientRect().toJSON() as DOMRect)))
+        for (const x of [box.left + 0.5, box.left + 2, box.left + box.width / 2, box.right - 1]) await page.mouse.click(x, box.top + 5);
+    expect((await log(page)).filter((line) => line.startsWith("open"))).toEqual([]);
+    // a press that begins on an action and ends on the row's text, and the other way round
+    const { x, y } = await place(page, "Cedar box");
+    const customer = (await row(page, "Cedar box").getByText("Maple and Stone").boundingBox())!;
+    const before = await log(page);
+    for (const [from, to] of [
+      [x, customer.x + 5],
+      [customer.x + 5, x],
+    ] as const) {
+      await page.mouse.move(from, y);
+      await page.mouse.down();
+      await page.mouse.move(to, y);
+      await page.mouse.up();
+    }
+    const dragged = (await log(page)).slice(before.length);
+    expect(dragged.filter((line) => !line.startsWith("open"))).toEqual([]);
+    expect(dragged.length).toBeLessThanOrEqual(1);
+    // the row's own text still opens it
+    await page.mouse.click(customer.x + 5, y);
+    expect((await log(page)).at(-1)).toBe("open o7");
+  }));
+
+test("a double tap on a touch screen approves once", () =>
+  within(
+    { delay: -1 },
+    async (page) => {
+      const { x, y } = await place(page, "Oak shelf");
+      for (let tap = 0; tap < 4; tap += 1) {
+        await page.touchscreen.tap(x, y);
+        await page.clock.runFor(120);
+      }
+      expect(await log(page)).toEqual(["approve o1"]);
+      await page.clock.runFor(800);
+      await page.touchscreen.tap(x, y);
+      expect(await log(page)).toEqual(["approve o1", "undo o1"]);
+    },
+    { width: 1180, touch: true },
+  ));
+
+const focusOn = async (page: Page, name: string, index = 0) => cell(page, name).locator(".k2-act").nth(index).focus();
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+/** What the page's live regions read out since it opened. */
+const said = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll("[data-politeness]")].map((region) => region.textContent?.trim()).filter(Boolean));
+
+test("the keyboard reaches every action, names it with its row and keeps the focus in the cell", () =>
+  within({ delay: 300 }, async (page) => {
+    await row(page, "Oak shelf").locator(".k2-row-open").focus();
+    const reached: (string | undefined)[] = [];
+    for (let step = 0; step < 6; step += 1) {
+      await page.keyboard.press("Tab");
+      reached.push(await focused(page));
+    }
+    expect(reached).toEqual([
+      "Approve: Oak shelf",
+      "Reject: Oak shelf",
+      "Hand over: Oak shelf",
+      "Bookmark: Oak shelf",
+      "Print: Oak shelf",
+      "Delete: Oak shelf",
+    ]);
+    await focusOn(page, "Oak shelf", 1);
+    // the second word leaves with its focus: the state takes it
+    await focusOn(page, "Oak shelf");
+    await page.keyboard.press("Enter");
+    expect(await focused(page)).toBe("Approving…: Oak shelf");
+    expect(await cell(page, "Oak shelf").locator(".k2-act").getAttribute("aria-busy")).toBe("true");
+    await page.clock.runFor(310);
+    expect(await focused(page)).toBe("Approved, 14:20. Undo: Oak shelf");
+    await page.clock.runFor(300);
+    expect((await said(page)).at(-1)).toEndWith("Approved, 14:20. Undo: Oak shelf");
+    // the keyboard rests as the pointer does
+    await page.keyboard.press("Enter");
+    expect(await log(page)).toEqual(["approve o1"]);
+    await page.clock.runFor(810);
+    await page.keyboard.press("Enter");
+    expect(await log(page)).toEqual(["approve o1", "undo o1"]);
+    expect(await focused(page)).toBe("Approve: Oak shelf");
+  }));
+
+test("Enter held down approves once, also when the row leaves and the focus moves on", () =>
+  within({ delay: -1, answer: "gone" }, async (page) => {
+    await focusOn(page, "Oak shelf");
+    for (let repeat = 0; repeat < 12; repeat += 1) {
+      await page.keyboard.down("Enter");
+      await page.clock.runFor(30);
+    }
+    await page.keyboard.up("Enter");
+    expect(await log(page)).toEqual(["approve o1"]);
+    expect(await focused(page)).toBe("Approve: Walnut table");
+    await page.keyboard.press("Enter");
+    expect(await log(page)).toEqual(["approve o1"]);
+    // Tab is a new intention
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    expect(await log(page)).toEqual(["approve o1", "reject o2"]);
+  }));
+
+test("a failure is read out with its reason, and a blocked action says why", () =>
+  within({ answer: "failed", delay: 0 }, async (page) => {
+    await focusOn(page, "Oak shelf");
+    await page.keyboard.press("Enter");
+    await page.clock.runFor(400);
+    const failed = "Not approved: The order has no address. Try again: Oak shelf";
+    expect(await focused(page)).toBe(failed);
+    expect(await said(page)).toContain(failed);
+    const print = row(page, "Ash bench").locator("td[data-actions]").last().locator(".k2-act").nth(1);
+    expect(
+      await print.evaluate((part) => ["aria-label", "aria-disabled", "aria-description"].map((name) => part.getAttribute(name))),
+    ).toEqual(["Print: Ash bench", "true", "There is no label yet"]);
+    await print.focus();
+    await page.keyboard.press("Enter");
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
+test("a long list keeps the state with its row, and a click right after scrolling counts", () =>
+  within({ scene: "long", count: 2000, delay: 900 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    const scroll = async (to: number) => {
+      await page.mouse.wheel(0, to);
+      await page.waitForFunction(
+        ([down]) => {
+          const box = document.querySelector(".k2-table-scroll")!;
+          return down ? box.scrollTop > 7000 : box.scrollTop === 0;
+        },
+        [to > 0],
+      );
+      await page.clock.runFor(100);
+    };
+    // the row that has the focus stays drawn; without it the row leaves the page as any other
+    await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+    await scroll(8000);
+    expect(await page.locator('[aria-label="Approving…: Oak shelf"]').count()).toBe(0);
+    await page.mouse.click(x, y);
+    expect((await log(page)).length).toBe(2);
+    expect((await log(page))[1]).toMatch(/^approve o\d{3}$/);
+    await page.clock.runFor(1000);
+    await scroll(-9000);
+    expect(await words(page, "Oak shelf")).toContain("Approved, 14:20");
+    expect(await words(page, "Walnut table")).toContain("Approve");
+  }));
