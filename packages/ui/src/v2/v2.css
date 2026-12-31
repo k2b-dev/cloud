@@ -6343,6 +6343,10 @@
 .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row {
   font-weight: 400;
 }
+/* also a name that an application hands in as strong text */
+.k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-label .k2-strong {
+  font-weight: inherit;
+}
 /* a placeholder or a pressed action in a table's group head takes the next step, so its ground does not swallow it */
 .k2-ui :is(.k2-table-scroll, .k2-table-phone) .k2-group-row > .k2-btn {
   --k2-n100: var(--k2-n200);

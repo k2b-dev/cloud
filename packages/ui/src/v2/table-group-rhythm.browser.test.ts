@@ -53,7 +53,8 @@ const heads = (page: Page) =>
         return {
           height: box.height,
           centred: Math.abs(words.top - box.top - (box.bottom - words.bottom)) <= 1,
-          weight: getComputedStyle(row).fontWeight,
+          // the fixture's applications hand the name in as strong text
+          weight: getComputedStyle(row.querySelector(".k2-group-label .k2-strong")!).fontWeight,
           background: style.backgroundColor,
           lineUnder: style.borderBottomColor,
           lineAbove: `${style.borderTopWidth} ${getComputedStyle(head, "::before").content}`,
