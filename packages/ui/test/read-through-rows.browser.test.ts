@@ -14,8 +14,8 @@ type Table = {
    * that still settles on the place it was last seen at.
    */
   back?: number;
-  /** After going back, the table draws nothing but a spacer: until it is scrolled away from the start, or for good. */
-  blank?: "until the next scroll" | "for good";
+  /** After going back, the table draws nothing but a spacer until it is scrolled away from the start again. */
+  blank?: boolean;
   /** Every frame the page asks for comes this many ms late, as on a busy engine. */
   slow?: number;
   /** Rows drawn before and after the ones in view. */
@@ -34,7 +34,7 @@ type Table = {
 const table = ({
   draws = "frame",
   back = 0,
-  blank,
+  blank = false,
   slow = 0,
   overscan = 0,
   passed = HEIGHT,
@@ -77,7 +77,7 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
     view.querySelector("tbody").innerHTML = rows + gap(sum(last, ${ROWS}));
   };
   view.addEventListener("scroll", () => {
-    if (${blank === "until the next scroll"} && view.scrollTop) blank = false;
+    if (view.scrollTop) blank = false;
     ${draws === "late" ? "setTimeout(draw, 200)" : "requestAnimationFrame(draw)"};
   });
   draw();
@@ -85,7 +85,7 @@ tr{height:var(--h,${HEIGHT}px)}td,th{padding:0;background:white;line-height:5px;
   const goBack = () => {
     view.scrollTop = 0;
     if (--back > 0) requestAnimationFrame(goBack);
-    else blank = ${blank !== undefined};
+    else blank = ${blank};
   };
   const leave = () => {
     if (!view.scrollTop) return;
@@ -122,6 +122,23 @@ const failure = (reading: Promise<unknown>) =>
     () => "no failure",
     (error: Error) => error.message,
   );
+
+/**
+ * Changes what a script's scroll of the view does. `refused`: every offset is taken back at once. Else the view takes it,
+ * and after the second one away from the start the page brings no more frames.
+ */
+const onScrollTo = (view: Locator, refused: boolean) =>
+  view.evaluate((view, refused) => {
+    const scrollTop = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+    let away = 0;
+    Object.defineProperty(view, "scrollTop", {
+      get: () => scrollTop.get!.call(view),
+      set: (top: number) => {
+        scrollTop.set!.call(view, refused ? 0 : top);
+        if (!refused && top && ++away === 2) window.requestAnimationFrame = () => 0;
+      },
+    });
+  }, refused);
 
 /** Lets the page draw some frames, in which a reading that could go on would do so. */
 const frames = (view: Locator) =>
@@ -218,31 +235,34 @@ test(`${browserName}: reading through a table that goes back to its start for so
 }, 30_000);
 
 test(`${browserName}: reading through a table sends it on again when it went back to a spacer`, async () => {
-  await open({ back: 1, blank: "until the next scroll" }, async (view) => {
+  await open({ back: 1, blank: true }, async (view) => {
     expect(await notes(view)).toEqual(NOTES);
   });
 }, 30_000);
 
 test(`${browserName}: reading through a table that always goes back fails after the page's time limit`, async () => {
-  await open({ back: Number.POSITIVE_INFINITY }, async (view, tab) => {
+  await open({}, async (view, tab) => {
     tab.setDefaultTimeout(1000);
+    await onScrollTo(view, true);
     const error = await notes(view).then(
       () => new Error("no failure"),
       (error: Error) => error,
     );
     expect(error.message).toMatch(
-      /^readThroughRows: row \d+ of the table was not seen: the table went back: it was sent to offset \d+ and stood at offset 0$/,
+      /^readThroughRows: row \d+ of the table was not seen: it was sent to offset [1-9]\d* and stands at offset 0$/,
     );
     // the page's time limit ended the wait, no other one
     expect(String(error.cause)).toContain("Timeout 1000ms exceeded");
   });
 }, 30_000);
 
-test(`${browserName}: reading through a table does not blame a return that ended for a row that never shows`, async () => {
-  await open({ back: 10, blank: "for good" }, async (view, tab) => {
+test(`${browserName}: reading through a table that stays after a return says so, when no frame follows`, async () => {
+  await open({ back: 1 }, async (view, tab) => {
     tab.setDefaultTimeout(1000);
+    // the table goes back once, takes the second scroll to the same place and stays, and no frame comes after it
+    await onScrollTo(view, false);
     expect(await failure(notes(view))).toMatch(
-      /^readThroughRows: row \d+ of the table was not seen: no window with it stood at offset [1-9]\d*$/,
+      /^readThroughRows: row \d+ of the table was not seen: it was sent to offset ([1-9]\d*) and stands at offset \1$/,
     );
   });
 }, 30_000);

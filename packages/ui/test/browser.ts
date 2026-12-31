@@ -1052,11 +1052,11 @@ export const readThroughRows = async <Value, Arg = undefined>(
   const start = await scroller.evaluate((view) => view.scrollTop);
   /**
    * Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. `send`
-   * scrolls there once more, and `stood` says where the table stood instead, if the last look found it elsewhere.
+   * scrolls there once more.
    */
   const scrollTo = (top: number) =>
     scroller.evaluateHandle((view, top) => {
-      const frame: { top: number; drawn: boolean; stood?: number; send: () => void } = {
+      const frame: { top: number; drawn: boolean; send: () => void } = {
         top,
         drawn: false,
         send: () => {
@@ -1106,8 +1106,6 @@ export const readThroughRows = async <Value, Arg = undefined>(
           const atEnd = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
           // The end of the scrolling is as far as the browser lets the table go, so it is not elsewhere than it was sent.
           const elsewhere = Math.abs(view.scrollTop - frame.top) > 1 && !(atEnd && view.scrollTop < frame.top);
-          // what this look finds, so that a return which has ended is not blamed later
-          frame.stood = elsewhere ? view.scrollTop : undefined;
           /** Waits for more to show, after sending a table that stands elsewhere there again. */
           const wait = (): false => {
             if (elsewhere) frame.send();
@@ -1159,12 +1157,13 @@ export const readThroughRows = async <Value, Arg = undefined>(
       )
       .catch(async (cause: unknown) => {
         if (!(cause instanceof errors.TimeoutError)) throw cause;
-        const stood = await frame.evaluate((frame) => frame.stood);
-        const why =
-          stood === undefined
-            ? `no window with it stood at offset ${top}`
-            : `the table went back: it was sent to offset ${top} and stood at offset ${stood}`;
-        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: ${why}`, { cause });
+        // one read of the handle, which waits for no element; if it fails, the time limit is still what is reported
+        const now = await element!
+          .evaluate((view) => (view.isConnected ? `stands at offset ${view.scrollTop}` : "is no longer on the page"))
+          .catch(() => "cannot be read");
+        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: it was sent to offset ${top} and ${now}`, {
+          cause,
+        });
       });
     const place = await stood.jsonValue();
     await frame.dispose();
