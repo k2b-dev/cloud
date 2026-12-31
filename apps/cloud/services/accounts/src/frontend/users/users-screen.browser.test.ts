@@ -178,6 +178,12 @@ const names = (tab: Page) => readRows(tab, false);
 const groupHeads = (tab: Page) => readRows(tab, true);
 const waitForRows = (tab: Page, count: number) =>
   tab.locator(`[data-k2-part=Table] table[aria-rowcount="${count + 1}"]:not([aria-busy])`).waitFor();
+/** Another order of the same rows changes no count, so wait for the row that comes first in it. */
+const waitForFirst = (tab: Page, name: string | undefined) =>
+  tab.waitForFunction(
+    (name) => document.querySelector("[data-k2-part=Table] tbody tr td:first-child [data-k2-part=Text]")?.textContent === name,
+    name,
+  );
 const nameOf = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? entry.displayName || entry.mail || entry.uid : entry.name);
 const expectedNames = (address: string) =>
   fixtureDirectory(parseUsersAddress(query, new URLSearchParams(address)).state)
@@ -294,10 +300,7 @@ describe("the account list on v2", () => {
       await link.focus();
       await tab.keyboard.press("Enter");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("sort") === "login.desc");
-      await tab.waitForFunction(
-        (first) => document.querySelector("[data-k2-part=Table] tbody tr td:first-child [data-k2-part=Text]")?.textContent === first,
-        expectedNames("status=active&sort=login.desc")[0],
-      );
+      await waitForFirst(tab, expectedNames("status=active&sort=login.desc")[0]);
       expect(await lastActive.getAttribute("aria-sort")).toBe("descending");
       expect(await link.getAttribute("href")).toContain("sort=login.asc");
       const sorted = await names(tab);
@@ -313,7 +316,7 @@ describe("the account list on v2", () => {
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("sort"));
-      await waitForRows(tab, expectedNames("status=active").length);
+      await waitForFirst(tab, expectedNames("status=active")[0]);
       expect(await names(tab)).toEqual(expectedNames("status=active"));
       expect(errors).toEqual([]);
     } finally {
