@@ -15,6 +15,8 @@ export const accountList = <Page, A extends HomeAccount>(list: InfiniteQueryResu
   /** One failure has one message: at the end of the list for its next page, above the list for a list that was read again. */
   const failure = createMemo<{ loadingMore: boolean; of: "page" | "list" | null }>(
     (before) => {
+      // The query forgets its error when it asks again. The list is out of date until the answer is there.
+      if (before.of === "list" && list.refreshing()) return before;
       const of = !list.error() ? null : (before.of ?? (before.loadingMore ? "page" : "list"));
       return { loadingMore: list.loadingMore(), of };
     },

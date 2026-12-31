@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Empty, Notice, Section, useLocale, useToast } from "@k2b/ui/v2";
+import { Empty, Section, useLocale, useToast } from "@k2b/ui/v2";
 import type { InferResponseType } from "hono/client";
 import { createMemo, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { z } from "zod";
@@ -15,6 +15,7 @@ import { KEY_VALIDITIES } from "./key-time";
 import { PersonMotif } from "./PersonMotif.port";
 import { type AccountPerson, personHome } from "./person-home";
 import { personAccountWords } from "./person-messages";
+import { RetryNotice } from "./RetryNotice";
 import { ServiceAccountDialog } from "./ServiceAccountDialog";
 
 type AccountPage = InferResponseType<(typeof coreClient.me)["service-accounts"]["$get"], 200>;
@@ -110,7 +111,6 @@ export const usePersonServiceAccounts = (props: {
   const goOn = async () => {
     const kept = waiting();
     if (!kept) return;
-    setAskFailed(false);
     const account = listed(kept.accountId) ?? (await readAccount(home, kept.accountId).catch(() => undefined));
     // The person went on with something else.
     if (waiting() !== kept) return;
@@ -180,9 +180,9 @@ export const usePersonServiceAccounts = (props: {
     section: (): JSX.Element => (
       <>
         <Show when={says()}>
-          <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: tryAgain }]}>
+          <RetryNotice title={t().refreshFailed} label={t().retry} onRetry={tryAgain}>
             {draftWaits() ? t().draftWaits : t().refreshFailedText}
-          </Notice>
+          </RetryNotice>
         </Show>
         <Show
           when={!empty()}

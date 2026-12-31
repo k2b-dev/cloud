@@ -30,6 +30,7 @@ import { accountImage } from "./account-words";
 import { changed, refusalText, ServiceAccountError } from "./api";
 import { KeyOnce, KeyValidityField, type ValidityChoice } from "./KeyParts";
 import { type KeyValidity, keyEndLine, personDay, usedWhen, validUntil } from "./key-time";
+import { RetryNotice } from "./RetryNotice";
 
 /** The picture of an account that does not exist yet, as the picture dialog reads and writes it. */
 const newPicture = (): ProfilePictureState => ({
@@ -193,30 +194,28 @@ export function ServiceAccountDialog(props: {
     const key = props.list.listed(known.id)?.key;
     if (key && key !== known.key && key.id === known.key?.id) setAccount({ ...known, key });
   });
-  /** The account stands on a page that the list did not read, and looking for it failed: nobody knows what is true now. */
+  /** The account could not be read again: nobody knows what is true now. */
   const [stale, setStale] = createSignal(false);
-  /** Two looks can overlap. Only the later one counts, whichever is answered first. */
+  /** Counts the looks at the account: the latest one makes the ones before it needless. */
   let looks = 0;
-  let answered = 0;
   /**
-   * Reads the list again, and the dialog follows it, also when the account stands on a page that the list did not read. A
-   * list that could not be read says nothing about the account, and neither does an answer that was asked for before a
-   * change: every change reads again itself.
+   * Reads the list again, and the dialog follows it, also when the account stands on a page that the list did not read. An
+   * answer that was asked for before a change says nothing, not even that the account is gone: every change reads again itself.
    */
   const readAgain = async (id: string, leavesKeyStep = true) => {
     const before = changes;
     const mine = ++looks;
-    if (!(await props.list.read()) || gone.signal.aborted || deleted()) return;
-    const now = props.list.listed(id) ?? (await readAccount(home, id).catch(() => undefined));
-    if (gone.signal.aborted || deleted()) return;
+    const outdated = () => gone.signal.aborted || deleted() || changes !== before || looks !== mine;
+    const read = await props.list.read();
+    if (outdated()) return;
+    const now = read ? (props.list.listed(id) ?? (await readAccount(home, id).catch(() => undefined))) : undefined;
+    if (outdated()) return;
     if (now === null) {
       setDeleted(true);
       // A new key that is in sight stays until the person is done with it.
       if (step() === "form" || step() === "validity") goTo("form");
       return;
     }
-    if (changes !== before || mine < answered) return;
-    answered = mine;
     setStale(!now);
     if (!now) return;
     follow(now);
@@ -308,7 +307,7 @@ export function ServiceAccountDialog(props: {
     setAccount(made.account);
     if (made.key) goToKey({ ...made.key, from: "created" });
     else goTo("ready");
-    void props.list.read();
+    void readAgain(made.account.id);
   });
   const save = act<void>(async () => {
     const known = account();
@@ -704,6 +703,8 @@ export function ServiceAccountDialog(props: {
             <Button
               variant="primary"
               danger={account()?.key != null}
+              disabled={!usable()}
+              reason={account()?.status === "waiting" ? t().waiting : t().disabled}
               mutation={makeKey}
               failed={false}
               action={() => void makeKey.mutate()}
@@ -718,17 +719,18 @@ export function ServiceAccountDialog(props: {
       }
     >
       <Show when={stale() && !deleted()}>
-        <Notice tone="warn" title={t().accountStale} actions={[{ label: t().retry, onClick: look }]}>
+        <RetryNotice title={t().accountStale} label={t().retry} onRetry={look}>
           {t().refreshFailedText}
-        </Notice>
+        </RetryNotice>
       </Show>
       <Switch>
         <Match when={deleted() && step() === "form"}>{deletedForm()}</Match>
         <Match when={managed() && home.ReadOnly && account()}>{(known) => <Dynamic component={home.ReadOnly} account={known()} />}</Match>
         <Match when={step() === "form"}>{form()}</Match>
         <Match when={step() === "validity"}>
+          {statusNotice()}
           <Text>{account()?.key ? t().replaceText : t().newKeyText({ name: account()?.name ?? "" })}</Text>
-          <KeyValidityField t={t()} value={plan().validity} disabled={busy()} onChange={choose} keep={keptEnd()} />
+          <KeyValidityField t={t()} value={plan().validity} disabled={busy() || !usable()} onChange={choose} keep={keptEnd()} />
         </Match>
         <Match when={true}>
           <Show when={deleted()} fallback={statusNotice()}>
@@ -742,29 +744,22 @@ export function ServiceAccountDialog(props: {
           <Canvas label={account()?.name ?? t().one}>
             <AccountPortrait image={image()} />
           </Canvas>
-          <Show
-            when={newKey()}
-            fallback={
-              <Show when={usable()}>
-                <Text>{t().readyWithoutKey}</Text>
-                <home.Ready access={access()} withKey={false} />
-              </Show>
-            }
-          >
+          <Show when={newKey()}>
             {(key) => (
-              <>
-                <KeyOnce
-                  t={t()}
-                  token={key().token}
-                  hint={key().from === "replaced" ? t().onlyOnceReplaced : t().onlyOnce}
-                  copied={copied()}
-                  onCopied={() => setCopied(true)}
-                />
-                <Show when={key().from === "created" && usable() && !keyOver()}>
-                  <home.Ready access={access()} withKey />
-                </Show>
-              </>
+              <KeyOnce
+                t={t()}
+                token={key().token}
+                hint={key().from === "replaced" ? t().onlyOnceReplaced : t().onlyOnce}
+                copied={copied()}
+                onCopied={() => setCopied(true)}
+              />
             )}
+          </Show>
+          <Show when={isNew() && usable() && !keyOver() && !stale()}>
+            <Show when={!account()?.key}>
+              <Text>{t().readyWithoutKey}</Text>
+            </Show>
+            <home.Ready access={access()} withKey={account()?.key?.state === "active"} />
           </Show>
         </Match>
       </Switch>

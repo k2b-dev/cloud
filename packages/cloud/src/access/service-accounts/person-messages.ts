@@ -39,7 +39,7 @@ const personMessages = i18n.define({
       signInText: "A new service account or key needs a sign-in from the last 10 minutes. What you entered stays here.",
       signIn: "Sign in again",
       draftGone: "The service account you wanted to give a key no longer exists.",
-      draftWaits: "What you entered before you signed in opens as soon as the list loads.",
+      draftWaits: "What you entered before you signed in is still here. “Try again” opens it.",
       draftLost: "What you entered before you signed in is not in this tab: start again here.",
       draftNoRoom: "This browser tab has no room to keep what you entered. Sign out and in again in another tab, then try again here.",
       draftDropped: "The service account you signed in for got no new key: open it to start again.",
@@ -80,7 +80,7 @@ const personMessages = i18n.define({
         "Für ein neues Dienstkonto oder einen neuen Schlüssel brauchst du eine Anmeldung aus den letzten 10 Minuten. Was du eingegeben hast, bleibt hier stehen.",
       signIn: "Erneut anmelden",
       draftGone: "Das Dienstkonto, für das du einen Schlüssel wolltest, gibt es nicht mehr.",
-      draftWaits: "Was du vor der Anmeldung eingegeben hast, öffnet sich, sobald die Liste lädt.",
+      draftWaits: "Was du vor der Anmeldung eingegeben hast, ist noch da. „Erneut versuchen“ öffnet es.",
       draftLost: "Was du vor der Anmeldung eingegeben hast, ist nicht in diesem Tab: Fang hier noch einmal an.",
       draftNoRoom:
         "Dieser Browser-Tab hat keinen Platz, um deine Eingaben aufzuheben. Melde dich in einem anderen Tab ab und wieder an und versuche es dann hier noch einmal.",

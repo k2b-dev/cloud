@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Empty, Failed, Illustration, Loading, Notice, Section, useLocale } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, Loading, Section, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import { insideMobileApp } from "../../browser/app-session";
 import type { CloudResourceRef } from "../../contracts/capabilities";
@@ -9,6 +9,7 @@ import { accountLine } from "./account-words";
 import { type AccountPage, accepted, type Level, refusalText, ServiceAccountError, serviceAccountsOf } from "./api";
 import { serviceAccountMessages } from "./messages";
 import { objectAccount, objectHome } from "./object-home";
+import { RetryNotice } from "./RetryNotice";
 import { ServiceAccountDialog } from "./ServiceAccountDialog";
 
 const PAGE_SIZE = 50;
@@ -72,9 +73,9 @@ export function ServiceAccounts(props: ServiceAccountsProps) {
   const empty = () => known() && accounts().length === 0;
   const stale = () => (
     <Show when={failed() === "list"}>
-      <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
+      <RetryNotice title={t().refreshFailed} label={t().retry} onRetry={() => void list.refresh()}>
         {t().refreshFailedText}
-      </Notice>
+      </RetryNotice>
     </Show>
   );
 

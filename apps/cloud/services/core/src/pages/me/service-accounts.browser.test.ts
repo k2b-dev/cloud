@@ -362,6 +362,16 @@ const onlyCloses = async (frame: Locator, close: string) => {
 };
 /** The person comes back to this tab from another one. */
 const comeBackTo = (tab: Page) => tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+/** Waits until the dialog has this name in its field. */
+const nameIs = async (frame: Locator, name: string) => {
+  const field = await frame.getByRole("textbox", { name: "Name" }).elementHandle();
+  await frame
+    .page()
+    .waitForFunction(([input, wanted]) => input instanceof HTMLInputElement && input.value === wanted, [field, name] as const);
+};
+/** Whether the focus stands on a control inside this part and has not fallen to the page. */
+const holdsFocus = (part: Locator) =>
+  part.evaluate((element) => element !== document.activeElement && element.contains(document.activeElement));
 /** Every way to try again that the page offers. */
 const retries = (tab: Page) => tab.getByRole("button", { name: /^(Try again|Retry)$/ });
 const words = async (tab: Page) => (await tab.locator("#root").innerText()).replace(/\s+/g, " ").trim();
@@ -929,6 +939,82 @@ describe("an opened account", () => {
     });
   });
 
+  test("an answer from before a replacement that says the account is gone does not take the new key away", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await settled(tab);
+      const known = api.accounts;
+      api.accounts = known.slice(1);
+      const [reached, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      api.refuse = (_, path) => {
+        if (path.endsWith("/avatar")) {
+          api.holdAnswer = arrives.promise;
+          reached.resolve();
+        }
+        return undefined;
+      };
+      await comeBackTo(tab);
+      await reached.promise;
+      // Only this answer waits. The account is there again when the person replaces its key.
+      api.refuse = undefined;
+      api.holdAnswer = undefined;
+      api.accounts = known;
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByText(tokenOf(1)).waitFor();
+      const late = tab.waitForResponse((answer) => answer.url().endsWith("/avatar"));
+      arrives.resolve();
+      expect((await late).status()).toBe(404);
+      await settled(tab);
+      expect(await fresh.getByText(DELETED.en.title).count()).toBe(0);
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await question(tab).getByText("You have not copied the key yet", { exact: false }).waitFor();
+      expect(await fresh.getByText(tokenOf(1)).count()).toBe(1);
+    });
+  });
+
+  test("that an administrator disables right after it was created says so without another look", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const create = await startNew(tab);
+      await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+      await create.getByRole("radio", { name: "Everything I may do" }).check();
+      api.refuse = (method) => {
+        const made = api.accounts.find(({ name }) => name === "Harbour scale");
+        if (method === "GET" && made?.key) api.change(made.id, { status: "disabled", key: { ...made.key, state: "account_disabled" } });
+        return undefined;
+      };
+      await create.getByRole("button", { name: "Create", exact: true }).click();
+      const made = dialog(tab, "Service account");
+      await made.getByText("An administrator has disabled", { exact: false }).waitFor();
+      expect(await made.getByText("Can start right away").count()).toBe(0);
+      expect(await made.getByText(tokenOf(1)).count()).toBe(1);
+    });
+  });
+
+  test("that is disabled while a replacement fails keeps the message, says why, and takes no other press", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const opened = await openAccount(tab, "Website form");
+      await opened.getByRole("button", { name: "Replace" }).click();
+      const replace = dialog(tab, "Replace the API key?");
+      api.refuse = (method) => {
+        if (method !== "POST") return undefined;
+        const known = api.accounts.find(({ id }) => id === uuid(1));
+        api.change(uuid(1), { status: "disabled", key: { ...known!.key!, state: "account_disabled" } });
+        return { status: 503, html: true };
+      };
+      await replace.getByRole("button", { name: "Replace key" }).press("Enter");
+      await replace.getByText("An administrator has disabled", { exact: false }).waitFor();
+      await replace.getByRole("status").getByText("No answer arrived.", { exact: false }).waitFor();
+      expect(await replace.getByRole("button", { name: "Replace key" }).isEnabled()).toBe(false);
+      expect(await holdsFocus(replace)).toBe(true);
+      await clean(tab, "disabled-while-replacing-1440-en");
+    });
+  });
+
   test("follows what somebody else changed, and never replaces a key that nobody saw", async () => {
     const api = new Server(usual());
     await withPage(api, {}, async (tab) => {
@@ -941,7 +1027,7 @@ describe("an opened account", () => {
       await replace.getByRole("status").getByText(/./).first().waitFor();
       expect(api.accounts.find(({ id }) => id === uuid(2))?.key?.id).toBe(uuid(977));
       await replace.getByRole("button", { name: "Back" }).click();
-      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Night backup");
+      await nameIs(opened, "Night backup");
       // And deletes it.
       api.accounts = api.accounts.filter(({ id }) => id !== uuid(2));
       await opened.getByRole("textbox", { name: "Name" }).fill("Mine");
@@ -998,9 +1084,15 @@ describe("an opened account", () => {
       expect(await opened.getByText(DELETED.en.title).count()).toBe(0);
       // The dialog goes on following it there.
       api.change(uuid(1), { name: "Order form" });
-      await comeBackTo(tab);
-      await settled(tab);
-      expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Order form");
+      const searches: string[] = [];
+      tab.on("request", (request) => void (request.url().includes("per_page=100") && searches.push(request.url())));
+      // A browser says both when somebody comes back to a tab. That is one look at the account.
+      await tab.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("focus"));
+      });
+      await nameIs(opened, "Order form");
+      expect(searches).toHaveLength(1);
       await opened.getByRole("button", { name: "Replace" }).click();
       await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace" }).click();
       await dialog(tab, "New API key").getByText(tokenOf(1)).waitFor();
@@ -1072,6 +1164,7 @@ describe("an opened account", () => {
       const api = new Server(accounts());
       await withPage(api, {}, async (tab) => {
         await createKey(tab);
+        if (rows) await row(tab, "Harbour scale").waitFor();
         await comeBackTo(tab);
         await settled(tab);
         expect(await row(tab, "Harbour scale").count()).toBe(rows);
@@ -1106,21 +1199,26 @@ describe("an opened account", () => {
     });
   });
 
-  test("on a page of the list that cannot be read says that it may be out of date, and can be tried again", async () => {
-    const api = new Server(fullPage());
+  test.each([
+    ["on a page of the list that cannot be read", fullPage, "100"],
+    ["in a list that cannot be read", usual, "50"],
+  ] as const)("%s says that it may be out of date, and can be tried again", async (_, accounts, size) => {
+    const api = new Server(accounts());
     await withPage(api, {}, async (tab) => {
       await createKey(tab);
-      api.refuse = (method, _, search) => (method === "GET" && search.get("per_page") === "100" ? { status: 502, html: true } : undefined);
+      api.refuse = (method, _, search) => (method === "GET" && search.get("per_page") === size ? { status: 502, html: true } : undefined);
       api.change(harbourScale(api).id, { key: null });
       await comeBackTo(tab);
       const opened = tab.getByRole("dialog");
       await opened.getByText("This service account may be out of date").waitFor();
-      await clean(tab, "account-stale-1440-en");
+      await clean(tab, `account-stale-${size}-1440-en`);
       expect(await opened.getByText(tokenOf(1)).count()).toBe(1);
+      expect(await opened.getByText("Can start right away").count()).toBe(0);
       api.refuse = undefined;
-      await opened.getByRole("button", { name: "Try again" }).click();
+      await opened.getByRole("button", { name: "Try again" }).press("Enter");
       await opened.getByText("This key no longer works").waitFor();
       expect(await opened.getByText("This service account may be out of date").count()).toBe(0);
+      expect(await holdsFocus(opened)).toBe(true);
     });
   });
 
@@ -1230,9 +1328,30 @@ test("a list that cannot be read again says so and can be tried again", async ()
     await opened.getByRole("button", { name: "Save" }).click();
     await tab.getByText("The list may be out of date").waitFor();
     api.refuse = undefined;
-    await tab.getByRole("button", { name: "Try again" }).click();
+    await tab.getByRole("button", { name: "Try again" }).press("Enter");
     await row(tab, "Order form").waitFor();
     await tab.getByText("The list may be out of date").waitFor({ state: "detached" });
+    expect(await holdsFocus(row(tab, "Order form"))).toBe(true);
+  });
+});
+
+test("a list that was empty and cannot be read again keeps the focus when it fills", async () => {
+  const api = new Server([]);
+  await withPage(api, {}, async (tab) => {
+    const create = await startNew(tab);
+    await create.getByRole("textbox", { name: "Name" }).fill("Harbour scale");
+    api.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
+    await create.getByRole("button", { name: "Create", exact: true }).click();
+    const ready = tab.getByRole("dialog");
+    await ready.getByRole("button", { name: "Copy" }).click();
+    await ready.getByRole("button", { name: "Done" }).click();
+    await allClosed(tab);
+    await tab.getByText("The list may be out of date").waitFor();
+    api.refuse = undefined;
+    await retries(tab).press("Enter");
+    await row(tab, "Harbour scale").waitFor();
+    expect(await retries(tab).count()).toBe(0);
+    expect(await holdsFocus(row(tab, "Harbour scale"))).toBe(true);
   });
 });
 
@@ -1582,14 +1701,16 @@ describe("a sign-in that is too old", () => {
       await withPage(api, {}, async (tab) => {
         api.refuse = (_, __, search) => (isSecond(search) ? { status: 502, html: true } : undefined);
         (await comeBack(api, tab))();
-        const waits = tab.getByText("What you entered before you signed in opens as soon as the list loads.");
+        const waits = tab.getByText("What you entered before you signed in is still here. “Try again” opens it.");
         await waits.waitFor();
         await settled(tab);
         // It fails once more, and asks nothing by itself. One message says so, with one way to go on.
         expect(api.requests).toHaveLength(2);
         expect(await retries(tab).count()).toBe(1);
         expect(await tab.getByText("Couldn't load more entries").count()).toBe(0);
+        const refused = tab.waitForResponse((answer) => answer.status() === 502);
         await retries(tab).click();
+        await refused;
         await waits.waitFor();
         await settled(tab);
         expect(api.requests).toHaveLength(4);
