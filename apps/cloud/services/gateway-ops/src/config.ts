@@ -159,7 +159,8 @@ export const app = defineApp({
       presentation: { defaultZone: "context" },
     },
   ],
-  routes: ["/metrics", "/api/gateway", "/api/logging", "/api/notifications", "/admin/observability", "/public/gateway-ops"],
+  // Cloud adds the routes for service accounts below the first prefix.
+  routes: ["/api/gateway", "/metrics", "/api/logging", "/api/notifications", "/admin/observability", "/public/gateway-ops"],
 });
 
 export const { ssr, plugin } = app;

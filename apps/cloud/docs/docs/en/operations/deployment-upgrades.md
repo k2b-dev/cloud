@@ -22,16 +22,17 @@ is described for the people who use them. For you, four things matter:
   cannot sign in a converted key.
 - **The first start of Core can take several minutes**, and nobody may interrupt it.
   [Estimate the time and the disk space](#plan-time-and-disk-space) before you begin.
-- **Three sorts of keys end:** keys that only open AI models, keys of people and of the
-  organization with limited scopes, and [keys of objects that are gone or in the
-  trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends when the
-  application of the object takes over its accounts.
+- **Four sorts of keys end:** keys that only open AI models, keys of people and
+  of the organization with limited scopes, metrics tokens without the scope
+  `metrics:read`, which could not read the metrics, and [keys of objects that are gone or in
+  the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash). The last sort ends when
+  the application of the object takes over its accounts.
 - **Keys of a Space, a notebook or another object are refused** until a version of
-  their application takes their accounts over. Metrics tokens and the source keys
-  of Pulse are such keys too. You do not have to wait: a key that you create after the
-  update works right away. An OAuth client that signs in as the account of an object is
-  refused as well, until the application takes this account over or you link the client to
-  another one.
+  their application takes their accounts over. The source keys of Pulse are such keys
+  too. You do not have to wait: a key that you create after the update works right away.
+  Metrics tokens go on by themselves as soon as Gateway operations has started. An OAuth
+  client that signs in as the account of an object is refused as well, until the
+  application takes this account over or you link the client to another one.
 
 ### Find the keys that end
 
@@ -43,10 +44,10 @@ from the new release:
 docker compose exec -T app-core bun run - < count-service-accounts.ts
 ```
 
-Part 3 lists every key of a person or of the organization that ends, with its owner and its last
-use. Tell the owners to create a new key after the update. It does not list [the keys of objects
-that are gone or in the trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash), which
-have a query of their own. Part 5 says how many OAuth clients use the account of an object. Part
+Part 3 lists every key of a person or of the organization and every metrics token that ends, with
+its owner and its last use. Tell the owners to create a new key after the update. It does not list
+[the keys of objects that are gone or in the
+trash](#find-the-keys-of-objects-that-are-gone-or-in-the-trash), which have a query of their own. Part 5 says how many OAuth clients use the account of an object. Part
 6 says how many accounts Core disables. The output contains names of people, so only
 administrators may see it.
 
@@ -275,7 +276,8 @@ end.
    docker compose -f compose.prod.yml up -d
    ```
 
-6. [Replace the keys that monitoring and data collection use](#replace-metrics-tokens-and-source-keys).
+6. [Replace the source keys of Pulse](#replace-the-source-keys-of-pulse). Your monitoring
+   needs no new key, because [metrics tokens go on by themselves](#metrics-tokens-go-on-by-themselves).
 7. [Link the OAuth clients of objects to another account](#link-oauth-clients-of-objects-to-another-account).
 8. Check the [mails that you wrote down](#find-the-scheduled-mails-that-may-not-go-out)
    and plan those again that are back in the drafts.
@@ -384,7 +386,7 @@ Each table is needed for something else:
 - **`auth.changeover_disabled_accounts`** is new and lists the accounts that the
   changeover disabled. Without the grant, an application cannot find or create the
   account for the keys of an object. Nobody can create a key in Spaces and Notebooks or
-  a source key in Pulse, and Gateway cannot list, create or revoke metrics tokens.
+  a source key in Pulse.
 - **`auth.ended_resources`** is new and lists the objects that are deleted, so that
   nobody can add a service account or Code to them. It holds only the type and the ID of
   each object. Without the grant, Contacts, Grids, Mail, Notebooks, Spaces, Venue and
@@ -424,16 +426,21 @@ Do not grant write access to `auth.deleted_service_accounts` and
 that enables accounts itself with `serviceAccounts.setStatus()` also needs
 `GRANT UPDATE (enabled_at) ON auth.changeover_disabled_accounts TO application_role;`.
 
-### Replace metrics tokens and source keys
+### Metrics tokens go on by themselves
 
-After the update, `/metrics` refuses the old metrics tokens and Pulse refuses the old
-source keys. Create new ones:
+When Gateway operations starts, each valid metrics token with the scope `metrics:read` gets a
+service account of its own with the name of the token. Your monitoring goes on with the same
+token, and so does a metrics source of Pulse that reads `/metrics`.
 
-- **Metrics token:** open **Admin > Observability > Metrics** and create a token. Enter
-  it where the old one stands: in your monitoring, or in the metrics source of Pulse
-  that reads `/metrics`. The list there no longer shows the old token.
-- **Source key of Pulse:** open the source in Pulse and create an API key in its
-  details. Enter it in the program that sends the data.
+Every other metrics token ends, because it could not read the metrics.
+[Part 3 of the counting](#find-the-keys-that-end) lists these tokens before the update. If you
+need a new key, see
+[Scrape platform metrics](/en/docs/operations/observability#scrape-platform-metrics).
+
+### Replace the source keys of Pulse
+
+After the update, Pulse refuses the old source keys. Open the source in Pulse and create an API
+key in its details. Enter it in the program that sends the data.
 
 Keys of other objects work the same way: create a new key at the Space, the notebook or
 the other object, and enter it where the old one was used.
@@ -474,7 +481,8 @@ new key at the same object:
    ```
 
 An account of the organization works too if the object can be shared with it, as a Space
-or a notebook can. A source of Pulse accepts only accounts of its own.
+or a notebook can. A source of Pulse accepts only accounts of its own, and the metrics accept
+only an API key: give such a program a key instead.
 
 ### When an application takes over its accounts
 

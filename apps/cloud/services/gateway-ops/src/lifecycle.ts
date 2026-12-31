@@ -1,9 +1,11 @@
-import { lazySync, listAppsDetailed, watchAppRegistry } from "@k2b/cloud";
+import { lazySync, listAppsDetailed, takeOverServiceAccounts, watchAppRegistry } from "@k2b/cloud";
 import type { AppLifecycle } from "@k2b/cloud/contracts";
 import { get as getSetting, logger, superviseRuntimeTask, trace } from "@k2b/cloud/services";
 import type { Worker } from "@k2b/sync";
+import { gatewayOpsCapabilities } from "./capabilities";
 import { runHealthWebhookCheck, startHealthWebhookDelivery, stopHealthWebhookDelivery } from "./health-webhooks";
 import { migrate } from "./migrate";
+import { metricsAccountsBefore } from "./observability/metrics/accounts";
 import { listRegisteredAppStatus, markOfflineLogged, upsertRegisteredApps } from "./registered-apps";
 import { cleanupTelemetry, consumeTelemetry } from "./telemetry";
 
@@ -296,6 +298,7 @@ const stopTelemetryConsumer = async (): Promise<void> => {
 export const gatewayOpsLifecycle: AppLifecycle = {
   setup: async () => {
     await migrate();
+    await takeOverServiceAccounts(gatewayOpsCapabilities, "metrics", metricsAccountsBefore);
     await refreshRegisteredApps();
   },
 

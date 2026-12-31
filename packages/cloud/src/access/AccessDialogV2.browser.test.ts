@@ -276,23 +276,53 @@ describe("the access dialog on v2", () => {
     }
   });
 
-  test("a failed save keeps the changes with Try again in the bar; Discard drops them", async () => {
-    const { context, tab, dialog } = await open(views[0]!, "?saveFails");
-    try {
-      await dialog.getByRole("searchbox").fill("noah");
-      await dialog.getByRole("button", { name: /Noah Becker/ }).click();
-      const bar = dialog.getByRole("region", { name: "Unsaved changes" });
-      await bar.getByRole("button", { name: "Save" }).click();
-      await bar.getByText("Not saved: 1 change open").waitFor();
-      await bar.getByRole("button", { name: "Try again" }).waitFor();
-      await bar.getByRole("button", { name: "Discard" }).click();
-      expect(await row(dialog, "Noah Becker").count()).toBe(0);
-      await dialog.getByRole("button", { name: "Close" }).last().waitFor();
-      expect(await result(tab)).toBeUndefined();
-    } finally {
-      await context.close();
-    }
-  });
+  for (const [view, query] of [
+    [views[0]!, "?paused"],
+    [views[2]!, "?paused&de"],
+    [views[0]!, "?paused&embedded"],
+  ] as const)
+    test(`a paused entry says so at ${view.name} with ${query}`, async () => {
+      const { context, tab, dialog, errors } = await open(view, query);
+      try {
+        if (query.includes("embedded")) await dialog.getByRole("tab", { name: "Access" }).click();
+        const sentence = query.endsWith("&de")
+          ? "Ruht: Dieser Eintrag gibt gerade keinen Zugriff."
+          : "Paused: this entry gives no access now.";
+        for (const name of ["Nachtlauf", "Gewächshaus"]) {
+          const text = row(dialog, name).getByText(sentence, { exact: false });
+          await text.waitFor();
+          // The whole sentence can be read; nothing of it is cut off.
+          expect(await text.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        }
+        expect(await dialog.getByText(sentence, { exact: false }).count()).toBe(2);
+        await clean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+  for (const view of [views[0]!, views[2]!])
+    test(`a failed save keeps the changes with its reason and Try again in the bar at ${view.name}; Discard drops them`, async () => {
+      const { context, tab, dialog } = await open(view, "?saveFails");
+      try {
+        await dialog.getByRole("searchbox").fill("noah");
+        await dialog.getByRole("button", { name: /Noah Becker/ }).click();
+        const bar = dialog.getByRole("region", { name: "Unsaved changes" });
+        await bar.getByRole("button", { name: "Save" }).click();
+        // The reason of the refusal and whom it is about.
+        const reason = bar.getByText(/Not saved: Noah Becker · An app only signs in with this account.*ensureManagedServiceAccount\(\)/);
+        await reason.waitFor();
+        expect(await reason.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+        await bar.getByRole("button", { name: "Try again" }).waitFor();
+        await bar.getByRole("button", { name: "Discard" }).click();
+        expect(await row(dialog, "Noah Becker").count()).toBe(0);
+        await dialog.getByRole("button", { name: "Close" }).last().waitFor();
+        expect(await result(tab)).toBeUndefined();
+      } finally {
+        await context.close();
+      }
+    });
 
   test("leaving with staged changes asks first; keeping them leaves the dialog open", async () => {
     const { context, tab, dialog } = await open(views[2]!);

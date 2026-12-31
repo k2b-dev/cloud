@@ -295,6 +295,33 @@ suite("Files machine storage through actual API tokens", () => {
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${code!.id}::uuid,${owner.data.id}::uuid)`;
     }
   });
+  test("a folder and a template refuse the account with which an app signs in, and say so", async () => {
+    const owner = await serviceAccounts.createStandalone({ name: "Refusal fixture", kind: "agent", createdBy: admin.user.id });
+    if (!owner.ok) throw new Error(owner.error.code);
+    const signIn = await serviceAccounts.createResourceBound({
+      name: "Greenhouse",
+      appId: "greenhouse",
+      resourceType: "cloud.app",
+      resourceId: "greenhouse",
+    });
+    if (!signIn.ok) throw new Error(signIn.error.code);
+    const storage = await service.createMachineStorage(call(), { ownerId: owner.data.id, area: "cloud" });
+    const template = await templateService.upload(call(), {
+      name: "Refused share",
+      description: "",
+      filename: "refused.md",
+      content: Buffer.from("Refused").toString("base64"),
+    });
+    try {
+      const principal = { type: "service_account" as const, serviceAccountId: signIn.data.id };
+      const refused = { code: "account_not_shareable", status: 403 };
+      await expect(service.grantStorage(call(), storage.id, { path: "", principal, permission: "read" })).rejects.toMatchObject(refused);
+      await expect(templateService.grant(call(), template.id, principal)).rejects.toMatchObject(refused);
+    } finally {
+      await sql`DELETE FROM filesv2.templates WHERE id=${template.id}::uuid`;
+      await sql`DELETE FROM auth.service_accounts WHERE id IN (${signIn.data.id}::uuid,${owner.data.id}::uuid)`;
+    }
+  });
   test("a shared file's tags, suggestions and search use current path grants, including a read-only grant", async () => {
     const created = await serviceAccounts.createStandalone({ name: "Entry tags", kind: "agent", createdBy: admin.user.id });
     if (!created.ok) throw new Error(created.error.code);

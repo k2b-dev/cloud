@@ -15,6 +15,14 @@ test("each failing step keeps its own code: template, storage, coordination, and
   expect(apiError(new TypeError("fetch failed"))).toEqual({ code: "internal", status: 500 });
 });
 
+test("a refused share speaks about who should get it, not about the storage or a path", () => {
+  for (const code of ["account_not_shareable", "grant_refused"]) {
+    expect(apiError(new FilesError(code, 400))).toEqual({ code, status: 400 });
+    expect(errorMessage(code, "en")).toContain("service account");
+    expect(errorMessage(code, "de")).toContain("Dienstkonto");
+  }
+});
+
 test("storage deadlines are unavailable while other aborts remain internal", () => {
   expect(apiError(new DOMException("The operation timed out.", "TimeoutError"))).toEqual({ code: "unavailable", status: 503 });
   expect(apiError(new DOMException("The operation was aborted.", "AbortError"))).toEqual({ code: "internal", status: 500 });
