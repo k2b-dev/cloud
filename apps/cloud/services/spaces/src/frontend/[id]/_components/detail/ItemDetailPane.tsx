@@ -46,7 +46,7 @@ import {
   type WormholeTransferResult,
 } from "@/contracts";
 import { daysUntilDeadline, deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
-import { summarizeRecurrence } from "@/presentation/recurrence";
+import { type Repetition, repetitionOf, summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { createRetryToasts } from "../../../lib/feedback";
 import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
@@ -74,6 +74,8 @@ import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import { priorityChoices } from "../shared/item-form/options";
 import type { ItemFormData } from "../shared/item-form/types";
+import { snapshotOf } from "../shared/leaving";
+import { ownChange, ownChangesRead } from "../shared/own-changes";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
@@ -225,7 +227,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const spaceId = props.space.id;
   const baseHref = () => props.route.baseHref();
   const recurring = () => props.detail.recurringContext;
-  const reconcileAfterWrite = (): void => void invalidateSpacesData().catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
+  const reconcileAfterWrite = (): void =>
+    void ownChange(invalidateSpacesData()).catch(() => retryToast(t.itemRefreshFailed, reconcileAfterWrite));
   const failed = (error: Error) => toast(error.message, { status: "bad" });
 
   /**
@@ -554,12 +557,32 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
 
   /** `from` is the item and the event that the detail showed. */
-  type DeleteIntent = { target: Parameters<typeof deleteEvents>[1]; from: string };
+  type DeleteIntent = { target: Parameters<typeof deleteEvents>[1]; from: string; isRetry?: boolean };
   const shownNow = () => [item().id, recurring()?.recurrenceId].join(" ");
+  let isGone = false;
+  onCleanup(() => {
+    isGone = true;
+  });
+  /**
+   * Waits until the detail shows what this person changed before, here or in the calendar: only then does it name an event
+   * of a series by what the series is now. `false` when that closed the detail or brought another event into it.
+   */
+  const isUpToDate = async (): Promise<boolean> => {
+    const from = shownNow();
+    await ownChangesRead(recurring()?.seriesItemId ?? item().recurringEventId ?? item().id);
+    return !isGone && from === shownNow();
+  };
+  /** How the series repeats that the shown event belongs to. */
+  const seenRepetition = (): Repetition => {
+    const seen = item().recurringEventId ? props.detail.seriesRecurrence : repetitionOf(item());
+    return seen ? snapshotOf(seen) : null;
+  };
   const deleteMutation = mutations.create<void, DeleteIntent, { intent: DeleteIntent }>({
     onBefore: (intent) => ({ intent }),
-    mutation: async ({ target }) => {
-      if ((await deleteEvents(spaceId, target, t.deleteItemFailed)) === "unknown") throw new Error(t.entryNotFound);
+    mutation: async ({ target, isRetry }) => {
+      const removed = await deleteEvents(spaceId, target, { failed: t.deleteItemFailed, changed: t.repetitionChangedNotMoved });
+      // The answer to the first try can be lost, and then it is gone at the next one.
+      if (removed === "unknown" && !isRetry) throw new Error(t.entryNotFound);
     },
     onSuccess: (_, context) => {
       toast(t.itemDeleted, { status: "ok" });
@@ -568,17 +591,28 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       // Closing the detail reads nothing, so the view beside it hears of the change here, not only from a live update.
       reconcileAfterWrite();
     },
-    onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
+    onError: (err, context) =>
+      // Another try would name the same series, which is another one now.
+      err instanceof ChangedMeanwhileError
+        ? failed(readChanged(err))
+        : retryToast(err.message, () => context && deleteMutation.mutate({ ...context.intent, isRetry: true })),
   });
   const handleDelete = async () => {
-    if (deleteMutation.loading()) return;
+    if (deleteMutation.loading() || !(await isUpToDate())) return;
     const from = shownNow();
     const { id: itemId, title } = item();
     const seriesId = recurring()?.seriesItemId ?? item().recurringEventId;
     const recurrenceId = recurring()?.recurrenceId ?? item().recurrenceId;
     if (seriesId && recurrenceId) {
+      const [seen, isAlone] = [seenRepetition(), Boolean(item().recurringEventId)];
       const scope = await askRemovalScope(locale(), { title, startsAt: scheduleStart() ?? recurrenceId, dateConfig: props.dateConfig });
-      if (scope) void deleteMutation.mutate({ target: { seriesId, recurrenceId, scope }, from });
+      if (!scope) return;
+      // Its series was changed while the detail was read, so nobody knows which event the date is.
+      if (scope === "future" && !seen)
+        return void failed(readChanged(new ChangedMeanwhileError(t.repetitionChangedNotMoved, "RECURRENCE_CONFLICT")));
+      // An event with an item of its own goes by that, whatever became of its date.
+      const target = scope === "occurrence" && isAlone ? { itemId } : { seriesId, recurrenceId, scope, seen };
+      void deleteMutation.mutate({ target, from });
       return;
     }
     const question = t.deleteItemQuestion({ title });
@@ -617,6 +651,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (editing) return;
     editing = true;
     try {
+      if (!(await isUpToDate())) return;
       const saved = await openEditItemDialog({
         space: props.space,
         item: item(),
@@ -633,10 +668,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
 
   /** One generated event of the series, changed on its own: the dialog stores it as an override of this event. */
   const editOccurrence = async () => {
-    const occurrence = recurring();
-    if (editing || !occurrence) return;
+    if (editing) return;
     editing = true;
     try {
+      if (!(await isUpToDate())) return;
+      const occurrence = recurring();
+      if (!occurrence) return;
       const saved = await openEditItemDialog({
         space: props.space,
         item: { ...item(), startsAt: occurrence.startsAt, endsAt: occurrence.endsAt, allDay: occurrence.allDay, recurrence: null },
@@ -644,7 +681,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         tags: props.space.tags,
         dateConfig: props.dateConfig,
         currentUserId: props.currentUserId,
-        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId },
+        occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId, seen: seenRepetition() },
       });
       if (saved) reconcileAfterWrite();
     } finally {

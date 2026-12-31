@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { dates } from "@k2b/stdlib";
 import type { CalendarItem, SpaceItem } from "@/contracts";
+import { repetitionOf, sameSeries } from "@/presentation/recurrence";
 import { splitRecurringEvent } from "@/service/recurrence";
-import { createHeld, movedAlong, movedWith, repetitionOf, sameRepetition } from "./held";
+import { createHeld, movedAlong, movedWith } from "./held";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -292,7 +293,7 @@ describe("the ids of the events of a series in the calendar", () => {
       expect(entry.item).toBe(inHand);
       const now = { recurrence: next.at(-1)!.recurrence, startsAt: null };
       const known = held.repeats(entry, "Series")!;
-      if (stay.length === 0) expect([sameRepetition(known, repetitionOf(now), BERLIN), held.isMoved(entry)]).toEqual([false, true]);
+      if (stay.length === 0) expect([sameSeries(known, repetitionOf(now), BERLIN), held.isMoved(entry)]).toEqual([false, true]);
     }
   });
 
@@ -387,7 +388,7 @@ describe("the ids of the events of a series in the calendar", () => {
       const entry = page.held.find(before[1]!)!;
       expect(entry.item).toBe(first[1]!);
       const now = repetitionOf({ recurrence: next[0]!.recurrence, startsAt: null });
-      expect([page.held.isMoved(entry), sameRepetition(page.held.repeats(entry, "Series")!, now, BERLIN)]).toEqual([true, false]);
+      expect([page.held.isMoved(entry), sameSeries(page.held.repeats(entry, "Series")!, now, BERLIN)]).toEqual([true, false]);
     }
   });
 

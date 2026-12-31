@@ -1,8 +1,7 @@
 import type { SpaceItem } from "@/contracts";
 import { AlreadyThereError, SpentKeyError } from "../../../lib/response";
 import type { useSpaceMessages } from "../../messages";
-import { createSpaceItem } from "./editItem";
-import type { ItemFormData } from "./item-form/types";
+import { createSpaceItem, type NewItem } from "./editItem";
 
 /**
  * Creates one entry, however often the person tries. An answer can get lost after the server has saved, and nobody can
@@ -15,10 +14,10 @@ import type { ItemFormData } from "./item-form/types";
  */
 export const createOnce = (spaceId: string, t: ReturnType<typeof useSpaceMessages>) => {
   let key = crypto.randomUUID();
-  let sent: ItemFormData[] = [];
+  let sent: NewItem[] = [];
 
   /** What an earlier try created; nothing when that is gone. */
-  const earlier = async (tries: readonly ItemFormData[], failure: string, signal?: AbortSignal): Promise<SpaceItem | undefined> => {
+  const earlier = async (tries: readonly NewItem[], failure: string, signal?: AbortSignal): Promise<SpaceItem | undefined> => {
     let failed: unknown;
     for (const data of tries) {
       try {
@@ -31,7 +30,7 @@ export const createOnce = (spaceId: string, t: ReturnType<typeof useSpaceMessage
     if (failed) throw failed;
   };
 
-  return async (data: ItemFormData, failure: string, signal?: AbortSignal): Promise<SpaceItem> => {
+  return async (data: NewItem, failure: string, signal?: AbortSignal): Promise<SpaceItem> => {
     const tries = sent;
     sent = [...tries, data];
     try {

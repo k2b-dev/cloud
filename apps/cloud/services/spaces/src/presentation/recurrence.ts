@@ -1,5 +1,5 @@
 import { type DateContext, dates, i18n } from "@k2b/stdlib";
-import type { Recurrence, UpdateItem } from "../contracts";
+import type { Recurrence, SpaceItem, UpdateItem } from "../contracts";
 
 export type RecurrencePreset = "never" | "daily" | "weekly" | "monthly" | "yearly" | "custom";
 export type RecurrenceFrequency = "daily" | "weekly" | "monthly" | "yearly";
@@ -378,3 +378,47 @@ export const sameRecurrence = (read: ReadRecurrence, current: ReadRecurrence, da
     (one.until === other.until || (one.span !== null && one.span === other.span))
   );
 };
+
+/** How an item repeats, since when and without which dates. `null` is an item that does not repeat. */
+export type Repetition = { rrule: string; dtstart?: string | null; exdate?: readonly string[] } | null;
+
+/** How an item repeats, with the start that a program can leave out. */
+export const repetitionOf = (item: Pick<SpaceItem, "recurrence" | "startsAt">): Recurrence | null =>
+  item.recurrence && { ...item.recurrence, dtstart: item.recurrence.dtstart ?? item.startsAt };
+
+const instantsOf = (dates: readonly string[] | undefined) => new Set(dates?.map((date) => Date.parse(date)));
+/**
+ * Whether a series was moved since it was seen. It begins somewhere else, or it begins there again with another event: the
+ * first ones were deleted, and the next one went to their place with all others. The deleted dates go along with it, so
+ * one of them now lies before the start, or the start is no deleted date any more. Without `exdate` only the start counts.
+ */
+export const isSeriesMoved = (seen: Repetition, now: Repetition): boolean => {
+  if (!seen?.dtstart || !now?.dtstart) return false;
+  const start = Date.parse(seen.dtstart);
+  if (Date.parse(now.dtstart) !== start) return true;
+  if (!seen.exdate) return false;
+  const [before, after] = [instantsOf(seen.exdate), instantsOf(now.exdate)];
+  if (before.has(start) && !after.has(start)) return true;
+  return [...after].some((date) => date < start && !before.has(date));
+};
+
+/**
+ * What a request says about the series it names an event of. Of the dates taken out, only those up to the start can say
+ * that the series was moved, and a series can have a thousand of them.
+ */
+export const seenSeries = (seen: Repetition | undefined): Recurrence | undefined =>
+  seen
+    ? {
+        rrule: seen.rrule,
+        dtstart: seen.dtstart,
+        exdate: (seen.exdate ?? []).filter((date) => seen.dtstart && Date.parse(date) <= Date.parse(seen.dtstart)),
+      }
+    : undefined;
+
+/**
+ * Whether a time names the same event of a series as when somebody read it: the series repeats as it did, and from the
+ * same moment on. A series that only moved is another one here, because its events stand at other times. Dates that were
+ * taken out do not count. A start that nobody named is no other one.
+ */
+export const sameSeries = (seen: Repetition, now: Repetition, dateConfig?: DateContext): boolean =>
+  sameRecurrence(seen, now, dateConfig) && !isSeriesMoved(seen, now);

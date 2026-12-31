@@ -164,7 +164,9 @@ const projectItemDetail = async (
     blocks?: SpaceItemDetail["blocks"];
   },
 ): Promise<SpaceItemDetail> => {
-  const [[item], comments, blockedBy, blocks] = await Promise.all([
+  const { id, recurringEventId, recurrenceId } = detail.item;
+  const [seriesRecurrence, [item], comments, blockedBy, blocks] = await Promise.all([
+    recurringEventId && recurrenceId ? spacesService.item.seriesOfOverride({ id, recurrenceId }) : undefined,
     spacesPublicResources.projectItems([detail.item]),
     spacesPublicResources.projectComments(detail.comments.items),
     spacesPublicResources.projectTaskDependencies(detail.blockedBy ?? []),
@@ -180,6 +182,7 @@ const projectItemDetail = async (
     history: detail.history,
     commentTarget: { ...detail.commentTarget, itemId: seriesItemId },
     recurringContext: detail.recurringContext ? { ...detail.recurringContext, seriesItemId } : null,
+    seriesRecurrence,
     references: detail.references ?? [],
     links: detail.links ?? [],
     attachments: detail.attachments ?? [],

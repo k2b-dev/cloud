@@ -16,6 +16,7 @@ import {
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import type { Repetition } from "@/presentation/recurrence";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
@@ -39,6 +40,7 @@ import { createCalendarWrites } from "../calendar/writes";
 import { rememberCalendarHourHeight, writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import type { SpaceSign } from "../shared/item-form/types";
+import { ownChange } from "../shared/own-changes";
 import { addDaysToKey, createCalendarDays, daysOfRange, refreshedDays } from "./calendar-days";
 import { useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
@@ -170,7 +172,7 @@ export default function SpacesCalendarRoute(props: Props) {
   );
   const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
   const refresh = (): Promise<void> =>
-    invalidateSpacesData().catch(() => void toast(t.calendarRefreshFailed, { status: "bad", retry: refresh }));
+    ownChange(invalidateSpacesData()).catch(() => void toast(t.calendarRefreshFailed, { status: "bad", retry: refresh }));
 
   const held = createHeld(() => untrack(days.items), props.dateConfig);
   const removals = createRemovals({ t, toast, settled: refresh });
@@ -333,12 +335,18 @@ export default function SpacesCalendarRoute(props: Props) {
     requestSpacesDetailNavigation(url.href, { scroll: "preserve" });
   };
   /** `startsAt`: where the calendar shows it, also while its move is being saved. */
-  const removeItem = async (item: CalendarItem, startsAt: string) => {
+  const removeItem = async (item: CalendarItem, startsAt: string): Promise<void> => {
     const event = held.idOf(item);
     const entry = held.find(event);
     if (!entry) return void toast(t.entryNotFound, { status: "bad" });
     let scope: RecurringScope | null = null;
+    let read: Repetition | undefined;
     if (isOccurrence(item)) {
+      try {
+        read = await writes.unseenRepetition(entry);
+      } catch (error) {
+        return retryToast(error instanceof Error ? error.message : t.eventLoadFailed, () => removeItem(item, startsAt));
+      }
       scope = await askRemovalScope(locale(), { title: item.title, startsAt, dateConfig: props.dateConfig });
       if (!scope) return;
       if (scope !== "series" && (!itemsById().has(event) || held.isMoved(entry)))
@@ -354,7 +362,7 @@ export default function SpacesCalendarRoute(props: Props) {
       return scope === "future" ? one >= chosen : one === chosen;
     };
     closeDetailOf(takes, scope === "series" ? rootOf(item) : undefined);
-    removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope) });
+    removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope, read) });
   };
   const eventMenu = (event: TimeCalendarEvent): MenuEntry[] => {
     const item = itemsById().get(event.id);
@@ -381,8 +389,8 @@ export default function SpacesCalendarRoute(props: Props) {
     ? {
         onCreate: create.draft,
         onCreateMore: create.more,
-        onMove: async (event, next) => writes.change(event.id, next),
-        onResize: async (event, next) => writes.change(event.id, next),
+        onMove: async (event, next) => ownChange(writes.change(event.id, next)),
+        onResize: async (event, next) => ownChange(writes.change(event.id, next)),
         onCopy: async (event, next) => writes.copy(event.id, next),
         onCheck: async (event, done) => writes.check(event.id, itemOf(event), done),
         freeMenu: create.menu,

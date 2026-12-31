@@ -1,9 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarItem, SpaceItem } from "@/contracts";
-import { sameRecurrence } from "@/presentation/recurrence";
-
-/** How an item repeats, since when and without which dates. `null` is an item that does not repeat. */
-export type Repetition = { rrule: string; dtstart?: string | null; exdate?: readonly string[] } | null;
+import { isSeriesMoved, type Repetition, repetitionOf, sameRecurrence } from "@/presentation/recurrence";
 
 /** An entry as the calendar showed it when the person took hold of it. */
 export type Held = {
@@ -46,26 +43,6 @@ export const movedAlong = (time: string, from: string, to: Date, dateConfig?: Da
   const zone = dateConfig?.timeZone ?? "UTC";
   return instantOf(wallOf(time, zone) + wallOf(to.getTime(), zone) - wallOf(from, zone), zone);
 };
-
-const instantsOf = (dates: readonly string[] | undefined) => new Set(dates?.map((date) => Date.parse(date)));
-/**
- * Whether a series was moved since it was seen. It begins somewhere else, or it begins there again with another event: the
- * first ones were deleted, and the next one went to their place with all others. The deleted dates go along with it, so
- * one of them now lies before the start, or the start is no deleted date any more.
- */
-const isMoved = (seen: Repetition, now: Repetition): boolean => {
-  if (!seen?.dtstart || !now?.dtstart) return false;
-  const start = Date.parse(seen.dtstart);
-  const [before, after] = [instantsOf(seen.exdate), instantsOf(now.exdate)];
-  if (Date.parse(now.dtstart) !== start || (before.has(start) && !after.has(start))) return true;
-  return [...after].some((date) => date < start && !before.has(date));
-};
-/** How an item that the server gave repeats. */
-export const repetitionOf = (item: Pick<SpaceItem, "recurrence" | "startsAt">): Repetition =>
-  item.recurrence && { ...item.recurrence, dtstart: item.recurrence.dtstart ?? item.startsAt };
-/** Whether a series still repeats as it was seen, from the same moment on. A start that nobody named is no other one. */
-export const sameRepetition = (seen: Repetition, now: Repetition, dateConfig?: DateContext): boolean =>
-  sameRecurrence(seen, now, dateConfig) && !isMoved(seen, now);
 
 const seriesIdOf = (item: CalendarItem) => (item.recurrenceId ? (item.recurringEventId ?? item.id) : null);
 /** The item that says how an entry repeats. */
@@ -130,7 +107,7 @@ const ruleOf = (repeats: Repetition | undefined) =>
  */
 export const isEarlierPart = (before: Repetition, now: Repetition, dateConfig?: DateContext): boolean => {
   const [rule, ruleNow] = [ruleOf(before), ruleOf(now)];
-  return Boolean(rule && ruleNow) && sameRecurrence(rule ?? null, ruleNow ?? null, dateConfig) && !isMoved(before, now);
+  return Boolean(rule && ruleNow) && sameRecurrence(rule ?? null, ruleNow ?? null, dateConfig) && !isSeriesMoved(before, now);
 };
 
 /** What the ids of the events of a series go by. */
@@ -197,7 +174,7 @@ const createIds = (items: () => readonly CalendarItem[], dateConfig?: DateContex
       if (!recurrence) continue;
       const names = series.get(id);
       if (!names) series.set(id, startsOf(id, recurrence));
-      else if (isMoved(names.repeats, recurrence)) series.set(id, startsOf(`${id}~${++others}`, recurrence));
+      else if (isSeriesMoved(names.repeats, recurrence)) series.set(id, startsOf(`${id}~${++others}`, recurrence));
       else series.set(id, { ...names, repeats: recurrence });
     }
     const taken = new Set(list.flatMap((item) => ids.get(item) ?? []));

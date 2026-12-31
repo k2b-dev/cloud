@@ -1,10 +1,12 @@
 import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
-import type { SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
+import type { CreateItem, SpaceColumn, SpaceItem, SpaceTag, UpdateItem } from "@/contracts";
+import { type Repetition, seenSeries } from "@/presentation/recurrence";
 import { openDialog } from "../../../lib/open-dialog";
-import { readCreateError, readResponseError, readSaveError } from "../../../lib/response";
+import { ChangedMeanwhileError, readCreateError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
+import { createOnce } from "./create-once";
 import ItemForm, { type ItemFormData } from "./ItemForm";
 import type { SpaceSign } from "./item-form/types";
 import { snapshotOf } from "./leaving";
@@ -19,15 +21,19 @@ type EditItemParams = {
   currentUserId: string;
   /**
    * One generated event of a series, edited on its own: the form saves it as a stored override of that event (the
-   * series and the start it replaces), as the calendar's "This occurrence" does; the series stays as it is.
+   * series and the start it replaces), as the calendar's "This occurrence" does; the series stays as it is. `seen` is how
+   * the series repeated when the person chose the event.
    */
-  occurrence?: { seriesItemId: string; recurrenceId: string };
+  occurrence?: { seriesItemId: string; recurrenceId: string; seen: Repetition };
 };
+
+/** What a form creates. An event that a series is changed at says which one it is. */
+export type NewItem = ItemFormData & Pick<CreateItem, "recurringEventId" | "recurrenceId" | "expectedRecurrence">;
 
 /** Creates one item in the given Space; a refusal throws the server's reason, or `failure` when it gives none. */
 export const createSpaceItem = async (
   spaceId: string,
-  data: ItemFormData & { requestKey: string },
+  data: NewItem & { requestKey: string },
   failure: string,
   signal?: AbortSignal,
 ): Promise<SpaceItem> => {
@@ -73,37 +79,6 @@ export const saveItemFormData = async (params: {
   throw await readSaveError(res, { changed, failed: t.itemUpdateFailed });
 };
 
-/** Stores one generated event of a series as its own override: the series' event at `recurrenceId`, now with `data`. */
-const saveOccurrenceOverride = async (params: {
-  spaceId: string;
-  seriesItemId: string;
-  recurrenceId: string;
-  data: ItemFormData;
-  locale?: string;
-  signal?: AbortSignal;
-}): Promise<void> => {
-  const { t } = spaceMessages.resolve(params.locale ? [params.locale] : []);
-  const res = await apiClient[":id"].items.$post(
-    {
-      param: { id: params.spaceId },
-      json: {
-        ...params.data,
-        description: params.data.description ?? undefined,
-        location: params.data.location ?? undefined,
-        url: params.data.url ?? undefined,
-        priority: params.data.priority ?? undefined,
-        estimatedDurationMinutes: params.data.estimatedDurationMinutes ?? undefined,
-        // an override repeats nothing of its own
-        recurrence: undefined,
-        recurringEventId: params.seriesItemId,
-        recurrenceId: params.recurrenceId,
-      },
-    },
-    { init: { signal: params.signal } },
-  );
-  if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
-};
-
 /**
  * Opens the edit dialog and saves from it. The dialog stays open until the save answers, so a failure shows in it with
  * the input still there; it resolves with the saved values, or `null` when the user cancels.
@@ -114,6 +89,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
   // The page may show the item from a store that a live change writes into. What the person changed is measured against
   // the item as it was when the form opened; only the claim and the completion are asked about as they are by now.
   const opened = snapshotOf(params.item);
+  const createOverride = createOnce(params.space.id, t);
   let claim: ClaimFields = {};
   return (
     (await openDialog<ItemFormData | null>(locale ?? (document.documentElement.lang || "en"), (close) => (
@@ -138,16 +114,26 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
           return true;
         }}
         onSubmit={async (data, signal, changes) => {
-          if (params.occurrence)
-            await saveOccurrenceOverride({
-              spaceId: params.space.id,
-              ...params.occurrence,
-              // unchanged people stay the series' people: the form sends them only when they change
-              data: { ...data, assigneeIds: data.assigneeIds ?? (opened.assignees ?? []).map((assignee) => assignee.id) },
-              locale,
+          if (params.occurrence) {
+            const { seriesItemId: recurringEventId, recurrenceId, seen } = params.occurrence;
+            await createOverride(
+              {
+                ...data,
+                // unchanged people stay the series' people: the form sends them only when they change
+                assigneeIds: data.assigneeIds ?? (opened.assignees ?? []).map((assignee) => assignee.id),
+                // an override repeats nothing of its own
+                recurrence: undefined,
+                recurringEventId,
+                recurrenceId,
+                expectedRecurrence: seenSeries(seen),
+              },
+              t.itemUpdateFailed,
               signal,
+            ).catch((error: unknown) => {
+              // The form shows one event, so it has no other repetition to offer.
+              throw error instanceof ChangedMeanwhileError ? new Error(t.repetitionChanged) : error;
             });
-          else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
+          } else await saveItemFormData({ spaceId: params.space.id, itemId: params.item.id, changes, claim, locale, signal });
           close(data);
         }}
         onCancel={() => close(null)}

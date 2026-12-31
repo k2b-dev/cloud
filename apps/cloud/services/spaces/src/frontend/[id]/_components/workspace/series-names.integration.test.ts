@@ -325,7 +325,7 @@ suite("the names of the events of a series, before the real server", () => {
         const { exchanged } = await check();
         const next = await movedBy(calendar, id, item, true);
         const name = `${rrule} from ${start}, event ${index}, ${how}`;
-        expect([name, answer]).toEqual([name, failure === "is refused" ? t.entryNotFound : "The connection was lost"]);
+        expect([name, answer]).toEqual([name, failure === "is refused" ? t.repetitionChangedNotMoved : "The connection was lost"]);
         if (exchanged > 0 || next.moved.some((moved) => moved !== number)) wrong.push(`${name}: ${JSON.stringify({ exchanged, next })}`);
         await spaces.clear();
       }
@@ -381,7 +381,7 @@ suite("the names of the events of a series, before the real server", () => {
       nothing: 0,
       held: 0,
     };
-    let between = 0;
+    const onTop: RecurringScope[] = [];
     for (let round = 0; round < ROUNDS; round++) {
       const [rrule, start] = SERIES[round % SERIES.length]!;
       const calendar = await openCalendar(rrule, start);
@@ -419,19 +419,14 @@ suite("the names of the events of a series, before the real server", () => {
         calendar.held.take();
         const [id, holds] = [calendar.held.idOf(item), calendar.held.idOf(probe.item)];
         if (when === "before") await other();
-        let isSavedOnTop = false;
         const answer = await calendar.move(id, item, by, scope, async (forward) => {
           const others = when === "during" ? await other() : 0;
           const response = fate === "never arrives" ? undefined : await forward();
-          isSavedOnTop = others === 200 && Boolean(response?.ok);
+          // The whole series goes to where this person put it, whoever moved it before. Everything else names one event of it.
+          if (others === 200 && response?.ok) onTop.push(scope);
           if (when === "after") await other();
           return fate === "is saved" ? response! : Response.json({ message: "The connection was lost" }, { status: 502 });
         });
-        if (isSavedOnTop) {
-          // The server took it for the event that stands at that date by then. It has nothing to notice that with yet.
-          between++;
-          break;
-        }
         if (answer === true) seen.saved++;
         else if (answer !== "The connection was lost") seen.refused++;
         else if (fate === "never arrives") seen.failed++;
@@ -451,8 +446,9 @@ suite("the names of the events of a series, before the real server", () => {
       }
       await spaces.clear();
     }
-    console.log(JSON.stringify({ rounds: ROUNDS, ...seen, between }));
+    console.log(JSON.stringify({ rounds: ROUNDS, ...seen, onTop: onTop.length }));
     expect(wrong).toEqual([]);
+    expect(onTop.filter((scope) => scope !== "series")).toEqual([]);
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(0);
   });
 

@@ -205,6 +205,7 @@ export const spacesService = {
     get: items.get,
     findByTitle: items.findByTitle,
     getRecurringOverride: items.getRecurringOverride,
+    seriesOfOverride: items.seriesOfOverride,
     create: items.create,
     replayCreate: items.replayCreate,
     update: items.update,

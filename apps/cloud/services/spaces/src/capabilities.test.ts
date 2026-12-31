@@ -772,6 +772,28 @@ describe("deleting an event of a series", () => {
     expect(whole).toMatchObject({ ok: true, data: { summary: expect.stringContaining("with all its events") } });
   });
 
+  test("names the series the event was read from, and refuses another one before anybody approves", async () => {
+    const calls = prepare(series);
+    const seen = { rrule: series.recurrence!.rrule, dtstart: series.recurrence!.dtstart };
+    const named = { ...occurrence, expectedRecurrence: seen };
+    expect((await action.review({ itemId, occurrence: named }, userContext)).ok).toBeTrue();
+    expect((await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).ok).toBeTrue();
+    expect(calls.removeRecurrence).toHaveBeenCalledWith(expect.objectContaining({ data: named }));
+    const conflict = { ok: false, error: { code: "RECURRENCE_CONFLICT", status: 409 } };
+    for (const expectedRecurrence of [
+      { ...seen, dtstart: "2026-08-01T10:00:00.000Z" },
+      { ...seen, rrule: "FREQ=YEARLY" },
+    ])
+      expect(await action.review({ itemId, occurrence: { ...occurrence, expectedRecurrence } }, userContext)).toMatchObject(conflict);
+    const refused = { ok: false as const, status: 409 as const, code: "RECURRENCE_CONFLICT" as const, error: "Repetition changed" };
+    calls.removeRecurrence.mockResolvedValue(refused);
+    expect(await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).toMatchObject(conflict);
+    // The series stopped since: the item is a single event now.
+    prepare(event);
+    expect(await action.review({ itemId, occurrence: named }, userContext)).toMatchObject(conflict);
+    expect(await action.run(action.input.parse({ itemId, occurrence: named }), userContext)).toMatchObject(conflict);
+  });
+
   test("refuses an occurrence for an item that is not part of a series", async () => {
     const calls = prepare(event);
     expect((await action.review({ itemId, occurrence }, userContext)).ok).toBeFalse();
