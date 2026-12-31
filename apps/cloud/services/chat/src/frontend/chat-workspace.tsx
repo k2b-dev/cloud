@@ -1777,6 +1777,8 @@ export function ChatWorkspaceView(
     setUnreadGap(null);
   };
   const openFromList = async (id: string, navigation: LinkNavigateEvent) => {
+    // The click is there, so the press is over: the list marks the chat at once.
+    setListPressed(false);
     const fromList = route().chatId === null;
     // A phone shows a chat with threads as its page of threads first; a wider window opens "All threads" and its rows.
     const row = rows().find((candidate) => candidate.id === id);
