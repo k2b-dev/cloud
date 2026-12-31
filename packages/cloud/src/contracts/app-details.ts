@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PlatformPermissionSchema } from "./platform-permission";
+import { PlatformPermissionSchema } from "./outgoing-mail";
 import { RoleSchema } from "./shared";
 
 /** Match the administrative event API's maximum page size. Totals make truncation visible. */

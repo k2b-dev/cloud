@@ -28,6 +28,58 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+describe("AI controller view level", () => {
+  test("every read of a chat names the level of the page", async () => {
+    const levels: Record<string, string | null> = {};
+    const [first, second] = [conversation("Chat01"), conversation("Chat02")];
+    const newest: AiStoredMessage = {
+      id: "m2",
+      shortId: "m2",
+      conversationId: "Chat02",
+      seq: 2,
+      kind: "message",
+      message: { role: "user", content: [{ type: "text", text: "Rent" }] },
+      loopId: null,
+      modelId: null,
+      providerModel: null,
+      usage: null,
+      stopReason: null,
+      loopAggregate: null,
+      loopDoneReason: null,
+      compactedAt: null,
+      meta: null,
+      createdAt: "2026-10-07T10:00:00Z",
+    };
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(request), "http://cloud.test").pathname;
+        levels[path] = new Headers(init?.headers).get("x-cloud-view-level");
+        if (path.endsWith("/messages")) return Response.json({ messages: [], hasMore: false });
+        return Response.json({ conversation: second, messages: [newest], activeTurn: null, hasMoreMessages: true });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    let dispose!: () => void;
+    const controller = createRoot((rootDispose) => {
+      dispose = rootDispose;
+      return createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: first.id,
+        initialDetail: { conversation: first, messages: [], activeTurn: null },
+        streamTransport: { subscribe: () => ({ close() {} }) },
+      });
+    });
+    try {
+      await controller.openConversation(second.id);
+      await controller.loadOlderMessages();
+      expect(levels["/api/ai/conversations/Chat02"]).toBe("3");
+      expect(levels["/api/ai/conversations/Chat02/messages"]).toBe("3");
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe("AI controller choice submission", () => {
   test.each([201, 409])("posts the choice event and reports its result (%s)", async (status) => {
     const posts: { path: string; body: unknown }[] = [];

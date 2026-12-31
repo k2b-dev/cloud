@@ -103,4 +103,44 @@ describe("editor notice blocks", () => {
     expect(editor.root.querySelector(".k2b-notice-card")).toBeNull();
     expect(editor.view.contentDOM.textContent).toContain(":::warning");
   });
+
+  test("a quote with a word is a notice, and the cursor in it shows its source", async () => {
+    const source = "Intro\n\n> [!recipe] Pancakes\n> Mix **flour**\nand milk.\n\n> [!tip]\n> Rest.\n\n> Quote\n\nOutro";
+    using editor = await mount(0, source);
+    const cards = () => Array.from(editor.root.querySelectorAll(".k2b-notice-card"));
+    expect(cards().map((card) => [card.getAttribute("data-tone"), card.querySelector(".k2b-notice-card__title")?.textContent])).toEqual([
+      ["neutral", "Pancakes"],
+      ["success", "Tipp"],
+    ]);
+    expect(cards()[0]!.querySelector(".k2b-notice-card__body")?.innerHTML).toBe("Mix <strong>flour</strong><br>and milk.");
+    expect(editor.view.contentDOM.textContent).toContain("> Quote");
+    editor.view.dispatch({ selection: { anchor: source.indexOf("flour") } });
+    expect(cards()).toHaveLength(1);
+    expect(editor.view.contentDOM.textContent).toContain("> [!recipe] Pancakes");
+    expect(editor.view.state.doc.toString()).toBe(source);
+  });
+
+  test("a body decorator receives offsets into the note for the text of a quote", async () => {
+    const source = "Intro\n\n> [!recipe] Title\n>\n>   **first** #tag  \n > second #food\nlazy #end\n\nEnd";
+    let given: [string, number] | undefined;
+    using editor = await mount(0, source, {
+      html: (body, raw, from) => {
+        given = [raw, from];
+        return body;
+      },
+      connect: () => {},
+    });
+    const [raw, from] = given!;
+    for (const word of ["**first**", "#tag", "#food", "#end"]) expect(from + raw.indexOf(word), word).toBe(source.indexOf(word));
+    expect(raw).not.toContain(">");
+    expect(editor.root.querySelector(".k2b-notice-card__body")?.textContent).toBe("first #tag  second #foodlazy #end");
+  });
+
+  test("a word or a title with HTML adds no element", async () => {
+    const name = `"><img src=x onerror=alert(1)><svg class="k2b-callout__icon"><path d="M0 0"/></svg>`;
+    using editor = await mount(0, `Intro\n\n> [!recipe] ${name}\n> ${name}\n\n> [!${name}] Title\n> Text\n\nOutro`);
+    expect(editor.root.querySelectorAll("img")).toHaveLength(0);
+    expect(editor.root.querySelectorAll("svg")).toHaveLength(1);
+    expect(editor.root.querySelector(".k2b-notice-card__title")?.textContent).toBe(name);
+  });
 });

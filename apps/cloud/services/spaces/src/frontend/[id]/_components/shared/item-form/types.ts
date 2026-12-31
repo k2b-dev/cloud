@@ -8,7 +8,6 @@ export type ItemFormData = {
   references?: SpaceItemResourceReferenceInput[];
   columnId: string;
   title: string;
-  requestKey?: string;
   description?: string;
   location?: string | null;
   url?: string | null;

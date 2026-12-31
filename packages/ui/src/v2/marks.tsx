@@ -562,7 +562,8 @@ export type ChipProps = {
         tag?: never;
         /** An amount of money that goes out (we pay) or comes in. */
         amount: "out" | "in";
-        /** The arrow in a circle and the number, without the badge ground. Keeps the surrounding type. */
+        /** The arrow in a circle and the number, without the badge ground. Keeps the surrounding type. A table and its
+            phone form draw every amount as a bare arrow and the number. */
         variant?: "mark";
         ai?: never;
       }

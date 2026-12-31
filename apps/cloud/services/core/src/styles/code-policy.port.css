@@ -65,7 +65,7 @@
   color: var(--k2-n600);
   max-width: 720px;
 }
-.cpo-sec > .cpo-lead + * {
+.cpo-sec > .cpo-lead + :where(.cpo-sec > *) {
   margin-top: 14px;
 }
 .cpo-note {

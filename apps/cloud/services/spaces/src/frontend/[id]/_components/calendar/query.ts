@@ -47,8 +47,17 @@ export const spaceCalendarQuery = (locale: string, space: QuerySpace) => {
       ctags: field.choice({ label: t.tags, options: space.tags.map((tag) => ({ value: tag.id, label: tag.name })) }),
     },
     sort: { fixed: { field: "date", direction: "asc", label: t.byDate } },
-    pageParams: ["cv", "cd", "item", "occurrence", "ccolor", "mode"],
+    pageParams: ["cv", "cd", "cf", "ct", "item", "occurrence", "ccolor", "mode"],
   });
+};
+
+/** The sign of each filter, wherever it is offered. */
+export const CALENDAR_FILTER_ICONS: Readonly<Record<string, string>> = {
+  ctype: "category",
+  cassigned: "user",
+  cpriority: "flag",
+  ccolumns: "layout-kanban",
+  ctags: "tag",
 };
 
 export type SpaceCalendarQuery = ReturnType<typeof spaceCalendarQuery>;

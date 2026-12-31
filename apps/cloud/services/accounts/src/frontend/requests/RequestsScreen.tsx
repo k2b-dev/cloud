@@ -183,7 +183,7 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               cell: (request) => (
                 <Inline>
                   <Avatar name={request.name} decorative />
-                  <Text weight="strong">{request.name}</Text>
+                  <Text>{request.name}</Text>
                 </Inline>
               ),
             },
@@ -215,7 +215,7 @@ export default function RequestsScreen(props: RequestsScreenProps) {
               ? [
                   {
                     title: t().actions,
-                    width: { min: 210, default: 220 },
+                    width: { min: 210, default: 232 },
                     cell: (request: RequestRow) =>
                       request.status === "pending" ? (
                         <Inline>

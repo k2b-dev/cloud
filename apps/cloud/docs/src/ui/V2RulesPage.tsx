@@ -1,5 +1,5 @@
 import { DocCode } from "@k2b/ui";
-import { Button, Check, Chip, Facts, Input, List, Notice, Pane, Row, Section, typeRoles } from "@k2b/ui/v2";
+import { Bar, Button, Check, Chip, Facts, Input, List, Notice, Pane, Pending, Row, Section, Tabs, typeRoles } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { UiArticle, uiHome } from "./showcase/UiArticle";
 
@@ -60,8 +60,9 @@ const rules: readonly Rule[] = [
     text: (
       <p>
         Components pick the size for you; only <code>Text</code> lets you choose one with <code>type</code>. To stress something, make it
-        heavier (500 or 600), not bigger. A row uses at most two text styles. <code>Figures</code>, <code>ErrorScreen</code> and message
-        lists have a size of their own that other parts don't use.
+        heavier (500 or 600), not bigger. A row uses at most two text styles. Only a table row may have three: its name, a quiet second line
+        and the other cells. <code>Figures</code>, <code>ErrorScreen</code> and message lists have a size of their own that other parts
+        don't use.
       </p>
     ),
     example: {
@@ -154,6 +155,58 @@ const rules: readonly Rule[] = [
         the states you want checked first.
       </>
     ),
+  },
+  {
+    id: "numbers",
+    title: "Put no large number above a list",
+    text: (
+      <>
+        <p>
+          On a page that people open for its entries, a large number above a list, a table or the content of a tab repeats what the tab
+          already says and pushes the list down. Put the count on the tab or on the entry in the sidebar. A value that reports work or sets
+          a filter is an item in <a href={`${uiHome}/v2/lists-and-tables/pending`}>Pending</a>. Leave out any other value. No line stands
+          between <code>Pending</code>, the filter bar and the table.
+        </p>
+        <p>
+          <a href={`${uiHome}/v2/record-and-detail/figures`}>Figures</a> stands at the top of a page that people open to read this number,
+          such as the balance of an account or the result of a report. What the number is made of, such as the bookings, may follow below
+          it. A count of the entries below, or of those that wait, are new or are wrong, is never such a number.
+        </p>
+      </>
+    ),
+    example: {
+      label: "The count stands on the tab, the overdue invoices stand in Pending",
+      view: () => (
+        <Pane
+          label="Example"
+          head={
+            <Bar
+              start={
+                <Tabs
+                  label="Invoices"
+                  items={[
+                    { label: "Open", count: 40, current: true },
+                    { label: "Paid", href: "#paid" },
+                  ]}
+                />
+              }
+            />
+          }
+        >
+          <Pending
+            label="Work that is due"
+            items={[
+              { mark: { icon: "bell" }, label: "Send reminders", count: 3, due: { label: "2 days late", tone: "bad" }, href: "#overdue" },
+            ]}
+          />
+          <List label="Invoices">
+            <Row icon="receipt" lines={["Falk & Sons", "IN-1840 · due 12 Dec"]} time="€1,240.00" />
+            <Row icon="receipt" lines={["Galerie Spree", "IN-1839 · due 14 Dec"]} time="€389.50" />
+          </List>
+        </Pane>
+      ),
+    },
+    check: <>No check covers this.</>,
   },
   {
     id: "round",

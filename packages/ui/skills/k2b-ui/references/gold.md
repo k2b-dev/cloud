@@ -8,6 +8,7 @@ with its brief and [design rules](rules.md#before-building-a-screen).
 - Can a person complete the main task and find established workflows?
   Check creation on both desktop and phone, open a record and return.
   Look for duplicate titles, actions, counts and unnecessary copy.
+  Look for a [number above a list](rules.md#numbers-above-a-list).
 - Check [geometry](look.md) with long labels and large values. Trace the
   left edge through the detail. Check wrapped titles and completion controls.
   Compare dialog and confirmation margins at the sides and bottom.
@@ -36,8 +37,7 @@ with its brief and [design rules](rules.md#before-building-a-screen).
 The same list, flat and with rhythm. Left: every line the same quiet grey
 and group heads with no more air than a row, in small quiet type, so groups
 and rows run together. Right: the group head carries the clear line, the text-edge ratios of look rule 6
-and its own weight; the rows part with the quiet line; the list's head
-block reads as one unit. Check [current dividers](look.md#6-two-line-weights).
+and its own weight; the rows part with the quiet line. Check [current dividers](look.md#6-two-line-weights).
 
 ![A flat list: groups and rows part alike](../gold/rhythm-before.png)
 ![A list with rhythm: clear lines and air before each group](../gold/rhythm-after.png)
@@ -49,12 +49,14 @@ and [measurements](look.md) govern new screens.
 
 ### A mailbox: list and open conversation
 
+The large number and its chart above the list are no longer used. The tab has
+the count, see [numbers above a list](rules.md#numbers-above-a-list). Use these
+pictures only for the rows and the open conversation: sender, subject and
+preview read together, and unread mail stands out by weight. Apply current
+navigation, action, colour and state rules.
+
 ![Mail mailbox at 1440 px](../gold/mail-mailbox-1440.png)
 ![Mail mailbox at 390 px](../gold/mail-mailbox-390.png)
-
-Use the mailbox for information hierarchy and spacing only. Read the
-sender, subject and preview together. Apply current navigation, action,
-colour and state rules.
 
 ### Settings of a policy: rows, a default, a context column
 

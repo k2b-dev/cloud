@@ -17,7 +17,7 @@ test.each(["query", "action"] as const)(
     const resolved = resolveAiForm(
       formHistory("turn-1", "call-1", 1, kind === "query" ? { query: "art.query.inspect" } : { action: "art.action.save" }),
       formTarget,
-      "en",
+      { locale: "en", timeZone: "UTC" },
       formAt,
     );
     const entry = resolved.then.entry;

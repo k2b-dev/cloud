@@ -276,7 +276,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
           columns={[
             {
               title: t().adminMailboxes,
-              width: { min: 180, default: 240 },
+              width: { min: 180, default: 230 },
               cell: (row) => (
                 // the mailbox's face, then its name (the name says it, so the face is decoration)
                 <Inline>
@@ -287,7 +287,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().health,
-              width: { min: 150, default: 150 },
+              width: { min: 150, default: 155 },
               // the longest state ("Verbunden neu") stands whole as its chip
               // a mailbox that runs says so in plain words; colour only for trouble (identity B, rule 7)
               cell: (row) =>
@@ -305,10 +305,10 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
                   <Text muted>{t().never}</Text>
                 ),
             },
-            { title: t().storage, width: { min: 90, default: 100 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
+            { title: t().storage, width: { min: 90, default: 99 }, align: "end", cell: (row) => row.storage ?? "–", drop: true },
             {
               title: t().attentionShort,
-              width: { min: 100, default: 110 },
+              width: { min: 90, default: 94 },
               align: "end",
               cell: (row) =>
                 row.attention > 0 ? (
@@ -321,7 +321,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
             },
             {
               title: t().access,
-              width: { min: 170, default: 200 },
+              width: { min: 170, default: 222 },
               // the access repair is the row's one deed: a mailbox nobody can manage gets its people back here
               cell: (row) => (
                 <Inline>

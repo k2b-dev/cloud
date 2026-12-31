@@ -5,7 +5,7 @@ section: Operations
 order: 1162
 description: Check Mail sync history growth, background cleanup and disk reuse.
 tags: [mail, operations, database]
-updated: 2026-12-27
+updated: 2026-12-30
 ---
 
 # Mail background database work
@@ -40,6 +40,102 @@ The Drafts folder, servers without CONDSTORE, recovery and waiting commands
 take a full batch; only error recovery keeps a successful history row when empty.
 Binding last use follows full commits. Folder checkpoints advance on those
 commits; UID metadata and mailbox/connection health change only as needed.
+
+Each minute the scheduler first looks into the mailboxes with folders that are
+due, side by side and over one connection each. One command, `LIST-STATUS`, asks
+the server for the state of all folders, and Mail compares it with what it has
+stored. A look writes nothing except the time of the last sync, so it does not
+take the mailbox's provider lease. A send, a move or an import never waits for a
+look, and a look goes on while they work. A folder that is certainly unchanged is
+done and writes nothing to NATS.
+
+Then every other folder gets its `mail:sync-folder` job, which takes the lease. The
+Inboxes of all mailboxes come first. A folder gets a job in these cases:
+
+- The state on the server differs from the stored one, or Mail stored something
+  during the look.
+- The mail server asks for the folder, or a person asked for it in the last ten
+  minutes. A refresh asks for all folders of the mailbox.
+- It is the Drafts folder, which never counts as unchanged.
+- A full reconciliation is due.
+- The server refuses the folder.
+
+All folders of a mailbox get a job, as if there were no looks, in these cases. Each
+job costs about 15 entries a minute.
+
+- The server does not offer `LIST-STATUS`, or has no `CONDSTORE`, without which no
+  folder counts as unchanged. Mail knows this from the last verification of the
+  connection, which runs every 15 minutes, and does not connect for a look.
+- The server did not answer in time. All looks of a minute together end after
+  0.8 seconds, because the folder jobs wait for them.
+- Folder jobs of an earlier minute still wait.
+
+In an installation with fewer than 500 synchronized folders, one mailbox can take the
+looks away from all others. While any mailbox is behind, Mail looks into no mailbox at
+all, and the folders of all mailboxes get jobs. A mailbox counts as behind when it got
+through fewer folders in the minute before than are due now. There are two reasons for
+that:
+
+- **It is too slow for its folders.** It then needs the whole minute for its jobs.
+  Examples are a server that answers slowly, or a mailbox with more than about 300
+  folders on a server without `LIST-STATUS`. A mailbox that is always too slow keeps
+  the number of entries high for all mailboxes.
+- **It had few folders to check in the minute before,** for example right after
+  somebody refreshed it. The scheduler leaves out folders that were just asked for,
+  and afterwards the mailbox checks about twice as many folders each minute until it
+  is back at all of them. This takes about five minutes for a mailbox with 40
+  folders, and longer with more. New mail in the other mailboxes is not later
+  because of it.
+
+Looks come back as soon as no mailbox is behind, except into a refreshed mailbox, which
+gets none for ten minutes. While a mailbox is behind, one minute in ten has looks all
+the same, because folders that are too many for a minute of jobs can be few enough for
+a look.
+
+With 500 synchronized folders or more, Mail does not check whether a mailbox is behind.
+A slow or refreshed mailbox then costs entries only for its own folders.
+
+A jump in the number of entries therefore does not have to mean a slow server. After
+a refresh it ends by itself. The other mailboxes get their looks back as soon as no
+mailbox is behind. The refreshed mailbox gets none for ten minutes, whatever its number
+of folders, because a person asked for all of them. The refresh also shows in the log
+line `Mail folder sync activity`, which each process writes every ten active minutes:
+`triggers.maintenance` counts one request for every folder of the refreshed mailbox.
+The line names no mailbox, and it can come some minutes after the jump.
+
+A look that fails marks no folder or mailbox as broken. The folder's own job
+finds the failure and shows it. While a server that stopped answering is left
+alone, no look asks it either. The first try afterwards is made by a folder job.
+
+When looks run out of the 0.8 seconds, Mail logs `Mail ran out of time while it
+looked into folders` at most once an hour for the whole installation. The next
+line comes with the first minute after that hour in which looks run out of time
+again. The line names no mailbox, address or folder:
+
+- `mailboxes`, `unfinishedMailboxes` and `unfinishedFolders` count what that minute
+  looked into and what it did not finish.
+- `duringRead`, `duringServer` and `duringConfirm` say what the unfinished mailboxes
+  were doing: reading what Mail has stored, waiting for the login and the answer of
+  the mail server, or comparing the answer with the database. Mail had not begun
+  with the rest.
+- `slowestReadMs`, `slowestServerMs` and `slowestConfirmMs` are the longest times any
+  mailbox took for each of these.
+
+Many mailboxes in `duringServer` point to slow mail servers. Many in `duringRead` or
+`duringConfirm`, or many not begun, point to a busy database or machine. The mail is
+checked all the same, because the folder jobs do it. Only the number of entries in
+NATS rises.
+
+A look closes its connection before the folder jobs of its mailbox start. A mailbox
+therefore needs two connections at most: one for push, and one for the look or the
+work that holds the lease. When a send, a move or a push message starts its work
+during a look, it connects beside the look. If the server then refuses the login for
+now, for example at its limit of connections, Mail logs in again after 0.25 seconds
+and once more after another 0.75 seconds before it reports the failure.
+
+The Mail process that runs the minute's schedule looks into up to 50 mailboxes at
+once. If it stops during the looks, the run comes again and takes the same folders:
+within about five seconds, or 30 seconds after a crash.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

@@ -13,6 +13,8 @@ export type Stroke = {
   /** The steps have become clearly smaller than the largest: the fingers let go, and the rest rolls out. */
   fading: boolean;
   sign: number;
+  /** The way back in small steps since the page was let go. */
+  back: number;
   /** The page has been let go already; what still comes belongs to the same movement. */
   spent: boolean;
 };
@@ -25,6 +27,7 @@ export const freshStroke = (): Stroke => ({
   least: ENDLESS,
   fading: false,
   sign: 0,
+  back: 0,
   spent: false,
 });
 
@@ -43,7 +46,9 @@ export const beginsStroke = (stroke: Stroke, step: number, time: number): boolea
   const size = Math.abs(step);
   const since = time - stroke.time;
   const rate = since > PAUSE ? size : (size * 10) / Math.max(10, since);
-  let begins = since > PAUSE || (stroke.spent && size > 4 && step * stroke.sign < 0);
+  // The first steps of a gentle swipe back are small, and a single one can also be the hand that shakes.
+  if (step) stroke.back = stroke.spent && step * stroke.sign < 0 ? stroke.back + size : 0;
+  let begins = since > PAUSE || stroke.back > 4;
   stroke.time = time;
   if (rate < stroke.largest.rate * 0.5 && size < stroke.largest.step * 0.5) stroke.fading = true;
   if (stroke.fading) {
@@ -54,9 +59,10 @@ export const beginsStroke = (stroke: Stroke, step: number, time: number): boolea
     stroke.largest = NOTHING;
     stroke.least = ENDLESS;
     stroke.fading = false;
+    stroke.back = 0;
   }
   stroke.largest = { step: Math.max(stroke.largest.step, size), rate: Math.max(stroke.largest.rate, rate) };
-  if (step) stroke.sign = Math.sign(step);
+  if (step && !stroke.back) stroke.sign = Math.sign(step);
   return begins;
 };
 

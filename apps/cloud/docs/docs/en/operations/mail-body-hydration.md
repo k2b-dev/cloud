@@ -114,7 +114,10 @@ required for this batch-selection change.
 ## New messages arrive with their text
 
 When a folder sync finds at most 20 new messages in an IMAP folder, it fetches
-their text over the connection it already has, with one command. Mail reads the
+their text over the connection it already has. All messages up to 1 MB take one
+command. A larger message takes one command for everything around its large
+attachment, which [follows](#attachments-of-large-messages-follow). Each further
+attachment above 64 KB costs one more command. Mail reads the
 texts first and then stores messages and texts in one database transaction. The
 row, the unread count, the place in the list, the work status and the event for
 agents and automations change together. Such a message needs no hydration job
@@ -123,11 +126,20 @@ and adds no sample to `coverage.hydration.timing`.
 A message appears without its text, and the hydration job loads the text as
 described above, when:
 
-- the text has not arrived 3 seconds after its sender and subject;
+- it has more than 256 KB of HTML, by the sizes that the server names for its
+  parts. If the server names no size for an HTML part, the size of the whole
+  message counts. Mail does not fetch such a text with the others, and it takes
+  none of their 8 MB;
+- the text is not ready 3 seconds after its sender and subject. From then on, the
+  sync starts no further step to read one;
 - a person's action, such as sending or moving, waits for the mailbox. The sync
   then stores what it has at once;
-- the message is larger than 1 MB, or does not fit into the 8 MB that one sync
-  fetches for all new messages;
+- it does not fit into the 8 MB that one sync fetches for all new messages;
+- it is larger than 1 MB and the server did not describe its parts, the parts
+  do not clearly say which of them are the text, or it has more than 20
+  attachments above 64 KB. The same is true when the server may have
+  [cut a part at the wrong line](#when-a-server-cuts-a-part-at-the-wrong-line).
+  Mail then loads the whole message with the job and shows nothing before;
 - the server returned the text incomplete, no longer has the message, or the
   text could not be read or stored. The other messages keep their text;
 - it arrived in a Sent folder.
@@ -141,13 +153,98 @@ A message counts as received when its first copy outside All Mail comes into a
 folder other than Trash and Junk. Where it lies later does not matter. A message
 that appears with its text and is a copy of a received one starts no event. A
 message that appears without its text starts its event at once, because nothing
-shows yet that it is a copy.
+shows yet that it is a copy. The same is true for a message above 1 MB, because
+only the whole message shows that it is a copy.
 
 A sync that stops before the transaction stores nothing, and the next sync
-fetches the same messages again. The transaction locks the mailbox before any
+fetches the same messages again. A sync job that did not end twice, for example
+because its process stopped, leaves the texts to the hydration job. The
+transaction locks the mailbox before any
 message or conversation, as actions and conversation merges do, and locks
 conversations in the order of their IDs. The hydration job stores a text with
 the same function and the same order.
+
+## Attachments of large messages follow
+
+A message above 1 MB appears with its text and with the names of its
+attachments. The hydration job then downloads the whole message. Until it is
+stored, `hydrationStatus` is `body` and `attachmentsState` says why the
+attachments cannot be opened:
+
+- `loading`: the download is still to come or running. A failed attempt that Mail
+  repeats by itself counts as loading.
+- `failed`: all five attempts failed. The reader offers **Try again**, and
+  `cld mail cat <message> --mailbox <mailbox> --retry` does the same.
+- `too_large`: the message is above 128 MB. Mail keeps the text, makes no attempt
+  to download the rest, and never repeats it.
+
+For the list, the conversation, the work status, search, summaries, and events,
+such a message counts like a complete one. Everything that needs a file waits.
+Opening or sharing an attachment, forwarding with attachments, and downloading
+the original answer with status 409 and `ATTACHMENTS_LOADING`,
+`ATTACHMENTS_LOAD_FAILED`, or `ATTACHMENTS_TOO_LARGE`. Search finds the words of
+an attachment after it is loaded.
+
+When a job finds several large messages without a text, it stores all their texts
+before it downloads the first attachment. It downloads one large message at a
+time, in pieces of 256 KB to 4 MB. The size of a piece follows the speed of the
+connection, so that one piece takes about a second. Between two pieces the job
+lets a waiting command or folder sync go first and then continues where it
+stopped. If a piece fails, the job asks for that piece again, at most twice and
+for less each time, before it ends the attempt.
+
+Fetching the texts first never holds back a message. If the server closes the
+connection, refuses the command or does not answer within 15 seconds, the job
+goes on with its downloads, and the large message loads as a whole. A job that
+did not end twice skips the texts. A message above 128 MB has no download that
+could follow, so each failed fetch of its text counts as one of its five
+attempts. The same is true when the job loses its turn on the mailbox during this
+step.
+
+All downloads of a Mail process share 32 MB of memory for their pieces. This room
+is separate from the 256 MB in which Mail reads and stores messages.
+
+When the whole message is read, Mail replaces the text only if it differs from
+the one that is already shown. The attachments keep their IDs if each of them is
+certainly the file that was listed first: the same place in the message, name,
+type, content ID, and size. If one of them differs, all attachments of the message
+get new IDs, and an old ID answers "not found". An ID never moves to another file.
+
+A message that Mail sends itself also has the `hydrationStatus` `body` until its
+copy from the server is loaded. Its `attachmentsState` is `complete` all the
+time, because Mail has the files of the draft.
+
+The hydration job of a JMAP account loads every message as a whole.
+
+### When a server cuts a part at the wrong line
+
+Boundary lines separate the parts of a message. Some servers also take a line of
+the text for a boundary when it only starts like one. The text they return then
+ends too early, and the rest can look like a part of its own, or like nothing at
+all. Some servers also count an empty part between two boundary lines in a row.
+
+Mail uses the list of parts only to find the large attachments. It fetches the
+message as it was sent, from its first to its last byte, without the content of
+the attachments above 64 KB. The same parser that reads whole messages reads this
+copy. Mail loads the whole message and shows nothing before when, outside the
+large attachments:
+
+- a line starts like a boundary and is none;
+- a boundary line is missing, is one too many, or is in another place than the
+  list says, also behind the last attachment;
+- two boundary lines follow each other with nothing or only a blank line between
+  them;
+- an attachment does not end where its announced size says, give or take 4 KB;
+- the parser finds other attachments than the list names.
+
+A harmless message with such a line also loads as a whole.
+
+Mail cannot check the content of a large attachment before it is downloaded. If
+a server overlooks a real boundary line in there, the first text can lack a part
+that stands behind this line, and the list of attachments can lack a file. This
+lasts until the whole message is loaded. Then Mail replaces the text and the list,
+and the attachments keep their IDs only if all of them are the same files. For a
+message above 128 MB, whose attachments are never loaded, it stays.
 
 ## Text missing from a complete message
 
@@ -238,6 +335,10 @@ other provider work still alternate, so those folder checks keep at least every
 other turn while the Inbox receives mail without pause. The listener's own
 minute check, polling on a server without IDLE, and announced flag changes or
 removals alone rank like any folder check.
+
+Each minute, Mail first looks into the folders of most mailboxes without the lease.
+There, only a folder that may have changed gets a folder sync, see
+[Quiet checks and write rates](mail-background-database-work.md#quiet-checks-and-write-rates).
 
 A folder sync that finds the mailbox's provider lease held does not ask again
 every few seconds. It parks with its place and rank in the line, and the release

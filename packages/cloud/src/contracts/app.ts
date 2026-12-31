@@ -1,7 +1,7 @@
 import type { Sync } from "@k2b/sync";
 import type { AppAccessRule } from "./app-access";
 import type { AppInstallable } from "./installable";
-import type { PlatformPermission } from "./platform-permission";
+import type { PlatformPermission } from "./outgoing-mail";
 import type { Role } from "./shared";
 import type { DashboardWidgetPresentation, DashboardWidgetSize, WidgetSettingsDeclaration } from "./widgets";
 

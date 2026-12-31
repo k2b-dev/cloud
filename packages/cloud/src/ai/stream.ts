@@ -9,6 +9,7 @@ import type { AiConversationWatch } from "./conversation-watchers";
 import { AI_LIVE_SNAPSHOT_INTERVAL_MS } from "./live-interval";
 import type { AiOriginViewer } from "./message-origin";
 import { latestAiNextMessage } from "./next-message-store";
+import { type AiPageReader, aiEventForPage } from "./page-view-level";
 import {
   type AiStreamEvent,
   type AiTurnSnapshot,
@@ -507,6 +508,8 @@ export const createAiConversationStreamResponse = (input: {
   subscribeAccess?: (changed: () => void, failed: () => void) => () => void;
   /** Earliest known account or credential expiry, enforced without SQL. */
   expiresAt?: number;
+  /** The page that reads, when it can be older than Core. */
+  page?: AiPageReader;
   /** A signed-in tab's watch: refreshed with each heartbeat and released when the stream ends. */
   watch?: AiConversationWatch;
 }): Response => {
@@ -611,7 +614,7 @@ export const createAiConversationStreamResponse = (input: {
               event.type === "state" && input.formerDraft
                 ? { ...event, conversation: Object.assign({}, event.conversation, { draft: await input.formerDraft() }) }
                 : event;
-            if (!(await accessCurrent()) || !enqueue(encodeSseEvent(sent))) return;
+            if (!(await accessCurrent()) || !enqueue(encodeSseEvent(input.page ? aiEventForPage(sent, input.page) : sent))) return;
           }
         } catch (error) {
           if (!liveAbort.signal.aborted) {

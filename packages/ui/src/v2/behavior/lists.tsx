@@ -37,6 +37,8 @@ export type ListboxParts = {
   Group: SlotComponent;
   GroupLabel: SlotComponent;
   Separator: SlotComponent;
+  /** With several values: the next range (Shift with an arrow or a press) starts where the focus is, not at the last choice. */
+  forgetRange: () => void;
 };
 
 /** A listbox: rows to choose from with the keyboard and the pointer, one or several. */
@@ -49,6 +51,15 @@ export function useListbox(options: () => ListboxOptions = () => ({})): ListboxP
     Group: slotComponent(handle, "group", "div"),
     GroupLabel: slotComponent(handle, "group-label", "div"),
     Separator: slotComponent(handle, "separator", "div"),
+    forgetRange: () => {
+      const { adoptValue } = handle.api.internal;
+      const value = handle.api.getValue();
+      if (!Array.isArray(value)) return;
+      // core forgets it only with another value from outside, so an empty list needs one that is not empty; nobody hears of
+      // these two
+      adoptValue(value.length ? [] : [""]);
+      adoptValue(value);
+    },
   };
 }
 

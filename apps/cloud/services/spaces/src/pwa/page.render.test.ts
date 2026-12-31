@@ -23,6 +23,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { pwaRoutes } = await import("./index");
 const { app } = await import("../config");
 const { overviewMessages } = await import("../frontend/overview-messages");
+const { workMessages } = await import("../frontend/work-messages");
 const { myTasksMessages } = await import("./messages");
 
 /** Invented demo account. */
@@ -522,5 +523,6 @@ describe("Spaces in the Cloud app", () => {
       "5 Aufgaben für dich · 1 heute",
     ]);
     expect(overviewMessages.check()).toEqual([]);
+    expect(workMessages.check()).toEqual([]);
   });
 });
