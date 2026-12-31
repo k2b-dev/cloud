@@ -113,7 +113,8 @@ suite("Venue REST access for standalone agents", () => {
         expect(moved.status).toBe(410);
         expect(await moved.json()).toMatchObject({
           code: "API_KEYS_MOVED",
-          message: expect.stringContaining(`cld service-accounts ls venue.venue ${managed.shortId}`),
+          // The command is a plugin of its own, so the message says first how to get it.
+          message: `API keys of a venue are service accounts now. Run "cld plugins install service-accounts" and then "cld service-accounts ls venue.venue ${managed.shortId}". If you choose a profile with --profile, add it to both commands.`,
         });
       }
       const unscoped = await apiAs(agent, ["openid"]);

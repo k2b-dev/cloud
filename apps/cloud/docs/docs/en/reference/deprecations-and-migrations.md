@@ -15,7 +15,7 @@ updated: 2026-12-31
 **Breaking:** The API keys of a venue are service accounts now, one for each key. The settings
 of a venue show them under **Service accounts**. `cld venue api-keys` and the routes under
 `/api/venue/venues/<id>/api-keys` are gone. An older `cld` gets `410` with the code
-`API_KEYS_MOVED` and reads which command to use.
+`API_KEYS_MOVED` and reads which commands to use.
 
 | Before | Now |
 | --- | --- |
@@ -24,6 +24,10 @@ of a venue show them under **Service accounts**. `cld venue api-keys` and the ro
 | `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes` |
 | `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
 | `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
+
+`cld service-accounts` is a plugin of its own. Install it once for each profile with
+`cld plugins install service-accounts`, which also updates an older version. If you choose a
+profile with `--profile`, add it to both commands.
 
 The new commands need the ID of the venue from `cld venue list`, not its name.
 
@@ -57,13 +61,20 @@ What else changes:
 - **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
   access. To end only the key and keep the account, use the route in the last row of the
   table. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
-- **Every key from before works on.** Venue
+- **The valid keys from before work on.** Venue
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
   its scopes. Its account keeps its ID and gets the name of the key.
-- **A service account of any kind sees the venues that are shared with it.** Before, the
-  service account of a person got `403` everywhere in Venue, and the one of a venue saw no other
-  venue. Creating a venue and taking or leaving a shift still need a person, or an API key that
+- **A key can have a new account.** If an OAuth client signs in with the same account as a key,
+  the client keeps the account with its ID, and the key gets an account of its own. The old ID
+  then no longer leads to the key. A script that stored the ID of an account finds the right one
+  by the ID of the key: `cld service-accounts ls --json` shows it in `key.id`.
+- **A service account sees the venues that are shared with it,** whoever it belongs to. Before,
+  the service account of a person got `403` everywhere in Venue, and the one of a venue saw no
+  other venue. One account is an exception:
+  [the account with which an application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in)
+  gets nothing through a share and sees only what is public.
+- **Creating a venue and taking or leaving a shift** still need a person, or an API key that
   acts for one.
 - **`GET /api/venue/venues/<id>/settings-context`** has no `apiKeys` any more, and its
   `accessEntries` leave out the service accounts of the venue itself. `GET

@@ -1027,9 +1027,13 @@ contact book, renaming, importing, or exporting a contact book, administering a
 mailbox (its settings, access, sender identities, automations, and restoring it
 after deletion), deleting or clearing a Pulse base, changing a venue's
 settings, hours, shift templates, and page sections, deleting a venue, and
-managing access in Pulse and Venue need an `admin` grant and a token
-with the `admin` scope. In Venue this holds for every service account,
-whoever it belongs to. New clients from `cld admin service-accounts create` include
+managing access in Pulse and Venue need an `admin` grant. A new API key has no
+scopes, so only the grant of its account counts. A sign-in that carries scopes,
+such as an access token of an OAuth client, has them as an upper limit on top: it
+also needs the `admin` scope. In Venue this holds for a service account whoever it
+belongs to, except for
+[the account with which an app signs in](#the-account-with-which-an-app-signs-in).
+New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
 An API key at a resource belongs to that resource and ends with it. Whether its account can
 also use other resources that somebody shares with it is

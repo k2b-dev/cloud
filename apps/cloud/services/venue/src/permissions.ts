@@ -5,7 +5,7 @@ import { resolvePublicId } from "./service/public-resources";
 
 export const venueRule = grantRule({
   name: "venue.venue",
-  // An account of an object gets here what was shared with it, like everybody else.
+  // An account of an object gets here what was shared with it. The platform keeps out the one with which an app signs in.
   binding: () => true,
   accessIds: (id) => sql`SELECT access_id FROM venue.venue_access WHERE venue_id = ${id}::uuid`,
 });

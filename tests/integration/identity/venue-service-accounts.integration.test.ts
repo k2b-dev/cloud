@@ -71,7 +71,7 @@ suiteFor(
           ARRAY(SELECT jsonb_array_elements_text(${JSON.stringify(key.scopes)}::text::jsonb)), 'active', ${manager.user.id}::uuid)`;
       tokens.push(`cld_${prefix}_${secret}`);
     }
-    if (client) await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES ('Till software', '{}', ${id}::uuid)`;
+    if (client) await sql`INSERT INTO oauth.clients (name, redirect_uris, service_account_id) VALUES (${name}, '{}', ${id}::uuid)`;
     if (entry) {
       const [access] = await sql<{ id: string }[]>`
         INSERT INTO auth.access (service_account_id, permission) VALUES (${id}::uuid, ${entry}) RETURNING id`;
@@ -110,6 +110,7 @@ suiteFor(
       withoutEntry: { name: own("Old display"), at, keys: [{ name: "Old display", scopes: ["admin"] }] },
       publicId: { name: own("Import"), at: harbour.shortId, entry: "write", keys: [{ name: "Import", scopes: ["write"] }] },
       program: { name: own("Till software"), at, entry: "write", keys: [], client: true },
+      keyAndProgram: { name: own("Shop"), at, entry: "write", keys: [{ name: "Shop", scopes: ["read"] }], client: true },
       inCapitals: { name: own("Kiosk"), at: at.toUpperCase(), entry: "read", keys: [{ name: "Kiosk", scopes: ["read"] }] },
       otherPublicId: { name: own("Elsewhere"), at: harbour.shortId.toUpperCase(), keys: [{ name: "Elsewhere", scopes: ["read"] }] },
       deletedVenue: { name: own("Forgotten"), at: GONE, keys: [{ name: "Forgotten", scopes: ["admin"] }] },
@@ -124,7 +125,7 @@ suiteFor(
     await changeOver();
   }, 120_000);
 
-  test("every key works on with the lower one of its two levels, and its account keeps its ID", async () => {
+  test("every valid key works on with the lower one of its two levels, and its account keeps its ID unless an OAuth client uses it", async () => {
     // Until Venue starts, the keys wait.
     expect(await levelOf(made.same!.tokens[0]!)).toBe(401);
     // Two containers start at the same time.
@@ -139,14 +140,21 @@ suiteFor(
       manages: "admin",
       withoutEntry: 403,
       publicId: "write",
+      keyAndProgram: "read",
       inCapitals: "read",
       otherPublicId: 401,
       deletedVenue: 401,
     });
     const listed = await api(manager.headers, "GET", accountsAt(harbour.shortId));
     expect(listed.status).toBe(200);
-    const { items } = (await listed.json()) as { items: { id: string; name: string; level: string | null }[] };
-    const byName = (left: { name: string }, right: { name: string }) => left.name.localeCompare(right.name);
+    const { items } = (await listed.json()) as { items: { id: string; name: string; level: string | null; key: { id: string } | null }[] };
+    // The client keeps the account with its ID. The key has a new one, and a script finds it by the ID of the key.
+    const [moved] = await sql<{ id: string }[]>`
+      SELECT id FROM auth.service_account_credentials WHERE token_prefix = ${made.keyAndProgram!.tokens[0]!.split("_")[1]!}`;
+    const ofKey = items.find(({ key }) => key?.id === moved!.id)!;
+    expect(ofKey.id).not.toBe(made.keyAndProgram!.id);
+    const byName = (left: { id: string; name: string }, right: { id: string; name: string }) =>
+      left.name.localeCompare(right.name) || left.id.localeCompare(right.id);
     // Everybody who sees an account reads its name, so the title of the venue does not stand in it.
     expect(items.map(({ id, name, level }) => ({ id, name, level })).sort(byName)).toEqual(
       [
@@ -159,6 +167,8 @@ suiteFor(
         { id: made.inCapitals!.id, name: "Kiosk", level: "read" },
         // An OAuth client has no key whose name could stand here.
         { id: made.program!.id, name: "API key", level: "write" },
+        { id: made.keyAndProgram!.id, name: "API key", level: "write" },
+        { id: ofKey.id, name: "Shop", level: "read" },
       ].sort(byName),
     );
   });
@@ -186,7 +196,7 @@ suiteFor(
   test("a venue that is deleted ends the accounts that it had before", async () => {
     const gone = await api(manager.headers, "DELETE", `/venues/${harbour.shortId}`);
     expect(gone.status).toBe(200);
-    for (const name of ["same", "scopeBelowEntry", "manages", "publicId", "inCapitals"])
+    for (const name of ["same", "scopeBelowEntry", "manages", "publicId", "keyAndProgram", "inCapitals"])
       expect(await levelOf(made[name]!.tokens[0]!)).toBe(401);
     expect(
       await sql`SELECT id FROM auth.service_accounts WHERE owned_by_type = 'venue.venue' AND owned_by_id = ${harbour.shortId}`,

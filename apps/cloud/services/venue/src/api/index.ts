@@ -260,7 +260,7 @@ const keysHaveMoved = (c: Context<AuthContext>) =>
     fail({
       code: "API_KEYS_MOVED",
       status: 410 as const,
-      message: `API keys of a venue are service accounts now. Update cld and run: cld service-accounts ls venue.venue ${c.req.param("id")}`,
+      message: `API keys of a venue are service accounts now. Run "cld plugins install service-accounts" and then "cld service-accounts ls venue.venue ${c.req.param("id")}". If you choose a profile with --profile, add it to both commands.`,
     }),
   );
 
