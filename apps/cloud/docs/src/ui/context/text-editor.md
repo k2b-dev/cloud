@@ -96,8 +96,11 @@ of them into another place before the rest arrives. The editor takes such parts
 out where it knows them. If it cannot place every letter, `onRecovery` receives
 the whole text, and parts of it can stay in the table. The message says so.
 
-When the text came back, Tab goes on in the table from where the cell was, so the
-next word goes into a cell. If the table is gone, Tab leads into the text.
+When the text came back, Tab and Enter go on in the table from where the cell
+was, so the next word goes into a cell. If the table is gone, these keys and the
+arrow keys lead into the text, also when another table stands next to it. Until
+the part of the editor that loads later is there, they can lead to the first cell
+of a table or to the notice.
 
 A person who had only selected the cell and types nothing gets no message.
 Letters that wait for the person's own move of a row or a column go into the

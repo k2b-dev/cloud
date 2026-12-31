@@ -594,6 +594,69 @@ test("the text of a cell comes back, and Tab goes on in the table: the next word
   }
 }, 60_000);
 
+test("somebody deletes the table of a cell, and another table stands below: the letters come back, the next key leads into the note, and the other table stays", async () => {
+  const other = "| One | Two |\n| --- | --- |\n| red | blue |\n| sun | moon |";
+  const rows = read(other);
+  for (const later of ["there", "never"] as const)
+    for (const typed of ["ab", ""])
+      for (const key of later === "there" ? ["Tab", "Enter", "ArrowDown"] : [""]) {
+        await using note = await open(start, later);
+        const { page } = note;
+        await page.evaluate((other) => window.noteHarness.peerType("After", `\n\n${other}\n\nEnd`), other);
+        await page.waitForFunction(() => window.noteHarness.text().endsWith("End"));
+        await cell(page, 1, 1).first().click();
+        await page.keyboard.type(typed);
+        await page.waitForFunction(() => window.noteHarness.sent());
+        await page.evaluate(() => window.noteHarness.peerTable("deleteTable", 0, 1));
+        await page.keyboard.type("cd");
+        await ends(page, { rows, back: `${typed}cd` });
+        if (!key) continue;
+        await page.keyboard.press(key);
+        await page.keyboard.type("next");
+        await ends(page, { rows, back: `${typed}cd` });
+        expect(await text(page)).toContain("next");
+      }
+}, 120_000);
+
+test("somebody deletes the table above while a person types in the one below: every letter stays in its cell", async () => {
+  for (const typed of ["ab", ""]) {
+    await using note = await open();
+    const { page } = note;
+    await page.evaluate(() => window.noteHarness.peerType("After", "\n\n| One | Two |\n| --- | --- |\n| red | blue |\n\nEnd"));
+    await page.waitForFunction(() => window.noteHarness.text().endsWith("End"));
+    await page.locator(".k2b-ste-table").nth(1).locator('.k2b-ste-cell[data-r="1"][data-c="1"]').click();
+    await page.keyboard.type(typed);
+    await page.evaluate(() => window.noteHarness.peerTable("deleteTable", 0, 1));
+    await page.keyboard.type("cd");
+    await ends(page, {
+      rows: [
+        ["One", "Two"],
+        ["red", `${typed}cd`],
+      ],
+      back: "",
+    });
+  }
+}, 60_000);
+
+test("somebody deletes the row of a cell, and Enter goes on one row below its place: no title changes", async () => {
+  await using note = await open();
+  const { page } = note;
+  await cell(page, 1, 1).click();
+  await page.keyboard.type("ab");
+  await page.waitForFunction(() => window.noteHarness.sent());
+  await page.evaluate(() => window.noteHarness.peerTable("deleteRow", 0, 1));
+  await page.keyboard.type("cd");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("next");
+  await ends(page, {
+    rows: changed(start, (rows) => {
+      rows.splice(1, 1);
+      rows[2]![1] = "next";
+    }),
+    back: "abcd",
+  });
+}, 60_000);
+
 test("the cell is gone and then the whole table, and the person types on: all of it comes back", async () => {
   await using note = await open();
   const { page } = note;

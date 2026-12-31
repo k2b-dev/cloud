@@ -687,25 +687,31 @@ const followTyped = (update: ViewUpdate, edit: Edit, sent: boolean): string[] =>
   return typed;
 };
 
-/** The cell that the person chose last in each editor. */
-const lastAt = new WeakMap<EditorView, Place>();
+/** The cell that the person chose last in each editor, and where its table stands. Nothing is left of a deleted one. */
+const lastAt = new WeakMap<EditorView, Spot & Range>();
 /**
- * When the cell of a person is gone, Tab goes on in the table from where it was. The notice with their text is not on this
- * way, so the next word goes into a cell. Without a table, the caret goes into the note.
+ * When the cell of a person is gone, Tab and Enter go on in the table from where it was. The notice with their text is not on
+ * this way, so the next word goes into a cell. Without the table, these keys and the arrows lead into the note, never into
+ * another table.
  */
-const keepTab = (view: EditorView, { choices, choose, currentTable, findWrap, tableHost }: TableTools) =>
+const keepKeys = (view: EditorView, { choices, choose, findWrap, tableHost, tablesIn }: TableTools) =>
   view.dom.addEventListener(
     "keydown",
     (event) => {
       const { altKey, ctrlKey, isComposing, key, metaKey, shiftKey, target } = event;
       const at = lastAt.get(view);
-      if (key !== "Tab" || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view)) return;
-      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field")) || view.state.facet(tableHost)?.tabMovesFocus?.()) return;
+      const arrow = key.startsWith("Arrow");
+      if (!(arrow || key === "Tab" || key === "Enter") || altKey || ctrlKey || metaKey || isComposing || !at || choices.has(view)) return;
+      if (!(target instanceof HTMLElement && target.matches(".k2b-ste-field"))) return;
+      if (key === "Tab" && view.state.facet(tableHost)?.tabMovesFocus?.()) return;
+      const tables = tablesIn(view.state);
+      const table = tables.find(({ from, to }) => from < at.to && at.from < to);
+      const wrap = table && findWrap(view, tables.indexOf(table));
+      if (wrap && arrow) return;
       event.preventDefault();
       event.stopPropagation();
-      const wrap = findWrap(view, at.table);
-      const table = wrap && currentTable(view, wrap);
-      if (!table) return view.focus();
+      if (!wrap) return view.focus();
+      if (key === "Enter") return choose(view, wrap, { r: at.r + 1, c: at.c });
       const columns = width(table);
       const next = Math.min(at.r * columns + at.c + (shiftKey ? -1 : 1), rowCount(table) * columns - 1);
       choose(view, wrap, { r: Math.max(0, Math.floor(next / columns)), c: Math.max(0, next) % columns });
@@ -718,10 +724,10 @@ export const followLetters = (update: ViewUpdate, tools: TableTools) => {
   const { cellDisplayMap, ChangeSet, choices, recover, tableHost, tablesIn, waits, writing } = tools;
   const { changes, startState, state, view } = update;
   const choice = choices.get(view);
-  if (choice) {
-    if (!lastAt.has(view)) keepTab(view, tools);
-    lastAt.set(view, { ...choice.a, table: choice.table });
-  }
+  const chosen = choice && tablesIn(startState)[choice.table];
+  if (chosen && !lastAt.has(view)) keepKeys(view, tools);
+  const last = chosen ? { ...choice.a, from: chosen.from, to: chosen.to } : lastAt.get(view);
+  if (last) lastAt.set(view, { ...last, from: changes.mapPos(last.from, -1), to: changes.mapPos(last.to, 1) });
   if (!update.docChanged) return takeAway(view, tools, []);
   keepField(view, tools);
   const mine = writing.has(view);

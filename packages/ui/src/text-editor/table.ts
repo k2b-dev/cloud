@@ -1447,7 +1447,8 @@ const listen = (view: EditorView, wrap: HTMLElement) => {
       return void tellCell(wrap, choice);
     }
     const choice = choices.get(view);
-    if (target !== field || writing.has(view) || view.state.readOnly) return;
+    // The element of a table that is gone can draw the next one. The letters on their way do not belong into that.
+    if (target !== field || homeless.has(field) || writing.has(view) || view.state.readOnly) return;
     // From elsewhere: back to the choice, or to the cell where the note has its caret, or to the first one.
     const hit = cellAtPos(view.state, view.state.selection.main.head);
     const caret = hit && findWrap(view, tablesIn(view.state).indexOf(hit.table)) === wrap ? hit : null;
