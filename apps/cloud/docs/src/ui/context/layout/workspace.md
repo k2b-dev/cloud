@@ -1554,6 +1554,33 @@ from before the press stays; one the press or the drag makes is cleared.
 declare function suppressTextSelection(pointerId: number): () => void;
 ```
 
+A list that sorts itself while a row is pressed moves that row away, and the
+browser sends no click: it needs press and release on the same element. Keep
+the order while a row is pressed, and let the list catch up afterwards.
+`afterPress` says when the press is over, for a mouse and for a finger, also
+when it ends as a scroll, a menu or outside the page:
+
+```tsx
+import { afterPress } from "@k2b/ui";
+
+const [pressed, setPressed] = createSignal(false);
+const shown = createMemo<readonly Row[]>((before) => (pressed() && before ? before : rows()));
+let press: AbortController | undefined;
+const hold = (event: PointerEvent) => {
+  press?.abort();
+  press = afterPress(event, () => setPressed(false));
+  setPressed(true);
+};
+onCleanup(() => press?.abort());
+
+<div onPointerDown={hold}>
+  <For each={shown()}>{(row) => <Item row={row} />}</For>
+</div>;
+```
+
+The search fields of `@k2b/ui/v2`, such as `Select` and `Lookup`, do this
+themselves.
+
 Set `controller={false}` only when a custom host installs the exported
 `installAppWorkspaceController` itself. Installing both controllers would
 register every interaction twice.
