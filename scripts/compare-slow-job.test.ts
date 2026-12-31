@@ -1,0 +1,407 @@
+import { describe, expect, test } from "bun:test";
+import { type Comparison, compare, formatReport, type Graph, parseJobLog, reachedBy, type Verdict } from "./compare-slow-job";
+import { stoppedNotice, type TestWeights } from "./run-tests";
+import { parseCutSuites } from "./test-weights";
+
+// Made-up packages: a depends on b, b on c. A test of a reads d without declaring it, and d depends on e. f has no tie to a.
+const pack = (name: string, dependsOn: string[] = [], references: string[] = []) => ({ name, dependsOn, references });
+const graph: Graph = new Map([
+  ["packages/a", pack("@x/a", ["packages/b"], ["packages/d"])],
+  ["packages/b", pack("@x/b", ["packages/c"], ["packages/f"])],
+  ["packages/c", pack("@x/c")],
+  ["packages/d", pack("@x/d", ["packages/e"])],
+  ["packages/e", pack("@x/e")],
+  ["packages/f", pack("@x/f")],
+]);
+const weights: TestWeights = { browser: {}, unit: { "@x/a one": 100, "@x/a two": 300 }, integration: {} };
+
+const head = "a".repeat(40);
+const base = "b".repeat(40);
+const tested = "c".repeat(40);
+
+/** What one test prints: its time, and for a red one the lines before and after its `(fail)`. */
+type Entry = { name: string; seconds: number; red?: { before?: string[]; after?: string[] } };
+type Job = {
+  start?: string;
+  shard?: string;
+  suites: { name: string; tests: Entry[]; summary?: string[] }[];
+  /** The time budget runs out while the last suite runs, this long after its last result. */
+  cut?: { after: number; ending?: string[] };
+  ending?: string[];
+  checkout?: string[];
+};
+
+const pullRequest = [
+  `[command]/usr/bin/git -c protocol.version=2 fetch --depth=1 origin +${tested}:refs/remotes/pull/7/merge`,
+  `HEAD is now at ccccccc Merge ${head} into ${base}`,
+];
+
+const jobLog = ({ start = "2026-12-30T03:00:00Z", shard = "4/9", suites, cut, ending, checkout = pullRequest }: Job): string => {
+  let at = Date.parse(start);
+  const lines: string[] = [];
+  const print = (...texts: string[]) => {
+    for (const text of texts) lines.push(`${new Date(at).toISOString().replace("Z", "0000Z")} ${text}`);
+  };
+  print(...checkout, `$ bun --no-env-file scripts/run-tests.ts --shard "${shard}" --workspaces all --max-minutes "20"`);
+  print(`shard ${shard}: ${suites.length} suites, about 6.7 min by scripts/test-weights.json`);
+  const began = at;
+  const failed: string[] = [];
+  for (const [index, suite] of suites.entries()) {
+    const from = at;
+    print(`=== ${suite.name} ===`, "$ bun test --timeout 30000", "##[group]src/x.test.ts:");
+    for (const { name, seconds, red } of suite.tests) {
+      at += seconds * 1000;
+      if (red) print(...(red.before ?? []), `(fail) ${name} [${(seconds * 1000).toFixed(2)}ms]`, ...(red.after ?? []));
+      else print(`(pass) ${name} [${(seconds * 1000).toFixed(2)}ms]`);
+    }
+    if (cut && index === suites.length - 1) {
+      at += cut.after * 1000;
+      print(`##[error]Time budget exhausted during ${suite.name}; stopping the suite and its descendants`);
+      at += 5000;
+      print(...(cut.ending ?? [stoppedNotice(suite.name, undefined)]), "error: test run exceeded its time budget");
+      print("##[error]Process completed with exit code 1.");
+      return lines.join("\n");
+    }
+    const reds = suite.tests.filter((entry) => entry.red);
+    if (reds.length > 0) failed.push(suite.name);
+    print(...reds.map((entry) => `(fail) ${entry.name} [${(entry.seconds * 1000).toFixed(2)}ms]`));
+    print(...(suite.summary ?? [` ${suite.tests.length - reds.length} pass`, ` ${reds.length} fail`]));
+    print(`=== ${suite.name}: ${((at - from) / 1000).toFixed(1)}s`);
+  }
+  print(`shard ${shard} took ${((at - began) / 60_000).toFixed(1)} min (limit 20 min)`);
+  if (failed.length > 0)
+    print(`Failed test suites (${failed.length}): ${failed.join(", ")}`, "##[error]Process completed with exit code 1.");
+  else if (!ending) print(`All ${suites.length} test suites passed.`);
+  print(...(ending ?? []));
+  return lines.join("\n");
+};
+
+/** Forty tests of 10 s, 20 of them in each suite, and one that usually takes 2 s. */
+const usualTests = (from: number, factor = 1): Entry[] =>
+  Array.from({ length: 20 }, (_, index) => ({ name: `case ${from + index}`, seconds: 10 * factor }));
+const limitNote = "  ^ this test timed out after 5000ms.";
+const atLimit: Entry = { name: "waits", seconds: 5, red: { after: [limitNote] } };
+const green = (start = "2026-12-30T02:00:00Z", more: Partial<Job> = {}) =>
+  jobLog({
+    start,
+    suites: [
+      { name: "@x/a one", tests: [...usualTests(0), { name: "waits", seconds: 2 }] },
+      { name: "@x/a two", tests: usualTests(20) },
+    ],
+    ...more,
+  });
+/** The same job at a third of the speed: "waits" needs 6 s and has 5 s. */
+const slow = (red: Entry = atLimit, more: Partial<Job> = {}) =>
+  jobLog({
+    suites: [
+      { name: "@x/a one", tests: [...usualTests(0, 3), red] },
+      { name: "@x/a two", tests: usualTests(20, 3) },
+    ],
+    ...more,
+  });
+
+const judge = (red: string, greens: string[], options: Partial<Pick<Comparison, "commit" | "change">> = {}) =>
+  compare({
+    commit: head,
+    red: parseJobLog(red),
+    greens: greens.map((text, index) => ({ label: `run ${index + 1}`, log: parseJobLog(text) })),
+    change: { files: ["packages/f/src/x.ts"], graph },
+    weights,
+    ...options,
+  });
+const point = (report: ReturnType<typeof compare>, title: string) => {
+  const found = report.points.find((entry) => entry.title.includes(title));
+  if (!found) throw new Error(`no point "${title}" in\n${formatReport(report)}`);
+  return found;
+};
+
+describe("a red test on a slow machine", () => {
+  test("every point is met when only its own time limit made it red", () => {
+    const report = judge(slow(), [green()]);
+    expect(report.points.map((entry) => entry.verdict)).toEqual(["met", "met", "met", "met"]);
+    expect(report.verdict).toBe("met");
+    expect(report.facts.join("\n")).toContain("Slowdown: 3.0 times in the median, 3.0 to 3.0, over the 40 tests");
+    const red = point(report, 'Only its time limit made "waits" red').details.join("\n");
+    expect(red).toContain(limitNote);
+    expect(red).toContain("2.00 s × 3.0 = 6.00 s");
+  });
+
+  test("a test that would have fit its limit at this speed is not met", () => {
+    const quick = green(undefined, {
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0), { name: "waits", seconds: 1.6 }] },
+        { name: "@x/a two", tests: usualTests(20) },
+      ],
+    });
+    const report = judge(slow(), [quick]);
+    expect(report.verdict).toBe("not met");
+    expect(point(report, '"waits"').details.at(-1)).toBe("Even this slow it should have ended within its limit.");
+  });
+
+  const closed = "error: evaluate: Target page, context or browser has been closed";
+  const late = (message: string) => ["# Unhandled error between tests", "-".repeat(31), message, "-".repeat(31)];
+  const others: [string, Entry["red"], string][] = [
+    ["an assertion", { before: ["error: expect(received).toBe(expected)", "Expected: 1"] }, "expect(received)"],
+    ["a wait of its own that ran out", { before: ["TimeoutError: waitFor: Timeout 2000ms exceeded."] }, "waitFor"],
+    ["a closed browser", { before: [closed] }, "has been closed"],
+    ["an assertion before the limit", { before: ["error: expect(received).toBe(expected)"], after: [limitNote] }, "expect(received)"],
+    ["a browser that crashed before the limit", { before: ["browser disconnected at 24 ms"], after: [limitNote] }, "disconnected"],
+    ["a late assertion", { before: ["killed 1 dangling process"], after: [limitNote, ...late("error: expect(received)")] }, "expect("],
+    ["a closed browser that Bun did not end", { after: [limitNote, ...late(closed)] }, "has been closed"],
+    ["a hook at its limit", { after: ["  ^ a beforeEach/afterEach hook timed out for this test."] }, "hook timed out"],
+    ["no reason at all", {}, "did not reach its own time limit"],
+  ];
+  test.each(others)("%s is not met", (_, red, reason) => {
+    const report = judge(slow({ ...atLimit, red }), [green()]);
+    expect(report.verdict).toBe("not met");
+    const own = point(report, '"waits"');
+    expect(own.verdict).toBe("not met");
+    expect(own.details.join("\n")).toContain(reason);
+  });
+
+  test("the browser that Bun ends at the limit is the same event, not a second error", () => {
+    const red = { before: ["killed 1 dangling process"], after: [limitNote, ...late(closed)] };
+    const summary = [" 20 pass", " 1 fail", " 1 error"];
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0, 3), { ...atLimit, red }], summary },
+        { name: "@x/a two", tests: usualTests(20, 3) },
+      ],
+    });
+    expect(judge(text, [green()]).verdict).toBe("met");
+  });
+
+  test("a test without a usual time, or with a name that is used twice, is not met", () => {
+    const unknown = judge(slow({ ...atLimit, name: "new" }), [green()]);
+    expect(point(unknown, '"new"').verdict).toBe("not met");
+    const twice = green(undefined, {
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0), { name: "waits", seconds: 2 }, { name: "waits", seconds: 4 }] },
+        { name: "@x/a two", tests: usualTests(20) },
+      ],
+    });
+    expect(point(judge(slow(), [twice]), '"waits"').verdict).toBe("not met");
+  });
+
+  test("a job that was slow only in its second half is not met, and names the quick tests", () => {
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0, 1.1), atLimit] },
+        { name: "@x/a two", tests: usualTests(20, 9) },
+      ],
+    });
+    const slowdown = point(judge(text, [green()]), "Every measured test");
+    expect(slowdown.verdict).toBe("not met");
+    expect(slowdown.details[0]).toBe('"case 0" took only 1.1 times as long: 10.0 s and 11.0 s.');
+    expect(slowdown.details).toContain("15 more took less than 3 times as long.");
+  });
+
+  test("a stretch of the job without a measured test is not met", () => {
+    const silent: Entry = { name: "brand new", seconds: 900 };
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: [...usualTests(0, 3), silent, atLimit] },
+        { name: "@x/a two", tests: usualTests(20, 3) },
+      ],
+    });
+    const slowdown = point(judge(text, [green()]), "Every measured test");
+    expect(slowdown.verdict).toBe("not met");
+    expect(slowdown.details.join("\n")).toContain("No measured test ended between");
+  });
+
+  test("fewer than 20 tests give no answer", () => {
+    const few = (factor: number, waits: Entry, start?: string) =>
+      jobLog({ start, suites: [{ name: "@x/a one", tests: [...usualTests(0, factor).slice(0, 19), waits] }] });
+    const waits: Entry = { name: "waits", seconds: 0.1 };
+    const report = judge(few(3, atLimit), [few(1, waits, "2026-12-30T02:00:00Z")]);
+    expect(report.verdict).toBe("no answer");
+    expect(point(report, "Every measured test").details[0]).toContain("Only 19 tests can be compared");
+  });
+});
+
+describe("something red beside the tests", () => {
+  const cases: [string, string[]][] = [
+    ["an error between two tests", ["# Unhandled error between tests", "-".repeat(31), "error: lost", "-".repeat(31)]],
+    ["a crash", ["panic(main thread): Segmentation fault at address 0x0"]],
+    ["a suite that a signal ended", ['error: script "test:part:one" was terminated by signal SIGKILL (Forced quit)']],
+  ];
+  test.each(cases)("%s is not met", (_, lines) => {
+    const own = lines.map((line) => line).join("\n");
+    const text = slow().replace(/^(.*Z) =+ @x\/a two ===$/m, (line, stamp: string) => `${line}\n${own.replace(/^/gm, `${stamp} `)}`);
+    const report = judge(text, [green()]);
+    expect(point(report, "Nothing is red beside").verdict).toBe("not met");
+    expect(report.verdict).toBe("not met");
+  });
+
+  test("a suite that failed without a red test is not met", () => {
+    const text = slow().replace("Failed test suites (1): @x/a one", "Failed test suites (2): @x/a one, @x/a two");
+    expect(point(judge(text, [green()]), "Nothing is red beside").details).toEqual(["The suite @x/a two failed without a red test."]);
+  });
+
+  test("a second failed step is not met", () => {
+    const text = `${slow()}\n2026-12-30T03:30:00.0000000Z ##[error]Process completed with exit code 1.`;
+    expect(point(judge(text, [green()]), "Nothing is red beside").verdict).toBe("not met");
+  });
+
+  test("a count of failures that the log does not show is not met", () => {
+    const text = slow().replace(" 0 fail", " 1 fail");
+    expect(point(judge(text, [green()]), "Nothing is red beside").verdict).toBe("not met");
+  });
+});
+
+describe("the change", () => {
+  const reached: [string, string, string | undefined][] = [
+    ["the own package", "packages/a/README.md", "is its own package"],
+    ["a dependency", "packages/b/src/x.ts", "is a dependency of its package"],
+    ["a dependency over two steps", "packages/c/src/x.ts", "is a dependency of packages/b"],
+    ["a package that is read without a declared dependency", "packages/d/x.ts", "without a declared dependency"],
+    ["a dependency of a package that is only read", "packages/e/x.ts", "is a dependency of packages/d"],
+    ["a file outside every package", "bun.lock", "outside every package"],
+    ["a package without a tie", "packages/f/src/x.ts", undefined],
+    ["a release entry", ".changeset/quiet-cat.md", undefined],
+    ["the plan of the shards", "scripts/test-weights.json", undefined],
+  ];
+  test.each(reached)("%s", (_, file, reason) => {
+    const how = reachedBy("@x/a one", [file], graph);
+    if (reason === undefined) expect(how).toBeUndefined();
+    else expect(how).toContain(reason);
+    const report = judge(slow(), [green()], { change: { files: [file], graph } });
+    expect(report.verdict).toBe(reason === undefined ? "met" : "not met");
+  });
+
+  test("a suite of the workspace root can read every file", () => {
+    expect(reachedBy("workspace root scripts", [".changeset/quiet-cat.md"], graph)).toContain("belongs to no package");
+  });
+
+  test("a change that is not known gives no answer", () => {
+    expect(judge(slow(), [green()], { change: "The commit cannot be read." }).verdict).toBe("no answer");
+  });
+
+  test("the log names what the change is measured against, also in the merge queue", () => {
+    expect(parseJobLog(slow())).toMatchObject({ head, base, tested });
+    const queue = [`[command]/usr/bin/git fetch origin +${tested}:refs/remotes/origin/gh-readonly-queue/line/x/pr-7-${base}`];
+    expect(parseJobLog(slow(atLimit, { checkout: queue }))).toMatchObject({ base, tested });
+  });
+});
+
+describe("logs that cannot be used", () => {
+  const unusable: [string, () => ReturnType<typeof judge>, string][] = [
+    ["a red log that is cut off", () => judge(slow().split("\n").slice(0, 30).join("\n"), [green()]), "cut off"],
+    ["a red log of another commit", () => judge(slow(), [green()], { commit: "d".repeat(40) }), "another commit"],
+    [
+      "a red log without a commit",
+      () => judge(slow(atLimit, { checkout: ["HEAD is now somewhere"] }), [green()]),
+      "does not name its commit",
+    ],
+    ["a red log without times", () => judge(slow().replace(/ \[[\d.]+ms\]/g, ""), [green()]), "no times"],
+    ["a green log instead of the red one", () => judge(green(), [green()]), "nothing to compare"],
+  ];
+  test.each(unusable)("%s gives no answer", (_, run, reason) => {
+    const report = run();
+    expect(report.verdict).toBe("no answer");
+    expect(formatReport(report)).toContain(reason);
+  });
+
+  const left: [string, string, string][] = [
+    ["of another day", green("2026-12-29T02:00:00Z"), "another day, 2026-12-29"],
+    ["of another cut", green(undefined, { shard: "4/10" }), "cut in another way"],
+    ["of another part", green(undefined, { shard: "5/9" }), "cut in another way"],
+    ["that is cut off", green().split("\n").slice(0, -1).join("\n"), "not green, or its log is cut off"],
+    ["that is red", slow(), "not green"],
+  ];
+  test.each(left)("a green run %s does not count", (_, text, reason) => {
+    const report = judge(slow(), [text]);
+    expect(report.verdict).toBe("no answer");
+    expect(report.facts[0]).toContain(reason);
+  });
+});
+
+describe("a job that reached its limit", () => {
+  // Five times slower: 100 s for each ten tests, so the second suite is cut after 1,150 s.
+  const cutJob = (after = 40, ending?: string[]) =>
+    jobLog({
+      suites: [
+        { name: "@x/a one", tests: usualTests(0, 4) },
+        { name: "@x/a two", tests: usualTests(20, 4).slice(0, 9) },
+      ],
+      cut: { after, ending },
+    });
+  const usual = (start: string, shard?: string) =>
+    jobLog({
+      start,
+      shard,
+      suites: [
+        { name: "@x/a one", tests: usualTests(0) },
+        { name: "@x/a two", tests: usualTests(20) },
+      ],
+    });
+  const greens = [usual("2026-12-30T01:00:00Z"), usual("2026-12-30T02:00:00Z")];
+  const lostTitle = "Without the lost time";
+
+  test("two green runs show the lost time, and the stopped test is no red one", () => {
+    const report = judge(cutJob(30), greens);
+    expect(report.verdict).toBe("met");
+    const details = point(report, lostTitle).details.join("\n");
+    expect(details).toContain("median of 2 green runs");
+    expect(details).toContain("@x/a one, the whole suite: 800 s, usually 200 s, lost 600 s.");
+    expect(details).toContain("@x/a two, its 9 tests that passed in both: 360 s, usually 90 s, lost 270 s.");
+    expect(details).toContain("The usual job takes 6.7 min. With the lost 14.5 min that is 21.2 min, more than 20 min.");
+    expect(point(report, "stopped").details[0]).toContain('it was "case 29". It had run for 35.0 s; usually it is done after 10.0 s.');
+  });
+
+  test("one green run is not enough, and neither is the same run twice", () => {
+    expect(point(judge(cutJob(30), greens.slice(0, 1)), lostTitle).verdict).toBe("no answer");
+    expect(point(judge(cutJob(30), [greens[0]!, greens[0]!]), lostTitle).verdict).toBe("no answer");
+  });
+
+  test("the weights count when a green run of the day shows a new cut", () => {
+    const report = judge(cutJob(30), [greens[0]!, usual("2026-12-30T02:00:00Z", "4/10")]);
+    const lost = point(report, lostTitle);
+    expect(lost.verdict).toBe("met");
+    expect(lost.details[0]).toContain("weight in scripts/test-weights.json: run 2 shows");
+    expect(lost.details).toContain("@x/a one, the whole suite: 800 s, usually 100 s, lost 700 s.");
+  });
+
+  test("a suite that the change can reach does not count", () => {
+    const report = judge(cutJob(30), greens, { change: { files: ["packages/c/src/x.ts"], graph } });
+    const lost = point(report, lostTitle);
+    expect(lost.verdict).toBe("not met");
+    expect(lost.details.join("\n")).toContain("@x/a one: not counted.");
+    expect(lost.details.at(-1)).toContain("With the lost 0.0 min");
+  });
+
+  test("too little lost time is not met", () => {
+    const text = jobLog({
+      suites: [
+        { name: "@x/a one", tests: usualTests(0, 1.2) },
+        { name: "@x/a two", tests: usualTests(20, 1.2) },
+      ],
+      cut: { after: 1 },
+    });
+    expect(point(judge(text, greens), lostTitle).verdict).toBe("not met");
+  });
+
+  const stopped: [string, string, Verdict][] = [
+    ["a test that ran longer than the machine explains", cutJob(60), "not met"],
+    ["a log that does not say what was stopped", cutJob(30, []), "not met"],
+  ];
+  test.each(stopped)("%s: %#", (_, text, verdict) => {
+    expect(point(judge(text, greens), "The test that was stopped").verdict).toBe(verdict);
+  });
+
+  test("a suite that crashed after its time was up is not stopped", () => {
+    const report = judge(cutJob(30, [stoppedNotice("@x/a two", 134)]), greens);
+    expect(report.verdict).toBe("not met");
+    expect(point(report, "Nothing is red beside").details).toContain("The suite @x/a two failed without a red test.");
+  });
+
+  test("a test that failed before the end stays red", () => {
+    const late = ["error: expect(received).toBe(expected)", "(fail) case 29 [31000.00ms]", stoppedNotice("@x/a two", undefined)];
+    const report = judge(cutJob(30, late), greens);
+    expect(point(report, '"case 29"').verdict).toBe("not met");
+  });
+
+  test("the weights still read what a stopped suite ran", () => {
+    expect(parseCutSuites(cutJob(30)).get("@x/a two")).toBe(390);
+  });
+});

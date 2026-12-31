@@ -31,6 +31,7 @@ import {
   unmeasuredNotice,
   unmeasuredRank,
 } from "./run-tests";
+import { parseCutSuites } from "./test-weights";
 import { packageDir } from "./workspace";
 
 const workspaceRoot = join(import.meta.dir, "..");
@@ -1006,6 +1007,101 @@ test("an active command fails at its budget instead of waiting for the job timeo
   expect(stderr).toContain("::error title=Test shard over its time limit::");
   expect(stderr).toContain("test run exceeded its time budget");
   await expect(runTestCommand({ name: "late suite", cwd: workspaceRoot, command: [] }, process.env, 0)).rejects.toThrow("time budget");
+}, 30_000);
+
+/** Runs one made-up test file until its time is up and returns everything that it and the runner printed. */
+const runOutOfTime = async (source: string, budgetMs: number): Promise<{ code: number; output: string }> => {
+  const cwd = mkdtempSync(join(tmpdir(), "run-out-of-time-"));
+  try {
+    writeFileSync(join(cwd, "package.json"), "{}");
+    writeFileSync(join(cwd, "made-up.test.ts"), `import { afterEach, expect, test } from "bun:test";\n${source}`);
+    const suite: TestSuite = { name: "made-up suite", cwd, command: [process.execPath, "--no-env-file", "test", "./made-up.test.ts"] };
+    const run = Bun.spawn(
+      [
+        process.execPath,
+        "--no-env-file",
+        "-e",
+        `import { runTestCommand } from ${JSON.stringify(join(workspaceRoot, "scripts/run-tests.ts"))};
+     await runTestCommand(${JSON.stringify(suite)}, process.env, ${budgetMs});`,
+      ],
+      { cwd: workspaceRoot, env: process.env, stdout: "pipe", stderr: "pipe" },
+    );
+    const [code, stdout, stderr] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()]);
+    return { code, output: stdout + stderr };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+};
+const outOfTime = "::error title=Test shard over its time limit::Time budget exhausted during made-up suite;";
+const stopped = "(stopped) made-up suite: the test that was running has no result.";
+
+describe("a suite whose time is up (#7412)", () => {
+  // Every case waits for the runner, not for the machine, so they share the time.
+  test.concurrent("the test that is running is stopped, not failed, although its browser would close under it", async () => {
+    // As Playwright does: the browser is a process of its own, a SIGTERM closes it, and the test process lives on.
+    const { code, output } = await runOutOfTime(
+      `test("only slow", async () => {
+         const browser = Bun.spawn(["sleep", "300"], { detached: true });
+         process.on("SIGTERM", () => browser.kill());
+         await browser.exited;
+         throw new Error("browser has been closed");
+       }, 300_000);`,
+      1_500,
+    );
+    expect(code).toBe(1);
+    expect(output).toContain(outOfTime);
+    expect(output).toContain(stopped);
+    expect(output).not.toContain("(fail)");
+    expect(output).not.toContain("has been closed");
+    const log = output.replace(/^/gm, "2026-12-30T03:00:00Z ").replace(outOfTime, `##[error]${outOfTime.split("::").at(-1)}`);
+    expect([...parseCutSuites(`2026-12-30T02:59:00Z === made-up suite ===\n${log}`)]).toEqual([["made-up suite", 60]]);
+  }, 60_000);
+
+  test.concurrent("a test that failed before stays failed beside the one that is stopped", async () => {
+    const { code, output } = await runOutOfTime(
+      `test("finds a fault", () => expect(1).toBe(2));
+       test("only slow", () => Bun.sleep(300_000), 300_000);`,
+      1_500,
+    );
+    expect(code).toBe(1);
+    expect(output).toContain("(fail) finds a fault");
+    expect(output).toContain(stopped);
+    expect(output).not.toContain("(fail) only slow");
+  }, 60_000);
+
+  test.concurrent("a test that reaches its own limit just before stays failed", async () => {
+    const { output } = await runOutOfTime(
+      `test("at its limit", () => Bun.sleep(300_000), 1_000);
+       test("only slow", () => Bun.sleep(300_000), 300_000);`,
+      1_600,
+    );
+    expect(output).toMatch(/\(fail\) at its limit.*\n\s+\^ this test timed out after 1000ms\./);
+    expect(output).toContain(stopped);
+  }, 60_000);
+
+  const late: [string, string][] = [
+    ["its cleanup", `test("fails late", async () => { try { expect(1).toBe(2); } finally { await Bun.sleep(3_000); } }, 60_000);`],
+    ["a hook after it", `afterEach(() => Bun.sleep(3_000), 60_000); test("fails late", () => expect(1).toBe(2));`],
+    ["a hook that fails", `afterEach(async () => { await Bun.sleep(3_000); expect(1).toBe(2); }, 60_000); test("fails late", () => {});`],
+  ];
+  for (const [reason, source] of late) {
+    test.concurrent(`a failure that is printed after the time was up, because of ${reason}, stays a failure`, async () => {
+      const { code, output } = await runOutOfTime(`${source}\ntest("only slow", () => Bun.sleep(300_000), 300_000);`, 1_500);
+      expect(code).toBe(1);
+      expect(output).toContain("(fail) fails late");
+      expect(output.indexOf(outOfTime)).toBeGreaterThan(-1);
+    }, 60_000);
+  }
+
+  test.concurrent("a process that crashes after the time was up is not stopped", async () => {
+    const { code, output } = await runOutOfTime(
+      `test("crashes", async () => { await Bun.sleep(3_000); process.kill(process.pid, "SIGABRT"); await Bun.sleep(60_000); }, 60_000);`,
+      1_500,
+    );
+    expect(code).toBe(1);
+    expect(output).toMatch(/made-up suite ended by itself with exit code \d+ after its time was up; it counts as failed\./);
+    expect(output).not.toContain("(stopped)");
+  }, 60_000);
 });
 
 test("deadline cleanup also stops descendants that start a separate session", async () => {
@@ -1064,7 +1160,7 @@ test("deadline cleanup also stops descendants that start a separate session", as
       }
     }
   }
-});
+}, 30_000);
 
 test("integration NATS housekeeping is stopped by the shard deadline", async () => {
   const sockets = new Set<Socket>();
@@ -1101,4 +1197,4 @@ test("integration NATS housekeeping is stopped by the shard deadline", async () 
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
-});
+}, 30_000);

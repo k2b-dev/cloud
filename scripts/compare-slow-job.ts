@@ -1,0 +1,698 @@
+/**
+ * Compares the log of a red test job with green runs of the same job and says whether only the machine was too slow.
+ *
+ *   bun scripts/compare-slow-job.ts --commit <sha> --red <log> --green <log> [<log>...]
+ *
+ * It prints each point of "When a job may be started again" (contributing/testing-ci.md) with its numbers, for the
+ * comment in #6685. A person decides: nothing is started and nothing is written on GitHub.
+ *
+ * A point that the logs do not show is not met. A test that found a real fault must never come out as met, so every
+ * doubt ends as "not met" or "no answer".
+ */
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { workspaceGraph } from "./affected-workspaces";
+import { median, stoppedNotice, type TestWeights } from "./run-tests";
+import { readJobLog } from "./test-weights";
+import { workspaceRoot } from "./workspace";
+
+/** Shorter tests measure the timer and the garbage collector more than the machine. */
+const measuredMs = 200;
+/** The machine has to be at least this many times slower in every measured test. */
+const leastSlowdown = 3;
+/** With 20 tests the true median lies between the 6th and the 15th value in 95 of 100 cases; with fewer, chance decides. */
+const leastTests = 20;
+/** A stopped test that had run for less than this shows nothing. */
+const stoppedNoiseMs = 1_000;
+
+type Result = { suite: string; file: string; name: string; status: "pass" | "fail"; ms: number; at: number };
+/** A red test with its own time limit, if it reached that, and every other error that belongs to it. */
+type RedTest = Result & { line: string; limit?: { ms: number; line: string }; errors: string[]; browserKilled: boolean };
+type Suite = { name: string; at: number; seconds?: number; fails: number; errors: number; followUps: number };
+
+export type JobLog = {
+  /** The commit that the job checked out, and for a pull request its head. */
+  tested?: string;
+  head?: string;
+  /** What the change is measured against: the base of the pull request or of the entry in the merge queue. */
+  base?: string;
+  /** The arguments of the runner without the shard, and the shard. */
+  selection?: string;
+  shard?: { index: number; total: number };
+  planned?: { suites: number; minutes: number };
+  limitMinutes?: number;
+  minutes?: number;
+  suites: Suite[];
+  results: Result[];
+  red: RedTest[];
+  /** The time budget ran out: during which suite, when, and when the runner stopped it. */
+  budget?: { suite: string; at: number; stoppedAt?: number; endedItself: boolean };
+  /** Red things that belong to no test: a crash, a suite that failed without a red test, another failed step. */
+  others: string[];
+  green: boolean;
+  complete: boolean;
+};
+
+const resultLine = /^\((pass|fail|skip|todo)\) (.+?)(?: \[([\d.]+)ms\])?$/;
+const errorHead = /^(?:[\w.]*(?:Error|Exception)|error|panic)\b/;
+/** Deliberately wide: a harmless line that matches only costs a second start. */
+const suspicious = /\berror\b|\w+Error\b|exception|panic|crash|has been closed|disconnect|\bsignal\b|abort/i;
+const crash = /^panic\b|Bun has crashed|Segmentation fault|core dumped|terminated by signal/i;
+
+/** Reads what GitHub logged for one job of `scripts/run-tests.ts`. */
+export const parseJobLog = (text: string): JobLog => {
+  const job: JobLog = { suites: [], results: [], red: [], others: [], green: false, complete: false };
+  // Lines without a time continue an annotation, which repeats what the test already printed.
+  const lines = text.split(/\r?\n/).flatMap((raw) => {
+    const match = /^\uFEFF?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) ?(.*)$/.exec(raw);
+    return match ? [{ at: Date.parse(match[1]!), text: match[2]!.replace(/\u001B\[[0-9;]*m/g, ""), raw }] : [];
+  });
+  let running = false;
+  let ended = false;
+  let file = "";
+  /** Suspicious lines since the last result: they belong to the test that comes next. */
+  let doubts: string[] = [];
+  let browserKilled = false;
+  let last: RedTest | undefined;
+  const failedSuites = new Set<string>();
+  const seen = new Set<string>();
+
+  for (let index = 0; index < lines.length; index += 1) {
+    const { at, text: line, raw } = lines[index]!;
+    const suite = job.suites.at(-1);
+
+    const fetched = /\bfetch .*\+([0-9a-f]{40}):refs\/remotes\/(\S+)/.exec(line);
+    if (fetched && !running) {
+      job.tested = fetched[1];
+      // The name of a queue entry ends with the commit that it was built on.
+      job.base = /gh-readonly-queue\/.+\/pr-\d+-([0-9a-f]{40})/.exec(fetched[2]!)?.[1];
+      continue;
+    }
+    const merged = /^HEAD is now at [0-9a-f]+ Merge ([0-9a-f]{40}) into ([0-9a-f]{40})/.exec(line);
+    if (merged && !running) {
+      job.head = merged[1];
+      job.base = merged[2];
+      continue;
+    }
+    const exit = /^##\[error\]Process completed with exit code (\d+)/.exec(line);
+    if (exit) {
+      if (running && !ended) {
+        ended = true;
+        continue;
+      }
+      job.others.push(raw);
+      continue;
+    }
+    const command = /^\$ bun --no-env-file scripts\/run-tests\.ts (.+)$/.exec(line);
+    if (command && !running) {
+      running = true;
+      const args = command[1]!.replaceAll('"', "");
+      const shard = /--shard (\d+)\/(\d+)/.exec(args);
+      if (shard) job.shard = { index: Number(shard[1]), total: Number(shard[2]) };
+      job.selection = args.replace(/\s*--shard \S+/, "").trim();
+      const limit = /--max-minutes (\d+(?:\.\d+)?)/.exec(args);
+      if (limit) job.limitMinutes = Number(limit[1]);
+      continue;
+    }
+    if (!running || ended) continue;
+
+    const plan = /^shard \d+\/\d+: (\d+) suites, about ([\d.]+) min/.exec(line);
+    if (plan) job.planned = { suites: Number(plan[1]), minutes: Number(plan[2]) };
+    const took = /^shard \d+\/\d+ took ([\d.]+) min/.exec(line);
+    if (took) {
+      job.minutes = Number(took[1]);
+      job.complete = true;
+    }
+    if (/^All \d+ test suites passed\.$/.test(line)) job.green = true;
+    if (/^error: test run exceeded its time budget/.test(line)) job.complete = true;
+    const failed = /^Failed test suites \(\d+\): (.+)$/.exec(line);
+    if (failed) for (const name of failed[1]!.split(", ")) failedSuites.add(name);
+
+    const start = /^=== (.+) ===$/.exec(line);
+    const end = /^=== (.+): (\d+(?:\.\d+)?)s$/.exec(line);
+    if (start || end) {
+      if (start) job.suites.push({ name: start[1]!, at, fails: 0, errors: 0, followUps: 0 });
+      else if (suite && suite.name === end![1]) suite.seconds = Number(end![2]);
+      file = "";
+      doubts = [];
+      browserKilled = false;
+      last = undefined;
+      continue;
+    }
+    if (suite && line.startsWith(`##[error]Time budget exhausted during ${suite.name};`)) {
+      job.budget = { suite: suite.name, at, endedItself: false };
+      continue;
+    }
+    if (job.budget && line === stoppedNotice(job.budget.suite, undefined)) {
+      job.budget.stoppedAt = at;
+      continue;
+    }
+    const itself = / ended by itself with exit code (\d+) after its time was up/.exec(line);
+    if (job.budget && itself && line === stoppedNotice(job.budget.suite, Number(itself[1]))) {
+      job.budget.endedItself = true;
+      if (itself[1] !== "0") failedSuites.add(job.budget.suite);
+      if (Number(itself[1]) > 1) job.others.push(raw);
+      continue;
+    }
+    if (crash.test(line) || /^error: script ".+" exited with code (?!1$)\d+$/.test(line)) job.others.push(raw);
+    if (!suite) continue;
+
+    const group = /^##\[group\](\S+):$/.exec(line);
+    if (group) {
+      file = group[1]!;
+      last = undefined;
+      continue;
+    }
+    if (line.startsWith("##[")) continue;
+    const fails = /^ (\d+) fail$/.exec(line);
+    if (fails) suite.fails += Number(fails[1]);
+    const errors = /^ (\d+) errors?$/.exec(line);
+    if (errors) suite.errors += Number(errors[1]);
+
+    if (line === "# Unhandled error between tests") {
+      const block: string[] = [];
+      let rules = 0;
+      while (rules < 2 && index + 1 < lines.length) {
+        index += 1;
+        if (/^-{10,}$/.test(lines[index]!.text)) rules += 1;
+        else block.push(lines[index]!.text);
+      }
+      const heads = block.filter((entry) => errorHead.test(entry));
+      // Bun ends the browser of a test that reached its limit. The step that the test was waiting for then fails, which is
+      // the same event a second time. Only this exact form counts as that; every other late error is one of its own.
+      const consequence =
+        rules === 2 && last?.limit && last.browserKilled && heads.length > 0 && heads.every((head) => /has been closed\b/.test(head));
+      if (consequence) suite.followUps += 1;
+      else if (last) last.errors.push(heads[0] ?? line);
+      else job.others.push(`${raw}: ${heads[0] ?? "without a message"}`);
+      continue;
+    }
+
+    const result = resultLine.exec(line);
+    if (!result) {
+      const note = /^\s+\^ (.+)$/.exec(line);
+      const limit = note ? /^this test timed out after (\d+)ms\.$/.exec(note[1]!) : undefined;
+      if (last && note) {
+        if (limit && !last.limit) last.limit = { ms: Number(limit[1]), line: raw };
+        else last.errors.push(note[1]!);
+      } else if (/^killed \d+ dangling process/.test(line)) browserKilled = true;
+      else if (suspicious.test(line) && !line.startsWith("$ ")) doubts.push(line);
+      continue;
+    }
+    const status = result[1]!;
+    const ms = Number(result[3] ?? 0);
+    last = undefined;
+    if (status === "pass") job.results.push({ suite: suite.name, file, name: result[2]!, status, ms, at });
+    if (status === "fail") {
+      // Bun lists the failed tests of a suite once more at its end.
+      const repeated = `${suite.name}\n${line}`;
+      if (!seen.has(repeated)) {
+        seen.add(repeated);
+        last = { suite: suite.name, file, name: result[2]!, status, ms, at, line: raw, errors: doubts, browserKilled };
+        job.red.push(last);
+        job.results.push(last);
+      }
+    }
+    doubts = [];
+    browserKilled = false;
+  }
+  // The job reported its end only when the step ended too.
+  job.complete &&= job.green || ended;
+
+  for (const name of failedSuites) {
+    if (!job.red.some((test) => test.suite === name)) job.others.push(`The suite ${name} failed without a red test.`);
+  }
+  for (const suite of job.suites) {
+    const tests = job.red.filter((test) => test.suite === suite.name);
+    if (suite.seconds === undefined) continue;
+    if (suite.fails !== tests.length)
+      job.others.push(`The suite ${suite.name} counts ${suite.fails} failed tests, but ${tests.length} are in the log.`);
+    const known = suite.followUps + tests.filter((test) => test.errors.length > 0).length;
+    if (suite.errors > known) job.others.push(`The suite ${suite.name} counts ${suite.errors} errors beside its tests.`);
+  }
+  return job;
+};
+
+export type Graph = ReturnType<typeof workspaceGraph>;
+
+/** Files outside every package that no test of a package can notice: a release entry, and the plan of the shards. */
+const unread = /^(?:\.changeset\/[^/]+\.md|scripts\/test-weights\.json)$/;
+
+/**
+ * How the change reaches a suite, or `undefined` when it cannot: the suite's own package, what that package depends on over
+ * any number of steps, and what its source reads without declaring it (`references`), again with everything below. The
+ * references of a dependency stay out, as in the selection of CI: they are mostly files that its own tests read.
+ */
+export const reachedBy = (suite: string, changed: readonly string[], graph: Graph): string | undefined => {
+  const files = changed.filter((file) => !unread.test(file));
+  const own = [...graph]
+    .filter(([, { name }]) => suite === name || suite.startsWith(`${name} `))
+    .toSorted(([, a], [, b]) => b.name.length - a.name.length)[0]?.[0];
+  if (!own) return changed.length > 0 ? `${suite} belongs to no package, so it can read every file` : undefined;
+  const dirs = [...graph.keys()].toSorted((a, b) => b.length - a.length);
+  const reached = new Map([[own, "is its own package"]]);
+  const add = (dir: string, how: string) => {
+    if (reached.has(dir)) return;
+    reached.set(dir, how);
+    for (const target of graph.get(dir)?.dependsOn ?? []) add(target, `is a dependency of ${dir}`);
+  };
+  for (const target of graph.get(own)!.dependsOn) add(target, "is a dependency of its package");
+  for (const target of graph.get(own)!.references) add(target, "is read by its package without a declared dependency");
+  for (const file of files) {
+    const dir = dirs.find((candidate) => file.startsWith(`${candidate}/`));
+    if (!dir) return `${file} lies outside every package, so it can reach each of them`;
+    const how = reached.get(dir);
+    if (how) return `${file} is changed, and ${dir} ${how}`;
+  }
+  return undefined;
+};
+
+export type Verdict = "met" | "not met" | "no answer";
+export type Point = { verdict: Verdict; title: string; details: string[] };
+export type Report = { verdict: Verdict; facts: string[]; points: Point[] };
+
+export type Comparison = {
+  commit: string;
+  red: JobLog;
+  greens: { label: string; log: JobLog }[];
+  /** The changed files and the packages of the tested commit; a text says why they are not known. */
+  change: { files: string[]; graph: Graph } | string;
+  weights: TestWeights;
+};
+
+const key = (result: Pick<Result, "suite" | "file" | "name">) => `${result.suite}\n${result.file}\n${result.name}`;
+const seconds = (ms: number) => `${(ms / 1000).toFixed(ms < 9_950 ? 2 : 1)} s`;
+const times = (factor: number) => factor.toFixed(1);
+const clock = (at: number) => new Date(at).toISOString().slice(11, 19);
+const day = (log: JobLog) => (log.suites[0] ? new Date(log.suites[0].at).toISOString().slice(0, 10) : "");
+
+/** Tests that passed, by suite, file and name. A name that a file uses twice cannot be told apart, so it is left out. */
+const passedTests = (log: JobLog): Map<string, Result> => {
+  const passed = new Map<string, Result>();
+  const names = new Set<string>();
+  for (const result of log.results) {
+    if (names.has(key(result))) passed.delete(key(result));
+    else if (result.status === "pass") passed.set(key(result), result);
+    names.add(key(result));
+  }
+  return passed;
+};
+
+/** Whether both jobs planned the same suites. The red one may have ended before it reached the last of them. */
+const sameCut = (red: JobLog, green: JobLog) =>
+  red.selection === green.selection &&
+  red.shard?.index === green.shard?.index &&
+  red.shard?.total === green.shard?.total &&
+  red.planned?.suites === green.planned?.suites &&
+  red.suites.every((suite, index) => suite.name === green.suites[index]?.name);
+
+/** Judges the red job. It never says "met" for something that the logs do not show. */
+export const compare = ({ commit, red, greens, change, weights }: Comparison): Report => {
+  const facts: string[] = [];
+  const points: Point[] = [];
+  const report = (): Report => {
+    const verdicts = points.map((point) => point.verdict);
+    const verdict = verdicts.includes("not met") ? "not met" : verdicts.includes("no answer") || points.length === 0 ? "no answer" : "met";
+    return { verdict, facts, points };
+  };
+  const unusable = (title: string): Report => {
+    points.push({ verdict: "no answer", title, details: [] });
+    return report();
+  };
+
+  if (red.green) return unusable("The job is green, so there is nothing to compare.");
+  if (!red.complete) return unusable("The log of the red job is cut off: it does not hold the end of the test run.");
+  if (!red.tested) return unusable("The log of the red job does not name its commit.");
+  if (![red.head, red.tested].some((sha) => sha?.startsWith(commit)))
+    return unusable(`The log of the red job belongs to another commit: ${red.head ?? red.tested}.`);
+  if (!red.results.some((result) => result.ms > 0) || red.limitMinutes === undefined || !red.shard)
+    return unusable("The log of the red job holds no times of tests.");
+
+  // Which green runs count.
+  const usable: { label: string; log: JobLog; passed: Map<string, Result> }[] = [];
+  let newCut: string | undefined;
+  const starts = new Set<number>();
+  for (const { label, log } of greens) {
+    const began = log.suites[0]?.at ?? 0;
+    const reason = !log.green
+      ? "it is not green, or its log is cut off"
+      : !log.results.some((result) => result.ms > 0)
+        ? "it holds no times of tests"
+        : day(log) !== day(red)
+          ? `it is of another day, ${day(log)}`
+          : starts.has(began)
+            ? "it is the same run a second time"
+            : !sameCut(red, log)
+              ? "its parts were cut in another way, or it is another job"
+              : undefined;
+    starts.add(began);
+    if (!reason) usable.push({ label, log, passed: passedTests(log) });
+    else {
+      facts.push(`Left out ${label}: ${reason}.`);
+      if (
+        log.green &&
+        day(log) === day(red) &&
+        log.selection === red.selection &&
+        log.shard?.index === red.shard.index &&
+        !sameCut(red, log)
+      )
+        newCut = label;
+    }
+  }
+  facts.push(
+    `Red job: shard ${red.shard.index}/${red.shard.total} (${red.selection}), commit ${red.head ?? red.tested}, ${day(red)}, first suite at ${clock(red.suites[0]!.at)} UTC.`,
+    ...usable.map(
+      ({ label, log }) =>
+        `Green run ${label}: commit ${log.head ?? log.tested}, first suite at ${clock(log.suites[0]!.at)} UTC, ${log.minutes} min.`,
+    ),
+  );
+
+  const usualMs = (test: Pick<Result, "suite" | "file" | "name">): number | undefined => {
+    const found = usable.flatMap(({ passed }) => passed.get(key(test))?.ms ?? []);
+    return found.length > 0 ? median(found) : undefined;
+  };
+
+  // The slowdown of the job.
+  const pairs = [...passedTests(red).values()].flatMap((test) => {
+    const usual = usualMs(test);
+    return usual !== undefined && usual >= measuredMs ? [{ test, usual, factor: test.ms / usual }] : [];
+  });
+  const enough = pairs.length >= leastTests;
+  const slowdown = enough ? median(pairs.map((pair) => pair.factor)) : undefined;
+  const slowest = enough ? Math.max(...pairs.map((pair) => pair.factor)) : undefined;
+  const began = red.suites[0]!.at;
+  const finished = red.budget?.at ?? red.results.at(-1)!.at;
+  const quarter = (finished - began) / 4;
+  const quarters = [0, 1, 2, 3].map((part) =>
+    pairs.filter(({ test }) => {
+      const position = Math.min(3, Math.max(0, Math.floor((test.at - began) / quarter)));
+      return position === part;
+    }),
+  );
+  if (slowdown !== undefined) {
+    const total = (values: number[]) => `${(values.reduce((sum, value) => sum + value, 0) / 1000).toFixed(0)} s`;
+    facts.push(
+      `Slowdown: ${times(slowdown)} times in the median, ${times(Math.min(...pairs.map((pair) => pair.factor)))} to ${times(slowest!)}, over the ${pairs.length} tests that passed in both and take at least 0.2 s in the green run (${total(pairs.map((pair) => pair.usual))} there, ${total(pairs.map((pair) => pair.test.ms))} here).`,
+      `Median in the four quarters of the job: ${quarters.map((part) => (part.length > 0 ? times(median(part.map((pair) => pair.factor))) : "no test")).join(", ")}.`,
+    );
+  }
+
+  /** The change point for these suites. */
+  const reach = (suite: string): string | undefined => (typeof change === "string" ? change : reachedBy(suite, change.files, change.graph));
+  const changePoint = (suites: readonly string[], title: string) => {
+    if (typeof change === "string") {
+      points.push({ verdict: "no answer", title, details: [change] });
+      return;
+    }
+    const found = suites.flatMap((suite) => {
+      const how = reach(suite);
+      return how ? [`${suite}: ${how}.`] : [];
+    });
+    points.push({ verdict: found.length > 0 ? "not met" : "met", title, details: found });
+  };
+
+  if (red.red.length === 0 && !red.budget && red.others.length === 0)
+    return unusable("No test is red and the job did not reach its limit, so the slow machine does not explain it.");
+  points.push({
+    verdict: red.others.length > 0 ? "not met" : "met",
+    title: "Nothing is red beside the tests below",
+    details: red.others,
+  });
+
+  // The red tests.
+  if (red.red.length > 0) {
+    const title = `Every measured test took at least ${leastSlowdown} times as long, from the start of the job to its end`;
+    if (!enough) {
+      points.push({
+        verdict: "no answer",
+        title,
+        details: [
+          usable.length === 0
+            ? "No green run of the same day and the same cut was given."
+            : `Only ${pairs.length} tests can be compared; fewer than ${leastTests} do not show how slow the machine was.`,
+        ],
+      });
+    } else {
+      const fast = pairs.filter((pair) => pair.factor < leastSlowdown).toSorted((a, b) => a.factor - b.factor);
+      const gaps = quarters.flatMap((part, index) =>
+        part.length === 0
+          ? [`No measured test ended between ${clock(began + index * quarter)} and ${clock(began + (index + 1) * quarter)} UTC.`]
+          : [],
+      );
+      points.push({
+        verdict: fast.length + gaps.length > 0 ? "not met" : "met",
+        title,
+        details: [
+          ...fast
+            .slice(0, 5)
+            .map(
+              ({ test, usual, factor }) =>
+                `"${test.name}" took only ${times(factor)} times as long: ${seconds(usual)} and ${seconds(test.ms)}.`,
+            ),
+          ...(fast.length > 5 ? [`${fast.length - 5} more took less than ${leastSlowdown} times as long.`] : []),
+          ...gaps,
+        ],
+      });
+    }
+    for (const test of red.red) {
+      const usual = usualMs(test);
+      const wrong: string[] = [];
+      const unknown: string[] = [];
+      if (!test.limit) wrong.push("It did not reach its own time limit.");
+      for (const error of new Set(test.errors)) wrong.push(`It has another error: ${error.trim().slice(0, 200)}`);
+      const details = [test.limit?.line ?? test.line];
+      if (usual === undefined)
+        (usable.length > 0 ? wrong : unknown).push("It has no usual time: no green run passed it, or its name is used twice.");
+      else if (test.limit) {
+        details.push(`Usual time ${seconds(usual)}, its limit ${seconds(test.limit.ms)}.`);
+        if (slowdown === undefined) unknown.push("Without the slowdown of the job its expected time is not known.");
+        else {
+          const expected = usual * slowdown;
+          details.push(`Usual time × slowdown: ${seconds(usual)} × ${times(slowdown)} = ${seconds(expected)}.`);
+          if (expected < test.limit.ms) wrong.push("Even this slow it should have ended within its limit.");
+        }
+      }
+      points.push({
+        verdict: wrong.length > 0 ? "not met" : unknown.length > 0 ? "no answer" : "met",
+        title: `Only its time limit made "${test.name}" red`,
+        details: [...details, ...wrong, ...unknown],
+      });
+    }
+    changePoint([...new Set(red.red.map((test) => test.suite))], "The change reaches no package that a red test uses");
+  }
+
+  if (!red.budget) return report();
+
+  // What was running when the time was up.
+  const { budget } = red;
+  const suite = red.suites.findLast((candidate) => candidate.name === budget.suite);
+  if (!suite) return unusable(`The log does not hold the start of ${budget.suite}, which was running at the limit.`);
+  if (!budget.endedItself) {
+    const title = "The test that was stopped had not run longer than this machine explains";
+    const previous = red.results.findLast((result) => result.suite === suite.name);
+    const ran = (budget.stoppedAt ?? 0) - (previous?.at ?? suite.at);
+    // Bun runs the tests in the same order each time, so the green run knows which one came next.
+    const next = usable.flatMap(({ log }) => {
+      const results = log.results.filter((result) => result.suite === suite.name);
+      const position = previous ? results.findIndex((result) => key(result) === key(previous)) : -1;
+      const test = results[position + 1];
+      const from = previous ? results[position]?.at : log.suites.find((candidate) => candidate.name === suite.name)?.at;
+      return test && from !== undefined ? [{ name: test.name, ms: test.at - from }] : [];
+    });
+    if (budget.stoppedAt === undefined || next.length === 0) {
+      points.push({
+        verdict: budget.stoppedAt === undefined || usable.length > 0 ? "not met" : "no answer",
+        title,
+        details: [
+          budget.stoppedAt === undefined
+            ? "The runner does not name what it stopped, so the log does not show what was running."
+            : "No green run of the same day and the same cut shows which test came next.",
+        ],
+      });
+    } else {
+      const usual = median(next.map((test) => test.ms));
+      const most = slowest === undefined ? undefined : Math.max(stoppedNoiseMs, usual * slowest);
+      points.push({
+        verdict: most === undefined ? "no answer" : ran > most ? "not met" : "met",
+        title,
+        details: [
+          `By the order of the green run it was "${next[0]!.name}". It had run for ${seconds(ran)}; usually it is done after ${seconds(usual)}.`,
+          most === undefined
+            ? `Fewer than ${leastTests} tests can be compared, so its expected time is not known.`
+            : `At the largest slowdown of the job, ${times(slowest!)} times, it may take ${seconds(most)}.`,
+        ],
+      });
+    }
+  }
+
+  // The lost time.
+  const title = `Without the lost time the job would have ended within its ${red.limitMinutes} minutes`;
+  const table = red.selection?.includes("--integration")
+    ? weights.integration
+    : red.selection?.includes("--browser")
+      ? weights.browser
+      : weights.unit;
+  const byRuns = usable.length >= 2;
+  if (!byRuns && !newCut) {
+    points.push({
+      verdict: "no answer",
+      title,
+      details: [
+        `The usual time comes from at least two green runs of the same day and the same cut; ${usable.length} given. The weights count only when a green run of the day shows that the parts were cut in a new way.`,
+      ],
+    });
+    return report();
+  }
+  const details = [
+    byRuns
+      ? `The usual time is the median of ${usable.length} green runs of the day.`
+      : `The usual time is the weight in scripts/test-weights.json: ${newCut} shows that the parts were cut in a new way that day.`,
+  ];
+  const reachable: string[] = [];
+  let lost = 0;
+  for (const entry of red.suites) {
+    const cut = entry === suite;
+    if (!cut && entry.seconds === undefined) continue;
+    const how = reach(entry.name);
+    if (how) {
+      reachable.push(`${entry.name}: not counted. ${how}.`);
+      continue;
+    }
+    let part: { here: number; usual: number; what: string } | undefined;
+    if (byRuns && cut) {
+      const tests = [...passedTests(red).values()].flatMap((test) => {
+        const usual = test.suite === entry.name ? usualMs(test) : undefined;
+        return usual === undefined ? [] : [{ here: test.ms / 1000, usual: usual / 1000 }];
+      });
+      part = {
+        here: tests.reduce((sum, test) => sum + test.here, 0),
+        usual: tests.reduce((sum, test) => sum + test.usual, 0),
+        what: `its ${tests.length} tests that passed in both`,
+      };
+    } else if (byRuns) {
+      const usual = usable.flatMap(({ log }) => log.suites.find((candidate) => candidate.name === entry.name)?.seconds ?? []);
+      if (usual.length === usable.length) part = { here: entry.seconds!, usual: median(usual), what: "the whole suite" };
+    } else if (table[entry.name] !== undefined) {
+      // A suite that was cut counts only what it ran beyond its whole weight.
+      const here = entry.seconds ?? (budget.at - entry.at) / 1000;
+      const usual = table[entry.name]!;
+      part = { here: cut ? Math.max(here, usual) : here, usual, what: cut ? "until it was cut" : "the whole suite" };
+    }
+    if (!part) {
+      details.push(`${entry.name}: not counted, it has no usual time.`);
+      continue;
+    }
+    lost += part.here - part.usual;
+    details.push(
+      `${entry.name}, ${part.what}: ${part.here.toFixed(0)} s, usually ${part.usual.toFixed(0)} s, lost ${(part.here - part.usual).toFixed(0)} s.`,
+    );
+  }
+  details.push(...reachable.slice(0, 3));
+  if (reachable.length > 3) details.push(`${reachable.length - 3} more suites are not counted, because the change can reach them too.`);
+  const usualJob = byRuns ? median(usable.map(({ log }) => log.minutes ?? 0)) : (red.planned?.minutes ?? 0);
+  const together = usualJob + lost / 60;
+  details.push(
+    `The usual job takes ${usualJob.toFixed(1)} min. With the lost ${(lost / 60).toFixed(1)} min that is ${together.toFixed(1)} min, ${together > red.limitMinutes ? "more" : "not more"} than ${red.limitMinutes} min.`,
+  );
+  points.push({ verdict: together > red.limitMinutes ? "met" : "not met", title, details });
+  return report();
+};
+
+/** Markdown for the comment in #6685. */
+export const formatReport = ({ verdict, facts, points }: Report): string =>
+  [
+    ...facts.map((fact) => `- ${fact}`),
+    "",
+    ...points.flatMap(({ verdict: own, title, details }) => [`- **${own}:** ${title}`, ...details.map((detail) => `  - ${detail}`)]),
+    "",
+    verdict === "met"
+      ? "**Every point is met.** The proof belongs into #6685 before the job starts again, once for this commit."
+      : verdict === "not met"
+        ? `**Not met:** ${points.filter((point) => point.verdict === "not met").length} of ${points.length} points. The job does not start again.`
+        : "**No answer.** Without an answer the job does not start again.",
+  ].join("\n");
+
+const repository = "https://github.com/k2b-dev/cloud.git";
+
+const git = (...args: string[]): string | undefined => {
+  const result = Bun.spawnSync(["git", ...args], { cwd: workspaceRoot, stdout: "pipe", stderr: "pipe" });
+  return result.exitCode === 0 ? result.stdout.toString() : undefined;
+};
+
+/** The change that the job tested, and the packages as they were in exactly this commit, not in the current checkout. */
+const readChange = (red: JobLog): Pick<Comparison, "change" | "weights"> => {
+  const none: TestWeights = { browser: {}, unit: {}, integration: {} };
+  const { base, tested } = red;
+  if (!base || !tested) return { change: "The log names no base, so the change is not known.", weights: none };
+  for (const sha of [base, tested]) {
+    if (git("cat-file", "-e", `${sha}^{commit}`) === undefined && git("fetch", "--quiet", "--no-tags", repository, sha) === undefined)
+      return { change: `The commit ${sha} cannot be read, so the change is not known.`, weights: none };
+  }
+  const files = git("diff", "--name-only", "--no-renames", "-z", base, tested)?.split("\0").filter(Boolean);
+  if (!files || files.length === 0)
+    return { change: "The commit changes nothing against its base, so the change is not known.", weights: none };
+  const root = mkdtempSync(join(tmpdir(), "compare-slow-job-"));
+  try {
+    const archive = join(root, "tree.tar");
+    if (git("archive", `--output=${archive}`, tested) === undefined || Bun.spawnSync(["tar", "-xf", archive, "-C", root]).exitCode !== 0)
+      return { change: `The packages of ${tested} cannot be read.`, weights: none };
+    const weights: TestWeights = JSON.parse(readFileSync(join(root, "scripts/test-weights.json"), "utf8"));
+    return { change: { files, graph: workspaceGraph(root) }, weights };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+
+const usage = `Compare the log of a red test job with green runs of the same job.
+
+Usage: bun scripts/compare-slow-job.ts --commit <sha> --red <log> --green <log> [<log>...]
+
+  --commit <sha>  The commit whose job is red: the head of the pull request, or the commit of the queue entry.
+  --red <log>     The log of the red job.
+  --green <log>   Logs of the same job in green runs of the same day. Two or more are needed for the lost time.
+
+A log is a file, or the number of a job, which is then read once from GitHub with gh or gh-agent. A log with other
+parts than the red job shows only that the parts were cut in a new way that day.
+
+It prints each point of "When a job may be started again" in contributing/testing-ci.md. It starts nothing and writes
+nothing on GitHub. Exit code 0: every point is met. 1: a point is not met. 2: no answer.`;
+
+const readLog = async (source: string): Promise<{ label: string; log: JobLog }> => ({
+  label: basename(source),
+  log: parseJobLog(/^\d+$/.test(source) ? await readJobLog(Number(source)) : readFileSync(source, "utf8")),
+});
+
+const run = async (): Promise<Verdict> => {
+  const values: Record<"--commit" | "--red" | "--green", string[]> = { "--commit": [], "--red": [], "--green": [] };
+  let option: keyof typeof values | undefined;
+  for (const arg of Bun.argv.slice(2)) {
+    if (arg === "--commit" || arg === "--red" || arg === "--green") option = arg;
+    else if (option && !arg.startsWith("--")) values[option].push(arg);
+    else throw new Error(`unexpected argument "${arg}"; use --help for usage`);
+  }
+  const [commit] = values["--commit"];
+  const [source] = values["--red"];
+  if (!commit || !/^[0-9a-f]{10,40}$/.test(commit) || values["--commit"].length !== 1)
+    throw new Error("--commit expects one commit with at least 10 characters");
+  if (!source || values["--red"].length !== 1) throw new Error("--red expects one log");
+  if (values["--green"].length === 0) throw new Error("--green expects at least one log");
+  const { log: red } = await readLog(source);
+  const greens = [];
+  for (const green of values["--green"]) greens.push(await readLog(green));
+  const report = compare({ commit, red, greens, ...readChange(red) });
+  console.log(formatReport(report));
+  return report.verdict;
+};
+
+if (import.meta.main) {
+  if (Bun.argv.includes("--help")) console.log(usage);
+  else {
+    try {
+      process.exitCode = { met: 0, "not met": 1, "no answer": 2 }[await run()];
+    } catch (error) {
+      console.error(`compare-slow-job: ${error instanceof Error ? error.message : String(error)}`);
+      process.exitCode = 2;
+    }
+  }
+}

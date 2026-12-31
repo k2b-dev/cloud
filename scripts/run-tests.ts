@@ -526,7 +526,28 @@ export const stopLeftovers = (suite: string, session: number): number[] => {
   return leftovers.map(({ pid }) => pid);
 };
 
-/** Stop a timed-out suite and its descendants before GitHub cancels the job without a runner error. */
+/**
+ * What became of a suite whose time was up, in one line that `scripts/compare-slow-job.ts` reads too. Only a suite that the
+ * runner killed was stopped. One that ended by itself, also in a crash, keeps its own result.
+ */
+export const stoppedNotice = (name: string, code: number | undefined): string =>
+  code === undefined
+    ? `(stopped) ${name}: the test that was running has no result. It counts as stopped, not as failed.`
+    : `${name} ended by itself with exit code ${code} after its time was up; ${code === 0 ? "nothing was stopped" : "it counts as failed"}.`;
+
+/**
+ * How long a suite still runs after its time is up. A test that failed just before finishes its cleanup in this time and
+ * prints its failure. Whatever is still running then is killed.
+ */
+const lastResultMs = 5_000;
+
+/**
+ * Stop a timed-out suite and its descendants before GitHub cancels the job without a runner error.
+ *
+ * Nothing is signalled before the end of `lastResultMs`. A signal reached the browsers and servers of a test first, and
+ * Playwright closes its browsers on SIGTERM while the test goes on, so a test that was only too slow printed a failure
+ * (#7412). SIGKILL reaches the test process before anything it uses, so no result that it prints comes from being stopped.
+ */
 export const runTestCommand = async (suite: TestSuite, env: Record<string, string | undefined>, timeoutMs?: number): Promise<number> => {
   if (timeoutMs !== undefined && timeoutMs <= 0) throw new Error("test run exceeded its time budget");
   const grouped = timeoutMs !== undefined && process.platform !== "win32";
@@ -540,17 +561,15 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
   });
   if (timeoutMs === undefined) return child.exited;
   let expired = false;
+  let killed = false;
   let interrupted: "SIGINT" | "SIGTERM" | undefined;
   let force: ReturnType<typeof setTimeout> | undefined;
   // Playwright starts browsers in their own sessions. Remember descendants before
   // signalling the suite, since they can be reparented as soon as it exits.
   // lstart prevents a recycled PID from becoming a cleanup target.
   const descendants = new Map<number, string>();
-  const kill = (signal: NodeJS.Signals) => {
-    if (!grouped) {
-      child.kill(signal);
-      return;
-    }
+  /** Records what runs below the suite now, and returns every process of the machine. */
+  const inspect = () => {
     const result = Bun.spawnSync(["ps", "-eo", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "pipe" });
     if (result.exitCode !== 0) throw new Error(`Cannot inspect test descendants: ${result.stderr.toString()}`);
     const processes = result.stdout
@@ -570,7 +589,17 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
         pending.push(...processes.filter((entry) => entry.parent === pid).map((entry) => entry.pid));
       }
     }
-    for (const [pid, started] of [...descendants].reverse()) {
+    return processes;
+  };
+  const kill = (signal: NodeJS.Signals) => {
+    if (!grouped) {
+      child.kill(signal);
+      return;
+    }
+    const processes = inspect();
+    // Parents stand before their children. SIGKILL keeps that order: a test must not outlive its browser.
+    const targets = signal === "SIGKILL" ? [...descendants] : [...descendants].reverse();
+    for (const [pid, started] of targets) {
       if (!processes.some((entry) => entry.pid === pid && entry.started === started)) continue;
       try {
         process.kill(pid, signal);
@@ -618,12 +647,19 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     console.error(
       `::error title=Test shard over its time limit::Time budget exhausted during ${suite.name}; stopping the suite and its descendants`,
     );
-    stop("SIGTERM");
+    // A parent that exits in the meantime must not hide what it started.
+    if (grouped) inspect();
+    force ??= setTimeout(() => {
+      killed = true;
+      kill("SIGKILL");
+    }, lastResultMs);
   }, timeoutMs);
   try {
     const code = await child.exited;
+    // The signal that ended it, not the intent: the suite can end by itself while the runner is about to kill it.
+    if (expired && !interrupted) console.error(stoppedNotice(suite.name, killed && child.signalCode === "SIGKILL" ? undefined : code));
     if (expired || interrupted) {
-      // The direct child can exit before a descendant that ignored SIGTERM.
+      // The direct child can exit before its descendants.
       kill("SIGKILL");
       const survivors = grouped ? await descendantsGone(descendantExitMs) : [];
       const reason = interrupted ? `test run interrupted by ${interrupted}` : "test run exceeded its time budget";
@@ -638,6 +674,8 @@ export const runTestCommand = async (suite: TestSuite, env: Record<string, strin
     process.off("SIGTERM", onTerminate);
   }
 };
+
+const failedSuites = (names: readonly string[]): string => `Failed test suites (${names.length}): ${names.join(", ")}`;
 
 const run = async (): Promise<void> => {
   if (Bun.argv.slice(2).includes("--help")) {
@@ -781,6 +819,8 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
       } catch (error) {
         if (error instanceof Error && error.message.startsWith("test run exceeded its time budget"))
           console.error(shardPaceNotice(label, paces, { name: suite.name, seconds: (performance.now() - started) / 1000, weight }));
+        // The end of the run that names them is never reached.
+        if (failed.length > 0) console.error(failedSuites(failed));
         throw error;
       }
       if (code !== 0) {
@@ -816,7 +856,7 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
     if (notice) console.log(notice);
     if (overLimit) console.log(shardPaceNotice(label, paces));
     if (failed.length > 0) {
-      console.error(`\nFailed test suites (${failed.length}): ${failed.join(", ")}`);
+      console.error(`\n${failedSuites(failed)}`);
       process.exitCode = 1;
       return;
     }
