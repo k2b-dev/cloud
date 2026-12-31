@@ -81,18 +81,15 @@ async function example(scene: keyof typeof states | "", width: number, exercise:
     await hydrate(page);
     // Measured at the start of the list: further down a row can end right behind the sticky headings, where its covered
     // line counts as a double.
-    const start = await viewport(page, width).evaluate((element) => {
-      const { scrollTop } = element;
-      element.scrollTop = 0;
-      return scrollTop;
-    });
-    await settled(page);
+    const start = await viewport(page, width).evaluate((element) => element.scrollTop);
+    const scroll = async (to: number) => {
+      await viewport(page, width).evaluate((element, top) => element.scrollTo({ top }), to);
+      await settled(page);
+    };
+    if (start) await scroll(0);
     expect(await describeV2Page(page, "#root")).not.toContain("Problems");
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).problems).toEqual([]);
-    await viewport(page, width).evaluate((element, top) => {
-      element.scrollTop = top;
-    }, start);
-    await settled(page);
+    if (start) await scroll(start);
     await exercise(page);
     expect(errors).toEqual([]);
   } finally {

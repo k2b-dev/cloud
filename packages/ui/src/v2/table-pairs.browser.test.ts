@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,9 @@ import type { PairsScene } from "../../test/v2-table-pairs.fixture";
 
 // The two texts of a cell stand beside each other from the width of the table's columns and 80 px more, else under each
 // other (#7371). The server's picture is measured before the page comes alive and compared with the live one.
+
+// a test measures many tables at many widths, once from the server and once alive
+setDefaultTimeout(15_000);
 
 const css = readFileSync(join(import.meta.dir, "v2.css"), "utf8");
 const root = mkdtempSync(join(tmpdir(), "table-pairs-"));
@@ -146,26 +149,22 @@ const judge = (found: Awaited<ReturnType<typeof pictures>>, wanted: Record<strin
 
 // in parts, so each stays short
 for (const part of [0, 1, 2, 3])
-  test(
-    `every table turns at its own width and not a pixel before; the server's picture is the live one (${part + 1} of 4)`,
-    () =>
-      withPage("forms", "server", async (page) => {
-        const measure = async () => {
-          const out = [];
-          for (const px of widths(part, 4)) {
-            const pane = await place(page, px);
-            const found = await pictures(page);
-            judge(found, wanted(px, pane));
-            out.push({ px, found });
-          }
-          return out;
-        };
-        const sent = await measure();
-        await live(page);
-        expect(await measure()).toEqual(sent);
-      }),
-    15000,
-  );
+  test(`every table turns at its own width and not a pixel before; the server's picture is the live one (${part + 1} of 4)`, () =>
+    withPage("forms", "server", async (page) => {
+      const measure = async () => {
+        const out = [];
+        for (const px of widths(part, 4)) {
+          const pane = await place(page, px);
+          const found = await pictures(page);
+          judge(found, wanted(px, pane));
+          out.push({ px, found });
+        }
+        return out;
+      };
+      const sent = await measure();
+      await live(page);
+      expect(await measure()).toEqual(sent);
+    }));
 
 for (const way of ["attach", "fresh"] as const)
   test(`${way === "attach" ? "markup that is attached" : "a table drawn in the browser"} turns at the same widths`, () =>
@@ -231,7 +230,7 @@ test("the second text stands 8 px after the first on its baseline, whatever the 
         expect({ where, off: Math.abs(second.base - first.base) <= 0.5 }).toEqual({ where, off: true });
         expect(type).toBe("12px/16px rgb(98, 102, 111)");
         // labels, symbols and faces are whole, with room for the ring of the focus
-        expect({ where, whole: spare >= 2, spare }).toEqual({ where, whole: true, spare });
+        expect({ where, whole: spare >= 4, spare }).toEqual({ where, whole: true, spare });
         // the cells beside it stand on the same baseline
         expect({ where, level: Math.abs(first.base - (kinds[row]?.base ?? 0)) <= 0.5 }).toEqual({ where, level: true });
       }
@@ -394,43 +393,39 @@ test("5,000 rows count with the height of the form, and End shows the last one i
     }
   }));
 
-test(
-  "the window changes 20 times over 5,000 rows: the row in view and the chosen row stay",
-  () =>
-    withPage("long", "hydrate", async (page) => {
-      const height = 700;
-      await place(page, LONG - 1);
-      const narrow = page.viewportSize()?.width ?? 0;
-      await place(page, LONG);
-      const wide = page.viewportSize()?.width ?? 0;
-      // the page starts at its middle, with the chosen row in view
-      await page.evaluate(() => {
-        let place = document.querySelector("tbody")?.parentElement;
-        while (place && place.scrollHeight <= place.clientHeight + 1) place = place.parentElement;
-        place?.scrollTo({ top: place.scrollHeight / 2 - 200 });
+test("the window changes 20 times over 5,000 rows: the row in view and the chosen row stay", () =>
+  withPage("long", "hydrate", async (page) => {
+    const height = 700;
+    await place(page, LONG - 1);
+    const narrow = page.viewportSize()?.width ?? 0;
+    await place(page, LONG);
+    const wide = page.viewportSize()?.width ?? 0;
+    // the page starts at its middle, with the chosen row in view
+    await page.evaluate(() => {
+      let place = document.querySelector("tbody")?.parentElement;
+      while (place && place.scrollHeight <= place.clientHeight + 1) place = place.parentElement;
+      place?.scrollTo({ top: place.scrollHeight / 2 - 200 });
+    });
+    const chosen = page.getByRole("row", { name: /Booking 2501\b/ });
+    await chosen.waitFor();
+    await settled(page);
+    const now = () =>
+      page.evaluate(() => {
+        const head = document.querySelector("thead th")?.getBoundingClientRect().bottom ?? 0;
+        const rows = [...document.querySelectorAll<HTMLElement>("tbody tr[data-virtual-index]")];
+        const first = rows.find((row) => row.getBoundingClientRect().bottom > head + 1);
+        return { first: Number(first?.dataset.virtualIndex), high: first?.getBoundingClientRect().height };
       });
-      const chosen = page.getByRole("row", { name: /Booking 2501\b/ });
-      await chosen.waitFor();
+    const { first } = await now();
+    for (let round = 1; round <= 20; round += 1) {
+      const beside = round % 2 === 0;
+      await page.setViewportSize({ width: beside ? wide : narrow, height });
       await settled(page);
-      const now = () =>
-        page.evaluate(() => {
-          const head = document.querySelector("thead th")?.getBoundingClientRect().bottom ?? 0;
-          const rows = [...document.querySelectorAll<HTMLElement>("tbody tr[data-virtual-index]")];
-          const first = rows.find((row) => row.getBoundingClientRect().bottom > head + 1);
-          return { first: Number(first?.dataset.virtualIndex), high: first?.getBoundingClientRect().height };
-        });
-      const { first } = await now();
-      for (let round = 1; round <= 20; round += 1) {
-        const beside = round % 2 === 0;
-        await page.setViewportSize({ width: beside ? wide : narrow, height });
-        await settled(page);
-        const { first: at, high } = await now();
-        expect({ round, high, near: Math.abs(at - first) <= 1 }).toEqual({ round, high: beside ? 40 : 52, near: true });
-      }
-      expect(await chosen.getByRole("checkbox").isChecked()).toBe(true);
-    }),
-  15000,
-);
+      const { first: at, high } = await now();
+      expect({ round, high, near: Math.abs(at - first) <= 1 }).toEqual({ round, high: beside ? 40 : 52, near: true });
+    }
+    expect(await chosen.getByRole("checkbox").isChecked()).toBe(true);
+  }));
 
 test("a scroll bar that takes room never makes the form jump to and fro", () =>
   withPage("forms", "hydrate", async (page) => {

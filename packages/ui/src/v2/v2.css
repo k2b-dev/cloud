@@ -27153,7 +27153,7 @@
 }
 /* Beside each other they share one baseline, and the second text gives way first: it ends with "…" where the room ends,
    and where less than 48 px are left it falls to the next line, out of sight, so no single letter stays. The first text is
-   cut only then. The box clips 6 px above and below its line, which leaves the marks and rings of the texts whole. */
+   cut only then. The box clips 9 px above and below its line, which leaves the marks and rings of the texts whole. */
 .k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] {
   display: var(--k2-pair);
   box-sizing: content-box;
@@ -27163,8 +27163,8 @@
   height: var(--k2-pair-high);
   overflow: var(--k2-pair-clip);
   contain: inline-size;
-  padding: 6px 4px;
-  margin: -6px -4px;
+  padding: 9px 4px;
+  margin: -9px -4px;
 }
 /* a symbol, a mark or a face before the words of a cell gives no baseline of its own: the words do, in every column */
 .k2-ui .k2-table[data-pairs] td .k2-cell-line > .k2-inline > .k2-text {
