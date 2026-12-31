@@ -28,13 +28,12 @@ import { buildPulseWorkspaceHref, readWorkspacePathState, type WorkspaceRouteSta
 import { createSqlConsoleController, type SqlStatusBand, sqlConsoleInitialState } from "../workspace/sql-console-controller";
 import { readSqlDraftHistory, sqlDraftHistoryState } from "../workspace/sql-draft-history";
 import { sqlResultChart } from "../workspace/sql-result-chart";
+import { isNumericSqlType, sqlCellText, sqlResultWidths } from "../workspace/sql-result-columns";
 import type { PulseWorkspaceProps } from "../workspace/types";
 import BaseFrame from "./BaseFrame";
 import { useScreenMessages } from "./messages";
 import { SqlNavigator } from "./SqlNavigator";
 import { PulseChartTone } from "./sources-drawings";
-
-const NUMERIC = /^(?:U?Int\d+|Float\d+|Decimal(?:\d+)?(?:\([^)]*\))?)$/;
 
 export type SqlScreenProps = {
   /** The sidebar's bases. */
@@ -138,26 +137,16 @@ export default function SqlScreen(props: SqlScreenProps) {
     if (c.state().kind === "empty" && band().kind === "neutral") return undefined;
     return band().title && band().message !== band().title ? `${band().title} · ${band().message}` : (band().title ?? band().message);
   };
-  // The console shows what the query returned, so numbers keep their raw digits (IDs, years, ports).
-  const cellText = (value: unknown) =>
-    value === null || value === undefined ? "NULL" : typeof value === "object" ? JSON.stringify(value) : String(value);
   const columns = createMemo(() => {
-    const { columns: list, rows } = result() ?? { columns: [], rows: [] };
-    // A column is as wide as its name and its longest value ask for. The values stop at an even share of the room beside
-    // the navigator (815 px in a window of 1440), so long ones do not push the last columns out of sight.
-    const share = Math.floor(815 / list.length);
-    return list.map((column, index) => {
-      const numeric = NUMERIC.test(column.type.replace(/^Nullable\((.*)\)$/, "$1"));
-      const longest = rows.reduce((length, row) => Math.max(length, cellText(row[index]).length), 0);
-      // figures of equal width are wider than letters
-      const values = Math.min(share, Math.ceil(longest * (numeric ? 9 : 7.5) + 32));
-      return {
-        title: column.name,
-        width: { min: 78, default: Math.max(120, Math.min(320, column.name.length * 9 + 40), values) },
-        align: numeric ? ("end" as const) : ("start" as const),
-        cell: (row: unknown[]) => cellText(row[index]),
-      };
-    });
+    const value = result() ?? { columns: [], rows: [] };
+    const widths = sqlResultWidths(value);
+    return value.columns.map((column, index) => ({
+      title: column.name,
+      width: { min: 78, default: widths[index]!.px },
+      rest: widths[index]!.rest,
+      align: isNumericSqlType(column.type) ? ("end" as const) : ("start" as const),
+      cell: (row: unknown[]) => sqlCellText(row[index]),
+    }));
   });
   let editor: HTMLTextAreaElement | undefined;
   const focusEditor = () => editor?.focus({ preventScroll: true });

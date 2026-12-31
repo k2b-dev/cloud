@@ -583,7 +583,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                 {
                   title: words().dataColumn,
                   align: "end",
-                  width: { min: 100, default: selected() ? 124 : 113 },
+                  width: { min: 100, default: selected() ? 124 : 110 },
                   drop: true,
                   // one figure for every kind of source, so the column compares like with like; none today is a dash
                   cell: (source) => <Text muted={store.down()}>{source.todayCount ? number(source.todayCount) : "–"}</Text>,
