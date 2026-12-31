@@ -4,7 +4,7 @@ import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 import { hasAppActions } from "../../browser/app-actions";
 import { AI_TURN_LEASE_MS, type AiStreamSseEvent, type AiTurnBlock, type AiTurnSnapshot } from "../protocol";
-import type { AiConversation, AiStoredMessage } from "../types";
+import type { AiConversation, AiConversationDraft, AiStoredMessage } from "../types";
 import { __aiControllerTest, createAiChatController } from "./controller";
 import type { AiChatProjection } from "./projection";
 import type { AiConversationStreamTransport } from "./transport";
@@ -55,6 +55,7 @@ describe("AI controller choice submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: { subscribe: () => ({ close() {} }) },
       });
     });
@@ -100,6 +101,7 @@ describe("AI controller form submission", () => {
           baseUrl: "/api/ai",
           initialConversationId: current.id,
           initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
           streamTransport: { subscribe: () => ({ close() {} }) },
         });
       });
@@ -136,6 +138,7 @@ describe("AI controller form submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: { subscribe: () => ({ close() {} }) },
       });
     });
@@ -181,7 +184,7 @@ describe("AI controller draft submission", () => {
         }
         if (path.endsWith("/draft") && init?.method === "PUT") {
           draftRevision += 1;
-          const body = JSON.parse(String(init.body)) as { content: AiConversation["draft"]["content"] };
+          const body = JSON.parse(String(init.body)) as { content: AiConversationDraft["content"] };
           return Response.json({ content: body.content, revision: draftRevision, updatedAt: null });
         }
         return Response.json({});
@@ -231,6 +234,7 @@ describe("AI controller draft submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
       });
     });
     try {
@@ -246,17 +250,21 @@ describe("AI controller draft submission", () => {
     }
   });
 
-  test("tells a revision conflict, which sets no chat error, apart from another failed draft save", async () => {
+  test("tells the conflict of a named revision, which sets no chat error, apart from another failed draft save", async () => {
     const answers = [
-      () => Response.json({ message: "The conversation draft changed in another session." }, { status: 409 }),
+      () => Response.json({ message: "The text changed on another device.", code: "draft_conflict" }, { status: 409 }),
+      () => Response.json({ message: "You can read this chat, but not write in it.", code: "draft_read_only" }, { status: 403 }),
       () => new Response("Bad Gateway", { status: 502 }),
-      () => Response.json({ content: [], revision: 1, updatedAt: null }),
+      () => Response.json({ content: [], revision: 5, updatedAt: null }),
     ];
     globalThis.fetch = Object.assign(
       async (request: RequestInfo | URL, init?: RequestInit) => {
         const path = String(request);
         if (path === "/api/ai/conversations" && init?.method === "POST") return Response.json(conversation("created"), { status: 201 });
-        if (path.endsWith("/draft") && init?.method === "PUT") return answers.shift()!();
+        if (path.endsWith("/draft"))
+          return init?.method === "PUT"
+            ? answers.shift()!()
+            : Response.json({ content: [{ type: "text", text: "Written elsewhere" }], revision: 4, updatedAt: null });
         if (init?.headers && new Headers(init.headers).get("Accept") === "text/event-stream") return new Response(new ReadableStream());
         return Response.json({});
       },
@@ -269,9 +277,15 @@ describe("AI controller draft submission", () => {
     });
     await controller.createConversation();
 
-    expect(await controller.saveDraft({ conversationId: "created", message: "Mine" })).toBeNull();
+    expect(await controller.saveDraft({ conversationId: "created", expectedDraftRevision: 0, message: "Mine" })).toBeNull();
     expect(controller.draftSaveFailure("created")).toBe("conflict");
     expect(controller.error()).toBeNull();
+    // Both texts can be shown at once, and the stored one is known to come from somewhere else.
+    expect(controller.draftOf("created")).toMatchObject({ content: [{ text: "Written elsewhere" }], revision: 4 });
+    expect(controller.ownDraftRevision("created")).toBe(0);
+
+    expect(await controller.saveDraft({ conversationId: "created", message: "Mine" })).toBeNull();
+    expect(controller.draftSaveFailure("created")).toBe("not_allowed");
 
     expect(await controller.saveDraft({ conversationId: "created", message: "Mine" })).toBeNull();
     expect(controller.draftSaveFailure("created")).toBe("failed");
@@ -296,7 +310,7 @@ describe("AI controller draft submission", () => {
           return new Response(new ReadableStream());
         }
         if (path.endsWith("/draft") && init?.method === "PUT") {
-          const body = JSON.parse(String(init.body)) as { content: AiConversation["draft"]["content"] };
+          const body = JSON.parse(String(init.body)) as { content: AiConversationDraft["content"] };
           requests.push(`PUT:${body.content.find((part) => part.type === "text")?.text ?? "empty"}`);
           revision += 1;
           return Response.json({ content: body.content, revision, updatedAt: null });
@@ -319,6 +333,7 @@ describe("AI controller draft submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
       });
     });
     const sending = controller.send({ message: "Sent" });
@@ -396,6 +411,7 @@ describe("AI controller draft submission", () => {
           baseUrl: "/api/ai",
           initialConversationId: current.id,
           initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
           streamTransport: {
             subscribe: (input) => {
               emit = input.onEvent;
@@ -412,7 +428,7 @@ describe("AI controller draft submission", () => {
       finishUpload(Response.json({ file: { path: "/demo.csv", size: 3, mediaType: "text/csv", version: 1 } }));
       await new Promise((resolve) => setTimeout(resolve, 0));
       const pending = controller.messages()[0]!;
-      const saved = { ...pending, id: "saved", shortId: "saved", loopId: "turn-1", meta: { submittedDraftRevision: 1 } };
+      const saved = { ...pending, id: "saved", shortId: "saved", loopId: "turn-1", meta: { ...pending.meta } };
       emit({ type: "state", conversation: current, messages: [saved], activeTurn: null });
       expect(controller.messages()).toHaveLength(1);
       if (finishBeforeAck)
@@ -434,31 +450,79 @@ describe("AI controller draft submission", () => {
       dispose();
     });
 
-  test.skipIf(isServer)("keeps the confirmed submission revision after a lost response and only reconciles its own message", async () => {
+  for (const stored of ["", "Analyze"])
+    test.skipIf(isServer)(`a file that uploads does not hold back the words (${stored ? "stored before" : "not stored yet"})`, async () => {
+      const current = conversation("new-chat");
+      const saves: string[] = [];
+      let finishUpload!: (response: Response) => void;
+      const upload = new Promise<Response>((resolve) => {
+        finishUpload = resolve;
+      });
+      const parts = (text: string) => (text ? [{ type: "text" as const, text }] : []);
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          const path = String(request);
+          if (path.endsWith("/files") && init?.method === "POST") return upload;
+          if (path.endsWith("/draft") && init?.method === "PUT") {
+            const body = JSON.parse(String(init.body)) as { expectedRevision: number; content: AiConversationDraft["content"] };
+            saves.push(
+              `${body.expectedRevision}: ${body.content.map((part) => (part.type === "text" ? part.text : part.type)).join(" + ")}`,
+            );
+            return Response.json({ content: body.content, revision: body.expectedRevision + 1, updatedAt: null });
+          }
+          return Response.json({ message: "Refused" }, { status: 422 });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      let dispose!: () => void;
+      const controller = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: current.id,
+          initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: { content: parts(stored), revision: 1, updatedAt: null },
+          streamTransport: { subscribe: () => ({ close() {} }) },
+        });
+      });
+      const sending = controller.send({ message: "Analyze", files: [new File(["a,b"], "demo.csv", { type: "text/csv" })] });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const words = stored ? [] : ["1: Analyze"];
+      expect(saves).toEqual(words);
+      finishUpload(Response.json({ file: { path: "/demo.csv", size: 3, mediaType: "text/csv", version: 1 } }));
+      expect(await sending).toBe(false);
+      expect(saves).toEqual([...words, `${1 + words.length}: Analyze + file`]);
+      dispose();
+    });
+
+  test.skipIf(isServer)("keeps the key of a send after a lost response and asks the server for this key only", async () => {
     const current = conversation("own-chat");
     let reads = 0;
     let posts = 0;
     let saves = 0;
+    let key = "";
     let accepted = false;
     let failRefresh = false;
     globalThis.fetch = Object.assign(
       async (request: RequestInfo | URL, init?: RequestInit) => {
         const path = String(request);
         if (path.endsWith("/draft")) {
+          if (init?.method !== "PUT") return Response.json({ content: [], revision: accepted ? 8 : 7, updatedAt: null });
           saves++;
           return Response.json({ content: [{ type: "text", text: "One submission" }], revision: 7, updatedAt: null });
         }
         if (path.endsWith("/turns")) {
           posts++;
+          key = JSON.parse(String(init?.body)).key;
           throw new Error("response lost after commit");
         }
         if (path.endsWith("/timeline")) return Response.json([]);
-        if (path.endsWith("/submission/7")) return Response.json({ submission: accepted ? { messageId: "saved", turnId: "turn1" } : null });
+        if (path.endsWith(`/sends/${key}`)) return Response.json({ sent: accepted ? { turn: { id: "turn1" }, message: null } : null });
         if (path.endsWith("/own-chat")) {
           reads++;
           if (failRefresh) throw new Error("Refresh unavailable");
           return Response.json({
-            conversation: { ...current, draft: { content: [], revision: 8, updatedAt: null } },
+            conversation: current,
             messages: [
               {
                 id: "saved",
@@ -467,7 +531,7 @@ describe("AI controller draft submission", () => {
                 seq: 1,
                 kind: "message",
                 message: { role: "user", content: [{ type: "text", text: "One submission" }] },
-                meta: { submittedDraftRevision: accepted ? 7 : 6 },
+                meta: { sendKey: accepted ? key : "another send" },
               },
             ],
             activeTurn: null,
@@ -484,20 +548,21 @@ describe("AI controller draft submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: { subscribe: () => ({ close() {} }) },
       });
     });
     try {
       expect(await controller.send({ message: "One submission", expectedDraftRevision: 0 })).toBe(false);
-      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": 7 });
+      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": key });
       expect(await controller.send({ message: "One submission" })).toBe(false);
       expect(await controller.saveDraft({ message: "Do not overwrite" })).toBeNull();
       expect(await controller.reconcileSubmission(current.id)).toBe("unknown");
-      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": 7 });
+      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": key });
       accepted = true;
       failRefresh = true;
       expect(await controller.reconcileSubmission(current.id)).toBe("unknown");
-      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": 7 });
+      expect(controller.uncertainSubmissions()).toEqual({ "own-chat": key });
       expect(await controller.saveDraft({ message: "Still locked" })).toBeNull();
       failRefresh = false;
       expect(await controller.reconcileSubmission(current.id)).toBe("accepted");
@@ -518,6 +583,7 @@ describe("AI controller draft submission", () => {
       async (request: RequestInfo | URL, init?: RequestInit) => {
         const path = String(request);
         if (path.endsWith("/draft")) {
+          if (init?.method !== "PUT") return Response.json({ content: [], revision: 10, updatedAt: null });
           saves++;
           return Response.json({ content: [{ type: "text", text: "Only once" }], revision: 9, updatedAt: null });
         }
@@ -526,10 +592,10 @@ describe("AI controller draft submission", () => {
           if (bodies.length === 1) throw new Error("network disconnected before acceptance");
           return Response.json({ message: { id: "saved" }, turn: { id: "turn1" } });
         }
-        if (path.includes("/submission/")) return Response.json({ submission: null });
+        if (path.includes("/sends/")) return Response.json({ sent: null });
         if (path.endsWith("/retry-chat"))
           return Response.json({
-            conversation: { ...current, draft: { content: [], revision: 10, updatedAt: null } },
+            conversation: current,
             messages: [],
             activeTurn: null,
           });
@@ -544,6 +610,7 @@ describe("AI controller draft submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: { subscribe: () => ({ close() {} }) },
       });
     });
@@ -552,7 +619,7 @@ describe("AI controller draft submission", () => {
       expect(await controller.retrySubmission(current.id)).toBe("accepted");
       expect(bodies).toHaveLength(2);
       expect(bodies[1]).toBe(bodies[0]);
-      expect(JSON.parse(bodies[1]!)).toEqual({ draftRevision: 9, model: { id: "chosen" } });
+      expect(JSON.parse(bodies[1]!)).toEqual({ key: expect.any(String), draftRevision: 9, model: { id: "chosen" } });
       expect(saves).toBe(1);
       expect(controller.uncertainSubmissions()).toEqual({});
     } finally {
@@ -560,8 +627,53 @@ describe("AI controller draft submission", () => {
     }
   });
 
+  // The page kept the message with its key, and nobody could say whether the first attempt had arrived.
+  for (const [what, answer] of [
+    ["waits in the queue", { queued: true, id: "queued1" }],
+    ["was answered", { turn: { id: "turn1", completedAt: "2026-01-01T00:00:00Z" }, message: { id: "saved" } }],
+    ["has left the chat", { turn: { id: "turn1", completedAt: null }, message: null }],
+  ] as const)
+    test.skipIf(isServer)(`a repeated key whose first message ${what} counts as sent and shows the chat as it is`, async () => {
+      const current = conversation("repeated-chat");
+      const keys: string[] = [];
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          const path = String(request);
+          if (path.endsWith("/turns")) {
+            keys.push(JSON.parse(String(init?.body)).key);
+            return Response.json(answer);
+          }
+          if (path.endsWith("/repeated-chat"))
+            return Response.json({ conversation: { ...current, title: "As the server has it" }, messages: [], activeTurn: null });
+          return Response.json([]);
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      let dispose!: () => void;
+      const controller = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: current.id,
+          initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
+          streamTransport: { subscribe: () => ({ close() {} }) },
+        });
+      });
+      try {
+        const key = crypto.randomUUID();
+        expect(await controller.send({ content: [{ type: "text", text: "Once" }], besideDraft: true, sendKey: key })).toBe(true);
+        expect(keys).toEqual([key]);
+        expect(controller.uncertainSubmissions()).toEqual({});
+        expect(controller.conversation()?.title).toBe("As the server has it");
+        expect([controller.messages(), controller.running(), controller.error()]).toEqual([[], false, null]);
+      } finally {
+        dispose();
+      }
+    });
+
   test("submits a Cloud resource without leaking the draft discriminator into its marker", async () => {
-    let savedContent: AiConversation["draft"]["content"] = [];
+    let savedContent: AiConversationDraft["content"] = [];
     globalThis.fetch = Object.assign(
       async (request: RequestInfo | URL, init?: RequestInit) => {
         const path = String(request);
@@ -569,7 +681,7 @@ describe("AI controller draft submission", () => {
           return new Response(new ReadableStream());
         }
         if (path.endsWith("/draft") && init?.method === "PUT") {
-          const body = JSON.parse(String(init.body)) as { content: AiConversation["draft"]["content"] };
+          const body = JSON.parse(String(init.body)) as { content: AiConversationDraft["content"] };
           savedContent = body.content;
           return Response.json({ content: body.content, revision: 1, updatedAt: null });
         }
@@ -620,6 +732,7 @@ describe("AI controller draft submission", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
       });
     });
 
@@ -648,6 +761,7 @@ describe("AI controller draft submission", () => {
   });
 });
 
+const noDraft: AiConversationDraft = { content: [], revision: 0, updatedAt: null };
 const conversation = (id: string): AiConversation => ({
   id,
   shortId: "cNv234",
@@ -664,10 +778,214 @@ const conversation = (id: string): AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user-1",
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-11T00:00:00.000Z",
+});
+
+describe("AI controller text without a version", () => {
+  /** A server with one draft that takes a text only over the version it is based on, or when it holds that text already. */
+  const setup = (page: "loaded" | "not loaded" | "no chat" = "loaded") => {
+    const current = conversation("Chat01");
+    const words = (text: string): AiConversationDraft["content"] => (text ? [{ type: "text", text }] : []);
+    let stored: AiConversationDraft = noDraft;
+    const store = (content: AiConversationDraft["content"]) => {
+      stored = { content, revision: stored.revision + 1, updatedAt: null };
+    };
+    const textOf = (content: AiConversationDraft["content"]) => content.map((part) => (part.type === "text" ? part.text : "")).join("");
+    const sent: string[] = [];
+    const conflict = () => Response.json({ code: "draft_conflict", message: "The text changed on another device." }, { status: 409 });
+    let slow: { asked: () => void; answer: Promise<void> } | undefined;
+    let busy: (() => void) | undefined;
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(request);
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (path.endsWith("/draft") && init?.method === "PUT") {
+          const same = textOf(body.content) === textOf(stored.content);
+          const taken = same || body.expectedRevision === stored.revision;
+          if (taken && !same) store(body.content);
+          const response = taken ? Response.json(stored) : conflict();
+          const held = slow;
+          slow = undefined;
+          held?.asked();
+          await held?.answer;
+          return response;
+        }
+        if (path.endsWith("/draft")) return Response.json(stored);
+        if (path.endsWith("/conversations")) return Response.json(current, { status: 201 });
+        if (path.endsWith("/turns")) {
+          if (busy && !body.queue) {
+            busy();
+            return Response.json({ code: "queue_waiting", message: "Queued messages must be sent first." }, { status: 409 });
+          }
+          if (body.draftRevision !== stored.revision) return conflict();
+          sent.push(textOf(stored.content));
+          store([]);
+          return Response.json({ queued: true });
+        }
+        if (path.endsWith("/timeline")) return Response.json([]);
+        return Response.json({ conversation: current, messages: [], activeTurn: null });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    let dispose!: () => void;
+    const controller = createRoot((cleanup) => {
+      dispose = cleanup;
+      return createAiChatController({
+        baseUrl: "/api/ai",
+        ...(page === "no chat"
+          ? {}
+          : { initialConversationId: current.id, initialDetail: { conversation: current, messages: [], activeTurn: null } }),
+        ...(page === "loaded" ? { initialDraft: noDraft } : {}),
+        streamTransport: { subscribe: () => ({ close() {} }) },
+      });
+    });
+    return {
+      controller,
+      dispose,
+      conversationId: current.id,
+      sent,
+      stored: () => textOf(stored.content),
+      elsewhere: (text = "other device") => store(words(text)),
+      /** The next save reaches the server at once; its answer waits for `release`. */
+      slowSave: () => {
+        const asked = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<void>();
+        slow = { asked: asked.resolve, answer: answer.promise };
+        return { asked: asked.promise, release: answer.resolve };
+      },
+      /** The chat has waiting messages, so it refuses a direct send. */
+      busy: (meanwhile: () => void) => {
+        busy = meanwhile;
+      },
+    };
+  };
+  const calls = ["saveDraft", "send", "queueMessage"] as const;
+
+  for (const call of calls) {
+    test(`${call} does not replace what another device stored while it waited for a slow save`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup();
+      try {
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        elsewhere();
+        await controller.loadDraft(conversationId);
+        save.release();
+        expect(await first).not.toBeNull();
+        expect(await second).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${call} does not take over the version that the conflict of the save before it brought`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup();
+      try {
+        elsewhere();
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        save.release();
+        expect(await first).toBeNull();
+        expect(await second).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${call} follows the page's own saves and sends without a conflict`, async () => {
+      const { controller, dispose, conversationId, sent, stored, slowSave } = setup();
+      try {
+        const save = slowSave();
+        const first = controller.saveDraft({ conversationId, message: "first" });
+        await save.asked;
+        const second = controller[call]({ conversationId, message: "first plus local words" });
+        const third = controller.saveDraft({ conversationId, message: "next" });
+        save.release();
+        expect(await first).not.toBeNull();
+        expect(await second).toBeTruthy();
+        expect(await third).not.toBeNull();
+        expect({ stored: stored(), sent }).toEqual({ stored: "next", sent: call === "saveDraft" ? [] : ["first plus local words"] });
+      } finally {
+        dispose();
+      }
+    });
+
+    test(`${call} does not replace a stored text that the page has not read yet`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere } = setup("not loaded");
+      try {
+        elsewhere();
+        expect(await controller[call]({ conversationId, message: "local" })).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect(controller.draftOf(conversationId)?.content).toEqual([{ type: "text", text: "other device" }]);
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+    for (const before of ["", "local"])
+      test(`${call} goes out when the draft that the page has not read yet ${before ? "holds the same text" : "is empty in a later version"}`, async () => {
+        const { controller, dispose, conversationId, sent, stored, elsewhere } = setup("not loaded");
+        try {
+          elsewhere();
+          elsewhere(before);
+          expect(await controller[call]({ conversationId, message: "local" })).toBeTruthy();
+          expect(controller.error()).toBeNull();
+          expect({ stored: stored(), sent }).toEqual(
+            call === "saveDraft" ? { stored: "local", sent: [] } : { stored: "", sent: ["local"] },
+          );
+        } finally {
+          dispose();
+        }
+      });
+  }
+
+  // `queueMessage` needs a chat; the other two create it.
+  for (const call of ["saveDraft", "send"] as const)
+    test(`${call} that creates its chat does not replace what another device wrote there while it waited`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, slowSave } = setup("no chat");
+      try {
+        const save = slowSave();
+        const before = controller.saveDraft({ conversationId: "Chat02", expectedDraftRevision: 0, message: "" });
+        await save.asked;
+        const waiting = controller[call]({ message: "local" });
+        elsewhere();
+        while (controller.activeConversationId() !== conversationId) await Promise.resolve();
+        await controller.loadDraft(conversationId);
+        save.release();
+        await before;
+        expect(await waiting).toBeFalsy();
+        expect(controller.draftSaveFailure(conversationId)).toBe("conflict");
+        expect(controller.error()).toBe("The text changed on another device.");
+        expect({ stored: stored(), sent }).toEqual({ stored: "other device", sent: [] });
+      } finally {
+        dispose();
+      }
+    });
+
+  for (const other of [false, true])
+    test(`a send into a chat that turns out to be busy ${other ? "does not replace what another device stored meanwhile" : "joins the queue"}`, async () => {
+      const { controller, dispose, conversationId, sent, stored, elsewhere, busy } = setup();
+      try {
+        busy(() => other && elsewhere());
+        expect(await controller.send({ conversationId, message: "mine" })).toBe(!other);
+        expect({ stored: stored(), sent }).toEqual(other ? { stored: "other device", sent: [] } : { stored: "", sent: ["mine"] });
+      } finally {
+        dispose();
+      }
+    });
 });
 
 describe("AI controller conversation transitions", () => {
@@ -683,7 +1001,7 @@ describe("AI controller conversation transitions", () => {
           requests.push({ path, body });
           if (path.endsWith("/draft")) return Response.json({ content: body.content, revision: ++revision, updatedAt: null });
           if (path.endsWith("/turns"))
-            return body.queueId
+            return body.queue
               ? Response.json({ queued: true })
               : Response.json({ code, message: "Queued messages must be sent first." }, { status: 409 });
           return Response.json([]);
@@ -698,6 +1016,7 @@ describe("AI controller conversation transitions", () => {
           baseUrl: "/api/ai",
           initialConversationId: current.id,
           initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
         });
       });
       try {
@@ -711,10 +1030,10 @@ describe("AI controller conversation transitions", () => {
         const posts = requests.filter(({ path }) => path.endsWith("/turns"));
         expect(posts).toHaveLength(code === "queue_waiting" ? 2 : 1);
         if (code === "queue_waiting") {
-          expect(posts[1]!.body).toMatchObject({ queueId: expect.any(String), model: { id: "chosen" } });
+          expect(posts[1]!.body).toMatchObject({ queue: true, model: { id: "chosen" } });
           const drafts = requests.filter(({ path }) => path.endsWith("/draft"));
           expect(drafts.at(-1)!.body.content).toEqual(content);
-          expect(controller.conversation()?.draft.content).toEqual([]);
+          expect(controller.draft()?.content).toEqual([]);
           expect(controller.messages()).toEqual([]);
           expect(controller.error()).toBeNull();
           expect(controller.uncertainSubmissions()).toEqual({});
@@ -733,7 +1052,11 @@ describe("AI controller conversation transitions", () => {
         const path = String(request);
         const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
         requests.push({ path, body });
-        if (path.endsWith("/draft")) return Response.json({ content: body.content, revision: 1, updatedAt: null });
+        if (path.endsWith("/draft"))
+          return init?.method === "PUT"
+            ? Response.json({ content: body.content, revision: 1, updatedAt: null })
+            : Response.json({ content: [], revision: 2, updatedAt: null });
+        if (path.includes("/sends/")) return Response.json({ sent: null });
         if (path.endsWith("/turns")) {
           if (fail) {
             fail = false;
@@ -743,7 +1066,7 @@ describe("AI controller conversation transitions", () => {
         }
         if (path.endsWith("/queued-chat"))
           return Response.json({
-            conversation: { ...conversation("queued-chat"), draft: { content: [], revision: 2, updatedAt: null } },
+            conversation: conversation("queued-chat"),
             messages: [],
             activeTurn: {
               turnId: "running",
@@ -787,7 +1110,7 @@ describe("AI controller conversation transitions", () => {
       storedFiles: [{ path: "/source.csv", mediaType: "text/csv", size: 12, version: 3 }],
     };
     expect(await controller.queueMessage(input)).toBe(false);
-    expect(controller.uncertainSubmissions()).toEqual({ "queued-chat": 1 });
+    expect(controller.uncertainSubmissions()).toEqual({ "queued-chat": expect.any(String) });
     expect(await controller.saveDraft({ ...input, message: "Later edit" })).toBeNull();
     expect(await controller.queueMessage({ ...input, message: "Later edit" })).toBe(false);
     expect(await controller.send(input)).toBe(false);
@@ -797,8 +1120,8 @@ describe("AI controller conversation transitions", () => {
     expect(controller.error()).toBeNull();
     const submissions = requests.filter((request) => request.path.endsWith("/turns"));
     expect(submissions).toHaveLength(2);
-    expect(submissions[0]!.body.queueId).toBe(submissions[1]!.body.queueId);
-    const drafts = requests.filter((request) => request.path.endsWith("/draft"));
+    expect(submissions[0]!.body).toEqual(submissions[1]!.body);
+    const drafts = requests.filter((request) => request.path.endsWith("/draft") && request.body.content);
     expect(drafts).toHaveLength(1);
     expect(drafts[0]!.body.content).toEqual([
       { type: "text", text: "Follow up" },
@@ -809,16 +1132,12 @@ describe("AI controller conversation transitions", () => {
     dispose();
   });
 
-  test("ignores an older refresh arriving after the latest draft", async () => {
+  test("a text that was read late never replaces a newer one", async () => {
     const pending: Array<(response: Response) => void> = [];
     globalThis.fetch = Object.assign(
       (request: RequestInfo | URL) =>
-        String(request).endsWith("/conversations/refresh-chat")
-          ? new Promise<Response>((resolve) => pending.push(resolve))
-          : Promise.resolve(Response.json([])),
-      {
-        preconnect: originalFetch.preconnect,
-      },
+        String(request).endsWith("/draft") ? new Promise<Response>((resolve) => pending.push(resolve)) : Promise.resolve(Response.json([])),
+      { preconnect: originalFetch.preconnect },
     );
     let dispose!: () => void;
     const current = conversation("refresh-chat");
@@ -828,21 +1147,18 @@ describe("AI controller conversation transitions", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
       });
     });
-    const older = controller.refreshActiveConversation();
-    const newer = controller.refreshActiveConversation();
+    const older = controller.loadDraft(current.id);
+    const newer = controller.loadDraft(current.id);
     const reply = (revision: number) =>
-      Response.json({
-        conversation: { ...current, draft: { content: [{ type: "text", text: `Draft ${revision}` }], revision, updatedAt: null } },
-        messages: [],
-        activeTurn: null,
-      });
+      Response.json({ content: [{ type: "text", text: `Draft ${revision}` }], revision, updatedAt: null });
     pending[1]!(reply(2));
     await newer;
     pending[0]!(reply(1));
     await older;
-    expect(controller.conversation()?.draft.revision).toBe(2);
+    expect(controller.draft()?.revision).toBe(2);
     dispose();
   });
 
@@ -1024,6 +1340,7 @@ describe("AI controller stream sessions", () => {
           baseUrl: "/api/ai",
           initialConversationId: current.id,
           initialDetail: { conversation: current, messages: [], activeTurn: null },
+          initialDraft: noDraft,
           streamTransport: {
             subscribe: (input) => {
               emit = input.onEvent;
@@ -1089,6 +1406,7 @@ describe("AI controller stream sessions", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: transport,
       });
     });
@@ -1127,6 +1445,7 @@ describe("AI controller stream sessions", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
       });
     });
 
@@ -1367,6 +1686,7 @@ describe("AI controller stream sessions", () => {
         baseUrl: "/api/ai",
         initialConversationId: current.id,
         initialDetail: { conversation: current, messages: [], activeTurn: null },
+        initialDraft: noDraft,
         streamTransport: transport,
       });
     });

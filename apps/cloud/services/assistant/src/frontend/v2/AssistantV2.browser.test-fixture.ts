@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AiInvalidation } from "@k2b/cloud/ai/live-events";
+import type { AiDraftChanged, AiInvalidation } from "@k2b/cloud/ai/live-events";
 import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
@@ -36,10 +36,18 @@ const fakeLive = resolve(import.meta.dir, "AssistantV2.browser-live.ts");
 declare global {
   interface Window {
     assistantV2Invalidate: (event: AiInvalidation) => Promise<void>;
+    /** The live message that the person's text in a chat changed. */
+    assistantV2DraftChanged: (event: AiDraftChanged) => Promise<void>;
   }
 }
 // Feed the real live handlers without opening a socket.
 const fakeLiveSource = `
+  export const live = {
+    create(options) {
+      if (options.channel === "draft") window.assistantV2DraftChanged = event => options.apply([{ data: options.parse(event) }]);
+      return { status: () => "live", retry() {} };
+    }
+  };
   export const liveConnection = (path) => ({
     subscribe(topic, _filter, handler) {
       if (topic === "code") (window.__codeLive ??= []).push(handler);
@@ -78,6 +86,18 @@ const pinPageClock = (instant: number) => {
     }
   }
   globalThis.Date = PinnedDate as DateConstructor;
+};
+
+/** A chat's stream opens at once and says nothing. One that never answers runs into the page's time limit once the clock moves. */
+const quietStreams = () => {
+  const original = window.fetch;
+  window.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith("/stream")
+        ? new Response(new ReadableStream({ start() {} }), { headers: { "content-type": "text/event-stream" } })
+        : original(input, init),
+    { preconnect: () => {} },
+  );
 };
 
 const MODELS = [
@@ -298,8 +318,23 @@ const chaptersOf = (count: number) => {
     }));
   return { messages: messages.slice(-24), hasMoreMessages: messages.length > 24, timeline };
 };
+/** The person's text in the open chat, as the server stores it. Two pages of one person share one. */
+export type StoredDraft = {
+  content: unknown[];
+  revision: number;
+  /** The person may no longer write in this chat: the server's words for it. */
+  refused?: string;
+};
 type Scene = {
+  /** Two messages wait in the queue, although Gustav does not work. */
+  queued?: boolean;
+  /** The queue of the open chat, when the test brings its own. */
+  queue?: typeof FIXTURE_QUEUE;
+  /** What the server holds as the person's text, with its version. Without it, every save is taken. */
+  draft?: StoredDraft;
   recording?: boolean;
+  /** The test moves the page's time with `page.clock`. */
+  clock?: boolean;
   /** How many questions the open chat has. */
   chapters?: number;
   state?: AssistantV2FixtureState;
@@ -532,6 +567,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialConversationId: open?.id ?? null,
     initialArtifactPath: null,
     initialWorkspaceHref: `${url.pathname}${url.search}`,
+    initialDraft: open ? { content: [], revision: 0, ...scene.draft, updatedAt: scene.draft ? FIXTURE_NOW : null } : null,
     initialDetail: open
       ? {
           conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
@@ -670,8 +706,12 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
     timezoneId: "Europe/Berlin",
   });
   if (scene.recording) await context.addInitScript(installTestMicrophone);
-  await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
+  if (!scene.clock) await context.addInitScript(pinPageClock, Date.parse(scene.now ?? FIXTURE_NOW));
   const page = await context.newPage();
+  if (scene.clock) {
+    await page.clock.install({ time: scene.now ?? FIXTURE_NOW });
+    await page.addInitScript(quietStreams);
+  }
   page.setDefaultTimeout(10_000);
   const errors = pageErrors(page);
   const unanswered: string[] = [];
@@ -842,13 +882,25 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/stream") return; // stays open like a quiet stream
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
-      if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
+      if (suffix === "/queue") return route.fulfill({ json: scene.queue ?? (scene.busy || scene.queued ? FIXTURE_QUEUE : []) });
       if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chaptersOf(scene.chapters).timeline : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
-        const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
+        const body = route.request().postDataJSON() as { content: unknown[]; expectedRevision?: number };
+        if (scene.draft) {
+          if (scene.draft.refused) return route.fulfill({ status: 403, json: { code: "draft_read_only", message: scene.draft.refused } });
+          if (JSON.stringify(body.content) !== JSON.stringify(scene.draft.content)) {
+            if (body.expectedRevision !== scene.draft.revision)
+              return route.fulfill({ status: 409, json: { code: "draft_conflict", message: "Der Entwurf wurde geändert." } });
+            scene.draft.content = body.content;
+            scene.draft.revision++;
+          }
+          return route.fulfill({ json: { ...scene.draft, updatedAt: FIXTURE_NOW } });
+        }
         return route.fulfill({ json: { content: body.content, revision: (body.expectedRevision ?? 0) + 1, updatedAt: FIXTURE_NOW } });
       }
+      if (suffix === "/draft")
+        return route.fulfill({ json: { content: [], revision: sent.length ? 9 : 0, ...scene.draft, updatedAt: FIXTURE_NOW } });
       if (suffix === "/turns" && method === "POST") {
         const body = route.request().postDataJSON() as { message?: string; content?: unknown };
         sent.push(JSON.stringify(body));
@@ -863,7 +915,6 @@ export const open = async (view: View, address: string, scene: Scene = {}) => {
             conversation: {
               ...openChat,
               ...(scene.busy ? { runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : {}),
-              draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
             },
             messages: [
               ...(scene.chapters ? chaptersOf(scene.chapters).messages : FIXTURE_MESSAGES).map((entry) => ({

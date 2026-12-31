@@ -12,12 +12,20 @@ import { type AiAttachmentRef, aiAttachmentMarker } from "../attachments";
 import { aiChatMessages } from "../chat/messages";
 import { reconcileProjectedAiChoices } from "../choice-state";
 import { aiDraftPartTurnText } from "../draft-content";
-import { AI_TURN_LEASE_MS, type AiStreamEvent, type AiTurnBlock, type AiTurnSnapshot, steerMessageBlockId } from "../protocol";
+import {
+  AI_SEPARATE_DRAFT_HEADERS,
+  AI_TURN_LEASE_MS,
+  type AiStreamEvent,
+  type AiTurnBlock,
+  type AiTurnSnapshot,
+  steerMessageBlockId,
+} from "../protocol";
 import type { AiMessageQuote, AiQuoteDraft } from "../quote-markers";
 import { type AiResourceMarker, aiResourceMarker } from "../resource-markers";
 import type {
   AiClientToolId,
   AiConversation,
+  AiConversationDraft,
   AiConversationTimelineEntry,
   AiDraftContentPart,
   AiMessageFeedback,
@@ -50,7 +58,15 @@ type ComposerDraftInput = {
   draftContent?: AiDraftContentPart[];
   /** Bind local content to the server draft it was actually based on. */
   conversationId?: string;
+  /** Without it, the text counts as based on the newest version that this page knew when it made the call. */
   expectedDraftRevision?: number;
+  /**
+   * This message is not the text in the input, such as "Continue" after a failed turn. It brings its content along, and
+   * the draft stays as it is.
+   */
+  besideDraft?: true;
+  /** The key of the message, for a caller that keeps it for another attempt and names the same key each time. */
+  sendKey?: string;
   message?: string;
   content?: AiUserContentPart[];
   files?: File[];
@@ -61,6 +77,13 @@ type ComposerDraftInput = {
 
 export type AiChatRunStatus = "idle" | "streaming" | "waiting_for_action" | "stopping" | "failed";
 export type AiStreamStatus = "idle" | "connecting" | "open" | "reconnecting";
+
+/**
+ * - `conflict`: another version is stored than the one the text is based on.
+ * - `not_allowed`: the person may no longer write in this chat, or it is gone.
+ * - `failed`: anything else, which a later attempt can overcome.
+ */
+export type AiDraftSaveFailure = "conflict" | "not_allowed" | "failed";
 
 export type AiFrontendToolHandler = (request: {
   conversationId: string;
@@ -80,6 +103,8 @@ type AiConversationDetail = {
 
 type AiMessagesPage = { messages: AiStoredMessage[]; hasMore: boolean };
 type SubmitTurnResult = { turn: AiTurn; message: AiStoredMessage };
+/** A repeated key gets what its first attempt became: it can wait in the queue, be answered, or have lost its message. */
+type SendMessageResult = SubmitTurnResult | { turn: AiTurn; message: null } | { queued: true };
 type AiStreamSession = { conversationId: string; generation: number };
 
 const detailToProjection = (detail: AiConversationDetail): AiChatProjection => ({
@@ -136,6 +161,8 @@ export type CreateAiChatControllerOptions = {
   initialConversationId?: string | null;
   initialDetail?: AiConversationDetail | null;
   initialTimeline?: AiConversationTimelineEntry[];
+  /** The person's text in the input of the first chat, so that the field is not empty for a moment. Absent: not read yet. */
+  initialDraft?: AiConversationDraft | null;
   initialError?: string | null;
   /** Persist owner read state for conversation-list unread indicators. */
   trackViewedState?: boolean;
@@ -212,15 +239,32 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const completedDuringSend = new Map<string, string>();
   let disposed = false;
   const submissionBodies = new Map<string, string>();
-  // Only a confirmed draft-save response can give this submission its identity.
   const [creationErrorStatus, setCreationErrorStatus] = createSignal<number | null>(null);
-  const [uncertainSubmissions, setUncertainSubmissions] = createSignal<Record<string, number>>({});
+  /** The key of a message whose answer was lost, for each chat. */
+  const [uncertainSubmissions, setUncertainSubmissions] = createSignal<Record<string, string>>({});
   const clearUncertainSubmission = (conversationId: string) =>
     setUncertainSubmissions((current) => {
       const next = { ...current };
       delete next[conversationId];
       return next;
     });
+  /** The newest draft of each chat that this page has seen. Only the person's own sessions can read one. */
+  const [drafts, setDrafts] = createSignal<Record<string, AiConversationDraft>>(
+    options.initialConversationId && options.initialDraft ? { [options.initialConversationId]: options.initialDraft } : {},
+  );
+  const knowDraft = (conversationId: string, draft: AiConversationDraft): AiConversationDraft => {
+    const known = drafts()[conversationId];
+    if (known && known.revision >= draft.revision) return known;
+    setDrafts((current) => ({ ...current, [conversationId]: draft }));
+    return draft;
+  };
+  /** The newest version that this page wrote itself. A newer one comes from another device. */
+  const ownRevisions = new Map<string, number>();
+  /** The page sent this version away: what the server stores now is empty. */
+  const knowSent = (conversationId: string, revision: number) => {
+    ownRevisions.set(conversationId, revision + 1);
+    knowDraft(conversationId, { content: [], revision: revision + 1, updatedAt: new Date().toISOString() });
+  };
   const [pendingSends, setPendingSends] = createSignal<Record<string, AiStoredMessage | undefined>>({});
   const clearPendingSend = (conversationId: string) =>
     setPendingSends((current) => {
@@ -259,7 +303,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   let draftSaveQueue: Promise<unknown> = Promise.resolve();
   let conversationCreationPromise: Promise<AiConversation | null> | null = null;
   /** Why the last draft save of a conversation failed; no entry after a successful save. */
-  const draftSaveFailures = new Map<string, "conflict" | "failed">();
+  const draftSaveFailures = new Map<string, AiDraftSaveFailure>();
 
   const isActiveConversation = (conversationId: string) => activeConversationId() === conversationId;
   const timeline = () => {
@@ -284,7 +328,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const request = async <T>(path: string, init: RequestInit, fallback: string): Promise<T> => {
-    const response = await fetchAppAction(url(path), { ...init, headers: { "Content-Type": "application/json", ...init.headers } });
+    const response = await fetchAppAction(url(path), {
+      ...init,
+      headers: { "Content-Type": "application/json", ...AI_SEPARATE_DRAFT_HEADERS, ...init.headers },
+    });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new AiRequestError(
@@ -518,7 +565,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** Loads a chat. A status after which no retry can load it throws an `AiStreamError`, like the stream's. */
   const fetchDetail = async (conversationId: string, fallback: string): Promise<AiConversationDetail> => {
-    const response = await fetch(url(`/conversations/${conversationId}`));
+    const response = await fetch(url(`/conversations/${conversationId}`), { headers: AI_SEPARATE_DRAFT_HEADERS });
     if (response.ok) return (await response.json()) as AiConversationDetail;
     const message = await readError(response, fallback);
     const ended = terminalAiStreamErrorCode(response.status);
@@ -530,6 +577,20 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       return await fetchDetail(conversationId, "Failed to open conversation");
     } catch (loadError) {
       if (shouldReportError()) setConversationError(conversationId, errorText(loadError, "Failed to open conversation"));
+      return null;
+    }
+  };
+
+  /** Reads the person's text in the input of this chat. Null when it cannot be read; `draft()` then keeps what it knew. */
+  const loadDraft = async (conversationId: string): Promise<AiConversationDraft | null> => {
+    try {
+      const draft = await request<AiConversationDraft>(
+        `/conversations/${conversationId}/draft`,
+        {},
+        "Failed to load the text of this chat",
+      );
+      return knowDraft(conversationId, draft);
+    } catch {
       return null;
     }
   };
@@ -581,10 +642,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     setLoadingConversationId(cached ? null : conversationId);
 
     openStream(conversationId);
-    const detail = await loadDetail(
-      conversationId,
-      () => activeConversationId() === conversationId && generation === conversationOpenGeneration,
-    );
+    const [detail] = await Promise.all([
+      loadDetail(conversationId, () => activeConversationId() === conversationId && generation === conversationOpenGeneration),
+      loadDraft(conversationId),
+    ]);
     if (detail && activeConversationId() === conversationId && generation === conversationOpenGeneration) {
       const viewedDetail = { ...detail, conversation: { ...detail.conversation, unreadCompletion: false } };
       setRunError(conversationRunError(viewedDetail.conversation));
@@ -632,8 +693,6 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
       return false;
     }
     if (overtaken()) return true;
-    const currentDraft = state.conversation?.draft;
-    if (currentDraft && currentDraft.revision > detail.conversation.draft.revision) detail.conversation.draft = currentDraft;
     const windowOldest = detail.messages[0]?.seq;
     const preservedOlder = windowOldest === undefined ? [] : state.messages.filter((message) => message.seq < windowOldest);
     setProjection(
@@ -745,7 +804,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const createConversation = async (
     input: {
       requestId?: string;
-      /** A place chat: created with its first message as `draft`, never with a title or launch settings. */
+      /** A place chat: created right before its first message, never with a title, a draft or launch settings. */
       place?: CloudResourceRef;
       title?: string;
       draft?: { content: AiDraftContentPart[] };
@@ -753,6 +812,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     } = {},
     options: {
       activate?: boolean;
+      /** The same request went out before, so the chat may already exist with a text that another page saved in it. */
+      repeated?: boolean;
       /** Runs in the same update that makes the new chat active, so views keyed by it never see it without their local state. */
       beforeOpen?: (conversation: AiConversation) => void;
     } = {},
@@ -766,6 +827,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         { method: "POST", body: JSON.stringify(input) },
         "Failed to create conversation",
       );
+      if (options.repeated || input.place || input.draft?.content.length) await loadDraft(conversation.id);
+      else knowDraft(conversation.id, { content: [], revision: 0, updatedAt: null });
       const projection = emptyProjection(conversation);
       cache.set(conversation.id, projection);
       setHasMore(conversation.id, false);
@@ -830,26 +893,15 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     }
   };
 
-  const persistComposerDraft = async (
-    input: ComposerDraftInput,
-    conversationId: string | null,
-  ): Promise<{ conversationId: string; content: AiDraftContentPart[]; revision: number } | null> => {
-    if (!conversationId || uncertainSubmissions()[conversationId] !== undefined) return null;
-    const conversation = isActiveConversation(conversationId) ? state.conversation : cache.get(conversationId)?.conversation;
-    if (!conversation) {
-      draftSaveFailures.set(conversationId, "failed");
-      return null;
-    }
-
+  /** The composer's text, items and files as the parts of a message. Null when a file could not be uploaded. */
+  const composerContent = async (input: ComposerDraftInput, conversationId: string): Promise<AiDraftContentPart[] | null> => {
     let uploaded: Array<AiAttachmentRef & { version: number }> = [];
     try {
       uploaded = input.files?.length ? await Promise.all(input.files.map((file) => uploadConversationFile(conversationId, file))) : [];
     } catch (uploadError) {
-      draftSaveFailures.set(conversationId, "failed");
       setConversationError(conversationId, uploadError instanceof Error ? uploadError.message : "Attachment upload failed");
       return null;
     }
-
     const textParts: AiDraftContentPart[] = [];
     const message = input.message?.trim();
     if (message && !input.content?.some((part) => typeof part !== "string" && part.type === "text")) {
@@ -862,39 +914,96 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         textParts.push({ type: "text", text: part.text });
       }
     }
-    const content: AiDraftContentPart[] = [
+    return [
       ...(input.draftContent ?? textParts),
       ...(input.resources ?? []).map((resource) => ({ type: "resource" as const, ...resource })),
       ...(input.quotes ?? []).map((quote) => ({ type: "quote" as const, ...quote })),
       ...(input.storedFiles ?? []).map((file) => ({ type: "file" as const, ...file })),
       ...uploaded.map((file) => ({ type: "file" as const, ...file })),
     ];
+  };
+
+  /** The version that the page knows when it hands a text over. The text can wait long for its turn. */
+  const knownRevision = (input: ComposerDraftInput): number | undefined => {
+    const conversationId = input.conversationId ?? activeConversationId();
+    return conversationId ? drafts()[conversationId]?.revision : undefined;
+  };
+  /** The version a text goes out with. While it waited, only what this page wrote itself moved it on. */
+  const baseRevision = async (conversationId: string, known: number | undefined): Promise<number | undefined> => {
+    const own = ownRevisions.get(conversationId);
+    if (known !== undefined || own !== undefined) return Math.max(known ?? 0, own ?? 0);
+    const stored = drafts()[conversationId] ?? (await loadDraft(conversationId));
+    // Nobody here saw a text that is stored already. The version before it lets the server refuse every other text.
+    return stored?.content.length ? stored.revision - 1 : stored?.revision;
+  };
+
+  const persistComposerDraft = async (
+    input: ComposerDraftInput,
+    conversationId: string | null,
+    known: number | undefined,
+  ): Promise<{ conversationId: string; content: AiDraftContentPart[]; revision: number } | null> => {
+    if (!conversationId || uncertainSubmissions()[conversationId] !== undefined) return null;
+    const named = input.expectedDraftRevision !== undefined;
+    let base = input.expectedDraftRevision ?? (await baseRevision(conversationId, known));
+    // A file can take long, and the page can end meanwhile. So the words do not wait for it.
+    if (base !== undefined && input.files?.length) {
+      const words = await composerContent({ ...input, files: undefined }, conversationId);
+      if (words && draftWords(words) && draftWords(words) !== draftWords(drafts()[conversationId]?.content ?? [])) {
+        const saved = await storeDraftContent(conversationId, words, base, named);
+        if (!saved) return null;
+        base = saved.revision;
+      }
+    }
+    const content = await composerContent(input, conversationId);
+    if (!content || base === undefined) {
+      draftSaveFailures.set(conversationId, "failed");
+      if (content) setConversationError(conversationId, "Failed to save conversation draft");
+      return null;
+    }
+    return storeDraftContent(conversationId, content, base, named);
+  };
+
+  const draftWords = (content: readonly AiDraftContentPart[]) =>
+    content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
+  const storeDraftContent = async (conversationId: string, content: AiDraftContentPart[], base: number, named: boolean) => {
     try {
-      const draft = await request<AiConversation["draft"]>(
+      const draft = await request<AiConversationDraft>(
         `/conversations/${conversationId}/draft`,
-        { method: "PUT", body: JSON.stringify({ expectedRevision: input.expectedDraftRevision ?? conversation.draft.revision, content }) },
+        { method: "PUT", body: JSON.stringify({ expectedRevision: base, content }) },
         "Failed to save conversation draft",
       );
-      const current = isActiveConversation(conversationId) ? state.conversation : cache.get(conversationId)?.conversation;
-      const nextConversation = {
-        ...(current ?? conversation),
-        draft: current && current.draft.revision > draft.revision ? current.draft : draft,
-      };
-      const projection = isActiveConversation(conversationId)
-        ? { conversation: nextConversation, messages: state.messages, activeTurn: state.activeTurn }
-        : { ...(cache.get(conversationId) ?? emptyProjection(nextConversation)), conversation: nextConversation };
-      cache.set(conversationId, projection);
-      if (isActiveConversation(conversationId)) setState("conversation", nextConversation);
+      ownRevisions.set(conversationId, draft.revision);
+      knowDraft(conversationId, draft);
       draftSaveFailures.delete(conversationId);
       return { conversationId, content, revision: draft.revision };
     } catch (draftError) {
-      // The caller chose the expected revision, so it shows a conflict itself; it is no chat error.
+      // A caller that named the revision shows a conflict itself; then it is no chat error. The other text must be on the
+      // page before the caller can show both.
       const conflict = draftError instanceof AiRequestError && draftError.status === 409;
-      draftSaveFailures.set(conversationId, conflict ? "conflict" : "failed");
-      if (!conflict)
+      if (conflict) await loadDraft(conversationId);
+      const denied = draftError instanceof AiRequestError && (draftError.status === 403 || draftError.status === 404);
+      draftSaveFailures.set(conversationId, conflict ? "conflict" : denied ? "not_allowed" : "failed");
+      if (!conflict || !named)
         setConversationError(conversationId, draftError instanceof Error ? draftError.message : "Failed to save conversation draft");
       return null;
     }
+  };
+
+  /** What a send is made of: the text in the input, saved first and named by its version, or content that it brings along. */
+  const prepareSend = async (input: ComposerDraftInput, conversationId: string, known: number | undefined) => {
+    const key = input.sendKey ?? crypto.randomUUID();
+    if (!input.besideDraft) {
+      const saved = await persistComposerDraft(input, conversationId, known);
+      return saved && { key, content: saved.content, revision: saved.revision, body: { key, draftRevision: saved.revision } };
+    }
+    const content = await composerContent(input, conversationId);
+    return content && { key, content, revision: undefined, body: { key, content } };
+  };
+
+  /** The text that was to be sent is no longer the stored one. The page reads that one before it shows both. */
+  const meetOtherDraft = async (conversationId: string) => {
+    draftSaveFailures.set(conversationId, "conflict");
+    await loadDraft(conversationId);
   };
 
   const queueDraftOperation = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -907,11 +1016,14 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const saveDraft = (input: ComposerDraftInput) => {
+    const known = knownRevision(input);
     const targetConversation = input.conversationId ? Promise.resolve(input.conversationId) : ensureConversation();
-    return queueDraftOperation(async () => persistComposerDraft(input, await targetConversation));
+    return queueDraftOperation(async () => persistComposerDraft(input, await targetConversation, known));
   };
 
-  const queuedAttempts = new Map<string, { key: string; files?: File[]; id: string }>();
+  const queuedAttempts = new Map<string, { key: string; files?: File[] }>();
+  /** The version of the draft that an unconfirmed send took along; undefined when it brought its content. */
+  const submittedRevisions = new Map<string, number | undefined>();
   const queueMessage = (input: ComposerDraftInput & { model?: AiModelRequest }): Promise<boolean> => {
     if (!input.conversationId || !isComposerDraftSendable(input)) return Promise.resolve(false);
     const conversationId = input.conversationId;
@@ -932,36 +1044,36 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         (previous.files ?? []).every((file, index) => file === input.files?.[index]);
       return same ? retrySubmission(conversationId).then((result) => result === "accepted") : Promise.resolve(false);
     }
+    const known = knownRevision(input);
     return queueDraftOperation(async () => {
       if (uncertainSubmissions()[conversationId] !== undefined) return false;
-      let submittedRevision: number | undefined;
+      let submitted: Awaited<ReturnType<typeof prepareSend>> = null;
       try {
-        const saved = await persistComposerDraft(input, conversationId);
-        if (!saved) return false;
-        const queueId = crypto.randomUUID();
+        submitted = await prepareSend(input, conversationId, known);
+        if (!submitted) return false;
         const body = JSON.stringify({
-          draftRevision: saved.revision,
+          ...submitted.body,
           currentView: input.currentView,
-          queueId,
+          queue: true,
           model: input.model,
           clientToolIds: options.clientToolIds?.filter((id) => options.frontendTools?.[id]),
         });
-        queuedAttempts.set(conversationId, { key, files: input.files, id: queueId });
+        queuedAttempts.set(conversationId, { key, files: input.files });
         submissionBodies.set(conversationId, body);
-        submittedRevision = saved.revision;
+        submittedRevisions.set(conversationId, submitted.revision);
         await request(`/conversations/${conversationId}/turns`, { method: "POST", body }, "Failed to queue message");
-        if (isActiveConversation(conversationId)) {
-          if ((state.conversation?.draft.revision ?? 0) <= saved.revision)
-            setState("conversation", "draft", { content: [], revision: saved.revision + 1, updatedAt: new Date().toISOString() });
-        } else invalidateInactiveCache(conversationId);
+        if (submitted.revision !== undefined) knowSent(conversationId, submitted.revision);
+        invalidateInactiveCache(conversationId);
         queuedAttempts.delete(conversationId);
         submissionBodies.delete(conversationId);
         if (isActiveConversation(conversationId)) setGlobalError(null);
         return true;
       } catch (error) {
-        if (submittedRevision !== undefined && !(error instanceof AiRequestError && error.status >= 400 && error.status < 500)) {
-          setUncertainSubmissions((current) => ({ ...current, [conversationId]: submittedRevision! }));
+        if (submitted && !(error instanceof AiRequestError && error.status >= 400 && error.status < 500)) {
+          const { key: sendKey } = submitted;
+          setUncertainSubmissions((current) => ({ ...current, [conversationId]: sendKey }));
         } else {
+          if (error instanceof AiRequestError && error.code === "draft_conflict") await meetOtherDraft(conversationId);
           queuedAttempts.delete(conversationId);
           submissionBodies.delete(conversationId);
         }
@@ -974,6 +1086,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const send = (input: ComposerDraftInput & { model?: AiModelRequest }): Promise<boolean> => {
     if (!isComposerDraftSendable(input)) return Promise.resolve(false);
     const targetConversation = input.conversationId ? Promise.resolve(input.conversationId) : ensureConversation();
+    const known = knownRevision(input);
     let queueFallback: Parameters<typeof queueMessage>[0] | undefined;
     return queueDraftOperation(async () => {
       const conversationId = await targetConversation;
@@ -1011,7 +1124,10 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         loopDoneReason: null,
         compactedAt: null,
         // Until the server checks them, the message shows its quotes as the composer held them.
-        meta: input.quotes?.length ? { quotes: pendingQuotes(input.quotes) } : null,
+        meta: {
+          ...(input.sendKey ? { sendKey: input.sendKey } : {}),
+          ...(input.quotes?.length ? { quotes: pendingQuotes(input.quotes) } : {}),
+        },
         createdAt: new Date().toISOString(),
       };
       setPendingSends((current) => ({ ...current, [conversationId]: optimistic }));
@@ -1019,26 +1135,26 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         setRunStatusRaw("streaming");
       }
 
-      let submittedRevision: number | undefined;
-      let submittedContent: AiDraftContentPart[] | undefined;
+      let submitted: Awaited<ReturnType<typeof prepareSend>> = null;
       try {
-        const savedDraft = await persistComposerDraft(input, conversationId);
-        if (!savedDraft) {
+        submitted = await prepareSend(input, conversationId, known);
+        if (!submitted) {
           clearPendingSend(conversationId);
           if (isActiveConversation(conversationId)) setRunStatusRaw("failed");
           return false;
         }
+        const { key, content, revision } = submitted;
         setPendingSends((current) => ({
           ...current,
           [conversationId]: {
             ...optimistic,
             meta: {
-              submittedDraftRevision: savedDraft.revision,
+              sendKey: key,
               ...(optimistic.meta?.quotes ? { quotes: optimistic.meta.quotes } : {}),
             },
             message: {
               role: "user",
-              content: savedDraft.content.flatMap((part) =>
+              content: content.flatMap((part) =>
                 part.type === "quote"
                   ? []
                   : [
@@ -1052,16 +1168,15 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
             },
           },
         }));
-        submittedRevision = savedDraft.revision;
-        submittedContent = savedDraft.content;
         const submissionBody = JSON.stringify({
-          draftRevision: savedDraft.revision,
+          ...submitted.body,
           currentView: input.currentView,
           clientToolIds: options.clientToolIds?.filter((id) => options.frontendTools?.[id]),
           model: input.model,
         });
         submissionBodies.set(conversationId, submissionBody);
-        const result = await request<SubmitTurnResult>(
+        submittedRevisions.set(conversationId, revision);
+        const result = await request<SendMessageResult>(
           `/conversations/${conversationId}/turns`,
           {
             method: "POST",
@@ -1070,13 +1185,23 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           "AI request failed",
         );
         submissionBodies.delete(conversationId);
+        if (revision !== undefined) knowSent(conversationId, revision);
+        if ("queued" in result || !result.message || result.turn.completedAt) {
+          // An earlier attempt arrived, so the chat itself shows where the message is.
+          clearPendingSend(conversationId);
+          if (invalidateInactiveCache(conversationId)) return true;
+          setRunStatusRaw(null);
+          await refreshActiveConversation();
+          return true;
+        }
+        const { message } = result;
         const alreadyFinished = completedDuringSend.get(conversationId) === result.turn.id;
         completedDuringSend.delete(conversationId);
         if (alreadyFinished) clearPendingSend(conversationId);
-        else setPendingSends((current) => ({ ...current, [conversationId]: result.message }));
+        else setPendingSends((current) => ({ ...current, [conversationId]: message }));
         if (invalidateInactiveCache(conversationId)) return true;
         // Replace the optimistic message with the persisted one.
-        setState("messages", (prev) => [...prev.filter((message) => message.id !== result.message.id), result.message]);
+        setState("messages", (prev) => [...prev.filter((other) => other.id !== message.id), message]);
         setState(
           "activeTurn",
           (current) =>
@@ -1092,13 +1217,6 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
                   modelId: result.turn.modelId,
                 }),
         );
-        if (state.conversation) {
-          setState("conversation", "draft", {
-            content: [],
-            revision: savedDraft.revision + 1,
-            updatedAt: new Date().toISOString(),
-          });
-        }
         cache.set(conversationId, { conversation: state.conversation, messages: state.messages, activeTurn: state.activeTurn });
         void refreshTimeline(conversationId);
         if (input.files?.length) {
@@ -1117,19 +1235,22 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
           queueFallback = {
             conversationId,
             currentView: input.currentView,
-            draftContent: submittedContent,
-            expectedDraftRevision: submittedRevision,
+            draftContent: submitted?.content,
+            expectedDraftRevision: submitted?.revision,
+            ...(input.besideDraft ? { besideDraft: input.besideDraft } : {}),
+            sendKey: input.sendKey,
             model: input.model,
           };
           return false;
         }
         // A 4xx on this first submission rejects it. Transport/5xx failures may have committed.
-        if (
-          submittedRevision !== undefined &&
-          !(sendError instanceof AiRequestError && sendError.status >= 400 && sendError.status < 500)
-        ) {
-          setUncertainSubmissions((current) => ({ ...current, [conversationId]: submittedRevision! }));
-        } else clearPendingSend(conversationId);
+        if (submitted && !(sendError instanceof AiRequestError && sendError.status >= 400 && sendError.status < 500)) {
+          const { key } = submitted;
+          setUncertainSubmissions((current) => ({ ...current, [conversationId]: key }));
+        } else {
+          clearPendingSend(conversationId);
+          if (sendError instanceof AiRequestError && sendError.code === "draft_conflict") await meetOtherDraft(conversationId);
+        }
         if (invalidateInactiveCache(conversationId)) return false;
         setState("messages", (prev) => prev.filter((message) => message.id !== optimistic.id));
         cache.set(conversationId, { conversation: state.conversation, messages: state.messages, activeTurn: state.activeTurn });
@@ -1140,49 +1261,54 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     }).then((sent) => (queueFallback ? queueMessage(queueFallback) : sent));
   };
 
-  // Keep the local draft locked until its post-submission revision is available.
-  // A positive lookup alone must not hydrate the composer from a stale cached draft.
-  const finishAcceptedSubmission = async (conversationId: string): Promise<"accepted" | "unknown"> => {
-    const revision = uncertainSubmissions()[conversationId];
-    if (revision === undefined || disposed) return "unknown";
-    if (isActiveConversation(conversationId)) {
-      if (!(await refreshActiveConversation())) return "unknown";
-      if (isActiveConversation(conversationId) && (state.conversation?.draft.revision ?? -1) <= revision) return "unknown";
-    } else cache.delete(conversationId);
-    if (disposed) return "unknown";
+  const forgetSubmission = (conversationId: string) => {
     submissionBodies.delete(conversationId);
+    submittedRevisions.delete(conversationId);
     queuedAttempts.delete(conversationId);
     clearUncertainSubmission(conversationId);
     clearPendingSend(conversationId);
+  };
+  // Keep the local draft locked until its post-submission revision is available.
+  // A positive lookup alone must not hydrate the composer from a stale cached draft.
+  const finishAcceptedSubmission = async (conversationId: string): Promise<"accepted" | "unknown"> => {
+    if (uncertainSubmissions()[conversationId] === undefined || disposed) return "unknown";
+    const revision = submittedRevisions.get(conversationId);
+    if (revision !== undefined) {
+      const draft = await loadDraft(conversationId);
+      if (!draft || draft.revision <= revision) return "unknown";
+    }
+    if (isActiveConversation(conversationId)) {
+      if (!(await refreshActiveConversation())) return "unknown";
+    } else cache.delete(conversationId);
+    if (disposed) return "unknown";
+    if (revision !== undefined) ownRevisions.set(conversationId, revision + 1);
+    forgetSubmission(conversationId);
     if (isActiveConversation(conversationId)) setGlobalError(null);
     return "accepted";
   };
 
+  /** Whether the server has the message with this key. False can also mean that nobody could ask. */
+  const hasArrived = (conversationId: string, key: string): Promise<boolean> =>
+    request<{ sent: unknown }>(
+      `/conversations/${conversationId}/sends/${key}`,
+      { signal: AbortSignal.timeout(10_000) },
+      "Failed to check message status",
+    ).then(
+      ({ sent }) => Boolean(sent),
+      () => false,
+    );
+
   /** Read only: a missing message in a history window never proves non-acceptance. */
   const reconcileSubmission = async (conversationId: string): Promise<"accepted" | "unknown" | "none"> => {
-    const revision = uncertainSubmissions()[conversationId];
-    if (revision === undefined) return "none";
+    const key = uncertainSubmissions()[conversationId];
+    if (key === undefined) return "none";
     try {
-      const queue = queuedAttempts.get(conversationId);
-      let accepted: boolean;
-      if (queue) {
-        const pending = await request<Array<{ id: string }>>(
-          `/conversations/${conversationId}/queue`,
-          {},
-          "Failed to check message status",
-        );
-        // Drained/cancelled entries disappear from this view. Absence never proves rejection;
-        // an explicit frozen retry still uses the server's durable queue receipt.
-        accepted = pending.some((message) => message.id === queue.id);
-      } else {
-        const result = await request<{ submission: { messageId: string; turnId: string | null } | null }>(
-          `/conversations/${conversationId}/submission/${revision}`,
-          {},
-          "Failed to check message status",
-        );
-        accepted = Boolean(result.submission);
-      }
-      if (!accepted || disposed || uncertainSubmissions()[conversationId] !== revision) return "unknown";
+      const { sent } = await request<{ sent: unknown }>(
+        `/conversations/${conversationId}/sends/${key}`,
+        {},
+        "Failed to check message status",
+      );
+      if (!sent || disposed || uncertainSubmissions()[conversationId] !== key) return "unknown";
       return await finishAcceptedSubmission(conversationId);
     } catch (error) {
       setConversationError(conversationId, error instanceof Error ? error.message : "Failed to check message status");
@@ -1192,7 +1318,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** Explicit retry of the same frozen submission. Never saves or chooses another revision. */
   const retrySubmission = (conversationId: string) =>
-    queueDraftOperation(async (): Promise<"accepted" | "unknown" | "none"> => {
+    queueDraftOperation(async (): Promise<"accepted" | "refused" | "unknown" | "none"> => {
       const resolved = await reconcileSubmission(conversationId);
       if (resolved !== "unknown" || disposed) return resolved;
       const body = submissionBodies.get(conversationId);
@@ -1201,8 +1327,14 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         await request<SubmitTurnResult>(`/conversations/${conversationId}/turns`, { method: "POST", body }, "AI request failed");
         if (disposed) return "unknown";
         return await finishAcceptedSubmission(conversationId);
-      } catch {
-        // Even a conflict cannot turn the earlier lost response into a known rejection.
+      } catch (error) {
+        // The server does not know the key and has a newer text, so the first attempt can no longer arrive either.
+        if (error instanceof AiRequestError && error.code === "draft_conflict") {
+          forgetSubmission(conversationId);
+          await meetOtherDraft(conversationId);
+          return "refused";
+        }
+        // No other refusal turns the lost answer into a known one.
         return reconcileSubmission(conversationId);
       }
     });
@@ -1402,6 +1534,8 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
         { method: "POST", body: JSON.stringify(input) },
         "Failed to fork conversation",
       );
+      // The copy took the person's own draft along.
+      await loadDraft(detail.conversation.id);
       const projection = detailToProjection(detail);
       cache.set(detail.conversation.id, projection);
       setHasMore(detail.conversation.id, detail.hasMoreMessages ?? false);
@@ -1750,14 +1884,24 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
     /** HTTP status for the reported creation failure; null also covers an unknown network outcome. */
     creationErrorStatus,
     uncertainSubmissions,
+    hasArrived,
     reconcileSubmission,
     retrySubmission,
+    /** The person's text in the input of the open chat, as far as this page has seen it; null until it was read. */
+    draft: (): AiConversationDraft | null => {
+      const conversationId = activeConversationId();
+      return conversationId ? (drafts()[conversationId] ?? null) : null;
+    },
+    /** The same for any chat of this page. */
+    draftOf: (conversationId: string): AiConversationDraft | null => drafts()[conversationId] ?? null,
+    /** The newest version of it that this page saved or sent itself; what the person writes here continues from it. */
+    ownDraftRevision: (conversationId: string): number => ownRevisions.get(conversationId) ?? 0,
+    /** Reads it again, for example after a live update. */
+    loadDraft,
+    /** What the server answered elsewhere, such as after a message was taken back from the queue. */
+    knowDraft,
     saveDraft,
-    /**
-     * Why the last draft save of this conversation, alone or within `send` or `queueMessage`, failed: `conflict`
-     * when the saved draft has another revision, which sets no chat error; `failed` for any other failure, which
-     * sets it; null after a successful save.
-     */
+    /** Why the last draft save of this conversation, alone or within `send` or `queueMessage`, failed; null after a success. Only a conflict sets no chat error. */
     draftSaveFailure: (conversationId: string) => draftSaveFailures.get(conversationId) ?? null,
     queueMessage,
     send,

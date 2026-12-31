@@ -1,7 +1,9 @@
 import { expect } from "bun:test";
 import { testFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
+import { inBrowser } from "./agents/chat-access.test-fixture";
 import { aiFileStore } from "./files-store";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import {
   AiQueuedMessageTooLarge,
   drainQueuedMessages,
@@ -12,6 +14,7 @@ import {
   migrateAiMessageQueue,
   updateQueuedMessage,
 } from "./message-queue";
+import { messageSendHash } from "./message-sends";
 import { aiQuoteModelText } from "./quote-markers";
 import { userResourceContext } from "./resource-context.test-fixture";
 import { aiConversations } from "./store";
@@ -33,14 +36,8 @@ integration(
       mediaType: "text/plain",
     });
     const enqueue = async (text: string) => {
-      const before = await aiConversations.getConversation({ conversationId: chat.id });
-      const draft = await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: user!.id,
-        expectedRevision: before!.draft.revision,
-        content: [{ type: "text", text }],
-      });
-      if (!draft.ok) throw new Error("fixture draft failed");
+      const draft = await writeDraft(chat.id, user!.id, text);
+      const id = crypto.randomUUID();
       const input: Parameters<AiConversationService["submitChatTurn"]>[0] = {
         conversationId: chat.id,
         modelId: "fixture",
@@ -66,11 +63,11 @@ integration(
           },
         },
         userMessage: { role: "user", content: [{ type: "text", text }] },
-        expectedDraftRevision: draft.draft.revision,
+        draft: { authority: await inBrowser(user!.id), revision: draft.revision },
+        sendKey: { key: id, senderId: user!.id, inputHash: messageSendHash({ draftRevision: draft.revision }) },
       };
-      const id = crypto.randomUUID();
-      await enqueueChatMessage(id, input, draft.draft.content);
-      await enqueueChatMessage(id, input, draft.draft.content);
+      await enqueueChatMessage(id, input, draft.content);
+      await expect(enqueueChatMessage(id, input, draft.content)).rejects.toMatchObject({ result: { queuedMessageId: id } });
       return id;
     };
     try {
@@ -83,12 +80,7 @@ integration(
       });
       await sql`UPDATE ai.files SET bytes=${new TextEncoder().encode("changed")},size=7,version=version+1 WHERE conversation_id=${chat.id}::uuid AND path=${file.path}`;
       const before = await aiConversations.getConversation({ conversationId: chat.id });
-      await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: user!.id,
-        expectedRevision: before!.draft.revision,
-        content: [{ type: "text", text: "Still editing" }],
-      });
+      await writeDraft(chat.id, user!.id, "Still editing");
       const jobs: Array<{ conversationId: string; turnId: string }> = [];
       const push = async (job: { conversationId: string; turnId: string }) => {
         jobs.push(job);
@@ -105,9 +97,7 @@ integration(
       >`SELECT bytes FROM ai.turn_files WHERE turn_id=${jobs[0]!.turnId}::uuid AND path=${file.path}`;
       expect(new TextDecoder().decode(snapshot!.bytes)).toBe("original");
       expect((await listQueuedMessages(chat.id)).map((item) => item.id)).toEqual([second]);
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.draft.content).toEqual([
-        { type: "text", text: "Still editing" },
-      ]);
+      expect((await draftOf(chat.id, user!.id)).content).toEqual([{ type: "text", text: "Still editing" }]);
       await drainQueuedMessages(push, chat.id);
       expect(jobs).toHaveLength(1);
       await sql`UPDATE ai.turns SET status='completed',completed_at=now() WHERE id=${jobs[0]!.turnId}::uuid`;
@@ -203,7 +193,6 @@ integration(
           turnTrigger: { kind: "person", id: user!.id },
         },
         userMessage,
-        expectedDraftRevision: chat.draft.revision,
       };
       await enqueueChatMessage(id, input, content);
       await expect(editQueuedMessage(chat.id, id, "Etwas mehr Text", { signedInSession: true, author })).rejects.toThrow(

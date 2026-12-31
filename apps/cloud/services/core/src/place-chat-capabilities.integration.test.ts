@@ -19,7 +19,6 @@ databaseSuite()("Core reads newly created place chats", () => {
       const chat = await aiConversations.createPlaceConversation({
         ownerUserId,
         place: { ref: { type: "place-fixture.conversation", id: "marta" }, title },
-        draft: [{ type: "text", text: "Summarize this conversation." }],
       });
       expect(chat.place?.title).toBe(title);
       const person = await accounts.users.get({ id: ownerUserId });

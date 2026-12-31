@@ -3,7 +3,8 @@ import { CodeRunEventSchema } from "../code/live-events";
 import { type IdentityAccessSubject, subscribeIdentityAccessChanged } from "../events/app-access";
 import { defineLive, type LiveViewer } from "../events/live";
 import { logger } from "../services/logging";
-import { AiInvalidationSchema } from "./live-events";
+import { AiDraftChangedSchema, AiInvalidationSchema } from "./live-events";
+import { MESSAGE_DRAFT_LIVE_KEY } from "./message-drafts-migrate";
 
 /**
  * Live updates of a user's AI data. Core publishes and serves them at
@@ -12,16 +13,32 @@ import { AiInvalidationSchema } from "./live-events";
  * read `cursor()` before their snapshot. Core adds its Code run channel to
  * this same definition and socket; Code's own transactions publish by Code ID.
  */
-export const aiLive = defineLive({ appId: "core", event: z.union([AiInvalidationSchema, CodeRunEventSchema]) });
+export const aiLive = defineLive({ appId: "core", event: z.union([AiInvalidationSchema, AiDraftChangedSchema, CodeRunEventSchema]) });
 
 /** The user an AI request acts for: the user, or the user a credential is delegated by. */
 const ownerOf = (viewer: LiveViewer): string | null => (viewer.accessSubject.type === "user" ? viewer.accessSubject.userId : null);
 
+/** The person who sits at this session. A program with the same rights has none. */
+const personOf = (viewer: LiveViewer): string | null => (viewer.inPerson ? ownerOf(viewer) : null);
+
 /**
+ * `draft` tells the person's own sessions, in the browser and in the app, that their text in a chat changed. Nothing that
+ * acts in their name may subscribe to it.
+ *
  * `user` follows the viewer's own AI data: conversations, their files, tasks and
  * dictations. Its single key admits only that user.
  */
 export const aiLiveChannels = {
+  draft: {
+    eventOnly: true as const,
+    scope: z.object({}).strict(),
+    keys: async (_scope: unknown, viewer: LiveViewer) => {
+      const person = personOf(viewer);
+      return person ? [`${MESSAGE_DRAFT_LIVE_KEY}${person}`] : null;
+    },
+    authorize: async (key: string, viewers: readonly LiveViewer[]) =>
+      new Set(viewers.filter((viewer) => `${MESSAGE_DRAFT_LIVE_KEY}${personOf(viewer)}` === key).map((viewer) => viewer.id)),
+  },
   user: {
     eventOnly: true as const,
     scope: z.object({}).strict(),

@@ -121,7 +121,6 @@ suiteFor(
       title: "Weekly briefing",
       titleSource: "user",
       createdByUserId: owner,
-      draft: { content: [] },
     });
     expect(await aiConversations.getLatestTurn({ conversationId: chat!.id })).toBeNull();
     const [receipt] = await sql<
@@ -144,7 +143,6 @@ suiteFor(
       modelId: "fixture",
       userMessage: input.userMessage,
       truncateFromSeq: input.truncateFromSeq,
-      expectedDraftRevision: input.expectedDraftRevision,
       resources: input.resources,
       retrySourceTurnId: input.retrySourceTurnId,
       runConfig: {

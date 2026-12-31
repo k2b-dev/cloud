@@ -261,18 +261,342 @@ describe("The Assistant part on a phone", () => {
     }
   }, 30_000);
 
-  test("what this device kept in the field wins over the chat's saved draft after a reload", async () => {
-    const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, locale: "de-DE" });
-    await context.addInitScript(() => localStorage.setItem("cloud.pwa.draft:robin:assistant.composer%3Apflege", "Vom Gerät"));
+  /** A phone that already keeps `text` for the chat "pflege", written after the stored version `base`. */
+  const openWithKept = async (text: string, base: number | null, size = PHONE) => {
+    const context = await browser.newContext({ viewport: size, hasTouch: true, isMobile: size.width < 1024, locale: "de-DE" });
+    await context.addInitScript(
+      ([id, value]) => localStorage.getItem("kept-once") ?? (localStorage.setItem(id!, value!), localStorage.setItem("kept-once", "1")),
+      base === null
+        ? ["cloud.pwa.draft:robin:assistant.composer%3Apflege", text]
+        : ["cloud.pwa.draft:robin:assistant.draft%3Apflege", JSON.stringify({ text, base })],
+    );
     const page = await context.newPage();
+    await page.addInitScript(pinAssistantPwaClock, Date.parse("2026-11-04T09:41:00.000Z"));
+    await page.goto(`${harness.url}?screen=chat-x&chat=pflege&serverDraft=1`);
+    await page.waitForSelector("body[data-ready]", { state: "attached" });
+    return page;
+  };
+  const storedText = (page: Page) =>
+    page.evaluate(() => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege"));
+  const waitForStored = (page: Page, text: string) =>
+    page.waitForFunction(
+      (expected) => (window as unknown as { harness: { stored: (chat: string) => string } }).harness.stored("pflege") === expected,
+      text,
+    );
+
+  test("a text that this device could not store yet goes on after a reload and is stored", async () => {
+    const page = await openWithKept("Vom Web und weiter vom Gerät", 2);
     try {
-      await page.goto(`${harness.url}?screen=chat-x&chat=pflege&serverDraft=1`);
-      await page.waitForSelector("body[data-ready]", { state: "attached" });
-      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Gerät");
+      await waitInPage(
+        page,
+        "the field shows the kept text",
+        () => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Web und weiter vom Gerät",
+      );
+      expect(await page.getByText("Der gespeicherte Entwurf wurde geändert.").count()).toBe(0);
+      await waitForStored(page, "Vom Web und weiter vom Gerät");
+      // What the server has is not kept on the device any more.
+      expect(await page.evaluate(() => localStorage.getItem("cloud.pwa.draft:robin:assistant.draft%3Apflege"))).toBeNull();
     } finally {
-      await context.close();
+      await page.context().close();
     }
   }, 30_000);
+
+  test("the same text on the device and on the server is no conflict", async () => {
+    const page = await openWithKept("Vom Web", 1);
+    try {
+      await waitInPage(
+        page,
+        "the device keeps nothing any more",
+        () => localStorage.getItem("cloud.pwa.draft:robin:assistant.draft%3Apflege") === null,
+      );
+      expect(await field(page).inputValue()).toBe("Vom Web");
+      expect(await page.getByRole("button", { name: "Gespeicherten Entwurf übernehmen" }).count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  // The former app kept only the text, and that text silently won over a newer one from the computer.
+  for (const [name, base] of [
+    ["written while another device stored a newer one", 1],
+    ["kept by the app before its update", null],
+  ] as const)
+    test(`a text ${name} never replaces it: the person sees both and decides`, async () => {
+      for (const [choice, result] of [
+        ["Gespeicherten Entwurf übernehmen", "Vom Web"],
+        ["Meinen Text behalten", "Vom Gerät"],
+      ] as const) {
+        const page = await openWithKept("Vom Gerät", base);
+        try {
+          const decide = page.getByRole("button", { name: choice });
+          await decide.waitFor();
+          expect(await field(page).inputValue()).toBe("Vom Gerät");
+          expect(await page.locator("main, body").first().innerText()).toContain("Vom Web");
+          expect(await storedText(page)).toBe("Vom Web");
+          // Sending waits for the decision too.
+          await page.click("button.k2b-chat-composer__send:visible");
+          expect(await field(page).inputValue()).toBe("Vom Gerät");
+          expect(await page.locator(".k2b-chat-message", { hasText: "Vom Gerät" }).count()).toBe(0);
+          await settled(page);
+          if (choice === "Meinen Text behalten") await shot(page, `390-phone-two-texts-${base === null ? "former" : "offline"}`);
+          await decide.click();
+          await decide.waitFor({ state: "detached" });
+          await waitForStored(page, result);
+          expect(await field(page).inputValue()).toBe(result);
+        } finally {
+          await page.context().close();
+        }
+      }
+    }, 60_000);
+
+  test("the phone was offline while the computer changed the text: no text is lost without a word", async () => {
+    const page = await open("screen=chat-x&chat=pflege&serverDraft=1");
+    try {
+      await waitInPage(
+        page,
+        "the field shows the stored text",
+        () => document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value === "Vom Web",
+      );
+      await page.context().setOffline(true);
+      await field(page).fill("Unterwegs geschrieben");
+      await page.evaluate(() =>
+        (window as unknown as { harness: { elsewhere: (chat: string, text: string) => void } }).harness.elsewhere(
+          "pflege",
+          "Am Computer neu",
+        ),
+      );
+      await page.context().setOffline(false);
+      await page.getByRole("button", { name: "Meinen Text behalten" }).waitFor();
+      expect(await field(page).inputValue()).toBe("Unterwegs geschrieben");
+      expect(await page.locator("body").innerText()).toContain("Am Computer neu");
+      expect(await storedText(page)).toBe("Am Computer neu");
+      await settled(page);
+      await shot(page, "390-phone-two-texts");
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  test("a message that the server refused is still there after a reload", async () => {
+    const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+    try {
+      await field(page).fill("Mach daraus bitte die Karte für A6.");
+      await page.click("button.k2b-chat-composer__send:visible");
+      const failed = page.locator(".k2b-chat-message[data-status='error']", { hasText: "Mach daraus bitte die Karte für A6." });
+      await failed.waitFor();
+      await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+      await failed.getByRole("button", { name: "Erneut senden" }).click();
+      await failed.waitFor({ state: "detached" });
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  // The phone first asks whether the message has arrived. The person need not wait for that answer in the chat.
+  describe("while Send again asks the server", () => {
+    type Net = { requests: string[]; fail: Set<string>; hold: Set<string>; release: () => void; sent: () => Array<{ chat: string }> };
+    const net = <T>(page: Page, use: (net: Net) => T) => page.evaluate(`(${use.toString()})(window.harness)`) as Promise<T>;
+    const TEXT = "Bestell bitte zwei Rollen Leinen.";
+    const message = (page: Page) => page.locator(".k2b-chat-message[data-role='user']", { hasText: TEXT });
+    const openChat = async (page: Page, id: string) => {
+      await page.click(`a[href='/pwa/assistant/c/${id}']`);
+      await page.waitForURL(new RegExp(`/c/${id}$`));
+      await page.locator(".assistant-pwa-chat__composer textarea:visible").waitFor();
+      await page.locator(".assistant-pwa-chat-skeleton").waitFor({ state: "detached" });
+    };
+    const toStart = async (page: Page) => {
+      await page.goBack();
+      await page.waitForURL(/\/pwa\/assistant(\?|$)/);
+      await page.locator(".assistant-pwa-row").first().waitFor();
+    };
+    /** A refused message in "Lieferanten für Leinen", sent again, and the answer to the question is on its way. */
+    const askingAgain = async () => {
+      const page = await open("screen=start&fail=/turns:422");
+      await openChat(page, "lieferanten");
+      await field(page).fill(TEXT);
+      await page.click("button.k2b-chat-composer__send:visible");
+      await page.locator(".k2b-chat-message[data-status='error']", { hasText: TEXT }).waitFor();
+      await net(page, (net) => {
+        net.fail.clear();
+        net.hold.add("/sends/");
+      });
+      await message(page).getByRole("button", { name: "Erneut senden" }).click();
+      // The message stays where it is, on its way, and nobody can send it a second time.
+      await page.locator(".k2b-chat-message[data-status='pending']", { hasText: TEXT }).waitFor();
+      expect(await message(page).count()).toBe(1);
+      expect(await message(page).getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
+      return page;
+    };
+    const answered = (page: Page) =>
+      net(page, (net) => {
+        net.hold.clear();
+        net.release();
+      });
+    const arrivedOnce = async (page: Page) => {
+      await waitInPage(page, "the device keeps the message no longer", () =>
+        Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")),
+      );
+      expect(await net(page, (net) => net.sent().map(({ chat }) => chat))).toEqual(["lieferanten"]);
+      expect(await net(page, (net) => net.requests.filter((request) => request === "POST /api/ai/conversations"))).toEqual([]);
+    };
+
+    for (const place of ["another chat", "the start"] as const) {
+      const leave = async (page: Page) => {
+        await toStart(page);
+        if (place === "another chat") await openChat(page, "messe");
+      };
+      test(`the person goes to ${place}: the message goes to its own chat, and the page stays`, async () => {
+        const page = await askingAgain();
+        try {
+          await leave(page);
+          const url = page.url();
+          await answered(page);
+          await arrivedOnce(page);
+          await settled(page);
+          expect(page.url()).toBe(url);
+          expect(await message(page).count()).toBe(0);
+          expect(await field(page).inputValue()).toBe("");
+          // Back in its chat, nothing is left to send.
+          if (place === "another chat") await toStart(page);
+          await openChat(page, "lieferanten");
+          expect(await page.getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
+        } finally {
+          await page.context().close();
+        }
+      }, 30_000);
+
+      test(`the person goes to ${place} and comes back before the answer`, async () => {
+        const page = await askingAgain();
+        try {
+          await leave(page);
+          if (place === "another chat") await toStart(page);
+          await openChat(page, "lieferanten");
+          await page.locator(".k2b-chat-message[data-status='pending']", { hasText: TEXT }).waitFor();
+          expect(await message(page).getByRole("button", { name: "Erneut senden" }).count()).toBe(0);
+          await answered(page);
+          await arrivedOnce(page);
+          expect(await message(page).count()).toBeLessThanOrEqual(1);
+          expect(await page.locator(".k2b-chat-message[data-status='error']").count()).toBe(0);
+        } finally {
+          await page.context().close();
+        }
+      }, 30_000);
+    }
+
+    test("the app ends: the message waits in its chat and arrives once", async () => {
+      const page = await askingAgain();
+      try {
+        await page.goto(`${harness.url}?screen=chat-x&chat=lieferanten`);
+        await page.waitForSelector("body[data-ready]", { state: "attached" });
+        expect(await net(page, (net) => net.sent().length)).toBe(0);
+        await message(page).getByRole("button", { name: "Erneut senden" }).click();
+        await arrivedOnce(page);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+  });
+
+  for (const outcome of ["starts", "fails"] as const)
+    test(`the person opens another chat while a new one ${outcome}: the app does not jump and no text lands in the wrong field`, async () => {
+      const page = await open("screen=start&hold=POST /api/ai/conversations");
+      type Net = { fail: Set<string>; hold: Set<string>; release: () => void; sent: () => Array<{ chat: string }> };
+      const net = <T>(use: (net: Net) => T) => page.evaluate(`(${use.toString()})(window.harness)`) as Promise<T>;
+      try {
+        await field(page).fill("Wie lange hält Samt im Schaufenster?");
+        await page.click("button.k2b-chat-composer__send:visible");
+        await page.click("a[href='/pwa/assistant/c/messe']");
+        await page.waitForURL(/\/c\/messe$/);
+        await page.getByText("Passt der Stand mit zwei Sitzinseln auf 24 m²?").waitFor();
+        if (outcome === "fails") await net((net) => net.fail.add("POST /api/ai/conversations"));
+        await net((net) => {
+          net.hold.clear();
+          net.release();
+        });
+        if (outcome === "starts") {
+          await waitInPage(page, "the message is in the new chat", () =>
+            (window as unknown as { harness: Net }).harness.sent().some(({ chat }) => chat === "neu-1"),
+          );
+          expect(await net((net) => net.sent().length)).toBe(1);
+        } else
+          await waitInPage(page, "the device holds the text of the start again", () =>
+            Object.values(localStorage).some((value) => String(value) === "Wie lange hält Samt im Schaufenster?"),
+          );
+        await settled(page);
+        expect(page.url()).toEndWith("/c/messe");
+        expect(await field(page).inputValue()).toBe("");
+        await page.goBack();
+        await page.locator(".assistant-pwa-row").first().waitFor();
+        expect(await field(page).inputValue()).toBe(outcome === "fails" ? "Wie lange hält Samt im Schaufenster?" : "");
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
+
+  test("a message that the server refused keeps its quotes over a restart", async () => {
+    const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+    try {
+      await field(page).fill("Gilt das auch für Leinen?");
+      await page.click("button.k2b-chat-composer__send:visible");
+      const failed = page.locator(".k2b-chat-message[data-status='error']");
+      await failed.waitFor();
+      // As if a passage had been quoted: the device keeps it beside the words.
+      await page.evaluate(() => {
+        const id = Object.keys(localStorage).find((key) => key.includes("assistant.unsent"))!;
+        const [kept] = JSON.parse(localStorage.getItem(id)!);
+        localStorage.setItem(
+          id,
+          JSON.stringify([{ ...kept, quotes: [{ messageId: "m2", from: "assistant", text: "nur trocken bürsten" }] }]),
+        );
+      });
+      await page.goto(`${harness.url}?screen=chat-x&chat=pflege`);
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+      await failed.getByRole("button", { name: "Erneut senden" }).click();
+      // The message counts as failed no more while the app still asks whether it arrived.
+      await waitInPage(page, "the message is sent with its quote", () =>
+        sessionStorage.getItem("harness-sent")?.includes("nur trocken bürsten"),
+      );
+      await failed.waitFor({ state: "detached" });
+    } finally {
+      await page.context().close();
+    }
+  }, 30_000);
+
+  // The answer to "Send again" is lost, and the app ends before anybody tries once more.
+  for (const [name, query] of [
+    ["the server says so", ""],
+    ["nobody can ask, and the person sends it again", "&fail=/sends/:net"],
+  ] as const)
+    test(`a message whose answer was lost before the app ended arrives once: ${name}`, async () => {
+      const page = await open("screen=chat-x&chat=pflege&fail=/turns:422");
+      const inHarness = <T>(read: (harness: { fail: Set<string>; sent: () => unknown[] }) => T) =>
+        page.evaluate(`(${read.toString()})(window.harness)`) as Promise<T>;
+      try {
+        await field(page).fill("Bestell bitte zwei Rollen Leinen.");
+        await page.click("button.k2b-chat-composer__send:visible");
+        const failed = page.locator(".k2b-chat-message[data-status='error']", { hasText: "Bestell bitte zwei Rollen Leinen." });
+        await failed.waitFor();
+        await inHarness((harness) => {
+          harness.fail.clear();
+          harness.fail.add("/turns:lost");
+        });
+        await failed.getByRole("button", { name: "Erneut senden" }).click();
+        await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
+        expect(await inHarness((harness) => harness.sent().length)).toBe(1);
+
+        await page.goto(`${harness.url}?screen=chat-x&chat=pflege${query}`);
+        await page.waitForSelector("body[data-ready]", { state: "attached" });
+        if (query) await failed.getByRole("button", { name: "Erneut senden" }).click();
+        await waitInPage(page, "the device keeps the message no longer", () =>
+          Object.keys(localStorage).every((key) => !key.includes("assistant.unsent")),
+        );
+        await failed.waitFor({ state: "detached" });
+        expect(await inHarness((harness) => harness.sent().length)).toBe(1);
+      } finally {
+        await page.context().close();
+      }
+    }, 30_000);
 
   test("a new chat starts from the start's field on its own address", async () => {
     // The server holds the turn, so the message stands in the chat as it waits.

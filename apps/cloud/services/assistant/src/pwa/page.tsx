@@ -1,6 +1,6 @@
 import { aiConversations, assistantAiSettingsState, getLiveDictationStatus, loadAiStreamState } from "@k2b/cloud/ai";
 import { aiLive } from "@k2b/cloud/ai/live";
-import { giveAgentOnOpen } from "@k2b/cloud/ai/server";
+import { giveAgentOnOpen, readDraftOnOpen } from "@k2b/cloud/ai/server";
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities/server";
 import { type AuthContext, expectUserBackedActor, getLocale, getTimeZone } from "@k2b/cloud/server";
 import { getLocalizedRuntimeContext, PwaLayout } from "@k2b/cloud/ssr";
@@ -55,12 +55,13 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
     address.level === "chat" ? await aiConversations.getConversationByShortId({ shortId: address.id, ownerUserId: user.id }) : null;
   if (record) await aiConversations.markConversationViewed({ conversationId: record.id, ownerUserId: user.id });
   const conversation = record ? { ...record, unreadCompletion: false } : null;
-  const [detail, timeline] = conversation
+  const [detail, timeline, initialDraft] = conversation
     ? await Promise.all([
         loadAiStreamState(conversation, c.get("actor").kind === "user" ? user.id : null, { locale, userId: user.id }),
         aiConversations.listConversationTimeline({ conversationId: conversation.id }),
+        readDraftOnOpen(conversation.shortId, caller),
       ])
-    : [null, []];
+    : [null, [], null];
   if (address.level === "chat" && !conversation) c.status(404);
   // Every chat or the archive: its first page and the archive's size, read with the same owner rule as the web list.
   const all =
@@ -123,6 +124,7 @@ const render = async <E extends AuthContext>(c: Context<E>, address: PwaAddress)
           timeline,
         }
       : null,
+    initialDraft,
   };
   const title =
     address.level === "chat"

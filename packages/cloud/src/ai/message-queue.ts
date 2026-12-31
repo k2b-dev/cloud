@@ -1,7 +1,7 @@
 import type { Message } from "@k2b/nessi";
 import type { SQL } from "bun";
 import { sql } from "../runtime/clients";
-import type { RequestActor, UserRequestActor } from "../server";
+import type { RequestActor, RequestAuthority, UserRequestActor } from "../server";
 import { isAppSessionActor } from "../server/actor";
 import { logger } from "../services/logging";
 import { addColumns } from "../services/migration-ddl";
@@ -22,7 +22,9 @@ import {
 import { canonicalizeAiConversationAttachments } from "./file-context";
 import { AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT } from "./files-store";
 import { aiDraftContentProblem, aiInputToUserMessage, aiTurnInputToContent } from "./http";
+import { draftPerson, returnIntoMessageDraft, takeMessageDraft } from "./message-drafts";
 import { type AiOriginViewer, projectAiMessageOrigins } from "./message-origin";
+import { assertNewMessageSend, recordMessageSend } from "./message-sends";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import type { AiQueuedMessage, AiSendQueuedMessageResult } from "./queue-contracts";
 import { AI_MESSAGE_QUEUE_LIMIT, AI_QUEUE_PROJECT_FILE_GONE, type AiStoredMessageOrigin } from "./queue-contracts";
@@ -34,7 +36,7 @@ import { readAiSettingsState } from "./settings";
 import { splitAiSourceContext } from "./source-context";
 import { aiConversations } from "./store";
 import { isAssistantChatTurn } from "./turn-policy";
-import type { AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
+import type { AiConversationDraft, AiConversationService, AiDraftContentPart, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
 import { markAiWakeupMissed } from "./wakeup-store";
 
@@ -301,12 +303,6 @@ export const requestQueuedMessageSendNow = async (conversationId: string, id: st
     return { interrupt: active && interrupt ? { turnId: active.id, request: interrupt, waitingForClient: Boolean(client) } : null };
   });
 
-/** Composer retries acknowledge the original entry even after promotion. */
-export const queuedMessageAccepted = async (conversationId: string, id: string) => {
-  const [row] = await sql`SELECT id FROM ai.queued_messages WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid`;
-  return Boolean(row);
-};
-
 export const assertQueuedMessageQuota = async (conversationId: string, id: string): Promise<void> => {
   const [row] = await sql<{ submission: Submission }[]>`SELECT submission FROM ai.queued_messages
     WHERE id=${id}::uuid AND conversation_id=${conversationId}::uuid AND status IN ('pending','failed')`;
@@ -330,22 +326,22 @@ export const assertQueuedMessageQuota = async (conversationId: string, id: strin
 
 /** Dedicated capability insertion never consumes the person's draft. */
 export const enqueueAutomationChatMessage = (id: string, input: Submission, content: AiDraftContentPart[], db: SQL) => {
-  if (input.expectedDraftRevision !== undefined) throw new AiMessageQueueConflict("A send cannot consume a draft.");
+  if (input.draft) throw new AiMessageQueueConflict("A send cannot consume a draft.");
   return enqueueChatMessage(id, input, content, db);
 };
 
 export const enqueueChatMessage = async (id: string, input: Submission, content: AiDraftContentPart[], db?: SQL) => {
   const enqueue = async (tx: SQL) => {
-    const [conversation] = await tx<{ draft_revision: number; created_by_user_id: string | null }[]>`
-    SELECT draft_revision, created_by_user_id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+    const [conversation] = await tx<{ created_by_user_id: string | null }[]>`
+    SELECT created_by_user_id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
     if (!conversation) throw new AiMessageQueueConflict("Conversation not found.");
+    if (input.sendKey) await assertNewMessageSend(input.conversationId, input.sendKey, tx);
     const subject = input.runConfig.accessSubject ?? aiChatAccessSubject(input.runConfig.actor);
     if (subject) assertPersonalChatWriter(subject, conversation.created_by_user_id);
     const [existing] =
       await tx`SELECT id FROM ai.queued_messages WHERE id = ${id}::uuid AND conversation_id = ${input.conversationId}::uuid`;
     if (existing) return;
-    if (input.expectedDraftRevision !== undefined && Number(conversation.draft_revision) !== input.expectedDraftRevision)
-      throw new AiMessageQueueConflict("Conversation draft changed before the message was queued.");
+    if (input.draft) await takeMessageDraft(tx, { ...input.draft, conversationId: input.conversationId });
     const origin = input.runConfig.writerOrigin ?? originForQueueActor(input.runConfig.actor, conversation);
     const source = automationSource(origin);
     const [count] = await tx<{ count: number; same_source: number }[]>`
@@ -369,7 +365,7 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
       AI_FILES_MAX_CONVERSATION_BYTES_DEFAULT
     )
       throw new AiMessageQueueConflict("Queued attachments exceed the conversation file budget.");
-    const { expectedDraftRevision, ...queued } = input;
+    const { draft: _draft, sendKey, ...queued } = input;
     const submission = { ...queued, runConfig: { ...queued.runConfig, writerOrigin: origin } };
     const author = origin?.kind === "person" ? origin.id : null;
     await tx`INSERT INTO ai.queued_messages(id, conversation_id, submission, content, origin, author_user_id, automation_source)
@@ -382,10 +378,8 @@ export const enqueueChatMessage = async (id: string, input: Submission, content:
       WHERE conversation_id = ${input.conversationId}::uuid AND path = ${file.path} AND version = ${file.version ?? -1} RETURNING path`;
       if (!copied.length) throw new AiMessageQueueConflict("An attached file changed before the message was queued.");
     }
-    if (input.expectedDraftRevision !== undefined)
-      await tx`UPDATE ai.conversations SET draft_content = '[]'::jsonb, draft_revision = draft_revision + 1, draft_updated_at = now(), last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
-    else
-      await tx`UPDATE ai.conversations SET last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
+    if (sendKey) await recordMessageSend(tx, input.conversationId, sendKey, { queuedMessageId: id });
+    await tx`UPDATE ai.conversations SET last_used_at = now(), done = CASE WHEN done IS TRUE THEN NULL ELSE done END, queue_held_at = CASE WHEN ${origin.kind === "person"} THEN NULL ELSE queue_held_at END WHERE id = ${input.conversationId}::uuid`;
   };
   return db ? enqueue(db) : sql.begin(enqueue);
 };
@@ -402,27 +396,59 @@ export const mayChangeQueuedMessage = async (conversationId: string, id: string,
   return !row || mayWriteIntoAiTurn(writer, row.actor ?? undefined);
 };
 
+/** Retires a waiting entry and its copies of the files. The caller has locked the chat. */
+const cancelQueuedMessage = async (tx: SQL, conversationId: string, id: string): Promise<boolean> => {
+  const [cancelled] = await tx<{ origin_kind: string }[]>`UPDATE ai.queued_messages SET status = 'cancelled', error = NULL,
+    revision = revision + 1, submission = ${retiredSubmission(tx)}, content = '[]'::jsonb
+    WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
+      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed'))
+    RETURNING origin->>'kind' AS origin_kind`;
+  if (!cancelled) return false;
+  await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
+  if (cancelled.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
+  return true;
+};
+
 /** Cancellation and retry share the conversation lock with promotion. */
 export const updateQueuedMessage = async (conversationId: string, id: string, action: "cancel" | "retry") => {
   const timeZone = action === "retry" ? (await coreSettings.get<string>("app.timezone")) || "UTC" : "UTC";
   return sql.begin(async (tx) => {
     await tx`SELECT id FROM ai.conversations WHERE id = ${conversationId}::uuid FOR UPDATE`;
-    const changed =
-      await tx`UPDATE ai.queued_messages SET status = ${action === "cancel" ? "cancelled" : "pending"}, error = NULL, revision=revision+1
+    if (action === "cancel") return cancelQueuedMessage(tx, conversationId, id);
+    const changed = await tx`UPDATE ai.queued_messages SET status = 'pending', error = NULL, revision=revision+1
     WHERE id = ${id}::uuid AND conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
-      AND (${action}='cancel' OR automation_source IS NULL)
-      AND (${action}='cancel' OR NOT (submission->'runConfig' ? 'codeOrigin')
+      AND automation_source IS NULL
+      AND (NOT (submission->'runConfig' ? 'codeOrigin')
         OR (created_at AT TIME ZONE ${timeZone})::date >= (clock_timestamp() AT TIME ZONE ${timeZone})::date)
-      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed')) RETURNING id,origin->>'kind' AS origin_kind`;
-    if (action === "cancel" && changed.length) {
-      await tx`DELETE FROM ai.queued_message_files WHERE message_id = ${id}::uuid`;
-      await tx`UPDATE ai.queued_messages SET submission = CASE WHEN submission->'runConfig' ? 'send' THEN jsonb_build_object('runConfig',jsonb_build_object('send',submission#>'{runConfig,send}','turnTrigger',submission#>'{runConfig,turnTrigger}')) ELSE '{}'::jsonb END,
-        content = '[]'::jsonb WHERE id = ${id}::uuid`;
-    }
-    if (action === "cancel" && changed[0]?.origin_kind === "chat") await appendAiQueuedChatDone(id, tx);
+      AND NOT EXISTS (SELECT 1 FROM ai.queued_messages q WHERE q.conversation_id=${conversationId}::uuid AND q.send_requested_at IS NOT NULL AND q.status IN ('pending','failed')) RETURNING id`;
     return Boolean(changed.length);
   });
 };
+
+/**
+ * Takes a waiting message back: it leaves the queue and stands behind the author's draft in the same transaction, so its
+ * text is in one of the two places at any moment. Null when the entry does not wait any more or somebody else wrote it.
+ * Throws `AiMessageDraftError` for everybody who may not write in the chat.
+ */
+export const takeBackQueuedMessage = async (input: {
+  authority: RequestAuthority;
+  conversationId: string;
+  id: string;
+}): Promise<{ draft: AiConversationDraft; content: AiDraftContentPart[]; missingFiles: string[] } | null> =>
+  sql.begin(async (tx) => {
+    await tx`SELECT id FROM ai.conversations WHERE id = ${input.conversationId}::uuid AND archived_at IS NULL FOR UPDATE`;
+    // Before anything about the message: a chat that a person may not open answers like one that does not exist.
+    const author = await draftPerson(input.authority, input.conversationId, tx);
+    const [row] = await tx<{ content: StoredAiDraftContentPart[] }[]>`SELECT content FROM ai.queued_messages
+      WHERE id = ${input.id}::uuid AND conversation_id = ${input.conversationId}::uuid AND automation_source IS NULL
+        AND author_user_id = ${author}::uuid AND status IN ('pending','failed') FOR UPDATE`;
+    if (!row) return null;
+    const content = readAiDraftContent(row.content);
+    if (!(await cancelQueuedMessage(tx, input.conversationId, input.id))) return null;
+    const returned = await returnIntoMessageDraft(tx, { ...input, content, problem: aiDraftContentProblem });
+    if ("problem" in returned) throw new AiQueuedMessageTooLarge(returned.problem);
+    return { draft: returned.draft, content: returned.returned, missingFiles: returned.missingFiles };
+  });
 
 /** An edit that would break the bounds of one message; the person hears why and the queued message stays as it was. */
 export class AiQueuedMessageTooLarge extends Error {}

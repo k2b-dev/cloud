@@ -9,6 +9,7 @@ import { migrateAiCapabilityTargets } from "./capability-targets-migrate";
 import { AI_ACCOUNT_CONVERSATION_SIDEBAR_INDEX, AI_CONVERSATION_SIDEBAR_INDEX } from "./conversation-indexes";
 import { migrateAiConversationOwners } from "./conversation-owners-migrate";
 import { migrateAiMaps } from "./map-store";
+import { migrateMessageDrafts } from "./message-drafts-migrate";
 import { migrateAiMessageQueue } from "./message-queue";
 import { migrateAiModelAccess } from "./model-access-migrate";
 import { migrateAiNextMessages } from "./next-message-store";
@@ -80,6 +81,7 @@ export const migrateCloudAi = async (): Promise<void> => {
       title TEXT NOT NULL DEFAULT 'New chat',
       description TEXT NOT NULL DEFAULT '',
       loaded_tools TEXT[] NOT NULL DEFAULT '{}',
+      -- The three draft columns are former: ./message-drafts-migrate says why they stay.
       draft_content JSONB NOT NULL DEFAULT '[]'::jsonb,
       draft_revision BIGINT NOT NULL DEFAULT 0,
       draft_updated_at TIMESTAMPTZ,
@@ -227,6 +229,7 @@ export const migrateCloudAi = async (): Promise<void> => {
     )
   `.simple();
   await addColumns(sql, "ai.conversations", {
+    // Former: a draft belongs to a chat and a person now. ./message-drafts-migrate says why these three stay.
     draft_content: "JSONB NOT NULL DEFAULT '[]'::jsonb",
     draft_revision: "BIGINT NOT NULL DEFAULT 0",
     draft_updated_at: "TIMESTAMPTZ",
@@ -2296,6 +2299,7 @@ export const migrateCloudAi = async (): Promise<void> => {
 
   await addColumns(sql, "ai.conversations", { background_received_at: "TIMESTAMPTZ" });
   await migrateAiMessageQueue();
+  await migrateMessageDrafts(sql);
   await migrateAiWakeups();
 
   // Canonically equivalent Unicode names (macOS uploads decompose umlauts)
@@ -2335,8 +2339,6 @@ export const migrateCloudAi = async (): Promise<void> => {
   await retireChatRoutines();
   await migrateAiCapabilityTargets();
   await backfillApprovalRequests();
-  await sql`CREATE INDEX IF NOT EXISTS idx_ai_messages_submitted_draft
-    ON ai.messages (conversation_id, (meta->>'submittedDraftRevision')) WHERE role = 'user'`.simple();
   console.log("  ✓ ai conversation tables");
   await migrateAiNextMessages();
   // Built next to live writes after the migration; startup never waits for them, and queries run without them meanwhile.

@@ -32,6 +32,7 @@ render(
 `;
 // The live socket is the test's: \`window.live\` holds the handlers the workspace subscribed with.
 const fakeLiveSource = `
+export const live = { create: () => ({ status: () => "live", retry() {} }) };
 export const liveConnection = () => ({
   subscribe: (_channel, _scope, handlers) => {
     window.live = handlers;
@@ -96,7 +97,6 @@ const conversation = (locale: Locale, id: ChatId, minutesAgo: number, waiting: b
   runStatus: waiting ? "needs_attention" : "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user123",
   createdAt: at(600),
   updatedAt: at(minutesAgo),
@@ -254,6 +254,7 @@ const propsOf = (state: State, url: URL) => {
     initialArtifactPath: null,
     initialWorkspaceHref: `${url.pathname}${url.search}`,
     initialDetail: detail,
+    initialDraft: { content: [], revision: 0, updatedAt: null },
     initialContext: null,
     initialTabs: state.tabs
       ? {
@@ -412,6 +413,8 @@ const open = async (
       if (options.heldChat && chat[1] === options.heldChat.id) await options.heldChat.answer;
       return route.fulfill({ json: detailOf(state, chat[1] as ChatId) });
     }
+    if (/^\/api\/ai\/conversations\/\w+\/draft$/.test(url.pathname))
+      return route.fulfill({ json: { content: [], revision: 0, updatedAt: null } });
     // The chat's stream stays open and quiet.
     if (url.pathname.endsWith("/stream")) return;
     if (url.pathname === "/api/approvals") return route.fulfill({ json: { items: [], nextCursor: null, count: 0, elsewhere: 0 } });

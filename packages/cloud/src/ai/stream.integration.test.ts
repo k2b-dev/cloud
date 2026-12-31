@@ -545,18 +545,11 @@ suite("AI conversation stream repair", () => {
     const stream = follow(opened);
     expectState(await stream.next());
 
-    // A new turn runs and the draft moves on in another session.
+    // A new turn runs.
     const { turn, event, save } = await startTurn(chat, "Again");
     await save([], 1);
     await publishAiWireEvent(event(1, { type: "turn_started", modelId: "test-model", providerModel: "", blocks: [] }));
     expect(await stream.next()).toMatchObject({ type: "turn_started", turnId: turn.shortId });
-    const draft = await aiConversations.saveDraft({
-      conversationId: chat.id,
-      ownerUserId: chat.createdByUserId!,
-      expectedRevision: (await aiConversations.getConversation({ conversationId: chat.id }))!.draft.revision,
-      content: [{ type: "text", text: "Next question" }],
-    });
-    if (!draft.ok) throw new Error(`draft not saved: ${draft.reason}`);
 
     // Event 2 goes missing.
     await save([text("t1", "Hello")], 3);
@@ -564,7 +557,6 @@ suite("AI conversation stream repair", () => {
     const repaired = expectState(await stream.next());
     expect(repaired.activeTurn?.turnId).toBe(turn.shortId);
     expect(repaired.conversation).toMatchObject({ id: chat.shortId, runStatus: "running", runError: null });
-    expect(repaired.conversation.draft.revision).toBe(draft.draft.revision);
   }, 20_000);
 
   test("a turn that fails while the stream waits for its saved state still ends for readers", async () => {

@@ -1,5 +1,12 @@
 import { sql } from "@k2b/cloud";
-import { type AccessMember, apiKeyAnswer, hasRole, type ServiceAccountCredential, toAccessMember } from "@k2b/cloud/contracts";
+import {
+  type AccessMember,
+  apiKeyAnswer,
+  hasRole,
+  type ServiceAccount,
+  type ServiceAccountCredential,
+  toAccessMember,
+} from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -444,20 +451,17 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = { none: 0, read: 1, wri
 export const minPermission = (a: PermissionLevel, b: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[a] <= PERMISSION_RANK[b] ? a : b;
 
-/**
- * A resource-bound key holds nothing outside its exact Contacts book binding.
- * `null` leaves the decision to the grants.
- */
-export const fixedBookPermission = (actor: RequestActor, bookId: string): PermissionLevel | null => {
-  const account = actor.kind === "service_account" ? actor.serviceAccount : null;
-  if (
-    account?.kind === "resource_bound" &&
-    (account.appId !== CONTACTS_APP_ID || account.resourceType !== CONTACT_BOOK_RESOURCE_TYPE || account.resourceId !== bookId)
-  ) {
-    return "none";
-  }
-  return null;
-};
+/** What a service account is bound to. The database allows a `resourceId` only for an account that is bound. */
+export type AccountBinding = Pick<ServiceAccount, "appId" | "resourceType" | "resourceId">;
+
+/** A bound key holds nothing outside its exact Contacts book, also in a book that is public. */
+export const isBoundElsewhere = (account: AccountBinding, bookId: string): boolean =>
+  account.resourceId !== null &&
+  (account.appId !== CONTACTS_APP_ID || account.resourceType !== CONTACT_BOOK_RESOURCE_TYPE || account.resourceId !== bookId);
+
+/** The level that the binding of the actor decides. `null` leaves the decision to the grants. */
+export const fixedBookPermission = (actor: RequestActor, bookId: string): PermissionLevel | null =>
+  actor.kind === "service_account" && isBoundElsewhere(actor.serviceAccount, bookId) ? "none" : null;
 
 /** The administration authority used only by the /admin group. */
 export const isContactsAdministrator = (actor: RequestActor): boolean => {

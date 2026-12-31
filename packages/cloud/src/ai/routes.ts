@@ -1,4 +1,4 @@
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { getApp, listCapabilities } from "../_internal/registry";
 import { ErrorResponseSchema } from "../contracts";
 import { APPROVAL_CLIENT_HEADER } from "../contracts/approvals";
 import { capabilityActionPolicy } from "../contracts/capabilities";
+import { sql } from "../runtime/clients";
 import {
   type AuthContext,
   auth,
@@ -22,6 +23,7 @@ import {
   respond,
   v,
 } from "../server";
+import { isInPerson } from "../server/in-person";
 import { appAccessRevalidator, credentialDeadline } from "../server/middleware/app-access";
 import { noTransform } from "../server/middleware/no-transform";
 import { REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "../server/request-timeout";
@@ -65,8 +67,8 @@ import {
   AiMessageForkInputSchema,
   AiMessageRetryInputSchema,
   AiSaveConversationDraftInputSchema,
+  AiSendMessageInputSchema,
   AiSteerInputSchema,
-  AiSubmitConversationDraftInputSchema,
   aiDraftContentProblem,
   aiInputToUserMessage,
   aiTurnInputToContent,
@@ -81,6 +83,9 @@ import { aiMapRoutes } from "./map-routes";
 import { AI_MEMORY_CONTENT_MAX_CHARS, aiMemories } from "./memories";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
 import { createCloudAiMemoryTool } from "./memory-tool";
+import { messageDraftMessages } from "./message-draft-messages";
+import { aiMessageDraftRoutes, formerMessageClient, messageDraftRefusal } from "./message-draft-routes";
+import { AiMessageDraftError, readMessageDraft, saveMessageDraft } from "./message-drafts";
 import type { AiOriginViewer } from "./message-origin";
 import {
   AiMessageQueueConflict,
@@ -89,19 +94,27 @@ import {
   enqueueChatMessage,
   listQueuedMessages,
   mayChangeQueuedMessage,
-  queuedMessageAccepted,
   queuedMessageReceipt,
   updateQueuedMessage,
 } from "./message-queue";
+import {
+  AiMessageAlreadySent,
+  type AiMessageSendResult,
+  assertNewMessageSend,
+  findMessageSend,
+  messageSendHash,
+  messageSendKeyOf,
+} from "./message-sends";
 import { dismissAiNextMessage } from "./next-message-store";
 import { loadPlaceAssistant } from "./place-assistant";
 import { AiConversationPlaceFilterSchema } from "./place-filter";
 import { placeAssistantRoutes } from "./place-routes";
 import { AI_ABOUT_LIMITS, AI_ANSWER_STYLES, aiActorUser, aiPrefsUserId, aiUserPrefs } from "./prefs";
 import type { AiResourceContext } from "./projects-authorization";
+import { AI_SEPARATE_DRAFT_HEADERS } from "./protocol";
 import { projectPublicAiStoredMessages, publicAiStoredMessages } from "./public-projection";
 import { publicAiToolInput } from "./public-tool-input";
-import { type AiMessageQuote, aiQuoteModelText } from "./quote-markers";
+import { aiQuoteModelText } from "./quote-markers";
 import { AiQuoteError, type AiQuoteErrorReason, resolveAiQuotes } from "./quote-sources";
 import { AiRecentResourceSchema, listAiRecentResources } from "./recent-resources";
 import { RECENT_SENT_REF_LIMIT } from "./recent-sent-refs";
@@ -139,7 +152,7 @@ import { composeAiSystemPrompt } from "./system-prompt";
 import { aiToolAudit } from "./tool-audit";
 import { aiToolPromptHints } from "./tools";
 import { AI_TURN_WRITE_FORBIDDEN, mayWriteIntoAiTurn } from "./turn-writer";
-import type { AiConversation, AiTurn } from "./types";
+import type { AiConversation, AiConversationDraft, AiTurn } from "./types";
 import { isAiViewFile } from "./view-block";
 import { nameViewReferences } from "./view-names";
 import { aiWakeupRoutes } from "./wakeup-routes";
@@ -310,6 +323,23 @@ const notFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("Conv
 const fileNotFound = (c: Context<AuthContext>) => respond(c, fail(err.notFound("File")));
 
 const publicConversation = (conversation: AiConversation): AiConversation => ({ ...conversation, id: conversation.shortId });
+/**
+ * A page and a `cld` from before an update read the draft at the chat before they save. A person who acts themselves gets
+ * their own one, so that such a page goes on. Everybody else gets the same empty one for every chat: it says nothing about
+ * a draft, and the save that follows tells `cld` what to do.
+ */
+const formerDraft = (c: Context<AuthContext>, conversationId: string): Promise<AiConversationDraft> =>
+  readMessageDraft({ authority: auth.getAuthority(c), conversationId }).catch((error: unknown) => {
+    if (error instanceof AiMessageDraftError) return { content: [], revision: 0, updatedAt: null };
+    throw error;
+  });
+/** Such a page gets no draft at the chat, which saves two queries each time. */
+const readsDraftSeparately = (c: Context<AuthContext>) =>
+  c.req.header("x-cloud-ai-draft") === AI_SEPARATE_DRAFT_HEADERS["x-cloud-ai-draft"];
+const withFormerDraft = async (c: Context<AuthContext>, conversation: AiConversation) => ({
+  ...publicConversation(conversation),
+  ...(readsDraftSeparately(c) ? {} : { draft: await formerDraft(c, conversation.id) }),
+});
 const publicMemories = async (userId: string, memories: Awaited<ReturnType<typeof aiMemories.list>>) => {
   const sourceIds = memories.flatMap((memory) => (memory.sourceConversationId ? [memory.sourceConversationId] : []));
   const sourceShortIds = await aiMemories.resolveSourceConversationShortIds(userId, sourceIds);
@@ -330,22 +360,53 @@ const rememberLastUsedModel = (actor: RequestActor, model: import("../shared/ai-
 };
 
 const conversationDetail = async (
+  c: Context<AuthContext>,
   conversation: AiConversation,
   subject: AiResourceContext,
   originViewer: AiOriginViewer & { locale: string },
 ) => {
-  const [state, timeline] = await Promise.all([
+  const [state, timeline, withDraft] = await Promise.all([
     loadAiStreamState(conversation, subject.actor?.kind === "user" ? subject.actor.user.id : null, originViewer),
     aiConversations.listConversationTimeline({ conversationId: conversation.id }),
+    withFormerDraft(c, conversation),
   ]);
   return {
-    conversation: publicConversation(conversation),
+    conversation: withDraft,
     messages: state.messages.map((message) => ({ ...message, id: message.shortId })),
     hasMoreMessages: state.hasMoreMessages ?? false,
     activeTurn: state.activeTurn,
     timeline,
   };
 };
+
+/** The account that sends. Its keys are its own, also in a chat that other people use. */
+const senderId = (actor: RequestActor): string => (actor.kind === "user" ? actor.user.id : actor.serviceAccount.id);
+
+/** What an earlier attempt with the same key became, in the shape of its first answer. */
+const sentMessage = async (conversation: AiConversation, result: AiMessageSendResult) => {
+  if ("queuedMessageId" in result) return { queued: true as const, id: result.queuedMessageId };
+  const turn = await aiConversations.getTurn({ conversationId: conversation.id, turnId: result.turnId });
+  if (!turn) return null;
+  const messages = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id, includeCompacted: true });
+  const sent = messages.find((message) => message.message.role === "user");
+  const [message] = sent ? projectPublicAiStoredMessages([sent], conversation.shortId, new Map([[turn.id, turn.shortId]])) : [];
+  // An edited or repeated message leaves its turn behind.
+  return { turn: publicTurn(turn, conversation.shortId), message: message ?? null };
+};
+
+const isFormerSend = (body: unknown): body is { draftRevision: unknown; queueId?: unknown } =>
+  typeof body === "object" && body !== null && !("key" in body) && "draftRevision" in body;
+/** A `cld` from before an update sends without a key: it gets words that it can show instead of a schema error. */
+const formerSendGuard: MiddlewareHandler<AuthContext> = async (c, next) =>
+  (isFormerSend(await c.req.json().catch(() => null)) && formerMessageClient(c)) || next();
+/** Stands for "no key" until the handler looks for the send of this version. */
+const FORMER_PAGE_KEY = "00000000-0000-4000-8000-000000000000";
+/** A page that is open since before an update names only the version of the draft, or the entry of the queue that it wants. */
+const SendMessageBodySchema = z.preprocess((body) => {
+  if (!isFormerSend(body)) return body;
+  const { queueId, ...input } = body;
+  return { ...input, ...(queueId === undefined ? { key: FORMER_PAGE_KEY } : { key: queueId, queue: true }) };
+}, AiSendMessageInputSchema);
 
 const publicTurn = (turn: AiTurn, conversationId: string): AiTurn => ({ ...turn, id: turn.shortId, conversationId });
 const publicEnrichmentRun = (run: Awaited<ReturnType<typeof aiConversations.listEnrichmentRuns>>[number], conversationId: string) => ({
@@ -419,6 +480,7 @@ export const aiRoutes = (() => {
       .route("/agents", agentRoutes)
       .route("/places", placeAssistantRoutes)
       .route("/conversations", aiMapRoutes)
+      .route("/conversations", aiMessageDraftRoutes)
       .route("/conversations", aiWakeupRoutes)
       .route(
         "/conversations",
@@ -788,6 +850,7 @@ export const aiRoutes = (() => {
         if (ctx instanceof Response) return ctx;
         const body = c.req.valid("json");
         if (body.place) {
+          if (body.draft && !isInPerson(auth.getAuthority(c))) return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
           const place = await loadPlaceAssistant(c, body.place);
           if (place.state === "consent_required") return respond(c, fail(err.forbidden("Allow Assistant to see the current place first.")));
           if (place.state !== "available") return respond(c, fail(err.notFound("Place")));
@@ -796,10 +859,22 @@ export const aiRoutes = (() => {
               requestId: body.requestId,
               ownerUserId: ctx.ownerUserId,
               place: { ref: body.place, title: place.title },
-              draft: body.draft!.content,
             });
-            return respond(c, ok(publicConversation(conversation)), 201);
+            const { draft } = body;
+            // The chat of the place may exist already, with another text in it. That one stays, and the page shows the chat.
+            if (draft) {
+              const first = {
+                authority: auth.getAuthority(c),
+                conversationId: conversation.id,
+                expectedRevision: 0,
+                content: draft.content,
+              };
+              await sql.begin((tx) => saveMessageDraft(tx, first));
+            }
+            return respond(c, ok(await withFormerDraft(c, conversation)), 201);
           } catch (error) {
+            const refused = messageDraftRefusal(c, error);
+            if (refused) return refused;
             if (error instanceof AiConversationCreationError) {
               return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
             }
@@ -808,6 +883,8 @@ export const aiRoutes = (() => {
         }
         const draft = await prepareLaunchDraft(body, resourceContext(c), appAccessAuthority(c));
         if (!draft.ok) return respond(c, draft);
+        if (draft.data.content.length && !isInPerson(auth.getAuthority(c)))
+          return respond(c, fail(err.forbidden(messageDraftMessages(getLocale(c)).only_in_person)));
         const requestedCapabilityTools = (body.preloadTools ?? []).filter(
           (requested): requested is { appId: string; kind: "query" | "action"; id: string } => "appId" in requested,
         );
@@ -852,12 +929,12 @@ export const aiRoutes = (() => {
             title: body.title,
             // An untitled chat, such as one from `cld assistant chats create`, is named in the caller's language.
             defaultTitle: aiChatMessages(getLocale(c)).newChat,
-            draft: draft.data.content,
+            draft: { authority: auth.getAuthority(c), content: draft.data.content },
             preloadTools: preloadTools.map((name) => name!),
             allowedTools: body.allowedTools,
             launchedByAppId: body.launchedByAppId,
           });
-          return respond(c, ok(publicConversation(conversation)), 201);
+          return respond(c, ok(await withFormerDraft(c, conversation)), 201);
         } catch (error) {
           if (error instanceof AiConversationCreationError) {
             return respond(c, fail(error.reason === "conflict" ? err.conflict(error.message) : err.notFound("Conversation")));
@@ -873,7 +950,7 @@ export const aiRoutes = (() => {
         return respond(
           c,
           ok(
-            await conversationDetail(conversation, resourceContext(c), {
+            await conversationDetail(c, conversation, resourceContext(c), {
               userId: ctx.ownerUserId,
               authority: appAccessAuthority(c),
               locale: getLocale(c),
@@ -882,20 +959,21 @@ export const aiRoutes = (() => {
         );
       })
       .get(
-        "/conversations/:conversationId/submission/:draftRevision",
-        v("param", z.object({ conversationId: z.string().regex(AI_SHORT_ID_PATTERN), draftRevision: z.coerce.number().int().min(0) })),
+        "/conversations/:conversationId/sends/:key",
+        v("param", z.object({ conversationId: z.string().regex(AI_SHORT_ID_PATTERN), key: z.uuid() })),
         async (c) => {
           const ctx = await resolveContext(c);
           if (ctx instanceof Response) return ctx;
           const conversation = await loadConversation(c, ctx);
           if (!conversation) return notFound(c);
-          const submission = await aiConversations.getDraftSubmission({
+          const known = await findMessageSend({
             conversationId: conversation.id,
-            ownerUserId: ctx.ownerUserId,
-            revision: c.req.valid("param").draftRevision,
+            key: c.req.valid("param").key,
+            senderId: senderId(ctx.actor),
           });
-          // Null is deliberately not a claim that the request was rejected.
-          return respond(c, ok({ submission }));
+          // Null is deliberately not a claim that the request was rejected. A message that is gone by now did arrive.
+          const sent = known?.result && (await sentMessage(conversation, known.result));
+          return respond(c, ok({ sent: sent ?? (known ? { turn: null, message: null } : null) }));
         },
       )
       .get("/conversations/:conversationId/messages", v("query", MessagesPageQuerySchema), async (c) => {
@@ -1256,58 +1334,48 @@ export const aiRoutes = (() => {
         const receipt = await queuedMessageReceipt(conversation.id, id);
         return receipt ? respond(c, ok(receipt)) : notFound(c);
       })
-      .put("/conversations/:conversationId/draft", v("json", AiSaveConversationDraftInputSchema), async (c) => {
+      .post("/conversations/:conversationId/turns", formerSendGuard, v("json", SendMessageBodySchema), async (c) => {
         const ctx = await resolveContext(c);
         if (ctx instanceof Response) return ctx;
         const conversation = await loadConversation(c, ctx);
         if (!conversation) return notFound(c);
         const body = c.req.valid("json");
+        const authority = auth.getAuthority(c);
+        // Before anything else: neither the key nor the version may tell a program something about the draft.
+        if (body.draftRevision !== undefined && !isInPerson(authority))
+          return messageDraftRefusal(c, new AiMessageDraftError("only_in_person"))!;
+        const inputHash = messageSendHash(body.content ? { content: body.content } : { draftRevision: body.draftRevision! });
+        const sender = { conversationId: conversation.id, senderId: senderId(ctx.actor) };
+        const key = body.key === FORMER_PAGE_KEY ? await messageSendKeyOf({ ...sender, inputHash }) : body.key;
+        const sendKey = { key, senderId: sender.senderId, inputHash };
         try {
-          const saved = await aiConversations.saveDraft({
-            conversationId: conversation.id,
-            ownerUserId: ctx.ownerUserId,
-            expectedRevision: body.expectedRevision,
-            content: body.content,
-          });
-          if (!saved.ok) {
-            return saved.reason === "conflict"
-              ? respond(c, fail(err.conflict("The conversation draft changed in another session.")))
-              : notFound(c);
+          // The key comes before everything else: the draft can be empty by now, and the queue full.
+          await assertNewMessageSend(conversation.id, sendKey);
+          let content = body.content;
+          if (!content) {
+            const draft = await readMessageDraft({ authority, conversationId: conversation.id });
+            if (draft.revision !== body.draftRevision) throw new AiMessageDraftError("conflict");
+            content = draft.content;
           }
-          return respond(c, ok(saved.draft));
-        } catch (error) {
-          return respond(c, fail(err.badInput(error instanceof Error ? error.message : "Invalid conversation draft.")));
-        }
-      })
-      .post("/conversations/:conversationId/turns", v("json", AiSubmitConversationDraftInputSchema), async (c) => {
-        const ctx = await resolveContext(c);
-        if (ctx instanceof Response) return ctx;
-        const conversation = await loadConversation(c, ctx);
-        if (!conversation) return notFound(c);
-        const body = c.req.valid("json");
-        if (body.queueId && (await queuedMessageAccepted(conversation.id, body.queueId))) return respond(c, ok({ queued: true }));
-        if (conversation.draft.revision !== body.draftRevision) {
-          return respond(c, fail(err.conflict("The conversation draft changed in another session.")));
-        }
-        if (conversation.draft.content.length === 0) return respond(c, fail(err.badInput("The conversation draft is empty.")));
-        const currentView =
-          body.currentView && ctx.signedInSession && ctx.actor.kind === "user"
-            ? await bindAiCurrentView(ctx.actor.user.id, body.currentView)
-            : null;
-        if (body.currentView && !currentView) return respond(c, fail(err.forbidden("Page sharing is unavailable.")));
-        const resourceParts = conversation.draft.content.filter((part) => part.type === "resource");
-        // Each quote must stand in a message of this chat; whose words they are comes from that message.
-        let quotes: AiMessageQuote[];
-        try {
-          quotes = await resolveAiQuotes(conversation.id, aiDraftQuotes(conversation.draft.content), aiConversations);
-        } catch (error) {
-          if (error instanceof AiQuoteError)
-            return respond(c, { ok: false, error: aiQuoteErrorText(error.reason, getLocale(c)), status: 400, code: error.message });
-          throw error;
-        }
-        const turnContent = aiDraftTurnContent(conversation.draft.content, quotes);
-        const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
-        try {
+          if (content.length === 0) return respond(c, fail(err.badInput(messageDraftMessages(getLocale(c)).draftEmpty)));
+          // A queued message of a service account needs a receipt of `ai.chat.send` to start; one from here would never run.
+          if (body.queue && ctx.actor.kind !== "user")
+            return respond(c, {
+              ok: false,
+              error: messageDraftMessages(getLocale(c)).queuePersonOnly,
+              status: 409,
+              code: "queue_person_only",
+            });
+          const currentView =
+            body.currentView && ctx.signedInSession && ctx.actor.kind === "user"
+              ? await bindAiCurrentView(ctx.actor.user.id, body.currentView)
+              : null;
+          if (body.currentView && !currentView) return respond(c, fail(err.forbidden("Page sharing is unavailable.")));
+          const resourceParts = content.filter((part) => part.type === "resource");
+          // Each quote must stand in a message of this chat; whose words they are comes from that message.
+          const quotes = await resolveAiQuotes(conversation.id, aiDraftQuotes(content), aiConversations);
+          const turnContent = aiDraftTurnContent(content, quotes);
+          const { input, message } = aiInputToUserMessage(aiTurnInputToContent({ content: turnContent }));
           const submission = {
             assistantChat: true as const,
             writerOrigin: ctx.actor.kind === "user" ? { kind: "person" as const, id: ctx.actor.user.id } : undefined,
@@ -1330,17 +1398,17 @@ export const aiRoutes = (() => {
             ...(currentView ? { currentView } : {}),
             toolSource: { kind: "default" as const, appTools: true },
             toolApprovalContext: ctx.toolApprovalContext,
-            expectedDraftRevision: body.draftRevision,
+            sendKey,
+            ...(body.draftRevision === undefined ? {} : { draft: { authority, revision: body.draftRevision } }),
             ...(quotes.length ? { quotes } : {}),
             resources: resourceParts.map((part) => ({ ref: part.ref, title: part.title, icon: part.icon, href: part.href })),
-            expectedFiles: conversation.draft.content.flatMap((part) =>
-              part.type === "file" ? [{ path: part.path, version: part.version }] : [],
-            ),
+            expectedFiles: content.flatMap((part) => (part.type === "file" ? [{ path: part.path, version: part.version }] : [])),
           };
-          if (body.queueId) {
-            await enqueueChatMessage(body.queueId, await prepareAiChatTurn(submission), conversation.draft.content);
+          if (body.queue) {
+            const id = crypto.randomUUID();
+            await enqueueChatMessage(id, await prepareAiChatTurn(submission), content);
             wakeAiMessageQueue(conversation.id);
-            return respond(c, ok({ queued: true }));
+            return respond(c, ok({ queued: true, id }));
           }
           const result = await submitAiChatTurn(submission);
           rememberLastUsedModel(ctx.actor, body.model);
@@ -1357,6 +1425,16 @@ export const aiRoutes = (() => {
             201,
           );
         } catch (error) {
+          if (error instanceof AiMessageAlreadySent) {
+            const sent = error.result && (await sentMessage(conversation, error.result));
+            return sent
+              ? respond(c, ok(sent))
+              : respond(c, { ok: false, error: messageDraftMessages(getLocale(c)).keyReused, status: 409, code: "send_key_reused" });
+          }
+          const refused = messageDraftRefusal(c, error);
+          if (refused) return refused;
+          if (error instanceof AiQuoteError)
+            return respond(c, { ok: false, error: aiQuoteErrorText(error.reason, getLocale(c)), status: 400, code: error.message });
           if (error instanceof AiMessageQueueConflict)
             return respond(c, fail({ ...err.conflict(error.message), ...(error.code ? { code: error.code } : {}) }));
           return toAiErrorResponse(c, error);
@@ -1516,11 +1594,12 @@ export const aiRoutes = (() => {
           throughSeq: target.seq,
           ownerUserId: ctx.ownerUserId,
           title: body.title ?? conversation.title,
+          ...(isInPerson(auth.getAuthority(c)) ? { draftOf: auth.getAuthority(c) } : {}),
         });
         return respond(
           c,
           ok(
-            await conversationDetail(forked, resourceContext(c), {
+            await conversationDetail(c, forked, resourceContext(c), {
               userId: ctx.ownerUserId,
               authority: appAccessAuthority(c),
               locale: getLocale(c),
@@ -1792,6 +1871,7 @@ export const aiRoutes = (() => {
           originViewer: { userId: ctx.ownerUserId, authority: appAccessAuthority(c), locale: getLocale(c) },
           viewerUserId: ctx.actor.kind === "user" ? ctx.actor.user.id : null,
           conversation,
+          ...(readsDraftSeparately(c) ? {} : { formerDraft: () => formerDraft(c, conversation.id) }),
           signal: c.req.raw.signal,
           subscribeAccess: (changed, close) => {
             const stopAccess = subscribeAiConversationAccess({
@@ -1929,12 +2009,15 @@ export const aiRoutes = (() => {
               await aiDictations.apply({
                 ...c.req.valid("json"),
                 conversationId: conversation.id,
+                authority: auth.getAuthority(c),
                 userId: ctx.ownerUserId,
                 id: z.string().regex(AI_SHORT_ID_PATTERN).parse(c.req.param("dictationId")),
               }),
             ),
           );
         } catch (error) {
+          const refused = messageDraftRefusal(c, error);
+          if (refused) return refused;
           return respond(
             c,
             fail(

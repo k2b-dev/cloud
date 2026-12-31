@@ -152,6 +152,9 @@ export type AiConversationDraft = {
   updatedAt: string | null;
 };
 
+/** A send from the input: whose draft it is follows from `authority`, and `revision` is the version that they have seen. */
+export type AiSubmittedDraft = { authority: RequestAuthority; revision: number };
+
 export type AiConversationFieldSource = "default" | "auto" | "user";
 export type AiConversationTitleSource = AiConversationFieldSource;
 export type AiConversationRunStatus = "idle" | "queued" | "running" | "needs_attention" | "waiting_for_browser" | "failed";
@@ -195,8 +198,6 @@ export type AiConversation = {
   /** Public ID of the latest turn, which `runStatus` and `runError` describe; null before the first turn. */
   runTurnId?: string | null;
   unreadCompletion: boolean;
-  /** Mutable pending user message. It is not part of model context until a turn consumes it. */
-  draft: AiConversationDraft;
   createdByUserId: string | null;
   /** Null for person-owned and ownerless conversations. */
   createdByServiceAccountId?: string | null;
@@ -359,8 +360,8 @@ export type AiStoredMessage = {
     origin?: import("./queue-contracts").AiMessageOrigin;
     /** This turn was interrupted by Send now; its history has no resume action. */
     queueInterrupted?: true;
-    /** The atomically consumed composer revision, used to confirm a local send. */
-    submittedDraftRevision?: number;
+    /** The key the sender chose for this message, used to confirm a local send. */
+    sendKey?: string;
     codeAuthoringStop?: AiCodeAuthoringStop;
     automationTurnStop?: AiAutomationTurnStop;
     codeOrigin?: AiCodeOrigin;
@@ -835,12 +836,6 @@ export type AiConversationOwner = AccessSubject;
 export type AiConversationOwnerInput = { owner: AiConversationOwner; ownerUserId?: never } | { owner?: never; ownerUserId: string };
 
 export type AiConversationService = {
-  getDraftSubmission(
-    input: AiConversationOwnerInput & {
-      conversationId: string;
-      revision: number;
-    },
-  ): Promise<{ messageId: string; turnId: string | null } | null>;
   createConversation(
     input: AiConversationOwnerInput & {
       /** Stable identity for one logical creation; replay never creates a replacement. */
@@ -850,7 +845,8 @@ export type AiConversationService = {
       /** The title without `title`, such as the default in the request locale; a replay may differ in it. */
       defaultTitle?: string;
       description?: string;
-      draft?: AiDraftContentPart[];
+      /** The first text in the input of the person who creates the chat; only somebody who acts themselves has one. */
+      draft?: { authority: RequestAuthority | null; content: AiDraftContentPart[] };
       preloadTools?: string[];
       allowedTools?: string[];
       launchedByAppId?: string;
@@ -863,7 +859,6 @@ export type AiConversationService = {
     input: AiConversationOwnerInput & {
       requestId?: string;
       place: AiConversationPlace;
-      draft: AiDraftContentPart[];
     },
   ): Promise<AiConversation>;
   archivePlaceConversation(input: AiConversationOwnerInput & { conversationId: string; ref: CloudResourceRef }): Promise<boolean>;
@@ -872,6 +867,8 @@ export type AiConversationService = {
       sourceConversationId: string;
       throughSeq: number;
       title?: string;
+      /** The person who copies the chat and acts themselves: their draft goes along. */
+      draftOf?: RequestAuthority;
     },
   ): Promise<AiConversation>;
   listConversations(
@@ -905,13 +902,6 @@ export type AiConversationService = {
   getConversationByShortId(
     input: Partial<AiConversationOwnerInput> & { shortId: string; archived?: boolean },
   ): Promise<AiConversation | null>;
-  saveDraft(
-    input: AiConversationOwnerInput & {
-      conversationId: string;
-      expectedRevision: number;
-      content: AiDraftContentPart[];
-    },
-  ): Promise<{ ok: true; draft: AiConversationDraft } | { ok: false; reason: "not_found" | "conflict" }>;
   getLoadedTools(input: { conversationId: string }): Promise<string[]>;
   loadTools(input: {
     conversationId: string;
@@ -1088,8 +1078,10 @@ export type AiConversationService = {
       modelId: string;
       runConfig: AiChatTurnRunConfig;
       userMessage: Message;
-      /** Atomically consume this saved draft revision when present. */
-      expectedDraftRevision?: number;
+      /** The message is the text in the input of this person: exactly this version leaves the draft with it. */
+      draft?: AiSubmittedDraft;
+      /** The key the sender chose. A known one throws `AiMessageAlreadySent` and changes nothing. */
+      sendKey?: import("./message-sends").AiMessageSend;
       /** Delete active messages with seq >= truncateFromSeq first (retry-in-place). */
       truncateFromSeq?: number;
       /** Resources introduced by this user message, indexed in the same transaction. */

@@ -225,18 +225,14 @@ test("text editor confirmation requires typed input and surveys allow pasted fre
 const attachmentSession = async (messages: string[], answers: Array<string | null>, attachments?: string[]) => {
   const session = approvalTest(answers);
   const uploads: string[] = [];
-  const drafts: unknown[] = [];
-  const conversation = { id: "chat", draft: { content: [], revision: 0 } };
+  const sent: unknown[] = [];
+  const conversation = { id: "chat" };
   session.reader.readMessage = async () => messages.shift() ?? null;
   session.ctx.fetch = async (path, init) => {
     if (path === "/api/ai/skills") return Response.json({ skills: [] });
     if (path === "/api/ai/status") return Response.json({});
     if (path === "/api/ai/conversations") return Response.json(conversation);
     if (path === "/api/ai/conversations/chat") return Response.json({ conversation, activeTurn: null });
-    if (path === "/api/ai/conversations/chat/draft") {
-      drafts.push(JSON.parse(String(init?.body)));
-      return Response.json({ revision: 1 });
-    }
     if (path === "/api/ai/conversations/chat/files") {
       const form = init?.body;
       if (!(form instanceof FormData)) throw new Error("Expected attachment form");
@@ -245,7 +241,10 @@ const attachmentSession = async (messages: string[], answers: Array<string | nul
       uploads.push(file.name);
       return Response.json({ file: { path: `/${file.name}`, mediaType: file.type, size: file.size, version: 1 } });
     }
-    if (path === "/api/ai/conversations/chat/turns") return Response.json({ turn: { id: "turn" } });
+    if (path === "/api/ai/conversations/chat/turns") {
+      sent.push(JSON.parse(String(init?.body)).content);
+      return Response.json({ turn: { id: "turn" } });
+    }
     if (path === "/api/ai/conversations/chat/stream")
       return new Response(
         `data: ${JSON.stringify({
@@ -263,7 +262,7 @@ const attachmentSession = async (messages: string[], answers: Array<string | nul
     throw new Error(`Unexpected path: ${path}`);
   };
   const code = await runInteractiveAssistant(session.ctx, { attachments }, session.reader);
-  return { ...session, code, uploads, drafts };
+  return { ...session, code, uploads, sent };
 };
 
 test("@files share attachment policy, dedupe with /attach, and preserve the message text", async () => {
@@ -277,14 +276,11 @@ test("@files share attachment policy, dedupe with /attach, and preserve the mess
     expect(session.code).toBe(0);
     expect(session.uploads).toEqual(["report.txt"]);
     expect(session.prompts).toEqual([]);
-    expect(session.drafts).toEqual([
-      {
-        expectedRevision: 0,
-        content: [
-          { type: "text", text: message },
-          { type: "file", path: "/report.txt", mediaType: "text/plain;charset=utf-8", size: 6, version: 1 },
-        ],
-      },
+    expect(session.sent).toEqual([
+      [
+        { type: "text", text: message },
+        { type: "file", path: "/report.txt", mediaType: "text/plain;charset=utf-8", size: 6, version: 1 },
+      ],
     ]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -301,7 +297,7 @@ test("declining an outside @file still sends the unchanged message", async () =>
     expect(session.uploads).toEqual([]);
     expect(session.prompts).toEqual([{ prompt: `Attach ${path}? It is outside ${process.cwd()}. [y/N]: `, options: { typedOnly: true } }]);
     expect(session.printed).toContain(`Not attached: ${path}`);
-    expect(session.drafts).toEqual([{ expectedRevision: 0, content: [{ type: "text", text: message }] }]);
+    expect(session.sent).toEqual([[{ type: "text", text: message }]]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -423,7 +419,7 @@ test("the attachment limit counts explicit attachments and @files together", asy
     writeFileSync(added, "added");
     const session = await attachmentSession([`Read @${added}`, "/exit"], [], existing);
     expect(session.uploads).toEqual([]);
-    expect(session.drafts).toEqual([]);
+    expect(session.sent).toEqual([]);
     expect(session.errors).toEqual([`At most ${AI_TURN_ATTACHMENT_MAX_ITEMS} attachments can be sent with one message.`]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -434,7 +430,6 @@ const chat = (id: string) => ({
   id,
   shortId: id,
   title: `Chat ${id}`,
-  draft: { content: [], revision: 0 },
   runStatus: "idle",
   unreadCompletion: false,
   updatedAt: "2026-10-10T12:00:00Z",
@@ -522,7 +517,6 @@ const interactiveSession = (
       const [, id = "", suffix] = match;
       const conversation = chats.get(id) ?? chat(id);
       if (!suffix) return Response.json({ conversation, activeTurn: null, messages: [] });
-      if (suffix === "/draft") return Response.json({ revision: 1 });
       if (suffix === "/turns" || suffix?.endsWith("/retry")) return Response.json({ turn: { id: `turn-${++turns}` } });
       if (suffix === "/stream") return finishedStream(id, `turn-${turns + 1}`);
       if (suffix?.endsWith("/abort") || suffix?.includes("/actions/")) return Response.json({ ok: true });
@@ -784,7 +778,7 @@ test("unknown commands are explained and never sent; absolute paths remain messa
   expect(await session.run()).toBe(0);
   expect(session.errors).toContain("Unknown command /unknown. Type /help for the list.");
   expect(submissions(session)).toHaveLength(1);
-  expect(session.requests.find((request) => request.path.endsWith("/draft"))?.body).toMatchObject({
+  expect(submissions(session)[0]?.body).toMatchObject({
     content: [{ type: "text", text: "/etc/hosts is broken" }],
   });
 });
@@ -992,7 +986,6 @@ test.each(["retry", "details", "concise"])("/retry %s posts to the last stored u
     },
   });
   expect(session.requests.find((request) => request.path.endsWith("/retry"))?.body).not.toHaveProperty("localContext.selectedSkills");
-  expect(session.requests.some((request) => request.path.endsWith("/draft"))).toBeFalse();
 });
 
 test.each(["ask", "off"] as const)("/retry after /resume refreshes workspace context with local tools %s", async (mode) => {
@@ -1291,8 +1284,7 @@ test("local and Cloud Skill commands share a list, local precedence, and one-mes
       },
     });
     expect(turns[1]?.body).toMatchObject({ localContext: { selectedSkills: [] } });
-    const drafts = session.requests.filter((request) => request.path.endsWith("/draft"));
-    expect(drafts[2]?.body).toMatchObject({
+    expect(turns[2]?.body).toMatchObject({
       content: [
         { type: "text", text: "Immediate" },
         { type: "resource", ref: { type: "core.ai.skill", id: "rem123" }, title: "remote" },

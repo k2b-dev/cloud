@@ -105,6 +105,58 @@ Four things can surprise people:
 - **A key of `core.ai.chat.create` that was used with a Project** does not find its chat again. The
   call fails with `IDEMPOTENCY_CONFLICT`. Use a new key.
 
+## The draft belongs to a chat and a person
+
+**Breaking:** The text in the input belongs to a chat and to the person who writes it. Before, a
+chat had one text that everybody who read the chat got, also a program. Now only the person gets
+it, with a browser session or in the Cloud app on their phone. A program brings its own text with
+each message and never touches the text of the person.
+
+### Change your apps and scripts
+
+| Removed or changed | Use instead |
+| --- | --- |
+| `draft` of `AiConversation`, in every answer and export | `GET /api/ai/conversations/:id/draft`, for a person who acts themselves. When you open a chat over the API or its stream, or create or copy one, the answer still has a `draft` for clients from before the update. A person who acts themselves gets their own one. Everybody else gets an empty one with revision `0`, for every chat. Do not read it. A page that sends the header `x-cloud-ai-draft: separate`, as `createAiChatController()` does, gets no `draft` there. |
+| `GET /api/ai/conversations/:id/submission/:draftRevision` and `aiConversations.getDraftSubmission` | `GET /api/ai/conversations/:id/sends/:key` with the key of the message |
+| `POST /api/ai/conversations/:id/turns` with `draftRevision` alone or with `queueId` | Always send a `key`. A program sends `content` instead of `draftRevision`, and `queue: true` instead of `queueId`. The answer in the queue is `{ queued: true, id }`; the server chooses `id`. |
+| `PUT /api/ai/conversations/:id/draft` from a program | Remove the call and send `content`. It answers `409` with the code `client_outdated`. |
+| `POST /api/ai/conversations/:id/dictations/:dictationId/apply` from a program | Read the text of the dictation and send it with `content` |
+| `draft` in `POST /api/ai/conversations` from a program | Create the chat, then send its first message with `content` |
+| `AiSubmitConversationDraftInputSchema` from `@k2b/cloud/ai` | `AiSendMessageInputSchema` |
+| `aiConversations.saveDraft` | Nothing: a trusted service has no draft. The person's page uses the route. |
+| `draft` in the input of `aiConversations.createConversation` | `{ authority, content }` with the authority of the person who creates the chat |
+| `draft` in the input of `aiConversations.createPlaceConversation` | Leave it out |
+| `expectedDraftRevision` in the input of `submitChatTurn`, `prepareAiChatTurn`, `submitAiChatTurn`, and `enqueueChatMessage` | `draft: { authority, revision }` for a send from the input, and `sendKey` |
+| `meta.submittedDraftRevision` of a message | `meta.sendKey` |
+| `conversation()?.draft` of `createAiChatController()` | `draft()`, `draftOf(id)`, and `loadDraft(id)` |
+| `uncertainSubmissions()` of the controller has the version of the draft | It has the key of the message |
+
+A page that is open during the update goes on working, on the computer and in the app on the
+phone. It saves its text with the version that it read, and it sends without a key. The server
+then finds a repeated message by the version of the draft. Such a page does not hear when the
+text changes on another device. If that happens, its next save is refused, and the text of the
+other device stays. On the computer, the page shows both texts. The app on the phone shows its
+message as failed; it can send the message after the person opens the chat again.
+
+### Update the command line
+
+The commands of the Assistant for `cld` change with Cloud. Older ones cannot send a message any
+more. They change nothing and tell the person what to do: run `cld plugins update assistant`,
+then send the message again.
+
+### What is stored
+
+Core creates two tables when it starts. Both end with the chat, and a draft also ends with its
+person. Only Core uses them, so an application with a database role of its own needs no right.
+
+| Table | Content |
+| --- | --- |
+| `ai.message_drafts` | One row for each chat and person: content, version, and time |
+| `ai.message_sends` | The key of each message that somebody sent, and the turn or the queued message that it became |
+
+The columns `draft_content`, `draft_revision`, and `draft_updated_at` of `ai.conversations` stay in
+the database. The new Core neither reads nor writes them.
+
 ## Tables for agents
 
 Core creates the tables of agents when it starts. Every person gets a personal agent

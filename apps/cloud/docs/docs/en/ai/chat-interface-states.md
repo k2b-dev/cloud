@@ -389,10 +389,8 @@ model as not returned, so it checks the call's effect instead of repeating it
 blindly. A full context, a used-up usage limit, or lost access would fail the
 next turn the same way; their notices name the next step instead of offering
 **Continue**. Without `onContinueTurn` the notice shows only the reason; the
-message menu's **Retry** stays available either way. When your send path goes
-through the conversation draft, as the controller's `send` does, sending
-replaces what the person was writing; save the composer's content back
-afterwards, also when sending failed.
+message menu's **Retry** stays available either way. Pass `besideDraft: true` to the
+controller's `send`, so that the text in the input stays as it is.
 
 The controller's `error()` does not repeat a failure that the failed turn shows
 in its notice; it matches the turn by `AiConversation.runTurnId` or the

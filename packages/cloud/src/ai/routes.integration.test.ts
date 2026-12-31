@@ -29,10 +29,11 @@ import { aiFileStore } from "./files-store";
 import { aiLive } from "./live";
 import { AI_LOCAL_TOOL_NAMES } from "./local-tool-contracts";
 import { aiMemories } from "./memories";
+import { draftOf, writeDraft } from "./message-drafts.test-fixture";
 import { enqueueChatMessage, listQueuedMessages } from "./message-queue";
 import { migrateCloudAi } from "./migrate";
 import type { AiStreamEvent } from "./protocol";
-import { buildBlocksFromMessages } from "./protocol";
+import { AI_SEPARATE_DRAFT_HEADERS, buildBlocksFromMessages } from "./protocol";
 import { AiMessageQueueConflict } from "./queue-conflict";
 import { aiQuoteModelText } from "./quote-markers";
 import { aiResourceMarker } from "./resource-markers";
@@ -388,117 +389,6 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
-  test("lost submission response and concurrent same-revision retries accept one turn, including compacted lookup", async () => {
-    const userId = await insertUser();
-    const stranger = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, draft: [{ type: "text", text: "Send once" }] });
-    const token = await createTestSession(userId);
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-    let arrived = 0;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    // Deterministic model/worker seam; admission and draft consumption are the actual store transaction.
-    const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) => {
-      arrived++;
-      if (arrived === 2) release();
-      await gate;
-      const accepted = await aiConversations.submitChatTurn({
-        conversationId: input.conversationId,
-        modelId: "fixture-model",
-        runConfig: { kind: "chat", input: "Send once", toolSource: { kind: "none" } },
-        userMessage: input.userMessage,
-        expectedDraftRevision: input.expectedDraftRevision,
-      });
-      expect(accepted.message.meta?.submittedDraftRevision).toBe(chat.draft.revision);
-      throw new Error("Response lost after durable acceptance");
-    });
-    const post = () =>
-      aiRoutes.request(`/conversations/${chat.shortId}/turns`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ draftRevision: chat.draft.revision, model: { id: "fixture-model" } }),
-      });
-    try {
-      await Promise.all([post(), post()]);
-      const [count] = await sql<{ count: number }[]>`SELECT count(*)::int AS count FROM ai.turns WHERE conversation_id = ${chat.id}::uuid`;
-      expect(count!.count).toBe(1);
-      await sql`UPDATE ai.messages SET compacted_at = '2026-10-21T20:00:00Z' WHERE conversation_id = ${chat.id}::uuid`;
-      const path = `/conversations/${chat.shortId}/submission/${chat.draft.revision}`;
-      const found = await aiRoutes.request(path, { headers });
-      expect(found.status).toBe(200);
-      expect((await found.json()).submission).toMatchObject({ messageId: expect.any(String), turnId: expect.any(String) });
-      expect((await post()).status).toBe(409);
-      expect(submit).toHaveBeenCalledTimes(2);
-      const denied = await aiRoutes.request(path, { headers: { Authorization: `Bearer ${await createTestSession(stranger)}` } });
-      expect(denied.status).toBe(404);
-      const missing = await aiRoutes.request(`/conversations/${chat.shortId}/submission/100`, { headers });
-      expect(await missing.json()).toEqual({ submission: null });
-    } finally {
-      release();
-      submit.mockRestore();
-      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${stranger}::uuid)`;
-    }
-  });
-
-  test("queue receipt replay after a lost response preserves identity and current access", async () => {
-    const userId = await insertUser();
-    const stranger = await insertUser();
-    const chat = await aiConversations.createConversation({ ownerUserId: userId, draft: [{ type: "text", text: "Queue once" }] });
-    const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
-    const deniedHeaders = { Authorization: `Bearer ${await createTestSession(stranger)}`, "Content-Type": "application/json" };
-    const queueId = crypto.randomUUID();
-    const body = JSON.stringify({ draftRevision: chat.draft.revision, queueId, model: { id: "fixture-model" } });
-    let arrived = 0;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    // Real route/access/store, deterministic model preparation and no worker dispatch.
-    const prepare = spyOn(aiRuntime, "prepareAiChatTurn").mockImplementation(async (input) => {
-      if (++arrived === 2) release();
-      await gate;
-      return {
-        conversationId: input.conversationId,
-        modelId: "fixture-model",
-        runConfig: { kind: "chat", input: "Queue once", toolSource: { kind: "none" } },
-        userMessage: input.userMessage,
-        expectedDraftRevision: input.expectedDraftRevision,
-        truncateFromSeq: input.truncateFromSeq,
-        resources: input.resources,
-        retrySourceTurnId: input.retrySourceTurnId,
-      };
-    });
-    const wake = spyOn(aiRuntime, "wakeAiMessageQueue").mockImplementation(() => {});
-    const post = (auth = headers) => aiRoutes.request(`/conversations/${chat.shortId}/turns`, { method: "POST", headers: auth, body });
-    try {
-      const responses = await Promise.all([post(), post()]);
-      expect(responses.map((response) => response.status)).toEqual([200, 200]);
-      const [count] = await sql<
-        { count: number }[]
-      >`SELECT count(*)::int AS count FROM ai.queued_messages WHERE conversation_id=${chat.id}::uuid`;
-      expect(count!.count).toBe(1);
-      const getQueue = () => aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers });
-      expect((await (await getQueue()).json()).map((item: { id: string }) => item.id)).toEqual([queueId]);
-      // A submitted receipt is absent from the active queue; the exact POST still recognizes it.
-      await sql`UPDATE ai.queued_messages SET status='submitted' WHERE id=${queueId}::uuid`;
-      expect(await (await getQueue()).json()).toEqual([]);
-      expect((await post()).status).toBe(200);
-      expect(prepare).toHaveBeenCalledTimes(2);
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.draft.revision).toBe(chat.draft.revision + 1);
-      expect((await post(deniedHeaders)).status).toBe(404);
-      expect((await aiRoutes.request(`/conversations/${chat.shortId}/queue`, { headers: deniedHeaders })).status).toBe(404);
-    } finally {
-      release();
-      prepare.mockRestore();
-      wake.mockRestore();
-      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id IN (${userId}::uuid, ${stranger}::uuid)`;
-    }
-  });
-
   test("a phone app session steers, answers, edits, retries and sends now only turns and queued messages started in the app", async () => {
     const userId = await insertUser();
     const user = (await accounts.users.get({ id: userId }))!;
@@ -525,7 +415,6 @@ suite("global AI conversation boundaries", () => {
         body: JSON.stringify({ message: "Change course", clientRequestId }),
       });
     const enqueue = async (actor: RequestActor, automation?: string) => {
-      const current = (await aiConversations.getConversation({ conversationId: chat.id }))!;
       const id = crypto.randomUUID();
       await enqueueChatMessage(
         id,
@@ -537,7 +426,6 @@ suite("global AI conversation boundaries", () => {
             ...(automation ? { writerOrigin: { kind: "automation" as const, id: automation, runId: crypto.randomUUID() } } : {}),
           },
           userMessage: userMessage("Queued"),
-          ...(automation ? {} : { expectedDraftRevision: current.draft.revision }),
         },
         [{ type: "text", text: "Queued" }],
       );
@@ -697,13 +585,7 @@ suite("global AI conversation boundaries", () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
     const headers = { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" };
-    const draft = await aiConversations.saveDraft({
-      conversationId: chat.id,
-      ownerUserId: userId,
-      expectedRevision: chat.draft.revision,
-      content: [{ type: "text", text: "Continue" }],
-    });
-    if (!draft.ok) throw new Error("Fixture draft was not saved");
+    const draft = await writeDraft(chat.id, userId, "Continue");
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(
       new AiMessageQueueConflict(
         code === "queue_waiting"
@@ -716,11 +598,11 @@ suite("global AI conversation boundaries", () => {
       const response = await aiRoutes.request(`/conversations/${chat.shortId}/turns`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ draftRevision: draft.draft.revision }),
+        body: JSON.stringify({ key: crypto.randomUUID(), draftRevision: draft.revision }),
       });
       expect(response.status).toBe(409);
       expect(await response.json()).toMatchObject({ code });
-      expect((await aiConversations.getConversation({ conversationId: chat.id }))?.draft.content).toEqual(draft.draft.content);
+      expect(await draftOf(chat.id, userId)).toEqual(draft);
     } finally {
       submit.mockRestore();
       await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
@@ -857,14 +739,7 @@ suite("global AI conversation boundaries", () => {
       throw new Error("Submission stopped by test");
     });
     try {
-      const saved = await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: userId,
-        expectedRevision: chat.draft.revision,
-        content: [{ type: "text", text: "Test the app" }],
-      });
-      expect(saved.ok).toBe(true);
-      if (!saved.ok) throw new Error("Draft save failed");
+      const draft = await writeDraft(chat.id, userId, "Test the app");
       const response = await aiRoutes.request(`/conversations/${chat.shortId}/turns`, {
         method: "POST",
         headers: {
@@ -872,7 +747,8 @@ suite("global AI conversation boundaries", () => {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          draftRevision: saved.draft.revision,
+          key: crypto.randomUUID(),
+          draftRevision: draft.revision,
           clientToolIds: ["code_interact", "code_run"],
           client: { kind: "cli", cwd: "/work", os: "Linux", shell: "bash", localTools: "ask" },
           localContext: { instructions: [{ path: "/work/AGENTS.md", content: "Rules." }], skills: [], selectedSkills: [] },
@@ -913,7 +789,7 @@ suite("global AI conversation boundaries", () => {
         conversationId: submission.conversationId,
         modelId: "fixture-model",
         userMessage: submission.userMessage,
-        expectedDraftRevision: submission.expectedDraftRevision,
+        draft: submission.draft,
         runConfig: {
           kind: "chat",
           input: submission.input,
@@ -923,12 +799,11 @@ suite("global AI conversation boundaries", () => {
       });
     });
     const send = async (quote: { messageId: string; text: string; from?: string }, locale = "en") => {
-      const current = await aiConversations.getConversation({ conversationId: chat.id });
       const saved = await aiRoutes.request(`/conversations/${chat.shortId}/draft`, {
         method: "PUT",
         headers,
         body: JSON.stringify({
-          expectedRevision: current!.draft.revision,
+          expectedRevision: (await draftOf(chat.id, userId)).revision,
           content: [
             { type: "text", text: "Und das Internet?" },
             { type: "quote", ...quote },
@@ -940,7 +815,7 @@ suite("global AI conversation boundaries", () => {
       return aiRoutes.request(`/conversations/${chat.shortId}/turns`, {
         method: "POST",
         headers: { ...headers, "Accept-Language": locale },
-        body: JSON.stringify({ draftRevision: revision, model: { id: "fixture-model" } }),
+        body: JSON.stringify({ key: crypto.randomUUID(), draftRevision: revision, model: { id: "fixture-model" } }),
       });
     };
     try {
@@ -1259,13 +1134,7 @@ suite("global AI conversation boundaries", () => {
       runConfig: { kind: "chat", input: "Retry me", toolSource: { kind: "none" } },
     });
     await sql`UPDATE ai.turns SET status='completed' WHERE id=${first.turn.id}::uuid`;
-    const draft = await aiConversations.saveDraft({
-      conversationId: chat.id,
-      ownerUserId: userId,
-      expectedRevision: chat.draft.revision,
-      content: [{ type: "text", text: "Next" }],
-    });
-    if (!draft.ok) throw new Error("Fixture draft was not saved");
+    const draft = await writeDraft(chat.id, userId, "Next");
     const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
     const submit = spyOn(aiRuntime, "submitAiChatTurn").mockImplementation(async (input) => {
       expect(await aiConversations.archiveConversation({ conversationId: chat.id, ownerUserId: userId })).not.toBe(false);
@@ -1281,7 +1150,7 @@ suite("global AI conversation boundaries", () => {
       const response = await aiRoutes.request(`/conversations/${chat.shortId}/${path}`, {
         method: "POST",
         headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
-        body: JSON.stringify(operation === "turns" ? { draftRevision: draft.draft.revision } : {}),
+        body: JSON.stringify(operation === "turns" ? { key: crypto.randomUUID(), draftRevision: draft.revision } : {}),
       });
       expect(submit).toHaveBeenCalledTimes(1);
       expect(response.status).toBe(409);
@@ -1409,66 +1278,6 @@ suite("global AI conversation boundaries", () => {
       await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
     }
   });
-
-  test("stores one optimistic-concurrency draft and keeps identical autosaves idempotent", async () => {
-    const userId = await insertUser();
-    const chat = await aiConversations.createConversation({
-      ownerUserId: userId,
-      draft: [{ type: "text", text: "Initial" }],
-    });
-    try {
-      const unchanged = await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: userId,
-        expectedRevision: chat.draft.revision,
-        content: chat.draft.content,
-      });
-      expect(unchanged).toMatchObject({ ok: true, draft: { revision: chat.draft.revision } });
-
-      const changed = await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: userId,
-        expectedRevision: chat.draft.revision,
-        content: [{ type: "resource", ref: { type: "mail.draft", id: "Drf123" } }],
-      });
-      expect(changed).toMatchObject({ ok: true, draft: { revision: chat.draft.revision + 1 } });
-      expect(
-        await aiConversations.saveDraft({
-          conversationId: chat.id,
-          ownerUserId: userId,
-          expectedRevision: chat.draft.revision,
-          content: [],
-        }),
-      ).toEqual({ ok: false, reason: "conflict" });
-    } finally {
-      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-    }
-  });
-
-  test("creates a launch draft at a directly submitable revision", async () => {
-    const userId = await insertUser();
-    try {
-      const conversation = await aiConversations.createConversation({
-        ownerUserId: userId,
-        draft: [
-          { type: "text", text: "Help me write this email." },
-          { type: "resource", ref: { type: "mail.draft", id: "Draft1" } },
-        ],
-      });
-
-      expect(conversation.draft).toMatchObject({ revision: 1, content: [{ type: "text" }, { type: "resource" }] });
-      const identical = await aiConversations.saveDraft({
-        conversationId: conversation.id,
-        ownerUserId: userId,
-        expectedRevision: 1,
-        content: conversation.draft.content,
-      });
-      expect(identical.ok && identical.draft.revision).toBe(1);
-    } finally {
-      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
-    }
-  });
 });
 
 type StreamReader = ReadableStreamDefaultReader<Uint8Array>;
@@ -1513,9 +1322,9 @@ suiteFor(
     await migrateCloudAi();
   });
 
-  const openStream = (shortId: string, token: string, signal: AbortSignal) =>
+  const openStream = (shortId: string, token: string, signal: AbortSignal, headers = {}) =>
     aiRoutes.request(`/conversations/${shortId}/stream`, {
-      headers: { Accept: "text/event-stream", Cookie: `session_token=${token}` },
+      headers: { Accept: "text/event-stream", Cookie: `session_token=${token}`, ...headers },
       signal,
     });
 
@@ -1557,18 +1366,20 @@ suiteFor(
     let intervals: ReturnType<typeof spyOn<typeof globalThis, "setInterval">> | undefined;
     try {
       // Match #3242: fill process caches once, then pin every authenticated connection.
-      const warm = await openStream(chat.shortId, token, warmAbort.signal);
+      const warm = await openStream(chat.shortId, token, warmAbort.signal, AI_SEPARATE_DRAFT_HEADERS);
       expect(warm.status).toBe(200);
       expect((await readFirstEvent(warm.body!.getReader())).type).toBe("state");
       intervals = spyOn(globalThis, "setInterval");
       const readers: ReadableStreamDefaultReader<Uint8Array>[] = [];
       for (let connection = 0; connection < 3; connection++) {
         const setup = await meter.during(async () => {
-          const response = await openStream(chat.shortId, token, abort.signal);
+          const response = await openStream(chat.shortId, token, abort.signal, AI_SEPARATE_DRAFT_HEADERS);
           expect(response.status).toBe(200);
           const reader = response.body!.getReader();
           readers.push(reader);
-          expect((await readFirstEvent(reader)).type).toBe("state");
+          const state = await readFirstEvent(reader);
+          expect(state).toMatchObject({ type: "state", conversation: { id: chat.shortId } });
+          expect(JSON.stringify(state)).not.toContain('"draft"');
         });
         console.log("SQL BUDGET authenticated chat setup", setup.length);
         expect(setup).toHaveLength(13);
@@ -1640,6 +1451,29 @@ suiteFor(
         expect(invalidation).toHaveLength(12); // Credential + conversation + plan per affected connection.
       } finally {
         reload.mockRestore();
+      }
+      // A page that is open since before an update gets the person's draft as well: the right to write, and the text.
+      const connect = async (headers: object) => {
+        const response = await openStream(chat.shortId, token, abort.signal, headers);
+        return JSON.stringify(await readFirstEvent(response.body!.getReader()));
+      };
+      const open = async (headers: object) => {
+        const response = await aiRoutes.request(`/conversations/${chat.shortId}`, {
+          headers: { Cookie: `session_token=${token}`, ...headers },
+        });
+        expect(response.status).toBe(200);
+        return response.text();
+      };
+      for (const [name, read] of [
+        ["setup", connect],
+        ["detail", open],
+      ] as const) {
+        await read(AI_SEPARATE_DRAFT_HEADERS); // The identity event above emptied the caches of the process.
+        const current = await meter.during(async () => expect(await read(AI_SEPARATE_DRAFT_HEADERS)).not.toContain('"draft"'));
+        const former = await meter.during(async () => expect(await read({})).toContain('"draft"'));
+        console.log("SQL BUDGET chat", name, "current page", current.length, "former page", former.length);
+        if (name === "setup") expect([current.length, former.length]).toEqual([13, 15]);
+        expect(former.length - current.length).toBe(2);
       }
     } finally {
       intervals?.mockRestore();
@@ -1908,18 +1742,11 @@ suiteFor("database", "nats")("chat and website approvals", () => {
       throw new Error("Submission stopped by test");
     });
     try {
-      const saved = await aiConversations.saveDraft({
-        conversationId: chat.id,
-        ownerUserId: userId,
-        expectedRevision: chat.draft.revision,
-        content: [{ type: "text", text: "Read the quotes" }],
-      });
-      if (!saved.ok) throw new Error("Draft save failed");
       for (const headers of [session, apiKey])
         await aiRoutes.request(`/conversations/${chat.shortId}/turns`, {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },
-          body: JSON.stringify({ draftRevision: saved.draft.revision }),
+          body: JSON.stringify({ key: crypto.randomUUID(), content: [{ type: "text", text: "Read the quotes" }] }),
         });
       expect(submissions.map((submission) => submission.signedInSession)).toEqual([true, undefined]);
       submit.mockRestore();

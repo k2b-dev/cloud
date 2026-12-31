@@ -32,8 +32,7 @@ export const sendQueuedEntryNow = async (input: {
 export type QueueRemoval = { state: "removed" | "sent" } | { state: "queued" | "unknown"; error: unknown };
 
 /**
- * Takes one entry out of the queue. Cloud drops an entry's text when it removes it, so whoever holds the last copy has
- * to know the outcome. When the removal does not confirm it, the entry's receipt decides, for the same chat and entry:
+ * Takes one entry out of the queue, for good or back into the draft. When the removal does not confirm it, the entry's receipt decides, for the same chat and entry:
  * the list on the page may be old, or already show another chat, and an entry that is missing there may have been sent.
  */
 export const removeQueuedEntry = async (input: {

@@ -10,6 +10,7 @@ import {
 } from "@k2b/cloud/ai";
 import { assertResourceOpenLink, compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import {
+  CapabilityActionCallReviewSchema,
   type CapabilityActionDefinition,
   CapabilityActionReviewSchema,
   type CapabilityExecutionContext,
@@ -78,7 +79,6 @@ const chat: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: user.id,
   createdAt: "2026-08-04T12:00:00.000Z",
   updatedAt: "2026-08-04T13:00:00.000Z",
@@ -176,24 +176,36 @@ describe("Core AI capabilities", () => {
       expectedAccessRevision: accessRevision(grants),
     };
     const manifest = compileCapabilityManifest("core", aiCapabilities);
+    expect(manifest.policies?.["ai.skill.access.change"]).toEqual({ ask: "changes_access" });
     expect(manifest.actions.find((action) => action.localId === "ai.skill.access.change")?.approval).toBeUndefined();
-    expect(await operation.review(input, context)).toMatchObject({
-      ok: true,
-      data: {
-        details: expect.arrayContaining([
-          { label: "Before", value: "Manage" },
-          { label: "After", value: "View" },
-        ]),
-      },
-    });
-    expect(JSON.stringify(await operation.review(input, context))).toContain("Alice Example");
-    expect(JSON.stringify(await operation.review(input, context))).toContain(user.id);
+    const question = async (change: Parameters<typeof operation.review>[0], locale = "en") => {
+      const review = await operation.review(change, { ...context, locale });
+      if (!review.ok) throw new Error(review.error.message);
+      const data = CapabilityActionCallReviewSchema.parse(review.data);
+      expect(data.ask).toBe("changes_access");
+      return data.consequences![0]!.text.replace(/\{(\w+)\}/g, (_, key: string) => {
+        const slot = data.consequences![0]!.slots?.[key];
+        if (slot?.kind === "person") return slot.people.map(({ name }) => name).join(", ");
+        return slot?.kind === "text" ? slot.value : `{${key}}`;
+      });
+    };
+    expect(await question(input)).toBe("Access changes for Alice Example: View instead of Manage.");
+    expect(await question({ ...input, permission: null }, "de")).toBe("Dieser Zugriff endet für Alice Example: Verwalten.");
+    const newGrant = { permission: "write" as const, expectedAccessRevision: input.expectedAccessRevision };
+    expect(await question({ ...newGrant, principal: { type: "authenticated" } })).toBe(
+      "New access for everyone who is signed in, including guests: Edit.",
+    );
+    expect(await question({ ...newGrant, principal: { type: "group", groupId: user.id } })).toBe(
+      "New access for group Alice Example: Edit.",
+    );
+    expect(await question({ ...newGrant, principal: { type: "service_account", serviceAccountId: user.id } }, "de")).toBe(
+      "Neuer Zugriff für Dienstkonto Alice Example: Bearbeiten.",
+    );
     expect(await operation.review({ ...input, expectedAccessRevision: "0".repeat(64) }, context)).toMatchObject({ ok: false });
     expect(update).not.toHaveBeenCalled();
     expect(await operation.run(input, context)).toMatchObject({ ok: true, data: { data: { changed: true } } });
     expect(update).toHaveBeenCalledWith(skill.id, "AbC234", context, "read", input.expectedAccessRevision, authority);
     expect(operation.input.safeParse({ ...input, confirmed: true }).success).toBe(false);
-    const { accessId: _accessId, ...newGrant } = input;
     expect(operation.input.safeParse({ ...newGrant, principal: { type: "public" } }).success).toBe(false);
     expect(operation.input.safeParse({ ...newGrant, principal: { type: "authenticated" } }).success).toBe(true);
   });

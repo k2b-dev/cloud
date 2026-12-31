@@ -30,7 +30,6 @@ const blank: AiConversation = {
   runStatus: "idle",
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user123",
   createdAt: "2026-10-08T09:00:00.000Z",
   updatedAt: "2026-10-08T09:00:00.000Z",
@@ -77,6 +76,7 @@ test("New chat and the chat row leave the approvals view opened over an empty ch
         initialQuestions={{ items: [], count: 0 }}
         initialConversationId="blank1"
         initialArtifactPath={null}
+        initialDraft={{ content: [], revision: 0, updatedAt: null }}
         initialDetail={{ conversation: blank, messages: [], hasMoreMessages: false, activeTurn: null, timeline: [] }}
         initialContext={null}
         approvals={{ page: { items: [], nextCursor: null, count: 1, elsewhere: 0 }, open: false }}

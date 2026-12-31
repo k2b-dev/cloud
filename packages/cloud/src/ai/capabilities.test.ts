@@ -383,10 +383,10 @@ test("Mail requests keep the shared prompt prefix and expose only the current to
 test("a panel turn offers only its bound references while consent and readers are current", async () => {
   const { panelContextConsent } = await import("../services/panel-context-consent");
   const { bindAiCurrentView, AiCurrentViewSchema } = await import("./current-view");
-  const { AiSubmitConversationDraftInputSchema } = await import("./http");
+  const { AiSendMessageInputSchema } = await import("./http");
   const ref = { type: "mail.conversation", id: "Thread1" };
   const snapshot = { app: "mail", open: [ref] };
-  expect(AiSubmitConversationDraftInputSchema.safeParse({ currentView: snapshot, draftRevision: 1 }).success).toBe(true);
+  expect(AiSendMessageInputSchema.safeParse({ key: crypto.randomUUID(), currentView: snapshot, draftRevision: 1 }).success).toBe(true);
   for (const forged of [
     { ...snapshot, app: "other" },
     { ...snapshot, title: "secret" },

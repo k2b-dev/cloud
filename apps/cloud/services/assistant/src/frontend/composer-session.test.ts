@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import {
   confirmComposerSave,
   editComposerSession,
+  holdComposerText,
   newComposerSession,
   observeComposerRevision,
   sameComposerSubmission,
-  sendBesideComposer,
+  takeComposerText,
 } from "./composer-session";
 
 test("a remote refresh cannot lend its revision to old local text", () => {
@@ -34,39 +35,53 @@ test("clean local content can adopt a newer saved draft but never an older respo
   expect(observeComposerRevision(session, 4)).toBe("keep");
   expect(session.baseRevision).toBe(5);
 });
-test("a message sent beside the composer puts back the draft it replaced, also when sending failed", async () => {
-  const run = async (sent: boolean, content: boolean) => {
-    const session = newComposerSession(4);
-    const saves: boolean[] = [];
-    const result = await sendBesideComposer(session, {
-      send: async () => {
-        // The host's send marks its own failure as a conflict.
-        if (!sent) session.conflict = true;
-        return sent;
-      },
-      hasContent: () => content,
-      save: async () => saves.push(session.conflict),
-    });
-    return { result, saves, conflict: session.conflict };
-  };
-  // Sent: the server consumed the draft, so only what the person was writing goes back.
-  expect(await run(true, true)).toEqual({ result: true, saves: [false], conflict: false });
-  expect(await run(true, false)).toEqual({ result: true, saves: [], conflict: false });
-  // Failed after replacing the draft: the composer's own content, also an empty one, replaces the sent message again.
-  expect(await run(false, true)).toEqual({ result: false, saves: [false], conflict: false });
-  expect(await run(false, false)).toEqual({ result: false, saves: [false], conflict: false });
+test("the same text on both sides is no conflict, and an empty field takes the newer text", () => {
+  const same = newComposerSession(4);
+  editComposerSession(same);
+  expect(observeComposerRevision(same, 5, () => "same")).toBe("keep");
+  expect(same).toMatchObject({ baseRevision: 5, conflict: false });
+  const empty = newComposerSession(4);
+  editComposerSession(empty);
+  expect(observeComposerRevision(empty, 5, () => "replace")).toBe("hydrate");
+  expect(empty).toMatchObject({ baseRevision: 5, conflict: false });
 });
-test("a composer in conflict sends nothing beside it", async () => {
+test("a text that was taken before its turn never goes out with the version of another device", () => {
   const session = newComposerSession(4);
-  session.conflict = true;
-  let calls = 0;
-  const count = async () => {
-    calls++;
-    return true;
-  };
-  expect(await sendBesideComposer(session, { send: count, hasContent: () => true, save: count })).toBe(false);
-  expect(calls).toBe(0);
-  expect(session.conflict).toBe(true);
+  editComposerSession(session);
+  const take = holdComposerText(session, { message: "Send this" });
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("conflict");
+  expect(session).toMatchObject({ baseRevision: 4, conflict: true });
+  expect(take()).toBeNull();
+});
+test("a text that was taken before its turn goes on from the page's own save, and later edits stay unsaved", () => {
+  const session = newComposerSession(4);
+  editComposerSession(session);
+  const take = holdComposerText(session, { message: "Send this" });
+  editComposerSession(session);
+  confirmComposerSave(session, 5, session.editGeneration);
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("keep");
+  const taken = take()!;
+  expect(taken.input).toEqual({ message: "Send this", expectedDraftRevision: 5 });
+  confirmComposerSave(session, 6, taken.generation);
+  expect(session).toMatchObject({ baseRevision: 6, dirty: true });
+});
+test("while one of two taken texts still waits, no other version comes in", () => {
+  const session = newComposerSession(4);
+  const first = holdComposerText(session, {});
+  const second = holdComposerText(session, {});
+  expect(first()).not.toBeNull();
+  expect(observeComposerRevision(session, 5, () => "replace")).toBe("conflict");
+  expect(second()).toBeNull();
+});
+test("a field in its turn gives its text with the version it is based on, and nothing while two versions are open", () => {
+  const session = newComposerSession(4);
+  editComposerSession(session);
+  expect(takeComposerText(session, { message: "Text" })).toEqual({
+    input: { message: "Text", expectedDraftRevision: 4 },
+    generation: session.editGeneration,
+  });
+  observeComposerRevision(session, 5);
+  expect(takeComposerText(session, { message: "Text" })).toBeNull();
 });
 
 test("accepted submission recognizes restored content without discarding newer text or replacement files", () => {

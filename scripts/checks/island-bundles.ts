@@ -18,7 +18,13 @@ const budgets = [
   // the first picture shows their values. Measured 2026-12-29 on the test VM (#7223): 2,359,044 / 3,323,782 / 2,916,918 B,
   // each limit about 8 KB above. Before you raise one, look for code that the first picture does not need: a part that the
   // server draws can also load on demand and keep its picture (`onDemandView`).
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2312 },
+  // The phone keeps an unsaved text and shows both texts like the page does (#7322), also when the network has just come
+  // back, so this part cannot load on demand. Measured 2026-12-30: 2,367,625 B. Two more KiB.
+  // A message that was not sent stays in the first picture of its chat, now with the files that it lost: 2,370,184 B on
+  // 2026-12-31. Two more KiB.
+  // The phone keeps the words of a message until the server has them, also in two windows, and says so when its storage is
+  // full: 2,372,116 B on 2026-12-31. Two more KiB.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2318 },
   { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3254 },
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 2857 },
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),

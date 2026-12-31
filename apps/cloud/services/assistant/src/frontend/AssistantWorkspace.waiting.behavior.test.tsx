@@ -9,6 +9,7 @@ import { createDomTestHarness } from "../../../../../../packages/ui/test/dom";
 // The live socket is the test's, so a question that opens or is decided elsewhere arrives as it does from Core.
 const subscriptions: LiveSubscriptionHandlers<unknown>[] = [];
 mock.module("@k2b/cloud/browser/live", () => ({
+  live: { create: () => ({ status: () => "live", retry: () => {} }) },
   liveConnection: () => ({
     subscribe: (_channel: string, _scope: unknown, handlers: LiveSubscriptionHandlers<unknown>) => {
       subscriptions.push(handlers);
@@ -42,7 +43,6 @@ const chat = (id: string, title: string, runStatus: AiConversation["runStatus"])
   runStatus,
   runError: null,
   unreadCompletion: false,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: "user01",
   createdAt: now,
   updatedAt: now,
@@ -166,6 +166,7 @@ const mount = (
           initialDoneCount={0}
           initialConversationId={here.id}
           initialArtifactPath={null}
+          initialDraft={{ content: [], revision: 0, updatedAt: null }}
           initialDetail={{ conversation: here, messages: waitingChatHistory, hasMoreMessages: false, activeTurn, timeline: [] }}
           initialContext={null}
           approvals={{ page: { items: [], nextCursor: null, count: 0, elsewhere: 0 }, open: false }}

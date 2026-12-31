@@ -45,7 +45,7 @@ export const createAssistantDictation = (props: {
   ensureTarget: () => Promise<{ key: string; target: string } | null>;
   generation: (key: string) => number;
   live: ReturnType<typeof createAssistantLiveHub>;
-  apply: (key: string, target: string, id: string) => Promise<boolean>;
+  apply: (key: string, target: string, item: Dictation) => Promise<boolean>;
 }) => {
   const locale = useLocale();
   const t = () => audioMessages.resolve([locale()]).t;
@@ -128,7 +128,7 @@ export const createAssistantDictation = (props: {
     if (task) task.auto = false;
     setApplying(true);
     try {
-      if (await props.apply(key, bound, item.id)) {
+      if (await props.apply(key, bound, item)) {
         settleOperation(item.operationId);
         clearFailure();
         if (own()?.operationId === item.operationId) {

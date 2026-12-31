@@ -66,7 +66,6 @@ const chat = (shortId: string, title: string): ai.AiConversation => ({
   runStatus: "idle",
   runError: null,
   unreadCompletion: true,
-  draft: { content: [], revision: 0, updatedAt: null },
   createdByUserId: person.id,
   createdAt: "2026-11-04T08:00:00.000Z",
   updatedAt: "2026-11-04T09:00:00.000Z",
@@ -105,6 +104,11 @@ const spies = [
     activeTurn: null,
   })),
   spyOn(ai.aiConversations, "listConversationTimeline").mockResolvedValue([]),
+  spyOn(aiServer, "readDraftOnOpen").mockResolvedValue({
+    content: [{ type: "text", text: "Is linen easier to clean?" }],
+    revision: 4,
+    updatedAt: "2026-11-04T09:20:00.000Z",
+  }),
   stubRailSnapshot(),
   spyOn(aiServer, "giveAgentOnOpen").mockResolvedValue(),
   spyOn(announcements.active, "forState").mockResolvedValue({ banners: [], announcements: [], latestAnnouncementVersion: 0 }),
@@ -166,6 +170,7 @@ const islandProps = (document: Document) =>
   ) as {
     initialAddress: unknown;
     initialDetail: { conversation: { title: string } } | null;
+    initialDraft: { revision: number } | null;
     name: string;
     canConfigure: boolean;
   };
@@ -213,6 +218,8 @@ describe("The Assistant in the Cloud app", () => {
       userId: person.id,
     });
     expect(islandProps(document).initialDetail?.conversation.title).toBe("Velvet care");
+    // The text that another device stored comes with the page, so the field is not empty for a moment.
+    expect(islandProps(document).initialDraft?.revision).toBe(4);
   });
 
   test("the live cursor is read before any read of the first view, so no change between them is lost", async () => {

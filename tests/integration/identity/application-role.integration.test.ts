@@ -17,6 +17,7 @@ import { prepareAgents } from "../../../packages/cloud/src/ai/agents/agents.test
 import { migrateCloudAgents } from "../../../packages/cloud/src/ai/agents/agents-migrate";
 import { prepareJobs } from "../../../packages/cloud/src/ai/agents/jobs.test-fixture";
 import { ensureDefaultAgent } from "../../../packages/cloud/src/ai/agents/personal-agents";
+import { migrateMessageDrafts } from "../../../packages/cloud/src/ai/message-drafts-migrate";
 import { defineCapabilities } from "../../../packages/cloud/src/contracts/capabilities";
 import { appEventFromOutbox, appEventOutbox } from "../../../packages/cloud/src/events/app-event-delivery";
 import { appEvents, bindAppEvents } from "../../../packages/cloud/src/events/app-events";
@@ -34,11 +35,18 @@ import { createTables, LIBRARY, library, shelvesBefore } from "./service-account
 
 const notes = new URL("../../../apps/cloud/docs/docs/en/operations/deployment-upgrades.md", import.meta.url);
 const AGENT_TABLES = ["ai.agent_access", "ai.agent_changeover", "ai.agent_jobs", "ai.agent_places", "ai.agent_rules"];
+/** The text in the input of a chat, and the keys of what was sent. A page asks Core for the text. */
+const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
 /**
  * Tables of the update that only Core and its command use. A new table belongs here or into the update notes.
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
-const ONLY_CORE = AGENT_TABLES;
+const ONLY_CORE = [...AGENT_TABLES, ...MESSAGE_TABLES];
+/** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
+const OPEN_TO_EVERY_ROLE = {
+  "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
+  "auth.lock_chats_before_end(uuid,uuid)": "An application that removes a person calls it with its own role",
+};
 const changed = z.strictObject({ by: z.string().max(40) });
 const events = defineCapabilities({
   protocolVersion: 2,
@@ -147,6 +155,8 @@ databaseSuite()("an application with a database role of its own", () => {
     const before = new Set(await tables());
     await migrateAuth();
     await migrateRoomAccess();
+    // Before the agents, as in Core: their migration still builds indexes on the chats when it returns.
+    await migrateMessageDrafts(sql);
     await migrateCloudAgents();
     await changeOver();
     await changeOverToAgents();
@@ -181,6 +191,17 @@ databaseSuite()("an application with a database role of its own", () => {
     expect(added).toContain("auth.changeover_disabled_accounts");
     const granted = [...grants, ...assistantGrants].flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
     expect([...granted.filter((name) => added.includes(name)), ...ONLY_CORE].sort()).toEqual(added);
+  });
+
+  test("no function with the rights of Core is open to every role, except the ones that are named here", async () => {
+    const open = await sql<{ name: string }[]>`SELECT p.oid::regprocedure::text AS name
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.prosecdef AND has_function_privilege('public', p.oid, 'EXECUTE')
+        AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+      ORDER BY 1`;
+    // An exception that is gone or closed has to leave the list, too.
+    expect(open.map(({ name }) => name)).toEqual(Object.keys(OPEN_TO_EVERY_ROLE));
   });
 
   test("without the grants the account of an object can neither be found nor created", async () => {
@@ -428,6 +449,12 @@ databaseSuite()("an application with a database role of its own", () => {
     } finally {
       await jobs.cleanUp();
     }
+  });
+
+  test("it reads and deletes neither the text in the input of a chat nor the keys of what was sent", async () => {
+    for (const table of MESSAGE_TABLES)
+      for (const statement of [`SELECT 1 FROM ${table}`, `DELETE FROM ${table}`])
+        expect(await refused(() => application.unsafe(statement).simple()), statement).toBe("42501");
   });
 
   test("the page of the Assistant gives a person an agent with exactly the grants from the update notes, and only then", async () => {

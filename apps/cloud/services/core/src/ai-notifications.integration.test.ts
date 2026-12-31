@@ -36,10 +36,7 @@ suite("Core AI completion notifications", () => {
 
     try {
       const direct = await aiConversations.createConversation({ ownerUserId: userId });
-      const resource = await aiConversations.createConversation({
-        ownerUserId: userId,
-        draft: [{ type: "resource", ref: { type: "grids.table", id: crypto.randomUUID() } }],
-      });
+      const resource = await aiConversations.createConversation({ ownerUserId: userId });
       const compaction = await aiConversations.createConversation({ ownerUserId: userId });
       conversationIds.push(direct.id, resource.id, compaction.id);
 

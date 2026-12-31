@@ -25,7 +25,7 @@ export { type AiTaskRequest, type AiTaskRequestInput, AiTaskRequestSchema } from
 export { type AiTodoPlan, parseAiTodoPlan } from "./todo-contracts";
 
 import { AI_TURN_ATTACHMENT_MAX_ITEMS } from "./limits";
-import type { AiConversation, AiDraftContentPart } from "./types";
+import type { AiConversation, AiConversationDraft, AiDraftContentPart } from "./types";
 
 export {
   type CloudAiChartColumn,
@@ -176,7 +176,7 @@ export const launchAssistant = async (input: LaunchAssistantInput): Promise<Assi
     const body = (await response.json().catch(() => null)) as { message?: string } | null;
     throw new Error(body?.message ?? "Assistant chat could not be created");
   }
-  let conversation = (await response.json()) as AiConversation;
+  const conversation = (await response.json()) as AiConversation;
   try {
     if (files.length > 0) {
       const uploaded = await Promise.all(
@@ -191,16 +191,19 @@ export const launchAssistant = async (input: LaunchAssistantInput): Promise<Assi
           return (await upload.json()) as { file: Omit<Extract<AiDraftContentPart, { type: "file" }>, "type"> };
         }),
       );
-      const draftResponse = await fetchAppAction(`/api/ai/conversations/${encodeURIComponent(conversation.id)}/draft`, {
+      const draftAddress = `/api/ai/conversations/${encodeURIComponent(conversation.id)}/draft`;
+      const stored = await fetchAppAction(draftAddress);
+      if (!stored.ok) throw new Error("Assistant draft attachments could not be saved");
+      const draft = (await stored.json()) as AiConversationDraft;
+      const draftResponse = await fetchAppAction(draftAddress, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expectedRevision: conversation.draft.revision,
-          content: [...conversation.draft.content, ...uploaded.map((item) => ({ type: "file" as const, ...item.file }))],
+          expectedRevision: draft.revision,
+          content: [...draft.content, ...uploaded.map((item) => ({ type: "file" as const, ...item.file }))],
         }),
       });
       if (!draftResponse.ok) throw new Error("Assistant draft attachments could not be saved");
-      conversation = { ...conversation, draft: (await draftResponse.json()) as AiConversation["draft"] };
     }
   } catch (error) {
     await fetchAppAction(`/api/ai/conversations/${encodeURIComponent(conversation.id)}/archive`, { method: "POST" }).catch(() => undefined);
