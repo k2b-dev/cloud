@@ -7,6 +7,7 @@ import { changedElsewhere } from "./space-calendar.browser-server";
 import {
   ALL,
   answer,
+  answered,
   DELETE,
   drop,
   FOLLOWING,
@@ -326,6 +327,8 @@ suite("the calendar before the real server", () => {
       await shows(tab, [alone]);
       await drop(tab, alone, { day: 3, hour: 11 });
       await tab.getByRole("dialog", { name: MOVE }).waitFor();
+      // The page reads the series while the question is open.
+      await answered(tab, control);
       const change = { startsAt: at(0, 12), endsAt: at(0, 13), expectedRecurrence: { rrule: "FREQ=WEEKLY;COUNT=2", dtstart: at(0, 9) } };
       expect((await kim.ask(path, { method: "PATCH", body: JSON.stringify(change) })).status).toBe(200);
       const events = await space.events();

@@ -223,6 +223,8 @@ describe("changing entries", () => {
           startsAt: "2026-10-13T14:00:00.000Z",
           endsAt: "2026-10-13T15:00:00.000Z",
           allDay: false,
+          // What the person saw.
+          expectedRecurrence: { rrule: "FREQ=WEEKLY;BYDAY=TU", dtstart: "2026-10-13T13:00:00.000Z", exdate: [] },
         },
       });
       expect(errors).toEqual([]);
