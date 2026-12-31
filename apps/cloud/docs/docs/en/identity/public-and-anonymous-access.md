@@ -101,7 +101,7 @@ an anonymous request.
 | A visitor without a sign-in | The level of the grant |
 | A person, also through a personal API key | The level of the grant, unless another grant gives more |
 | An account of the organization | The level of the grant, unless another grant gives more |
-| The account that an application keeps for itself | The level of the grant, unless another grant gives more |
+| The account with which an application signs in | The level of the grant |
 | An API key at an object, also at an object of another application | `read`, also when the grant allows `write` or `admin`, where the application accepts the key |
 | Code | `read`, also when the grant allows `write` or `admin` |
 | An account of a person with rights of its own | `read`, also when the grant allows `write` or `admin` |

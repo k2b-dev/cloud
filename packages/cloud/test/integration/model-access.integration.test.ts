@@ -4,6 +4,7 @@ import { migrate as migrateSettings } from "../../../../apps/cloud/services/core
 import { databaseSuite, useFreshDatabase } from "../../../../scripts/fixtures/test-infra";
 import { AiModelAccessConflict, AiModelAccessInvalid, aiModelAccess } from "../../src/ai/model-access";
 import { migrateAiModelAccess } from "../../src/ai/model-access-migrate";
+import { AiAccessRefusedError } from "../../src/ai/projects-authorization";
 import type { Principal } from "../../src/contracts/shared";
 import { sql } from "../../src/runtime/clients";
 
@@ -185,6 +186,27 @@ suite("Assistant model grants using normal Cloud access", () => {
       ),
     ).rejects.toBeInstanceOf(AiModelAccessInvalid);
     await sync(["open", "limited"]);
+  });
+
+  test("a refused grant keeps the code and the sentence of the refusal, and changes nothing", async () => {
+    await sync(["open", "limited"]);
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES ('Greenhouse', 'resource_bound', 'greenhouse', 'cloud.app', 'greenhouse') RETURNING id`;
+    if (!account) throw new Error("Missing fixture account");
+    const before = await aiModelAccess.listForAdmin();
+    const refused = sync(
+      ["open", "limited"],
+      [
+        {
+          modelId: "limited",
+          expectedRevision: before.limited!.revision,
+          entries: [draft({ type: "service_account", serviceAccountId: account.id })],
+        },
+      ],
+    );
+    await expect(refused).rejects.toBeInstanceOf(AiAccessRefusedError);
+    await expect(refused).rejects.toMatchObject({ refusal: { code: "ACCOUNT_ONLY_SIGNS_APP_IN", status: 403 } });
+    expect(await aiModelAccess.listForAdmin()).toEqual(before);
   });
 
   test("deleted and recreated model cannot reuse its old permission revision", async () => {

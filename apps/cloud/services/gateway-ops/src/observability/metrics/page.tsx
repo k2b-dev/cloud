@@ -1,6 +1,5 @@
-import { type AuthContext, getDateConfig, getLocale, getTimeZone } from "@k2b/cloud/server";
+import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { formatDateTime, formatNumber } from "@k2b/cloud/shared";
-import { apiKeyStateMark } from "@k2b/cloud/shared/api-key-state";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import { gatewayOpsMessages } from "../../messages";
@@ -8,7 +7,7 @@ import { observabilityAdminNav } from "../_components/admin-nav";
 import { areaText, readAttention } from "../_components/ObservabilityArea";
 import MetricsScreen, { type MetricRow } from "./_components/MetricsScreen.island";
 import { metricsQuery } from "./query";
-import { getMetricsSnapshot, listMetricsTokens, METRICS_ENDPOINT, type MetricsSnapshot } from "./service";
+import { getMetricsSnapshot, METRICS_ENDPOINT, type MetricsSnapshot } from "./service";
 
 type CatalogueRow = Omit<MetricRow, "series"> & { sourceId: string; series: number };
 
@@ -65,7 +64,7 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const dateConfig = getDateConfig(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
-  const [snapshot, tokens, attention] = await Promise.all([getMetricsSnapshot(), listMetricsTokens(), readAttention()]);
+  const [snapshot, attention] = await Promise.all([getMetricsSnapshot(), readAttention()]);
   const number = (value: number) => formatNumber(value, { locale });
   const unhealthy = snapshot.collectors.filter((collector) => collector.status !== "ok");
   const rows = buildMetricRows(snapshot);
@@ -91,7 +90,6 @@ export default ssr<AuthContext>(async (c) => {
     <AdminLayout c={c} ui="v2" title={area.metrics}>
       <MetricsScreen
         nav={observabilityAdminNav(c, locale, attention, "metrics")}
-        timeZone={getTimeZone(c)}
         sources={sources}
         state={address.state}
         ignored={ignored}
@@ -110,21 +108,9 @@ export default ssr<AuthContext>(async (c) => {
             tone: unhealthy.length ? "warn" : undefined,
           },
           { icon: "chart-dots", label: t.series, value: number(snapshot.series), meta: t.lastPayload },
-          { icon: "key", label: t.tokens, value: number(tokens.filter((token) => token.state === "active").length), meta: t.active },
         ]}
         generatedAt={t.metricsGenerated({ date: date(snapshot.generatedAt) })}
         unhealthy={unhealthy.map((collector) => ({ name: collector.name, error: collector.error ?? collector.status }))}
-        tokens={tokens.map((token) => ({
-          id: token.id,
-          name: token.name,
-          stopped: token.state === "active" ? null : apiKeyStateMark(token.state, locale),
-          line: [
-            token.tokenPrefix,
-            token.scopes.join(", ") || "—",
-            `${t.expires}: ${date(token.expiresAt)}`,
-            `${t.lastUsed}: ${date(token.lastUsedAt)}`,
-          ].join(" · "),
-        }))}
         metrics={metrics.map((row) => ({ ...row, series: number(row.series) }))}
         metricsTotal={number(rows.length)}
       />
