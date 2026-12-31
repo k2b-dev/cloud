@@ -1,20 +1,4 @@
-import {
-  Avatar,
-  Button,
-  Canvas,
-  Chip,
-  Dialog,
-  Empty,
-  Facts,
-  Icon,
-  Illustration,
-  Inline,
-  Notice,
-  Pane,
-  Row,
-  Section,
-  Text,
-} from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Dialog, Empty, Facts, Icon, Illustration, Inline, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import AccountWorkspace, { changeAccountPicture, sideWidth, twoActions, useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
@@ -25,7 +9,6 @@ import { type AccountExtension, type ProfileActionsUser, useProfileActions } fro
 import ScreenSection, { type ScreenSettings } from "./ScreenSection";
 
 type Fact = { label: string; value: string };
-type Group = { name: string; label: string; part: "managed" | "member" | "inherited" };
 export type ProfileScreenProps = {
   user: AccountUserView;
   actionsUser: ProfileActionsUser;
@@ -37,11 +20,8 @@ export type ProfileScreenProps = {
   expiry: { title: string; tone: "bad" | "warn" | "note"; before: string } | null;
   /** What "Extend account" does; null where only the server's answer says it. */
   extension: AccountExtension | null;
-  /**
-   * The person's groups, each once in the place of its strongest part (managed, member, inherited): the first six, or
-   * every one with the inherited ones on "All groups" (`?groups=all`). Links into the Accounts app while it runs.
-   */
-  groups: { items: Group[]; all: boolean; accountsUi: boolean };
+  /** The names of every group of the person, direct or through another group, in the order of their language. */
+  groups: string[];
   /** The FreeIPA account request, absent where it is not offered; `pendingSince` while a request waits. */
   freeIpa: { pendingSince: string | null } | null;
   limitedAccess: boolean;
@@ -84,14 +64,6 @@ export default function ProfileScreen(props: ProfileScreenProps) {
     displayName: props.actionsUser.displayName,
     appName: props.appName,
   });
-  const groupHref = (group: Group) =>
-    props.groups.accountsUi
-      ? `/app/accounts/groups?scope=${group.part === "managed" ? "managed" : "member"}&search=${encodeURIComponent(group.name)}`
-      : undefined;
-  const groupKind = { managed: ACCOUNT_KINDS.managedGroup, member: ACCOUNT_KINDS.group, inherited: ACCOUNT_KINDS.inheritedGroup };
-  const groupMeta = (group: Group) =>
-    group.part === "managed" ? t().groupsYouManage : group.part === "inherited" ? t().groupsInherited : t().groupsMember;
-
   return (
     <AccountWorkspace
       user={props.user}
@@ -171,45 +143,9 @@ export default function ProfileScreen(props: ProfileScreenProps) {
             </Section>
           </Show>
           <ScreenSection {...props.screen} />
-          <Section
-            id="groups"
-            title={t().groups}
-            actions={props.groups.accountsUi ? [{ label: t().browseGroups, icon: "users-group", href: "/app/accounts/groups" }] : undefined}
-            more={
-              props.groups.all
-                ? { label: t().firstGroups, icon: "chevron-up", href: "/me#groups" }
-                : { label: t().allGroups, href: "/me?groups=all#groups" }
-            }
-          >
-            <Show
-              when={props.groups.items.length > 0}
-              fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noGroups} />}
-            >
-              <Inline wrap>
-                <For each={props.groups.items}>
-                  {(group) => (
-                    <Chip icon={groupKind[group.part].icon} href={groupHref(group)}>
-                      {group.label}
-                    </Chip>
-                  )}
-                </For>
-              </Inline>
-              <Show when={props.groups.all}>
-                <For each={["managed", "member", "inherited"] as const}>
-                  {(part) => {
-                    const groups = props.groups.items.filter((group) => group.part === part);
-                    return (
-                      <Show when={groups[0]}>
-                        {(first) => (
-                          <Text type="meta" muted>
-                            {groupMeta(first())} · {groups.length}
-                          </Text>
-                        )}
-                      </Show>
-                    );
-                  }}
-                </For>
-              </Show>
+          <Section id="groups" title={t().groups}>
+            <Show when={props.groups.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noGroups} />}>
+              <For each={props.groups}>{(name) => <Text>{name}</Text>}</For>
             </Show>
           </Section>
           <Show when={props.freeIpa}>
