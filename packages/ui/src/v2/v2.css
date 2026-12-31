@@ -15735,9 +15735,20 @@
   height: 36px;
   margin: 0;
   padding: 0 var(--k2-edge);
-  background: var(--k2-surface);
+  /* the ground of the head above, also over the hairline a zoom can open between the two */
+  --k2-tabs-ground: var(--k2-app-tint);
+  background: var(--k2-tabs-ground);
   /* the head's line, inside: the open tab's mark lies on it as before */
-  box-shadow: inset 0 -1px var(--k2-line);
+  box-shadow:
+    inset 0 -1px var(--k2-line),
+    0 -1px var(--k2-tabs-ground);
+}
+.k2-ui .k2-ohead[data-compact] + .k2-ohead-tabs[data-sticks] {
+  --k2-tabs-ground: var(--k2-surface);
+}
+/* the quiet words of the tabs keep 4.5:1 on every app's tint, as in a tinted row */
+.k2-ui .k2-ohead:not([data-compact]) + .k2-ohead-tabs[data-sticks] {
+  --k2-subtle: var(--k2-subtle-tint);
 }
 .k2-ui .k2-ohead[data-sign] + .k2-ohead-tabs[data-sticks] {
   padding-left: calc(var(--k2-edge) + 54px);
