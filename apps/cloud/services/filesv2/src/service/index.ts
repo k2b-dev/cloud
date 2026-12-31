@@ -1298,12 +1298,17 @@ export function createFilesService(
     const payload = verifyEditorToken(token);
     const ref = await resolveEntryRefId(id);
     if (!payload || !ref || ref.baseId !== payload.baseId || ref.path !== payload.path) throw new FilesError("forbidden", 403);
+    const open = () => openedFile(payload, requestId);
+    return payload.machine ? forKeyHolder(open) : open();
+  }
+  async function openedFile(payload: NonNullable<ReturnType<typeof verifyEditorToken>>, requestId: string | null) {
     let actor: RequestActor;
     if (payload.machine) {
       const account = await serviceAccounts.get({ id: payload.userId });
-      const { delegatedUserId: personId, ...credential } = payload.machine;
-      const delegatedUser = personId ? await deps.userById(personId) : null;
-      if (!account || (personId && !delegatedUser)) throw keyEnded();
+      if (!account) throw new FilesError("forbidden", 403);
+      const { delegatedUserId, ...credential } = payload.machine;
+      const delegatedUser = delegatedUserId ? await deps.userById(delegatedUserId) : null;
+      if (delegatedUserId && !delegatedUser) throw new FilesError("forbidden", 403);
       actor = await currentLinkActor({ kind: "service_account", serviceAccount: account, delegatedUser, ...credential });
     } else {
       const user = await deps.userById(payload.userId);
@@ -1311,8 +1316,8 @@ export function createFilesService(
       actor = { kind: "user", user };
     }
     actor = filesRequestActor(actor, requestId);
-    const open = () => editableFile(actor, payload.baseId, payload.path);
-    const current = await (payload.machine ? forLink(actor, payload.baseId, open) : open());
+    const find = () => editableFile(actor, payload.baseId, payload.path);
+    const current = await (payload.machine ? forLink(actor, payload.baseId, find) : find());
     editorConfig(current.state.config);
     const call: UserFilesCall = {
       kind: "user",

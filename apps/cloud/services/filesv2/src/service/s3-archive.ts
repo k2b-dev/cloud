@@ -7,7 +7,7 @@ import { readBoundedBody } from "../bounded-body";
 import { type ArchiveDownload, BATCH_LIMIT } from "../contracts";
 import type { Binding } from "../data/bases";
 import { FilesError } from "./errors";
-import { actingPerson, currentLinkActor, forKeyHolder, forVisitor, keyEnded, storageBaseId } from "./machine-access";
+import { actingPerson, currentLinkActor, forKeyHolder, forVisitor, storageBaseId } from "./machine-access";
 import { joinPath, userPath } from "./paths";
 import { checkedPath, S3_ROOT } from "./s3-root";
 
@@ -221,22 +221,29 @@ export async function s3ArchiveTransfer(
   authorize: (actor: RequestActor, claims: Claims) => Promise<void>,
 ) {
   const claims = await openArchive(request);
+  const send = () => sendArchive(request, claims, userById, authorize);
+  return claims.shareId ? forVisitor(send) : claims.delegated ? forKeyHolder(send) : send();
+}
+async function sendArchive(
+  request: Request,
+  claims: Claims,
+  userById: Parameters<typeof s3ArchiveTransfer>[1],
+  authorize: Parameters<typeof s3ArchiveTransfer>[2],
+) {
   if (active >= CAPACITY) throw new FilesError("unavailable", 503);
   active++;
   try {
-    const program = claims.delegated;
-    const admit = async () => {
-      const user = await userById(claims.userId);
-      if (!user) throw new FilesError("forbidden", 403);
-      if (!program) return authorize({ kind: "user", user }, claims);
-      const { id, ...credential } = program;
+    const user = await userById(claims.userId);
+    if (!user) throw new FilesError("forbidden", 403);
+    let actor: RequestActor = { kind: "user", user };
+    if (claims.delegated) {
+      const { id, ...credential } = claims.delegated;
       const serviceAccount = await serviceAccounts.get({ id });
-      if (!serviceAccount) throw keyEnded();
-      const actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
-      request.signal.throwIfAborted();
-      return authorize(actor, claims);
-    };
-    await (claims.shareId ? forVisitor(admit) : program ? forKeyHolder(admit) : admit());
+      if (!serviceAccount) throw new FilesError("forbidden", 403);
+      actor = await currentLinkActor({ kind: "service_account", serviceAccount, delegatedUser: user, ...credential });
+    }
+    request.signal.throwIfAborted();
+    await authorize(actor, claims);
     request.signal.throwIfAborted();
     const entries = await archiveEntries(claims);
     request.signal.throwIfAborted();

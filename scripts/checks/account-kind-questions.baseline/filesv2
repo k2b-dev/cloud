@@ -9,7 +9,7 @@ apps/cloud/services/filesv2/src/frontend/admin-v2/Machines.tsx | 1
 apps/cloud/services/filesv2/src/service/activity-export.ts | 2
 apps/cloud/services/filesv2/src/service/activity-reader.ts | 3
 apps/cloud/services/filesv2/src/service/index.ts | 3
-apps/cloud/services/filesv2/src/service/machine-access.ts | 28
+apps/cloud/services/filesv2/src/service/machine-access.ts | 29
 apps/cloud/services/filesv2/src/service/s3-archive.ts | 1
 apps/cloud/services/filesv2/src/service/sharing.ts | 2
 apps/cloud/services/filesv2/src/service/templates.ts | 2

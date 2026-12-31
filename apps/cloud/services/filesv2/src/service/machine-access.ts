@@ -130,16 +130,17 @@ export async function currentLinkActor(
 }
 export async function currentCredential(actor: Extract<RequestActor, { kind: "service_account" }>) {
   const account = await serviceAccounts.get({ id: actor.serviceAccount.id });
-  if (!account || account.status !== "active") throw keyEnded();
-  if (hasNoStorage({ ...actor, serviceAccount: account })) throw new FilesError("forbidden", 403);
-  // Another owner or other rights since: what was issued before ends.
   if (
+    !account ||
+    account.status !== "active" ||
+    // Another owner or other rights since: what was issued before ends.
     account.owner?.kind !== actor.serviceAccount.owner?.kind ||
     account.access !== actor.serviceAccount.access ||
-    actsForPersonId(account) !== (actingPerson(actor)?.id ?? null)
+    hasNoStorage({ ...actor, serviceAccount: account })
   )
-    throw keyEnded();
-  if (actor.credentialExpiresAt && Date.parse(actor.credentialExpiresAt) <= Date.now()) throw keyEnded();
+    throw new FilesError("forbidden", 403);
+  if (actsForPersonId(account) !== (actor.delegatedUser?.id ?? null)) throw new FilesError("forbidden", 403);
+  if (actor.credentialExpiresAt && Date.parse(actor.credentialExpiresAt) <= Date.now()) throw new FilesError("forbidden", 403);
   if (
     actor.oauthClientId &&
     !(await isServiceAccountOAuthAuthorityCurrent({
@@ -148,7 +149,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
       expiresAt: actor.credentialExpiresAt,
     }))
   )
-    throw keyEnded();
+    throw new FilesError("forbidden", 403);
   if (actor.credentialId) {
     const credential = await serviceAccountCredentials.getOverview({ id: actor.credentialId });
     if (
@@ -158,7 +159,7 @@ export async function currentCredential(actor: Extract<RequestActor, { kind: "se
       (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now()) ||
       actor.scopes.some((scope) => !credential.scopes?.includes(scope))
     )
-      throw keyEnded();
+      throw new FilesError("forbidden", 403);
   }
   return account;
 }
