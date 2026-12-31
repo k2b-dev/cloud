@@ -409,10 +409,11 @@ suite("Mail security operations", () => {
     expect(await previewMessageSource(source(clear))).toMatchObject({ ok: true });
     expect(await openMessageSource(source(clear))).toMatchObject({ ok: true });
     // a forward or "Use as new" copies no attachment of the closed message, and all of a clear one
-    expect(await draftCopies.prepareSourceAttachments(sql, blocked.messageId)).toEqual({ ok: true, data: [] });
+    expect(await draftCopies.prepareSourceAttachments(sql, blocked.mailboxId, blocked.messageId)).toEqual({ ok: true, data: [] });
     expect(
       await draftCopies.copyForwardAttachments({
         db: sql,
+        mailboxId: blocked.mailboxId,
         draftId: crypto.randomUUID(),
         sourceMessageId: blocked.messageId,
         forwarded: true,
@@ -421,7 +422,10 @@ suite("Mail security operations", () => {
       ok: true,
       data: 0,
     });
-    expect(await draftCopies.prepareSourceAttachments(sql, clear.messageId)).toMatchObject({ ok: true, data: [{ filename: "offer.txt" }] });
+    expect(await draftCopies.prepareSourceAttachments(sql, clear.mailboxId, clear.messageId)).toMatchObject({
+      ok: true,
+      data: [{ filename: "offer.txt" }],
+    });
   });
 
   test("a download of three chunks checks the rule when it opens and before its last chunk, not before each", async () => {

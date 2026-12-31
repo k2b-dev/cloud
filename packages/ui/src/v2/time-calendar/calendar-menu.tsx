@@ -15,6 +15,14 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
   const t = () => editMessages(calendar.words().locale);
   let origin: (() => HTMLElement | undefined) | undefined;
   let marked: HTMLElement | undefined;
+  /**
+   * The focus goes to what the menu belongs to before it opens. A right click alone leaves it where it was, or nowhere, and
+   * then a window that the menu opens has no place in the calendar to give it back to.
+   */
+  const standAt = (place: () => HTMLElement | undefined) => {
+    origin = place;
+    place()?.focus({ preventScroll: true });
+  };
   let close = () => {};
   /** Nothing closes the menu any more, because it is closed already. */
   let stays = () => {};
@@ -87,7 +95,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
       const entry = clicks.entryOf(id);
       const entries = entry && !entry.event.busy && !calendar.isMade(id) ? calendar.props.eventMenu?.(entry.event) : undefined;
       if (!entries?.length) return undefined;
-      origin = () => clicks.inPicture(link) ?? clicks.nearest(id, undefined);
+      standAt(() => clicks.inPicture(link) ?? clicks.nearest(id, undefined));
       const { previousElementSibling: before } = link;
       mark(link.dataset.check !== undefined && before instanceof HTMLElement ? before : link);
       return entries;
@@ -95,8 +103,10 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     if (!area.contains(target)) return undefined;
     const times = timesAt(target, event);
     if (!times) return undefined;
-    const back = target.closest<HTMLElement>("[tabindex='0']");
-    origin = () => clicks.inPicture(back) ?? clicks.nearest(undefined, undefined);
+    // As a click there does.
+    calendar.choose(dayOfMinute(times.from));
+    if (!times.allDay) calendar.handle()?.stand?.(times.from % DAY_MINUTES);
+    standAt(() => clicks.nearest(undefined, undefined));
     mark(undefined);
     return freeEntries(times, new DOMRect(event.clientX, event.clientY, 0, 0));
   };

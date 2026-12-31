@@ -103,6 +103,30 @@ describe("Cloud Tailwind build wrapper", () => {
     ]);
   });
 
+  test("typography rules name what they leave out and what follows a heading, so they do not depend on every element", async () => {
+    const source = (heading: string) => `
+.prose {
+  :where(p):not(:where([class~="not-prose"], [class~="not-prose"] *)) { margin-top: 1.25em; }
+  :where(${heading} + *):not(:where([class~="not-prose"], [class~="not-prose"] *)) { margin-top: 0; }
+}
+.authored > h2 + * { margin-top: 0; }`;
+    for (const heading of ["h2", "hr"]) {
+      const results: OnLoadResult[] = [];
+      await buildCss(observe(wrapTailwindPlugin(cssPlugin(source(heading))), results));
+      const contents = results[0] && "contents" in results[0] ? String(results[0].contents) : "";
+      expect(contents).toContain(":where(p):not(:where(.not-prose, .not-prose *))");
+      expect(contents).toMatch(
+        new RegExp(`:where\\(${heading} \\+ :where\\(a, .*\\bp, .*\\bul, .*\\)\\):not\\(:where\\(\\.not-prose, \\.not-prose \\*\\)\\)`),
+      );
+      expect(contents).toContain(".authored > h2 + *");
+    }
+    const plugin = Bun.resolveSync("@tailwindcss/typography", import.meta.dir);
+    const built = await buildCss(tailwind, `@plugin "${plugin}"; @tailwind utilities source(none); @source inline("prose");`);
+    expect(built).toContain(".not-prose");
+    expect(built).not.toContain('[class~="not-prose"]');
+    expect(built).not.toMatch(/h[1-6r] \+ \*/);
+  });
+
   test("preserve mixed gradients beside data URLs with quoted semicolons", async () => {
     const source = `@theme { --color-action: #0080ff; }
     .x {

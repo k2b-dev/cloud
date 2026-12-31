@@ -111,7 +111,11 @@ test("agenda retains series identity, occurrence deep links and pagination", asy
     deadline: null,
     deadlineAllDay: false,
     priority: null,
-    recurrence: null,
+    recurrence: {
+      rrule: "FREQ=DAILY",
+      dtstart: "2025-12-30T09:00:00.000Z",
+      exdate: ["2025-12-30T09:00:00.000Z", "2026-01-02T09:00:00.000Z"],
+    },
     recurringEventId: "Item01",
     recurrenceId: "2026-01-01T09:00:00.000Z",
     columnId: "Col001",
@@ -128,6 +132,12 @@ test("agenda retains series identity, occurrence deep links and pagination", asy
   expect(EventAgendaDataSchema.safeParse(result.data).success).toBe(true);
   expect(result.data[0]?.ref.id).toBe("Item01");
   expect(result.data[0]?.seriesId).toBe("Item01");
+  // As a deletion of this event sends it back: later deleted dates say nothing about where the series is.
+  expect(result.data[0]?.recurrence).toEqual({
+    rrule: "FREQ=DAILY",
+    dtstart: "2025-12-30T09:00:00.000Z",
+    exdate: ["2025-12-30T09:00:00.000Z"],
+  });
   expect(result.data[0]?.href).toContain("&occurrence=2026-01-01T09%3A00%3A00.000Z");
   expect(result.page.hasMore).toBe(true);
   expect(result.page.hasMore && result.page.nextCursor).toBeTruthy();

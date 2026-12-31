@@ -1,4 +1,8 @@
+import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER } from "../../contracts/capability-view-level";
 import { AI_SEPARATE_DRAFT_HEADERS, type AiStreamEvent } from "../protocol";
+
+/** Says which blocks this page draws; a newer Core sends any other as text. */
+export const pageViewLevelHeader = { [CAPABILITY_VIEW_LEVEL_HEADER]: String(CAPABILITY_VIEW_LEVEL) };
 
 export type AiStreamHandle = { close: () => void };
 export type AiStreamFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -123,7 +127,7 @@ export const subscribeAiStream = (input: {
         input.onStatus?.(reconnectDelay === RECONNECT_BASE_MS ? "connecting" : "reconnecting");
         const response = await fetchStream(input.url, {
           signal: attempt.signal,
-          headers: { Accept: "text/event-stream", ...AI_SEPARATE_DRAFT_HEADERS },
+          headers: { Accept: "text/event-stream", ...AI_SEPARATE_DRAFT_HEADERS, ...pageViewLevelHeader },
         });
         if (stopped) return;
         const terminalCode = terminalAiStreamErrorCode(response.status);

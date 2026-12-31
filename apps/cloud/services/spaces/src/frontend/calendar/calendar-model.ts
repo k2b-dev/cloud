@@ -1,7 +1,8 @@
 import type { CalendarDescriptor, CalendarItem } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
-import type { CalendarEvent } from "@k2b/ui";
-import { CALENDAR_STEP_WEEKS, calendarItemsEnd, isWeeksCalendarView } from "../[id]/_components/calendar/range";
+import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarRange } from "@k2b/ui/v2";
+import { CALENDAR_STEP_WEEKS, instantOfDay, isWeeksCalendarView } from "../[id]/_components/calendar/range";
+import { missingDays } from "../[id]/_components/workspace/calendar-days";
 import type { calendarViewMessages } from "./messages";
 
 type Messages = ReturnType<typeof calendarViewMessages.resolve>["t"];
@@ -10,23 +11,14 @@ export const CLOUD_CALENDAR_PATH = "/app/spaces/calendar";
 /** The steps an address may name. A year would take nine requests for each batch of calendars, so there is none. */
 export const CLOUD_CALENDAR_VIEWS = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "list"] as const;
 export type CloudCalendarView = (typeof CLOUD_CALENDAR_VIEWS)[number];
-/** The steps the page draws. */
-export type DrawnCloudCalendarView = Extract<CloudCalendarView, "day" | "week" | "month" | "list">;
 /** The widest range one events request covers: the six weeks of a month view, the Spaces route's budget. */
 export const CALENDAR_REQUEST_DAYS = 42;
 /** The route counts elapsed time, so six weeks across a clock change are one hour too long for one request. */
 export const CALENDAR_REQUEST_MS = CALENDAR_REQUEST_DAYS * 24 * 60 * 60 * 1000;
 /** Calendars one request may name, the route's and the contract's limit. */
 export const CALENDAR_REQUEST_CALENDARS = 100;
-/** The list shows two weeks from its date. */
-export const CALENDAR_LIST_DAYS = 14;
-/** The widest range the scrolling views hold, as in a Space's calendar; past it they stop loading. */
-export const CALENDAR_MAX_DAYS = 366;
 /** The view asks every source again this often while it is open. */
 export const CALENDAR_REFRESH_MS = 5 * 60 * 1000;
-/** Busy-only entries carry no color of their own. */
-export const BUSY_COLOR = "#71717a";
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type CalendarSourceError = { code: string; retryable: boolean };
 /**
@@ -59,6 +51,33 @@ export type CalendarReadState = "ok" | "pending" | "failed" | "truncated";
 export type CalendarSourceRead = { appId: string; state: CalendarReadState; error: CalendarSourceError | null };
 /** Worst first: one failed window makes a source failed, one still open makes it pending. */
 export const SEVERITY: Record<CalendarReadState, number> = { failed: 3, pending: 2, truncated: 1, ok: 0 };
+/** A time for which a calendar did not give everything, and why. */
+export type CalendarGap = CalendarRange & { key: string; read: CalendarSourceRead };
+/** What is missing once calendars have answered for `range`. What each of them said before counts only outside of it. */
+export const gapsAfter = (
+  gaps: readonly CalendarGap[],
+  range: CalendarRange,
+  answers: ReadonlyMap<string, CalendarSourceRead>,
+): CalendarGap[] => [
+  ...gaps.flatMap((gap) =>
+    answers.has(gap.key) && gap.from < range.to && gap.to > range.from
+      ? [
+          { ...gap, to: range.from },
+          { ...gap, from: range.to },
+        ].filter(({ from, to }) => from < to)
+      : [gap],
+  ),
+  ...[...answers].flatMap(([key, read]) => (read.state === "ok" ? [] : [{ ...range, key, read }])),
+];
+/** How each calendar answered for `range`, by its key: the worst it said for a part of it. One without a gap is not named. */
+export const worstIn = (gaps: readonly CalendarGap[], range: CalendarRange): Map<string, CalendarSourceRead> => {
+  const worst = new Map<string, CalendarSourceRead>();
+  for (const { key, read, from, to } of gaps) {
+    const current = worst.get(key);
+    if (from < range.to && to > range.from && (!current || SEVERITY[read.state] > SEVERITY[current.state])) worst.set(key, read);
+  }
+  return worst;
+};
 export type SourcedCalendarItem = CalendarItem & { appId: string };
 type Whole<T extends CalendarItem["type"]> = Extract<CalendarItem, { type: T }>;
 /** What only an opened entry shows: where it opens, its series, whether it is free time, and its version. */
@@ -85,17 +104,27 @@ export const drawnItem = (item: SourcedCalendarItem): DrawnCalendarItem => {
   return { type: "busy", appId, id, calendarId, time: item.time, status: item.status };
 };
 export type CalendarRange = { from: string; to: string };
-/** What the page shows, as its URL says: `null` selection means the default calendars. */
-export type CloudCalendarRoute = { view: CloudCalendarView; date: string; selection: string[] | null };
-
-export type DrawnCloudCalendarRoute = CloudCalendarRoute & { view: DrawnCloudCalendarView };
 /**
- * The route the page opens for the one it is asked for: the calendar it still shows draws no weeks between a week and a
- * month, so those open the month. The switch to the new calendar removes this line and with it this function.
+ * What the page shows, as its URL says: `null` selection means the default calendars. `first` is the first day in the
+ * picture when it does not begin where `date` belongs, and `minute` the time at the upper edge of a day or a week.
  */
-export const drawnCloudCalendarRoute = (route: CloudCalendarRoute): DrawnCloudCalendarRoute => ({
-  ...route,
-  view: isWeeksCalendarView(route.view) ? "month" : route.view,
+export type CloudCalendarRoute = { view: CloudCalendarView; date: string; first?: string; minute?: number; selection: string[] | null };
+
+/** Where the calendar opens for an address; the height of an hour is this device's. */
+export const placeOf = ({ view, date, first, minute }: CloudCalendarRoute, hourHeight?: number): TimeCalendarPlace => ({
+  step: view,
+  date,
+  ...(first && { from: first }),
+  ...(minute !== undefined && { minute }),
+  ...(hourHeight !== undefined && { hourHeight }),
+});
+/** The address of a place. The calendar offers no year here, so it never reports one. */
+export const routeAt = ({ step, date, from, minute }: TimeCalendarPlace, selection: string[] | null): CloudCalendarRoute => ({
+  view: step === "year" ? "month" : step,
+  date,
+  ...(from && { first: from }),
+  ...(minute !== undefined && { minute }),
+  selection,
 });
 
 export const calendarKey = (appId: string, calendarId: string) => `${appId}:${calendarId}`;
@@ -115,9 +144,13 @@ const isDateKey = (value: string | null): value is string =>
 export const parseCloudCalendarRoute = (url: URL, dateConfig?: DateContext): CloudCalendarRoute => {
   const view = url.searchParams.get("view");
   const date = url.searchParams.get("date");
+  const first = url.searchParams.get("first");
+  const minute = url.searchParams.get("minute");
   return {
     view: isView(view) ? view : "week",
     date: isDateKey(date) ? date : dates.formatDateKey(dates.today(dateConfig), dateConfig),
+    ...(isDateKey(first) && { first }),
+    ...(minute && /^\d{1,4}$/.test(minute) && Number(minute) < 24 * 60 && { minute: Number(minute) }),
     selection: url.searchParams.has("cal") ? [...new Set(url.searchParams.getAll("cal").filter((key) => splitCalendarKey(key)))] : null,
   };
 };
@@ -125,6 +158,8 @@ export const parseCloudCalendarRoute = (url: URL, dateConfig?: DateContext): Clo
 /** The page URL of a route. A changed choice of calendars is part of it; `cal=` alone means none. */
 export const cloudCalendarHref = (route: CloudCalendarRoute): string => {
   const params = new URLSearchParams({ view: route.view, date: route.date });
+  if (route.first) params.set("first", route.first);
+  if (route.minute !== undefined) params.set("minute", String(route.minute));
   if (route.selection) {
     if (route.selection.length === 0) params.append("cal", "");
     for (const key of route.selection) params.append("cal", key);
@@ -156,53 +191,62 @@ const midnight = (key: string, days: number, dateConfig?: DateContext) =>
   dates.addDays(dates.parseCalendarDate(key, dateConfig), days, dateConfig).toISOString();
 const dayOf = (instant: string, dateConfig?: DateContext) => dates.formatDateKey(new Date(instant), dateConfig);
 
+/** Days with entries ahead that the list's first picture reads; the calendar asks for more as the reader goes on. */
+const LIST_DAYS = 14;
 /**
- * The days the first load of a view covers, each within one request: what the first picture draws, so the page's
- * HTML holds no days the reader does not see yet. The day view its day, the week view its week, two to four weeks from
- * the week of their date on, the month view the six weeks of its grid, and the list its 14 days. The browser loads the
- * days around them as the reader nears them.
+ * The days the first load of a view covers: what the first picture draws, so the page's HTML holds no days the reader
+ * does not see yet. The day view its day, the week view its week, two to four weeks from the week of their date on, the
+ * month view the six weeks of its grid, and the list the days from today on. An address that names the first day in the
+ * picture starts there. The browser loads the days around them.
  */
-export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: DateContext): CalendarRange => {
-  if (view === "list") return { from: midnight(date, 0, dateConfig), to: midnight(date, CALENDAR_LIST_DAYS, dateConfig) };
-  if (view === "day") return { from: midnight(date, 0, dateConfig), to: midnight(date, 1, dateConfig) };
-  const context = { weekStartsOn: 1 as const, ...dateConfig };
-  if (view === "month") {
-    const first = dates.startOfWeek(dates.startOfMonth(dates.parseCalendarDate(date, context), context), context);
-    const key = dates.formatDateKey(first, context);
-    return { from: midnight(key, 0, context), to: midnight(key, CALENDAR_REQUEST_DAYS, context) };
-  }
-  const start = dates.formatDateKey(dates.startOfWeek(dates.parseCalendarDate(date, context), context), context);
-  const weeks = isWeeksCalendarView(view) ? CALENDAR_STEP_WEEKS[view] : 1;
-  return { from: midnight(start, 0, context), to: midnight(start, weeks * 7, context) };
-};
-
-/** Timed views draw the night after their last day through 06:00, as a Space's calendar does. */
-export const readWindow = (range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext): CalendarRange =>
-  view === "day" || view === "week" ? { ...range, to: calendarItemsEnd(range.to, dateConfig) } : range;
-
-/** Date entries follow the drawn days; timed entries also belong to the night after the last day. */
-export const itemInView = (item: ShownCalendarItem, range: CalendarRange, view: CloudCalendarView, dateConfig?: DateContext) => {
-  const dateOnly = item.type === "deadline" ? item.due.kind === "date" : item.time.kind === "date";
-  return itemInRange(item, dateOnly ? range : readWindow(range, view, dateConfig), dateConfig);
-};
-
-/** The block before or after the loaded days: a week for the day and week views, six weeks for all longer ones. */
-export const nextBlock = (
-  range: CalendarRange,
-  edge: "earlier" | "later",
-  view: CloudCalendarView,
+export const viewWindow = (
+  { view, date, first }: Pick<CloudCalendarRoute, "view" | "date" | "first">,
+  today: string,
   dateConfig?: DateContext,
-): CalendarRange | null => {
-  if (view === "list") return null;
-  const days = view === "day" || view === "week" ? 7 : CALENDAR_REQUEST_DAYS;
-  const block =
-    edge === "earlier"
-      ? { from: midnight(dayOf(range.from, dateConfig), -days, dateConfig), to: range.from }
-      : { from: range.to, to: midnight(dayOf(range.to, dateConfig), days, dateConfig) };
-  const from = edge === "earlier" ? block.from : range.from;
-  const to = edge === "earlier" ? range.to : block.to;
-  return Date.parse(to) - Date.parse(from) > CALENDAR_MAX_DAYS * DAY_MS ? null : block;
+): CalendarRange => {
+  const context = { weekStartsOn: 1 as const, ...dateConfig };
+  const at = dates.parseCalendarDate(date, context);
+  const days =
+    view === "list"
+      ? LIST_DAYS
+      : view === "day"
+        ? 1
+        : 7 * (isWeeksCalendarView(view) ? CALENDAR_STEP_WEEKS[view] : view === "week" ? 1 : 6);
+  const start =
+    view === "list"
+      ? today
+      : (first ??
+        (view === "day"
+          ? date
+          : dates.formatDateKey(dates.startOfWeek(view === "month" ? dates.startOfMonth(at, context) : at, context), context)));
+  return { from: midnight(start, 0, context), to: midnight(start, days, context) };
 };
+
+/** The most days one of the browser's reads asks for; the reader sees each part as it arrives. */
+const READ_DAYS = 35;
+/** Splits days the calendar asks for into reads, the ones in view first. */
+export const readsFor = (
+  range: TimeCalendarRange,
+  visible: TimeCalendarRange,
+  loaded: readonly TimeCalendarRange[] = [],
+): TimeCalendarRange[] => {
+  const parts: TimeCalendarRange[] = [];
+  for (const missing of missingDays(range, loaded))
+    for (let from = missing.from; from < missing.to; ) {
+      // A part that begins with the picture holds all of a month but its last week.
+      const end = from < visible.from && visible.from < shiftDateKey(from, READ_DAYS) ? visible.from : shiftDateKey(from, READ_DAYS);
+      const to = end < missing.to ? end : missing.to;
+      parts.push({ from, to });
+      from = to;
+    }
+  const seen = (part: TimeCalendarRange) => part.from < visible.to && part.to > visible.from;
+  return [...parts.filter(seen), ...parts.filter((part) => !seen(part))];
+};
+/** Whole days as the instants a request names. */
+export const instantsOf = ({ from, to }: TimeCalendarRange, dateConfig?: DateContext): CalendarRange => ({
+  from: instantOfDay(from, dateConfig),
+  to: instantOfDay(to, dateConfig),
+});
 
 /** Splits days into requests the route accepts: at most six weeks and at most 42 × 24 hours each. */
 export const requestRanges = (range: CalendarRange, dateConfig?: DateContext): CalendarRange[] => {
@@ -227,7 +271,7 @@ export const requestBatches = (keys: readonly string[]): string[][] => {
 };
 
 /** The instants an item covers: an event its time, a deadline the point it is due. */
-const itemSpan = (item: ShownCalendarItem, dateConfig?: DateContext): { start: number; end: number } => {
+export const itemSpan = (item: ShownCalendarItem, dateConfig?: DateContext): { start: number; end: number } => {
   if (item.type === "deadline") {
     if (item.due.kind === "instant") {
       const at = Date.parse(item.due.at);
@@ -246,19 +290,6 @@ export const itemInRange = (item: ShownCalendarItem, range: CalendarRange, dateC
   const from = Date.parse(range.from);
   const to = Date.parse(range.to);
   return start === end ? start >= from && start < to : start < to && end > from;
-};
-
-/**
- * The next timed entry of today after `now`: what the status row names. The server keeps it in the month's first
- * picture, so the row says the same before and after the browser read the cut days (#6092).
- */
-export const nextTodayItem = <T extends ShownCalendarItem>(items: readonly T[], now: string, today: string, dateConfig?: DateContext) => {
-  const at = Date.parse(now);
-  const end = Date.parse(midnight(today, 1, dateConfig));
-  return items
-    .flatMap((item) => (item.type !== "deadline" && item.time.kind === "instant" ? [{ item, start: Date.parse(item.time.start) }] : []))
-    .filter((entry) => entry.start > at && entry.start < end)
-    .sort((left, right) => left.start - right.start)[0];
 };
 
 /** A bounded detail lookup: the first day of a date event, or one millisecond at an instant or deadline. */
@@ -286,11 +317,6 @@ export const mergeItems = <T extends ShownCalendarItem>(
   return [...byKey.values()];
 };
 
-export const extendRange = (range: CalendarRange, block: CalendarRange): CalendarRange => ({
-  from: Date.parse(block.from) < Date.parse(range.from) ? block.from : range.from,
-  to: Date.parse(block.to) > Date.parse(range.to) ? block.to : range.to,
-});
-
 export type CalendarLookup = Map<string, { source: CalendarSourceView; calendar: CalendarChoice }>;
 export const calendarLookup = (sources: readonly CalendarSourceView[]): CalendarLookup =>
   new Map(
@@ -303,61 +329,39 @@ export const calendarLookup = (sources: readonly CalendarSourceView[]): Calendar
 export const calendarLabel = (source: CalendarSourceView, calendar: CalendarChoice) =>
   source.appId === "spaces" ? calendar.name : `${source.name} · ${calendar.name}`;
 
-/** The color of an item: its calendar's, or a calm gray for what only says busy. */
-export const itemColor = (item: ShownCalendarItem, calendar: CalendarChoice | undefined) =>
-  item.type === "busy" ? BUSY_COLOR : (calendar?.color ?? BUSY_COLOR);
-
 export const itemTitle = (item: ShownCalendarItem, t: Messages) => (item.type === "busy" ? t.busy : item.title);
 
-/** Where an item stands in the shared calendar: what the calendar lays out, on the server as in the browser. */
-export const eventTimes = (item: ShownCalendarItem): { start: string; end: string; allDay: boolean; display?: "marker" } => {
+/** Where an item stands in the calendar, on the server as in the browser: dates stay dates, in the person's days. */
+export const eventTimes = (item: ShownCalendarItem): { start: string; end: string; allDay: boolean } => {
   if (item.type === "deadline") {
     const due = item.due;
-    return {
-      start: due.kind === "date" ? due.date : due.at,
-      end: due.kind === "date" ? nextDateKey(due.date) : due.at,
-      allDay: due.kind === "date",
-      display: "marker" as const,
-    };
+    return due.kind === "date"
+      ? { start: due.date, end: nextDateKey(due.date), allDay: true }
+      : { start: due.at, end: due.at, allDay: false };
   }
   return { start: item.time.start, end: item.time.end, allDay: item.time.kind === "date" };
 };
 
-/** The shared calendar's entry for an item; dates stay dates, so the calendar keeps them in the person's days. */
-export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup, t: Messages): CalendarEvent => {
+/** The calendar's entry for an item. Nothing here can be changed; what is only busy time cannot be opened either. */
+export const toCalendarEvent = (item: ShownCalendarItem, lookup: CalendarLookup, t: Messages): TimeCalendarEvent => {
   const entry = lookup.get(calendarKey(item.appId, item.calendarId));
-  const base = {
+  const cancelled = item.type !== "deadline" && item.status === "cancelled";
+  const place = [cancelled ? t.cancelled : null, item.type === "event" ? item.location : null].filter(Boolean).join(" · ");
+  return {
     id: itemKey(item),
     title: itemTitle(item, t),
-    colorHex: itemColor(item, entry?.calendar),
-    calendarName: entry ? calendarLabel(entry.source, entry.calendar) : undefined,
     ...eventTimes(item),
-  };
-  if (item.type === "deadline")
-    return {
-      ...base,
-      checked: item.done,
-      accessibleDetail: [t.deadline, item.done ? t.done : null, base.calendarName].filter(Boolean).join(", "),
-    };
-  const cancelled = item.status === "cancelled";
-  return {
-    ...base,
-    location: item.type === "event" ? (item.location ?? undefined) : undefined,
-    accessibleDetail: [cancelled ? t.cancelled : null, base.calendarName].filter(Boolean).join(", "),
+    ...(item.type === "deadline" && { kind: "task", done: item.done }),
+    ...(item.type === "busy" ? { busy: true } : { color: entry?.calendar.color, tone: "zinc" }),
+    ...(cancelled && item.type === "event" && { icon: "calendar-cancel" }),
+    lines: [place, entry ? calendarLabel(entry.source, entry.calendar) : ""].filter(Boolean),
+    can: { move: false, resize: false, check: false },
   };
 };
 
-export type CalendarStatus =
-  | { kind: "loading"; count: number; total: number }
-  | { kind: "failed"; apps: string[]; count: number }
-  | { kind: "truncated" }
-  | { kind: "busy"; names: string[] }
-  | null;
+export type CalendarStatus = { kind: "loading" } | { kind: "failed"; apps: string[]; count: number } | { kind: "truncated" } | null;
 
-/**
- * The one line of status the head shows, most urgent first: calendars still loading, sources that failed, a read
- * that hit its budget, then calendars that show only busy time.
- */
+/** What the page says about its reads, most urgent first: calendars still loading, sources that failed, a read cut short. */
 export const calendarStatus = (
   selection: readonly string[],
   sources: readonly CalendarSourceView[],
@@ -370,8 +374,7 @@ export const calendarStatus = (
     return entry ? [{ key, ...entry }] : [];
   });
   const stateOf = (key: string) => reads.get(key)?.state ?? "pending";
-  const loading = chosen.filter((entry) => stateOf(entry.key) === "pending").length;
-  if (loading > 0) return { kind: "loading", count: loading, total: chosen.length };
+  if (chosen.some((entry) => stateOf(entry.key) === "pending")) return { kind: "loading" };
   // A source that could not even list its calendars counts as failed, whatever the person chose.
   const failed = [
     ...new Set([
@@ -380,7 +383,5 @@ export const calendarStatus = (
     ]),
   ];
   if (failed.length > 0) return { kind: "failed", apps: failed, count: failed.length };
-  if (chosen.some((entry) => stateOf(entry.key) === "truncated")) return { kind: "truncated" };
-  const busy = chosen.filter((entry) => entry.calendar.visibility === "busy").map((entry) => calendarLabel(entry.source, entry.calendar));
-  return busy.length > 0 ? { kind: "busy", names: busy } : null;
+  return chosen.some((entry) => stateOf(entry.key) === "truncated") ? { kind: "truncated" } : null;
 };

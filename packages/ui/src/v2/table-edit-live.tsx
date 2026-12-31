@@ -4,7 +4,7 @@ import { createEffect, createSignal, createUniqueId, For, Match, onCleanup, onMo
 
 import { useLocale } from "../intl/locale";
 import { setLayerOrigin } from "./behavior/layer-origin";
-import { usePopover } from "./behavior/overlays";
+import { usePopover } from "./behavior/popover";
 import { focusSoon } from "./behavior/virtual";
 import { Button } from "./button";
 

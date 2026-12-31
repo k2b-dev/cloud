@@ -1124,7 +1124,7 @@ a.cp-sbtn {
   }
 }
 @container cp (max-width: 640px) {
-  .cp-ov > .cp-main + * {
+  .cp-ov > .cp-main + :where(.cp-ov > *) {
     display: none;
   }
   .cp-ov .cp-ctx {

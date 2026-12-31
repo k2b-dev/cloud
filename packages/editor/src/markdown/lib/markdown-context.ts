@@ -1,4 +1,4 @@
-import { scanMarkdownInfoBlock } from "@k2b/ui";
+import { findMarkdownInfoBlocks, type MarkdownInfoBlock, scanMarkdownInfoBlock } from "@k2b/ui";
 import { Lexer, Tokenizer } from "marked";
 import { isIndentedCodeLine, openingCodeFence } from "./markdown-fences";
 
@@ -42,20 +42,44 @@ const directiveLength = (source: string): number | null => {
 /** Exact outer directive extent, shared by the renderer and source scanners. */
 export const notebookDirectiveLength = (source: string): number | null => directiveLength(source);
 
-/** Zero-based source lines where document-level notebook blocks cannot start. */
+const NOTICE_QUOTE = /^ {0,3}>[ \t]*\[!/m;
+
+/** The last note and its notices: an editor asks several times about the same text after each key. */
+let lastQuotes: { source: string; quotes: ReadonlyMap<number, MarkdownInfoBlock> } | undefined;
+
+/** The notices in the form of a quote (`> [!word]`) by the offset where each starts. Only the shared reader knows them. */
+export const noticeQuotes = (source: string): ReadonlyMap<number, MarkdownInfoBlock> => {
+  if (!NOTICE_QUOTE.test(source)) return new Map();
+  if (lastQuotes?.source !== source) {
+    const quotes = findMarkdownInfoBlocks(source).filter(({ word }) => word !== undefined);
+    lastQuotes = { source, quotes: new Map(quotes.map((quote) => [quote.from, quote])) };
+  }
+  return lastQuotes.quotes;
+};
+
+/**
+ * Zero-based source lines where document-level notebook blocks cannot start. A notice starts at its first line, so that
+ * line is not among them; every line of an ordinary quote is.
+ */
 export const literalMarkdownLines = (source: string): ReadonlySet<number> => {
   const normalized = source.replace(/\r\n?/g, "\n");
   const tokenizer = blockTokenizer();
   const literal = new Set<number>();
+  const quotes = noticeQuotes(normalized);
+  const quoteStarts = [...quotes.keys()];
+  let nextQuote = 0;
   let offset = 0;
   let lineNumber = 0;
   while (offset < normalized.length) {
     const end = lineEnd(normalized, offset);
     const line = normalized.slice(offset, end);
-    const directive = NOTEBOOK_DIRECTIVE_START.test(line) ? directiveLength(normalized.slice(offset)) : null;
+    while (quoteStarts[nextQuote]! < offset) nextQuote++;
+    const directive =
+      quotes.get(offset)?.length ?? (NOTEBOOK_DIRECTIVE_START.test(line) ? directiveLength(normalized.slice(offset)) : null);
     const token =
       directive === null && /^(?:[ \t]|[-+*\d><`~])/.test(line) ? container(normalized.slice(offset), line, tokenizer) : undefined;
-    const length = directive ?? token?.raw.length;
+    // This scan takes a line such as `<b>` within a paragraph for a block; a notice after it still starts where it starts.
+    const length = directive ?? (token && Math.min(token.raw.length, (quoteStarts[nextQuote] ?? normalized.length) - offset));
     if (length) {
       const raw = normalized.slice(offset, offset + length);
       const newlines = raw.split("\n").length - 1;
@@ -70,3 +94,6 @@ export const literalMarkdownLines = (source: string): ReadonlySet<number> => {
   }
   return literal;
 };
+
+/** A notice in the form of a quote with a space for each sign of the quote, so every offset of its text stays. */
+export const withoutQuoteSigns = (quote: string): string => quote.replace(/^ {0,3}>[ \t]?/gm, (signs) => " ".repeat(signs.length));

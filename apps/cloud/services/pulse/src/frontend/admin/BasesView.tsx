@@ -721,7 +721,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
               {
                 title: t().colStorage,
                 align: "end",
-                width: { min: 160, default: 180 },
+                width: { min: 160, default: 172 },
                 cell: (row) =>
                   row.store.usage
                     ? t().storageOf({
@@ -740,7 +740,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
               {
                 title: t().colValues,
                 align: "end",
-                width: { min: 100, default: 120 },
+                width: { min: 100, default: 112 },
                 drop: true,
                 cell: (row) => number(row.store.limits.valuesPerMinute, locale()),
               },

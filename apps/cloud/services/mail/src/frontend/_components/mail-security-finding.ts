@@ -1,4 +1,5 @@
 import type { MailSecurityFinding } from "../../security-contracts";
+import type { MessageAttachmentsState } from "../../service/message-text-state";
 import type { mailMessageMessages } from "./mail-message-messages";
 
 type MessageWords = ReturnType<typeof mailMessageMessages.resolve>["t"];
@@ -18,10 +19,18 @@ export const mailSecurityFindingPresentation = (finding: MailSecurityFinding, t:
 };
 
 /**
- * Whether a forward of this message goes without its attachments: a policy turns off the message's links, and the
- * server leaves its attachments out of every copy, so the reply box says so once.
+ * Whether a forward of this message goes without its attachments, so the reply box says so once: a policy turns off the
+ * message's links, and the server leaves its attachments out of every copy, or Mail does not have the attachments and
+ * waiting does not bring them. While they still load, the server refuses the forward instead.
  */
 export const forwardLeavesAttachmentsOut = (
   mode: string,
-  message: { attachments: readonly unknown[]; security?: { linksDisabled: boolean } | null } | null | undefined,
-): boolean => mode === "forward" && (message?.attachments.length ?? 0) > 0 && Boolean(message?.security?.linksDisabled);
+  message:
+    | { attachments: readonly unknown[]; attachmentsState: MessageAttachmentsState; security?: { linksDisabled: boolean } | null }
+    | null
+    | undefined,
+): boolean =>
+  mode === "forward" &&
+  message != null &&
+  (["failed", "too_large"].includes(message.attachmentsState) ||
+    (message.attachments.length > 0 && Boolean(message.security?.linksDisabled)));

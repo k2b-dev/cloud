@@ -439,7 +439,7 @@ with the head's deeds at its end. The contract's fact also stands under
 
 Use one `Section` for the area and one `Group` per service request.
 Put the state and actions in the group head. Show progress once in `Steps`.
-The billing table uses two lines per cell and `Progress`. Put related
+The billing table uses two texts per cell and `Progress`. Put related
 documents and Print in `Facts inline`. Fold completed requests.
 
 - Never a `Group` inside a `Group`, never a line inside one.
@@ -530,7 +530,7 @@ a versions section. Show sharing in the file facts. `Nav` shows drives with `col
 ![settings-page at 1440 px](../images/settings-page-1440.png)
 ![settings-page at 390 px](../images/settings-page-390.png)
 
-The page starts with its settings. Add `Cells` only for a figure someone acts on.
+The page starts with its settings.
 A `Table` shows a switch for each account type. Its `phone` rows use the same switches. Other settings
 use `Setting` rows in a `Section` per topic. A `Pane side` lists the sign-in
 methods and shows who changed what in a `Digest timeline activity`.
@@ -641,7 +641,8 @@ the head for those widths.
 
 Filter invoices by date. Try `open`, `from`, `until` and `months` for the
 calendar, `column` for the same filter in two places, and `report` for a
-custom trigger with a 92-day limit. Only confirmed dates change the total.
+custom trigger with a 92-day limit. Only confirmed dates change the rows.
+No total stands [above the invoices](rules.md#numbers-above-a-list).
 
 ## receipt-table.tsx
 
@@ -859,8 +860,8 @@ keeps the room at 1024), its host as `Avatar` (every event has one, so every
 phone row leads with a mark and the text edge never jumps), the seats taken
 as `Progress` (a value with a limit gets a meter), and the seats: a `Chip`
 with colour, sign and word only for the exceptions (booked out, almost full),
-quiet words for the rest. A page to read has no grips: its columns and its
-side column keep a width `{ fixed }`. On the phone each event is a row of two
+quiet words for the rest. A page to read has nothing to drag: the columns after the event
+and the side column keep a width `{ fixed }`. On the phone each event is a row of two
 lines with its seats. A `Pane side` holds the visit and only what the table
 does not say: free places today as one meter, the way in as `Facts`, and
 access as a `Section` of its own (good news is no notice). Seats read one way everywhere: free seats in words beside the meter of

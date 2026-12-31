@@ -608,6 +608,7 @@ export default function MailMessageCard(props: {
                       html={props.message.sanitizedHtml}
                       plainText={props.message.plainText}
                       attachments={props.message.attachments}
+                      attachmentsLoaded={props.message.attachmentsState === "complete"}
                       remoteContent={props.message.remoteContent}
                       linksDisabled={security().linksDisabled}
                       onSelectionChange={(value) => props.actions.selectionChange(messageId, value)}
@@ -616,11 +617,19 @@ export default function MailMessageCard(props: {
                 )}
               </Show>
             </div>
-            <Show when={listedAttachments().length > 0 && !security().linksDisabled}>
+            <Show
+              when={
+                (listedAttachments().length > 0 ||
+                  (props.message.attachments.length > 0 && props.message.attachmentsState !== "complete")) &&
+                !security().linksDisabled
+              }
+            >
               <MailMessageAttachments
                 mailboxId={props.context.mailboxId}
                 messageId={props.message.id}
                 attachments={listedAttachments()}
+                state={props.message.attachmentsState}
+                onRetry={{ run: () => void retryFailedBody(), busy: refreshing(), unavailable: bodyUnavailable() }}
                 canShare={props.context.canAdmin}
                 archiveName={props.context.subject}
                 onOpen={
@@ -630,7 +639,14 @@ export default function MailMessageCard(props: {
                 }
               />
             </Show>
-            <Show when={hasCalendarInvitation() && props.context.calendarIntegrationAvailable && !security().linksDisabled}>
+            <Show
+              when={
+                hasCalendarInvitation() &&
+                props.message.attachmentsState === "complete" &&
+                props.context.calendarIntegrationAvailable &&
+                !security().linksDisabled
+              }
+            >
               <MailCalendarInvitation
                 mailboxId={props.context.mailboxId}
                 messageId={props.message.id}

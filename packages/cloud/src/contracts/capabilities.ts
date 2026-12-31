@@ -43,7 +43,7 @@ import {
 } from "./capability-calls";
 import { CommandPathSchema } from "./commands";
 import { OBJECT_SERVICE_ACCOUNT_LEVELS, type ObjectServiceAccountsDeclaration } from "./object-service-accounts";
-import { type PlatformPermission, PlatformPermissionSchema } from "./outgoing-mail";
+import { type PlatformPermission, PlatformPermissionSchema } from "./platform-permission";
 import type { AccessSubject, RequestActor, User } from "./shared";
 import type { DashboardWidgetSize } from "./widget-limits";
 

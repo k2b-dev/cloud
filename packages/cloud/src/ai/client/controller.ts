@@ -50,6 +50,7 @@ import {
   type AiStreamErrorCode,
   type AiStreamHandle,
   aiSseConversationStreamTransport,
+  pageViewLevelHeader,
   terminalAiStreamErrorCode,
 } from "./transport";
 
@@ -330,7 +331,7 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   const request = async <T>(path: string, init: RequestInit, fallback: string): Promise<T> => {
     const response = await fetchAppAction(url(path), {
       ...init,
-      headers: { "Content-Type": "application/json", ...AI_SEPARATE_DRAFT_HEADERS, ...init.headers },
+      headers: { "Content-Type": "application/json", ...AI_SEPARATE_DRAFT_HEADERS, ...pageViewLevelHeader, ...init.headers },
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
@@ -565,7 +566,9 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
 
   /** Loads a chat. A status after which no retry can load it throws an `AiStreamError`, like the stream's. */
   const fetchDetail = async (conversationId: string, fallback: string): Promise<AiConversationDetail> => {
-    const response = await fetch(url(`/conversations/${conversationId}`), { headers: AI_SEPARATE_DRAFT_HEADERS });
+    const response = await fetch(url(`/conversations/${conversationId}`), {
+      headers: { ...AI_SEPARATE_DRAFT_HEADERS, ...pageViewLevelHeader },
+    });
     if (response.ok) return (await response.json()) as AiConversationDetail;
     const message = await readError(response, fallback);
     const ended = terminalAiStreamErrorCode(response.status);
@@ -707,7 +710,9 @@ export const createAiChatController = (options: CreateAiChatControllerOptions) =
   };
 
   const requestMessagesPage = async (conversationId: string, before: number, limit: number): Promise<AiMessagesPage> => {
-    const response = await fetch(url(`/conversations/${conversationId}/messages`, { before: String(before), limit: String(limit) }));
+    const response = await fetch(url(`/conversations/${conversationId}/messages`, { before: String(before), limit: String(limit) }), {
+      headers: pageViewLevelHeader,
+    });
     if (!response.ok) throw new Error(await readError(response, "Failed to load older messages"));
     return (await response.json()) as AiMessagesPage;
   };

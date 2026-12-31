@@ -780,6 +780,71 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
   });
 }, 40_000);
 
+test("a page comes and goes in a place that stays, and the event with the focus stays the same element, also when all places move", async () => {
+  // the week in which all places move, long after the last of the many events
+  const later = { id: "later", title: "Herbst planen", start: `${week(23)}T10:00`, end: `${week(23)}T11:30` };
+  await pages.open(scene({ events: [...manyEvents(300), later] }), WIDE, async (page) => {
+    await rested(page);
+    await page.evaluate(() => {
+      const seen = { moved: 0 };
+      const watch = new MutationObserver((records) => {
+        for (const { addedNodes, removedNodes } of records) seen.moved += addedNodes.length + removedNodes.length;
+      });
+      for (const places of document.querySelectorAll(".k2-tcal-page-places")) watch.observe(places, { childList: true });
+      Reflect.set(window, "places", { seen, watch });
+    });
+    const places = () =>
+      page.evaluate(() => {
+        const { seen, watch }: { seen: { moved: number }; watch: MutationObserver } = Reflect.get(window, "places");
+        for (const { addedNodes, removedNodes } of watch.takeRecords()) seen.moved += addedNodes.length + removedNodes.length;
+        const pages = [...document.querySelectorAll<HTMLElement>(".k2-tcal-heads")].map(({ dataset }) => dataset.start!);
+        const most = Math.max(...[...document.querySelectorAll(".k2-tcal-page-place")].map((place) => place.childElementCount));
+        const { moved } = seen;
+        seen.moved = 0;
+        return {
+          moved,
+          most,
+          inOrder: pages.join() === pages.toSorted().join(),
+          focused: document.activeElement?.getAttribute("data-entry"),
+        };
+      });
+    const turn = async (times: number) => {
+      for (let count = 0; count < times; count++) {
+        await arrow(page, "on").click();
+        await rested(page);
+      }
+    };
+    /** Gives the focus to an entry of the week in front. No text of the calendar can be marked, so the focus is what can get lost. */
+    const take = () =>
+      front(page, "[data-entry]:not([data-look='bar'])")
+        .first()
+        .evaluate((entry: HTMLElement) => {
+          entry.focus({ preventScroll: true });
+          Reflect.set(window, "taken", entry);
+          return entry.dataset.entry!;
+        });
+    const isStillThere = () => page.evaluate(() => (Reflect.get(window, "taken") as Element).isConnected);
+
+    await take();
+    await turn(2);
+    expect(await isStillThere()).toBe(true);
+    expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
+
+    // Close to its end all places move to the middle, and the week in front stays what it is.
+    await turn(20);
+    expect(await places()).toMatchObject({ moved: 0, most: 1, inOrder: true });
+    await arrow(page, "on").click();
+    await front(page, "[data-entry]:not([data-look='bar'])").first().waitFor();
+    const id = await take();
+    await rested(page);
+    const after = await places();
+    expect(after).toMatchObject({ most: 1, inOrder: true, focused: id });
+    expect(after.moved).toBeGreaterThan(0);
+    expect(await isStillThere()).toBe(true);
+    expect(await stand(page)).toMatchObject({ day: week(23), off: 0 });
+  });
+}, 40_000);
+
 test.skipIf(browserName === "webkit")(
   "a finger swipes one page, however far and fast, and the browser itself snaps it",
   async () => {
@@ -1041,3 +1106,28 @@ test("another size keeps the week and the time, and less motion stands at once",
     }
   });
 }, 20_000);
+
+test("hours that were rolled by a single px at last stay where they are when the calendar gets another height", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const top = () => page.locator(SCROLLER).evaluate((scroller) => scroller.scrollTop);
+    const setHeight = (height: string) =>
+      page.evaluate((value) => {
+        document.querySelector<HTMLElement>("#root")!.style.height = value;
+      }, height);
+    await page.locator(SCROLLER).hover();
+    // The browser may end a longer way with a single px as well. So each roll is looked at, and not only the short ones.
+    for (const by of [40, 1, -40, -1]) {
+      const before = await top();
+      await page.mouse.wheel(0, by);
+      await rested(page);
+      const at = await top();
+      expect(at - before).toBe(by);
+      // A line comes above the calendar and goes again.
+      for (const height of ["calc(100% - 44px)", ""]) {
+        await setHeight(height);
+        await rested(page);
+        expect({ by, height, top: await top() }).toEqual({ by, height, top: at });
+      }
+    }
+  });
+}, 30_000);

@@ -1,11 +1,24 @@
-import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  type Accessor,
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { type Calendar, useCalendar } from "../calendar";
 import { ROW_PITCH } from "../cards";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import { createEdgeSteps, edgeOf, edgeScroll, PAGE_PACE } from "../edge";
 import { EntryLink } from "../entry";
 import { isStill } from "../glide";
-import { createHourPages, type DrawHow, HOUR_PAGES, type HourPages } from "../hour-pages";
+import { createHourPages, type DrawHow, HOUR_PAGES, type HourPages, MIDDLE_PAGE } from "../hour-pages";
 import { hoursMessages } from "../hours-messages";
 import {
   besideIn,
@@ -25,6 +38,7 @@ import {
 } from "../hours-plan";
 import type { Placed } from "../lanes";
 import { openingMinute } from "../measures";
+import { createPlaces } from "../places";
 import { laidOut, shownAt } from "../scale";
 import type { ViewEntry, ViewProps } from "../view";
 
@@ -75,8 +89,10 @@ const Hours = (props: ViewProps) => {
   let net!: HTMLDivElement;
   let times!: HTMLDivElement;
   let snaps!: HTMLDivElement;
+  let headPlaces!: HTMLDivElement;
+  let hourPlaces!: HTMLDivElement;
 
-  const [pages, setPages] = createSignal<readonly Page[]>([createPage(calendar.from(), Array<number>(days).fill(calendar.hourHeight()))]);
+  const firstPage = createPage(calendar.from(), Array<number>(days).fill(calendar.hourHeight()));
   /** The first day of the first page; nothing before the pages stand. */
   const [base, setBase] = createSignal<Day>();
   const pageOf = (start: Day) => (base() === undefined ? 0 : (start - base()!) / days);
@@ -101,6 +117,23 @@ const Hours = (props: ViewProps) => {
     return topHeight(planWholeDays(calendar.index().week(start), start, days, omittedOf(calendar, start, days)).lanes);
   });
 
+  /**
+   * A page comes and goes inside of a place that stays. Were the pages beside each other, the browser would work out the
+   * styles of all of them again whenever one goes.
+   */
+  const placesFor = (draw: (page: Page) => JSX.Element) =>
+    createPlaces<Page>({
+      class: "k2-tcal-page-place",
+      count: HOUR_PAGES,
+      before: MIDDLE_PAGE,
+      first: [firstPage],
+      numberOf: (page) => page.start,
+      apart: days,
+      draw,
+    });
+  const heads = placesFor((page) => <Heads start={page.start} days={days} page={pageOf(page.start)} />);
+  const columns = placesFor((page) => <Columns page={page} days={days} at={pageOf(page.start)} />);
+
   onMount(() => {
     const snapping = document.createDocumentFragment();
     for (let page = 0; page < HOUR_PAGES; page++) {
@@ -109,9 +142,12 @@ const Hours = (props: ViewProps) => {
       snapping.append(place);
     }
     snaps.replaceChildren(snapping);
+    heads.stand(headPlaces);
+    columns.stand(hourPlaces);
+    for (const places of [heads, columns]) places.complete();
 
     const toCursor = () => root.querySelector<HTMLElement>("[data-hour]")?.focus({ preventScroll: true });
-    const standing = new Map<Day, Page>(pages().map((page) => [page.start, page]));
+    const standing = new Map<Day, Page>([[firstPage.start, firstPage]]);
     let cancelFill: (() => void) | undefined;
     let engine: HourPages;
     /** Makes room for a page. The side of it that comes in first is drawn first. */
@@ -120,7 +156,12 @@ const Hours = (props: ViewProps) => {
       standing.set(start, createPage(start, Array<number>(days).fill(0), start < untrack(calendar.from)));
       return true;
     };
-    const show = () => setPages([...standing.values()].sort((a, b) => a.start - b.start));
+    /** The first day that the places stand for. */
+    let laid: Day | undefined;
+    const show = () => {
+      laid = untrack(base)!;
+      for (const places of [heads, columns]) places.lay(laid, standing.values());
+    };
     /** The pages to fill: those in the picture, and at rest the ones beside it. */
     let wanted: readonly Day[] = [];
     const fill = () => {
@@ -154,7 +195,7 @@ const Hours = (props: ViewProps) => {
         for (const start of standing.keys()) {
           if (start < from - KEEP * days || start > to + KEEP * days) changed = standing.delete(start) || changed;
         }
-        if (changed) show();
+        if (changed || laid !== untrack(base)) show();
       });
       cancelFill ??= calendar.clock.frame(fill);
       // The page that had the focus stands beside the picture now, hidden from everyone.
@@ -190,6 +231,17 @@ const Hours = (props: ViewProps) => {
         room: height - frontHead(),
         hourHeight: clamp(calendar.hourHeight(), Math.floor((height - frontHead()) / 24), Number.POSITIVE_INFINITY),
       });
+    /** "Today" leads to where the hours open. The keys go on there, and so does a focus in the hours that would not show. */
+    const standAtNow = () => {
+      const hour = engine.hour();
+      const top = opening() / 60;
+      const bottom = top + (height - frontHead()) / hour;
+      setCursor(clamp(Math.floor(nowOfDay() / 60), Math.ceil(top), Math.max(Math.ceil(top), Math.floor(bottom) - 1)));
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !net.contains(focused)) return;
+      const { offsetTop, offsetHeight } = focused;
+      if (offsetTop + offsetHeight <= top * hour || offsetTop >= bottom * hour) toCursor();
+    };
     createEffect(
       on([calendar.measured, calendar.columns, calendar.size, calendar.appeared], ([measured, { left, column }], before) => {
         // Hidden nothing has a size and the browser scrolls nowhere, so it finds its place again once it shows.
@@ -282,7 +334,11 @@ const Hours = (props: ViewProps) => {
     const startOfPage = (day: Day): Day => calendar.from() + Math.floor((day - calendar.from()) / days) * days;
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
-      show: (how, minute) => opened && engine.show(how, minute === "now" ? () => untrack(opening) : minute),
+      show(how, minute) {
+        if (!opened) return;
+        engine.show(how, minute === "now" ? () => untrack(opening) : minute);
+        if (minute === "now") untrack(standAtNow);
+      },
       spotAt(at, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
@@ -327,7 +383,8 @@ const Hours = (props: ViewProps) => {
         return (by !== 0 && engine.rollBy(by)) || turns;
       },
       reveal({ day, minute }) {
-        calendar.begin();
+        // A glide that also rolls to a time would take the picture away from this one, so it ends. One to a page goes on.
+        calendar.begin(engine.rollsToTime());
         if (day < calendar.from() || day >= calendar.from() + days) calendar.goTo(day);
         if (minute === undefined) return;
         setCursor(clamp(Math.floor(minute / 60), 0, 23));
@@ -384,11 +441,13 @@ const Hours = (props: ViewProps) => {
     >
       <div ref={scroller} class="k2-tcal-hours-scroll" role="presentation">
         <div class="k2-tcal-hours-pages" role="presentation">
+          <div class="k2-tcal-corner" aria-hidden="true" style={{ height: `${frontHead()}px`, "margin-bottom": `${-frontHead()}px` }}>
+            <span>{words().wholeDay}</span>
+          </div>
           <div ref={head} class="k2-tcal-hours-head" role="rowgroup">
-            <div class="k2-tcal-corner" aria-hidden="true" style={{ height: `${frontHead()}px` }}>
-              <span>{words().wholeDay}</span>
+            <div ref={headPlaces} class="k2-tcal-page-places" role="presentation">
+              {heads.first()}
             </div>
-            <For each={pages()}>{(page) => <Heads start={page.start} days={days} page={pageOf(page.start)} />}</For>
           </div>
           <div ref={net} class="k2-tcal-net" role="rowgroup" style={{ "--tcal-opens": calendar.measured() ? undefined : opens() }}>
             <div ref={times} class="k2-tcal-times" aria-hidden="true" title={words().stretch}>
@@ -427,7 +486,9 @@ const Hours = (props: ViewProps) => {
                 }}
               />
             </div>
-            <For each={pages()}>{(page) => <Columns page={page} days={days} at={pageOf(page.start)} />}</For>
+            <div ref={hourPlaces} class="k2-tcal-page-places" role="presentation">
+              {columns.first()}
+            </div>
           </div>
         </div>
       </div>
