@@ -344,7 +344,7 @@ function FamiliesTable(props: { paging: VirtualPaging; rows: FamilyView[]; empty
           { title: t().runtime, width: { min: 100, default: 110 }, align: "end", cell: (row) => row.runtime, drop: true },
           { title: t().backlog, align: "end", cell: (row) => toned(row.backlog, row.backlogWarn && "warn"), drop: true },
         ] satisfies Column<FamilyView>[]
-      ).filter((_, index) => !props.compact || index < 2)}
+      ).filter((_, index) => !props.compact || index < 3)}
     />
   );
 }
