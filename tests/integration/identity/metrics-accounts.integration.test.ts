@@ -7,22 +7,19 @@ import { type AuthContext, auth, type RequestAuthority, requestCaller } from "@k
 import { serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { SignJWT } from "jose";
-import {
-  createObjectServiceAccountRoutes,
-  objectServiceAccountsPath,
-} from "../../../../../../../packages/cloud/src/api/object-service-accounts";
-import * as connectionState from "../../../../../../../packages/cloud/src/runtime/connections";
-import { withRequestSql } from "../../../../../../../packages/cloud/src/runtime/request-sql";
-import { requireAppAccess } from "../../../../../../../packages/cloud/src/server/middleware/app-access";
-import { prepareIdentitySigner } from "../../../../../../../packages/cloud/src/services/identity/key-ring";
-import { getIdentityRuntimeConfig } from "../../../../../../../packages/cloud/src/services/identity/runtime-config";
-import { createTestSession } from "../../../../../../../packages/cloud/src/services/session/session.test-fixture";
-import { useTestSettings } from "../../../../../../../packages/cloud/src/services/settings/settings.test-fixture";
-import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
-import { uniqueCallerAddress } from "../../../../../../../scripts/fixtures/caller-address";
-import { insertCodeAccount } from "../../../../../../../scripts/fixtures/code-account";
-import { asCore } from "../../../../../../../scripts/fixtures/platform";
-import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
+import { createObjectServiceAccountRoutes, objectServiceAccountsPath } from "../../../packages/cloud/src/api/object-service-accounts";
+import * as connectionState from "../../../packages/cloud/src/runtime/connections";
+import { withRequestSql } from "../../../packages/cloud/src/runtime/request-sql";
+import { requireAppAccess } from "../../../packages/cloud/src/server/middleware/app-access";
+import { prepareIdentitySigner } from "../../../packages/cloud/src/services/identity/key-ring";
+import { getIdentityRuntimeConfig } from "../../../packages/cloud/src/services/identity/runtime-config";
+import { createTestSession } from "../../../packages/cloud/src/services/session/session.test-fixture";
+import { useTestSettings } from "../../../packages/cloud/src/services/settings/settings.test-fixture";
+import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { uniqueCallerAddress } from "../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../scripts/fixtures/code-account";
+import { asCore } from "../../../scripts/fixtures/platform";
+import { suiteFor, testInfra, useMigratedDatabase } from "../../../scripts/fixtures/test-infra";
 
 // Who reads the metrics, who manages their accounts, and what becomes of the tokens from before. The database, the
 // sign-ins and the middleware are real, only the numbers of the metrics are made up.
@@ -30,16 +27,18 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
   const database = await useMigratedDatabase("metrics_accounts");
   afterAll(() => database.drop());
 }
-await import("../../../../../../../scripts/fixtures/authorization-preload");
+await import("../../../scripts/fixtures/authorization-preload");
 const root = mkdtempSync(join(tmpdir(), "metrics-accounts-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { denied } = await import("../../app-status");
-const { gatewayOpsCapabilities } = await import("../../capabilities");
-const { app } = await import("../../config");
-const { router } = await import("../../router");
-const service = await import("./service");
-const { canReadMetrics, METRICS_REF, metricsAccountsBefore, metricsServiceAccounts } = await import("./accounts");
+const { denied } = await import("../../../apps/cloud/services/gateway-ops/src/app-status");
+const { gatewayOpsCapabilities } = await import("../../../apps/cloud/services/gateway-ops/src/capabilities");
+const { app } = await import("../../../apps/cloud/services/gateway-ops/src/config");
+const { router } = await import("../../../apps/cloud/services/gateway-ops/src/router");
+const service = await import("../../../apps/cloud/services/gateway-ops/src/observability/metrics/service");
+const { canReadMetrics, METRICS_REF, metricsAccountsBefore, metricsServiceAccounts } = await import(
+  "../../../apps/cloud/services/gateway-ops/src/observability/metrics/accounts"
+);
 
 type Headers = Record<string, string>;
 const PAST = "2001-02-03T04:05:00Z";
@@ -74,7 +73,7 @@ suiteFor(
     // middleware that only prepares pages.
     cloud.use(
       "*",
-      requireAppAccess(app.meta, (c) => c.json({ message: "No entry" }, 403)),
+      requireAppAccess(app.meta, async (c) => c.json({ message: "No entry" }, 403)),
     );
     cloud.route(objectServiceAccountsPath(app.meta), createObjectServiceAccountRoutes(app.meta.id, gatewayOpsCapabilities)!);
     for (const { method, path, handler } of router.routes)
@@ -146,9 +145,9 @@ suiteFor(
       VALUES ('Backup', ${userId}::uuid, 'own') RETURNING id`;
     return keyOf(account!.id);
   };
-  const accountAt = async (type: string, id: string) => {
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, account_access, owned_by_type, owned_by_id)
-      VALUES (${`At ${type}`}, 'own', ${type}, ${id}) RETURNING id`;
+  const accountAt = async (appId: string, type: string, id: string) => {
+    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
+      VALUES (${`At ${appId}.${type}`}, 'resource_bound', ${appId}, ${type}, ${id}) RETURNING id`;
     return account!.id;
   };
   const organizationAccount = async () => {
@@ -197,17 +196,23 @@ suiteFor(
   test("only an administrator who signed in, and the key of an account of the metrics, read them", async () => {
     const { account, key } = await create("Grafana");
     const annasSession = await session(anna);
-    const allowed = { annasSession, annasProgram: await programOf(anna, "read write admin"), key };
+    // A program with `read` reads what its administrator reads, as everywhere in the administration.
+    const allowed = {
+      annasSession,
+      annasProgram: await programOf(anna, "read"),
+      annasFullProgram: await programOf(anna, "read write admin"),
+      key,
+    };
     const refused = {
-      annasProgramWithoutAdmin: await programOf(anna, "read write"),
+      annasProgramWithoutRead: await programOf(anna, "openid profile"),
       annasPersonalKey: await personalKey(anna),
       annasOwnAccount: await ownAccount(anna),
       bensSession: await session(ben),
       bensPersonalKey: await personalKey(ben),
       organization: await keyOf(await organizationAccount()),
-      sameIdOfAnotherType: await keyOf(await accountAt("gateway-ops.other", "cloud")),
-      sameIdOfAnotherApp: await keyOf(await accountAt("shelves.metrics", "cloud")),
-      otherSpellingOfTheId: await keyOf(await accountAt(METRICS_REF.type, "CLOUD")),
+      sameIdOfAnotherType: await keyOf(await accountAt("gateway-ops", "other", "cloud")),
+      sameIdOfAnotherApp: await keyOf(await accountAt("shelves", "metrics", "cloud")),
+      otherSpellingOfTheId: await keyOf(await accountAt("gateway-ops", "metrics", "CLOUD")),
       metricsThroughOAuth: await clientOf(account.id, "read write admin"),
     };
     for (const [who, headers] of Object.entries(allowed)) expect({ who, status: await status(headers) }).toEqual({ who, status: 200 });
@@ -224,16 +229,15 @@ suiteFor(
     if (key.actor.kind !== "service_account") throw new Error("An API key signs in as its account");
     expect(canReadMetrics(key)).toBe(true);
     const code = await insertCodeAccount("gateway-ops.metrics:cloud");
-    const [itself] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
-      VALUES ('gateway-ops', 'resource_bound', 'gateway-ops', 'cloud.app', 'gateway-ops') RETURNING id`;
-    for (const id of [code.id, itself!.id]) {
+    const itself = await accountAt("gateway-ops", "cloud.app", "gateway-ops");
+    for (const id of [code.id, itself]) {
       const serviceAccount = await serviceAccounts.get({ id });
       if (!serviceAccount) throw new Error("The account is missing");
       // Exactly the sign-in that is allowed, only with another account.
       expect(canReadMetrics({ ...key, actor: { ...key.actor, serviceAccount } })).toBe(false);
     }
     // An application signs in with OAuth. It finds nothing here either, whatever it asks for.
-    const headers = await clientOf(itself!.id, "read write admin");
+    const headers = await clientOf(itself, "read write admin");
     for (const path of ["/metrics", "/api/notifications", "/api/notifications/summary", "/api/logging", `${accountsPath}/cloud`])
       expect({ path, status: await status(headers, path) }).toEqual({ path, status: 403 });
   });
@@ -279,6 +283,8 @@ suiteFor(
         accessSubject: authority.accessSubject,
         user,
         locale: "en",
+        requestId: "status",
+        origin: "http" as const,
         signal: new AbortController().signal,
       };
       expect({
@@ -372,6 +378,9 @@ suiteFor(
           return found.ok && found.data?.level;
         });
       expect(await level(before)).toBe("admin");
+      // The Cloud app on a phone administers nothing, whoever signed in there.
+      if (before.actor.kind !== "user") throw new Error("A session signs in as its person");
+      expect(await level({ ...before, actor: { ...before.actor, sessionKind: "app" } })).toBe("none");
       await sql`UPDATE auth.users SET admin = false WHERE id = ${carla}::uuid`;
       // The request was let in as an administrator, and the role ends before it changes anything.
       expect(await level(before)).toBe("none");
@@ -478,7 +487,8 @@ suiteFor(
     expect(await status(key)).toBe(200);
     await busyOnLockConflict(() => sql.begin((tx) => resourceEnded(tx, METRICS_REF)));
     expect(await status(key)).toBe(401);
-    expect(await list()).toEqual([]);
+    // Only the account of a Code still stands in the list, and it does nothing any more.
+    expect((await list()).filter((account) => account.status === "active")).toEqual([]);
     const late = await send(await session(anna), "POST", `${accountsPath}/cloud`, { name: "Too late", level: "read", key: null });
     expect(late.ok).toBe(false);
   });

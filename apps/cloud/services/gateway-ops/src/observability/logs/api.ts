@@ -258,7 +258,7 @@ const app = new Hono<AuthContext>()
         audit: {
           action: "settings.update",
           outcome: "allowed",
-          actor: { userId: c.get("user").id },
+          actor: { userId: auth.getCaller(c).person?.id },
           target: { type: "setting", id: "logs.retention_days" },
         },
       });

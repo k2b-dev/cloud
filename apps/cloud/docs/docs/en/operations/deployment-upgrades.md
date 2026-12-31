@@ -454,7 +454,8 @@ same object:
    ```
 
 An account of the organization works too if the object can be shared with it, as a Space
-or a notebook can. A source of Pulse accepts only accounts of its own.
+or a notebook can. A source of Pulse accepts only accounts of its own, and the metrics accept
+only an API key: give such a program a key instead.
 
 ### When an application takes over its accounts
 

@@ -22,7 +22,8 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const { t } = gatewayOpsMessages.resolve([locale]);
   const dateConfig = getDateConfig(c);
-  const user = c.get("user");
+  const { person } = auth.getCaller(c);
+  if (!person) throw new Error("Only a person has the role that opens this page");
   const params = new URL(c.req.url).searchParams;
   const view = params.get("tab") === "legacy" ? "legacy" : "registry";
   const rawPage = Number(params.get("page") ?? 1);
@@ -60,7 +61,7 @@ export default ssr<AuthContext>(async (c) => {
     view === "legacy"
       ? await (async () => {
           const state = bounded(legacyQuery(locale).parse(params).state);
-          const access = { isAdmin: hasRole(user, "admin"), sentBy: user.id };
+          const access = { isAdmin: hasRole(person, "admin"), sentBy: person.id };
           // the open notification is read on its own, so it stays open when it no longer matches the list's filter or page
           const id = params.get("notification");
           const [result, summary, pendingSystem, searchSummary, detail] = await Promise.all([

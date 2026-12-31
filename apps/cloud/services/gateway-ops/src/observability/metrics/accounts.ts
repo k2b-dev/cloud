@@ -11,10 +11,13 @@ export const metricsServiceAccounts: ObjectServiceAccountsDeclaration = {
   levels: ["read"],
   authorize: async (tx, { id }, { authority }) => {
     if (id !== METRICS_REF.id) return ok(null);
-    const { person } = requestCaller(authority);
-    const actor = authority.actor.kind === "user" ? authority.actor : person && { kind: "user" as const, user: person };
-    // Reads the role again and holds it, so somebody who loses it meanwhile cannot create an account any more.
-    const administrator = actor !== null && (await accounts.users.hasInstallationAdminInTransaction(actor, tx));
+    const { person, credential } = requestCaller(authority);
+    // The Cloud app on a phone administers nothing. For everyone else the role is read again and held, so somebody who
+    // loses it meanwhile cannot create an account any more.
+    const administrator =
+      person !== null &&
+      credential?.kind !== "mobile" &&
+      (await accounts.users.hasInstallationAdminInTransaction({ kind: "user", user: person }, tx));
     return ok({ id: METRICS_REF.id, level: administrator ? "admin" : "none" });
   },
 };

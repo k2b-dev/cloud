@@ -103,7 +103,7 @@ export const apiRoutes = new Hono<AuthContext>()
       await audit.record({
         action: "gateway.app.remove",
         outcome: "allowed",
-        actor: { userId: c.get("user").id },
+        actor: { userId: auth.getCaller(c).person?.id },
         target: { type: "app", id },
       });
     return respond(c, result);
@@ -120,7 +120,7 @@ export const apiRoutes = new Hono<AuthContext>()
     await audit.record({
       action: "settings.legacy.delete",
       outcome: "allowed",
-      actor: { userId: c.get("user").id },
+      actor: { userId: auth.getCaller(c).person?.id },
       metadata: { keys: result.deleted },
     });
     return respond(c, ok(result));
@@ -136,7 +136,7 @@ export const apiRoutes = new Hono<AuthContext>()
       audit: {
         action: "settings.update",
         outcome: "allowed",
-        actor: { userId: c.get("user").id },
+        actor: { userId: auth.getCaller(c).person?.id },
         target: { type: "setting", id: key },
       },
     });
