@@ -28,9 +28,9 @@ import {
   type AiResourceContext,
   accessChanged,
   aiPermissions,
+  aiProjectPermissionCap,
   aiResourceAccessSubject,
   aiResourceEntry,
-  aiResourcePermissionCap,
   capAiResourcePermission,
   requireAiResourceCreation,
 } from "./projects-authorization";
@@ -205,7 +205,7 @@ const principalForSubject = (input: AiResourceContext): Principal => {
 
 export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery => {
   const subject = aiResourceAccessSubject(input);
-  return subject === null || aiResourcePermissionCap(input) === "none"
+  return subject === null || aiProjectPermissionCap(input) === "none"
     ? sql`FALSE`
     : buildAccessPrincipalCondition({
         subject,
@@ -224,7 +224,7 @@ export const projectAccessMatch = (input: AiResourceContext | null): SQLQuery =>
 
 const projectRule = grantRule({
   name: "ai.project",
-  pre: (authority) => (aiResourcePermissionCap(authority) === "none" ? { deny: true } : undefined),
+  pre: (authority) => (aiProjectPermissionCap(authority) === "none" ? { deny: true } : undefined),
   accessIds: (id) => sql`SELECT access_id FROM ai.project_access WHERE project_id=${id}::uuid`,
 });
 
@@ -238,7 +238,7 @@ export const authorizeProject = async <L extends AiProjectPermission>(
   minimum: L,
   db?: SQL,
 ) => {
-  if (!subject || aiResourcePermissionCap(subject) === "none") return null;
+  if (!subject || aiProjectPermissionCap(subject) === "none") return null;
   const ctx = aiPermissions(subject, db);
   const result = await ctx.require(projectRule, id, minimum);
   return result.ok ? { proof: result.data, ctx } : null;

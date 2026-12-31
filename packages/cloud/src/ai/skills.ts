@@ -1,5 +1,6 @@
 import type { SQL, SQLQuery } from "bun";
 import { listApps } from "../_internal/registry";
+import { isAccountOfObject, isOrganizationAccount, isOwnAccountOfPerson } from "../access/service-account-facts";
 import { AuthenticatedPrincipalSchema, type ServiceAccountKind } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server/middleware/auth";
@@ -12,6 +13,7 @@ import {
   lockAccessMutationAuthority,
   type PermissionLevel,
   type Principal,
+  renewAccess,
   updateAccess,
 } from "../server/services/access";
 import { resolveDisplayNames } from "../server/services/access-display";
@@ -26,6 +28,7 @@ import {
   AiAccessRefusedError,
   type AiResourceContext,
   accessChanged,
+  aiProjectPermissionCap,
   aiResourceAccessSubject,
   aiResourceApp,
   aiResourcePermissionCap,
@@ -86,7 +89,7 @@ export type AiSkillAccess = {
   avatarHash?: string | null;
   /** Kind of a `service_account` principal, including manager eligibility. */
   serviceAccountKind?: ServiceAccountKind;
-  /** The person who owns this account does not manage the Skill through the entry's basis now, so it gives nothing until they do. */
+  /** The entry gives nothing now, see `AccessEntry.atRest`. */
   atRest?: true;
   createdAt: string;
 };
@@ -291,7 +294,7 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
     authority &&
     resourceActor?.kind === "service_account" &&
     !resourceActor.delegatedUser &&
-    ["standalone", "agent", "resource_bound"].includes(resourceActor.serviceAccount.kind ?? "") &&
+    (isOrganizationAccount(resourceActor.serviceAccount) || isAccountOfObject(resourceActor.serviceAccount)) &&
     subject?.accessSubject.type === "service_account" &&
     subject.accessSubject.serviceAccountId === resourceActor.serviceAccount.id
       ? { ...authority, actor: resourceActor, accessSubject: subject.accessSubject, scopes: resourceActor.scopes }
@@ -310,10 +313,14 @@ const subjectRoles = async (subject: AiResourceContext | null, authority: Reques
 };
 
 // App access applies to every grant; the older navigation audience keeps its legacy grant behavior.
-const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | null, roles: SkillAudience) => sql`
+const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | null, roles: SkillAudience) => {
+  const account = subject?.actor?.kind === "service_account" ? subject.actor.serviceAccount : null;
+  const ofApp = sql`EXISTS (SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId})`;
+  return sql`
   SELECT CASE
     WHEN permission = 'none' THEN permission
-    WHEN ${aiResourcePermissionCap(subject)} = 'none' THEN
+    -- The account of an object only reads the Skill of an app, whatever level was shared with it.
+    WHEN ${aiResourcePermissionCap(subject)} = 'none' OR (${account !== null && isAccountOfObject(account)} AND ${ofApp}) THEN
       CASE WHEN EXISTS (
         SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}
           AND app.app_id = ANY(${toPgTextArray([...roles.brokerReadAppIds])}::text[])
@@ -326,22 +333,26 @@ const effectivePermission = (skillId: SQLQuery, subject: AiResourceContext | nul
       WHERE link.skill_id=${skillId} AND ${accessMatch(subject, roles)}
     UNION ALL
     -- An installed app Skill's signed-in row is its app's audience (app-skill-store), not a share with people: a
-    -- machine the app's access rule admits keeps reading it. Shared Skills follow the people-only tier.
+    -- machine the app's access rule admits keeps reading it. Shared Skills follow the people-only tier, and an account
+    -- of a person with rights of its own needs an entry of its own.
     SELECT access.permission, false AS direct FROM ai.skill_access link
       JOIN auth.access access ON access.id=link.access_id
       JOIN ai.app_skills app ON app.skill_id=link.skill_id
       WHERE link.skill_id=${skillId} AND access.authenticated_only AND access.permission <> 'none'
-        AND ${aiResourceAccessSubject(subject)?.type === "service_account"}
+        AND ${aiResourceAccessSubject(subject)?.type === "service_account" && !(account && isOwnAccountOfPerson(account))}
     UNION ALL
     SELECT 'read'::auth.permission_level, false AS direct FROM ai.project_skills link
       JOIN ai.project_access project_access ON project_access.project_id=link.project_id
       JOIN auth.access access ON access.id=project_access.access_id
       WHERE link.skill_id=${skillId} AND access.permission <> 'none' AND ${accessMatch(subject, roles)}
+        -- An account to which Projects are closed reads through them at most what an app brings along.
+        AND (${aiProjectPermissionCap(subject) !== "none"} OR ${ofApp})
   ) grants WHERE NOT EXISTS (
     SELECT 1 FROM ai.app_skills app WHERE app.skill_id=${skillId}
       AND (NOT app.available OR NOT(app.app_id = ANY(${toPgTextArray([...roles.usableAppIds])}::text[])) OR (NOT (app.app_id = ANY(${toPgTextArray([...roles.declaredAppIds])}::text[])) AND NOT grants.direct AND app.required_roles IS NOT NULL AND NOT(app.required_roles && ${toPgTextArray([...roles.roles])}::text[])))
   ) ORDER BY CASE permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END DESC LIMIT 1
 `;
+};
 
 // Keep the app audience, direct grants and project inheritance identical to the list predicate.
 const skillGrants = defineFactLoader<string, PermissionLevel, SkillAudience>({
@@ -486,13 +497,36 @@ const listSkillAccess = async (skillId: string, db: SQL = sql): Promise<AiSkillA
   }));
 };
 
+const readSkillAccess = async (skillId: string, shortId: string, db: SQL): Promise<AiSkillAccess> => {
+  const entry = (await listSkillAccess(skillId, db)).find((item) => item.shortId === shortId);
+  if (!entry) throw new Error("Failed to read the skill access entry.");
+  return entry;
+};
+
+/**
+ * Every way to share a Skill ends here. The grant of an account of a person with rights of its own rests on the entry
+ * through which that person manages this Skill. A Project gives only "View" on its Skills, so managing one is no reason to
+ * share them.
+ */
 export const createSkillAccess = async (
   skillId: string,
   input: { principal: Principal; permission: AiSkillPermission },
   db: SQL,
 ): Promise<AiSkillAccess> => {
   AuthenticatedPrincipalSchema.parse(input.principal);
-  const created = await createAccess(input, db);
+  const resourceAccess = { own: sql`SELECT access_id FROM ai.skill_access WHERE skill_id = ${skillId}::uuid`, inherited: null };
+  if (input.principal.type === "service_account") {
+    const [known] = await db<{ id: string; short_id: string }[]>`
+      SELECT a.id, skill_access.short_id FROM ai.skill_access skill_access JOIN auth.access a ON a.id = skill_access.access_id
+      WHERE skill_access.skill_id = ${skillId}::uuid AND a.service_account_id = ${input.principal.serviceAccountId}::uuid
+        AND a.basis_id IS NOT NULL`;
+    if (known) {
+      const renewed = await renewAccess({ id: known.id, permission: input.permission, resourceAccess }, db);
+      if (!renewed.ok) throw new AiAccessRefusedError(renewed.error);
+      return readSkillAccess(skillId, known.short_id, db);
+    }
+  }
+  const created = await createAccess({ ...input, resourceAccess }, db);
   if (!created.ok) throw new AiAccessRefusedError(created.error);
   let shortId = "";
   try {
@@ -507,9 +541,7 @@ export const createSkillAccess = async (
     await deleteAccess({ id: created.data.id }, db);
     throw error;
   }
-  const entry = (await listSkillAccess(skillId, db)).find((item) => item.shortId === shortId);
-  if (!entry) throw new Error("Failed to read the created skill access entry.");
-  return entry;
+  return readSkillAccess(skillId, shortId, db);
 };
 
 const checkAccessRevision = async (skillId: string, expected: string | undefined, db: SQL) => {
