@@ -28,6 +28,32 @@ const ExtendAccount = () => {
   );
 };
 
+/** The deed of the profile that changes contact details and SSH keys. */
+const EditDetails = () => {
+  const actions = useProfileActions({
+    user: {
+      provider: "ipa",
+      uid: "petra",
+      givenname: "Petra",
+      sn: "Lindqvist",
+      displayName: "Petra Lindqvist",
+      ipa: {
+        phone: null,
+        address: { street: null, postalCode: null, city: null, state: null },
+        sshPublicKeys: ["ssh-ed25519 AAAAexample laptop"],
+      },
+    },
+    appName: "Cloud",
+    freeIpaEnabled: true,
+  });
+  return (
+    <>
+      <Button onClick={() => actions.editDetails?.()}>Edit</Button>
+      {actions.dialogs()}
+    </>
+  );
+};
+
 render(
   () => (
     <LocaleProvider locale={document.documentElement.lang}>
@@ -50,6 +76,8 @@ render(
         </AccountWorkspace>
       ) : screen === "extend" ? (
         <ExtendAccount />
+      ) : screen === "details" ? (
+        <EditDetails />
       ) : null}
     </LocaleProvider>
   ),

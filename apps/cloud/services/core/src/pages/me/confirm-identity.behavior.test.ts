@@ -68,16 +68,34 @@ describe("confirm identity", () => {
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
+  test("a tab without room for the draft keeps the person on the page", async () => {
+    const { dom, assign } = mount("/me/security");
+    const { confirmIdentity } = await import("./confirm-identity");
+    const full = spyOn(Object.getPrototypeOf(dom.window.sessionStorage) as Storage, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    const ask = (draft?: unknown) =>
+      confirmIdentity("…", { key: "add", value: "passkey" }, { title: "Confirm", confirm: "Confirm" }, draft);
+    expect(await ask({ name: "Laptop" })).toBe("no-room");
+    expect(assign).not.toHaveBeenCalled();
+    expect(dom.window.location.search).toBe("");
+    // Nothing to keep, nothing to lose.
+    expect(await ask()).toBe("left");
+    full.mockRestore();
+    expect(assign).toHaveBeenCalledTimes(1);
+  });
+
   test("a no keeps the person on the page and stores nothing", async () => {
     answer = false;
     const { dom, assign } = mount("/me/developer");
     const { confirmIdentity } = await import("./confirm-identity");
-    await confirmIdentity(
+    const outcome = await confirmIdentity(
       "…",
       { key: "create", value: "api-key" },
       { title: "Confirm identity", confirm: "Confirm identity" },
       { name: "CI" },
     );
+    expect(outcome).toBe("cancelled");
     expect(assign).not.toHaveBeenCalled();
     expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:create=api-key")).toBeNull();
   });
@@ -86,7 +104,7 @@ describe("confirm identity", () => {
     const { dom } = mount("/me/security?add=passkey&reauthenticate=1#top");
     dom.window.sessionStorage.setItem("k2b:confirm-identity:add=passkey", JSON.stringify({ name: "Laptop" }));
     const { takeReturnIntent } = await import("./confirm-identity");
-    expect(takeReturnIntent({ key: "add", value: "passkey" })).toEqual({ draft: { name: "Laptop" } });
+    expect(takeReturnIntent({ key: "add", value: "passkey" })).toEqual({ draft: { name: "Laptop" }, signedIn: true });
     expect(dom.window.location.pathname + dom.window.location.search + dom.window.location.hash).toBe("/me/security#top");
     expect(dom.window.sessionStorage.getItem("k2b:confirm-identity:add=passkey")).toBeNull();
     expect(takeReturnIntent({ key: "add", value: "passkey" })).toBeNull();

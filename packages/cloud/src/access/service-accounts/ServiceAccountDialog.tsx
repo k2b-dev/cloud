@@ -88,7 +88,7 @@ export function ServiceAccountDialog(props: {
   const phone = usePhone();
   const time = () => ({ t: t(), locale: home.locale, now: home.now(), timeZone: home.timeZone });
   const [account, setAccount] = createSignal(props.account);
-  const [step, setStep] = createSignal<Step>(draft && props.account ? "validity" : "form");
+  const [step, setStep] = createSignal<Step>(draft && props.account?.status === "active" ? "validity" : "form");
   const [name, setName] = createSignal(draft?.name ?? props.account?.name ?? "");
   const [access, setAccess] = createSignal(props.account ? props.account.access : (draft?.access ?? home.firstAccess));
   const [withKey, setWithKey] = createSignal(draft?.withKey ?? true);
@@ -179,27 +179,30 @@ export function ServiceAccountDialog(props: {
   const leaveKeyStep = () => {
     if (step() === "validity" && !usable()) goTo("form");
   };
-  let looking = false;
-  /** Somebody looks at the account: what it is now, such as when its key was last used, comes from the server. */
-  const look = async () => {
-    const known = account();
-    if (!known || looking || busy() || gone.signal.aborted) return;
-    looking = true;
+  /**
+   * Reads the list again, and the dialog follows it as the row does. An answer that was asked for before a change says
+   * nothing about the account after it: every change reads again itself.
+   */
+  const readAgain = async (id: string) => {
     const before = changes;
-    try {
-      const now = await props.refresh(known.id);
-      if (!now || changes !== before || gone.signal.aborted) return;
-      follow(now);
-      leaveKeyStep();
-    } finally {
-      looking = false;
-    }
+    const now = await props.refresh(id);
+    if (!now || changes !== before || gone.signal.aborted) return;
+    follow(now);
+    leaveKeyStep();
+  };
+  /**
+   * Somebody looks at the account: what it is now, such as when its key was last used, comes from the server. A read that
+   * is on its way may be older than this look, so it does not count for it. The list joins the looks that wait.
+   */
+  const look = () => {
+    const known = account();
+    if (known && !busy() && !gone.signal.aborted) void readAgain(known.id);
   };
   onMount(() => {
-    void look();
+    look();
     // Back from the program that got the key, or from another tab.
     const back = () => {
-      if (document.visibilityState === "visible") void look();
+      if (document.visibilityState === "visible") look();
     };
     const restored = (event: PageTransitionEvent) => {
       if (event.persisted) leaving = false;
@@ -217,17 +220,23 @@ export function ServiceAccountDialog(props: {
   /** The person agreed to sign in again and leaves the page for it. What was entered goes along. */
   let leaving = false;
   const signInAgain = async (again: NonNullable<AccountHome["signInAgain"]>) => {
+    const agreed = await ask(again.question());
+    if (gone.signal.aborted) return;
     // Whoever says no is back where they were, with everything still there.
-    if (!(await ask(again.question())) || gone.signal.aborted) return;
+    if (!agreed) return look();
+    const known = account();
     leaving = true;
-    again.leave({
-      accountId: account()?.id ?? null,
-      name: name(),
+    const left = again.leave({
+      accountId: known?.id ?? null,
+      name: name() === known?.name ? null : name(),
       access: access(),
       withKey: withKey(),
       wanted: wanted(),
       picture: picture(),
     });
+    if (left) return;
+    leaving = false;
+    setError(again.noRoom());
   };
   /** Shows the refusal, and what is true now: after an answer that got lost the change may have happened. */
   const refused = async (cause: Error) => {
@@ -294,12 +303,12 @@ export function ServiceAccountDialog(props: {
       : await changed(t().lostKey, () => home.createKey(known.id, { expiresAt: validUntil(next.validity, home.now()) }));
     follow(made.account);
     goToKey({ token: made.key.token, from: next.replaces ? "replaced" : "added" });
-    void props.refresh(known.id);
+    void readAgain(known.id);
   });
   const deleteKey = act(async (key: { accountId: string; keyId: string }) => {
     follow(await changed(t().lostChange, () => home.deleteKey(key.accountId, key.keyId)));
     toast(t().keyDeleted, { status: "ok" });
-    void props.refresh(key.accountId);
+    void readAgain(key.accountId);
     goTo("form");
   });
   const remove = act(async (accountId: string) => {
@@ -384,8 +393,9 @@ export function ServiceAccountDialog(props: {
         deletePhoto: () => home.picture(known.id).deletePhoto(),
       });
       if (!changed) return;
+      changes++;
       setAccount((now) => now && { ...now, avatarHash: changed.avatarHash });
-      void props.refresh(known.id);
+      void readAgain(known.id);
     } catch {
       if (!gone.signal.aborted) toast(t().robotFailed, { status: "bad" });
     }
@@ -448,7 +458,7 @@ export function ServiceAccountDialog(props: {
     if (!back) return props.close();
     goTo("form");
     // The new key may have been used while it was in sight.
-    void look();
+    look();
   };
 
   const title = () => {

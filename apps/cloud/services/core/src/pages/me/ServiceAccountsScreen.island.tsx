@@ -21,7 +21,7 @@ export default function ServiceAccountsScreen(
     timeZone: props.timeZone,
     mayCreate: props.mayCreate,
     signInAgain: (drafts) => signInAgain(RETURN, drafts),
-    takeDraft: () => takeReturnIntent(RETURN)?.draft ?? null,
+    takeDraft: () => takeReturnIntent(RETURN),
   });
   const primary = () => {
     const create = accounts.create();

@@ -7,7 +7,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page, Request } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
-import { pinPageClock } from "./account-pages.test-fixture";
+import { fillTab, pinPageClock } from "./account-pages.test-fixture";
 
 // The deeds of the account screens on v2, end to end in a browser: the screens render from frozen fixtures
 // and the test answers the API itself, so every request's address and payload is checked. Only presentation changed
@@ -248,6 +248,42 @@ describe("account deeds on v2", () => {
       expect(errors).toEqual([]);
     } finally {
       await context.close();
+    }
+  }, 30_000);
+
+  test("a passkey name and contact details stay when the person says no, and when the tab has no room for them", async () => {
+    const refused = { status: 403, json: { code: "REAUTHENTICATE", message: "Sign in again." } };
+    for (const { screen, api, start, field, typed, save } of [
+      {
+        screen: "security",
+        api: "POST /api/me/passkeys/registration/start",
+        start: "Add passkey",
+        field: "Name",
+        typed: "Laptop",
+        save: "Add passkey",
+      },
+      { screen: "details", api: "PATCH /api/me", start: "Edit", field: "City", typed: "Lindau", save: "Save" },
+    ]) {
+      const { context, tab, errors, navigations } = await open(screen, "/me/security", { [api]: [refused, refused] });
+      try {
+        await fillTab(tab);
+        await tab.getByRole("button", { name: start }).first().click();
+        const input = dialog(tab).getByRole("textbox", { name: field });
+        await input.fill(typed);
+        const ask = tab.getByRole("alertdialog");
+        await dialog(tab).getByRole("button", { name: save }).click();
+        await ask.getByRole("button", { name: "Cancel" }).click();
+        await input.waitFor();
+        expect(await input.inputValue()).toBe(typed);
+        await dialog(tab).getByRole("button", { name: save }).click();
+        await ask.getByRole("button", { name: "Confirm identity" }).click();
+        await dialog(tab).getByText("This browser tab has no room to keep what you entered.", { exact: false }).waitFor();
+        expect(await input.inputValue()).toBe(typed);
+        expect(navigations).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
     }
   }, 30_000);
 

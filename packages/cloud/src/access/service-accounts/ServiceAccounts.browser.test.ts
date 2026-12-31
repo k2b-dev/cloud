@@ -1270,6 +1270,31 @@ describe("an account", () => {
     });
   });
 
+  test("shows a use of the new key as soon as a slow list has answered", async () => {
+    const server = new Server(usual());
+    await withPage(server, {}, async (tab) => {
+      const arrives = Promise.withResolvers<void>();
+      server.hold = arrives.promise;
+      const asked = tab.waitForRequest((request) => new URL(request.url()).pathname === `${server.path}/harbour%201`);
+      const opened = await openAccount(tab, "Website form");
+      await asked;
+      // Only the read that came with the dialog waits.
+      server.hold = undefined;
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      server.accounts = server.accounts.map((entry) =>
+        entry.id === uuid(1) && entry.key ? { ...entry, key: { ...entry.key, lastUsedAt: "2027-03-10T09:59:00.000Z" } } : entry,
+      );
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Never used").waitFor();
+      arrives.resolve();
+      await opened.getByText("Last used today at 10:59").waitFor();
+      expect(await line(tab, "Website form")).toContain("last used today at 10:59");
+    });
+  });
+
   test("an answer that gets lost says that the old key may have stopped, and one more replacement gives a key", async () => {
     const server = new Server(usual());
     await withPage(server, {}, async (tab) => {

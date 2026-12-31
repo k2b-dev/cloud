@@ -1,6 +1,7 @@
 import type { AppDeviceView, UserNotificationHistoryItem, UserNotificationPreference, WebAuthnPasskey } from "@k2b/cloud/contracts";
 import type { ApprovalPage, PendingApproval } from "@k2b/cloud/contracts/approvals";
 import type { PersonServiceAccount } from "@k2b/cloud/contracts/person-service-accounts";
+import type { Page } from "playwright";
 
 /** Pins only `Date` in the page to `at`, flowing from there; timers and frames stay real. */
 export const pinPageClock = (at: number) => {
@@ -286,3 +287,12 @@ export const openApprovals: ApprovalPage = {
   count: 2,
   elsewhere: 0,
 };
+
+/** Fills the storage of the tab until nothing more fits, as a tab that was used for a long time may be. Runs in the page. */
+export const fillTab = (tab: Page) =>
+  tab.evaluate(() => {
+    for (let size = 4_000_000; size >= 1; size = Math.floor(size / 2))
+      try {
+        for (let index = 0; ; index++) sessionStorage.setItem(`full-${size}-${index}`, "x".repeat(size));
+      } catch {}
+  });

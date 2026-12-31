@@ -263,6 +263,7 @@ export const accountMessages = i18n.define({
       never: "Never",
       openAiBaseUrl: "Base URL",
       confirmIdentity: "Confirm identity",
+      noRoomForDraft: "This browser tab has no room to keep what you entered. Sign out and in again in another tab, then try again here.",
       passkeyReauthenticate: "Adding a passkey needs a sign-in from the last 10 minutes. Sign in again, then add the passkey.",
       browserSignInRequired: "Create API keys and passkeys in Cloud in the browser.",
       revoke: "Revoke",
@@ -815,6 +816,8 @@ export const accountMessages = i18n.define({
       never: "Nie",
       openAiBaseUrl: "Base-URL",
       confirmIdentity: "Identität bestätigen",
+      noRoomForDraft:
+        "Dieser Browser-Tab hat keinen Platz, um deine Eingaben aufzuheben. Melde dich in einem anderen Tab ab und wieder an und versuche es dann hier noch einmal.",
       passkeyReauthenticate:
         "Zum Hinzufügen eines Passkeys brauchst du eine Anmeldung aus den letzten 10 Minuten. Melde dich erneut an und füge den Passkey dann hinzu.",
       browserSignInRequired: "API-Schlüssel und Passkeys legst du in Cloud im Browser an.",

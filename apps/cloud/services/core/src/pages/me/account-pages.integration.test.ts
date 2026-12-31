@@ -174,7 +174,7 @@ suiteFor(
     const budget = {
       "/me": 13,
       "/me?groups=all": 14,
-      "/me/security": 13,
+      "/me/security": 12,
       "/me/service-accounts": 5,
       "/me/notifications": 5,
       "/me/activity": 7,

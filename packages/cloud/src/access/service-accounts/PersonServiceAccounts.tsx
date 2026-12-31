@@ -26,7 +26,7 @@ export const PERSON_SERVICE_ACCOUNTS_PAGE_SIZE = 50;
 const DraftSchema = z.object({
   personId: z.string(),
   accountId: z.string().nullable(),
-  name: z.string(),
+  name: z.string().nullable(),
   access: z.string().nullable(),
   withKey: z.boolean(),
   wanted: z.object({ validity: z.enum([...KEY_VALIDITIES, "keep"]).nullable(), endless: z.boolean() }),
@@ -45,10 +45,10 @@ export const usePersonServiceAccounts = (props: {
   timeZone: string;
   /** False for the emergency account, which gets neither accounts nor keys. */
   mayCreate: boolean;
-  /** Leaves the page to sign in again and keeps the first of `drafts` that the browser has room for. */
-  signInAgain: (drafts: readonly unknown[]) => void;
-  /** What was kept, once, after the person came back. Null when they did not come from there. */
-  takeDraft: () => unknown;
+  /** Leaves the page to sign in again and keeps the first of `drafts` that the browser has room for. False when it has none for any. */
+  signInAgain: (drafts: readonly unknown[]) => boolean;
+  /** What was kept, once, after the person came back, and whether they signed in. Null when they did not come from there. */
+  takeDraft: () => { draft: unknown; signedIn: boolean } | null;
 }) => {
   const locale = useLocale();
   const toast = useToast();
@@ -108,15 +108,19 @@ export const usePersonServiceAccounts = (props: {
     signInAgain: ({ picture, ...draft }) => {
       const kept = { ...draft, personId: props.person.id };
       // A photo can be too large for the browser. Then the rest stays.
-      props.signInAgain([{ ...kept, picture }, kept]);
+      return props.signInAgain([{ ...kept, picture }, kept]);
     },
   });
 
   /** A draft whose account stands on a page of the list that is not here yet. */
   const [waiting, setWaiting] = createSignal<AccountDraft | null>(null);
   onMount(() => {
-    const draft = DraftSchema.safeParse(props.takeDraft()).data;
-    if (draft?.personId !== props.person.id) return;
+    const returned = props.takeDraft();
+    if (!returned) return;
+    const draft = DraftSchema.safeParse(returned.draft).data;
+    // A link in an email signs in in another tab, where nothing was kept.
+    if (!draft) return void (returned.signedIn && toast(t().draftLost, { status: "bad" }));
+    if (draft.personId !== props.person.id) return;
     if (draft.accountId) setWaiting(draft);
     else setOpened({ account: null, draft });
   });
@@ -127,10 +131,11 @@ export const usePersonServiceAccounts = (props: {
     const account = accounts().find(({ id }) => id === draft.accountId);
     // The person went on with something else. Their dialog stays, and none comes up after it.
     if (opened()) toast(t().draftDropped);
-    else if (account) setOpened(account.status === "active" ? { account, draft } : { account });
-    else if (list.loadingMore() || list.refreshing()) return;
-    else if (list.hasMore() && !list.error()) return void untrack(list.loadMore);
-    else toast(list.error() ? t().refreshFailedText : t().draftGone, { status: "bad" });
+    else if (account) setOpened({ account, draft });
+    // The notice above the list says that the draft waits, and "Try again" goes on.
+    else if (list.loadingMore() || list.refreshing() || list.error()) return;
+    else if (list.hasMore()) return void untrack(list.loadMore);
+    else toast(t().draftGone, { status: "bad" });
     setWaiting(null);
   });
 
@@ -158,7 +163,7 @@ export const usePersonServiceAccounts = (props: {
       <>
         <Show when={list.error() && !list.loadingMore()}>
           <Notice tone="warn" title={t().refreshFailed} actions={[{ label: t().retry, onClick: () => void list.refresh() }]}>
-            {t().refreshFailedText}
+            {waiting() ? t().draftWaits : t().refreshFailedText}
           </Notice>
         </Show>
         <Show

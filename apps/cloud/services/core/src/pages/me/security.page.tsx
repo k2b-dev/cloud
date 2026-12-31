@@ -1,5 +1,4 @@
 import { cloudMcpResourceUri, publicCloudOrigin } from "@k2b/cloud/api";
-import { parsePagination } from "@k2b/cloud/contracts";
 import { type AuthContext, auth, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { describeBrowser } from "@k2b/cloud/server/request-context";
 import { appApproval, audit, coreSettings, pwaDevices, webauthn } from "@k2b/cloud/services";
@@ -49,7 +48,7 @@ export default ssr<AuthContext>(async (c) => {
       coreSettings.get<boolean>("freeipa.enable"),
       webauthn.listForUser({ userId: user.id }),
       phonesAvailable ? pwaDevices.list({ userId: user.id }, currentDeviceId) : Promise.resolve(null),
-      personServiceAccounts.list({ userId: user.id, page: parsePagination({ page: 1, per_page: 100 }) }),
+      personServiceAccounts.overview({ userId: user.id, soon: new Date(Date.now() + KEY_ENDS_SOON_MS) }),
       coreSettings.get<string>("app.name"),
       coreSettings.get<string>("app.url"),
       // Match the history's first page so each recent sign-in links to a selectable entry.
@@ -103,16 +102,7 @@ export default ssr<AuthContext>(async (c) => {
         phones={
           phones ? { devices: phones, dateConfig: getDateConfig(c), summary: t.pwaDescription({ cloud: rawAppName || "Cloud" }) } : null
         }
-        serviceAccounts={{
-          count: serviceAccounts.total,
-          expiring: serviceAccounts.items.some(
-            ({ status, key }) =>
-              status === "active" &&
-              key?.state === "active" &&
-              key.expiresAt &&
-              Date.parse(key.expiresAt) - now.getTime() < KEY_ENDS_SOON_MS,
-          ),
-        }}
+        serviceAccounts={{ count: serviceAccounts.total, expiring: serviceAccounts.keyEndsSoon }}
         connect={{ mcpEndpoint: cloudMcpResourceUri(rawAppUrl), cloudUrl: publicCloudOrigin(rawAppUrl) }}
         timeZone={timeZone}
         now={now.toISOString()}

@@ -114,6 +114,7 @@ let pending: { id: string; createdAt: Date } | null = null;
 /** The first page of the open approvals. */
 let approvalsPage = fixture.openApprovals;
 let serviceAccounts = fixture.serviceAccounts;
+let keyEndsSoon = false;
 
 const spies: Array<{ mockRestore(): void }> = [];
 beforeEach(() => {
@@ -124,6 +125,7 @@ beforeEach(() => {
   pending = null;
   approvalsPage = fixture.openApprovals;
   serviceAccounts = fixture.serviceAccounts;
+  keyEndsSoon = false;
   spies.push(
     spyOn(cloudSsr, "Layout").mockImplementation(((props: { c: Parameters<typeof server.getLocale>[0]; children: JSX.Element }) => {
       return createComponent(LocaleProvider, {
@@ -154,6 +156,7 @@ beforeEach(() => {
       return { items, total: items.length, page: 1, perPage: items.length, hasNext: false };
     }),
     spyOn(personServiceAccounts, "list").mockImplementation(async () => ({ items: serviceAccounts, total: serviceAccounts.length })),
+    spyOn(personServiceAccounts, "overview").mockImplementation(async () => ({ total: serviceAccounts.length, keyEndsSoon })),
     spyOn(services.webauthn, "listForUser").mockResolvedValue(fixture.passkeys(localUser.id)),
     spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
       entries.map(({ account, personId }) =>
@@ -266,21 +269,17 @@ const words = (html: string) =>
     .replace(/<style[\s\S]*?<\/style>/g, "")
     .replace(/<[^>]+>/g, "\n");
 
-test("sign-in and devices counts the service accounts and says that a key ends soon, never for a disabled account", async () => {
+// Which keys count is a question to the database: `service-accounts.integration.test.ts`.
+test("sign-in and devices counts the service accounts and says that a key ends soon", async () => {
   for (const [locale, count, soon] of [
     ["en", "5 service accounts", "A key expires soon"],
     ["de", "5 Dienstkonten", "Ein Schlüssel läuft bald ab"],
   ] as const) {
-    serviceAccounts = fixture.serviceAccounts;
+    keyEndsSoon = true;
     const all = words(await content("/me/security", locale));
     expect(all).toContain(count);
     expect(all).toContain(soon);
-    // without the one whose key ends in October
-    serviceAccounts = fixture.serviceAccounts.slice(1);
-    expect(words(await content("/me/security", locale))).not.toContain(soon);
-    // a key of a disabled account does not work anyway
-    const [first] = fixture.serviceAccounts;
-    serviceAccounts = [{ ...first!, status: "disabled", key: { ...first!.key!, state: "account_disabled" } }];
+    keyEndsSoon = false;
     expect(words(await content("/me/security", locale))).not.toContain(soon);
   }
 });
@@ -637,6 +636,7 @@ const worstUser: User = {
 };
 const worstCase = () => {
   user = worstUser;
+  keyEndsSoon = true;
   serviceAccounts = Array.from({ length: 12 }, (_, index) => ({
     ...fixture.serviceAccounts[index % fixture.serviceAccounts.length]!,
     id: `00000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,

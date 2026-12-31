@@ -177,7 +177,7 @@
     "@k2b/cloud-app-core src/pages/me/account-pages.browser.test.ts": 89.6,
     "@k2b/cloud-app-core src/pages/me/notification-topics.browser.test.ts": 16.1,
     "@k2b/cloud-app-core src/pages/me/profile-picture.browser.test.ts": 73.4,
-    "@k2b/cloud-app-core src/pages/me/service-accounts.browser.test.ts": 103,
+    "@k2b/cloud-app-core src/pages/me/service-accounts.browser.test.ts": 122,
     "@k2b/cloud-app-core src/pages/visitor-pages.browser.test.ts": 66.3,
     "@k2b/cloud-app-core test/grids-bookings-layout.browser.test.ts": 2.9,
     "@k2b/cloud-app-core test/grids-crm-layout.browser.test.ts": 15.7,

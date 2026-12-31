@@ -46,6 +46,13 @@ const accountNotFound = () => err.notFound("Service account");
 const createdByPerson = (userId: string) => sql`(sa.owned_by_user_id = ${userId}::uuid AND sa.managed_by_app IS NULL
   AND NOT (sa.status = 'disabled' AND ${disabledByChangeoverSql()}))`;
 
+/** The key that an account `sa` of the user `du` shows: the newest one that is not revoked, and one that works before one that has ended. */
+const shownKey = () => sql`LEFT JOIN LATERAL (
+      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
+      WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
+      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
+    ) key ON true`;
+
 type AccountRow = {
   id: string;
   name: string;
@@ -71,11 +78,7 @@ const readAccounts = async (db: SQL, userId: string, only: { id: string } | Pagi
       key.created_at AS key_created_at, key.expires_at AS key_expires_at, key.last_used_at AS key_last_used_at
     FROM auth.service_accounts sa
     JOIN auth.users du ON du.id = sa.owned_by_user_id
-    LEFT JOIN LATERAL (
-      SELECT c.id, c.created_at, c.expires_at, c.last_used_at, ${keyStateSql()} FROM auth.service_account_credentials c
-      WHERE c.service_account_id = sa.id AND c.kind = 'api_token' AND c.status = 'active'
-      ORDER BY (c.expires_at <= now()) IS TRUE, c.created_at DESC, c.id LIMIT 1
-    ) key ON true
+    ${shownKey()}
     WHERE ${createdByPerson(userId)} AND ${"id" in only ? db`sa.id = ${only.id}::uuid` : db`TRUE`}
     ORDER BY sa.account_access = 'owner', sa.created_at, sa.id
     ${"id" in only ? db`` : db`LIMIT ${only.perPage} OFFSET ${only.offset}`}
@@ -112,6 +115,18 @@ const list = async ({
     { total: number }[]
   >`SELECT count(*)::int AS total FROM auth.service_accounts sa WHERE ${createdByPerson(userId)}`;
   return { items: await readAccounts(sql, userId, page), total: count?.total ?? 0 };
+};
+
+/** How many accounts there are, and whether a key that works ends before `soon`. It asks all accounts, not one page of the list. */
+const overview = async ({ userId, soon }: { userId: string; soon: Date }): Promise<{ total: number; keyEndsSoon: boolean }> => {
+  const [row] = await sql<{ total: number; key_ends_soon: boolean }[]>`
+    SELECT count(*)::int AS total, COALESCE(bool_or(key.key_state = 'active' AND key.expires_at < ${soon.toISOString()}::timestamptz), false) AS key_ends_soon
+    FROM auth.service_accounts sa
+    JOIN auth.users du ON du.id = sa.owned_by_user_id
+    ${shownKey()}
+    WHERE ${createdByPerson(userId)}
+  `;
+  return { total: row?.total ?? 0, keyEndsSoon: row?.key_ends_soon ?? false };
 };
 
 const newKey = ({ id, expiresAt }: ServiceAccountCredential, token: string): NewKey => ({ id, expiresAt, token });
@@ -243,4 +258,4 @@ const removeKey = (caller: Caller, accountId: string, keyId: string) =>
   });
 
 /** Behind `/api/me/service-accounts` and the pages about service accounts. Each function finds only the accounts that this person created. */
-export const personServiceAccounts = { answers, list, create, rename, remove, pictureOf, changePicture, addKey, removeKey };
+export const personServiceAccounts = { answers, list, overview, create, rename, remove, pictureOf, changePicture, addKey, removeKey };

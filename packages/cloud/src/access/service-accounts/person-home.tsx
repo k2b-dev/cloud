@@ -41,7 +41,8 @@ export const personHome = (props: {
   now: () => Date;
   /** The emergency account gets no accounts and no keys. */
   makesKeys: boolean;
-  signInAgain: (draft: AccountDraft) => void;
+  /** False when the browser cannot keep the draft. Then the person is still here. */
+  signInAgain: (draft: AccountDraft) => boolean;
 }): AccountHome => {
   const routes = coreClient.me["service-accounts"];
   const at = (id: string) => ({ param: { id } });
@@ -145,6 +146,7 @@ export const personHome = (props: {
     signInAgain: {
       question: () => ({ title: props.t.signInTitle, description: props.t.signInText, confirm: props.t.signIn, cancel: props.t.cancel }),
       leave: props.signInAgain,
+      noRoom: () => props.t.draftNoRoom,
     },
   };
 };

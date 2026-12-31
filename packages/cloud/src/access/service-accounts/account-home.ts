@@ -18,7 +18,8 @@ export type HomeAccount = Pick<Account, "id" | "name" | "avatarHash" | "status" 
 export type AccountDraft = {
   /** The account that gets a new key. Null for an account that does not exist yet. */
   accountId: string | null;
-  name: string;
+  /** Null when they left the name of the account alone. */
+  name: string | null;
   access: string | null;
   withKey: boolean;
   wanted: { validity: ValidityChoice | null; endless: boolean };
@@ -76,6 +77,9 @@ export type AccountHome = {
   ReadOnly?: Component<{ account: HomeAccount }>;
   /** What a new key opens, for an access whose name alone does not say it clearly enough. */
   keyOpens?: (access: string | null) => string | undefined;
-  /** For a home whose server wants a sign-in from a short time ago: asks, and leaves the page with what was entered. */
-  signInAgain?: { question: () => ConfirmOptions; leave: (draft: AccountDraft) => void };
+  /**
+   * For a home whose server wants a sign-in from a short time ago: asks, and leaves the page with what was entered. `leave`
+   * answers false and stays when the browser cannot keep it; `noRoom` says so.
+   */
+  signInAgain?: { question: () => ConfirmOptions; leave: (draft: AccountDraft) => boolean; noRoom: () => string };
 };

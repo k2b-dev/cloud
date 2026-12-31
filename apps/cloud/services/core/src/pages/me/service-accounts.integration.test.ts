@@ -104,4 +104,37 @@ suiteFor(
       },
       { admin: false },
     ));
+
+  test("sign-in and devices finds the key that ends soon among all accounts, and only one that works", async () => {
+    const [mia] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name)
+      VALUES (${`pages-${crypto.randomUUID()}`}, 'local', 'user', 'Mia Muster') RETURNING id`;
+    const browser = bearer(await createTestSession(mia!.id));
+    const says = async () => {
+      const { status, text } = await ask(SECURITY, browser);
+      expect(status).toBe(200);
+      return { count: text.match(/\d+ service accounts?/)?.[0], soon: text.includes("A key expires soon") };
+    };
+    const { keyId, id } = await create(browser, "owner", "Night backup");
+    const ends = (days: number) =>
+      sql`UPDATE auth.service_account_credentials SET expires_at = now() + ${days} * interval '1 day' WHERE id = ${keyId}::uuid`;
+    expect((await says()).soon).toBe(false);
+    await ends(2);
+    expect((await says()).soon).toBe(true);
+    // The list has these before the account with the key, so that one stands on its second page.
+    await sql`INSERT INTO auth.service_accounts (name, status, owned_by_user_id, account_access)
+      SELECT 'Sensor ' || n, 'active', ${mia!.id}::uuid, 'own' FROM generate_series(1, 100) n`;
+    expect(await says()).toEqual({ count: "101 service accounts", soon: true });
+    for (const [days, soon] of [
+      [29, true],
+      [31, false],
+      [-1, false],
+    ] as const) {
+      await ends(days);
+      expect((await says()).soon, `ends in ${days} days`).toBe(soon);
+    }
+    await ends(2);
+    // A key of a disabled account does not work anyway.
+    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${id}::uuid`;
+    expect((await says()).soon).toBe(false);
+  });
 });

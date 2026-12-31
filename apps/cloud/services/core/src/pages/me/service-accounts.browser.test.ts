@@ -18,7 +18,7 @@ import { createComponent, type JSX } from "solid-js";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
-import { pinPageClock } from "./account-pages.test-fixture";
+import { fillTab, pinPageClock } from "./account-pages.test-fixture";
 
 // The page "Service accounts" of a person's own account: what the server sends first, and everything a person does there
 // afterwards, against a small server of this file. Invented names only.
@@ -99,6 +99,8 @@ class Server {
   requests: { method: string; path: string; body: unknown }[] = [];
   refuse: ((method: string, path: string) => Refusal | undefined) | undefined;
   hold: Promise<void> | undefined;
+  /** Reads what is true now, and lets the answer wait on its way. */
+  holdAnswer: Promise<void> | undefined;
   /** Does what is asked, and then the answer gets lost on its way. */
   losesAnswer = false;
   private keys = 0;
@@ -114,6 +116,7 @@ class Server {
     if (refusal?.html) return route.fulfill({ status: refusal.status, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
     if (refusal) return route.fulfill({ status: refusal.status, json: { code: refusal.code, message: refusal.message ?? "Refused" } });
     const [status, json] = this.handle(method, url, body);
+    await this.holdAnswer;
     if (this.losesAnswer && method !== "GET") return route.abort("connectionreset");
     return route.fulfill({ status, json });
   }
@@ -706,6 +709,53 @@ describe("an opened account", () => {
     });
   });
 
+  test("shows a use of the new key as soon as a slow list has answered", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const arrives = Promise.withResolvers<void>();
+      api.hold = arrives.promise;
+      const asked = tab.waitForRequest((request) => new URL(request.url()).pathname === PATH);
+      const opened = await openAccount(tab, "Website form");
+      await asked;
+      // Only the read that came with the dialog waits.
+      api.hold = undefined;
+      await opened.getByRole("button", { name: "Replace" }).click();
+      await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace key" }).click();
+      const fresh = dialog(tab, "New API key");
+      await fresh.getByRole("button", { name: "Copy" }).click();
+      const now = api.accounts.find(({ id }) => id === uuid(1));
+      api.change(uuid(1), { key: { ...now!.key!, lastUsedAt: "2027-03-10T09:59:00.000Z" } });
+      await fresh.getByRole("button", { name: "Done" }).click();
+      await opened.getByText("Never used").waitFor();
+      arrives.resolve();
+      await opened.getByText("Last used today at 10:59").waitFor();
+      expect(await row(tab, "Website form").innerText()).toContain("last used today at 10:59");
+    });
+  });
+
+  test("keeps a new robot when the list answers what it knew before", async () => {
+    const api = new Server(usual());
+    await withPage(api, {}, async (tab) => {
+      const arrives = Promise.withResolvers<void>();
+      api.holdAnswer = arrives.promise;
+      const asked = tab.waitForRequest((request) => new URL(request.url()).pathname === PATH);
+      const opened = await openAccount(tab, "Website form");
+      await asked;
+      api.holdAnswer = undefined;
+      // Nothing after the change tells the dialog about its robot.
+      api.refuse = (method, path) => (method === "GET" && path === PATH ? { status: 502, html: true } : undefined);
+      await opened.getByRole("button", { name: "Change robot" }).click();
+      const robots = tab.getByRole("dialog").last();
+      await robots.getByRole("button", { name: "Random" }).click();
+      await robots.getByRole("button", { name: "Save", exact: true }).click();
+      const robot = opened.locator('img[src*="rev=new"]');
+      await robot.waitFor();
+      arrives.resolve();
+      await tab.getByText("The list may be out of date").waitFor();
+      expect(await robot.count()).toBe(1);
+    });
+  });
+
   test("keeps what its last change answered while the list cannot be read, also when somebody comes back to the page", async () => {
     const api = new Server(usual());
     const list = PATH;
@@ -994,6 +1044,79 @@ describe("a sign-in that is too old", () => {
     });
   });
 
+  test("a sign-in in another tab, where nothing was kept, says so once", async () => {
+    const lost = "What you entered before you signed in is not in this tab: start again here.";
+    await withPage(new Server(usual()), {}, async (tab) => {
+      await tab.goto(`${origin}${PAGE}?continue=service-account&reauthenticate=1`);
+      const said = tab.getByRole("region", { name: "Notifications" }).getByText(lost);
+      await said.waitFor();
+      expect(await tab.getByRole("dialog").count()).toBe(0);
+      // The Back button leads to an address without the sign-in: whoever comes that way has lost nothing.
+      await tab.goto(`${origin}${PAGE}?continue=service-account`);
+      await settled(tab);
+      expect(await said.count()).toBe(0);
+      expect(new URL(tab.url()).search).toBe("");
+    });
+  });
+
+  for (const [locale, width] of [
+    ["en", 1440],
+    ["de", 390],
+  ] as const)
+    test(`${width}-${locale}: a tab without room for the draft keeps the form and says what helps`, async () => {
+      const api = new Server(usual());
+      api.refuse = old;
+      const say = {
+        en: { name: "Name", again: "Sign in again", noRoom: "This browser tab has no room to keep what you entered." },
+        de: { name: "Name", again: "Erneut anmelden", noRoom: "Dieser Browser-Tab hat keinen Platz, um deine Eingaben aufzuheben." },
+      }[locale];
+      const ui = UI[locale];
+      await withPage(api, { locale, width }, async (tab, left) => {
+        await fillTab(tab);
+        await tab.getByRole("button", { name: ui.add }).click();
+        const create = dialog(tab, ui.add);
+        await create.getByRole("textbox", { name: say.name }).fill("Print room");
+        await create.getByRole("button", { name: ui.create, exact: true }).click();
+        await question(tab).getByRole("button", { name: say.again }).click();
+        await create.getByText(say.noRoom, { exact: false }).waitFor();
+        await clean(tab, `sign-in-no-room-${width}-${locale}`);
+        expect(left).toEqual([]);
+        expect(new URL(tab.url()).search).toBe("");
+        expect(await create.getByRole("textbox", { name: say.name }).inputValue()).toBe("Print room");
+        // Signed in again in another tab.
+        api.refuse = undefined;
+        await create.getByRole("button", { name: ui.create, exact: true }).click();
+        await tab.getByRole("dialog", { name: ui.ready }).waitFor();
+      });
+    });
+
+  test("a name typed before the sign-in stays when an administrator disabled the account meanwhile, and a name left alone follows", async () => {
+    for (const typed of ["Renamed before sign-in", null]) {
+      const api = new Server(usual());
+      api.refuse = old;
+      await withPage(api, {}, async (tab, left) => {
+        const opened = await openAccount(tab, "Home automation");
+        if (typed) await opened.getByRole("textbox", { name: "Name" }).fill(typed);
+        await opened.getByRole("button", { name: "Replace" }).click();
+        await dialog(tab, "Replace the API key?").getByRole("button", { name: "Replace" }).click();
+        await question(tab).getByRole("button", { name: "Sign in again" }).click();
+        await tab.waitForURL("**/auth/login?**");
+        api.refuse = undefined;
+        api.change(uuid(5), { name: "House", status: "disabled", key: key(5, null, null, "account_disabled") });
+        await tab.goto(origin + new URL(left[0]!, origin).searchParams.get("redirectTo")!);
+        await opened.getByText(UI.en.disabled, { exact: false }).waitFor();
+        await settled(tab);
+        expect(await opened.getByRole("textbox", { name: "Name" }).inputValue()).toBe(typed ?? "House");
+        expect(await opened.getByRole("button", { name: "Replace" }).count()).toBe(0);
+        if (!typed) return;
+        await opened.getByRole("button", { name: "Save" }).click();
+        await allClosed(tab);
+        await row(tab, typed).waitFor();
+        expect(api.changes().at(-1)).toEqual({ method: "PATCH", path: `${PATH}/${uuid(5)}`, body: { name: typed } });
+      });
+    }
+  });
+
   test("a new key for a known account goes on where it was, and nothing opens for another person", async () => {
     const api = new Server(usual());
     api.refuse = old;
@@ -1029,7 +1152,7 @@ describe("a sign-in that is too old", () => {
       const draft = {
         personId: person.id,
         accountId: uuid(110),
-        name: "Sensor 110",
+        name: "Hall sensor",
         access: "owner",
         withKey: true,
         wanted: { validity: "keep", endless: false },
@@ -1120,20 +1243,36 @@ describe("a sign-in that is too old", () => {
       });
     });
 
-    test("a page that cannot be read, or an account that is gone, ends it with a message", async () => {
+    test("a page that cannot be read makes the draft wait, and it goes on when the list loads", async () => {
       const api = many();
       await withPage(api, {}, async (tab) => {
         api.refuse = (method) => (method === "GET" ? { status: 502, html: true } : undefined);
         (await comeBack(api, tab))();
-        await tab.getByText("The list may be out of date").waitFor();
+        const waits = tab.getByText("What you entered before you signed in opens as soon as the list loads.");
+        await waits.waitFor();
         await settled(tab);
+        // It fails once more, and asks nothing by itself.
         expect(api.requests).toHaveLength(1);
+        await tab.getByRole("button", { name: "Try again" }).first().click();
+        await waits.waitFor();
+        await settled(tab);
+        expect(api.requests).toHaveLength(2);
+        expect(await tab.getByRole("dialog").count()).toBe(0);
 
         api.refuse = undefined;
+        await tab.getByRole("button", { name: "Try again" }).first().click();
+        await replace(tab).getByRole("button", { name: "Back" }).click();
+        expect(await dialog(tab, "Service account").getByRole("textbox", { name: "Name" }).inputValue()).toBe("Hall sensor");
+      });
+    });
+
+    test("an account that is gone ends it with a message", async () => {
+      const api = many();
+      await withPage(api, {}, async (tab) => {
         api.accounts = api.accounts.filter(({ id }) => id !== uuid(110));
         (await comeBack(api, tab))();
         await tab.getByRole("region", { name: "Notifications" }).getByText("no longer exists").waitFor();
-        expect(api.requests).toHaveLength(3);
+        expect(api.requests).toHaveLength(2);
         await openAccount(tab, "Sensor 3");
       });
     });
