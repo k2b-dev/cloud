@@ -186,7 +186,10 @@ tabular "1" leaves a gap that reads as a space.
 In a table a row normally is one line: `--k2-h-row` (40 px), or
 `--k2-h-row-mark` (44 px) with the thing's mark. A list beside its open detail (a
 queue, an inbox) shows two lines on the desktop: the name, then its meta
-joined by "·". See rule 11 for compact tables.
+joined by "·". See rule 11 for compact tables. The two texts of a table cell
+(`{ lines }`) stand in one line as soon as the table is 80 px wider than its
+columns, else under each other in rows of 52 px, all rows alike. A cell holds
+at most two facts.
 Descriptions belong in the detail, not in the row.
 
 Each line of a row has ONE shared text baseline, across its cells and its

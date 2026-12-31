@@ -709,6 +709,9 @@ describe("the service pages of Observability on v2", () => {
       expect(requestIds).toHaveLength(2);
       expect(requestIds[1]).toBe(requestIds[0]!);
       expect(await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).count()).toBe(0);
+      // beside the outcome both buttons stay in reach, also where the column has no room for one line
+      await tab.setViewportSize({ width: 1100, height: 900 });
+      await settled(tab);
       await tab.getByRole("button", { name: "Ergebnis prüfen" }).first().click();
       await tab.locator('[data-k2-part="Chip"][data-status="ok"]', { hasText: "Abgeschlossen" }).first().waitFor();
       expect(requestIds).toHaveLength(2);
