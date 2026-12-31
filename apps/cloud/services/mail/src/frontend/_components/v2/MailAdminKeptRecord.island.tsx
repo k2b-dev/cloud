@@ -341,6 +341,17 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
                               </For>
                             </Digest>
                           </Show>
+                          <Show when={message.attachmentsState}>
+                            {(state) => (
+                              <Text muted>
+                                {state() === "loading"
+                                  ? t().attachmentsLoading
+                                  : state() === "too_large"
+                                    ? t().attachmentsTooLarge
+                                    : t().attachmentsLoadFailed}
+                              </Text>
+                            )}
+                          </Show>
                         </Band>
                       );
                     }}

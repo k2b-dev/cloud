@@ -39,6 +39,8 @@ type Options = {
   /** A pen presses, which only Chromium can play. */
   pen?: boolean;
   chosen?: readonly string[];
+  /** The people whom nobody can choose. */
+  away?: readonly string[];
   dialog?: boolean;
   long?: boolean;
   /** A `Lookup` stands below the field. */
@@ -51,7 +53,7 @@ const fingers = new WeakSet<Page>();
 /** The pages on which a pen presses. */
 const pens = new WeakMap<Page, CDPSession>();
 const withPage = async (
-  { part, width = 1440, touch = width === 390, pen, chosen = [], dialog, long, lookup, dark, height = 900 }: Options,
+  { part, width = 1440, touch = width === 390, pen, chosen = [], away = [], dialog, long, lookup, dark, height = 900 }: Options,
   run: (page: Page) => Promise<void>,
 ) => {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
@@ -67,7 +69,7 @@ const withPage = async (
       }),
     );
     await page.goto(
-      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}${lookup ? "&lookup" : ""}`,
+      `https://press.test/#part=${part}&chosen=${encodeURIComponent(chosen.join(","))}&away=${encodeURIComponent(away.join(","))}${dialog ? "&dialog" : ""}${long ? "&long" : ""}${lookup ? "&lookup" : ""}`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -101,7 +103,8 @@ const names = (page: Page) =>
       ),
     );
 const row = (page: Page, name: string) => page.getByRole("option").filter({ hasText: name });
-const input = (page: Page) => page.locator(".k2-picker input, [data-k2-part=Select] input, [data-tags] input").first();
+const input = (page: Page) =>
+  page.locator(".k2-picker input, [data-k2-part=Select] input, .k2-lookup-search > input, [data-tags] input").first();
 /** The page's clock moves on, and nothing else happens. */
 const pass = (page: Page, ms: number) =>
   page.evaluate((by) => {
@@ -151,7 +154,7 @@ const middle = async (target: Locator): Promise<Point> => {
 const enter = async (page: Page, part: Part) => {
   if (part === "picker") await page.getByRole("button", { name: /Team/ }).click();
   else if (part === "eight") await page.locator("[data-k2-part=Select]").click();
-  else await input(page).click();
+  else if (part !== "lookup" && part !== "one") await input(page).click();
   if (part !== "closing") await page.getByRole("option").first().waitFor();
   await settled(page);
 };
@@ -182,8 +185,8 @@ const ask = async (page: Page, text: string) => {
   await page.waitForFunction((words) => window.__pressAnswers.some(({ query }) => query === words), text);
 };
 
-const MANY = ["select", "options", "picker", "tags"] as const satisfies Part[];
-const SEARCHING = [...MANY, "closing"] as const satisfies Part[];
+const MANY = ["select", "options", "picker", "lookup", "tags"] as const satisfies Part[];
+const SEARCHING = [...MANY, "closing", "one"] as const satisfies Part[];
 const WIDTHS = [1440, 390];
 
 /** Double clicks on a row, each time with another pause, while every answer takes this long. */
@@ -206,7 +209,7 @@ const doubleClicks = (part: Part, width: number, answer: number) =>
       await wait(page, gap);
       await press(page, at, 2);
       await later(page);
-      expected = [...expected, name];
+      expected = part === "one" ? [name] : [...expected, name];
       expect({ answer, gap, chosen: await chosen(page) }).toEqual({ answer, gap, chosen: expected });
       await wait(page, answer);
     }
@@ -220,7 +223,7 @@ for (const width of WIDTHS)
     }, 60_000);
 
 for (const width of WIDTHS)
-  for (const part of MANY)
+  for (const part of [...MANY, "one"] as const)
     test(`${part}, ${width} px: a double click in the first page takes its row once, and a later press takes it out`, async () => {
       await withPage({ part, width }, async (page) => {
         await enter(page, part);
@@ -232,8 +235,9 @@ for (const width of WIDTHS)
           await press(page, at, 2);
           await later(page);
           expect({ gap, last: (await chosen(page)).at(-1) }).toEqual({ gap, last: name });
-          expect(await chosen(page)).toHaveLength(turn + 1);
+          expect(await chosen(page)).toHaveLength(part === "one" ? 1 : turn + 1);
         }
+        if (part === "one") return;
         const last = (await chosen(page)).at(-1)!;
         await settled(page);
         await press(page, await middle(row(page, last)));
@@ -339,6 +343,26 @@ for (const width of WIDTHS)
     }, 30_000);
 
 for (const width of WIDTHS)
+  test(`lookup, ${width} px: a press right after an answer takes the result, also where a chosen person stood`, async () => {
+    await withPage({ part: "lookup", width, chosen: ["Ada Albers"] }, async (page) => {
+      await enter(page, "lookup");
+      await page.evaluate(() => {
+        window.__hold = true;
+      });
+      await ask(page, "ada");
+      await giveAll(page);
+      await pass(page, READ);
+      const first = (await names(page))[1]!;
+      await press(page, await middle(row(page, first)));
+      await ask(page, "clara conrad");
+      await giveAll(page);
+      expect(await names(page)).toEqual(["Ada Albers", first, "Clara Conrad"]);
+      await press(page, await middle(row(page, "Clara Conrad")));
+      expect(await chosen(page)).toEqual(["Ada Albers", first, "Clara Conrad"]);
+    });
+  }, 30_000);
+
+for (const width of WIDTHS)
   for (const part of ["select", "picker"] as const)
     test(`${part}, ${width} px: rows that come back when the text is emptied are taken at once`, async () => {
       await withPage({ part, width }, async (page) => {
@@ -363,12 +387,14 @@ const seeded = (seed: number) => () => {
   return seed / 2147483648;
 };
 /**
- * The last field of a long form: its list stands above it. A Picker opens beside its button, which stands in the middle so that the rows have room.
+ * The last field of a long form: its list stands above it. A `Lookup` has its list in the form itself, and a Picker opens
+ * beside its button, which stands in the middle so that the rows have room.
  */
 const atTheEnd = async (page: Page, part: Part) => {
   if (part === "picker") await page.getByRole("button", { name: /Team/ }).evaluate((field) => field.scrollIntoView({ block: "center" }));
   else await input(page).evaluate((field) => field.scrollIntoView({ block: "end" }));
   await enter(page, part);
+  if (part === "lookup" || part === "one") await page.getByRole("option").nth(5).scrollIntoViewIfNeeded();
   await settled(page);
 };
 
@@ -483,6 +509,7 @@ for (const part of MANY)
     await withPage({ part }, async (page) => {
       await enter(page, part);
       const first = (await names(page)).slice(0, 6);
+      if (part === "lookup") await input(page).focus();
       for (let turn = 1; turn <= 5; turn += 1) {
         await page.keyboard.press("ArrowDown");
         await page.waitForTimeout(60);
@@ -501,6 +528,7 @@ for (const part of MANY)
     await withPage({ part }, async (page) => {
       await enter(page, part);
       await search(page, "ada");
+      if (part === "lookup") await input(page).focus();
       await page.evaluate(() => {
         window.__ms = 400;
       });
@@ -529,8 +557,8 @@ for (const part of MANY)
 
 // The mouse marks nothing, but after a press the keys go on from the row that was pressed. Each line is what Enter changes
 // after five times the arrow down, the arrow up, Home and End, by the initials: AC is Ada Conrad, + chosen, - taken out.
-// These are the rows of `main` after a press with the mouse. Two differ there: a Picker began with the second row after
-// a search, and TagsInput had no row to take out.
+// These are the rows of `main` after a press with the mouse. Three differ there: a Picker began with the second row after
+// a search, Lookup moved a chosen row to the top at once, and TagsInput had no row to take out.
 const UNMOVED = "+AC +AE +AF +BA +BB -BA +BA -BA";
 const FROM_THE_TOP = "+AA +AB +AC +AE +AF -AE";
 const KEYS = {
@@ -554,6 +582,12 @@ const KEYS = {
     out: "+AC +AE +AF +BA +BB -BA +AA +BC",
     last: `${FROM_THE_TOP} -AA -BC`,
   },
+  lookup: {
+    first: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    search: "+CF +DF +EF +FF +GF -FF +AF +HF",
+    out: "+AC +AE +AF +BA +BB -BA +AA +BC",
+    last: `${FROM_THE_TOP} -AA -BC`,
+  },
   // a taken entry leaves this list, so the keys start with the first one that is left
   tags: {
     first: "+AA +AC +AE +AF +BA +JF . .",
@@ -566,7 +600,7 @@ const initials = (name: string) => name.replace(/(\w)\w* (\w)\w*/, "$1$2");
 
 for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as const) : (["mouse", "finger"] as const))
   for (const [part, scenes] of Object.entries(KEYS) as [keyof typeof KEYS, (typeof KEYS)[keyof typeof KEYS]][])
-    test(`${part}, ${hand}: after a press nothing is marked, and the keys go on from the pressed row`, async () => {
+    test(`${part}, ${hand}: after a press the keys go on from the pressed row`, async () => {
       await Promise.all(
         (["first", "search", "out", "last"] as const).map((scene) =>
           withPage({ part, touch: hand === "finger", pen: hand === "pen" }, async (page) => {
@@ -587,7 +621,8 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
             // the first page is there again
             await wait(page, 60);
             await settled(page);
-            if (!(part === "eight" && scene === "search")) {
+            // nothing is marked, so Enter alone takes nobody; in Lookup the focus itself is on the pressed row
+            if (part !== "lookup" && !(part === "eight" && scene === "search")) {
               await page.keyboard.press("Enter");
               expect({ scene, enter: await chosen(page) }).toEqual({ scene, enter: before });
             }
@@ -611,6 +646,40 @@ for (const hand of browserName === "chromium" ? (["mouse", "finger", "pen"] as c
         ),
       );
     }, 30_000);
+
+// What every key does on every kind of row of a Lookup stands in lookup-keys.browser.test.ts, whose events come from the
+// page. Here are a few of those lines with the real keys of a browser and a real press: then these are chosen, and the
+// focus is there ("" is the search). "held" is the arrow down that repeats.
+const REAL_KEYS = [
+  [["Ben Conrad"], "Ben Brandt", "press ArrowDown Enter ArrowDown Enter ArrowDown Enter", "AA AB AC BB", "AC"],
+  [["Ben Conrad"], "Ben Brandt", "press held Enter", "BA BB", "BA"],
+  [["Ben Conrad"], "Ben Brandt", "press Shift+ArrowDown Shift+ArrowDown", "BB", "BB"],
+  [["Ben Conrad"], "Ben Brandt", "press Control+ArrowDown", "BB", "AA"],
+  [["Ben Brandt", "Ben Conrad"], "Ben Albers", "press ArrowDown Enter", "AA BA", "AA"],
+  [["Ben Brandt", "Ben Conrad"], "Ben Conrad", "press ArrowDown Enter", "AA", "AA"],
+  [["Ada Albers"], "Ada Brandt", "press ArrowUp", "AB", ""],
+  [["Ada Conrad"], "Ada Brandt", "press ArrowDown Enter", "AB AE", "AE"],
+  [[], "Ben Albers", "press Shift+ArrowDown Shift+ArrowDown Shift+ArrowDown Shift+ArrowUp", "BA BB", "BB"],
+  [[], "Ben Conrad", "press ArrowDown Shift+ArrowDown", "AA AB BC", "AB"],
+] as const;
+for (const [away, from, keys, people, at] of REAL_KEYS)
+  test(`lookup${away.length ? ` where nobody can choose ${away.map(initials).join(" ")}` : ""}, ${from}: ${keys}`, async () => {
+    await withPage({ part: "lookup", away }, async (page) => {
+      for (const key of keys.split(" ")) {
+        if (key === "press") {
+          await row(page, from).scrollIntoViewIfNeeded();
+          await settled(page);
+          await press(page, await middle(row(page, from)));
+        } else if (key === "held") {
+          for (let turn = 1; turn <= 10; turn += 1) await page.keyboard.down("ArrowDown");
+          await page.keyboard.up("ArrowDown");
+        } else await page.keyboard.press(key);
+      }
+      await settled(page);
+      const focus = await page.evaluate(() => document.activeElement?.textContent ?? "");
+      expect([(await chosen(page)).map(initials).sort().join(" "), initials(focus).slice(0, 2)]).toEqual([people, at]);
+    });
+  });
 
 for (const part of ["picker", "tags"] as const)
   test(`${part}: Shift held down, which repeats, changes nothing between the two presses of a double click`, async () => {
@@ -792,7 +861,7 @@ test("tags: a name typed again at once and taken with Enter stays chosen", async
   });
 }, 30_000);
 
-for (const part of ["select", "picker"] as const)
+for (const part of ["select", "picker", "lookup", "one"] as const)
   test(`${part}: while the main button is down the list keeps its rows, and the press takes the row it began on`, async () => {
     await withPage({ part }, async (page) => {
       await enter(page, part);
@@ -821,7 +890,7 @@ for (const part of ["select", "picker"] as const)
             () => document.querySelector('[role="option"][aria-selected="false"]')?.textContent?.includes("Clara"),
             undefined,
             {
-              timeout: end === at && button === "left" ? 1 : 5000,
+              timeout: end === at && button === "left" && part !== "lookup" && part !== "one" ? 1 : 5000,
             },
           )
           .catch(() => undefined);
@@ -1038,6 +1107,24 @@ for (const dark of [false, true])
       });
     }, 30_000);
 
+test("lookup: Enter in the search takes nobody, and the arrows ring the row that it takes", async () => {
+  for (const dark of [false, true])
+    await withPage({ part: "lookup", dark }, async (page) => {
+      await search(page, "clara");
+      const at = await middle(row(page, "Clara Conrad"));
+      await page.mouse.move(at.x, at.y);
+      await page.keyboard.press("Enter");
+      expect(await chosen(page)).toEqual([]);
+      await page.keyboard.press("ArrowDown");
+      expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Clara Albers");
+      await settled(page);
+      expect(await page.evaluate(() => getComputedStyle(document.activeElement!).boxShadow)).not.toBe("none");
+      await shot(page, `enter-lookup${dark ? "-dark" : ""}`);
+      await page.keyboard.press("Enter");
+      expect(await chosen(page)).toEqual(["Clara Albers"]);
+    });
+}, 30_000);
+
 /** The rows of a field's own list, and those of the `Lookup` below it that nothing covers, each with a point on it. */
 const listed = (page: Page, name: string) => page.locator(".k2-menu, .k2-picker").getByRole("option").filter({ hasText: name });
 const guests = (page: Page) =>
@@ -1051,8 +1138,8 @@ const guests = (page: Page) =>
   );
 const looked = (page: Page) => page.evaluate(() => [...window.__looked]);
 
-// `Lookup` is not one of these fields: its rows take every press, also right after one in another field, whose list still
-// lies on the page or closes with it. On a phone the Picker lies over the whole page, so nobody reaches a Lookup from it.
+// Two lists on one page: the rows of a `Lookup` take the presses on them, also right after one in another field, whose list
+// still lies on the page or closes with it. On a phone the Picker lies over the whole page, so nobody reaches a Lookup from it.
 for (const width of WIDTHS)
   for (const part of width === 390 ? (["select", "closing"] as const) : (["select", "closing", "picker"] as const))
     test(`${part}, ${width} px: beside a Lookup a double click takes its row once, and quick presses in the Lookup take theirs`, async () => {

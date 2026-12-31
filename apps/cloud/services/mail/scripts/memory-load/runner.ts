@@ -1,8 +1,10 @@
 import { heapStats } from "bun:jsc";
+import { once } from "node:events";
 import { appendFileSync, createReadStream } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
 import { redis, sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { z } from "zod";
@@ -280,6 +282,35 @@ export async function run(options: Options): Promise<void> {
           stream.destroy();
         }
       }
+    };
+    // No text comes first here: every message counts with its whole source.
+    imapSmtpConnector.fetchMessageEnds = async () => null;
+    // A server does not write the beginning again for every piece, so the source stays open between two pieces.
+    const openSources = new Map<string, { stream: Readable; offset: number }>();
+    imapSmtpConnector.fetchSourcePiece = async (config, path, request, abort) => {
+      check();
+      const f = lookup(config.username, path).find((f) => f.uid === request.uid);
+      if (!f) throw new Error(`Unknown simulated source ${path}/${request.uid}`);
+      const key = `${config.username}/${path}/${request.uid}`;
+      const open = openSources.get(key);
+      openSources.delete(key);
+      if (request.start > 0 && open?.offset !== request.start) throw new Error(`Simulated source ${key} is not read in order`);
+      if (request.start === 0) open?.stream.destroy();
+      const stream = request.start > 0 && open ? open.stream : sourceStream(f, signal);
+      // The end of the run closes a source that waits for its next piece.
+      if (request.start === 0) stream.on("error", () => undefined);
+      const bytes = Buffer.allocUnsafeSlow(Math.min(request.maxBytes, f.size - request.start));
+      let filled = 0;
+      while (filled < bytes.length) {
+        abort?.throwIfAborted();
+        const chunk: Buffer | null = stream.read(Math.min(64 * 1024, bytes.length - filled));
+        if (chunk) filled += chunk.copy(bytes, filled);
+        else await once(stream, "readable", { signal: abort });
+      }
+      const offset = request.start + filled;
+      if (offset < f.size) openSources.set(key, { stream, offset });
+      else stream.destroy();
+      return { bytes, size: f.size };
     };
     const uid = `memory-${crypto.randomUUID()}`;
     const [userRow] = await sql<

@@ -17979,9 +17979,10 @@
   -webkit-user-select: text;
   user-select: text;
 }
-/* pdf.js wraps tagged text in `markedContent` spans, named here by their attribute: v2 names only its own classes */
+/* pdf.js wraps tagged text in `markedContent` spans, named here by their attribute: v2 names only its own classes. The
+   attribute stands only on the styled span: before a space, each class that changes would style every span below it. */
 .k2-ui .k2-lightbox-pdf-text > :not([class~="markedContent"]),
-.k2-ui .k2-lightbox-pdf-text [class~="markedContent"] span:not([class~="markedContent"]) {
+.k2-ui .k2-lightbox-pdf-text span:not([class~="markedContent"]) {
   z-index: 1;
   font-size: calc(var(--k2-lightbox-pdf-scale) * var(--font-height, 0px));
   transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(var(--k2-lightbox-pdf-unscale));
@@ -24063,7 +24064,7 @@
     background: var(--k2-n100);
   }
 }
-.k2-ui .k2-opt:focus-visible {
+.k2-ui :is(.k2-opt:focus-visible, .k2-lookup .k2-opt:focus) {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-blue);
 }
