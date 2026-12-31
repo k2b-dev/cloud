@@ -67,7 +67,7 @@ const currentProgram = async (sent: ServiceAccountRequestActor, db: SQL): Promis
     // Of the limit when it was sent and the one the key has now, the lower counts.
     ...(unscoped && !limit ? { unscoped } : {}),
     scopes: !limit ? stored.scopes : unscoped ? limit : stored.scopes.filter((scope) => limit.includes(scope)),
-    serviceAccount: { ...account, id: stored.serviceAccount.id },
+    serviceAccount: account,
     delegatedUser: await currentPerson(person, db),
   };
 };

@@ -152,6 +152,28 @@ suiteFor(
       expect(await start(chat)).toHaveLength(1);
     });
 
+    test("a key that has another account now names this account, while its message waits and afterwards", async () => {
+      const created = await serviceAccounts.createUserDelegated({ name: "Server", delegatedUserId: owner });
+      if (!created.ok) throw new Error(created.error.message);
+      const moved = created.data;
+      const chat = await newChat();
+      await add(chat, form);
+      const move = (id: string) =>
+        sql`UPDATE auth.service_account_credentials SET service_account_id = ${id}::uuid WHERE id = ${key}::uuid`;
+      await move(moved.id);
+      try {
+        expect(await listQueuedMessages(chat.id, { userId: owner })).toMatchObject([{ origin: { id: moved.id, name: "Server" } }]);
+        expect(await start(chat)).toMatchObject([
+          {
+            actor: { serviceAccount: { id: moved.id, name: "Server" }, credentialId: key },
+            writerOrigin: { kind: "automation", id: moved.id },
+          },
+        ]);
+      } finally {
+        await move(account.id);
+      }
+    });
+
     test("the usage limit of the person counts", async () => {
       const chat = await newChat();
       const id = await add(chat, form);

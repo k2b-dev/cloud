@@ -296,7 +296,17 @@ databaseSuite()("messages and answers across the changeover to one account for e
       ["a browser", "browser", { kind: "user", user: { id: anna } }],
       ["the Cloud app", "app", { kind: "user", sessionKind: "app", user: { id: anna } }],
       ["a program with every right of its person", "program", { ...account, scopes: [], unscoped: true, credentialId: uuid(LAPTOP, 1) }],
-      ["a program whose key got an account of its own", "moved", { ...account, scopes: [], unscoped: true, credentialId: uuid(SERVER, 1) }],
+      [
+        "a program whose key got an account of its own",
+        "moved",
+        {
+          ...account,
+          serviceAccount: { id: expect.not.stringMatching(uuid(ACCOUNT, people.anna)), name: `Key ${SERVER}`, access: "owner" },
+          scopes: [],
+          unscoped: true,
+          credentialId: uuid(SERVER, 1),
+        },
+      ],
       ["an OAuth sign-in with two scopes", "oauth", { kind: "user", oauthScopes: ["read", "write"], user: { id: anna } }],
       ["an OAuth sign-in with read only", "readOnly", { kind: "user", oauthScopes: ["read"], user: { id: anna } }],
       ["an OAuth client with an account", "client", { kind: "service_account", scopes: ["read", "write"], oauthClientId: "client-fay" }],
@@ -312,7 +322,13 @@ databaseSuite()("messages and answers across the changeover to one account for e
         expect(answer!.config).toMatchObject({ input: text, actor: sender });
         const actor = answer!.config!.actor!;
         // The one who queued it was no administrator or came through the app, except in the browser.
-        if (actor.kind === "service_account") expect(actor.unscoped).toBe(name === "client" ? undefined : true);
+        if (actor.kind === "service_account") {
+          expect(actor.unscoped).toBe(name === "client" ? undefined : true);
+          // The message names the account that the answer runs as, before and after it starts.
+          const { id, name: shown } = actor.serviceAccount;
+          expect(listed.map((message) => message.origin)).toMatchObject(listed.map(() => ({ kind: "automation", id, name: shown })));
+          expect(answer!.config).toMatchObject({ writerOrigin: { kind: "automation", id } });
+        }
         const files = await sql<{ bytes: Uint8Array }[]>`SELECT bytes FROM ai.turn_files WHERE turn_id = ${answer!.turnId}::uuid`;
         expect(files.map((file) => new TextDecoder().decode(file.bytes))).toEqual(index === 0 ? ["before"] : []);
         await answered(answer!.turnId);

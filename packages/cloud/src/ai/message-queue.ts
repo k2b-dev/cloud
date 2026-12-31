@@ -79,6 +79,10 @@ const writtenByProgram = (db: SQL) => db`(q.origin->>'id' IS NOT DISTINCT FROM q
 const isAutomation = (db: SQL) => db`(q.automation_source IS NOT NULL AND (q.status='failed' OR NOT ${writtenByProgram(db)}))`;
 /** The source of a row `q` that could not start: only automation keeps one, so what a program wrote for its person waits for the person. */
 const sourceOfFailed = (db: SQL) => db`CASE WHEN ${isAutomation(db)} THEN q.automation_source END`;
+/** Who wrote the row `q`. A program is named by the account that its key has now, because a key can move to an account of its own. */
+const currentOrigin = (db: SQL) => db`CASE WHEN ${writtenByProgram(db)} THEN jsonb_set(q.origin, '{id}', COALESCE(
+  (SELECT to_jsonb(sent_with.service_account_id) FROM auth.service_account_credentials sent_with
+    WHERE sent_with.id = (q.submission#>>'{runConfig,actor,credentialId}')::uuid), q.origin->'id')) ELSE q.origin END`;
 
 const originForQueueActor = (
   actor: Submission["runConfig"]["actor"],
@@ -212,7 +216,7 @@ export const listQueuedMessages = async (
       send_requested_at: Date | null;
     }[]
   >`
-    SELECT id, content, error, status, origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages
+    SELECT id, content, error, status, ${currentOrigin(sql)} AS origin, author_user_id, created_at, send_requested_at FROM ai.queued_messages q
     WHERE conversation_id = ${conversationId}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL)) ORDER BY position`;
   const origins = await projectAiMessageOrigins(
     rows.map((row) => row.origin),
@@ -671,7 +675,7 @@ export const drainQueuedMessages = async (
               interruption_steps: InterruptedStep[] | null;
             }[]
           >`
-          SELECT id,submission,revision::text,send_requested_at,status,error,${isAutomation(tx)} AS automated,quota_checked_at,created_at,origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages q
+          SELECT id,submission,revision::text,send_requested_at,status,error,${isAutomation(tx)} AS automated,quota_checked_at,created_at,${currentOrigin(tx)} AS origin,interrupted_turn_id,interruption_steps FROM ai.queued_messages q
           WHERE conversation_id=${chat.conversation_id}::uuid AND (status='pending' OR (status='failed' AND automation_source IS NULL))
           ORDER BY send_requested_at NULLS LAST, position LIMIT 1 FOR UPDATE`;
           if (!row || (row.status === "failed" && !isAiQueueRetryableError(row.error))) return null;
@@ -743,7 +747,8 @@ export const drainQueuedMessages = async (
               }
               // Keep the admitted source restriction, quotes, trigger, send receipt and Code reservation metadata.
               input = { ...input, runConfig: { ...input.runConfig, writerOrigin: row.origin, systemPrompt } };
-              await attempt`UPDATE ai.queued_messages SET submission=(${JSON.stringify(input)}::text)::jsonb WHERE id=${row.id}::uuid`;
+              await attempt`UPDATE ai.queued_messages SET submission=(${JSON.stringify(input)}::text)::jsonb,
+                origin=(${JSON.stringify(row.origin)}::text)::jsonb WHERE id=${row.id}::uuid`;
               input = { ...input, queuedMessageId: row.id, queuedMessageRevision: row.revision };
               const quotaSubject = input.runConfig.accessSubject ?? aiChatAccessSubject(input.runConfig.actor);
               if (isAssistantChatTurn(input.runConfig) && quotaSubject)
