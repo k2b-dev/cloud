@@ -209,6 +209,9 @@ A mailbox manager can share these access levels:
 | **View assigned only** | Read and comment only on conversations assigned to that account |
 | **Edit assigned only** | View assigned conversations, reply, forward, schedule, move, tag, summarize, snooze, and finish them |
 
+For every change, even an internal note, a program also needs a sign-in that may
+write.
+
 A mailbox always keeps at least one administrator with an active account: a
 person who is neither locked nor expired, an active service account of the
 organization, or a group with such a member. Mail refuses to remove or lower the

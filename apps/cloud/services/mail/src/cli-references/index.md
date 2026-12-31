@@ -89,7 +89,7 @@ cld mail view set Support --large columns
 cld mail view set Support --large split --phone detailed
 ```
 
-Choices belong to the current person and mailbox. Read access, including assigned-only access, is enough. Large screens accept `auto` (columns until reading, then list + reader), `columns`, or `split`. Phones accept `compact` or `detailed`. An omitted flag keeps that device class unchanged; `set` requires at least one flag. With no stored choice, the defaults are `auto` and `compact`. JSON output is `{ "large": "auto", "phone": "compact" }`.
+Choices belong to the current person and mailbox. `read` on the mailbox, also for assigned conversations only, is enough; `set` also needs a sign-in that may write. Large screens accept `auto` (columns until reading, then list + reader), `columns`, or `split`. Phones accept `compact` or `detailed`. An omitted flag keeps that device class unchanged; `set` requires at least one flag. With no stored choice, the defaults are `auto` and `compact`. JSON output is `{ "large": "auto", "phone": "compact" }`.
 
 The API exposes the same preference through `GET` and `PATCH /api/mail/mailboxes/:mailboxId/view`. A small refresh read, `GET /api/mail/mailboxes/:mailboxId/done-today`, returns `{ "doneToday": 0, "doneByAutomation": 0 }` for the caller's visible conversations. The Core time zone defines today, with Europe/Berlin as fallback. Each conversation counts once; its latest transition to done today determines the automation attribution. Reopening does not remove it from today's count.
 
@@ -275,6 +275,9 @@ Mailbox access uses the same direct permission model as the Mail settings UI:
 - `write` can also change and send mail.
 - `admin` can configure the mailbox, providers, access, and references.
 
+This is the access at the mailbox. Every change also needs a sign-in that may
+write, even an internal comment.
+
 A grant's scope is `mailbox` (the default) or `assigned`. Assigned grants are
 available to people, groups, and service accounts with `read` or `write`; `ls` and `access list`
 show the scope. With assigned `write`, a principal can act on its currently
@@ -282,10 +285,11 @@ assigned conversations, reply or forward, manage those drafts and attachments,
 and send or schedule them. Assigned `read` permits comments on those conversations.
 
 Personal reminders and presence are only for people, and for a program with all
-rights of a person. For them, `read` is enough for reminders and viewing presence;
-composing presence requires `write`. A service account with rights of its own is
-refused at every level: reminders answer `ONLY_FOR_PEOPLE`, and presence answers
-`403`.
+rights of a person. `read` on the mailbox is enough for reminders and for seeing
+who else is there. Setting or cancelling a reminder also needs a sign-in that may
+write. Composing presence needs `write` on the mailbox and a sign-in that may
+write. A service account with rights of its own can use neither, whatever its
+access.
 
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
