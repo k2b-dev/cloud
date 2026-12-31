@@ -4964,12 +4964,15 @@
   --k2-table-clip: var(--k2-column-flows) clip;
   --k2-table-follows: initial;
 }
-/* a table in the details of a row keeps its headings below those of the table around it */
+/* A table in the details of a row keeps its headings below those of the table around it. While that one has a scroll area
+   of its own, nothing of the column sticks in there: `--k2-table-top` stands for the column's values then. */
 .k2-ui .k2-table > tbody > tr[data-detail] {
-  --k2-table-below: calc(var(--k2-table-offset, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+  --k2-table-below-pad: var(--k2-table-top, var(--k2-table-pad, 0px));
+  --k2-table-below: calc(var(--k2-table-top, var(--k2-table-offset, 0px)) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
 }
 .k2-ui .k2-table > tbody > tr[data-detail] > td {
   --k2-table-offset: var(--k2-table-below);
+  --k2-table-pad: var(--k2-table-below-pad);
   --k2-table-around: var(--k2-table-cover);
   --k2-table-head: initial;
   --k2-table-group: 0px;

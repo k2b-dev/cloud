@@ -43,8 +43,17 @@ export type HeadingsPlace =
   | "away"
   | "away detail"
   | "head area";
-export type HeadingsKind = "plain" | "long" | "groups" | "long groups" | "tree" | "sticky" | "details" | "phone groups";
-export type HeadingsScene = { place: HeadingsPlace; kind?: HeadingsKind; wide?: boolean; two?: boolean; rows?: number };
+export type HeadingsKind = "plain" | "long" | "groups" | "long groups" | "tree" | "sticky" | "details" | "group details" | "phone groups";
+/** `open`: the row whose details are open; `inner`: the table in them is wider than the window. */
+export type HeadingsScene = {
+  place: HeadingsPlace;
+  kind?: HeadingsKind;
+  wide?: boolean;
+  two?: boolean;
+  rows?: number;
+  open?: string;
+  inner?: "wide";
+};
 
 type Order = { id: string; customer: string; amount: string; lines?: Order[] };
 const customers = ["Northwind Studio", "Blue Harbor Books", "Maple and Stone"];
@@ -87,7 +96,7 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
       virtual={long() ? {} : undefined}
       sticky={kind() === "sticky"}
       phone={kind() === "phone groups" ? (row) => ({ lines: [row.customer, row.id] }) : undefined}
-      group={kind().endsWith("groups") ? group : undefined}
+      group={kind().endsWith("groups") || kind() === "group details" ? group : undefined}
       tree={
         kind() === "tree"
           ? {
@@ -99,9 +108,9 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
           : undefined
       }
       expand={
-        kind() === "details"
+        kind().endsWith("details")
           ? {
-              open: "A-102",
+              open: props.scene.open ?? "A-102",
               onOpenChange: () => {},
               content: () => (
                 <Table
@@ -109,7 +118,7 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
                   rows={orders(30)}
                   rowKey={(row) => row.id}
                   open={(row) => ({ href: `#part-${row.id}` })}
-                  columns={columns(false)}
+                  columns={columns(props.scene.inner === "wide")}
                 />
               ),
             }

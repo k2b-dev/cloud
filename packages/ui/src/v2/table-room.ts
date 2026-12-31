@@ -39,8 +39,10 @@ const measure = (places: Iterable<HTMLElement>) => {
   for (const { place, follows, groups, canvas, area } of found) {
     // the drawing cuts the same without being a scroll area, which would take the headings along
     if (canvas) Object.assign(canvas.style, { display: "flow-root", overflow: "clip" });
-    // the column's bars do not stick in an application's own scroll area, so the headings start at its top, inside its padding
-    if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main, .k2-table-scroll")) {
+    // the column's bars do not stick in an application's own scroll area, so the headings start at its top, inside its padding;
+    // a table in the details of a row in there stands below the headings of the table around it, which has these values
+    const around = place.parentElement?.closest(".k2-table-scroll");
+    if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main") && !(around && area.contains(around))) {
       place.style.setProperty("--k2-table-offset", "0px");
       place.style.setProperty("--k2-table-pad", getComputedStyle(area).paddingTop);
     }

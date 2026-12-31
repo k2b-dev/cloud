@@ -37,7 +37,9 @@ afterAll(async () => {
 
 type Options = { width: number; height?: number; live?: "island" | "attach" | "no script"; dir?: "rtl"; timelines?: false };
 const name = (scene: HeadingsScene) =>
-  [scene.wide && "wide", scene.kind ?? "plain", scene.two && "two", "in", scene.place].filter(Boolean).join(" ");
+  [scene.wide && "wide", scene.kind ?? "plain", scene.open && `of ${scene.open}`, scene.inner, scene.two && "two", "in", scene.place]
+    .filter(Boolean)
+    .join(" ");
 
 const withPage = async (scene: HeadingsScene, options: Options, run: (page: Page) => Promise<void>) => {
   // a phone and a window at 200 % have two pixels where a wide window has one
@@ -257,6 +259,10 @@ const scenes: HeadingsScene[] = [
   { place: "section", kind: "tree" },
   { place: "wrapper", kind: "sticky" },
   { place: "wrapper", kind: "details" },
+  { place: "head wrapper", kind: "details", open: "A-100" },
+  { place: "wrapper", kind: "details", open: "A-100", inner: "wide" },
+  { place: "away", kind: "details", open: "A-100", inner: "wide" },
+  { place: "padded area", kind: "details", open: "A-100" },
   { place: "wrapper", two: true, rows: 40 },
   { place: "area" },
   { place: "padded area" },
@@ -420,6 +426,38 @@ for (const scene of [
       }
       expect(new Set(seen).size).toBe(9);
     }));
+
+// The table in the details of the first row stands as near to the outer headings as one can. While the outer table is wider
+// than its place, the headings of the inner one go with it (a known limit): they start it and cover none of its rows.
+for (const width of [1440, 390])
+  for (const scene of [
+    { place: "head wrapper", kind: "details" },
+    { place: "head wrapper", kind: "group details" },
+    { place: "head wrapper", kind: "details", inner: "wide" },
+    { place: "section", kind: "details", inner: "wide" },
+    { place: "center", kind: "details", inner: "wide" },
+    { place: "away", kind: "details" },
+    { place: "away", kind: "details", inner: "wide" },
+    { place: "padded area", kind: "details" },
+    { place: "head area", kind: "details" },
+    { place: "split wrapper", kind: "group details" },
+  ] satisfies HeadingsScene[])
+    test(`${width} px: ${scene.inner ? "a wide table" : "a table"} in the first row's details of a wide one starts with its headings: ${name(scene)}`, () =>
+      withPage({ ...scene, open: "A-100", wide: true }, { width }, async (page) => {
+        await helpers(page);
+        const inner = () =>
+          page.evaluate(() => {
+            const table = document.querySelector<HTMLTableElement>('tr[data-detail] table[aria-label="Parts"]')!;
+            const head = table.tHead!.getBoundingClientRect();
+            const row = table.querySelector("tbody > tr")!.getBoundingClientRect();
+            return [head.top - table.getBoundingClientRect().top, row.top - head.bottom].map((px) => Math.abs(Math.round(px * 10) / 10));
+          });
+        expect(await inner()).toEqual([0, 0]);
+        for (const by of [-20, 60, 120, 200, 400]) {
+          await scroll(page, by);
+          expect({ by, inner: await inner() }).toEqual({ by, inner: [0, 0] });
+        }
+      }));
 
 const styleOf = (page: Page, selector: string, property: string) =>
   page
