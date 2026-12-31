@@ -14,6 +14,7 @@ import {
   Inline,
   Input,
   List,
+  Loading,
   Pane,
   RecordHead,
   Row,
@@ -23,7 +24,7 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import type { ListQueryState } from "@k2b/ui/v2/list-query";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { outcomeChip } from "./AccountHistory";
 import AccountWorkspace, { useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
@@ -49,7 +50,15 @@ export type ActivityScreenProps = {
   waiting?: number;
   /** What the tab of the address shows: the open approvals, the entries of a page, or that they could not be read. */
   content:
-    | { kind: ActivityKind; failed: true; rows: [] }
+    | {
+        kind: ActivityKind;
+        failed: true;
+        rows: [];
+        /** What the address asked for beside its filters, so every link of the page keeps it. */
+        page: number;
+        app?: string;
+        all: boolean;
+      }
     | { kind: "open"; failed?: undefined; app?: string; approvals: ApprovalPage; all: boolean; rows: ActivityItem[] }
     | {
         kind: Exclude<ActivityKind, "open">;
@@ -85,7 +94,11 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   const settled = (id: string) => setHandled((previous) => new Set(previous).add(id));
   const left = (count: number) => Math.max(0, count - handled().size);
   const waiting = () => (props.waiting === undefined ? undefined : left(props.waiting));
-  const params = (page = entries()?.page ?? 1) => activityParams(t(), kind, state(), page, open()?.app);
+  /** The full list of the approvals, whether or not it could be read. */
+  const all = () => props.content.kind === "open" && props.content.all;
+  const app = () => (props.content.kind === "open" ? props.content.app : undefined);
+  const page = () => (kind !== "open" && "page" in props.content ? props.content.page : 1);
+  const params = (wanted = page()) => activityParams(t(), kind, state(), wanted, app());
   // One place per list: opening an entry keeps it, another page, filter or tab starts at the top.
   const scrollKey = `account-activity?${params()}`;
   const link = (options: { entry?: string; all?: boolean; page?: number; find?: string } = {}) => {
@@ -174,6 +187,21 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   const Nothing = () => (
     <Empty illustration={<Illustration name={nothing().illustration} />} text={nothing().text} inlineAction={nothing().inlineAction} />
   );
+  /** Trying again loads exactly the address that failed. */
+  const Unread = () => (
+    <Failed text={t().activityLoadFailed} onRetry={() => void go(`${location.pathname}${location.search}`, { replace: true })} />
+  );
+  /** What stands in place of the approvals: they load, they could not be read, or there are none. */
+  const NoApprovals = () => (
+    <Switch fallback={<Nothing />}>
+      <Match when={loading()}>
+        <Loading rows={3} lines={2} lead="mark" time />
+      </Match>
+      <Match when={props.content.failed}>
+        <Unread />
+      </Match>
+    </Switch>
+  );
   const Search = () => (
     <Input
       type="search"
@@ -233,10 +261,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   /** The second line on the phone: where it came from, and its state unless all went well. */
   const phoneLine = (row: ActivityItem) => (row.outcome && !row.outcome.tone ? `${row.source} · ${row.outcome.label}` : row.source);
   const Entries = () => (
-    <Show
-      when={!props.content.failed || loading()}
-      fallback={<Failed text={t().activityLoadFailed} onRetry={() => void go(link({ entry: props.entry }), { replace: true })} />}
-    >
+    <Show when={!props.content.failed || loading()} fallback={<Unread />}>
       <Show when={rows().length || loading()} fallback={<Nothing />}>
         <Table
           label={kind === "deliveries" ? t().notifications : t().historyLabel}
@@ -289,9 +314,14 @@ export default function ActivityScreen(props: ActivityScreenProps) {
   );
   const CloseDetails = () => <Button variant="ghost" icon="x" label={t().closeDetails} href={link()} closes />;
   return (
-    <AccountWorkspace user={props.user} place="activity" detail={!open()?.all && !!(selected() || props.entry)} waiting={waiting()}>
+    <AccountWorkspace
+      user={props.user}
+      place="activity"
+      detail={!all() && !props.content.failed && !!(selected() || props.entry)}
+      waiting={waiting()}
+    >
       <Show
-        when={open()?.all && open()}
+        when={all()}
         fallback={
           <Pane.Split>
             <Pane
@@ -369,33 +399,26 @@ export default function ActivityScreen(props: ActivityScreenProps) {
               }
             >
               <Show when={kind === "open"} fallback={<Entries />}>
-                <Show
-                  when={!props.content.failed || loading()}
-                  fallback={
-                    <Failed text={t().activityLoadFailed} onRetry={() => void go(link({ entry: props.entry }), { replace: true })} />
-                  }
-                >
-                  <Show when={rows().length} fallback={<Nothing />}>
-                    <For each={days()}>
-                      {([day, items]) => (
-                        <Section title={day}>
-                          <List label={day}>
-                            <For each={items}>
-                              {(row) => (
-                                <Row
-                                  mark={{ icon: row.icon, color: row.color }}
-                                  lines={[row.title, [row.source, handled().has(row.id) ? t().doneReview : row.outcome?.label].join(" · ")]}
-                                  current={row.id === selected()?.id}
-                                  time={row.time}
-                                  href={link({ entry: row.id })}
-                                />
-                              )}
-                            </For>
-                          </List>
-                        </Section>
-                      )}
-                    </For>
-                  </Show>
+                <Show when={rows().length} fallback={<NoApprovals />}>
+                  <For each={days()}>
+                    {([day, items]) => (
+                      <Section title={day}>
+                        <List label={day}>
+                          <For each={items}>
+                            {(row) => (
+                              <Row
+                                mark={{ icon: row.icon, color: row.color }}
+                                lines={[row.title, [row.source, handled().has(row.id) ? t().doneReview : row.outcome?.label].join(" · ")]}
+                                current={row.id === selected()?.id}
+                                time={row.time}
+                                href={link({ entry: row.id })}
+                              />
+                            )}
+                          </For>
+                        </List>
+                      </Section>
+                    )}
+                  </For>
                 </Show>
               </Show>
             </Pane>
@@ -468,7 +491,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                     {(item) => (
                       <Canvas label={t().openApprovals}>
                         <PendingApprovals
-                          app={open()?.app}
+                          app={app()}
                           initial={{ items: [item()], count: 1, nextCursor: null, elsewhere: 0 }}
                           onSettled={settled}
                         />
@@ -481,25 +504,27 @@ export default function ActivityScreen(props: ActivityScreenProps) {
           </Pane.Split>
         }
       >
-        {(all) => (
-          <Pane
-            label={t().openApprovals}
-            head={<ActivityTabs />}
-            status={
-              <Bar
-                start={
-                  <Button variant="text" icon="list" href={link()}>
-                    {t().activity}
-                  </Button>
-                }
-              />
-            }
-          >
-            <Canvas label={t().openApprovals}>
-              <PendingApprovals app={all().app} initial={all().approvals} onSettled={settled} />
-            </Canvas>
-          </Pane>
-        )}
+        <Pane
+          label={t().openApprovals}
+          head={<ActivityTabs />}
+          status={
+            <Bar
+              start={
+                <Button variant="text" icon="list" href={link()}>
+                  {t().activity}
+                </Button>
+              }
+            />
+          }
+        >
+          <Show when={open()} fallback={<NoApprovals />}>
+            {(list) => (
+              <Canvas label={t().openApprovals}>
+                <PendingApprovals app={app()} initial={list().approvals} onSettled={settled} />
+              </Canvas>
+            )}
+          </Show>
+        </Pane>
       </Show>
     </AccountWorkspace>
   );

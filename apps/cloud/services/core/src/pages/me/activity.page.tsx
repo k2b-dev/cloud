@@ -41,6 +41,7 @@ export default ssr<AuthContext>(async (c) => {
   // An unknown or malformed app filter shows every app instead of an error page.
   const app = ApprovalListQuerySchema.shape.app.safeParse(c.req.query("app")).data;
   const page = parsePositiveInt(c.req.query("page"), 1);
+  const all = c.req.query("list") === "all";
   const dateConfig = getDateConfig(c);
   const now = new Date();
   const today = dates.formatDateKey(now, dateConfig);
@@ -68,7 +69,7 @@ export default ssr<AuthContext>(async (c) => {
         kind,
         app,
         approvals,
-        all: c.req.query("list") === "all",
+        all,
         rows: approvals.items.map((item) => ({
           id: item.id,
           at: item.createdAt,
@@ -150,7 +151,7 @@ export default ssr<AuthContext>(async (c) => {
     loadContent().catch((error: unknown): ActivityScreenProps["content"] => {
       if (error instanceof HTTPException) throw error;
       log.error("Account activity could not be read", { kind, error });
-      return { kind, failed: true, rows: [] };
+      return { kind, failed: true, rows: [], page, app, all };
     }),
     kind === "open" ? undefined : countWaiting(),
   ]);

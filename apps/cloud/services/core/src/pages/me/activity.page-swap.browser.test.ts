@@ -351,7 +351,16 @@ const words = async (page: Page) => (await main(page).innerText()).replace(/\s+/
 
 describe.if(Boolean(shots))("pictures", () => {
   test("the activity in every state", async () => {
-    const scenes: { name: string; query: string; empty?: boolean; broken?: boolean; loading?: boolean; end?: boolean; dark?: boolean }[] = [
+    const scenes: {
+      name: string;
+      query: string;
+      empty?: boolean;
+      broken?: boolean;
+      loading?: boolean;
+      end?: boolean;
+      retrying?: boolean;
+      dark?: boolean;
+    }[] = [
       { name: "history", query: "?kind=sign-ins&activityDays=90" },
       { name: "history-entry", query: `?kind=sign-ins&entry=${allEvents[5]!.id}` },
       { name: "history-gone", query: "?kind=sign-ins&entry=1" },
@@ -361,6 +370,10 @@ describe.if(Boolean(shots))("pictures", () => {
       { name: "history-no-match", query: "?kind=sign-ins&find=xyz" },
       { name: "history-empty", query: "?kind=sign-ins&activityDays=7", empty: true },
       { name: "history-error", query: "?kind=sign-ins", broken: true },
+      { name: "approvals-error", query: "?app=mail", broken: true },
+      { name: "approvals-retrying", query: "?app=mail", broken: true, retrying: true },
+      { name: "approvals-all-error", query: "?list=all", broken: true },
+      { name: "history-entry-error", query: `?kind=sign-ins&entry=${allEvents[5]!.id}`, broken: true },
       { name: "history-loading", query: "?kind=sign-ins&activityDays=90", loading: true },
       { name: "notifications", query: "?kind=deliveries" },
       { name: "notifications-failed", query: "?kind=deliveries&status=failed" },
@@ -383,11 +396,18 @@ describe.if(Boolean(shots))("pictures", () => {
             await button(opened.page, texts.en.denied).click();
             await main(opened.page).locator('[aria-busy="true"]').first().waitFor({ state: "attached" });
           }
+          if (scene.retrying) {
+            gate = Promise.withResolvers();
+            await button(opened.page, "Retry").click();
+            await loadingStatus(opened.page).waitFor({ state: "attached" });
+          }
           if (scene.end) await main(opened.page).getByRole("link", { name: texts.en.older }).scrollIntoViewIfNeeded();
           await opened.page.screenshot({ path: join(shots!, `${scene.name}-${view.width}.png`) });
         } finally {
+          // the answer held back arrives before the page closes
           gate?.resolve();
           gate = undefined;
+          await opened.page.waitForFunction(() => !document.querySelector("[data-nav-pending]"));
           await opened.close();
         }
       }
@@ -675,15 +695,74 @@ for (const locale of locales)
     }
   });
 
-test("the open approvals that cannot be read say so and can be tried again", async () => {
-  broken = true;
+/** The words that say nothing is there; a page that still loads never says them. */
+const nothingThere = [texts.en.empty, texts.en.none, "No open approvals", "No matching entries", "No entry matches"];
+const loadingStatus = (page: Page) => main(page).getByRole("status").filter({ hasText: texts.en.loading }).first();
+
+for (const [tab, queries] of [
+  [
+    "History",
+    ["?kind=sign-ins&activityDays=90&page=3", "?kind=sign-ins&activityDays=90&page=2&entry=970", "?kind=sign-ins&outcome=denied"],
+  ],
+  ["Notifications", ["?kind=deliveries&page=2", "?kind=deliveries&status=failed", "?kind=deliveries&page=2&find=mail"]],
+  [
+    "Approvals",
+    ["", "?app=mail", "?list=all", "?app=mail&list=all", `?app=mail&entry=${fixture.openApprovals.items[0]!.id}`, "?find=Einladung"],
+  ],
+] as const)
+  test(`${tab}: trying again after a failure loads exactly the address that failed`, async () => {
+    const { page, errors, close } = await open("");
+    try {
+      for (const query of queries) {
+        await page.goto(`${SHELL_ORIGIN}/me/activity${query}`);
+        await alive(page);
+        const wanted = await words(page);
+        broken = true;
+        await page.reload();
+        await alive(page);
+        expect(await words(page)).toContain(texts.en.failure);
+        broken = false;
+        gate = Promise.withResolvers<void>();
+        await main(page).getByRole("button", { name: "Retry" }).click();
+        await loadingStatus(page).waitFor({ state: "attached" });
+        const meanwhile = await words(page);
+        expect(nothingThere.filter((text) => meanwhile.includes(text))).toEqual([]);
+        gate.resolve();
+        gate = undefined;
+        await main(page).getByText("could not be loaded").waitFor({ state: "detached" });
+        await arrived(page, decodeURIComponent(query));
+        expect({ query, words: await words(page) }).toEqual({ query, words: wanted });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+test("a search on a page that could not be read keeps its page and its app", async () => {
   const { page, close } = await open("");
   try {
-    expect(await words(page)).toContain(texts.en.failure);
-    broken = false;
-    await main(page).getByRole("button", { name: "Retry" }).click();
-    await rowLinks(page).first().waitFor();
-    expect(await entries(page)).toEqual(ids(approvals.items));
+    for (const [query, found] of [
+      ["?app=mail", "?app=mail&find=xyz"],
+      ["?activityDays=90&kind=sign-ins&page=3", "?activityDays=90&kind=sign-ins&page=3&find=xyz"],
+    ] as const) {
+      broken = true;
+      await page.goto(`${SHELL_ORIGIN}/me/activity${query}`);
+      await alive(page);
+      broken = false;
+      await main(page).getByRole("searchbox").fill("xyz");
+      await page.keyboard.press("Enter");
+      await arrived(page, found);
+      // the way out of the search loads; it does not go on saying that nothing matches
+      gate = Promise.withResolvers<void>();
+      await main(page).getByRole("link", { name: "clear the search" }).click();
+      await loadingStatus(page).waitFor({ state: "attached" });
+      expect(await words(page)).not.toContain("No matching entries");
+      gate.resolve();
+      gate = undefined;
+      await arrived(page, query);
+      expect(await rowLinks(page).count()).toBeGreaterThan(0);
+    }
   } finally {
     await close();
   }
