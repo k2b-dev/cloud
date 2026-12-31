@@ -115,6 +115,7 @@ export default function ChatList(props: {
         const expanded = () => row().id === props.activeId && props.threads !== undefined && chatHasThreads(row());
         return (
           <div
+            class="chat-list__row"
             ref={(element) => {
               drag.draggable(element, () => ({
                 id: row().id,

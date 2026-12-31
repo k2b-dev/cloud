@@ -3,7 +3,8 @@
  * a row that is gone means that row. Only the lists import this, so a page loads it with its first list.
  */
 import { type Accessor, createSignal, onCleanup } from "solid-js";
-import { afterPress, CONTROLS, closest, inside, listen, type Place, POPUPS, paneOf, placesIn, recent, type Taken, taken } from "./presses";
+import { afterPress } from "../../internal/after-press";
+import { CONTROLS, closest, inside, listen, type Place, POPUPS, paneOf, placesIn, recent, type Taken, taken } from "./presses";
 
 /** Nobody sees a row that just came and presses it sooner than this, so such a press was meant for the one before. */
 const SEEN_MS = 200;
