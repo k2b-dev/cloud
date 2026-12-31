@@ -41,6 +41,38 @@ const holdText = () => {
     },
   });
 };
+/**
+ * Keeps the timer that sets the editor up without the text from running, so an editor that appears did not need it, on
+ * a machine of any speed. `runLimit` runs it, unless the page has cleared it meanwhile.
+ */
+const holdLimit = (limit: number) => {
+  if (window !== window.top) return;
+  const { setTimeout: set, clearTimeout: clear } = window;
+  const held = new Map<number, () => void>();
+  let count = 0;
+  const hold = (run: TimerHandler, delay?: number, ...values: unknown[]) => {
+    if (delay !== limit || typeof run !== "function") return set(run, delay, ...values);
+    // Its number comes from a timer that does nothing.
+    const id = set(() => undefined, delay);
+    held.set(id, () => run(...values));
+    count++;
+    return id;
+  };
+  const drop = (id?: number) => {
+    if (id !== undefined) held.delete(id);
+    clear(id);
+  };
+  Object.assign(window, {
+    setTimeout: hold,
+    clearTimeout: drop,
+    limitsHeld: () => count,
+    runLimit: () => {
+      for (const run of held.values()) run();
+    },
+  });
+};
+/** How many timers of that length were held; none means that the page waits with another one now. */
+const limitsHeld = (page: Page) => page.evaluate(() => (window as unknown as { limitsHeld: () => number }).limitsHeld());
 const letTextStand = (page: Page) => page.evaluate(() => (window as unknown as { letTextStand: () => void }).letTextStand());
 
 /** Opens a page and counts the replies it prepares; `hold` keeps their answers until `release`. */
@@ -48,7 +80,8 @@ const openPhone = async (
   options: {
     path?: string;
     width?: number;
-    text?: "held";
+    /** `held`: the text does not stand until `letTextStand`, and no time limit ends the wait for it. */
+    text?: "held" | "held, with the limit";
     hold?: boolean;
     stored?: Record<string, string>;
     fail?: number;
@@ -63,7 +96,8 @@ const openPhone = async (
   let room: Room | undefined;
   const setup = async (page: Page) => {
     room = await answerDraftRoom(page, { mode: "lock" });
-    if (options.text === "held") await page.addInitScript(holdText);
+    if (options.text) await page.addInitScript(holdText);
+    if (options.text === "held") await page.addInitScript(holdLimit, LIMIT_MS);
     if (options.stored)
       await page.addInitScript((stored) => {
         for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
@@ -175,7 +209,7 @@ describe("the reply editor of a phone comes after the text", () => {
 
   test("a text that never reports holds the editor back three seconds at most", async () => {
     const opened = performance.now();
-    const { page, seeds } = await openPhone({ text: "held" });
+    const { page, seeds } = await openPhone({ text: "held, with the limit" });
     try {
       await editorStands(page);
       expect(seeds).toHaveLength(1);
@@ -185,27 +219,26 @@ describe("the reply editor of a phone comes after the text", () => {
     }
   }, 60_000);
 
-  test("the desktop and the chat set it up at once, also when a phone turns wide meanwhile", async () => {
-    const wide = await openPhone({ text: "held", width: 1440 });
-    try {
-      await editorStands(wide.page);
-      expect(wide.seeds).toHaveLength(1);
-    } finally {
-      await wide.page.close();
-    }
-    for (const change of ["wide", "chat"] as const) {
-      const { page, seeds } = await openPhone({ text: "held" });
+  for (const [name, width, change] of [
+    ["the desktop", 1440, undefined],
+    ["a phone that turns wide meanwhile", 390, (page: Page) => page.setViewportSize({ width: 1280, height: 844 })],
+    ["the chat", 390, (page: Page) => page.getByRole("button", { name: "Chatansicht", exact: true }).click()],
+  ] as const)
+    test(`${name} sets it up without the text`, async () => {
+      const { page, seeds } = await openPhone({ text: "held", width });
       try {
         await page.locator(".mail-start").waitFor();
-        if (change === "wide") await page.setViewportSize({ width: 1280, height: 844 });
-        else await page.getByRole("button", { name: "Chatansicht", exact: true }).click();
-        await page.locator(EDITOR).first().waitFor({ state: "attached", timeout: 2_000 });
+        if (change) {
+          expect(await limitsHeld(page)).toBeGreaterThan(0);
+          expect(seeds).toHaveLength(0);
+          await change(page);
+        }
+        await editorStands(page);
         expect(seeds).toHaveLength(1);
       } finally {
         await page.close();
       }
-    }
-  }, 60_000);
+    }, 60_000);
 
   test("text that an earlier reply held back comes back at once", async () => {
     const stored = { [KEPT]: "Noch nicht gespeichert" };
@@ -825,9 +858,11 @@ describe("the first words of a reply on a phone", () => {
       await page.locator(".mail-start").waitFor();
       await page.goBack();
       await page.locator(".mail-start").waitFor({ state: "detached" });
+      expect(await limitsHeld(page)).toBeGreaterThan(0);
       await letTextStand(page);
-      // fixed wait: longer than the editor would have waited for the text
-      await page.waitForTimeout(LIMIT_MS + 500);
+      await page.evaluate(() => (window as unknown as { runLimit: () => void }).runLimit());
+      // fixed wait: an editor that still comes would ask for its reply right away
+      await page.waitForTimeout(700);
       expect(seeds).toHaveLength(0);
     } finally {
       await page.close();
