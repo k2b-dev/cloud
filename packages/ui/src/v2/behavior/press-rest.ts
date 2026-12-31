@@ -8,7 +8,7 @@
  * is drawn again, moves or goes needs no word to anybody.
  */
 export const REST_MS = 800;
-/** A long list draws the rows a person scrolled to a moment after the scroll. */
+/** A long list draws the rows a person scrolled to a moment after the scroll; a busy browser needs its frames for it. */
 const DRAWN_MS = 200;
 
 /** One action of a cell, and the cell. The styles and the tests know them by the same names. */
@@ -35,7 +35,10 @@ export function restPresses(table: HTMLElement): () => void {
   let pointerRest: ReturnType<typeof setTimeout> | undefined;
   let keyRest: ReturnType<typeof setTimeout> | undefined;
   let marked: Element | undefined;
-  let scrolled = Number.NEGATIVE_INFINITY;
+  // the rows of a scroll are still being drawn, and the person turned the wheel since the last press
+  let drawing = false;
+  let wheeled = false;
+  let scrolls = 0;
 
   const unmark = () => {
     marked?.removeAttribute("data-resting");
@@ -81,7 +84,7 @@ export function restPresses(table: HTMLElement): () => void {
       const part = partOf(document.elementFromPoint(x, y));
       const sign = signOf(part);
       if (sign !== place.sign || (part !== place.part && !(part && place.part && part.closest("tr") === place.part.closest("tr")))) {
-        const drawn = pointerRest === undefined && performance.now() - scrolled < DRAWN_MS;
+        const drawn = pointerRest === undefined && drawing;
         place = { part, sign, x, y, box: part ? (drawn ? part.getBoundingClientRect() : roomOf(part)) : place.box };
         if (drawn && !part) place = undefined;
         else if (!drawn) restPointer();
@@ -125,15 +128,24 @@ export function restPresses(table: HTMLElement): () => void {
     held = undefined;
     point(event);
   };
-  // the page moves on under a pointer that rests: what comes there comes by the person's own doing
   const wheel = () => {
-    scrolled = performance.now();
-    if (place) forget();
+    wheeled = true;
   };
+  // The page moves on under a pointer that stands still: what comes there comes by the person's own doing. A scroll
+  // without the wheel may also be the browser's, which keeps the rows in place when one above them leaves.
   const scroll = () => {
-    if (pointerRest !== undefined) return;
-    scrolled = performance.now();
-    place = undefined;
+    if (pointerRest !== undefined && !wheeled) return;
+    drawing = true;
+    const turn = ++scrolls;
+    const drawn = () => {
+      if (turn === scrolls) drawing = false;
+    };
+    setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(drawn)), DRAWN_MS);
+    if (!place) return;
+    const part = partOf(document.elementFromPoint(place.x, place.y));
+    // a small turn between two clicks leaves the pointer on the same action
+    if (part && part === place.part) place.box = pointerRest === undefined ? part.getBoundingClientRect() : roomOf(part);
+    else forget();
   };
 
   const hold = (part: Element | null) => {
@@ -168,7 +180,7 @@ export function restPresses(table: HTMLElement): () => void {
       resting = pointerRest !== undefined && place !== undefined && within(place.box, event.clientX, event.clientY);
       if (resting) restPointer();
       // from here on a change is the answer to this press
-      else if (part) scrolled = Number.NEGATIVE_INFINITY;
+      if (part) drawing = wheeled = false;
     }
     if (!resting) return;
     event.preventDefault();

@@ -171,6 +171,19 @@ for (const delay of [-1, 50])
       expect(await log(page)).toEqual(["approve o1"]);
     }));
 
+test("a turn of the wheel that leaves the pointer on the action does not end the rest", () =>
+  within({ delay: -1 }, async (page) => {
+    const { x, y } = await place(page, "Oak shelf");
+    await page.mouse.move(x, y);
+    await page.mouse.click(x, y);
+    for (let turn = 0; turn < 3; turn += 1) {
+      await page.mouse.wheel(0, 4);
+      await settled(page);
+      await page.mouse.click(x, y);
+    }
+    expect(await log(page)).toEqual(["approve o1"]);
+  }));
+
 test("a row that somebody else takes away does not hand a click to the next one", () =>
   within({}, async (page) => {
     const { x, y } = await place(page, "Oak shelf");
