@@ -2549,6 +2549,20 @@ const ChoiceGroup = (props: ChoiceProps | ChoiceDetailedProps) => {
     }
   };
   let group: HTMLDivElement | undefined;
+  // A browser keeps one mark among points of one name. When the list and the value change at once, the new point can
+  // come in with its mark, then the old one is moved, takes the mark and gives it up. With the rows in place, the
+  // chosen point gets it back. A mark that is there stays: a person may have pressed that point.
+  createEffect(
+    on(
+      chosen,
+      ([value]) => {
+        if (props.multiple || !group || group.querySelector("input.k2-mark-input:checked")) return;
+        for (const input of group.querySelectorAll<HTMLInputElement>("input.k2-mark-input"))
+          if (input.value === value) input.checked = true;
+      },
+      { defer: true },
+    ),
+  );
   const onReset = (event: Event) => {
     if (!(event.target instanceof HTMLFormElement) || !group || !event.target.contains(group)) return;
     setOwn(initial);
