@@ -10,4 +10,4 @@ Pinned and hidden mailboxes, private saved views and "Mine" are the same for you
 
 Comments, the activity list and kept conversations go on naming a service account after it was deleted, and they name you beside an account that belongs to you.
 
-When you remove somebody from a conversation with the Assistant, without assigning others instead, the confirmation names who was removed. The Assistant, other programs and the list of who has access to a mailbox name service accounts in your language. The message that checks a new default sender is written in your language too.
+When you remove people from a conversation with the Assistant, the confirmation names who was removed. When you assign others in their place, it names who is assigned now, and when you clear the whole assignment, it names nobody. The Assistant, other programs and the list of who has access to a mailbox name service accounts in your language. The message that checks a new default sender is written in your language too.
