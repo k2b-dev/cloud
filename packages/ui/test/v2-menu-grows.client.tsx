@@ -4,7 +4,8 @@ import { LocaleProvider } from "../src/intl/locale";
 import { Menu, Pane, Workspace } from "../src/v2";
 
 // A menu that gets more entries while it is open (test of src/v2/menu-grows.browser.test.ts), as a reply's "…" once its
-// draft is open: `window.__k2MenuGrows()` brings a section in front of the last entries.
+// draft is open: `window.__k2MenuGrows()` brings a section in front of the last entries. And one whose submenu takes
+// several, where each tick gives the menu new entries.
 
 declare global {
   interface Window {
@@ -16,6 +17,7 @@ declare global {
 const root = document.getElementById("root");
 if (!root) throw new Error("menu grows: #root is missing");
 const [grown, setGrown] = createSignal(false);
+const [states, setStates] = createSignal<readonly string[]>([]);
 window.__k2MenuGrows = () => setGrown(true);
 render(
   () => (
@@ -30,6 +32,25 @@ render(
               { label: "Mit KI schreiben" },
               { label: "Groß schreiben" },
               { label: "Verwerfen", danger: true },
+            ]}
+          />
+          <Menu
+            label="Filter"
+            items={[
+              {
+                title: "Häufig",
+                items: [
+                  {
+                    label: "Zustand",
+                    meta: states().join(", ") || undefined,
+                    items: ["Offen", "In Arbeit", "Fertig"].map((label) => ({
+                      label,
+                      checked: states().includes(label),
+                      onClick: () => setStates((now) => (now.includes(label) ? now.filter((each) => each !== label) : [...now, label])),
+                    })),
+                  },
+                ],
+              },
             ]}
           />
         </Pane>
