@@ -148,12 +148,15 @@ const claimHolderJoins = () => sql`
  */
 const keepDeletedAccounts = async (table: "comments" | "item_reactions"): Promise<void> => {
   const constraint = `${table}_service_account_id_fkey`;
-  const [found] = await sql`SELECT 1 FROM pg_constraint WHERE conrelid = ${`spaces.${table}`}::regclass AND conname = ${constraint}`;
-  if (!found) return;
+  const references = async (db: SQL) =>
+    (await db`SELECT 1 FROM pg_constraint WHERE conrelid = ${`spaces.${table}`}::regclass AND conname = ${constraint}`).length > 0;
+  if (!(await references(sql))) return;
   // Dropping the reference locks the table it points to as well, and every sign-in with a key reads that one.
-  await withTableLock(sql, [`spaces.${table}`, "auth.service_accounts"], (tx) =>
-    tx.unsafe(`ALTER TABLE spaces.${table} DROP CONSTRAINT IF EXISTS ${constraint}`).simple(),
-  );
+  await withTableLock(sql, [`spaces.${table}`, "auth.service_accounts"], async (tx) => {
+    // Another replica that starts at the same time may drop it first.
+    await tx.unsafe(`LOCK TABLE spaces.${table} IN ACCESS EXCLUSIVE MODE`).simple();
+    if (await references(tx)) await tx.unsafe(`ALTER TABLE spaces.${table} DROP CONSTRAINT ${constraint}`).simple();
+  });
 };
 
 /**
