@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
 import { toPgUuidArray } from "@k2b/cloud/services/postgres";
+import * as htmlToText from "html-to-text";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { base64Lines, buildMimeMessage, type MimePart, serveSource } from "../../test/fixtures/mime-message";
 import { mailCapabilities } from "../capabilities";
@@ -21,10 +22,11 @@ import { type ConnectorEnvelope, imapSmtpConnector, MAX_IMAP_LITERAL_BYTES } fro
 import { mergeConversations } from "./conversations";
 import { prepareDraftSeed } from "./drafts";
 import { createMailbox } from "./mailboxes";
-import { deleteAbandonedBlobUploads, deleteOrphanedBlobs } from "./message-blobs";
+import * as messageBlobs from "./message-blobs";
 import { requestMessageBody } from "./message-body-request";
-import { hydrateMessageFromSource, recordMissingMessageSources } from "./message-hydration";
+import { hydrateMessageFromSource, readMessageText, recordMissingMessageSources } from "./message-hydration";
 import { openMessageSource } from "./message-inspector";
+import * as textProjection from "./message-text-projection";
 import { getMessage, openAttachment } from "./messages";
 import { materializeOutboundMessage } from "./outbound-message-projection";
 import { outboundDraftSnapshotSchema } from "./outbound-mime";
@@ -55,6 +57,12 @@ const verification = (account: string): ConnectorVerification => ({
   limits: unavailableProviderLimitSnapshot(),
   accounts: [{ id: account, name: account, locator: {}, namespaces: [{ kind: "personal", prefix: "", delimiter: "/" }] }],
 });
+
+/** HTML of exactly `bytes` bytes that shows one line. */
+const htmlOf = (label: string, bytes: number): string => {
+  const [start, end] = [`<p>HTML of ${label}</p><!--`, "-->"];
+  return `${start}${"x".repeat(bytes - start.length - end.length)}${end}`;
+};
 
 /** `padding`: so many bytes of its file are only announced. */
 type Mail = { envelope: Omit<ConnectorEnvelope, "remoteRef">; source: Buffer; padding?: number };
@@ -163,6 +171,9 @@ suiteFor(
       from?: string;
       answers?: string;
       size?: number;
+      /** The body is this HTML instead of a plain text. */
+      html?: string;
+      structure?: Record<string, unknown>;
     } = {},
   ): Mail => {
     const messageId = options.messageId === undefined ? `<${label}-${suffix}@example.test>` : options.messageId;
@@ -176,8 +187,9 @@ suiteFor(
         `Subject: ${subject}`,
         "Date: Sun, 01 Nov 2026 12:00:00 +0000",
         ...(options.answers ? [`In-Reply-To: ${options.answers}`] : []),
+        ...(options.html === undefined ? [] : ["Content-Type: text/html; charset=utf-8"]),
         "",
-        options.body ?? `Text of ${label}`,
+        options.html ?? options.body ?? `Text of ${label}`,
       ].join("\r\n"),
     );
     return {
@@ -201,7 +213,11 @@ suiteFor(
           cc: [],
           bcc: [],
         },
-        mimeStructure: { type: "text/plain", part: "1", size: source.length },
+        mimeStructure:
+          options.structure ??
+          (options.html === undefined
+            ? { type: "text/plain", part: "1", size: source.length }
+            : { type: "text/html", part: "1", size: options.html.length }),
       },
     };
   };
@@ -209,7 +225,14 @@ suiteFor(
   /** A message above 1 MB: a text and a file of `fileBytes`, generated. */
   const largeMail = (
     label: string,
-    options: { text?: string; files?: string[]; fileBytes?: number; size?: number; structure?: Record<string, unknown> } = {},
+    options: {
+      text?: string;
+      html?: string;
+      files?: string[];
+      fileBytes?: number;
+      size?: number;
+      structure?: Record<string, unknown>;
+    } = {},
   ): Mail => {
     const messageId = `<${label}-${suffix}@example.test>`;
     const files = (options.files ?? [`${label}.pdf`]).map(
@@ -227,12 +250,13 @@ suiteFor(
       encoding: "8bit",
       content: options.text ?? `Text of ${label}`,
     };
+    const texts: MimePart[] = [text, ...(options.html === undefined ? [] : [{ ...text, type: "text/html", content: options.html }])];
     const built = buildMimeMessage(
       [`Message-ID: ${messageId}`, "From: sender@example.test", "To: owner@example.test", `Subject: Subject ${label}`],
-      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [text, ...files] },
+      { type: "multipart/mixed", parameters: { boundary: "large" }, children: [...texts, ...files] },
     );
     const padding = (options.size ?? built.source.length) - built.source.length;
-    const [, listed] = built.structure.childNodes as Record<string, unknown>[];
+    const listed = (built.structure.childNodes as Record<string, unknown>[])[texts.length];
     listed!.size = Number(listed!.size) + padding;
     return {
       source: built.source,
@@ -509,8 +533,8 @@ suiteFor(
 
     // Cleanup leaves what the message waits with.
     await sql`UPDATE mail.message_part_blobs SET created_at = created_at - interval '10 days' WHERE complete`;
-    await deleteAbandonedBlobUploads();
-    await deleteOrphanedBlobs();
+    await messageBlobs.deleteAbandonedBlobUploads();
+    await messageBlobs.deleteOrphanedBlobs();
     expect(await attachmentsOf(first!.id)).toHaveLength(1);
 
     // Someone finishes the conversation while the attachment loads: it stays finished.
@@ -981,6 +1005,184 @@ suiteFor(
     expect((await stored(fixture)).filter((row) => row.plain_text !== null)).toHaveLength(1);
     await runJob(fixture);
     expect(await stored(fixture)).toMatchObject([{ hydration_status: "complete", placements: 2 }]);
+  });
+
+  const HTML_LIMIT = 256 * 1024;
+  /** Runs the hydration job until every message has its text. */
+  const loadAll = async (fixture: Fixture): Promise<Stored[]> => {
+    for (let jobs = 0; jobs < 5 && (await stored(fixture)).some((row) => row.hydration_status !== "complete"); jobs += 1)
+      await runJob(fixture);
+    return stored(fixture);
+  };
+
+  test("a message with more than 256 KB of HTML appears first, takes no room from the others, and gets its text next", async () => {
+    const fixture = await createFixture("html");
+    const above = Array.from({ length: 8 }, (_, index) =>
+      mail(`html-${index}`, { html: htmlOf(`html-${index}`, HTML_LIMIT + 1), size: 1024 * 1024 }),
+    );
+    const others = [mail("html-8", { html: htmlOf("html-8", HTML_LIMIT) }), mail("html-9")];
+    expect(await arrive(fixture.folders.INBOX, ...above, ...others)).toMatchObject({ imported: 10, withoutText: 8 });
+    expect(requested.toSorted((left, right) => left - right)).toEqual([9, 10]);
+    const rows = await stored(fixture);
+    expect(rows.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual([
+      ...above.map(() => ["envelope", 0, 1]),
+      ...others.map(() => ["complete", 1, 1]),
+    ]);
+    const events = await received(fixture);
+    expect(events.toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
+    expect(await hydrationRequested(fixture)).toBe(true);
+
+    const loaded = await loadAll(fixture);
+    expect(loaded.map((row) => [row.id, row.hydration_status, row.hydration_attempt, row.plain_text?.trim()])).toEqual(
+      rows.map((row, index) => [row.id, "complete", 1, index === 9 ? "Text of html-9" : `HTML of html-${index}`]),
+    );
+    expect(await received(fixture)).toEqual(events);
+  });
+
+  test("the same holds for a large message whose text comes before its attachment", async () => {
+    const fixture = await createFixture("html-large");
+    const asked: number[] = [];
+    beforeEnds = async ({ uid }) => void asked.push(uid);
+    const mails = [HTML_LIMIT + 1, HTML_LIMIT, undefined].map((bytes, index) =>
+      largeMail(`html-large-${index}`, bytes === undefined ? {} : { html: htmlOf(`html-large-${index}`, bytes) }),
+    );
+    expect(await arrive(fixture.folders.INBOX, ...mails)).toMatchObject({ imported: 3, withoutText: 1, attachmentsFollow: 2 });
+    expect(asked.toSorted()).toEqual([2, 3]);
+    const rows = await stored(fixture);
+    expect(rows.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual([
+      ["envelope", 0, 1],
+      ["body", 0, 1],
+      ["body", 0, 1],
+    ]);
+    const events = await received(fixture);
+    expect(events.toSorted()).toEqual(rows.map((row) => row.short_id).toSorted());
+
+    const loaded = await loadAll(fixture);
+    expect(loaded.map((row) => [row.id, row.hydration_attempt, row.plain_text?.trim().split(/\n+/u)])).toEqual([
+      [rows[0]!.id, 1, ["Text of html-large-0", "HTML of html-large-0"]],
+      [rows[1]!.id, 1, ["Text of html-large-1", "HTML of html-large-1"]],
+      [rows[2]!.id, 1, ["Text of html-large-2"]],
+    ]);
+    expect(await received(fixture)).toEqual(events);
+  });
+
+  test("several HTML parts count together, and a part without a size counts as the whole message", async () => {
+    const fixture = await createFixture("html-parts");
+    const html = (size?: number) => ({ type: "text/html", ...(size === undefined ? {} : { size }) });
+    const parts = (...childNodes: Record<string, unknown>[]) => ({ type: "multipart/mixed", childNodes });
+    const announced = (label: string, size: number, structure: Record<string, unknown>) => mail(label, { size, structure });
+    expect(
+      await arrive(
+        fixture.folders.INBOX,
+        announced("html-parts-1", HTML_LIMIT * 2, parts(html(HTML_LIMIT / 2), html(HTML_LIMIT / 2))),
+        announced("html-parts-2", HTML_LIMIT * 2, parts(html(HTML_LIMIT / 2), html(HTML_LIMIT / 2 + 1))),
+        announced("html-parts-3", HTML_LIMIT, parts({ type: "text/plain", size: 10 }, html())),
+        announced("html-parts-4", HTML_LIMIT + 1, parts({ type: "text/plain", size: 10 }, html())),
+        announced("html-parts-5", HTML_LIMIT * 2, parts({ type: "text/plain", size: HTML_LIMIT * 2 })),
+      ),
+    ).toMatchObject({ imported: 5, withoutText: 2 });
+    expect(requested.toSorted()).toEqual([1, 3, 5]);
+    expect((await loadAll(fixture)).map((row) => [row.hydration_attempt, row.plain_text?.trim()])).toEqual(
+      [1, 2, 3, 4, 5].map((index) => [1, `Text of html-parts-${index}`]),
+    );
+  });
+
+  /** Six small messages, of which four are read at once, and two large ones, which are read one after the other. */
+  const readAtOnce = {
+    small: (label: string) =>
+      Array.from({ length: 6 }, (_, index) => mail(`${label}-${index}`, { html: htmlOf(`${label}-${index}`, 1_000) })),
+    large: (label: string) =>
+      Array.from({ length: 2 }, (_, index) => largeMail(`${label}-${index}`, { html: htmlOf(`${label}-${index}`, 1_000) })),
+  };
+  for (const [size, mails] of Object.entries(readAtOnce)) {
+    test.each(["the parser converts", "the text is taken from", "Mail stores"] as const)(
+      `no further step for the text of ${size} messages begins once the three seconds end while %s the first HTML`,
+      async (moment) => {
+        const label = `clock-${size}-${moment.split(" ").at(-1)}`;
+        const fixture = await createFixture(label);
+        let now = performance.now();
+        const steps = { parsed: 0, derived: 0, kept: 0 };
+        const timeEnds = (at: typeof moment): void => {
+          if (at === moment) now += arrivalText.ARRIVAL_TEXT_WAIT_MS;
+        };
+        const asked: number[] = [];
+        beforeEnds = async ({ uid }) => void asked.push(uid);
+        const { htmlToText: parse } = htmlToText;
+        const { deriveMessageText } = textProjection;
+        const { storeReadableBlob } = messageBlobs;
+        const mocks = [
+          spyOn(performance, "now").mockImplementation(() => now),
+          spyOn(htmlToText, "htmlToText").mockImplementation((...input) => {
+            steps.parsed += 1;
+            timeEnds("the parser converts");
+            return parse(...input);
+          }),
+          spyOn(textProjection, "deriveMessageText").mockImplementation((...input) => {
+            steps.derived += 1;
+            timeEnds("the text is taken from");
+            return deriveMessageText(...input);
+          }),
+          spyOn(messageBlobs, "storeReadableBlob").mockImplementation(async (stream, expectedSize, signal) => {
+            const blob = await storeReadableBlob(stream, expectedSize, signal);
+            if (expectedSize === 1_000) {
+              steps.kept += 1;
+              timeEnds("Mail stores");
+            }
+            return blob;
+          }),
+        ];
+        try {
+          const all = mails(label);
+          expect(await arrive(fixture.folders.INBOX, ...all)).toMatchObject({ imported: all.length, withoutText: all.length });
+        } finally {
+          for (const mock of mocks) mock.mockRestore();
+        }
+        if (moment === "the parser converts") expect(steps).toEqual({ parsed: 1, derived: 0, kept: 0 });
+        if (moment === "the text is taken from") expect(steps.derived).toBe(1);
+        // The fifth small message is not begun, and neither is the second large one.
+        expect(steps.parsed).toBeLessThanOrEqual(size === "small" ? 4 : 1);
+        expect(asked).toEqual(size === "small" ? [] : [1]);
+        const events = await received(fixture);
+        expect(events).toHaveLength((await stored(fixture)).length);
+
+        const loaded = await loadAll(fixture);
+        expect(loaded.map((row) => [row.hydration_status, row.hydration_attempt, row.placements])).toEqual(
+          loaded.map(() => ["complete", 1, 1]),
+        );
+        expect(loaded.map((row) => row.plain_text?.trim().split(/\n+/u).at(-1))).toEqual(
+          loaded.map((_, index) => `HTML of ${label}-${index}`),
+        );
+        expect(await received(fixture)).toEqual(events);
+      },
+    );
+  }
+
+  test("the parts of one message are converted one by one, and none after the time is over", async () => {
+    const source = buildMimeMessage(["From: sender@example.test", "To: owner@example.test"], {
+      type: "multipart/mixed",
+      parameters: { boundary: "parts" },
+      children: [
+        { type: "text/plain", content: "Before" },
+        ...["one", "two", "three"].map((label): MimePart => ({ type: "text/html", content: htmlOf(label, 100) })),
+      ],
+    });
+    const { htmlToText: parse } = htmlToText;
+    let converted = 0;
+    const parser = spyOn(htmlToText, "htmlToText").mockImplementation((...input) => {
+      converted += 1;
+      return parse(...input);
+    });
+    const read = (mayConvert?: () => boolean) =>
+      readMessageText({ source: Readable.from([source.source]), mimeStructure: source.structure, mayConvert });
+    try {
+      await expect(read(() => converted < 2)).rejects.toMatchObject({ code: "TEXT_READ_STOPPED" });
+      expect(converted).toBe(2);
+      const [whole, asked] = [await read(), await read(() => true)];
+      expect(whole.plainText.trim().split(/\n+/u)).toEqual(["Before", "HTML of one", "HTML of two", "HTML of three"]);
+      expect([asked.plainText, asked.sanitizedHtml]).toEqual([whole.plainText, whole.sanitizedHtml]);
+    } finally {
+      parser.mockRestore();
+    }
   });
 
   test("texts that do not come within three seconds leave their messages visible", async () => {
