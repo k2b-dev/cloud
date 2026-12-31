@@ -75,8 +75,8 @@ cannot advance the base of dirty local text. Safe unchanged sessions can append
 a finished dictation automatically; changes, navigation, or reload require an
 explicit **Insert**. Apply checks the revision and marks the dictation applied
 in the same transaction. The text goes into the draft of the person who spoke it, and
-apply needs that person themselves, as every change of a draft does. Typing during apply
-preserves local text and exposes the saved draft for an explicit decision. Conflicts never retry with an unseen
+apply needs that person themselves, as every change of a draft does. Words typed during
+apply stay, and the dictation goes behind them, unless another device saved a newer draft. Conflicts never retry with an unseen
 newer revision.
 
 This worker is specific to Assistant conversations. Other applications call
