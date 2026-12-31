@@ -98,8 +98,10 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
-      const today = new Map(items.map((item) => [item.old_id, item.id]));
+        SELECT id, old_id FROM inventory.items
+        WHERE (old_id IN ${tx(ids)} OR id::text IN ${tx(ids)}) AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
+      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.

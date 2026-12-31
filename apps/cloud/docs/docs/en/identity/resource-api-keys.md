@@ -476,8 +476,10 @@ export const takeOverItemAccounts = () =>
     type: "inventory_item",
     objects: async (tx, ids) => {
       const items = await tx<{ id: string; old_id: string }[]>`
-        SELECT id, old_id FROM inventory.items WHERE old_id IN ${tx(ids)} AND deleted_at IS NULL ORDER BY id FOR SHARE`;
-      const today = new Map(items.map((item) => [item.old_id, item.id]));
+        SELECT id, old_id FROM inventory.items
+        WHERE (old_id IN ${tx(ids)} OR id::text IN ${tx(ids)}) AND deleted_at IS NULL ORDER BY id FOR SHARE`;
+      // A key can have been created with the ID of today, so both IDs lead to the item. An ID can be any text.
+      const today = new Map(items.flatMap(({ id, old_id }) => [[id, id] as const, [old_id, id] as const]));
       return ids.map((before) => ({ before, id: today.get(before) ?? null }));
     },
     // Every scope that your application accepted besides `read`, `write` and `admin`.
@@ -503,21 +505,81 @@ await app.start({
 | Field | Required | What it says |
 | --- | --- | --- |
 | `type` | Yes | The `resourceType` that your application used until now, also if it is still the name of the type. Check it for every call. [Several types can have the same old name](#types-with-the-same-old-name) |
-| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
+| `objects(tx, ids)` | Yes | For each stored ID the ID that `authorize` returns today, or `null` for an object that is gone or in the trash. Its accounts end if it is still missing 10 minutes after your application is ready. Return an entry for every ID, and [lock the rows](#lock-the-objects-that-you-look-up) |
 | `scopes` | Without `grants` | The level that a scope of your own gave |
 
 `grants` and `levels` come from the declaration. Pass the definitions of all your types.
 The function throws before it changes anything if `type` names another one of them,
 because it cannot tell whose the accounts are.
 
-Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
-does in the example. The function does not touch its accounts. They go on waiting, their keys
-stay refused, and your application starts. Once somebody restores the object, the next start
-of your application takes them over. A missing answer stops the takeover.
+Cloud reads the three fields once, when you call the function. It calls `objects` as a method of
+the object that you pass, so that can also be an instance of a class. Do not change what `objects`
+reads there, because Cloud calls it again after the start.
 
-If your application gives the ID of a deleted object to a new one, answer `null` for the
-accounts of the deleted object. Otherwise its old keys open the new object. It is safer never
-to use an ID again.
+Answer `null` for an object that is gone, and also for one in the trash, as `deleted_at`
+does in the example. One `null` is not the end yet: Cloud asks once more right before the deletion.
+Only if the object is missing then too, Cloud deletes its accounts with their keys, as
+[`resourceEnded()`](#end-the-accounts-with-the-object) does today. An object that somebody restores
+after the deletion needs new keys. A missing answer stops the takeover, and so do two different
+answers for the same stored ID, for example if your query finds a living and a deleted object with
+it.
+
+**A wrong `null` can end the keys of an object that is still there, and only a backup brings them
+back.** So `objects` must throw if it cannot know the answer. Never turn an error into `null`.
+
+**Only accounts from before the changeover are deleted.** An account that was created since then,
+the old way or with the declared type, stays also if its object is gone, because its key works. An
+administrator can disable it.
+
+**`objects` can also receive IDs of today,** if keys were created under the old type with such an
+ID: before the update, through a route that you forgot, or in an earlier release that declared the
+type under its old name. These objects are there, so `objects` has to find them too, as the example
+does, or throw. If it answers `null`, the accounts from before the changeover are deleted with
+their keys.
+
+**Never choose between two objects.** An ID of today can also be the old ID of another object, for
+example if both are numbers. If you then search for both IDs, the key of one object can open the
+other one. This also holds if one of the two objects is gone. Which IDs to search for depends on
+your application:
+
+- **No ID of today was ever the old ID of another object:** search for both, as the example does.
+- **Some were, and your application always stored the old ID:** search only for the old ID.
+- **Some were, and it can have stored both:** nobody can tell which object such an ID means, and
+  Cloud cannot either. Throw, and the takeover stops there until you know. Or answer `null` for
+  exactly these IDs. Then the keys from before with these IDs end, and people create new ones. This
+  `null` is your decision that these keys end, not the answer to an error. Search for both with all
+  other IDs.
+
+The deletion begins 10 minutes after `app.start()` has made your application ready, and takes a
+few accounts at a time. The log says at the start how many accounts will end if their object is not
+back by then. If this number cannot be right, an operator has to stop all containers of the
+application within 10 minutes after the first of them became ready, because each container has its
+own 10 minutes. Cloud calls `objects` once more in the transaction that deletes, so it can run at
+any time while your application works. An object that is back by then keeps its accounts, and the
+next start takes them over.
+
+An object that comes back while Cloud deletes its accounts can lose them, as if it came back right
+after. All accounts from before with the same old `type` and the same stored ID end in one
+transaction, with their keys and grants. If an object has accounts under two old types or two
+stored IDs, they can end in two transactions, and an object that comes back in between can lose
+only a part of its keys. The object then works as usual. So tell people in your release notes to
+**bring an object back before the update. If its accounts are already deleted, they create new keys
+at the object.**
+
+If `objects` throws or says nothing to the database for five seconds during the deletion, only
+the accounts of this one transaction stay for the next pass, and Cloud goes on with the others.
+After three such failures under one old `type`, the other accounts under this old `type` stay for
+the next pass, too. Accounts under another old `type` still end in this pass. Passes follow a
+fixed beat of 10 minutes, and a failure does not start it anew, so the next pass can begin soon
+after it. Your application goes on, and its log says why.
+
+**Restore an object with [`resourceRestored()`](#end-the-accounts-with-the-object)** if
+`resourceEnded()` was called for it. Otherwise Cloud goes on counting it as ended, also if
+`objects` returns its ID, and deletes its accounts from before the changeover with their keys.
+
+If your application gives the ID of a deleted object to a new one, this ID can mean two objects,
+too: throw, or answer `null` for it. Otherwise the old keys of the deleted object open the new one.
+It is safer never to use an ID again.
 
 Compare a stored ID the way your application did until now. If it also accepted a UUID in
 capital letters, `objects` has to find that spelling too, and return `before` as stored.
@@ -533,28 +595,37 @@ declaration. All other keys end.
 
 ### Types with the same old name
 
-If several of your types had the same `type` before, take all of them over in the same start,
-with one call for each. You can make these calls one after the other or at the same time. Each
-`objects` knows only the objects of its own type, so the accounts of a type without a call go on
-waiting.
+If several of your types had the same `type` before, **take all of them over in the same
+start**, with one call for each. Cloud cannot tell whose an account is. So it asks the `objects`
+of all these calls, and deletes an account only if none of them knows its object. If you leave a
+type out, for example until a later release, its accounts are deleted with their keys.
 
 This does not work if one of your types still has the old name, because the function throws for
-the others. Their accounts go on waiting too.
+the others. If you catch the error, [this container deletes none of your
+accounts](#if-a-takeover-fails). If you leave these calls out, the accounts of the other types are
+deleted after the takeover of that type.
 
-### The number of accounts without an object
+You can make these calls one after the other or at the same time.
 
-As soon as your application is ready, a warning in its log says how many accounts from before
-wait because their object is gone or in the trash, once for each old name. An account counts if
-none of the calls for this name knows its object. An account that was created since the
-changeover does not count, because its key works.
+### The number of accounts that end
 
-If one of your calls throws and your application starts all the same, Cloud does not know which
-accounts have lost their object. Then it counts none of your application, and the log says why.
-This also holds if Cloud refuses a call, for example because `scopes` is missing, and if a call
-is not done when your application is ready.
+The object of some accounts from before can be gone or in the trash. As soon as your application is
+ready, a warning in its log says how many of them will end if their object is not back by then, once
+for each old name. An account counts if none of the calls for this name knows its object. An
+account that was created since the changeover does not count, because it stays.
 
 The log of each single call has a number of its own, `objectMissing`. It can also count accounts
 that another call takes over, and accounts that were created since the changeover.
+
+### If a takeover fails
+
+If one of your calls throws and your application starts all the same, this container does not know
+which accounts have lost their object. Then it deletes none of your accounts before its next start,
+under whatever old name, and its log says why. This also holds if Cloud refuses a call, for
+example because `scopes` is missing, and if a call is not done when your application is ready.
+
+It holds only for this container. Another one in which all calls succeeded knows all your objects,
+so it deletes the accounts whose object is gone.
 
 ### Lock the objects that you look up
 
@@ -566,6 +637,11 @@ Without it, the two can block each other if you delete the row before you call
 [`resourceEnded()`](#end-the-accounts-with-the-object). PostgreSQL then stops one of them
 with the error `40P01`. It can be the deletion. `busyOnLockConflict()` answers it with "Try
 again", but the lock avoids it.
+
+The [deletion after the start](#take-over-the-accounts-from-before) calls `objects` in the same way.
+An object that it finds stays locked until this transaction is over, also while the `objects` of
+another type runs, and whoever changes this object waits until then. Cloud ends a transaction that
+sends nothing to the database for five seconds, but not a slow query, so keep the query fast.
 
 ### What happens to each account
 
@@ -586,8 +662,10 @@ again", but the lock avoids it.
   a new one.
 - **An account that an administrator disabled** stays disabled. An account without a
   valid key and without an OAuth client becomes disabled.
-- **An account of an object that is gone or in the trash** stays as it is. The log says [how
-  many there are](#the-number-of-accounts-without-an-object).
+- **An account of an object that is gone or in the trash** is deleted with its keys after the
+  start, whatever its status is and also if an OAuth client uses it. The log says how many there
+  are before the first one ends, and at the end how many have ended. Say so in your release
+  notes, because only a backup brings them back.
 
 Like every key of an object, an old key [only reads what is public](#what-a-new-key-can-enter).
 Two things can change, so say them in your release notes if your objects can have a public
@@ -614,8 +692,9 @@ later. Stop using `createResourceApiToken()` in the same release.
 If your application still creates a key the old way, for example in an older container that
 runs beside the new one, no key that is there gets more access. `getByResource()` and
 `getOrCreateResourceBound()` no longer find an account that was taken over. The new key gets
-an account of its own, and the next start takes it over. It must have the old type and the
-old ID, because your query gets this ID.
+an account of its own, and the next start takes it over. It must have the old type, and an ID
+that your `objects` finds. Otherwise the account stays as it is, and its key goes on working with
+its scopes.
 
 There is one exception. A container with a version of `@k2b/cloud` from before this function
 still finds the account if neither the type nor the ID has changed. If it raises the access

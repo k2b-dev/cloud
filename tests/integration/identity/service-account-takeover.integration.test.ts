@@ -34,8 +34,9 @@ import { ensureManagedServiceAccount } from "../../../packages/cloud/src/service
 import { toPgTextArray } from "../../../packages/cloud/src/services/postgres";
 import { resourceEnded } from "../../../packages/cloud/src/services/resource-end";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
+import { endMissingAccounts, startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import {
-  reportAccountsWithoutObject,
+  accountsWithoutObject,
   type ServiceAccountsBefore,
   takeOverServiceAccounts,
   takeovers,
@@ -483,7 +484,7 @@ suiteFor(
       waiting = row!.waiting;
     }
   };
-  /** Accounts of earlier tests whose object is missing go on waiting. A test that counts starts without them. */
+  /** Accounts of earlier tests whose object is missing stay until the end after a start. A test that counts starts without them. */
   const forgetWaiting = () =>
     sql`DELETE FROM auth.service_accounts WHERE taken_over_at IS NULL AND resource_type IN ('bookcase', 'meters_probe')`.execute();
   const failure = async (run: () => Promise<unknown>): Promise<Error> => {
@@ -610,6 +611,16 @@ suiteFor(
     expect((await failure(() => startLibrary({ ...shelvesBefore, objects }))).message).toMatch(
       /^The application did not say what became of library\.bookcase\/[0-9a-f-]{36}$/,
     );
+    // The last answer does not win, whichever it is.
+    for (const answers of [
+      ["today", null],
+      [null, "today"],
+    ]) {
+      const twice: ServiceAccountsBefore["objects"] = async (_tx, ids) => ids.flatMap((before) => answers.map((id) => ({ before, id })));
+      expect((await failure(() => startLibrary({ ...shelvesBefore, objects: twice }))).message).toMatch(
+        /^The application gave different answers for library\.bookcase\/[0-9a-f-]{36}$/,
+      );
+    }
     const invalid: ServiceAccountsBefore["objects"] = async (_tx, ids) => ids.map((id) => ({ before: id, id: "" }));
     expect((await failure(() => startLibrary({ ...shelvesBefore, objects: invalid }))).message).toContain("is no reference to an object");
     expect(await snapshot()).toEqual(before);
@@ -1504,19 +1515,19 @@ suiteFor(
     const takeOverDrawers = (before = drawersBefore) => takeOverServiceAccounts(both, "drawer", before);
 
     /** What the start of an application says about these accounts. */
-    const reported = () => {
+    const reported = async () => {
       const lines: unknown[][] = [];
       const warn = spyOn(console, "warn").mockImplementation((...line: unknown[]) => void lines.push(line));
       try {
-        reportAccountsWithoutObject();
+        await startEndingServiceAccounts()();
       } finally {
         warn.mockRestore();
       }
       return lines.map((line) => line.slice(1));
     };
-    const WAITING = expect.stringMatching(/is gone or in the trash\. They wait, and their keys are refused/);
+    const WAITING = expect.stringMatching(/no longer exists\. They end with their keys in 10 minutes/);
     const unknownBecause = (why: string) => [
-      `Cloud cannot say how many service accounts from before have lost their object, because the takeover of ${why}`,
+      `Cloud cannot say which service accounts from before have lost their object, because the takeover of ${why}. This container ends none of them before its next start. Another container of the application can still end them`,
       { app: LIBRARY },
     ];
     const key = { keys: { Import: { scopes: ["write"] } } };
@@ -1535,7 +1546,7 @@ suiteFor(
       takeovers.length = 0;
     });
 
-    test("counts only those that wait since the conversion, and changes nothing", async () => {
+    test("counts only those that wait since the conversion, and changes nothing yet", async () => {
       const gone = [await addWaiting(), await addWaiting()];
       await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${gone[1]!.id}::uuid`;
       // Somebody created this one the old way since then, so its key works although its object is gone.
@@ -1546,7 +1557,7 @@ suiteFor(
       await startLibrary();
       expect(await levelAtShelf(living.keys.Import!.token, id)).toBe("write");
       const before = await snapshot();
-      const lines = reported();
+      const lines = await reported();
       expect(lines).toEqual([[WAITING, { type: "library.shelf", accounts: 2 }]]);
       expect(await snapshot()).toEqual(before);
       for (const { keys } of gone) expect(await signIn(keys.Import!.token)).toBeNull();
@@ -1554,10 +1565,10 @@ suiteFor(
     });
 
     test("says nothing if every object is there, or if nobody took over anything", async () => {
-      expect(reported()).toEqual([]);
+      expect(await reported()).toEqual([]);
       await addShelfAccount(await addShelf(), { grant: "write", ...key });
       await startLibrary();
-      expect(reported()).toEqual([]);
+      expect(await reported()).toEqual([]);
     });
 
     test.each([
@@ -1576,7 +1587,7 @@ suiteFor(
         }
         await addWaiting();
         await as(LIBRARY, start);
-        expect(reported()).toEqual([[WAITING, { type, accounts: 1 }]]);
+        expect(await reported()).toEqual([[WAITING, { type, accounts: 1 }]]);
       },
       30_000,
     );
@@ -1612,6 +1623,23 @@ suiteFor(
         () => takeOverDrawers({ ...drawersBefore, objects: async () => [] }),
         "library.drawer failed: The application did not say what became of library.bookcase/gone-1",
       ],
+      ...Object.fromEntries(
+        (["type", "objects", "scopes"] as const).map((field): [string, [run: () => Promise<void>, why: string]] => [
+          `whose ${field} cannot be read`,
+          [
+            () => {
+              const unreadable = { ...drawersBefore };
+              Object.defineProperty(unreadable, field, {
+                get: () => {
+                  throw new Error("The settings are not loaded");
+                },
+              });
+              return takeOverDrawers(unreadable);
+            },
+            "library.drawer failed: The settings are not loaded",
+          ],
+        ]),
+      ),
     };
     for (const [name, [run, why]] of Object.entries(failing))
       test.each(["before", "after"])(
@@ -1624,10 +1652,11 @@ suiteFor(
             await takeOverShelves();
             if (when === "after") await fails();
           });
-          expect(reported()).toEqual([unknownBecause(why)]);
+          expect(await reported()).toEqual([unknownBecause(why)]);
+          expect(accountsWithoutObject()).toEqual([]);
           // A later call that goes well does not say what the failed one would have found.
           await as(LIBRARY, () => takeOverDrawers());
-          expect(reported()).toEqual([unknownBecause(why)]);
+          expect(await reported()).toEqual([unknownBecause(why)]);
         },
       );
 
@@ -1651,12 +1680,12 @@ suiteFor(
         ),
       );
       await asked.promise;
-      const meanwhile = reported();
+      const meanwhile = await reported();
       answer.resolve();
       await open;
       expect(meanwhile).toEqual([unknownBecause("library.drawer is not done")]);
       await startMeters();
-      expect(reported()).toEqual([
+      expect(await reported()).toEqual([
         [WAITING, { type: "library.shelf, library.drawer", accounts: 1 }],
         [WAITING, { type: "meters.sensor", accounts: 1 }],
       ]);
@@ -1667,15 +1696,15 @@ suiteFor(
       const { stop, output } = await libraryProcess(
         { DATABASE_URL: database!.url, NATS_SERVERS: requireInfraUrl("nats"), REDIS_URL: requireInfraUrl("valkey") },
         ["write", "0", "start"],
-        ["ready", "They wait, and their keys are refused"],
+        ["ready", "They end with their keys in 10 minutes"],
       );
       await stop();
-      expect(output).toMatch(/They wait, and their keys are refused[^\n]*(\n[^\n]*){0,6}accounts"?: 1/);
+      expect(output).toMatch(/They end with their keys in 10 minutes[^\n]*(\n[^\n]*){0,6}accounts"?: 1/);
     }, 60_000);
   });
 
   describe("an object that is gone", () => {
-    test("leaves its accounts waiting, and the application starts. Once the object is back, the next start takes them over", async () => {
+    test("keeps its accounts during the start, which nothing holds up. If it is back before they end, the next start takes them over", async () => {
       const id = await addShelf();
       const { id: accountId, keys } = await addShelfAccount(id, {
         grant: "admin",
@@ -1827,6 +1856,7 @@ suiteFor(
       for (const order of ["in the order of the numbers", "in the opposite order"])
         test(`the type keeps its name, and ${name}, ${order}`, async () => {
           const own = ++round;
+          takeovers.length = 0;
           const at = (number: string) => `round${own}-${number}`;
           const numbers = Object.keys(objects);
           const inOrder = order === "in the order of the numbers" ? numbers : numbers.toReversed();
@@ -1862,7 +1892,7 @@ suiteFor(
             type: "shelf",
             objects: async (_tx, ids) =>
               ids.map((id) => {
-                // An account of another round, which goes on waiting.
+                // An account of another round.
                 if (!id.startsWith(at(""))) return { before: id, id: null };
                 const today = objects[id.slice(at("").length)];
                 const answer = { before: id, id: today ? at(today) : null };
@@ -1875,7 +1905,7 @@ suiteFor(
               const opened = await levelAtShelf(made[number]!.keys.Import!.token, at(objects[number] ?? number));
               expect([number, opened]).toEqual([number, after[number]!]);
             }
-            // Whatever still waits stood at an object that is gone, and nothing was deleted.
+            // Whatever still waits stood at an object that is gone. The start deletes nothing.
             const left = new Set(await accountsOf());
             expect(accountsBefore.filter((id) => !left.has(id))).toEqual([]);
             for (const number of numbers) {
@@ -1892,6 +1922,24 @@ suiteFor(
           const first = await snapshot();
           await startLibrary(before);
           expect(await snapshot()).toEqual(first);
+
+          // After the start the accounts end whose own object is gone, whoever has the number today. No other one does.
+          const gone = numbers.filter((number) => {
+            const today = answers.get(at(number));
+            return today === null || ended.some((other) => at(other) === today);
+          });
+          const kept = [
+            ...Object.keys(made)
+              .filter((number) => !gone.includes(number))
+              .map((number) => made[number]!.id),
+            ...beside,
+          ];
+          const keptBefore = await Promise.all(kept.map(accountRow));
+          expect(await endMissingAccounts(accountsWithoutObject(), () => false)).toEqual([]);
+          for (const number of gone) expect([number, await accountRow(made[number]!.id)]).toEqual([number, undefined]);
+          expect(keptBefore).not.toContain(undefined);
+          expect(await Promise.all(kept.map(accountRow))).toEqual(keptBefore);
+          expect(await sql`SELECT type, id FROM auth.ended_resources ORDER BY type, id`).toEqual(endedBefore);
           if (!living) return;
 
           // A new account at an object of today still works. The end of this object then ends its own accounts only.

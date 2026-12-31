@@ -5,13 +5,15 @@
  *
  * As a program it takes over the accounts of the library, and stops before the nth call of this function of the application:
  *   bun service-account-takeover.test-fixture.ts <objects|write> <n>
- *   bun service-account-takeover.test-fixture.ts <objects|write> <n> start   as a whole start of the application
+ *   bun service-account-takeover.test-fixture.ts <objects|write> <n> start [<ms>]   as a whole start of the application, and
+ *     then with accounts that end after this time instead of ten minutes
  */
 import { ok } from "@k2b/stdlib";
 import type { TransactionSQL } from "bun";
 import { CAPABILITY_PROTOCOL_VERSION, type CapabilityDefinitions } from "../../../packages/cloud/src/contracts/capabilities";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
 import { createAccess, deleteAccess, getEffectivePermission, updateAccess } from "../../../packages/cloud/src/server";
+import { startEndingServiceAccounts } from "../../../packages/cloud/src/services/service-account-end";
 import { type ServiceAccountsBefore, takeOverServiceAccounts } from "../../../packages/cloud/src/services/service-account-takeover";
 
 export const LIBRARY = "library";
@@ -161,7 +163,7 @@ export const libraryProcess = async (env: Record<string, string | undefined>, ar
 };
 
 if (import.meta.main) {
-  const [what, nth, start] = process.argv.slice(2);
+  const [what, nth, start, endAfterMs] = process.argv.slice(2);
   const { initializePlatform } = await import("../../../packages/cloud/src/start");
   await initializePlatform({ appId: LIBRARY, source: "env" });
   // The test reads only what comes out here.
@@ -189,4 +191,5 @@ if (import.meta.main) {
   });
   await app.start({ fetch: () => new Response("library"), lifecycle: { setup: takeOver } });
   console.log("ready");
+  if (endAfterMs) startEndingServiceAccounts(Number(endAfterMs));
 }
