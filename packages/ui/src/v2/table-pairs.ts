@@ -17,7 +17,7 @@ const ROOM_PX = 80;
 export function pairRules(id: string, columns: readonly SizedColumn[], reserved: number, personal: boolean, marks: boolean) {
   const row = marks ? "var(--k2-h-row-mark)" : "var(--k2-h-row)";
   const beside =
-    `.k2-ui .k2-table-scroll>.k2-table[data-pairs="${id}"]{--k2-pair-on:1;--k2-pair:flex;--k2-pair-row:${row};` +
+    `.k2-ui .k2-table-scroll>.k2-table[data-pairs="${id}"]{--k2-pair-on:1;--k2-pair:flex;--k2-pair-row:${row};--k2-pair-cell:auto;` +
     `--k2-pair-top:calc((${row} - 21px)/2);--k2-pair-end:0px;--k2-pair-align:baseline;--k2-pair-high:1lh;--k2-pair-clip:clip;` +
     `--k2-pair-most:max-content;--k2-pair-more:0px;--k2-pair-under:none;--k2-pair-words:first baseline;` +
     `--k2-pair-mark:-2px;--k2-pair-middle:50%}`;

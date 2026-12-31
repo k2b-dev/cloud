@@ -250,6 +250,16 @@ test("a mark and words inside the link of the row keep the height of the row and
         expect({ row, level: Math.abs((text?.base ?? 0) - (first?.base ?? -1)) <= 0.5 }).toEqual({ row, level: true });
   }));
 
+test("a cell whose words stand lower, as with another font, leaves the height of the row", () =>
+  withPage("texts", "hydrate", async (page) => {
+    await place(page, 1000);
+    const table = 'table[aria-label="a mark in the link of the row"]';
+    await page.addStyleTag({ content: `${table} td:nth-child(2) .k2-cell-lines { padding-top: 12px !important }` });
+    await settled(page);
+    const rows = page.locator(`${table} tbody > tr`);
+    expect(await rows.evaluateAll((all) => all.map((row) => row.getBoundingClientRect().height))).toEqual([40, 40, 40]);
+  }));
+
 for (const dir of ["ltr", "rtl"] as const)
   test(`${dir}: numbers end on one edge, with the second text before them`, () =>
     withPage(

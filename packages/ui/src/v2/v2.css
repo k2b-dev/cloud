@@ -27109,6 +27109,7 @@
   --k2-pair-on: 0;
   --k2-pair: block;
   --k2-pair-row: var(--k2-h-row2);
+  --k2-pair-cell: var(--k2-h-row2);
   --k2-pair-top: 8px;
   --k2-pair-end: 7px;
   --k2-pair-align: top;
@@ -27133,8 +27134,13 @@
 .k2-ui .k2-table-scroll[data-virtual] .k2-table[data-pairs][data-lines] {
   --k2-virtual-row: var(--k2-pair-row);
 }
-.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) > td {
+/* Beside each other the row alone holds the height. WebKit adds to it what one baseline lies lower than another when the
+   cells declare it too: a row was a fraction higher until the fonts had loaded. */
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) {
   height: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) > td {
+  height: var(--k2-pair-cell);
 }
 .k2-ui
   .k2-table[data-pairs][data-lines]
