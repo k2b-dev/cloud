@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../test/browser";
+import { browserName, launchHookMs, settled } from "../../../test/browser";
+import { nextFrames, soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import type { ScaleStep } from "./steps";
 
 // The slider draws the look that every segmented control shares (src/styles/segmented-tokens.css). Each test holds it
 // against a real `SegmentedControl` on the same page.
@@ -202,6 +204,181 @@ test("a step that was pressed to drag the face away has no tint under it", async
   });
 }, 20_000);
 
+const placeOf = async (page: Page, step: string) => {
+  const box = (await page.locator(`.k2-tcal-step[data-step="${step}"]`).boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+/** What a drag has left, once someone paged on: nothing, and the application hears where the calendar came to. */
+const pagesOn = async (page: Page) => {
+  const next = page.locator(".k2-tcal-arrow").last();
+  await page.evaluate(() => void window.calendarPage.places.splice(0));
+  await next.click();
+  await next.click();
+  return soon(
+    () =>
+      page.evaluate(() => ({
+        tells: window.calendarPage.places.length > 0,
+        drags: document.querySelector(".k2-tcal-slider[data-dragging]") !== null,
+        step: window.calendarPage.calendar!.step(),
+      })),
+    { tells: true, drags: false, step: await page.evaluate(() => window.calendarPage.calendar!.step()) },
+  );
+};
+const free = (step: ScaleStep) => ({ tells: true, drags: false, step });
+const REAL = { views: "real", step: "month" } as const;
+
+test("a finger that taps the slider while the mouse drags it changes nothing", async () => {
+  await pages.open(REAL, { width: 1126, touch: true }, async (page) => {
+    for (const [from, to, tapped] of [
+      ["month", "2weeks", "week"],
+      ["2weeks", "year", "month"],
+      ["year", "week", "3weeks"],
+    ] as const) {
+      const [start, end, tap] = [await placeOf(page, from), await placeOf(page, to), await placeOf(page, tapped)];
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move((start.x + end.x) / 2, start.y, { steps: 4 });
+      await page.touchscreen.tap(tap.x, tap.y);
+      await page.mouse.move(end.x, start.y, { steps: 4 });
+      await nextFrames(page);
+      expect(await page.locator('.k2-tcal-step[aria-checked="true"]').getAttribute("data-step")).toBe(to);
+      await page.mouse.up();
+      expect(await pagesOn(page)).toEqual(free(to));
+      await settled(page);
+    }
+  });
+}, 30_000);
+
+/** All orders of two rows that each keep their own order. */
+const mixed = (one: readonly string[], other: readonly string[]): string[][] => {
+  if (one.length === 0 || other.length === 0) return [[...one, ...other]];
+  return [
+    ...mixed(one.slice(1), other).map((rest) => [one[0]!, ...rest]),
+    ...mixed(one, other.slice(1)).map((rest) => [other[0]!, ...rest]),
+  ];
+};
+// Only Chromium lets a test move a finger.
+test.skipIf(browserName === "webkit")(
+  "a mouse and a finger on the slider: the first one that presses drags it, whatever the other one does",
+  async () => {
+    await pages.open(REAL, { width: 1126, touch: true }, async (page) => {
+      const cdp = await page.context().newCDPSession(page);
+      const [start, mouse, finger] = [await placeOf(page, "month"), await placeOf(page, "2weeks"), await placeOf(page, "year")];
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", x?: number) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: start.y }] });
+      const steps: Record<string, () => Promise<unknown>> = {
+        "mouse down": () => page.mouse.down(),
+        "mouse move": () => page.mouse.move(mouse.x, start.y, { steps: 3 }),
+        "mouse up": () => page.mouse.up(),
+        "finger down": () => touch("touchStart", start.x),
+        async "finger move"() {
+          for (const share of [0.3, 0.6, 1]) await touch("touchMove", start.x + (finger.x - start.x) * share);
+        },
+        "finger up": () => touch("touchEnd"),
+        "finger cancel": () => touch("touchCancel"),
+      };
+      const orders = mixed(["mouse down", "mouse move", "mouse up"], ["finger down", "finger move", "finger up"]);
+      for (const [at, all] of orders.entries()) {
+        // The browser takes every second finger away instead.
+        const order = at % 2 ? all.map((step) => (step === "finger up" ? "finger cancel" : step)) : all;
+        await page.evaluate(() => window.calendarPage.calendar!.open("month"));
+        await page.mouse.move(start.x, start.y);
+        for (const step of order) await steps[step]!();
+        // The other one counts only when it comes after the first one has let go.
+        const [first, second] = order[0] === "mouse down" ? ["mouse", "finger"] : ["finger", "mouse"];
+        const apart = order.findIndex((step) => step.startsWith(second!)) === 3;
+        const wanted = ({ mouse: "2weeks", finger: "year" } as const)[(apart ? second : first) as "mouse" | "finger"];
+        expect({ order, ...(await pagesOn(page)) }).toEqual({ order, ...free(wanted) });
+      }
+    });
+  },
+  60_000,
+);
+
+test("a drag of the slider ends when the page did not hear that the button was let go, or loses the pointer", async () => {
+  await pages.open(
+    REAL,
+    { width: 1126 },
+    async (page) => {
+      const [month, few, year] = [await placeOf(page, "month"), await placeOf(page, "2weeks"), await placeOf(page, "year")];
+      const deaf = (value: boolean) => page.evaluate((value) => void Reflect.set(window, "deaf", value), value);
+      const pull = async () => {
+        await page.evaluate(() => window.calendarPage.calendar!.open("month"));
+        await page.mouse.move(month.x, month.y);
+        await page.mouse.down();
+        await page.mouse.move(few.x, month.y, { steps: 6 });
+        await nextFrames(page);
+      };
+      for (const goes of ["on without a button", "down again", "on after the pointer was lost"]) {
+        await pull();
+        if (goes === "on after the pointer was lost") {
+          await page.evaluate(() => {
+            const slider = document.querySelector(".k2-tcal-slider")!;
+            for (let id = 0; id < 100; id++) if (slider.hasPointerCapture(id)) slider.releasePointerCapture(id);
+          });
+          await page.mouse.move(year.x, month.y, { steps: 6 });
+        } else {
+          await deaf(true);
+          await page.mouse.up();
+          await deaf(false);
+          if (goes === "down again") await page.mouse.down();
+          else await page.mouse.move(year.x, month.y, { steps: 6 });
+        }
+        await nextFrames(page);
+        const now = await page.evaluate(() => ({
+          drags: document.querySelector(".k2-tcal-slider")!.hasAttribute("data-dragging"),
+          step: window.calendarPage.calendar!.step(),
+        }));
+        expect({ goes, ...now }).toEqual({ goes, drags: false, step: "2weeks" });
+        if (goes !== "on without a button") await page.mouse.up();
+        expect({ goes, ...(await pagesOn(page)) }).toEqual({ goes, ...free("2weeks") });
+      }
+    },
+    {
+      early: (page) =>
+        page.evaluate(() => {
+          for (const type of ["pointerup", "mouseup", "lostpointercapture"])
+            window.addEventListener(type, (event) => Reflect.get(window, "deaf") && event.stopImmediatePropagation(), true);
+        }),
+    },
+  );
+}, 30_000);
+
+test("a slider that is taken away in the middle of a drag leaves nothing behind", async () => {
+  await pages.open(REAL, { width: 1126 }, async (page) => {
+    for (const left of ["month", "3weeks", "week"] as const) {
+      await page.evaluate(() => window.calendarPage.calendar!.open("month"));
+      await settled(page);
+      const [month, few] = [await placeOf(page, "month"), await placeOf(page, "2weeks")];
+      await page.mouse.move(month.x, month.y);
+      await page.mouse.down();
+      await page.mouse.move(few.x, month.y, { steps: 6 });
+      await page.evaluate((left) => window.calendarPage.setSteps([left]), left);
+      expect(await page.locator(".k2-tcal-slider").count()).toBe(0);
+      await page.mouse.up();
+      expect({ left, ...(await pagesOn(page)) }).toEqual({ left, ...free(left) });
+      // The weeks fill the picture, as they do when nobody has dragged anything.
+      await page.waitForFunction(() => {
+        const { calendar } = window.calendarPage;
+        const band = document.querySelector(".k2-tcal-band");
+        if (!band) return calendar!.view() === "hours";
+        const left = calendar!.bandRoom() - calendar!.band().weeks * Number.parseFloat(getComputedStyle(band).gridAutoRows);
+        return left >= 0 && left < calendar!.band().weeks;
+      });
+      await page.evaluate(() => window.calendarPage.setSteps(undefined));
+      await page.locator(".k2-tcal-slider[data-placed]").waitFor();
+    }
+    const [month, few] = [await placeOf(page, "month"), await placeOf(page, "2weeks")];
+    await page.evaluate(() => window.calendarPage.calendar!.open("month"));
+    await page.mouse.move(month.x, month.y);
+    await page.mouse.down();
+    await page.mouse.move(few.x, month.y, { steps: 6 });
+    await page.evaluate(() => window.calendarPage.leave());
+    await page.mouse.up();
+    expect(await page.locator(".k2-tcal").count()).toBe(0);
+  });
+}, 30_000);
+
 test("choosing a step moves no word and changes no width", async () => {
   await pages.open({ step: "month" }, { width: 1126 }, async (page) => {
     const places = () =>
@@ -218,6 +395,27 @@ test("choosing a step moves no word and changes no width", async () => {
       await chosenAndStill(page, step);
       expect({ step, places: await places() }).toEqual({ step, places: before });
     }
+  });
+}, 20_000);
+
+test("the word of a chosen step fades in once", async () => {
+  await pages.open({ step: "month" }, { width: 1126 }, async (page) => {
+    const chosen = Array.from({ length: 6 }, () => ["2weeks", "3weeks", "4weeks"] as const).flat();
+    // settled: the fades themselves are counted, and a second one begins up to 320 ms after the click
+    const faded = await page.evaluate(async (chosen) => {
+      const faded: string[] = [];
+      document.querySelector(".k2-tcal-slider")!.addEventListener("transitionrun", (event) => {
+        const { propertyName, target } = event as TransitionEvent;
+        const step = (target as HTMLElement).parentElement?.dataset.step;
+        if (propertyName === "opacity" && step) faded.push(step);
+      });
+      for (const step of chosen) {
+        document.querySelector<HTMLElement>(`.k2-tcal-step[data-step="${step}"]`)!.click();
+        await new Promise((done) => setTimeout(done, 400));
+      }
+      return faded;
+    }, chosen);
+    expect(faded).toEqual([...chosen]);
   });
 }, 20_000);
 

@@ -6,11 +6,17 @@ thumbnail: table
 
 Many things of one kind. Use a `List` when each entry reads as a line of text, a `Table` when people compare values across rows. Both open an entry by its address.
 
-A quiet underline marks the title of a `Row` with `href` or `onOpen` and the first line of the first data cell in a `Table` with `open`. Completed tasks stay struck through. The line becomes stronger on hover and keyboard focus. A separate button in the row has its own feedback. If only one value leads somewhere, use `Text href` on that value and leave the row itself without a destination.
+A quiet underline marks the title of a `Row` with `href` or `onOpen`. Completed tasks stay struck through. The line becomes stronger on hover and keyboard focus. The first column of a `Table` is the name of the row, slightly bolder than the other cells, also where the rows open nothing. The table sets that weight itself, so do not wrap the name in strong text. With `open`, the name is underlined only while the pointer is where a click opens the row. A separate button in the row has its own feedback. If only one value leads somewhere, use `Text href` on that value and leave the row itself without a destination.
 
-Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. In a table, the lead cell's words centre on its mark and line up with the neighbouring columns, with or without selection. Keep a row to at most two type styles (font, size, weight); colour carries quiet and state inside them, and an accent is colour OR weight, never both. Numbers in a table's cells and at a row's end use tabular figures, a title or a sentence does not. Codes such as `B-05-1` use the row font; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
+Each line shares one text baseline across its cells and end; icons centre on the text, and lead marks stay centred beside multi-line cells. In a table, the lead cell's words centre on its mark and line up with the neighbouring columns, with or without selection. Keep a row to at most two type styles (font, size, weight). Only a row of a table may have three, and the table sets them: the name in weight 500, a quiet second line in 12 px, and every other cell in 13 px and weight 400. Colour carries quiet and state inside them, and an accent is colour OR weight, never both. Numbers in a table's cells and at a row's end use tabular figures, a title or a sentence does not. Codes such as `B-05-1` use the row font; units keep its size, only quiet. Reserve monospace for a `Facts` value read or copied sign by sign. Give names and codes room, wrap at word boundaries or hide a lesser column on narrow widths; never cut them mid-word.
 
-Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no third type style.
+Quiet status chips inherit the row's weight, including warning and failure states in `Row states`. Their colour and mark carry the state, so they add no type style.
+
+## One look for every table
+
+A table looks the same with groups, with selection, as a long list, with personal columns and on the phone. The column head and every group head are 36 px high. The head of the current group stays under the column head while people scroll. One line separates rows and columns, and it is equally strong on every ground. The row under the pointer gets one step stronger as a whole. A chosen row stays blue and the open row keeps the colour of the app.
+
+A table for touch selection has a column head of 50 px and rows of 68 px. A table inside a card has a small head and no lines.
 
 ## A table to compare
 
@@ -67,7 +73,7 @@ Tap a row to select it. Tap the round arrow to inspect the person. Close the dia
 
 Choose `Workspace touch` for the whole task, including landscape with a keyboard. Pass `touch={{ menu, back }}` to place navigation at the lower left and `primary` for the current action at the lower right. The workspace adjusts to the visible keyboard area. The app supplies the destinations.
 
-The touch selection bar gives each action a subtle background. Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
+Shortcut hints stay hidden even with a trackpad. Escape still clears the selection after closing any open menu or dialog.
 
 Choose `select.mode="row"` separately on each `Row` or `Table`. Put the detail button in `Row.end` or `Table.rowAction`. In this mode the table uses the row for selection and ignores `open`. Use a regular list for rows with two actions. A listbox option cannot contain another interactive control.
 
@@ -171,7 +177,7 @@ Use `rowAction` for a shortcut such as an article preview. Give each button a la
 
 `Chip amount="in"` shows text on the surface, `amount="out"` secondary text on n100; both keep a control border and a direction arrow. Supply the sign in the text. An app can set `--k2-amount-in` and `--k2-amount-out` on its scope to readable text colours; the badge derives a 10% tint from that ink on its neutral ground. Without those tokens the neutral colours stay. Supply theme-specific inks that keep at least 4.5:1 on the tint and surface; for example teal `#0f766e` in light / `#5eead4` in dark and violet `#6d28d9` / `#c4b5fd`.
 
-`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no third type style. In a table's end column and at a row's end or time, the mark keeps the badge's end padding, so the figures of money in and out end on one edge in one column, and their boxes end on the column's edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
+`variant="mark"` keeps only the arrow in a circle and the number, with a transparent outer ground. Both variants can stand in a table or list row and inherit the row's type, so the state adds no type style. In a table's end column and at a row's end or time, the mark keeps the badge's end padding, so the figures of money in and out end on one edge in one column, and their boxes end on the column's edge. The arrow's accessible name says “incoming” or “outgoing” (German: “eingehend” or “ausgehend”) in the inherited locale.
 
 ```tsx
 <Chip amount="in">+ €1,250.00</Chip>
@@ -349,7 +355,7 @@ A `Row` is one entry of a [`List`](/en/ui/v2/lists-and-tables/list) or a [`Virtu
 - **Long text.** Three-line rows and all rows in a `VirtualList` cut each line. Set `wrapMiddle` to let the second line of a three-line row wrap, such as a note in a history.
 - **Marks.** Keep `marks` in a three-line row to one `Chip` or `Text` beside small icons. States that people must always read in full go into `states`, below the lines.
 - **Levels.** `level` from 1 to 6 indents a row, such as the headings of a note. With `treeLines` on the list, lines connect the levels.
-- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text.
+- **Phone.** A one-line row, and a two-line row without `time`, puts its `action` below the text. In a list whose every row has an action of one short word, set `actionBeside` to keep it beside the text in two-line rows.
 - **Actions on hover.** `endOnHover` shows `end` only under the pointer or with the focus. Touch screens do not show it at all, so offer the same actions in a [`Menu.Context`](/en/ui/v2/actions-and-menus/menu-context) or where the entry opens.
 
 <Props of="Row" />

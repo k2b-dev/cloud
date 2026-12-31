@@ -2,15 +2,16 @@ import { LocaleProvider, lightboxRenderers } from "@k2b/ui";
 import { Lightbox } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
-import type { FileEntry } from "../contracts";
+import type { BaseSummary, FileEntry } from "../contracts";
 import FilePreview, { FolderReadme } from "./FilePreview";
-import { fileLightboxItem } from "./file-lightbox";
+import { changeDates, fileFacts, fileLightboxItem } from "./file-lightbox";
 
 /** Opens the real Files items in the Lightbox from a browser test; the test serves every request with invented files. */
+type Options = { editable?: boolean; readOnly?: boolean; author?: string; folder?: string };
 declare global {
   interface Window {
     preview: {
-      open: (names: { name: string; size: number }[], start: string, options?: { editable?: boolean; readOnly?: boolean }) => void;
+      open: (names: { name: string; size: number }[], start: string, options?: Options) => void;
       /** Shows these files small, each in a column as wide as the details. */
       small: (files: { name: string; size: number }[]) => void;
       /** Shows this file as its folder's description; a second call is the change to another folder. */
@@ -22,20 +23,31 @@ declare global {
   }
 }
 
-const file = (name: string, size: number, readOnly?: boolean): FileEntry => ({
+const file = (name: string, size: number, readOnly?: boolean, folder = "Summer party"): FileEntry => ({
   name,
-  path: `Summer party/${name}`,
+  path: `${folder}/${name}`,
   directory: false,
   size,
   modified: "2026-09-28T10:15:00.000Z",
   revision: `r-${name}`,
   actions: { write: !readOnly, move: true, share: true },
 });
+const base: BaseSummary = {
+  id: "personal",
+  area: "cloud",
+  kind: "users",
+  name: "personal",
+  status: "existing",
+  reason: null,
+  indexEnabled: false,
+  versioningEnabled: true,
+};
 const [small, setSmall] = createSignal<readonly FileEntry[]>([]);
 const [readme, setReadme] = createSignal<FileEntry | null>(null);
 const [files, setFiles] = createSignal<readonly FileEntry[] | null>(null);
 const [index, setIndex] = createSignal(0);
-const [options, setOptions] = createSignal<{ editable?: boolean; readOnly?: boolean }>({});
+const [options, setOptions] = createSignal<Options>({});
+const locale = document.documentElement.lang || "en";
 const messages = {
   open: "Open",
   openReadOnly: "Open read-only",
@@ -55,7 +67,7 @@ window.preview = {
   small: (names) => setSmall(names.map(({ name, size }) => file(name, size))),
   readme: ({ name, size }) => setReadme(file(name, size)),
   open: (names, start, next = {}) => {
-    const entries = names.map(({ name, size }) => file(name, size, next.readOnly));
+    const entries = names.map(({ name, size }) => file(name, size, next.readOnly, next.folder));
     setOptions(next);
     setIndex(
       Math.max(
@@ -68,8 +80,8 @@ window.preview = {
 };
 render(() => {
   const items = createMemo(() =>
-    (files() ?? []).map((entry) =>
-      fileLightboxItem(
+    (files() ?? []).map((entry) => ({
+      ...fileLightboxItem(
         "personal",
         entry,
         {
@@ -79,12 +91,19 @@ render(() => {
           onShare: (shown) => window.preview.shares.push(shown.name),
         },
         messages,
-        document.documentElement.lang || "en",
+        locale,
       ),
-    ),
+      facts: fileFacts(
+        base,
+        { ...entry, facts: { author: options().author ? { userId: "u-1", name: options().author! } : null, links: 0 } },
+        changeDates(locale, "Europe/Berlin", ({ weekday, time }) => `Changed on ${weekday}, ${time}`),
+        { modifiedBy: "Modified by", location: "Location", personal: "Personal" },
+        locale,
+      ),
+    })),
   );
   return (
-    <LocaleProvider locale={document.documentElement.lang || "en"}>
+    <LocaleProvider locale={locale}>
       <button type="button">Open</button>
       <div class="k2-ui" style={{ display: "flex", "flex-wrap": "wrap", gap: "24px", "--k2-edge": "16px" }}>
         <For each={small()}>

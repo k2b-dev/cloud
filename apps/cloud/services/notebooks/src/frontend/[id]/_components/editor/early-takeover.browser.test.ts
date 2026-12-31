@@ -69,7 +69,7 @@ for (const [width, height, mode, theme] of [
   [390, 844, "readonly", "light"],
 ] as const)
   test(`the editor takes over a note of every kind and nothing moves: ${width}px, ${mode}, ${theme}`, async () => {
-    const query = `kinds&lastChange${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
+    const query = `kinds&head${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
     const open = () => browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     const measured = await open();
     let last = 0;
@@ -118,15 +118,16 @@ for (const [width, height, mode, theme] of [
   }, 120_000);
 
 // The page of a note as Cloud shows it: the sidebar and the details take their room, and the comments stand beside the text.
-// On a phone the details cover the note.
+// In a small window the details cover the note.
 const widths = {
   1900: ["", "&details"],
-  1440: ["", "&details", "&fullWidth", "&fullWidth&details"],
+  1440: ["", "&details"],
   1280: ["", "&details"],
   1100: ["", "&details"],
+  1000: [""],
   390: [""],
 };
-for (const width of [1900, 1440, 1280, 1100, 390] as const)
+for (const width of [1900, 1440, 1280, 1100, 1000, 390] as const)
   test(`the editor takes over on the page of a note and nothing moves, with and without details: ${width}px`, async () => {
     const found: string[] = [];
     for (const [mode, look] of [
@@ -298,6 +299,39 @@ test("a selection made in the early view stays when the editor takes over", asyn
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
     await settle(page);
     expect(await page.evaluate(() => document.getSelection()!.toString().trim())).toBe(words);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("words selected in a drawn block of the early view leave the block drawn and the caret out of it, as in the editor", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "kinds&page");
+    await preview.locator(".cm-katex-block .katex-html").first().dblclick();
+    expect(await page.evaluate(() => document.getSelection()!.isCollapsed)).toBe(false);
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    const state = () =>
+      page.evaluate(() => ({
+        drawn: document.querySelectorAll(".cm-content .cm-katex-block").length,
+        open: document.querySelectorAll(".cm-block-source-toggle").length,
+      }));
+    const after = await state();
+    expect(after.open).toBe(0);
+    expect(after.drawn).toBeGreaterThan(0);
+    await page
+      .locator(".cm-content .cm-katex-block")
+      .first()
+      .click({ position: { x: 6, y: 6 } });
+    await settle(page);
+    expect(await state()).toEqual(after);
+    // The next letter shows where the caret stands: still at the start of the note.
+    await page.keyboard.press("z");
+    await settle(page);
+    expect(await page.locator(".cm-content .cm-line").first().textContent()).toStartWith("z");
+    expect(await state()).toEqual(after);
   } finally {
     await page.close();
   }

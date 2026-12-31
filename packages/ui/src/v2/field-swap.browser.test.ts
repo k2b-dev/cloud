@@ -136,6 +136,7 @@ declare global {
     __pressed?: EventTarget | null;
     __cell?: (shown: "one" | "two" | "three") => void;
     __lock?: (locked: boolean) => void;
+    __line?: (kind: "short" | "long" | "box") => void;
     __show?: (pair: "low" | "high", trio: "first" | "second" | "third") => void;
     find(text: string, caseSensitive?: boolean, backwards?: boolean, wrap?: boolean): boolean;
   }
@@ -349,6 +350,69 @@ for (const width of [1440, 390])
         }
       }
       expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+for (const width of [1440, 390])
+  test(`at ${width} px the one field of a version stands in a row exactly as the same field does without Field.Swap`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 1200 } });
+    page.setDefaultTimeout(10_000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${cells.markup}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: cells.bundle });
+      await page.waitForFunction(() => window.__mounted === true && !!window.__line);
+      for (const kind of ["short", "long", "box"] as const) {
+        await page.evaluate((kind) => window.__line!(kind), kind);
+        await settled(page);
+        const [field, version, pairField, pairVersion] = await page.locator("[data-line]").evaluateAll((lines) =>
+          lines.map((line) => {
+            const from = line.getBoundingClientRect();
+            return [...line.querySelectorAll(".k2-field-label, .k2-field-action, .k2-input, .k2-choice, .k2-field-message")]
+              .filter((part) => getComputedStyle(part).visibility === "visible")
+              .map((part) => {
+                const { left, top, width, height } = part.getBoundingClientRect();
+                return [part.classList[0], ...[left - from.left, top - from.top, width, height].map((value) => Math.round(value))];
+              });
+          }),
+        );
+        // the label of the field beside it, its control, and at least the control and the hint or label of this one
+        expect(field!.length).toBeGreaterThanOrEqual(4);
+        expect({ kind, version }).toEqual({ kind, version: field });
+        expect({ kind, pair: pairVersion }).toEqual({ kind, pair: pairField });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+// A version can hold a list with a bar below it, such as shifts to choose from (v2-field-swap-list.demo.tsx).
+for (const width of [1440, 390])
+  test(`at ${width} px a list and its bar in a version begin and end where the field above them does`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    page.setDefaultTimeout(10_000);
+    try {
+      const markup = await serverMarkup("../v2-field-swap-list");
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${markup}</div></body></html>`,
+      );
+      await settled(page);
+      const box = async (part: Locator) => {
+        const { x, width } = (await part.boundingBox())!;
+        return { left: Math.round(x), right: Math.round(x + width) };
+      };
+      const field = await box(page.locator(".k2-field .k2-input").first());
+      expect((await box(page.getByText("Breakfast"))).left).toBe(field.left);
+      expect((await box(page.getByText("One shift"))).left).toBe(field.left);
+      expect((await box(page.getByRole("button", { name: "Load more" }))).right).toBe(field.right);
+      // beside its row where there is room, below its words on the phone
+      const take = await box(page.getByRole("button", { name: "Take" }));
+      expect(width === 390 ? take.left : take.right).toBe(width === 390 ? field.left : field.right);
     } finally {
       await page.close();
     }

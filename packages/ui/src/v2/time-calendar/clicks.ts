@@ -1,31 +1,76 @@
 import type { Calendar } from "./calendar";
 import type { SaveChange } from "./changes";
-import { clamp, dayOfKey, keyOfDay } from "./days";
+import { clamp, dayOfKey, keyOfDay, startOfWeek } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
-import { watchPress } from "./press";
+import { tabDayOf } from "./measures";
+import { type Pressed, watchPress } from "./press";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
   (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
 
 const BUTTON = "a, button";
+/**
+ * A click with a held key asks the browser for a new tab or window. It can only open an address there, so everything else
+ * does what it does without the key.
+ */
+const isAside = (event: MouseEvent, element: HTMLElement): boolean =>
+  (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) && element.closest("a[href]") !== null;
 const closestButton = (target: EventTarget | null) => (target instanceof Element && target.closest<HTMLElement>(BUTTON)) || undefined;
 
 /**
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
- * its day, a week opens, "Open" in a card opens, and a free day is chosen. Elements only say in `data-*` what they are.
+ * its day, a day, a week or a month opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
-export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
-  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lent.rest().get(id);
-  const find = (id: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-entry="${CSS.escape(id)}"]`) ?? undefined;
+export const watchClicks = (
+  root: HTMLElement,
+  calendar: Calendar,
+  save: SaveChange,
+  editing: { lift: (event: PointerEvent) => Pressed["lift"] },
+) => {
+  const entryOf = (id: string): Entry | undefined => calendar.entry(id) ?? calendar.lent.rest().get(id);
+  const named = (id: string) => `[data-entry="${CSS.escape(calendar.entry(id)?.id ?? id)}"]`;
+  // An entry over several weeks also stands in the pages beside the one in front.
+  const find = (id: string) =>
+    root.querySelector<HTMLElement>(`.k2-tcal-area [data-front] ${named(id)}`) ??
+    root.querySelector<HTMLElement>(`.k2-tcal-area ${named(id)}`) ??
+    undefined;
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
   const focusCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"][tabindex]`) ?? undefined;
-  const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+  const inBand = () => calendar.view() === "weeks" || calendar.view() === "phone";
+  /**
+   * The day where the Tab key stops, and in the list its first one. While the band glides that day goes along with what
+   * passes by, so the one counts where the band comes to rest.
+   */
+  const anyDay = () =>
+    (inBand()
+      ? focusCell(keyOfDay(tabDayOf(calendar.day(), { from: calendar.from(), weeks: calendar.weeks() }, calendar.wholeMonth())))
+      : undefined) ??
+    root.querySelector<HTMLElement>('.k2-tcal-area :is([data-day][tabindex="0"], .k2-tcal-list [data-open-day])') ??
+    undefined;
+  /**
+   * The focus goes only to what shows. The hours keep the pages beside the one in front, hidden from everyone, and the band
+   * keeps weeks that have rolled away.
+   */
+  const inPicture = (element: HTMLElement | null | undefined): HTMLElement | undefined => {
+    if (!element?.isConnected || element.closest("[aria-hidden]")) return undefined;
+    const key = element.closest<HTMLElement>("[data-day]")?.dataset.day;
+    if (key === undefined || !inBand()) return element;
+    const [{ from, to }, monday] = [calendar.visible(), startOfWeek(dayOfKey(key), calendar.weekStart())];
+    return monday < to && monday + 7 > from ? element : undefined;
+  };
+  const firstInPicture = (selector: string) =>
+    [...root.querySelectorAll<HTMLElement>(`.k2-tcal-area ${selector}`)].find((element) => inPicture(element));
   /** Where the focus goes for an entry or a day: the entry, "+n more" of its day, the day, or the day where Tab stops. */
   const nearest = (id: string | undefined, key: string | undefined) =>
-    (id === undefined ? undefined : find(id)) ??
-    (key === undefined ? undefined : (root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`) ?? focusCell(key))) ??
+    (id === undefined ? undefined : firstInPicture(named(id))) ??
+    (key === undefined ? undefined : (firstInPicture(`[data-more="${key}"]`) ?? inPicture(focusCell(key)))) ??
     anyDay();
+
+  /** What was pressed went away with its picture. The focus goes on to the chosen day, so that the keys still work. */
+  const refocus = () => {
+    if (!root.contains(document.activeElement)) anyDay()?.focus({ preventScroll: true });
+  };
 
   const check = (id: string) => {
     const entry = entryOf(id);
@@ -36,7 +81,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   };
   /** Opens it for good, without a card. True when that is done, and false when the browser has to follow the link. */
   const openNow = ({ event }: Entry): boolean => {
-    if (event.busy) return true;
+    if (event.busy || calendar.isMade(event.id)) return true;
     if (!calendar.props.onOpen) return event.href === undefined;
     calendar.closeWindow();
     calendar.props.onOpen(event);
@@ -53,29 +98,41 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
       calendar.openWindow({ kind: "card", entry, anchor: list.anchor, x: left + 24 });
       return true;
     }
-    const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
-    // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
-    const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
+    // New events can push it behind "+n more" between pressing and letting go, and a small month has only a dot for it. Its
+    // card then stands at its day.
+    const day = () => keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
       {
         kind: "card",
         entry,
-        anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(),
+        anchor: () => (now() ?? dayCell(day()))?.getBoundingClientRect(),
         pressed,
-        beside,
+        // Another width can draw it as a line instead.
+        get beside() {
+          return now()?.dataset.look === "block";
+        },
         ...(x !== undefined && { x }),
       },
-      () => now() ?? nearest(undefined, day),
+      () => inPicture(now()) ?? nearest(id, day()),
     );
     return true;
   };
+  /** The window stands at the cell of the day. "+n more" outside of a cell, as in the list, is its own place. */
   const listDay = (key: string, back?: HTMLElement, pressed?: DOMRect) => {
-    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect(), pressed }, () =>
-      back?.isConnected ? back : nearest(undefined, key),
+    // Asked every time, because another width can draw the day in the other way.
+    const place = () => {
+      const more = root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`);
+      return more && !more.closest("[data-day]") ? more : dayCell(key);
+    };
+    calendar.openWindow(
+      { kind: "day", day: dayOfKey(key), anchor: () => place()?.getBoundingClientRect(), pressed },
+      () => inPicture(back) ?? nearest(undefined, key),
     );
   };
 
+  /** The minute of the day that was pressed. Until the button is let go, the hours can roll on. */
+  let minute: number | undefined;
   /** `again` finds the element that stands for it once it was drawn again. */
   type Meant = { element: HTMLElement; again?: () => HTMLElement | null | undefined; run: (x?: number, pressed?: DOMRect) => boolean };
   /** The element that a click on `target` means, and what the click does. True when the browser has nothing left to do. */
@@ -87,6 +144,9 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
         return true;
       },
     });
+    // It knows itself what it creates, as every click on it says.
+    const plus = closest(target, "plus");
+    if (plus) return does(plus, () => plus.click());
     const ring = closest(target, "check");
     if (ring) return does(ring, () => check(ring.dataset.check!));
     const entry = closest(target, "entry");
@@ -99,12 +159,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     if (link && card?.kind === "card") {
       const { id } = card.entry;
       // Only the list of its day may have it. One that the calendar has can be deleted before the button is let go.
-      const isKnown = calendar.index().get(id) !== undefined;
+      const isKnown = calendar.entry(id) !== undefined;
       return {
         element: link,
         again: () => root.querySelector<HTMLElement>("[data-opens] :is(a, button)"),
         run: () => {
-          const now = calendar.index().get(id) ?? (isKnown ? undefined : card.entry);
+          const now = calendar.entry(id) ?? (isKnown ? undefined : card.entry);
           return !now || openNow(now);
         },
       };
@@ -116,10 +176,43 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
       return does(week, () => {
         const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
         calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+        refocus();
+      });
+    }
+    const single = closest(target, "open-day");
+    if (single) {
+      return does(single, () => {
+        calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
+        refocus();
+      });
+    }
+    const month = closest(target, "open-month");
+    if (month) {
+      return does(month, () => {
+        calendar.open("month", { day: dayOfKey(month.dataset.openMonth!) });
+        refocus();
       });
     }
     const day = closest(target, "day");
-    return day && does(day, () => calendar.choose(dayOfKey(day.dataset.day!)));
+    const pressed = minute;
+    return (
+      day &&
+      does(day, () => {
+        calendar.choose(dayOfKey(day.dataset.day!));
+        if (pressed !== undefined) calendar.handle()?.stand?.(pressed);
+      })
+    );
+  };
+
+  /**
+   * Whoever clicks on something else is done with what was moved last, and what they clicked on stays in view instead. The
+   * ring of a task belongs to it, although it stands beside its element.
+   */
+  const goOn = (element: HTMLElement) => {
+    // "Open" stands in the card of what was moved.
+    if (closest(element, "opens")) return;
+    const { dataset } = element;
+    if (calendar.moved()) calendar.setMoved(dataset.entry ?? dataset.check);
   };
 
   /**
@@ -137,31 +230,42 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   };
 
   const press = watchPress(root, calendar.clock, (event) => {
+    minute = calendar.handle()?.spotAt({ x: event.clientX, y: event.clientY }, true)?.minute;
     const what = meant(event.target);
+    const lift = editing.lift(event);
     if (!what) {
       const on = buttonAt(event.target);
-      return on && { on };
+      return (lift || on) && { ...(lift && { lift }), ...(on && { on }) };
     }
     const { element, again, run } = what;
     const pressed = element.getBoundingClientRect();
     return {
+      ...(lift && { lift }),
       on: {
         element,
         click: () => {
           // The browser follows a link also when nothing draws it any more.
-          if (!run(event.clientX, pressed)) (element.isConnected ? element : (again?.() ?? element)).click();
+          const link = () => (element.isConnected ? element : (again?.() ?? element));
+          const { ctrlKey, metaKey, shiftKey, altKey } = event;
+          if (again && isAside(event, element)) {
+            link().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey, metaKey, shiftKey, altKey }));
+            return;
+          }
+          goOn(element);
+          if (!run(event.clientX, pressed)) link().click();
         },
       },
     };
   });
 
   const click = (event: MouseEvent) => {
+    // A click of the keyboard or of the page itself has no count, and no press before it.
+    if (!event.detail) minute = undefined;
     const what = meant(event.target);
     if (!what) return;
-    // A new tab or window is the browser's.
-    const aside = event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
     const link = what.again !== undefined;
-    if (link && aside) return;
+    if (link && (event.defaultPrevented || event.button !== 0 || isAside(event, what.element))) return;
+    goOn(what.element);
     const done = what.run(event.detail ? event.clientX : undefined);
     if (!link) return;
     if (done) event.preventDefault();
@@ -180,11 +284,14 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   root.addEventListener("click", click);
   root.addEventListener("pointerover", hover);
   return {
+    press,
     check,
     listDay: (key: string) => listDay(key, focusCell(key)),
     entryOf,
     find,
+    inPicture,
     nearest,
+    refocus,
     keyOf: keyOfDay,
     dispose() {
       press.dispose();

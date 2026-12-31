@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 # Plan work in Spaces
@@ -17,7 +17,7 @@ you become its manager.
 ## Create a project board
 
 1. Open **Spaces → New space**. On a phone, open **Spaces ⌄** first.
-2. Choose **Task board**, enter **Product** as the name and choose **Create**.
+2. Choose the **Tasks** card, enter **Product** as the name and choose **Create**.
 3. Choose **New task** (the round **+** on phones). Enter **Review the homepage**.
    Choose **More options**, select yourself under **Assignees** and choose
    **Create Task**.
@@ -26,8 +26,9 @@ you become its manager.
    To undo the change, open the completed task in **Product** and choose
    **Mark incomplete**.
 
-**Blank space**, **Event calendar** and **Project tracker** are alternative
-starters. You can change the Space's fields and workflow later.
+The other cards are **Blank**, **Calendar** and **Project**. Each one shows the
+view the Space opens with and names its first statuses. You can change the
+Space's fields and workflow later.
 
 ## Share a Space
 
@@ -105,6 +106,31 @@ When you edit a repeating event, choose how far the change applies:
 - **This and future** splits the series from that instance onward.
 - **Entire series** changes the source event and its generated occurrences.
 
+A series that was cut with **This and future**, or by deleting an event and all
+later ones, ends after a number of events rather than on a date. Moving the
+whole series keeps that number.
+
+When a whole series moves, by dragging it or in its form, every event keeps its
+place in the series: the third event becomes the third event of the moved one.
+Deleted events stay deleted, and events you changed on their own, with their
+comments, move along.
+
+If you also change how often it repeats, or drag a series with fixed weekdays to
+another weekday, a deleted or changed event stays with its day instead, moved by
+as many days as the start. If the series has no event on that new day, the
+deleted event can come back.
+
+If the series also gets shorter, changed events behind its
+new end stay in the calendar. Comments on other events behind the end are kept
+and appear again when the series is long enough.
+If you and your Cloud installation are in different time zones, a deleted event
+can come back when the move crosses a clock change, so look over the series
+afterwards.
+
+**Delete item** in the details of a series deletes all its events, also the ones
+that were changed on their own. A changed event has details of its own, and
+deleting it there removes only that date. The question tells you which applies.
+
 ### Work together without taking the same task
 
 Choose **I'm on it** to claim an open, unblocked task and assign yourself.
@@ -180,7 +206,9 @@ can hold 100 task templates and 100 event templates, with unique names per kind.
 
 Templates can supply a title, description, priority, tags, assignees, checklist,
 or event details. `{{date}}`, `{{weekday}}` and `{{week}}` follow the selected date
-until you edit the text. A weekday or day-offset rule proposes dates. Selecting
+until you edit the text. Under **Dates**, choose what the template proposes:
+**No date**, the next three matching **Weekdays**, or one day a fixed number of
+days from today (**In days**). Selecting
 a time in the calendar takes precedence over the template's time. Assignees
 who no longer have access are left out.
 
@@ -208,6 +236,13 @@ names their title. Your text stays: **Retry** replaces their title with yours,
 nothing by itself. If their title cannot be loaded yet, **Retry** loads it first
 and replaces nothing you have not seen. The form that edits an item does the
 same. In the mobile app, **Save** takes the place of **Retry**.
+
+The form also notices when another person changed how an event repeats while
+you had it open. If you then save a new repetition or a new time, nothing is
+saved at first, and the notice names the current repetition. **Retry** replaces
+it with yours. If you only changed the time, **Retry** keeps their repetition.
+In the calendar, an event of such a series goes back to its place when you drag
+it, and a notice says why.
 
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and
@@ -309,6 +344,7 @@ offer **Retry**. Comment drafts remain on the device.
 | A task cannot be completed | Read its blockers and current claim. Complete blockers first. Confirm takeover only when you intend to end another worker's claim. |
 | New task is unavailable | Check Edit access and whether the Space has an open status. An editor can add one under Workflow → Statuses. |
 | A title changed while you edited | Compare your draft with the current title and choose which to save. |
+| The repetition changed while you edited | Read the current repetition in the notice and choose **Retry**, or cancel to keep it. In the calendar, move the event again. |
 | A load or save failed | Use the offered Retry/Try again. Loaded rows and unfinished form values stay available. |
 | A save succeeded but refresh failed | Reload before repeating the change. The saved change may already be present. |
 | Settings changed elsewhere | Reload to see them. Copy unfinished edits before you reload. |

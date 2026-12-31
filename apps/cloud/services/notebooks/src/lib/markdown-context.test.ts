@@ -29,6 +29,7 @@ describe("document-level notebook blocks", () => {
     "> :::query\n> source: notes\n> :::",
     "<pre>\n:::query\nsource: notes\n:::\n</pre>",
     ":::info\n:::query\nsource: notes\n:::\n:::",
+    "> [!recipe]\n> :::query\n> source: notes\n> :::",
   ]) {
     test(`keeps container source inert: ${source.split("\n")[0]}`, () => {
       expect(parseNotebookQueryBlocks(source)).toEqual({ blocks: [], diagnostics: [] });
@@ -66,6 +67,12 @@ describe("document-level notebook blocks", () => {
     expect(rendered.blocks.at(-1)!.html).toContain("notebook-book-toc");
     expect(rendered.html).not.toContain(":::toc");
     expect(rendered.html).not.toContain("NOTEBOOKBOOKSLOT");
+  });
+
+  test("a notice in the form of a quote opens at its first line, and its other lines are its own", () => {
+    const source = "Text\n<b>\n> [!recipe] Pancakes\n> Mix.\nand bake.\n\n- item\n\n  > [!nested]\n\n> quote\n\n## Visible";
+    expect([...literalMarkdownLines(source)].filter((line) => line > 1)).toEqual([3, 4, 6, 7, 8, 10]);
+    expect([...literalMarkdownLines(source.replaceAll("\n", "\r\n"))]).toEqual([...literalMarkdownLines(source)]);
   });
 
   test("a notice quote cannot absorb following blocks via lazy continuation", () => {

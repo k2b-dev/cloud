@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../scripts/v2-island-css";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
 import type { CalendarScene } from "./v2-time-calendar.fixture";
@@ -27,7 +28,6 @@ export type CalendarPages = {
 };
 type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce"; dark?: boolean };
 
-const styles = ["../styles/segmented-tokens.css", "v2.css", "time-calendar/time-calendar.css"];
 /**
  * The trial views and the icons, whose font is not part of the library. Before the calendar is measured the page gives the
  * weeks their height and cuts off those that do not fit, as the real ones do it.
@@ -57,7 +57,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   ]);
   await Bun.write(file, serverCode);
   const server: { render: (scene: CalendarScene) => string; script: string } = await import(file);
-  const css = styles.map((name) => readFileSync(resolve(import.meta.dir, "../src/v2", name), "utf8")).join("\n");
+  const css = shippedV2Sheet(resolve(import.meta.dir, ".."));
   return {
     async open(scene, { width, height = 820, touch = false, reducedMotion, dark = false }, run, { early } = {}) {
       const page = await browser.newPage({
@@ -98,28 +98,49 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   };
 };
 
-/** What axe finds wrong in the calendar as it stands. Targets that match `low` are smaller than it wants by design. */
-export const axeFaults = async (page: Page, low: string): Promise<string[]> => {
+/**
+ * What axe finds wrong in the calendar as it stands. Targets that match `low` are smaller than it wants by design, and what
+ * lies in `faded` stands back on purpose.
+ */
+export const axeFaults = async (page: Page, low: string, faded?: string): Promise<string[]> => {
   if (!(await page.evaluate(() => "axe" in window))) await page.addScriptTag({ content: axeSource });
-  return page.evaluate(async (low) => {
-    // The face of the slider is cut out of a box as wide as all steps. axe does not see the cut and measures every word on
-    // that box. As in the first picture of the server, the chosen step gets the color itself, and the others lie on the track.
-    const slider = document.querySelector(".k2-tcal-slider[data-placed]")!;
-    slider.removeAttribute("data-placed");
-    const result = await window.axe!.run(document.querySelector("#root")!, {
-      elementRef: true,
-      // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
-      rules: { "label-content-name-mismatch": { enabled: false } },
-      resultTypes: ["violations"],
-      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-    });
-    slider.setAttribute("data-placed", "");
-    return result.violations.flatMap(({ id, nodes }) =>
-      nodes
-        .filter(({ element }) => !(id === "target-size" && element?.matches(low)))
-        .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
-    );
-  }, low);
+  return page.evaluate(
+    async ({ low, faded }) => {
+      // The face of the slider is cut out of a box as wide as all steps. axe does not see the cut and measures every word on
+      // that box. As in the first picture of the server, the chosen step gets the color itself, and the others lie on the track.
+      const slider = document.querySelector(".k2-tcal-slider[data-placed]")!;
+      slider.removeAttribute("data-placed");
+      const result = await window.axe!.run(document.querySelector("#root")!, {
+        elementRef: true,
+        // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
+        rules: { "label-content-name-mismatch": { enabled: false } },
+        resultTypes: ["violations"],
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      });
+      slider.setAttribute("data-placed", "");
+      return result.violations.flatMap(({ id, nodes }) =>
+        nodes
+          .filter(({ element }) => !(id === "target-size" && element?.matches(low)) && !(faded && element?.closest(faded)))
+          .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
+      );
+    },
+    { low, faded },
+  );
+};
+
+/** The same in the light and in the dark theme, where every target has to be large enough. */
+export const axeFaultsInBothThemes = async (page: Page): Promise<string[]> => {
+  const found: string[] = [];
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((name) => {
+      document.body.setAttribute("data-theme", name);
+      document.body.style.background = "var(--k2-surface)";
+    }, theme);
+    // Some parts fade to their new color, and axe would measure one in between.
+    await settled(page);
+    found.push(...(await axeFaults(page, ":not(*)")).map((fault) => `${theme} ${fault}`));
+  }
+  return found;
 };
 
 /**
@@ -129,7 +150,8 @@ export const axeFaults = async (page: Page, low: string): Promise<string[]> => {
 const likeTrackpad = () => {
   const steps: { time: number; way: number }[] = [];
   Reflect.set(window, "wheelSteps", steps);
-  window.addEventListener("wheel", ({ timeStamp, deltaX }) => steps.push({ time: timeStamp, way: deltaX }), {
+  const longer = ({ deltaX, deltaY }: WheelEvent) => (Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX);
+  window.addEventListener("wheel", (event) => steps.push({ time: event.timeStamp, way: longer(event) }), {
     capture: true,
     passive: true,
   });
@@ -175,9 +197,14 @@ export const swing = (page: Page, across: number, down = 0, steps = 12): Promise
  * came since the last one as a single one. Returns the pages it has to turn.
  */
 export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaX");
+/** The same swipe upwards or down. */
+export const swingDown = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaY");
+const strongSwing = (page: Page, target: string, peak: number, hangs: readonly number[], axis: "deltaX" | "deltaY"): Promise<number> =>
   pagesOf(page, () =>
     page.evaluate(
-      async ({ target, peak, hangs }) => {
+      async ({ target, peak, hangs, axis }) => {
         const element = document.querySelector(target)!;
         const box = element.getBoundingClientRect();
         const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
@@ -194,12 +221,15 @@ export const swingWithHangs = (page: Page, target: string, peak: number, hangs: 
           } else await new Promise((done) => setTimeout(done, start + 8 * (at + 1) - performance.now()));
           const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
           if (come <= at) continue;
-          const deltaX = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
-          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          const way = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
+          const event = new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true });
+          // A browser says when the fingers took the last of these steps, not when the page got to hear of it.
+          Object.defineProperty(event, "timeStamp", { value: start + 8 * come });
+          element.dispatchEvent(event);
           at = come;
         }
       },
-      { target, peak, hangs },
+      { target, peak, hangs, axis },
     ),
   );
 
@@ -219,3 +249,32 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
+
+/** One finger or two on the glass, given where they are at a share of their way from 0 to 1. Only Chromium lets a test send them. */
+export const fingers = async (page: Page) => {
+  const cdp = await page.context().newCDPSession(page);
+  return async (way: (share: number) => { x: number; y: number }[], ms: number, middle?: () => Promise<unknown>) => {
+    // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one. With more than
+    // about 40 ms between two touches Chromium gives it no speed, and a page that only its speed turns stays where it is.
+    const moves = Math.round(ms / 12);
+    let begin = Date.now(); // real clock: the browser measures the speed of a touch by these time stamps
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : way(at / moves).map((point, id) => ({ id, ...point })),
+        timestamp: (begin + at * 12) / 1000,
+      });
+    await touch("touchStart", 0);
+    for (let at = 1; at <= moves; at++) {
+      await touch("touchMove", at);
+      if (middle && at === Math.round(moves / 2)) {
+        // The fingers rest for as long as this really takes, and then go on as quickly as before.
+        const rests = Date.now(); // real clock: the page lives through this rest, so the time stamps have to hold it too
+        await middle();
+        begin += Date.now() - rests; // real clock: as above
+      }
+      await page.waitForTimeout(12);
+    }
+    await touch("touchEnd", moves + 0.5);
+  };
+};

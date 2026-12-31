@@ -13,6 +13,14 @@ describe("file preview capability", () => {
     expect(getFileViewPreviewKind({ path: "reel", mediaType: "video/quicktime" })).toBe("video");
   });
 
+  test("reads the ending of a name or a folder with # or ?", () => {
+    expect(getFileViewPreviewKind({ path: "Offer #12.pdf" })).toBe("pdf");
+    expect(getFileViewPreviewKind({ path: "What now?.md" })).toBe("markdown");
+    expect(getFileViewPreviewKind({ path: "Budget #1/Final ?/figures.tsv" })).toBe("delimited-text");
+    expect(getFileViewPreviewKind({ path: "Budget #1/notes.txt#1" })).toBe("text");
+    expect(getFileViewPreviewKind({ path: "Budget #1/drawing.svg?token=1" })).toBe("image");
+  });
+
   test("stays conservative for unsupported and oversized files", () => {
     expect(canPreviewFile({ path: "workbook.xlsx", mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })).toBe(
       false,

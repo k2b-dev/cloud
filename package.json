@@ -66,6 +66,7 @@
   "overrides": {
     "zod": "4.6.7",
     "@k2b/sync": "7.3.0",
+    "bun": "1.4.4",
     "fast-uri": "3.1.9",
     "nanoid": "3.3.18",
     "nodemailer": "10.4.0",
@@ -123,6 +124,7 @@
     "hucre@1.1.0": "patches/hucre@1.1.0.patch",
     "bun-plugin-tailwind@0.1.2": "patches/bun-plugin-tailwind@0.1.2.patch",
     "domutils@4.1.2": "patches/domutils@4.1.2.patch",
-    "zod@4.6.7": "patches/zod@4.6.7.patch"
+    "zod@4.6.7": "patches/zod@4.6.7.patch",
+    "@k2b/fibel@0.12.1": "patches/@k2b%2Ffibel@0.12.1.patch"
   }
 }

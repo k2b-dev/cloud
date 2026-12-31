@@ -31,7 +31,8 @@ const picture = () => {
   const white = (step: HTMLElement) =>
     slider?.hasAttribute("data-placed") ? step.ariaChecked === "true" : getComputedStyle(step).boxShadow !== "none";
   const whole = (row: Element) => {
-    const [box, room] = [row.getBoundingClientRect(), row.parentElement!.getBoundingClientRect()];
+    const box = row.getBoundingClientRect();
+    const room = row.closest(".trial-rows, .k2-tcal-band")!.getBoundingClientRect();
     return box.bottom <= room.bottom + 0.5 && box.top >= room.top - 0.5;
   };
   const weeks = all(":is(.trial-rows > div, .k2-tcal-week)").filter(whole);
@@ -47,9 +48,9 @@ const picture = () => {
       .map((step) => step.dataset.step),
     quiet: getComputedStyle(document.querySelector(".k2-tcal-today")!).backgroundColor === "rgba(0, 0, 0, 0)",
     places: [
-      ...all(":is(h2, [data-title], button, .k2-tcal-slider, .k2-tcal-area, .k2-tcal-picture)"),
+      ...all(":is(h2, [data-title], button:not(.k2-tcal-week *), .k2-tcal-slider, .k2-tcal-area, .k2-tcal-picture)"),
       ...weeks,
-      ...weeks.flatMap((week) => [...week.querySelectorAll(".k2-tcal-number")]),
+      ...weeks.flatMap((week) => [...week.querySelectorAll(".k2-tcal-number, .k2-tcal-week-number > *")]),
     ].map((element) => {
       const { left, top, width, height } = element.getBoundingClientRect();
       return `${element.className || "title"} ${[left, top, width, height].map((value) => Math.round(value * 10) / 10).join(" ")}`;
@@ -111,9 +112,14 @@ test("a page of any size keeps its title, its days and its place when the script
     const steps = roomy ? (["2weeks", "3weeks", "4weeks", "month"] as const) : (["3weeks", "month"] as const);
     return steps.flatMap((step) => places.map((place) => ({ ...size, ...BAND, step, ...place })));
   });
+  // Below 560 px the real calendar has no hours. There the month stands in for them from the start.
+  const noHours = [390, 550].flatMap((width) =>
+    (["day", "week"] as const).flatMap((step) => places.map((place) => ({ width, height: 844, ...BAND, step, ...place }))),
+  );
   await sameBeforeAndAfter([
     ...sizes.flatMap((size) => STEPS.flatMap((step) => places.map((place) => ({ ...size, step, ...place })))),
     ...band,
+    ...noHours,
   ]);
 }, 120_000);
 

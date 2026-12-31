@@ -9,6 +9,11 @@ type TileContent = {
   label: string;
   /** A short sentence below the title. */
   description?: string;
+  /**
+   * The other sentence `description` can show, such as when an option below changes what the choice does: the tile keeps
+   * the height of the longer one, so nothing below it moves. Only the sentence shown is heard.
+   */
+  reserve?: string;
   disabled?: boolean;
 } & (
   | { icon?: string; visual?: never; picture?: never }
@@ -57,7 +62,7 @@ type TileSelection<T extends string> = {
 /** One tile. The surrounding screen owns the layout and any confirmation step. */
 export type TileButtonProps<T extends string = string> = TileContent & (TileAction | TileSelection<T>);
 
-const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
+const TileWords = (props: { content: TileContent; descriptionId?: string; lines?: JSX.Element }) => (
   <>
     <Show when={props.content.picture}>
       {(picture) => (
@@ -82,10 +87,13 @@ const TileWords = (props: { content: TileContent; descriptionId?: string }) => (
     </Show>
     <span class="k2-tile-button-copy">
       <span class="k2-tile-button-title">{props.content.label}</span>
+      {props.lines}
       <Show when={props.content.description}>
         {(text) => (
-          <span class="k2-tile-button-description" id={props.descriptionId}>
-            {text()}
+          <span class="k2-tile-button-description" id={props.descriptionId} data-other={props.content.reserve}>
+            <Show when={props.content.reserve} fallback={text()}>
+              <span>{text()}</span>
+            </Show>
           </span>
         )}
       </Show>
@@ -113,6 +121,8 @@ export const TileOption = (props: {
   labelHidden?: boolean;
   checkbox?: boolean;
   checked: boolean;
+  /** What a `Choice` shows under and beside the title in place of the `description`. */
+  lines?: (descriptionId: string) => JSX.Element;
   input: (descriptionId: string) => JSX.Element;
 }) => {
   const descriptionId = createUniqueId();
@@ -131,7 +141,7 @@ export const TileOption = (props: {
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
     >
-      <TileWords content={props.content} descriptionId={descriptionId} />
+      <TileWords content={props.content} descriptionId={descriptionId} lines={props.lines?.(descriptionId)} />
       <ChoiceMark checked={props.checked} checkbox={props.checkbox}>
         {props.input(descriptionId)}
       </ChoiceMark>

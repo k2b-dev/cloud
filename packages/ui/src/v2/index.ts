@@ -136,16 +136,16 @@ export {
   Check,
   type CheckProps,
   Choice,
+  type ChoiceDetailedOption,
+  type ChoiceDetailedProps,
+  type ChoiceEnd,
+  type ChoiceLine,
   type ChoiceOption,
   type ChoiceProps,
   CodeInput,
   type CodeInputProps,
   ColorInput,
   type ColorInputProps,
-  DateInput,
-  type DateInputProps,
-  DateTimeInput,
-  type DateTimeInputProps,
   Field,
   type FieldProps,
   ImageInput,
@@ -167,12 +167,18 @@ export {
   type SliderProps,
   TagsInput,
   type TagsInputProps,
-  TimeInput,
-  type TimeInputProps,
-  type TypedFieldHandle,
 } from "./controls";
 // The deeds of a page that cannot be taken back, framed at its end.
 export { type DangerItem, DangerZone, type DangerZoneProps } from "./danger-zone";
+export {
+  DateInput,
+  type DateInputProps,
+  DateTimeInput,
+  type DateTimeInputProps,
+  TimeInput,
+  type TimeInputProps,
+  type TypedFieldHandle,
+} from "./date-controls";
 // A month of days to pick one from (with a time for points in time); DateInput opens it.
 export { DatePicker, type DatePickerProps } from "./date-picker";
 export { DayBar, type DayBarProps, type DaySpan } from "./day-bar";
@@ -223,7 +229,14 @@ export {
   type WorkspaceProps,
 } from "./layout";
 // the large view of files: a shell whose frame loads when one opens (#6121)
-export { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps, type LightboxRenderers } from "./lightbox";
+export {
+  Lightbox,
+  type LightboxAction,
+  type LightboxFact,
+  type LightboxItem,
+  type LightboxProps,
+  type LightboxRenderers,
+} from "./lightbox";
 // groups inside one list ("Heute · 20"): a module of its own, so a list without groups loads none of it
 export { ListGroup, type ListGroupProps } from "./list-group";
 // rows on their way, and the parts of an own drawing on its way: a module of its own, so an island without them loads none

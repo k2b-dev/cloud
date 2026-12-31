@@ -91,7 +91,7 @@ export { filterRows, sortRows } from "./data-table-columns";
 export { FileBrowserPanel, type FileBrowserPanelProps, type FileSource, openFileBrowser } from "./FileBrowser";
 export { FileGrid, type FileGridGroup, type FileGridOpenProps, type FileGridProps, type FileGridSelectableProps } from "./FileGrid";
 export { default as FileTree, type FileTreeActions, type FileTreeEntry, type FileTreeProps } from "./FileTree";
-export { type FileType, FileTypeIcon, type FileTypeIconProps, fileKindLabel, fileTypeOf } from "./FileTypeIcon";
+export { type FileType, FileTypeIcon, type FileTypeIconProps, fileTypeOf } from "./FileTypeIcon";
 export {
   default as FileView,
   type FileViewContent,
@@ -100,6 +100,7 @@ export {
   type FileViewRendererProps,
 } from "./FileView";
 export { FlowAmount, type FlowAmountDirection, type FlowAmountProps, flowDirection } from "./FlowAmount";
+export { fileKindLabel } from "./file-kind";
 // Choosing a renderer or labelling a size needs no renderer: these come from their own small module, so an app that only
 // asks which kind a file is, or how large, never loads FileView and its PDF, video and code dependencies.
 export {
@@ -176,6 +177,7 @@ export type {
   MapViewTone,
 } from "./map-view-types";
 export {
+  findMarkdownInfoBlocks,
   MARKDOWN_CALLOUT_CLASSES,
   MARKDOWN_CALLOUT_ICON_ATTRIBUTES,
   type MarkdownInfoBlock,

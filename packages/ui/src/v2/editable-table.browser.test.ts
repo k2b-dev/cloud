@@ -346,14 +346,16 @@ test("a page swap waits for a changed cell like a click outside, and goes once i
   const page = await browser.newPage({ viewport: { width: 1440, height: 800 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(2500);
   const errors = pageErrors(page);
+  const orders = shell(ordersDocument("", 1440));
+  // The same <html> and head as the orders page: a page that differs there is loaded as a document, not swapped in.
+  const start = orders.replace(/<body[\s\S]*<\/body>/, shell('<body><div id="root"><h1>Start</h1></div></body>'));
   await page.route(`${origin}/**`, (route) =>
-    route.fulfill({
-      contentType: "text/html; charset=utf-8",
-      body: shell(
-        route.request().url().endsWith("/orders")
-          ? ordersDocument("", 1440)
-          : '<!doctype html><title>Start</title><body><div id="root"><h1>Start</h1></div></body>',
-      ),
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: route.request().url().endsWith("/orders") ? orders : start }),
+  );
+  // In the session storage, so that a document load does not take the record with it.
+  await page.addInitScript(() =>
+    window.addEventListener("ssr:nav-fallback", (event) => {
+      if (event instanceof CustomEvent) sessionStorage.setItem("fallback", event.detail.reason);
     }),
   );
   try {
@@ -369,8 +371,10 @@ test("a page swap waits for a changed cell like a click outside, and goes once i
     expect(await textbox(page).inputValue()).toBe("28,5");
     await page.keyboard.press("Escape");
     await overlay(page).waitFor({ state: "detached" });
-    await page.evaluate(() => window.__swapPage?.("/start"));
+    // Not awaited: a swap that falls back loads a document, which would end this call before it can say why.
+    await page.evaluate(() => void window.__swapPage?.("/start"));
     await page.getByRole("heading", { name: "Start" }).waitFor();
+    expect(await page.evaluate(() => sessionStorage.getItem("fallback"))).toBeNull();
     expect(new URL(page.url()).pathname).toBe("/start");
     expect(errors).toEqual([]);
   } finally {

@@ -5,7 +5,7 @@ import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { staticAnnotations } from "../../../lib/editor/annotations";
 import { NOTE_BLOCKS, type NoteBlockKind } from "../../../lib/editor/note-blocks";
-import { EARLY_VIEW_BUDGET, earlyText } from "./early-view";
+import { EARLY_VIEW_BUDGET, earlyText } from "./early-text";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, KIND_SAMPLES } from "./every-kind.fixture";
 import { earlyViewHtml } from "./note-preview";
@@ -79,7 +79,13 @@ const HOSTILE: Record<NoteBlockKind, string[]> = {
   table: [
     `| ${NAME} | B |\n| --- | --- |\n| ${NAME} | [x](javascript:alert(1)) |\n| =CONCAT("<img src=x onerror=alert(1)>", A) | ![x](javascript:alert(1)) |`,
   ],
-  notice: [`:::warning ${NAME}\n${NAME}\n\n[x](javascript:alert(1))\n:::`],
+  notice: [
+    `:::warning ${NAME}\n${NAME}\n\n[x](javascript:alert(1))\n:::`,
+    `> [!recipe] ${NAME}\n> ${NAME}\n>\n> [x](javascript:alert(1))`,
+    `> [!${NAME}] Title\n> Text`,
+    `> [!recipe|${NAME}] Title\n> Text`,
+    `> [!tip] <svg class="k2b-callout__icon" onload="alert(1)"><path d="M0 0"/></svg><aside style="position:fixed">`,
+  ],
   data: [`:::data\n"${NAME.replaceAll('"', "'")}": "${NAME.replaceAll('"', "'")}"\n:::`],
   preview: [
     `:::chart\ntype: bar\ntitle: '${NAME}'\ncolumns: ['${NAME}', B]\nrows:\n  - ['${NAME}', 1]\nx: '${NAME}'\ny: B\n:::`,
@@ -179,12 +185,12 @@ test("a comment behind Windows line ends marks its own words, for writing and fo
   for (const editable of [true, false]) expect(await texts(html(text, { editable, annotations }), ".cm-annotation")).toEqual(["three"]);
 });
 
-test("the early view says that a table needs a look, and not before a paragraph that takes too long to read", () => {
+test("the early view says that a table needs a look, also below a paragraph that it does not draw", () => {
   const extra = "| A |\n| --- |\n| 1 | 2 |";
   expect(earlyViewOf(extra).check?.text).toBe("Check table");
   expect(earlyViewOf("| A |\n| 1 |").check?.action).toBe("Check Markdown");
   expect(earlyViewOf("| A |\n| --- |\n| 1 |").check).toBeNull();
-  expect(earlyViewOf(`${"[".repeat(50_000)}\n\n${extra}`).check).toBeNull();
+  expect(earlyViewOf(`${"[".repeat(50_000)}\n\n${extra}`).check?.text).toBe("Check table");
 });
 
 test("Markdown mode shows every line as it is written", async () => {

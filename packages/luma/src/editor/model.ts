@@ -4,6 +4,7 @@ import type { Edits } from "./edits";
 import { createMarking } from "./marking";
 import type { Pictures } from "./pictures";
 import { createPlace } from "./place";
+import type { StandIn } from "./standIn";
 import type { StripRoom } from "./stripRoom";
 import { createView } from "./view";
 
@@ -11,8 +12,17 @@ export type EditorArea = "crop" | "adjust" | "mark" | "export";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
-export const createModel = (edits: Edits, options: { pictures: Pictures; room: StripRoom; close?: () => void }) => {
-  const { photo, session, output, saving } = edits;
+export const createModel = (
+  edits: Edits,
+  options: {
+    pictures: Pictures;
+    room: StripRoom;
+    /** What stands in the place of the photo, as long as that one loads. */
+    standIn?: StandIn;
+    close?: () => void;
+  },
+) => {
+  const { photo, session, output } = edits;
   const [area, setArea] = options.pictures.area;
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
   const [split, setSplit] = createSignal<number>();
@@ -37,7 +47,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     session.settle();
     setArea(next);
   };
-  // A save found a wrong number. Its field is in "Export" and takes the focus there.
+  // An export found a wrong number. Its field is in "Export" and takes the focus there.
   createEffect(() => {
     if (output.size.pointedAt()) untrack(() => goTo("export"));
   });
@@ -50,11 +60,17 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     place,
     /** The tool, the selected mark, and what a person does with marks. */
     marking,
-    saving,
+    /** Whether the caller can store the photo. */
+    canSave: edits.canSave,
+    /** Stores the photo, and gives the person a file. Ctrl+S does the main one. */
+    saving: edits.saving,
+    exporting: edits.exporting,
+    main: edits.main,
     /** The fonts that the texts of this photo wait for. */
     fonts: edits.fonts,
     pictures: options.pictures,
     room: options.room,
+    standIn: options.standIn,
     close: options.close,
     area,
     setArea: goTo,

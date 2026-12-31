@@ -42,7 +42,7 @@ const messages = i18n.define({
       retry: "Try again",
       retryAll: (n: number) => `Upload ${enFiles(n)} again`,
       retryFile: (name: string) => `Try again: ${name}`,
-      retryHint: "Try again uploads the file once more.",
+      retryHint: "Try again uploads the file as it was chosen.",
       leave: "Leaving stops the upload. Leave this page?",
       status: (status: UploadStatus) =>
         ({
@@ -54,6 +54,16 @@ const messages = i18n.define({
           cancelled: "Cancelled",
         })[status],
       failed: "Could not be uploaded",
+      // A row shows one line, so the first sentence is the cause and fits a phone; the hint of "Try again" has the rest.
+      // "Try again" sends the file under the name it was chosen with, so only a new name in Files makes it work.
+      folderThere: "A folder here has this name. Rename it and try again, or choose the file again under another name.",
+      fileThere: (folder: string) =>
+        `A file here has the folder's name. Rename the file “${folder}” and try again, or choose the folder again under another name.`,
+      notFoldersTitle: (n: number) => `${n === 1 ? "Folder" : "Folders"} not created`,
+      notFolders: (names: readonly string[]) =>
+        names.length === 1
+          ? `“${names[0]}” is a file here. Rename the file or the folder, then add the folder again.`
+          : `These names belong to files here: ${names.map((name) => `“${name}”`).join(", ")}. Rename the files or the folders, then add the folders again.`,
       offline: "No connection",
       stalled: "No response from the file server",
       serverStalled: "No response from the server",
@@ -77,7 +87,7 @@ const messages = i18n.define({
           case "progress":
             return `${said.percent}% uploaded, ${said.done} of ${enFiles(said.count)}.`;
           case "failed":
-            return `${said.name} could not be uploaded: ${said.reason}.`;
+            return `${said.name} could not be uploaded: ${said.reason.replace(/\.$/, "")}.`;
           case "failures":
             return `${enFiles(said.count)} could not be uploaded.`;
           case "retrying":
@@ -127,7 +137,7 @@ const messages = i18n.define({
       retry: "Erneut versuchen",
       retryAll: (n: number) => `${deFiles(n)} erneut hochladen`,
       retryFile: (name: string) => `Erneut versuchen: ${name}`,
-      retryHint: "Erneut versuchen lädt die Datei noch einmal hoch.",
+      retryHint: "Erneut versuchen lädt die Datei so hoch, wie sie ausgewählt wurde.",
       leave: "Beim Verlassen wird der Upload abgebrochen. Seite verlassen?",
       status: (status: UploadStatus) =>
         ({
@@ -139,6 +149,15 @@ const messages = i18n.define({
           cancelled: "Abgebrochen",
         })[status],
       failed: "Konnte nicht hochgeladen werden",
+      folderThere:
+        "Hier heißt schon ein Ordner so. Benenne ihn um und versuch es erneut, oder wähl die Datei unter einem anderen Namen neu aus.",
+      fileThere: (folder: string) =>
+        `Hier heißt eine Datei wie der Ordner. Benenne die Datei „${folder}“ um und versuch es erneut, oder wähl den Ordner unter einem anderen Namen neu aus.`,
+      notFoldersTitle: () => "Ordner nicht erstellt",
+      notFolders: (names: readonly string[]) =>
+        names.length === 1
+          ? `„${names[0]}“ ist hier eine Datei. Benenne die Datei oder den Ordner um und füg den Ordner dann noch einmal hinzu.`
+          : `So heißen hier schon Dateien: ${names.map((name) => `„${name}“`).join(", ")}. Benenne die Dateien oder die Ordner um und füg die Ordner dann noch einmal hinzu.`,
       offline: "Keine Verbindung",
       stalled: "Keine Antwort vom Dateiserver",
       serverStalled: "Keine Antwort vom Server",
@@ -162,7 +181,7 @@ const messages = i18n.define({
           case "progress":
             return `${said.percent} % hochgeladen, ${said.done} von ${deFiles(said.count)}.`;
           case "failed":
-            return `${said.name} konnte nicht hochgeladen werden: ${said.reason}.`;
+            return `${said.name} konnte nicht hochgeladen werden: ${said.reason.replace(/\.$/, "")}.`;
           case "failures":
             return `${deFiles(said.count)} konnten nicht hochgeladen werden.`;
           case "retrying":
@@ -184,7 +203,9 @@ const messages = i18n.define({
   },
 });
 
-export function uploadFailureReason(error: unknown, t: ReturnType<typeof messages.resolve>["t"]): string {
+export type UploadMessages = ReturnType<typeof messages.resolve>["t"];
+
+export function uploadFailureReason(error: unknown, t: UploadMessages): string {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return t.offline;
   if (error instanceof UploadTransferError) {
     if (error.kind === "stalled") return error.origin === "cloud" ? t.serverStalled : t.stalled;

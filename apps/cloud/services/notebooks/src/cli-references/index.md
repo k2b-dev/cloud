@@ -38,7 +38,7 @@ Notebooks can be collaborative. Read current state before changing it and use ed
 
 ## Markdown knowledge conventions
 
-Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`:::warning`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
+Keep durable knowledge visible in Markdown. Queries and formulas summarize readable source data rather than holding the only copy. Before writing content, read [Notebook Markdown](markdown.md): it lists every block Notebooks renders, such as callouts (`> [!warning]`), tasks, tables, data blocks, math, and diagrams, with one example each. Use nothing else.
 
 - Headings use normal Markdown (`#`, `##`, and deeper levels).
 - Tasks use `- [ ]` and `- [x]`.
@@ -311,7 +311,7 @@ Operations:
 - `--insert-before-line N` / `--insert-after-line N`.
 - `--replace-block <name>` / `--append-block <name>` / `--prepend-block <name>`, with `--type <type>`, `--index <n>`, and `--include-handle`.
 
-Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. To replace the whole note, use `write`.
+Content comes from `--from <file|->` or `--content <text>`. Preconditions: `--if-updated-at <ISO>`, `--if-content-hash <hash>`, `--if-block-hash <hash>`. Use the narrowest one: a block hash permits unrelated edits elsewhere in the note. It covers every line of a table, list or section, the content between the two `:::` lines of a data block, and only the one line of an `unknown` block. `cat --block` prints the same text. To replace the whole note, use `write`.
 
 ### Organize
 
@@ -379,7 +379,7 @@ owner: ops
 MD
 ```
 
-Supported block types are `table`, `list`, `data`, `section`, and `unknown`. A handle above anything else, such as a callout or a paragraph, has the type `unknown` and covers only the next line: `cat --block` returns nothing, and `--replace-block` replaces just that line. Do not edit such a block; name the surrounding heading instead. A name may occur more than once; select a duplicate with `--index`. For data blocks, `cat --block` returns the inner data text, but `--replace-block` replaces the whole block including its delimiters and keeps `@status` unless `--include-handle` is set. Include the `:::data` lines in the replacement.
+Supported block types are `table`, `list`, `data`, `section`, and `unknown`. A handle above anything else, such as a callout or a paragraph, has the type `unknown` and covers only the next line: `cat --block` prints just that line, not the whole callout or paragraph, and `--replace-block` replaces just that line. Do not edit such a block; name the surrounding heading instead. A name may occur more than once; select a duplicate with `--index`. For data blocks, `cat --block` returns the inner data text, but `--replace-block` replaces the whole block including its delimiters and keeps `@status` unless `--include-handle` is set. Include the `:::data` lines in the replacement.
 
 ## Attachments, versions, and exports
 
@@ -459,7 +459,7 @@ Resource objects in JSON/JSONL output carry `permalink`, an absolute Cloud link 
 Treat JSON fields as the contract and tolerate additional fields.
 
 - `ls` without a notebook returns `{ data: Notebook[], pagination }`. With a notebook it returns `{ notebook: { id, name }, parentId, data: [{ id, title, hasChildren, updatedAt }] }`. `tree` returns the same with nested `children`.
-- `search`, `versions list` and `backlinks` return `{ data, pagination }`; continue with `--page` while `pagination.has_next` is true (`--per-page` up to 100). Search hits are `{ note, notebook: { id, name }, snippet }`.
+- `search`, `versions list` and `backlinks` return `{ data, pagination }`; continue with `--page` while `pagination.has_next` is true (`--per-page` up to 100). Search hits are `{ note, notebook: { id, name }, snippet }`. Backlinks are `{ noteId, title, notebookId, notebookName, updatedAt, icon, sentence }`; `sentence` holds the words around the link and is `null` where the link stands alone.
 - `cat --json` returns `{ note, content, contentHash, firstLine, lineCount, blocks: [{ name, type, line, startLine, endLine, hash }] }`; `cat --block --json` returns `{ note, block: { name, type, index, startLine, endLine, hash, content } }`. `firstLine` is the number of the first `content` line, and block lines use the same numbering: 1 for a note ID or `<notebook>:<path>`, below the front matter for a mirror file. `lineCount` counts the lines of `content`.
 - `write --json` returns `{ action: "created" | "updated" | "unchanged", note, contentHash, mirrorPath? }`. `edit --json` returns `{ note, content, changed, beforeHash, afterHash, firstLine, blocks, mirrorPath? }`, numbered like `cat --json`; through a mirror file, as the refreshed file shows them. `mv --json` returns `{ note, mirrorPath? }`.
 - `pull --json` returns `{ root, notebook, notes, written, removed, kept: [{ path, reason }], attachments: { downloaded, removed } }`. Reasons are `local-changes`, `changed-on-both-sides`, `deleted-on-server`, and `path-occupied`.

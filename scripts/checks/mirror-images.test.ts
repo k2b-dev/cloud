@@ -74,6 +74,13 @@ test("rejects Docker Hub images in Dockerfiles and names the mirror reference", 
   ]);
 });
 
+test("reads an image build whose name ends in .Dockerfile", async () => {
+  const old = `ghcr.io/k2b-dev/mirror/oven/bun:1.4.1@${digest("c")}`;
+  expect(await findings({ Dockerfile: `FROM ${bun}\nFROM ${nats}\n`, "services/example/checker.Dockerfile": `FROM ${old}\n` })).toEqual([
+    `services/example/checker.Dockerfile:1 ${old} is not in .github/mirror-images.txt`,
+  ]);
+});
+
 test("rejects Docker Hub images that a workflow job would pull directly", async () => {
   const found = await findings({
     Dockerfile: `FROM ${bun}\n`,

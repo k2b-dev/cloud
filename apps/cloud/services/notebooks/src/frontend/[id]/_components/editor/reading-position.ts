@@ -13,8 +13,7 @@ const lineBox = (view: EditorView, from: number) => {
 };
 
 /**
- * Showing or hiding a side region, or switching "Full width", rewraps every
- * line of the note. Call this before the change and the returned function
+ * Showing or hiding a side region rewraps every line of the note. Call this before the change and the returned function
  * right after it, before the next paint: the text at the top of the scroll
  * port stays there, and the selection and focus are untouched. If the text
  * changed in between, `moved` says where a position of before is now.
@@ -57,8 +56,8 @@ export const keepReadingPosition = (
     //
     // A correction onto lines the editor had not drawn lands on estimated
     // heights. The next measure draws them, so the loop corrects again until
-    // the line holds still; three passes settle even a switch between the
-    // reading column and the full width of a large screen.
+    // the line holds still; three passes settle even a switch between a
+    // phone's column and a large screen's.
     for (let pass = 0; pass < 3; pass++) {
       view.requestMeasure();
       if (!moves) return;
@@ -74,18 +73,33 @@ export const keepReadingPosition = (
 
 /** The line at a scroll port's top edge, from 1, and how many pixels below the top of its first row the edge falls. */
 export type ReadingPosition = { line: number; into: number };
+/** Where a note is read. Its top is a place of its own: what stands above the first line may change its height. */
+export type ReadingPlace = "top" | ReadingPosition;
 
-/** Where the reader scrolled the note's early view, whose rows name the editor's lines; null while it shows the top of the note. */
-export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | null => {
+/** The place that the note's early view shows; its rows name the editor's lines. */
+export const previewReadingPosition = (preview: HTMLElement): ReadingPlace => {
   const scroller = preview.querySelector<HTMLElement>(".k2b-scroll-area");
-  if (!scroller || scroller.scrollTop < 1) return null;
+  if (!scroller || scroller.scrollTop < 1) return "top";
   const portTop = scroller.getBoundingClientRect().top;
   const rows = [...preview.querySelectorAll<HTMLElement>("[data-line]")];
   const edge = rows.find((row) => row.getBoundingClientRect().bottom > portTop) ?? rows.at(-1);
-  if (!edge) return null;
+  if (!edge) return "top";
   // The quiet line under the title and other drawings beside a line belong to it in the editor, too.
   const first = rows.find((row) => row.dataset.line === edge.dataset.line) ?? edge;
   return { line: Number(edge.dataset.line), into: portTop - first.getBoundingClientRect().top };
+};
+
+/** The place that the editor shows. */
+export const editorReadingPosition = (view: EditorView, scroller: HTMLElement): ReadingPlace => {
+  if (scroller.scrollTop < 1) return "top";
+  const portTop = scroller.getBoundingClientRect().top;
+  const lineOf = (row: Element) => view.state.doc.lineAt(view.posAtDOM(row)).number;
+  let first = [...view.contentDOM.children].find((row) => row.getBoundingClientRect().bottom > portTop);
+  if (!first) return "top";
+  const line = lineOf(first);
+  // The contents under the title belong to its line, as in the early view.
+  for (let above = first.previousElementSibling; above && lineOf(above) === line; above = above.previousElementSibling) first = above;
+  return { line, into: portTop - first.getBoundingClientRect().top };
 };
 
 /** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
@@ -140,20 +154,25 @@ export const drawnAt = <T>(view: EditorView, scroller: HTMLElement, pos: number,
     const place = () => back((from) => (from > pos ? from + longer : from));
     place();
     drawFirstScreen(view);
-    if (doc !== before) keepWhileSettling(view, place);
+    if (doc !== before) keepWhileSettling(view, scroller, place);
   }
 };
 
 /** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
 const SETTLING_MS = 3000;
 
-/** A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something. */
-const keepWhileSettling = (view: EditorView, place: () => void) => {
+/**
+ * A change draws blocks such as the contents anew a little later. `place` runs with each, until the person does something.
+ * A scroll bar sends no press in every browser, so a page that stands elsewhere has been scrolled, too.
+ */
+const keepWhileSettling = (view: EditorView, scroller: HTMLElement, place: () => void) => {
   const { doc } = view.state;
   const over = new AbortController();
+  let placed = scroller.scrollTop;
   const settling = new ResizeObserver(() => {
-    if (!view.dom.isConnected || view.state.doc !== doc) over.abort();
-    else place();
+    if (!view.dom.isConnected || view.state.doc !== doc || scroller.scrollTop !== placed) return over.abort();
+    place();
+    placed = scroller.scrollTop;
   });
   over.signal.addEventListener("abort", () => settling.disconnect());
   for (const type of ["wheel", "touchstart", "pointerdown", "keydown"])
@@ -163,11 +182,15 @@ const keepWhileSettling = (view: EditorView, place: () => void) => {
 };
 
 /**
- * Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. It
+ * Scrolls the editor to a place, before the next paint: the line sits at the port's top edge as it did in the preview. It
  * stays there while the rows above get their last height, until the person scrolls or writes: the editor itself makes
  * up only for more than a pixel.
  */
-export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPosition) => {
+export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPlace) => {
+  if (position === "top") {
+    scroller.scrollTop = 0;
+    return drawFirstScreen(view);
+  }
   const { doc } = view.state;
   const from = doc.line(Math.min(position.line, doc.lines)).from;
   view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "start" }) });

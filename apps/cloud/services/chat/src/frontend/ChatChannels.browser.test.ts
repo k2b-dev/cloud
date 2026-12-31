@@ -159,6 +159,23 @@ for (const mode of [
       await other.close();
     });
 
+    test("what is typed stays while the list is read again", async () => {
+      harness.addChannel("Atlas", "Project decisions");
+      await mount(page, mode.locale, "/app/chat/channels");
+      await catalog().getByRole("listitem").filter({ hasText: "Atlas" }).waitFor();
+      const again = page.waitForRequest((request) => request.url().includes("/api/chat/channels"));
+      // In one task, so the page has not put the words into its address yet when it reads the list again.
+      await catalog()
+        .getByRole("searchbox")
+        .evaluate((field: HTMLInputElement) => {
+          field.focus();
+          document.execCommand("insertText", false, "Atl");
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+      await again;
+      expect(await catalog().getByRole("searchbox").inputValue()).toBe("Atl");
+    });
+
     test("loading skeleton, catalog error/retry and empty/search-empty states", async () => {
       let fail = true;
       let release!: () => void;
@@ -478,8 +495,10 @@ for (const { locale, width } of [
       let dialog = page.getByRole("dialog");
       await dialog.getByRole("textbox", { name: t.name, exact: true }).fill("Recovered channel");
       await dialog.getByRole("textbox", { name: t.purpose, exact: true }).fill("Preserve the agreed audience");
+      // A new channel starts with Read; everybody signed in gets Write here, and the next choice is Read again.
+      await dialog.getByRole("combobox", { name: t.joiningPermission, exact: true }).click();
+      await page.getByRole("option", { name: t.permissionWrite, exact: true }).click();
       await dialog.getByRole("button", { name: t.allAuthenticated, exact: true }).click();
-      // The next choice is Read; the already chosen authenticated audience remains Write.
       await dialog.getByRole("combobox", { name: t.joiningPermission, exact: true }).click();
       await page.getByRole("option", { name: t.permissionRead, exact: true }).click();
       await dialog.getByRole("combobox", { name: t.findGroup, exact: true }).fill(group.name);

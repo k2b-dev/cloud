@@ -65,6 +65,50 @@ type Props = {
   timeZone: string;
   availability?: GeoAvailabilityData;
 };
+/** The menu that is on the screen, also while it closes. */
+const shownMenu = () => [...document.querySelectorAll('[role="menu"]')].find((each) => each.getClientRects().length > 0);
+/**
+ * Notes, from a choice in the open menu until `stop`, whether the person has done something else: a click or a right
+ * click anywhere but on the busy entry, Escape, Tab, or a shortcut. Whatever happens without them, such as a window that
+ * loses the focus or a sidebar that folds away, changes nothing. Pressing the busy entry chooses it again. `gone`
+ * resolves once the menu is off the screen, in the task after that: by then it has given the focus back.
+ */
+const watchChoice = () => {
+  const menu = shownMenu();
+  const listeners = new AbortController();
+  const options = { capture: true, signal: listeners.signal };
+  let wanted = true;
+  const pressed = ({ target }: Event) => {
+    wanted = target instanceof Element && !!menu?.contains(target) && !!target.closest('[aria-busy="true"]');
+  };
+  window.addEventListener("click", pressed, options);
+  window.addEventListener("contextmenu", pressed, options);
+  window.addEventListener(
+    "keydown",
+    ({ key, ctrlKey, metaKey, shiftKey, altKey }) => {
+      const shortcut = key.length === 1 && (ctrlKey || metaKey) && (shiftKey || altKey);
+      if (key === "Escape" || key === "Tab" || shortcut) wanted = false;
+    },
+    options,
+  );
+  const task = () => new Promise<void>((resolve) => setTimeout(resolve));
+  return {
+    wanted: () => wanted,
+    stop: () => listeners.abort(),
+    gone: async () => {
+      await task();
+      // A menu that was opened again meanwhile does not close with its Promise. Its own button closes it, which nothing
+      // else hears: a key would also close the sheet of the sidebar around the menu.
+      if (shownMenu()?.hasAttribute("data-open"))
+        document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')?.click();
+      // should a menu stay for a reason nobody thought of, the review opens over it
+      const end = performance.now() + 1000;
+      while (shownMenu() && performance.now() < end) await task();
+      await task();
+    },
+  };
+};
+
 export default function Directory(props: Props) {
   const locale = useLocale(),
     toast = useToast();
@@ -265,9 +309,23 @@ export default function Directory(props: Props) {
       await openSettings(book);
     }
   };
+  // The last thing a person chose counts. The review opens when its code arrives, unless the person did something else
+  // meanwhile or is on another page: then they have moved on, and choose again. The menu gets a Promise that ends with
+  // the code, not with the review, as a menu behind the dialog can take its focus.
   const duplicates = async (book: string) => {
+    const choice = watchChoice();
+    const page = location.href;
     const module = await importOnDemand(() => import("./ContactDuplicatesDialog"));
-    if (await module?.openContactDuplicatesDialog(book)) await refresh();
+    choice.stop();
+    if (module && choice.wanted() && location.href === page) void showDuplicates(module, book, choice.gone);
+  };
+  const showDuplicates = async (module: typeof import("./ContactDuplicatesDialog"), book: string, menuGone: () => Promise<void>) => {
+    // the menu closes only now that its Promise ends
+    await menuGone();
+    const outcome = await module.openContactDuplicatesDialog(book);
+    if (!outcome) return;
+    if (outcome === "merged") toast(d().contactsMerged, { status: "ok" });
+    await refresh();
   };
   const changed = (updated: Contact | null) => {
     const sourceBook = route().create ? filters().book : selection()?.bookId;

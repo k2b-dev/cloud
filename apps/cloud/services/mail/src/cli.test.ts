@@ -3163,6 +3163,29 @@ test.each(["failed", "complete"])("cat distinguishes a text failure with hydrati
   expect(german.stdout).toContain("[Kein Textinhalt]");
 });
 
+test("cat of a message that is too large to load does not advise to try again", async () => {
+  const server = withMailbox(async () =>
+    api({
+      ...sourceMessageFixture,
+      hydrationStatus: "failed",
+      attachmentsState: "too_large",
+      hydrationErrorCode: "MESSAGE_TOO_LARGE",
+      plainText: null,
+    }),
+  );
+  servers.push(server);
+  const args = ["mail", "cat", MESSAGE_ID, "--mailbox", MAILBOX_ID];
+  for (const [locale, text] of [
+    ["en", "[The message is too large to load]"],
+    ["de", "[Die Nachricht ist zu groß zum Laden]"],
+  ] as const) {
+    const shown = await runCli(`http://127.0.0.1:${server.port}`, ["--locale", locale, ...args]);
+    expect(shown.exitCode).toBe(1);
+    expect(shown.stdout).toContain(text);
+    expect(shown.stdout).not.toContain("--retry");
+  }
+});
+
 /** A mailbox with one conversation, its latest message, a default identity, and a send pipeline. */
 const composeServer = (bodies: Array<{ path: string; body: unknown }>, draftOverrides: Record<string, unknown> = {}) =>
   withMailbox(async (request) => {

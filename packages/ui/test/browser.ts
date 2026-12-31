@@ -15,6 +15,7 @@ import { settled } from "../src/v2/testing/settled";
 import { launchBudgetMs, launchHookMs } from "./browser-budget";
 import { ownerlessError, ownerlessGuard, ownerlessMarker } from "./ownerless-guard";
 import { ownerlessRatchet } from "./ownerless-known";
+import { guardWaits } from "./wait-guard";
 
 /**
  * The engine that Playwright tests run in, chosen with `TEST_BROWSER`:
@@ -491,6 +492,7 @@ const serverView = (line: string, since: number): string | undefined => {
 const explainNavigations = (page: Page): Page => {
   if (explainedPages.has(page)) return page;
   explainedPages.add(page);
+  guardWaits(page);
   const evidence = { failed: [] as string[], refused: [] as string[], loading: new Map<Request, string>() };
   bootEvidence.set(page, evidence);
   const keep = (list: string[], line: string) => {
@@ -666,6 +668,30 @@ const traceOpening = (started: StartedBrowser, step: string, context?: ContextSe
 };
 type Opening = ReturnType<typeof traceOpening>;
 
+// When the machine gets or loses a network address, for example because a Docker network starts, Chromium ends
+// requests that are on their way with this error, also ones to 127.0.0.1. No start option turns that off: on Linux, its
+// NetworkChangeNotifier watches the addresses in every case. So the test fails on the spot and says why, before the
+// page without its stylesheet or script fails it with something else (#6799). Contexts that were open then are closed,
+// so the rest of the test ends instead of running beside the next one.
+const networkChanged = "net::ERR_NETWORK_CHANGED";
+const cutOff = new WeakSet<BrowserContext>();
+const failOnNetworkChange = (context: BrowserContext) =>
+  context.on("requestfailed", (request) => {
+    if (request.failure()?.errorText !== networkChanged || cutOff.has(context)) return;
+    // One change ends requests in several contexts at once; only the first of them fails the test.
+    const open = context.browser()?.contexts() ?? [context];
+    for (const each of open) cutOff.add(each);
+    const error = new Error(
+      `${request.url()} did not arrive (${networkChanged}): the network of this machine changed while the test ran. ` +
+        "The machine is the cause, not the change under test.",
+    );
+    // Thrown outside every call, so Bun fails the running test now.
+    queueMicrotask(() => {
+      for (const each of open) void each.close().catch(() => {});
+      throw error;
+    });
+  });
+
 const wrapContext = async (
   context: BrowserContext,
   opening: Opening,
@@ -690,6 +716,7 @@ const wrapContext = async (
     const text = message.text();
     if (text.startsWith(ownerlessMarker)) ownerlessRatchet.found(text.slice(ownerlessMarker.length).trim());
   });
+  failOnNetworkChange(context);
   const watch = (page: Page) => {
     page.once("crash", () => crashed(page));
     explainNavigations(page);
@@ -712,6 +739,8 @@ const wrapContext = async (
  * a timed-out test names the step that hung, not its cleanup (#1355).
  * Navigation timeouts and navigations cut off by a closed browser carry document, request, load, and main-thread evidence (#1367).
  * Failed requests carry their error, and WebKit's internal error names a crashed network process as one cause (#1431).
+ * A condition of `waitForFunction` or `waitForURL` that answers with a promise fails the wait (#6799).
+ * A request that a change of the machine's network ended fails the running test with a sentence that says so (#6799).
  * Close waits at most 2 s gracefully and 2 s for a killed local process group, both against one deadline; a surviving
  * group fails cleanup. With `/proc`, inspecting the group starts no process, so a slow process start does not add to it.
  * A forced close, a launch pending after 4 s, and a failed launch carry timing evidence (#1473).
@@ -995,49 +1024,138 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
   }, theme);
 
 /**
- * Scrolls a table that draws only the rows in and near its view from the top to its end and calls `read` at each place.
- * A busy engine can draw the rows of a new place later than two frames after the scroll (#6799), so each place waits
- * until no spacer shows below the head, and the last one also until the last row stands: the one the table's
- * `aria-rowcount` names. The table stands where it stood afterwards.
+ * Scrolls a table that draws only the rows in and near its view from the top to its end and returns what `read` makes of
+ * each row, by its `aria-rowindex` and in that order. `read` runs in the page, for every drawn row, in the same step that
+ * finds the window standing (#6799): a table cannot change a row between the two. It is sent there as its source and sees
+ * nothing of the test but `arg`, which goes as JSON.
+ *
+ * It goes by the rows and not by a distance: each place holds the first row not read yet, or leads back or on to it. A
+ * place waits for the frame the table draws it in, for no spacer in view and for that row, as long as the page's time
+ * limit, and then fails with the row's number. It fails at once on a row that the rows in view leave out, on rows without
+ * `aria-rowindex` and on a row beyond a positive `aria-rowcount`. The reading ends at the end of the scrolling, with
+ * every row up to the count, or, without one (-1 or none), up to the last row drawn there. The table stands where it
+ * stood afterwards.
  */
-export const readThroughRows = async (scroller: Locator, read: () => Promise<void>): Promise<void> => {
+export const readThroughRows = async <Value, Arg = undefined>(
+  scroller: Locator,
+  read: (row: HTMLTableRowElement, arg: Arg) => Value,
+  arg?: Arg,
+): Promise<Map<number, Value>> => {
   const page = scroller.page();
   const element = await scroller.elementHandle();
+  // `read` goes to the page as its source, with `arg` written beside it
+  const reader = await page.evaluateHandle<{ row: (row: HTMLTableRowElement) => Value }>(
+    `({ row: (row) => (${read})(row, ${JSON.stringify(arg ?? null)}) })`,
+  );
   const start = await scroller.evaluate((view) => view.scrollTop);
-  const scrollTo = async (top: number) => {
-    await scroller.evaluate((view, top) => {
+  /** Scrolls to `top`; `drawn` turns true in a frame asked for after the one the table's scroll listener asks for. */
+  const scrollTo = (top: number) =>
+    scroller.evaluateHandle((view, top) => {
+      const frame = { drawn: false };
+      const before = view.scrollTop;
+      const scrolled = () =>
+        requestAnimationFrame(() => {
+          frame.drawn = true;
+        });
+      view.addEventListener("scroll", scrolled, { once: true });
       view.scrollTop = top;
+      // an offset that stays as it was brings no scroll event and no new window
+      if (view.scrollTop === before) {
+        view.removeEventListener("scroll", scrolled);
+        frame.drawn = true;
+      }
+      return frame;
     }, top);
-    await page.waitForFunction((view) => {
-      if (!(view instanceof HTMLElement)) return false;
-      const box = view.getBoundingClientRect();
-      const from = Math.max(box.top, view.querySelector("thead")?.getBoundingClientRect().bottom ?? box.top);
-      const to = box.top + view.clientTop + view.clientHeight;
-      return Array.from(view.querySelectorAll(".k2-virtual-gap")).every((gap) => {
-        const rect = gap.getBoundingClientRect();
-        return Math.min(rect.bottom, to) - Math.max(rect.top, from) <= 1;
-      });
-    }, element);
-  };
-  // Half a view at a time, so the head never hides a row that no other place shows.
+  /** What one look at a standing window says: the end, a failure, or where to look next, with the rows read there. */
+  type Step =
+    | { done: true }
+    | { failure: string }
+    | { read: (readonly [number, Value])[]; next: number; to: number }
+    | { place: string; next: number; to: number };
+  const rows = new Map<number, Value>();
+  // the number of the first row not read yet
+  let next: number | undefined;
+  // the places that led back or on since the last row read: one that comes again would come forever
+  const looked = new Set<string>();
   for (let top = 0; ; ) {
-    await scrollTo(top);
-    const { height, end } = await scroller.evaluate((view) => ({
-      height: view.clientHeight,
-      end: view.scrollHeight - view.clientHeight,
-    }));
-    if (!height) throw new Error("readThroughRows: the table has no view to scroll");
-    if (top >= end) break;
-    await read();
-    top += Math.ceil(height / 2);
+    const frame = await scrollTo(top);
+    const stood = await page
+      .waitForFunction(
+        ({ view, frame, reader, wanted }): false | Step => {
+          if (!(view instanceof HTMLElement) || !frame.drawn) return false;
+          const box = view.getBoundingClientRect();
+          const head = view.querySelector("thead");
+          const from = Math.max(box.top, head?.getBoundingClientRect().bottom ?? box.top);
+          const to = box.top + view.clientTop + view.clientHeight;
+          const gap = Array.from(view.querySelectorAll(".k2-virtual-gap")).some((gap) => {
+            const rect = gap.getBoundingClientRect();
+            return Math.min(rect.bottom, to) - Math.max(rect.top, from) > 1;
+          });
+          if (gap) return false;
+          if (!view.clientHeight) return { failure: "the table has no view to scroll" };
+          const first = (head?.querySelectorAll("tr").length ?? 0) + 1;
+          let next = wanted ?? first;
+          const count = Number(view.querySelector("table[aria-rowcount]")?.getAttribute("aria-rowcount") ?? -1);
+          // a count that names no row beside the head's
+          if (count > 0 && count < first) return { done: true };
+          const drawn = new Map(
+            Array.from(view.querySelectorAll<HTMLTableRowElement>("tbody > tr[aria-rowindex]"), (row) => [
+              Number(row.getAttribute("aria-rowindex")),
+              row,
+            ]),
+          );
+          if (!drawn.size && view.querySelector("tbody > tr:not(.k2-virtual-gap)"))
+            return { failure: "the table's rows have no aria-rowindex" };
+          const beyond = [...drawn.keys()].find((index) => count > 0 && index > count);
+          if (beyond) return { failure: `row ${beyond} of the table lies beyond its aria-rowcount of ${count}` };
+          const half = Math.ceil(view.clientHeight / 2);
+          const atEnd = view.scrollTop >= view.scrollHeight - view.clientHeight - 1;
+          if (drawn.has(next)) {
+            const read = Array.from(drawn, ([index, row]) => [index, reader.row(row)] as const);
+            while (drawn.has(next)) next++;
+            // the last row read goes below the head, so the window there holds the one after it
+            const last = view.scrollTop + drawn.get(next - 1)!.getBoundingClientRect().top - from;
+            return { read, next, to: last > view.scrollTop ? last : view.scrollTop + half };
+          }
+          if (atEnd && drawn.size && [...drawn.keys()].every((index) => index < next) && !(count > 0 && next <= count))
+            return { done: true };
+          // a group's head stays at the top of the view while other rows scroll below it, so it says no place
+          const seen = [...drawn].flatMap(([index, row]) => {
+            const rect = row.getBoundingClientRect();
+            return !row.hasAttribute("data-group") && rect.bottom > from && rect.top < to ? [index] : [];
+          });
+          const place = `${view.scrollTop} ${seen.join()}`;
+          if (seen.some((index) => index < next) && seen.some((index) => index > next))
+            return { failure: `row ${next} of the table was not seen` };
+          if (view.scrollTop > 0 && seen.length && seen[0]! > next) return { place, next, to: Math.max(0, view.scrollTop - half) };
+          if (!atEnd && seen.length && seen[0]! < next) return { place, next, to: view.scrollTop + half };
+          return false;
+        },
+        { view: element, frame, reader, wanted: next },
+        { polling: "raf" },
+      )
+      .catch((cause: unknown) => {
+        if (!(cause instanceof errors.TimeoutError)) throw cause;
+        throw new Error(`readThroughRows: row ${next ?? 2} of the table was not seen: no window with it stood at offset ${top}`, {
+          cause,
+        });
+      });
+    const place = await stood.jsonValue();
+    await frame.dispose();
+    if (!place) continue;
+    if ("failure" in place) throw new Error(`readThroughRows: ${place.failure}`);
+    if ("done" in place) break;
+    if ("read" in place) {
+      for (const [index, value] of place.read) rows.set(index, value);
+      looked.clear();
+    } else {
+      if (looked.has(place.place)) throw new Error(`readThroughRows: row ${place.next} of the table was not seen`);
+      looked.add(place.place);
+    }
+    ({ next, to: top } = place);
   }
-  await page.waitForFunction((view) => {
-    const table = view?.querySelector("table[aria-rowcount]");
-    const count = Number(table?.getAttribute("aria-rowcount") ?? 0);
-    return count <= 0 || Boolean(table?.querySelector(`tr[aria-rowindex="${count}"]`));
-  }, element);
-  await read();
-  await scrollTo(start);
+  await page.waitForFunction((frame) => frame.drawn, await scrollTo(start));
+  return new Map([...rows].sort(([a], [b]) => a - b));
 };
 
 /**
@@ -1113,7 +1231,7 @@ const missedWait = (page: Page, what: string, cause: unknown, reported: () => re
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
- * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
+ * `condition` must answer at once; one that returns a promise fails here, use `waitInPageAsync` for it.
  */
 export const waitInPage = async (
   page: Page,
@@ -1131,10 +1249,10 @@ export const waitInPage = async (
 
 /**
  * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
- * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
- * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
- * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
- * browser. It does not survive a navigation.
+ * server. `waitForFunction` calls its condition once per try and takes a promise for a yes, also when it resolves to
+ * `false`, so the pages of `launchBrowser()` refuse one (`wait-guard.ts`). This asks again until the answer is truthy.
+ * `arg` goes to the condition, `polling` is the pause between two answers. The wait ends after Playwright's own 30 s at
+ * the latest, earlier when the test's time limit closes the browser. It does not survive a navigation.
  */
 export const waitInPageAsync = async <Arg = void>(
   page: Page,
@@ -1159,6 +1277,71 @@ export const waitInPageAsync = async <Arg = void>(
   } finally {
     clearTimeout(timer);
   }
+};
+
+/** One stretch in which something was marked. `ms` is how long it lasted, and is missing while it is still there. */
+export type Mark = { of: string; ms?: number };
+
+declare global {
+  interface Window {
+    marks: Mark[];
+  }
+}
+
+/**
+ * Records every element that matches `selector` in `window.marks`: from when it first does until it no longer does,
+ * named by its closest `name` attribute. For a state that ends by itself, such as a highlight: it can be over before a
+ * slow machine looks for it, so install this before the state starts, with `page.evaluate` or `addInitScript`, and
+ * read the marks with `marksOnceOver`.
+ */
+export const recordMarks = ({ selector, name }: { selector: string; name: string }) => {
+  const marks: Mark[] = [];
+  const open = new Map<Element, { mark: Mark; since: number }>();
+  window.marks = marks;
+  new MutationObserver(() => {
+    const matching = new Set(document.querySelectorAll(selector));
+    for (const [element, { mark, since }] of open) {
+      if (matching.has(element)) continue;
+      mark.ms = performance.now() - since;
+      open.delete(element);
+    }
+    for (const element of matching) {
+      if (open.has(element)) continue;
+      const mark: Mark = { of: element.closest(`[${name}]`)?.getAttribute(name) ?? "" };
+      marks.push(mark);
+      open.set(element, { mark, since: performance.now() });
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true });
+};
+
+/**
+ * Waits until `recordMarks` has seen `count` marks and every one of them is over, and returns what they were on. Fails
+ * when one lasted less than `lasting` milliseconds: a state nobody can see is none. A busy machine only makes a mark
+ * longer, so give a bound well below the product's own duration.
+ */
+export const marksOnceOver = async (page: Page, { lasting, count = 1 }: { lasting: number; count?: number }): Promise<string[]> => {
+  try {
+    await page.waitForFunction(
+      (count) => window.marks.length >= count && window.marks.every((mark) => mark.ms !== undefined),
+      count,
+      // Below the test's own limit, so that the message still reaches the report.
+      { timeout: 10_000 },
+    );
+  } catch (cause) {
+    const marks = await page.evaluate(() => window.marks);
+    const there = marks.filter((mark) => mark.ms === undefined).map((mark) => mark.of);
+    const seen = marks.map((mark) => mark.of).join(", ");
+    const what = there.length
+      ? `the mark on ${there.join(", ")} is still there`
+      : marks.length
+        ? `only ${marks.length} of ${count} marks came, on ${seen}`
+        : "no mark came";
+    throw missedWait(page, `marksOnceOver: ${what}`, cause, () => []);
+  }
+  const marks = await page.evaluate(() => window.marks);
+  for (const { of, ms = 0 } of marks)
+    if (ms < lasting) throw new Error(`marksOnceOver: the mark on ${of} lasted ${Math.round(ms)} ms, expected at least ${lasting}`);
+  return marks.map((mark) => mark.of);
 };
 
 /**
@@ -1279,8 +1462,9 @@ export const mostAtOnce = async (page: Page, selector: string, change: () => Pro
 // WebKit refuses a load that a page starts while its main frame waits for the next document, and logs the refusal as
 // "Fetch API cannot load <url> due to access control checks." even for a same-origin request whose promise is
 // handled. Playwright's WebKit reports that log as a pageerror and splits it at the URL's colon
-// (https://github.com/microsoft/playwright/issues/43120).
-const refusedLoad = /^(?:Fetch API|XMLHttpRequest|EventSource) cannot load (\S+) due to access control checks\.$/;
+// (https://github.com/microsoft/playwright/issues/43120). Reading a Blob the page already holds, as `blob.text()` does, is
+// such a load too: WebKit gives the Blob a blob: address of its own, and that report names no kind of request.
+const refusedLoad = /^(?:(?:Fetch API|XMLHttpRequest|EventSource) cannot load |Cannot load (?=blob:))(\S+) due to access control checks\.$/;
 // The development server of @k2b/ssr opens its reload stream when a tab takes over the reload lock: at any moment, also
 // after a click that already left the page. It belongs to that server and to no page under test.
 const reloadStreamPath = "/_ssr/_reload";
@@ -1318,8 +1502,8 @@ export const pageErrors = (page: Page): string[] => {
     if (message.text().includes("rendered again while a person was typing in it")) errors.push(message.text());
   });
   page.on("pageerror", (error) => {
-    // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.
-    const joined = `${error.name}:/${error.message}`;
+    // The split at the URL's first colon drops the character after it: a slash, or the "h" of the address in a blob: URL.
+    const joined = `${error.name}:${error.name.endsWith(" blob") ? "h" : "/"}${error.message}`;
     const url = browserName === "webkit" ? refusedLoad.exec(joined)?.[1] : undefined;
     if (url === undefined) {
       errors.push(`${error.name}: ${error.message}`);

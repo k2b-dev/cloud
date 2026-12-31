@@ -485,7 +485,7 @@ export function AddProviderDialog(props: {
             disabled={!moved() && !canSave()}
             mutation={saveMutation}
             failed={false}
-            reserve={t().saveAndPick}
+            reserve={[t().saveAndPick]}
             action={() => void (moved() ? reloadAiArea(aiAreaHref({ sec: "providers", p: created()?.id, pane: "conn" })) : save())}
           >
             {moved() ? t().openProvider : t().saveAndPick}

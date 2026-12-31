@@ -101,17 +101,6 @@ export type CodeReviewProps = {
   /** The page of the open list the review was opened from. */
 };
 
-/** The server refused a decision and saved nothing. */
-class DecisionRefused extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-  ) {
-    super(message);
-  }
-}
-
 /** Survives the reload after a decision: what the page tells about it once (the decision, a conflict, a withdrawal). */
 const DECIDED_KEY = "k2b-code-decided";
 type Arrival = {
@@ -186,6 +175,7 @@ export function createCodeReview(props: CodeReviewProps) {
 
   const [dialogKind, setDialogKind] = createSignal<"changes" | "reject">("changes");
   const [dialog, showDialog] = createSignal(false);
+  const drafts: Record<"changes" | "reject", string> = { changes: "", reject: "" };
   // The approval waits for the dialog it opened, as for any answer: its approve stays off until the dialog closes.
   let asked: (() => void) | undefined;
   const setDialog = (open: boolean) => {
@@ -298,7 +288,7 @@ export function createCodeReview(props: CodeReviewProps) {
         return;
       }
       setBusy(false);
-      throw new DecisionRefused(refused.text, status, refused.code);
+      throw Object.assign(new Error(refused.text), { code: refused.code });
     }
   };
 
@@ -536,6 +526,7 @@ export function createCodeReview(props: CodeReviewProps) {
     send,
     dialog,
     setDialog,
+    drafts,
 
     comments,
     olderPages,
@@ -797,117 +788,103 @@ export function ReviewCodeSection(props: { review: CodeReview }) {
 }
 
 /**
- * A version that is not approved: what happens next as two cards, and one required message for both, so changing the
- * choice keeps the text. Sending stays inside the dialog, so a refusal keeps the text too; Escape and a press outside
- * wait while a decision is on its way.
+ * "Request changes" and "Reject": the kind, a required text with its error in place, sending inside the dialog, so a
+ * refusal keeps the text; Escape and a press outside wait while a decision is on its way.
  */
 export function ReviewDialog(props: { review: CodeReview }) {
   const review = props.review;
   const t = review.t;
   const p = review.props;
+  const kind = review.dialogKind,
+    setKind = review.setDialogKind;
   const [text, setText] = createSignal("");
-  const [missing, setMissing] = createSignal(false);
-  const [refused, setRefused] = createSignal<string>();
+  const [error, setError] = createSignal<string | null>(null);
   const [sending, setSending] = createSignal(false);
-  const changes = () => review.dialogKind() === "changes";
-  const sendBackEffect = () => (p.next === "chat" ? t().changesEffectChat({ who: p.recipient }) : t().changesEffect({ who: p.recipient }));
+  const changes = () => kind() === "changes";
   createEffect(() => {
     if (review.dialog()) {
-      setMissing(false);
-      setRefused(undefined);
+      setText(review.drafts[kind()]);
+      setError(null);
     }
   });
-  const close = () => {
-    if (!sending()) review.setDialog(false);
+  const lead = () => {
+    const values = { who: p.recipient, keep: review.keep() };
+    if (!changes()) return t().rejectText(values);
+    if (p.next === "cli") return t().changesTextCli(values);
+    if (p.next === "button") return t().changesTextButton(values);
+    return t().changesTextChat(values);
   };
-  /** The refusals of an answer that keeps a version off, in the two lines the foot keeps for them on a phone. */
-  const refusedWords = (failure: unknown) => {
-    const { code, status } = failure instanceof DecisionRefused ? failure : { code: undefined, status: undefined };
-    if (code === "BUSY" || code === "UNAVAILABLE") return t().dialogLater;
-    return status === 401 || status === 403 || status === 404 ? t().dialogNotYours : t().dialogFailed;
+  const close = () => {
+    if (sending()) return;
+    review.drafts[kind()] = text();
+    review.setDialog(false);
   };
   const submit = async () => {
     if (sending()) return;
-    setRefused(undefined);
     const comment = text().trim();
     if (!comment) {
-      setMissing(true);
+      setError(changes() ? t().changesMissing : t().rejectMissing);
       return;
     }
     setSending(true);
+    setError(null);
     try {
       await review.send(changes() ? "changes_requested" : "rejected", comment);
     } catch (failure) {
-      setRefused(refusedWords(failure));
+      setError(failure instanceof Error && failure.message ? failure.message : t().dialogFailed);
       setSending(false);
     }
   };
   return (
     <Dialog
-      wide
-      title={t().decisionTitle({ n: p.number })}
-      meta={t().decisionMeta({ title: p.title, who: p.recipient })}
+      title={changes() ? t().changesTitle({ n: p.number }) : t().rejectTitle({ n: p.number })}
       open={review.dialog()}
       onOpenChange={(open) => (open ? review.setDialog(true) : close())}
       dismissible={!sending()}
-      status={
-        <Show when={refused()}>
-          {(words) => (
-            <Text tone="bad" icon="alert-circle">
-              {words()}
-            </Text>
-          )}
-        </Show>
-      }
       foot={
         <>
           <Button disabled={sending()} onClick={close}>
             {t().dialogCancel}
           </Button>
-          <Button
-            variant="primary"
-            danger={!changes()}
-            busy={sending()}
-            reserve={changes() ? t().rejectConfirm : t().changesConfirm}
-            onClick={() => void submit()}
-          >
-            {changes() ? t().changesConfirm : t().rejectConfirm}
+          <Button variant="primary" danger={!changes()} busy={sending()} onClick={() => void submit()}>
+            {changes() ? t().changesConfirm : t().rejectConfirm({ n: p.number })}
           </Button>
         </>
       }
     >
-      <Field label={t().decisionKind} hint={review.keep()}>
-        <Choice
-          cards
-          name="code-review-decision"
-          options={[
-            { value: "changes", label: t().changesConfirm, meta: sendBackEffect(), mark: { icon: "message" } },
-            { value: "reject", label: t().rejectConfirm, meta: t().rejectEffect, mark: { icon: "ban" } },
-          ]}
-          value={review.dialogKind()}
-          disabled={sending()}
-          onChange={(next) => {
-            review.setDialogKind(next === "reject" ? "reject" : "changes");
-            setMissing(false);
-            setRefused(undefined);
-          }}
-        />
-      </Field>
+      <Choice
+        name="code-review-decision"
+        label={t().decisionKind}
+        options={[
+          { value: "changes", label: t().requestChanges },
+          { value: "reject", label: t().reject },
+        ]}
+        value={kind()}
+        disabled={sending()}
+        onChange={(next) => {
+          review.drafts[kind()] = text();
+          const chosen = next === "reject" ? "reject" : "changes";
+          setKind(chosen);
+          setText(review.drafts[chosen]);
+          setError(null);
+        }}
+      />
+      <Text>{lead()}</Text>
       <Field
-        label={t().messageLabel({ who: p.recipient })}
+        label={changes() ? t().changesLabel : t().rejectLabel}
         hint={review.total() > 0 ? t().commentsGoWith({ n: review.total() }) : t().visibleToWho({ who: p.recipient })}
-        error={missing() ? t().messageMissing : undefined}
+        error={error() ?? undefined}
       >
         <Input
           multiline
-          rows={4}
           placeholder={changes() ? t().changesPlaceholder : t().rejectPlaceholder}
           maxLength={CODE_REVIEW_COMMENT_LENGTH}
           value={text()}
           disabled={sending()}
           onInput={(value) => {
             setText(value);
-            if (value.trim()) setMissing(false);
+            review.drafts[kind()] = value;
+            if (error() && value.trim()) setError(null);
           }}
         />
       </Field>

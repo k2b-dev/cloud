@@ -90,15 +90,17 @@ cld spaces assign Item01 none
 cld spaces due Item01 2026-10-20
 cld spaces due Item01 none
 cld spaces rm Item01 --yes
+cld spaces rm Item01 --occurrence 2027-03-09T09:00:00Z --yes
 cld spaces create "Hiring" --description "Open roles"
 ```
 
-- `add` creates a task; `--starts-at` and `--ends-at` make it an event. Without `--column` a task lands in the space's first open column, the first one in board order that is not marked done, like `spaces.task.create`; an event lands in the first column. `add` takes the field flags of `set` except `--title`, `--expected-title`, the assignee delta flags and `--clear-*`, including the description from `--description <text>` or `--from <file|->` (5,000 characters at most). It adds `--template`, `--kind`, `--date`, `--no-date`, and `--request-key`; see [Templates](#templates).
+- `add` creates a task; `--starts-at` and `--ends-at` make it an event. Without `--column` a task lands in the space's first open column, the first one in board order that is not marked done, like `spaces.task.create`; an event lands in the first column. `add` takes the field flags of `set` except `--title`, `--expected-title`, `--expected-recurrence`, the assignee delta flags and `--clear-*`, including the description from `--description <text>` or `--from <file|->` (5,000 characters at most). It adds `--template`, `--kind`, `--date`, `--no-date`, and `--request-key`; see [Templates](#templates).
 - `set` changes only the fields you pass. `--description` or `--from` replaces the description. Repeat `--tag` and `--assignee` to set several; they replace the current selection. `--clear-*` cannot be combined with new values.
 - Assignees are `me`, a user or service account UUID, a username, or a service account name with access to the space. Service account names match without regard to case. `assign` replaces all assignees with one person or account, or none.
 - Task deadlines default to all-day: `--deadline YYYY-MM-DD` and `due <item> YYYY-MM-DD` keep that calendar date without a timezone conversion. An ISO date-time sets a timed deadline; offset-free date-times keep their local wall-clock interpretation (`TZ` overrides the system timezone). Responses include `deadlineAllDay`: true only for an all-day deadline, false for timed or absent deadlines. `due <item> none` clears it. `--due-before` keeps its instant comparison and excludes an all-day deadline on the named date. Date-only event bounds still use local midnight, with the end including its whole day; two date-only bounds make an all-day event.
 - `mv` moves an item to another column of its own space and puts it at the top of that column; it does not reorder items within a column. Moving between spaces is done with wormholes in the web interface.
 - `done` fails while the task has an active blocker. `rm` needs `--yes`.
+- `rm` of a repeating series deletes all its events, also the ones changed on their own. To delete one event, give the series with `--occurrence <time>`, the event's original time in the series; add `--following` for that event and all later ones. `rm` of a changed event (address it by ID) deletes only that event.
 
 ## Templates
 
@@ -121,15 +123,14 @@ A template has a name and an optional icon, and stores defaults for new tasks or
 
 ## Write Markdown
 
-Descriptions, comments, progress notes, and completion results are Markdown: headings, emphasis, strikethrough, lists, task lists, tables, links, images, inline code, code blocks, and info blocks. Task list boxes are display-only; use `checklist` for steps that people tick off. Raw HTML is shown as text. Math and diagrams do not render and stay text or a code block; `> [!NOTE]` is an ordinary quote.
+Descriptions, comments, progress notes, and completion results are Markdown: headings, emphasis, strikethrough, lists, task lists, tables, links, images, inline code, code blocks, and info blocks. Task list boxes are display-only; use `checklist` for steps that people tick off. Raw HTML is shown as text. Math and diagrams do not render and stay text or a code block.
 
 ```markdown
-:::warning Before the release
-Run the migration on a **copy** first.
-:::
+> [!warning] Before the release
+> Run the migration on a **copy** first.
 ```
 
-Info blocks look the same as in Notebooks. The types are `note`, `info`, `success`, `warning`, and `danger`. The opening line holds `:::`, the type, and an optional plain-text title; close the block with `:::` on its own line. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
+Info blocks look the same as in Notebooks. The first line holds `[!word]` and an optional plain-text title; start every line of the block with `>`. `note`, `info`, `success`, `warning`, `danger`, `tip`, `important`, and `caution` have their own icon and color; any other word, such as `> [!recipe]`, is gray with a bookmark. Existing text may hold the older form (`:::warning Title`, the text, and a line with only `:::`), which looks the same. The body is ordinary Markdown. Write info blocks at the top level, not inside lists, quotes, or code.
 
 ## Track implementation work and handoffs
 
@@ -318,6 +319,13 @@ stale title with `TITLE_CONFLICT` (409). Without `--expected-title`, `set` uses
 the title it reads immediately before writing. Reload and review a conflict
 before sending another title change.
 
+New times of a series move all its events. `set --starts-at … --ends-at …`
+refuses with `RECURRENCE_CONFLICT` (409) when somebody changed or removed the
+repetition since it was read. Pass the `recurrence.rrule` you read with
+`--expected-recurrence "FREQ=WEEKLY;COUNT=5"`, or `none` for an event that did
+not repeat. Without the flag, `set` uses the repetition it reads immediately
+before writing. Deleted dates of the series do not count.
+
 Use `set Item01 --add-assignee me` or `--remove-assignee <account>` to change
 individual assignments without replacing other people. Both flags are
 repeatable. Do not combine them with `--assignee` or `--clear-assignees`, which
@@ -325,6 +333,7 @@ retain their explicit whole-list replacement behavior. Removing a claim holder
 still requires releasing the active claim first.
 
 The `spaces.task.update` capability accepts `addAssigneeIds` and
-`removeAssigneeIds`; a title edit also requires `expectedTitle`. The
+`removeAssigneeIds`; a title edit also requires `expectedTitle`. For a new time
+or repetition of a series, `spaces.event.update` accepts `expectedRecurrence`. The
 `spaces.task.create` Action uses its invocation idempotency key. Reuse the same
 key and input after an uncertain result.

@@ -45,6 +45,45 @@
   background: color-mix(in srgb, var(--k2-n100) 60%, transparent);
 }
 
+/* While a photo loads, its small picture stands in its place, and the tools wait. */
+.luma-small {
+  background: var(--k2-n200);
+}
+.luma-small[data-arrived] {
+  background: none;
+}
+.luma-small > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* A small picture that was cut to a square is the middle of the photo, and stands there. */
+.luma-small[data-part] > img {
+  object-fit: contain;
+}
+.luma-loading {
+  position: absolute;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--k2-surface);
+  box-shadow: 0 0 0 1px var(--k2-line);
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+.luma-editor[data-loading] :is(.luma-view, .luma-pane) > * {
+  animation: luma-waits 0s 400ms both;
+}
+@keyframes luma-waits {
+  to {
+    opacity: 0.5;
+  }
+}
+/* Numbers of a file that nobody knows yet. */
+.luma-editor[data-loading="no-size"] .luma-zoom,
+.luma-editor[data-loading]:not([data-loading="kept"]) .luma-tools[data-area="export"] {
+  visibility: hidden;
+}
+
 /* What stays over the photo is the shared glass for a layer over a picture. `v2.css` alone has no look for that class, so
    the editor gives it one from the colors of v2, also where the styles of the Cloud shell are on the page. */
 .luma :is(.luma-editor .k2b-overlay-surface, .luma-strip-beside) {
@@ -429,9 +468,14 @@
 .luma-top > * {
   pointer-events: auto;
 }
-.luma-close {
+.luma-close,
+.luma-store {
   flex: none;
   padding: 4px;
+}
+/* The way to save ends beside the tools. */
+.luma-store {
+  margin-inline-start: auto;
 }
 .luma-facts {
   display: flex;
@@ -443,6 +487,27 @@
   box-sizing: border-box;
   overflow: hidden;
   padding: 0 14px;
+}
+/* Beside "Save": unsaved, being saved, and saved have one place in front of the name, also while none of them is true. */
+.luma-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.luma-sign > * {
+  grid-area: 1 / 1;
+}
+.luma-sign .luma-state-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.luma-sign:has(.luma-state) > .luma-dot {
+  visibility: hidden;
 }
 /* What the save does, and that the file lacks a mark */
 .luma-state {
@@ -523,6 +588,12 @@
   .luma-state:last-child {
     margin-inline: 0 8px;
   }
+  .luma-sign {
+    margin-inline-start: 10px;
+  }
+  .luma-sign > :is(.luma-dot, .luma-state) {
+    margin: 0;
+  }
 }
 /* The button of a panel never gets narrower than its words. This one gives way. */
 .luma .luma-facts > .k2-btn {
@@ -530,9 +601,19 @@
   min-width: 0;
   padding-inline: 10px;
 }
+/* The sign before it keeps the distance to the edge. */
+.luma .luma-facts > .luma-sign + .k2-btn {
+  padding-inline-start: 6px;
+}
 @container luma-editor (width < 380px) or (height < 480px) {
   .luma .luma-facts > .k2-btn {
     padding-inline: 6px;
+  }
+  .luma .luma-facts[data-panel] > .luma-sign {
+    margin-inline-start: 6px;
+  }
+  .luma .luma-facts > .luma-sign + .k2-btn {
+    padding-inline-start: 2px;
   }
 }
 .luma-facts .k2-btn-label:has(> .luma-names) {
@@ -573,6 +654,88 @@
     display: none;
   }
 }
+/* "Save" needs room as well. So the name stays, "Export" alone says the size, and a sign that a mark is hidden. */
+@container luma-editor (width < 1000px) {
+  .luma .luma-top[data-saves] .luma-size {
+    display: none;
+  }
+  .luma .luma-top[data-saves] .luma-facts > .luma-name {
+    display: inline;
+  }
+  .luma-top[data-saves] .luma-state-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* "Save" gives up its sign first, and its word only where there is no room for it: on the smallest phones, and beside the tools. */
+@container luma-editor (width < 390px) {
+  .luma-store .k2-btn > .k2-icon {
+    display: none;
+  }
+}
+@container luma-editor (width < 340px) {
+  .luma-store .k2-btn > .k2-icon {
+    display: block;
+  }
+  .luma .luma-store .k2-btn {
+    width: var(--k2-h-control);
+    padding: 0;
+  }
+  .luma-store .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container luma-editor (width < 720px) {
+  .luma .luma-editor:not([data-narrow]) .luma-store .k2-btn {
+    width: var(--k2-h-control);
+    padding: 0;
+  }
+  .luma-editor:not([data-narrow]) .luma-store .k2-btn-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* The smallest place beside the tools: "Save" itself shows whether there is something to save, and that it runs. */
+@container luma-editor (width < 600px) {
+  .luma-editor:not([data-narrow]) .luma-top[data-saves] {
+    gap: 4px;
+
+    .luma-close,
+    .luma-store {
+      padding: 0;
+    }
+    .luma-facts {
+      min-height: var(--k2-h-control);
+    }
+    .luma-sign {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .luma-facts > .k2-btn {
+      gap: 4px;
+      padding-inline: 4px;
+    }
+    .luma-names {
+      gap: 4px;
+    }
+    .luma-state:last-child {
+      margin-inline-end: 4px;
+    }
+  }
+}
 @container luma-editor (width < 350px) {
   .luma-state-words[data-word="saved"] {
     position: absolute;
@@ -606,14 +769,10 @@
   --luma-tile: var(--k2-h-control);
   --luma-start: 0px;
   --luma-end: 0px;
-  position: relative;
-  display: flex;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
   overflow: auto hidden;
   overscroll-behavior-x: contain;
-  list-style: none;
+  /* The strip itself keeps what a person sees in its place. */
+  overflow-anchor: none;
   scrollbar-width: none;
   /* It fades only at a side where more pictures follow. */
   mask-image: linear-gradient(to right, transparent, #000 var(--luma-start), #000 calc(100% - var(--luma-end)), transparent);
@@ -626,14 +785,21 @@
 }
 .luma-tiles[data-rows] {
   --luma-tile: 44px;
-  flex-wrap: wrap;
-  gap: 8px;
   padding: 0 16px 16px;
   overflow: visible;
   mask-image: none;
 }
-.luma-tiles > li {
-  flex: none;
+/* Holds the place of all tiles, also of those that are not in the page. */
+.luma-tiles-room {
+  position: relative;
+}
+.luma-tiles-room > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.luma-tiles-room :is(li, .luma-tile-add) {
+  position: absolute;
 }
 .luma-tile {
   position: relative;
@@ -649,10 +815,27 @@
   outline: none;
   cursor: pointer;
 }
-.luma-tile > canvas {
+/* The photos that a question is about */
+.luma-asked {
+  display: flex;
+  gap: 8px;
+  padding-inline: var(--k2-edge);
+}
+.luma-asked > span {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: var(--k2-n200);
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+:is(.luma-tile, .luma-asked > span) > :is(canvas, img) {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
   border-radius: inherit;
 }
 .luma-tile::after {
@@ -799,7 +982,7 @@
     overflow-y: scroll;
   }
 }
-/* The settings of the file scroll by themselves, and the way to save stays below them. */
+/* The settings of the file scroll by themselves, and the button stays below them. */
 .luma-tools[data-area="export"] {
   display: flex;
   flex-direction: column;
@@ -843,7 +1026,7 @@
   padding: 8px 16px 12px;
   border-top: var(--k2-hairline);
 }
-.luma-foot .luma-save > * {
+.luma-foot .luma-out > * {
   width: 100%;
 }
 .luma-section {
@@ -1230,7 +1413,8 @@
   .luma-top {
     max-width: none;
   }
-  .luma-close {
+  .luma-close,
+  .luma-store {
     padding: 0;
   }
   .luma-facts {
@@ -1291,7 +1475,7 @@
     padding-block: 0 8px;
   }
   /* Format and quality share a row. */
-  .luma-export > :is(.luma-hidden, .luma-hint, .luma-sizes) {
+  .luma-export > :is(.luma-hidden, .luma-hint, .luma-sizes, .luma-file-name) {
     grid-column: 1 / -1;
   }
   /* The choice and its one number share a row, so both stay in sight with the size that comes out. */

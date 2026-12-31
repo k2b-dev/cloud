@@ -19,6 +19,7 @@ import {
   CreateOutcomeSchema,
   FollowingSchema,
   LeaveResultSchema,
+  MESSAGE_PAGE_SIZE,
   MemberPageSchema,
   MemberPreviewSchema,
   type MemberPrincipal,
@@ -113,6 +114,9 @@ export type OpenChat = {
   threadsStatus: "ready" | "loading" | "failed";
   threadsRevision: number;
   status: "live" | "no-access" | "stopped";
+  /** Shows what this page last knew of the chat until the server's answer. It is not live, and nothing in it counts as
+   * read or new. */
+  held: boolean;
   caughtUp: boolean;
   conversation: Conversation | null;
   messages: readonly Message[];
@@ -126,20 +130,37 @@ export type OpenChat = {
   hasNewer: boolean;
 };
 
+/** Gateway answers to a request it never passed on: nothing happened in Chat. */
+const NEVER_SENT: unknown[] = ["maintenance", "gateway_resource_exhausted"];
+
 export class ChatRequestError extends Error {
   constructor(
     message: string,
     readonly code: string | undefined,
     readonly status: number,
+    /**
+     * Nobody knows whether Chat did what it was asked for. Chat's own answers carry a `message`; the gateway answers
+     * without one when it got none from Chat (`upstream_timeout`, `upstream_connection_closed`, `app_unavailable`), and
+     * by then Chat may have done it.
+     */
+    readonly unanswered = false,
   ) {
     super(message);
     this.name = "ChatRequestError";
   }
 }
 const requestError = async (response: Pick<Response, "status" | "json">) => {
-  const body = z.object({ code: z.string().optional(), message: z.string() }).safeParse(await response.json().catch(() => null));
+  const json: unknown = await response.json().catch(() => null);
+  const body = z.object({ code: z.string().optional(), message: z.string() }).safeParse(json);
+  const problem = z.object({ code: z.string() }).safeParse(json);
+  const unanswered = response.status >= 500 && !body.success && !NEVER_SENT.includes(problem.data?.code);
   const generic = chatMessages.resolve(typeof document === "undefined" ? [] : [document.documentElement.lang]).t.requestFailed;
-  return new ChatRequestError(body.success ? body.data.message : generic, body.success ? body.data.code : undefined, response.status);
+  return new ChatRequestError(
+    body.success ? body.data.message : generic,
+    body.success ? body.data.code : undefined,
+    response.status,
+    unanswered,
+  );
 };
 const parseResponse = async <T>(response: Pick<Response, "status" | "ok" | "json">, schema: z.ZodType<T>): Promise<T | null> => {
   if (response.status === 404) return null;
@@ -316,6 +337,11 @@ const membershipCodes = new Set([
 
 // The live client's maximum waiting backlog; larger catch-ups load the latest page.
 const MAX_CATCHUP_ROWS = 1_000;
+/**
+ * How many chats the page still knows after the reader left them. Ten cover the chats somebody moves between; each
+ * holds at most one page of messages and no picture, file or live connection.
+ */
+export const HELD_CHATS = 10;
 export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api?: ChatStoreApi; connection?: LiveConnection } = {}) => {
   const api = dependencies.api ?? createChatStoreApi();
   const connection = dependencies.connection ?? liveConnection("/api/chat/live");
@@ -361,6 +387,46 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     threadsAbort?: AbortController;
   };
   let current: Current | null = null;
+  // The chats the reader left, oldest first, as they last showed. The open chat is never among them.
+  const held = new Map<string, OpenChat>();
+  /** The session is over: whoever uses the page next is maybe somebody else, so it keeps no chat from now on. */
+  let sessionOver = false;
+  const heldKey = (id: string, view: ThreadView) => `${id}:${view}`;
+  // Stands in for `current` while the server answers for a held chat. `current` stays live until then, so a request that
+  // fails leaves the reader in the chat they came from.
+  let preview: OpenChat | null = null;
+  /** Settles with the newest request to open a chat, also when it fails. */
+  let answered: Promise<unknown> = Promise.resolve();
+  const hold = (chat: Current | null) => {
+    if (sessionOver || !chat || chat.view.status !== "live" || !chat.view.conversation) return;
+    const { view } = chat;
+    const key = heldKey(view.id, view.view);
+    held.delete(key);
+    // Only the newest messages stand where the chat opens; a place further back would be another one.
+    if (view.hasNewer) return;
+    const messages = view.messages.slice(-MESSAGE_PAGE_SIZE);
+    held.set(key, {
+      ...view,
+      held: true,
+      caughtUp: false,
+      messages,
+      hasOlder: view.hasOlder || messages.length < view.messages.length,
+    });
+    for (const oldest of held.keys()) {
+      if (held.size <= HELD_CHATS) break;
+      held.delete(oldest);
+    }
+  };
+  /** The reader lost the chat: nothing of it stays, in none of its threads. */
+  const forget = (id: string) => {
+    for (const [key, view] of held) if (view.id === id) held.delete(key);
+    if (preview?.id === id) preview = { ...preview, status: "no-access", conversation: null, threads: null, messages: [], hasOlder: false };
+  };
+  const forgetAll = () => {
+    sessionOver = true;
+    held.clear();
+    preview = null;
+  };
   // One sequence for every opened or replaced history, so reopening a chat never repeats an earlier value.
   let historyGeneration = 0;
   const notify = (change: Change = "update") => {
@@ -388,10 +454,13 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     chat.subscription = null;
     rows = rows.filter((row) => row.id !== chat.view.id);
     unreadRev.delete(chat.view.id);
+    forget(chat.view.id);
     notify();
   };
+  // The connection also ends with the session, so nothing held back outlives it.
   const stopped = () => {
     liveStatus = "stopped";
+    forgetAll();
     notify();
   };
   const metadata = (chat: Current, conversation: Conversation) => {
@@ -742,12 +811,19 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
       },
     );
   };
-  const open = (next: OpenChatSnapshot & { view: ThreadView }) => {
-    opening++;
-    if (disposed) return;
+  /** Ends the open chat's live connection and requests; the page keeps what it last showed. */
+  const leave = () => {
+    hold(current);
     current?.threadsAbort?.abort();
     current?.readsAbort.abort();
     current?.subscription?.close();
+    current = null;
+    preview = null;
+  };
+  const open = (next: OpenChatSnapshot & { view: ThreadView }) => {
+    opening++;
+    if (disposed) return;
+    leave();
     const seqHead = Math.max(next.page.seqHead, ...next.page.items.map((message) => message.seq));
     const chat: Current = {
       view: {
@@ -757,6 +833,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         threadsStatus: "ready",
         threadsRevision: 0,
         status: "live",
+        held: false,
         caughtUp: false,
         conversation: next.conversation,
         membershipRev: 0,
@@ -781,6 +858,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
       messages: new Map(next.page.items.map((message) => [message.id, MessageSchema.parse(message)])),
       subscription: null,
     };
+    held.delete(heldKey(chat.view.id, chat.view.view));
     current = chat;
     chat.subscription = subscribeConversation(chat, next.cursor);
     if (!active(chat)) chat.subscription.close();
@@ -868,6 +946,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     if (row === null) {
       rows = rows.filter((other) => other.id !== id);
       unreadRev.delete(id);
+      forget(id);
       if (current?.view.id === id) noAccess(current);
     } else {
       unreadRev.set(id, row.rev);
@@ -936,6 +1015,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         excludedRows.add(summary.conversationId);
         unreadRev.delete(summary.conversationId);
         rows = rows.filter((other) => other.id !== summary.conversationId);
+        forget(summary.conversationId);
         if (current?.view.id === summary.conversationId) noAccess(current);
       } else if (known && row.lastActivityAt === known.lastActivityAt) rows = rows.map((other) => (other.id === row.id ? row : other));
       else place(row);
@@ -1245,11 +1325,20 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         .catch(() => {});
       return work;
     },
-    loadOlder: () => (current ? loadPage(current, "older") : Promise.resolve(false)),
-    loadNewer: () => (current ? loadPage(current, "newer") : Promise.resolve(false)),
+    // The feed asks once and not again, so a chat still waiting for its answer loads the page right after it.
+    loadOlder: () => {
+      const shown = preview;
+      if (!shown) return current ? loadPage(current, "older") : Promise.resolve(false);
+      return (async () => {
+        const same = (view?: OpenChat) => view?.id === shown.id && view.view === shown.view;
+        while (preview && same(preview)) await answered;
+        return !preview && current && same(current.view) ? loadPage(current, "older") : false;
+      })();
+    },
+    loadNewer: () => (current && !preview ? loadPage(current, "newer") : Promise.resolve(false)),
     loadLatest: (): Promise<void> => {
       const chat = current;
-      if (!chat || !active(chat) || !chat.view.hasNewer) return Promise.resolve();
+      if (!chat || preview || !active(chat) || !chat.view.hasNewer) return Promise.resolve();
       if (chat.latest) return chat.latest;
       const work = replaceMessages(chat);
       chat.latest = work;
@@ -1260,22 +1349,64 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         .catch(() => {});
       return work;
     },
+    /**
+     * Opens a chat with the server's answer. A chat the page still knows shows at once, before the first `await`, and the
+     * answer replaces it. `settle` runs the change that the answer or a failure makes, so the page can put its own into
+     * the same step. Back to the chat the reader came from asks nothing: it stayed live behind the held one.
+     */
     openChat: async (
       id: string,
       message?: string,
       view: ThreadView = "all",
+      settle: (
+        change: () => void,
+        result: { status: "opened"; focus: string | null } | { status: "no-access" } | { status: "failed" },
+      ) => void = (change) => change(),
     ): Promise<{ status: "opened"; focus: string | null } | { status: "no-access" } | { status: "superseded" }> => {
       const request = ++opening;
       if (disposed) return { status: "superseded" };
-      const next = await api.snapshot(id, message, view);
+      // A linked message lies anywhere in the history, so only the answer knows what stands around it.
+      const known = message === undefined ? held.get(heldKey(id, view)) : undefined;
+      const back = message === undefined && current?.view.id === id && current.view.view === view;
+      if (back && preview && current?.view.status === "live") {
+        const result = { status: "opened" as const, focus: null };
+        settle(() => {
+          preview = null;
+          notify();
+        }, result);
+        return result;
+      }
+      if (known) {
+        preview = known;
+        notify();
+      }
+      let next: Awaited<ReturnType<ChatStoreApi["snapshot"]>>;
+      try {
+        const answer = api.snapshot(id, message, view);
+        answered = answer.catch(() => {});
+        next = await answer;
+      } catch (error) {
+        if (disposed || request !== opening) return { status: "superseded" };
+        settle(
+          () => {
+            const shown = preview !== null;
+            preview = null;
+            // Signed out: nothing of this session shows again, also not the chat that is still open.
+            if (error instanceof ChatRequestError && error.status === 401) forgetAll();
+            if (shown || sessionOver) notify();
+          },
+          { status: "failed" },
+        );
+        throw error;
+      }
       if (disposed || request !== opening) return { status: "superseded" };
       if (next) {
-        open({ ...next, view });
-        return { status: "opened", focus: next.focus };
+        const result = { status: "opened" as const, focus: next.focus };
+        settle(() => open({ ...next, view }), result);
+        return result;
       }
-      current?.threadsAbort?.abort();
-      current?.readsAbort.abort();
-      current?.subscription?.close();
+      leave();
+      forget(id);
       const chat: Current = {
         view: {
           id,
@@ -1284,6 +1415,7 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
           threadsStatus: "ready",
           threadsRevision: 0,
           status: "live",
+          held: false,
           caughtUp: false,
           conversation: null,
           messages: [],
@@ -1309,8 +1441,9 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
         readsAbort: new AbortController(),
       };
       current = chat;
-      noAccess(chat);
-      return { status: "no-access" };
+      const result = { status: "no-access" as const };
+      settle(() => noAccess(chat), result);
+      return result;
     },
     /** Reads the open chat's threads again, for example after the list failed to load. */
     refreshThreads: () => (current ? refreshThreads(current) : Promise.resolve()),
@@ -1340,10 +1473,18 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
       return result;
     },
     get openConversation(): OpenChat | null {
-      return current?.view ?? null;
+      return preview ?? current?.view ?? null;
+    },
+    /** The live chat behind a held one: the reader is back in it if the held one is refused. */
+    get behind(): OpenChat | null {
+      return preview && current ? current.view : null;
     },
     get liveStatus() {
       return liveStatus;
+    },
+    /** Nothing held back outlives the session, neither here nor in the page. */
+    get sessionOver() {
+      return sessionOver;
     },
     subscribe: (listener: (change: Change) => void) => {
       listeners.add(listener);
@@ -1354,15 +1495,13 @@ export const createChatStore = (snapshot: ChatStoreSnapshot, dependencies: { api
     open,
     closeConversation: () => {
       opening++;
-      current?.threadsAbort?.abort();
-      current?.readsAbort.abort();
-      current?.subscription?.close();
-      current = null;
+      leave();
       notify();
     },
     dispose: () => {
       opening++;
       disposed = true;
+      forgetAll();
       lifetime.abort();
       current?.threadsAbort?.abort();
       current?.readsAbort.abort();

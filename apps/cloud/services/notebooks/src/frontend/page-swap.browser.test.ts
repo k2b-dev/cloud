@@ -277,7 +277,7 @@ test("a failed request leaves the table in place and retry opens files just once
     await columnMounted(page);
     await page.route(app.origin + second, (route) => route.fulfill({ status: 503, body: "Unavailable" }), { times: 1 });
     await page.locator(`[data-nav-root] a[href="${second}"]:visible`).first().click();
-    await page.getByText("Could not load the list.").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Could not load the list.").waitFor();
     expect(page.url()).toBe(app.origin + first);
     await page.locator(".nb-tbl").waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Retry|Try again/ }).click();
@@ -312,7 +312,7 @@ test("when Back fails, the address stays with the visible files and retry restor
     await page.locator(".nb-file").waitFor();
     await page.route(app.origin + first, (route) => route.fulfill({ status: 503, body: "Unavailable" }), { times: 1 });
     await page.goBack();
-    await page.getByText("Could not load the list.").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Could not load the list.").waitFor();
     expect(page.url()).toBe(app.origin + second);
     await page.locator(".nb-file").waitFor({ state: "visible" });
     await page.getByRole("button", { name: /Retry|Try again/ }).click();

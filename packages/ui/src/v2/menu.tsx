@@ -752,31 +752,13 @@ const Entry = (props: { level: MenuLevelParts; kind: EntryKind; item: MenuItem; 
     // Highlight changes also update the store. Only restore the parent on close.
     const shown = createMemo(() => props.item.submenuBelow && sub.shown());
     createEffect(() => {
-      const open = shown();
-      if (!open && !lift) return;
+      if (!shown()) return;
       const parent = menu();
       if (!parent || parent.dataset.presentation === "sheet") return;
-      if (open) {
-        onCleanup(() => {
-          parent.style.translate = parent.style.maxHeight = "";
-        });
-        return;
-      }
-      lift = 0;
-      // A late pointerleave caused by lowering the menu is not cancelable. Keep
-      // keyboard focus on its trigger until the mouse moves over the menu again.
-      const guard = new AbortController();
-      const options = { capture: true, signal: guard.signal };
-      const stop = () => guard.abort();
-      parent.addEventListener(
-        "pointerleave",
-        (event) => {
-          if (event.target === parent && document.activeElement === trigger) event.stopImmediatePropagation();
-        },
-        options,
-      );
-      parent.addEventListener("pointermove", stop, options);
-      onCleanup(stop);
+      onCleanup(() => {
+        parent.style.translate = parent.style.maxHeight = "";
+        lift = 0;
+      });
     });
     // a submenu of a submenu that opened to the left goes on to the left, so it never covers the way it came
     const side = () => (props.item.submenuBelow ? "bottom" : menu()?.dataset.side === "left" ? "left" : undefined);
@@ -1387,6 +1369,68 @@ export const RowsMenu = (props: {
         <Entries level={level} entries={entries()} />
       </level.Popup>
     </PageLayer>
+  );
+};
+
+/**
+ * One menu for many things in one area (internal to `TimeCalendar`): `entriesFor` answers what lies below a right-click,
+ * and without entries the browser's own menu opens. A finger never opens it, because holding is how things are picked up
+ * there. Shift+F10 opens it at the element with the focus, also in WebKit, which sends no context menu event for it.
+ */
+export const AreaMenu = (props: {
+  area: HTMLElement;
+  label: string;
+  entriesFor: (event: MouseEvent) => readonly MenuEntry[] | undefined;
+  /** `close` closes the menu, for an area that rolls away below it. */
+  onOpenChange: (open: boolean, close: () => void) => void;
+  /** Where the focus goes as the menu closes. */
+  focusAfter: () => HTMLElement | undefined;
+}) => {
+  const [entries, setEntries] = createSignal<readonly MenuEntry[]>([]);
+  let ready = false;
+  const level = useMenuLevels(() => ({ onOpenChange: (open: boolean) => props.onOpenChange(open, level.close) }));
+  const aim = (event: MouseEvent) => {
+    ready = false;
+    if (event.target instanceof Element && event.target.closest(fields)) return;
+    const found = props.entriesFor(event);
+    if (!found?.length) return;
+    ready = true;
+    setEntries(found);
+  };
+  const press = () => {
+    ready = false;
+  };
+  const keys = (event: KeyboardEvent) => {
+    const asked = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+    if (!asked || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || !(event.target instanceof HTMLElement))
+      return;
+    if (event.target.closest(fields)) return;
+    // One menu: the browser that sends a context menu event for these keys sends none now.
+    event.preventDefault();
+    event.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  };
+  createEffect(() => {
+    const { area } = props;
+    // before core's own listeners on the area decide (capture runs first)
+    area.addEventListener("contextmenu", aim, true);
+    area.addEventListener("pointerdown", press, true);
+    area.addEventListener("keydown", keys);
+    const unbind = level.bindContext(area, () => !ready);
+    onCleanup(() => {
+      unbind();
+      area.removeEventListener("contextmenu", aim, true);
+      area.removeEventListener("pointerdown", press, true);
+      area.removeEventListener("keydown", keys);
+    });
+  });
+  return (
+    <Show when={level.shown()}>
+      <PageLayer from={() => props.area}>
+        <level.Popup class="k2-menu" data-k2-part="Menu" aria-label={props.label} collisionPadding={edgeRoom} finalFocus={props.focusAfter}>
+          <Entries level={level} entries={entries()} />
+        </level.Popup>
+      </PageLayer>
+    </Show>
   );
 };
 

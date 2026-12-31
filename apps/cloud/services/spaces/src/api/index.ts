@@ -119,6 +119,7 @@ import { CreateEventInvitationDraftInputSchema, EventInvitationContextSchema, Ev
 import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
 import { openSpace, type SpaceMinimum, spaceMember, spaceRequest } from "../permissions";
 import { myTasksMessages } from "../pwa/messages";
+import { RecurrenceRemovalSchema, RemoveRecurrenceSchema } from "../recurrence-contracts";
 import { spacesService } from "../service";
 import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
 import { InvalidActivityCursorError } from "../service/activity";
@@ -2648,7 +2649,7 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Update item",
       description:
-        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle or expectedDescription returns TITLE_CONFLICT or DESCRIPTION_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
+        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle, expectedDescription or expectedRecurrence returns TITLE_CONFLICT, DESCRIPTION_CONFLICT or RECURRENCE_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceItemSchema, "Updated item"),
@@ -2729,13 +2730,53 @@ const app = new Hono<AuthContext>()
     },
   )
 
+  // Remove events of a series
+  .post(
+    "/:id/items/:itemId/recurrence/remove",
+    describeRoute({
+      tags: ["Spaces"],
+      summary: "Delete events of a recurring item",
+      description:
+        "Delete one event of a recurring series, or that event and all following ones, in one step. itemId is the series; recurrenceId is the original time of the event. Events changed on their own go with their date. A series with no event left is deleted. Deleting an event again changes nothing and answers removed false.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(RecurrenceRemovalSchema, "What was deleted"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid request"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Item or occurrence not found"),
+      },
+    }),
+    v("json", RemoveRecurrenceSchema),
+    async (c) => {
+      const spaceShortId = c.req.param("id") ?? "";
+      const itemId = c.req.param("itemId") ?? "";
+      const data = c.req.valid("json");
+
+      const { proof, internalId: spaceId, error } = await checkSpaceAccess(c, spaceShortId, "write");
+      if (error) return error;
+      const itemCheck = await requireItemInSpace(spaceId!, itemId);
+      if (!itemCheck.ok) return respond(c, itemCheck);
+      return respond(
+        c,
+        authorizedSpace.removeRecurrence(proof!, {
+          id: itemCheck.data.id,
+          data,
+          access: spaceRequest(c).authority,
+          actor: getSpaceActivityActor(c),
+          dateConfig: getDateConfig(c),
+        }),
+      );
+    },
+  )
+
   // Delete Item
   .delete(
     "/:id/items/:itemId",
     describeRoute({
       tags: ["Spaces"],
       summary: "Delete item",
-      description: "Delete an item.",
+      description:
+        "Delete an item. A series is deleted with all its events; an event of a series with a row of its own only deletes that event.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(MessageResponseSchema, "Item deleted"),
@@ -2753,7 +2794,12 @@ const app = new Hono<AuthContext>()
       if (!itemCheck.ok) return respond(c, itemCheck);
       return respondMessage(
         c,
-        authorizedSpace.removeItem(proof!, { id: itemCheck.data.id, access: spaceRequest(c).authority, actor: getSpaceActivityActor(c) }),
+        authorizedSpace.removeItem(proof!, {
+          id: itemCheck.data.id,
+          access: spaceRequest(c).authority,
+          actor: getSpaceActivityActor(c),
+          dateConfig: getDateConfig(c),
+        }),
         "itemDeleted",
       );
     },

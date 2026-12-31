@@ -302,10 +302,13 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // An open menu stays on its side of the button while the page moves a little, and a second right-click finds the side
 // anew (#6799). Every `Menu` needs this. Measured 27.12.2026 against main 63599a4f5f: 71 733 bytes, with it 72 607 (874
 // more). The reserve stays.
-// A button whose words follow a choice above it keeps the width of its other words (`reserve`, an attribute on its
-// words). Measured 27.12.2026 against main 7e75f241f4: 72 607 bytes, with it 72 718 (111 more). The reserve stays.
 // A button that names a changing day or number keeps its width (`evenDigits`, a class on its words). Measured 27.12.2026
 // against main 9a83476bd8: 72 607 bytes, with it 72 636 (29 more). The reserve stays.
+// A button as wide as the longest words it can show (`reserve`): measured 28.12.2026 against main 7b249890de: 72,695 B,
+// with it 72,817 B (122 more).
+// A mouse at rest never changes the choice in a menu (#7205): the page listens to the mouse from before a menu opens
+// (`behavior/resting-mouse.ts`). Every `Menu` needs this. Measured 29.12.2026 on top of main 7d43b33dcc: 72 817
+// bytes, with it 73 650 (833 more). No reserve is left, as before.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -343,12 +346,14 @@ const leanBudget =
   67 +
   323 +
   1_067 +
+  22 /* `still` on Input, which Nav's search brings: 72 607 bytes without it, 72 666 with it, measured 27.12.2026 */ +
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
   636 +
   63 +
   874 +
-  111 +
-  29;
+  29 +
+  122 +
+  833;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -503,11 +508,11 @@ test("Board brings the board along, and only it", async () => {
 // main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
 // The tip of a symbol instead of the browser's title (its listener 549 B, the button's words for it 165 B): measured
 // 23.12.2026: 6,184 B, with it 6,898 B (714 more).
-// Words that follow a choice above the button keep its width (`reserve`, an attribute on the label): measured 27.12.2026
-// against main 7e75f241f4: 6,948 B, with it 7,048 B (100 more).
 // Words with a changing day or number keep their width (`evenDigits`, a class on the label): measured 27.12.2026 against
 // main 9a83476bd8: 6,948 B, with it 6,977 B (29 more). The reserve stays.
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 100 + 29;
+// A button as wide as the longest words it can show (`reserve`, one attribute that the stylesheet draws): measured
+// 28.12.2026 against main 7b249890de: 6,977 B, with it 7,088 B (111 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714 + 29 + 111;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -534,11 +539,18 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
 // (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day. Measured 24.12.2026 with its place
 // above an open dialog (#6703): frame 73,985 B. Measured 27.12.2026 with Enter in its fields kept from a form around
-// the viewer (#7032): frame 77,940 B, 245 B of it for that rule.
+// the viewer (#7032): frame 77,940 B, 245 B of it for that rule. Measured 28.12.2026 with the panel on the right (#7013):
+// frame 89,264 B, 4,660 B of it for the panel and the facts, 1,336 B for the names of the file kinds, and the rest for
+// the sheet from below, the words, and the state of the panel. Measured 28.12.2026 with two fingers that zoom the file
+// (#6893): frame 93,918 B, 2,054 B of it for the gestures and the rest for the ground around a file and what one finger
+// does with a file on it.
 const lightboxShellBudget = Math.ceil(16_817 * 1.1);
-const lightboxFrameBudget = Math.ceil(77_940 * 1.05);
+const lightboxFrameBudget = Math.ceil(93_918 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
+  "content/FileTypeIcon.tsx",
+  "content/file-kind.ts", // the kind of a file in words, as the lists of files name it
+  "content/file-list-messages.ts",
   "content/file-view-preview.ts",
   "internal/focus-return.ts",
   "internal/menu-groups.ts", // the scale menu
@@ -555,6 +567,7 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
   const sum = (modules: Record<string, number>) => Object.values(modules).reduce((total, bytes) => total + bytes, 0);
   console.info(
     `Lightbox shell: ${sum(shell)} bytes (budget ${lightboxShellBudget}); frame: ${sum(frame)} bytes (budget ${lightboxFrameBudget})`,
+    frame,
   );
   expect(shell["v2/lightbox-frame.tsx"]).toBeUndefined();
   expect(sum(shell)).toBeLessThanOrEqual(lightboxShellBudget);
@@ -572,9 +585,12 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
 
 // The PDF chunk includes search, rotation, thumbnails and print layouts for mixed page sizes. Measured 23.12.2026 with
 // the page column in the head and the scale menu: 23,252 B. Measured 27.12.2026 with a newer state of the shown document,
-// which loads behind the pages and takes their place (#7018): 26,856 B.
+// which loads behind the pages and takes their place (#7018): 26,856 B. Measured 28.12.2026 with the small pages in the
+// two columns of the panel, which draw only what is near the view (#7013): 29,483 B.
+// Measured 28.12.2026 with two fingers that hold the pages while they zoom (#6893): 31,439 B, 974 B of it for the
+// ground around the pages, 239 B for the part under the fingers, and 710 B for drawing only after they let go.
 // The host serves pdf.js as a separate file.
-const lightboxPdfBudget = Math.ceil(26_856 * 1.05);
+const lightboxPdfBudget = Math.ceil(31_439 * 1.05);
 test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);

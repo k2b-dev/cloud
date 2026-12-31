@@ -55,6 +55,13 @@ export const shopEvents = (): TimeCalendarEvent[] => [
   timed("choice", "Bilder auswählen", 5, "13:00", "14:30", "violet"),
 ];
 
+/** Events that open: some with an address, on the 12th, the 15th and the 23rd, and more on the 16th than a day can show. */
+export const openingEvents = (): TimeCalendarEvent[] => [
+  ...shopEvents(),
+  ...["12", "15", "23"].map((day) => ({ id: `link ${day}`, title: "Lieferung", start: `2027-03-${day}T08:00`, href: `#${day}` })),
+  ...Array.from({ length: 9 }, (_, nr) => ({ id: `full ${nr}`, title: `Voll ${nr}`, start: "2027-03-16" })),
+];
+
 /** Everything an event can say with a sign. */
 export const signEvents = (): TimeCalendarEvent[] => [
   { id: "open-task", title: "Rechnung prüfen", start: `${day(3)}T14:00`, kind: "task", tone: "amber" },

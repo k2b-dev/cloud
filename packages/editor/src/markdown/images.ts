@@ -2,17 +2,15 @@ import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
-import {
-  blockWidgetLineNavigationExtension,
-  type CursorZoneState,
-  cursorZoneStateField,
-  revealedSelection,
-  selectionIntersectsRange,
-} from "./_lib/cursor-zone-field";
+import type { SyntaxNode } from "@lezer/common";
+import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
+import { drawnBlockKeys } from "./_lib/drawn-blocks";
 import { escapeHtml } from "./_lib/escape-html";
-import { HtmlWidget } from "./_lib/html-widget";
+import { type DrawnPart, HtmlWidget } from "./_lib/html-widget";
+import { linkDefinitions, picturesIn, targetOf } from "./_lib/link-target";
+import { drawnLink } from "./_lib/link-widget";
 import { parseSizedMarkdownImage } from "./lib/markdown-image";
-import { isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
+import { extractAttachmentId, isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
 
 /** An address on another site; without a page, every absolute address is one. */
 const isForeign = (url: string) => {
@@ -28,6 +26,8 @@ const imageFrame = (size: { width: number; height: number }) => {
 
 class ImageWidget extends HtmlWidget {
   constructor(
+    /** The address as the text names it, and where it leads. */
+    private ref: string,
     private url: string,
     private alt: string,
     private width: string | null,
@@ -36,6 +36,10 @@ class ImageWidget extends HtmlWidget {
     private options: MarkdownUrlOptions,
   ) {
     super();
+  }
+
+  override drawn(_state: EditorState, from: number): DrawnPart[] {
+    return [{ kind: "link", url: this.ref, from }];
   }
 
   override html() {
@@ -71,8 +75,14 @@ class ImageWidget extends HtmlWidget {
   }
 
   protected override connect(container: HTMLElement) {
-    const img = container.querySelector("img");
-    if (!img) return;
+    const drawn = container.querySelector("img");
+    if (!drawn) return;
+    const loaded = this.options.loadedImage?.(this.url);
+    if (loaded) {
+      for (const { name, value } of drawn.attributes) if (name !== "src" && name !== "loading") loaded.setAttribute(name, value);
+      drawn.replaceWith(loaded);
+    }
+    const img = loaded ?? drawn;
     // Click → an attachment opens in the lightbox, any other image keeps the
     // download confirm. Stop propagation so CM doesn't reposition the cursor
     // (consistent with the file-pill widget).
@@ -113,54 +123,77 @@ class ImageWidget extends HtmlWidget {
   }
 }
 
+const pictureTarget = (state: EditorState, node: SyntaxNode, byWord: boolean) =>
+  targetOf(node, (from, to) => state.sliceDoc(from, to), byWord ? (word) => linkDefinitions(state).get(word) : undefined);
+
+/**
+ * The picture a node of the tree draws; `null` where the text stays as it is written, as a picture in a link does that
+ * names its address by a word.
+ */
+const drawnImage = (state: EditorState, node: SyntaxNode, options: MarkdownUrlOptions, inLink: boolean): ImageWidget | null => {
+  const target = pictureTarget(state, node, !inLink);
+  if (!target) return null;
+  const { label, title, url } = target;
+  const sized = parseSizedMarkdownImage(state.sliceDoc(node.from, node.to));
+  const width = sized?.width == null ? null : String(sized.width);
+  const height = sized?.height == null ? null : String(sized.height);
+  const resolvedUrl = options.resolveUrl?.("image", url) ?? url;
+  // Only script of this document can create a blob: URL, so a host may hand one over for a locally stored image;
+  // the same URL typed into the text stays source.
+  const hostBlob = resolvedUrl !== url && resolvedUrl.startsWith("blob:");
+  if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return null;
+  return new ImageWidget(url, resolvedUrl, label, width, height, title, options);
+};
+
 /** Source-byte ranges of every Image node (incl. the next-line
  *  source-visible extension). Drives the cursor-zone rebuild gate. */
 const findMarkdownImages = (state: EditorState, options: MarkdownUrlOptions): CursorZoneState => {
   const decorations: Range<Decoration>[] = [];
-  const atomicDecorations: Range<Decoration>[] = [];
   const ranges: { from: number; to: number }[] = [];
   const cursor = revealedSelection(state)?.main;
+  let linkEnd = 0;
 
   syntaxTree(state).iterate({
-    enter: (node) => {
-      if (node.type.name !== "Image") return;
+    enter: ({ name, node }) => {
+      if (name === "Link") linkEnd = Math.max(linkEnd, node.to);
+      if (name !== "Image") return;
 
       const prevLine = state.doc.lineAt(Math.max(node.from - 1, 0));
       const nextLine = state.doc.lineAt(Math.min(node.to + 1, state.doc.length));
       ranges.push({ from: prevLine.from, to: nextLine.to });
       if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
 
-      const text = state.sliceDoc(node.from, node.to);
-      const sized = parseSizedMarkdownImage(text);
-      const urlNode = node.node.getChild("URL");
-      if (!sized && !urlNode) return false;
-      const marks = node.node.getChildren("LinkMark");
-      const titleNode = node.node.getChild("LinkTitle");
-      const alt = sized ? sized.alt : state.sliceDoc(marks[0]!.to, marks[1]!.from);
-      const href = sized ? sized.href : state.sliceDoc(urlNode!.from, urlNode!.to);
-      const title = sized ? sized.title : titleNode ? state.sliceDoc(titleNode.from + 1, titleNode.to - 1) : null;
-      const width = sized?.width == null ? null : String(sized.width);
-      const height = sized?.height == null ? null : String(sized.height);
-      const resolvedUrl = options.resolveUrl?.("image", href) ?? href;
-      // Only script of this document can create a blob: URL, so a host may hand one over for a locally stored image;
-      // the same URL typed into the text stays source.
-      const hostBlob = resolvedUrl !== href && resolvedUrl.startsWith("blob:");
-      if (!hostBlob && !isSafeMarkdownUrl(resolvedUrl)) return false;
-      const imageDecoration = Decoration.replace({
-        widget: new ImageWidget(resolvedUrl, alt, width, height, title, options),
-        block: true,
-      }).range(node.from, node.to);
-      decorations.push(imageDecoration);
-      atomicDecorations.push(imageDecoration);
+      const widget = drawnImage(state, node, options, node.to <= linkEnd);
+      if (widget) decorations.push(Decoration.replace({ widget, block: true }).range(node.from, node.to));
+      return false;
     },
   });
 
-  return {
-    decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
-    atomicDecorations: atomicDecorations.length > 0 ? RangeSet.of(atomicDecorations, true) : Decoration.none,
-    ranges,
-  };
+  const drawn = decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none;
+  return { decorations: drawn, atomicDecorations: drawn, ranges };
 };
+
+/**
+ * For `drawnParts` alone, never for a page: a link that holds pictures. The text shows its signs, and other views of the
+ * same Markdown make the pictures the link. So the link counts, and so does a picture in it that stays text.
+ */
+export const linkedPicturesExtension = (options: MarkdownUrlOptions = {}): Extension =>
+  EditorView.decorations.compute(["doc"], (state) => {
+    const marks: Range<Decoration>[] = [];
+    syntaxTree(state).iterate({
+      enter: ({ name, node }) => {
+        const pictures = name === "Link" ? picturesIn(node) : [];
+        if (!pictures.length) return;
+        const parts = drawnLink(state, node, options)?.drawn(state, node.from) ?? [];
+        for (const picture of pictures) {
+          const url = drawnImage(state, picture, options, true) ? null : pictureTarget(state, picture, true)?.url;
+          if (url && extractAttachmentId(url)) parts.push({ kind: "link", url, from: picture.from });
+        }
+        if (parts.length) marks.push(Decoration.mark({ parts }).range(node.from, node.to));
+      },
+    });
+    return Decoration.set(marks, true);
+  });
 
 export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
   const stateField = cursorZoneStateField((state) => findMarkdownImages(state, options));
@@ -180,5 +213,5 @@ export const imageExtension = (options: MarkdownUrlOptions = {}): Extension => {
 
   // No view-level mousedown handler needed — the widget container swallows
   // its own clicks (preventDefault + stopPropagation in toDOM).
-  return [stateField, blockWidgetLineNavigationExtension(stateField, (value) => value.atomicDecorations), theme];
+  return [stateField, drawnBlockKeys({ drawn: (state) => state.field(stateField).decorations }), theme];
 };

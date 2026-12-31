@@ -198,6 +198,7 @@ const open = async (context: BrowserContextOptions, remote: Remote = {}, locale 
         html,
         plainText: null,
         attachments: [],
+        attachmentsLoaded: true,
         remoteContent: {
           imageIds,
           allowedByRule: (remote.allowRules ?? []).length > 0,
@@ -240,10 +241,10 @@ const row = (page: Page) =>
       frameTop: Math.round(document.querySelector("iframe")!.getBoundingClientRect().top),
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       announcement: section.querySelector(".sr-only")!.textContent,
-      focused:
-        document.activeElement?.textContent?.trim() ||
-        document.activeElement?.getAttribute("aria-label") ||
-        document.activeElement?.tagName,
+      // Only a button gives its name: the body holds every text of the page.
+      focused: document.activeElement?.matches("button")
+        ? document.activeElement.textContent?.trim() || document.activeElement.getAttribute("aria-label")
+        : document.activeElement?.tagName,
     };
   });
 
@@ -497,6 +498,7 @@ describe("Mail external images row", () => {
             html,
             plainText: null,
             attachments: [],
+            attachmentsLoaded: true,
             remoteContent: { imageIds, allowedByRule: true, allowRules: [other], sender: other.value, domain: "verein.example" },
           }),
         { html: newsletter, imageIds, other },

@@ -1,9 +1,9 @@
 import { markdownCalloutSanitizeOptions } from "@k2b/cloud/shared";
+import { textOfHtml } from "@k2b/editor/formula";
 import { parseNotebookChartBlocks, renderNotebookChartFigure } from "@k2b/editor/markdown/lib/chart-blocks";
 import { anchorHash, headingAnchor, parseNoteLink } from "@k2b/editor/markdown/lib/heading-anchors";
 import { frontMatterLength, LIGATURE_CLASS, ligatureHtml } from "@k2b/editor/markdown/lib/ligatures";
 import { literalMarkdownLines, notebookDirectiveLength } from "@k2b/editor/markdown/lib/markdown-context";
-import { parseSizedMarkdownImage } from "@k2b/editor/markdown/lib/markdown-image";
 import { extractNamedBlocks, type NamedDataValue, parseNamedDataBlockResult } from "@k2b/editor/markdown/lib/named-blocks";
 import { renderPrettyTableHtml } from "@k2b/editor/markdown/pretty-table";
 import { dates, highlight, text } from "@k2b/stdlib";
@@ -21,8 +21,11 @@ import sanitizeHtml from "sanitize-html";
 import type { NoteQueryResult } from "../service/note-query";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "./book-renderer-messages";
 import { notebookChartOptions } from "./chart-options";
+import { headingText, inlineMarksSyntax, inlineMathSyntax, sizedImageSyntax } from "./heading-text";
 import { type NotebookMapImage, type NotebookMapState, parseNotebookMapBlocks, renderNotebookMapFigure } from "./map-blocks";
 import { notebookMapMessages } from "./map-messages";
+import type { NoteParts } from "./note-insights";
+import { normalizeNoteTitle } from "./note-title";
 import { type NotePdfOmission, type NotePdfOmissionKind, notePdfOmissionLabel } from "./pdf-omissions";
 import {
   type NotebookBlockDiagnostic,
@@ -115,6 +118,7 @@ export const renderNotebookBook = (
   diagnostics: NotebookBlockDiagnostic[];
   omissions: NotePdfOmission[];
   images: BookImagePlacement[];
+  parts: NoteParts;
 } => {
   const markdown = input.markdown.replace(/\r\n?/g, "\n");
   const { locale, t } = bookRendererMessages.resolve([input.locale]);
@@ -129,8 +133,6 @@ export const renderNotebookBook = (
   const tocResult = parseNotebookTocBlocks(markdown);
   const queries = new Map(queryResult.blocks.map((block) => [block.line, block]));
   const tocs = new Map(tocResult.blocks.map((block) => [block.line, block]));
-  const chartResult = parseNotebookChartBlocks(markdown, notebookChartOptions);
-  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const chartSlots: string[] = [];
   const mapResult = parseNotebookMapBlocks(markdown);
   const maps = new Map(mapResult.blocks.map((block) => [block.line, block.document]));
@@ -162,6 +164,10 @@ export const renderNotebookBook = (
   const pendingOmissions: NotePdfOmission[] = [];
   const omission = (code: NotePdfOmission["code"], kind: NotePdfOmissionKind, label: string) =>
     `<!--${prefix}OMISSION${pendingOmissions.push({ code, kind, label: notePdfOmissionLabel(label) }) - 1}-->`;
+  // What the text draws, marked in the page like an omission: only a mark that is still there at the end counts, and not
+  // one of a name or a formula, where the page shows the words alone.
+  const drawnParts: ({ kind: "link"; url: string } | { kind: "task"; text: string; done: boolean; heading: number })[] = [];
+  const drawn = (part: (typeof drawnParts)[number]) => `<!--${prefix}PART${drawnParts.push(part) - 1}-->`;
   const blockLabel = (line: number) => {
     const name = dataNames.get(line - 1) ?? [...handles.values()].find((block) => block.startLine === line - 1)?.name;
     return name ? `@${name}` : t.lineLabel({ line });
@@ -338,6 +344,13 @@ export const renderNotebookBook = (
         /&(amp|lt|gt|quot|#39);/g,
         (entity) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" })[entity] ?? entity,
       );
+  /** What a person reads in finished HTML: a picture counts as its text, a formula as its source. */
+  const shownText = (html: string) =>
+    textOfHtml(
+      html
+        .replace(new RegExp(`${prefix}IMAGE(\\d+)END`, "g"), (_raw, index: string) => escape(imageSlots[Number(index)]?.alt ?? ""))
+        .replace(new RegExp(`${prefix}MATH(\\d+)END`, "g"), (_raw, index: string) => escape(mathLabels[Number(index)] ?? "")),
+    );
   const renderer = new Renderer();
   renderer.html = ({ text: html }) => escape(html);
   renderer.text = function (token) {
@@ -355,10 +368,9 @@ export const renderNotebookBook = (
     insideHeading = true;
     const body = this.parser.parseInline(tokens);
     insideHeading = false;
-    const title = plainText(body);
-    const id = anchorId(headingAnchor(title));
+    const id = anchorId(headingAnchor(plainText(body)));
     const line = headingSource.get(token);
-    headings.push({ id, depth, text: title, ...(line === undefined ? {} : { line }) });
+    headings.push({ id, depth, text: headingText(tokens), ...(line === undefined ? {} : { line }) });
     return `<h${depth} id="${id}">${body}</h${depth}>\n`;
   };
   renderer.link = function (token) {
@@ -370,7 +382,7 @@ export const renderNotebookBook = (
     if (wasInsideLink) return body;
     const url = resolveUrl(href);
     if (!url) return body;
-    return renderMarkdownLink({
+    const link = renderMarkdownLink({
       href: url,
       html: body,
       // Math in the label is still a placeholder here; its source names the link.
@@ -381,13 +393,15 @@ export const renderNotebookBook = (
       standalone: standaloneLinks.has(token),
       locale,
     });
+    return drawn({ kind: "link", url: href }) + link;
   };
   // An attached image links to its file, so a reader can open it from the keyboard too; Book shows it in the lightbox.
   // The image's text names the link; an image without text keeps its empty alt, and the link takes the image label.
   const imageHtml = (href: string, url: string, alt: string, img: string) =>
-    /^attach:\/\//.test(href) && !insideLink
+    drawn({ kind: "link", url: href }) +
+    (/^attach:\/\//.test(href) && !insideLink
       ? `<a class="notebook-book-image-link" href="${escape(url)}"${alt ? "" : ` aria-label="${escape(t.image({ alt }))}"`}>${img}</a>`
-      : img;
+      : img);
   renderer.image = function ({ href, title, tokens }) {
     const alt = plainText(this.parser.parseInline(tokens));
     if (input.print && !input.browserImages) return imageSlot({ href, alt, title: title ?? null, width: null, height: null });
@@ -434,8 +448,13 @@ export const renderNotebookBook = (
   // pass over the page on every change.
   const listItem = renderer.listitem;
   renderer.listitem = function (item) {
-    const html = listItem.call(this, item);
-    return item.task ? html.replace("<li>", `<li class="notebook-book-task${item.checked ? " notebook-book-task-done" : ""}">`) : html;
+    if (!item.task) return listItem.call(this, item);
+    const done = item.checked === true;
+    // Before the entries below it, as in the text.
+    const mark = drawn({ kind: "task", text: normalizeNoteTitle(item.text.split("\n", 1)[0]!, ""), done, heading: headings.length - 1 });
+    return listItem
+      .call(this, item)
+      .replace("<li>", () => `<li class="notebook-book-task${done ? " notebook-book-task-done" : ""}">${mark}`);
   };
   renderer.table = function ({ header, rows, align }) {
     // Preserve Marked's document-level reference links and the Book inline
@@ -443,7 +462,12 @@ export const renderNotebookBook = (
     const cells = new Map([...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens]));
     const html = renderPrettyTableHtml(
       { headers: header.map((cell) => cell.text), rows: rows.map((row) => row.map((cell) => cell.text)), align },
-      { ...notebookTableOptions(input.notebookId), locale, renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []) },
+      {
+        ...notebookTableOptions(input.notebookId),
+        locale,
+        renderInline: (value) => this.parser.parseInline(cells.get(value) ?? []),
+        textOf: shownText,
+      },
     );
     return html.replace(
       /<span class="md-table-cell md-formula-error[^"]*"[^>]*>⚠ ([^<]*)<\/span>/g,
@@ -466,7 +490,7 @@ export const renderNotebookBook = (
       {
         name: "bookBlockMath",
         level: "block",
-        start: (src) => src.search(/(?:^|\n)(?:\$\$|\\\[)/),
+        start: (src) => src.search(/\n(?:\$\$|\\\[)/),
         tokenizer(src) {
           const match = /^(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])(?:\n|$)/.exec(src);
           return match ? { type: "bookBlockMath", raw: match[0], latex: match[1] ?? match[2] } : undefined;
@@ -474,32 +498,24 @@ export const renderNotebookBook = (
         renderer: (token) => renderMath(String(token.latex), true),
       },
       {
-        name: "bookInlineMath",
+        // Marked gives up a link with a single backtick in its name, such as `[Who`s there](address)`.
+        name: "bookBacktickLink",
         level: "inline",
-        start: (src) => src.search(/\$(?!\$)|\\\(/),
+        start: (src) => src.search(/!?\[(?:\\[^]|[^[\]\\`])*`(?:\\[^]|[^[\]\\`])*\]\(/),
         tokenizer(src) {
-          const match = /^(?:\$(?!\$)([^$\n]+)\$(?!\$)|\\\(([^\n]*?)\\\))/.exec(src);
-          return match ? { type: "bookInlineMath", raw: match[0], latex: match[1] ?? match[2] } : undefined;
+          const name = /^!?\[(?:\\[^]|[^[\]\\`])*`(?!`)(?:\\[^]|[^[\]\\`])*\]\(/.exec(src)?.[0];
+          // With a second one below, both stand around code.
+          if (!name || /(?<!`)`(?!`)/.test(src.slice(name.length))) return undefined;
+          const [link] = this.lexer.inlineTokens(src.replace("`", "\\`"));
+          return link?.type === "link" || link?.type === "image" ? { ...link, raw: link.raw.replace("\\`", "`") } : undefined;
         },
+      },
+      {
+        ...inlineMathSyntax,
         renderer: (token) => renderMath(String(token.latex), false),
       },
       {
-        name: "bookInline",
-        level: "inline",
-        start: (src) => src.search(/==|(?<!~)~(?!~)|\^|(?:^|\s)#[A-Za-z]/),
-        tokenizer(src) {
-          const formatting = /^(?:==([^\n]+?)==|~([^~\s]+)~|\^([^\^\s]+)\^)/.exec(src);
-          if (formatting)
-            return {
-              type: "bookInline",
-              raw: formatting[0],
-              tag: formatting[1] ? "mark" : formatting[2] ? "sub" : "sup",
-              tokens: this.lexer.inlineTokens(formatting[1] ?? formatting[2] ?? formatting[3]!),
-            };
-          // the end of the line before stays a line break
-          const hash = /^([^\S\n]*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
-          return hash ? { type: "bookInline", raw: hash[0], hash: hash[2], prefix: hash[1] } : undefined;
-        },
+        ...inlineMarksSyntax,
         renderer(token) {
           if (token.hash)
             return `${String(token.prefix)}${insideLink || plainHashes.has(token) ? escape(`#${token.hash}`) : tag(String(token.hash))}`;
@@ -507,24 +523,7 @@ export const renderNotebookBook = (
         },
       },
       {
-        // Share the sized-image dialect with the editor, including titles after the size.
-        name: "bookSizedImage",
-        level: "inline",
-        start: (src) => src.indexOf("!["),
-        tokenizer(src) {
-          const image = parseSizedMarkdownImage(src);
-          return image
-            ? {
-                type: "bookSizedImage",
-                raw: src.slice(0, image.length),
-                tokens: this.lexer.inlineTokens(image.alt),
-                href: image.href,
-                title: image.title,
-                width: image.width,
-                height: image.height,
-              }
-            : undefined;
-        },
+        ...sizedImageSyntax,
         renderer(token) {
           const alt = plainText(this.parser.parseInline(token.tokens ?? []));
           if (input.print && !input.browserImages)
@@ -574,7 +573,8 @@ export const renderNotebookBook = (
         );
       continue;
     }
-    const notice = /^ {0,3}:::/.test(line) ? scanMarkdownInfoBlock(markdown.slice(lineOffsets[index])) : null;
+    // A quote is literal, so a ">" here opens a notice.
+    const notice = /^ {0,3}(?::::|>)/.test(line) ? scanMarkdownInfoBlock(markdown.slice(lineOffsets[index])) : null;
     const opener = notice ? null : /^ {0,3}:::(query|toc|data|chart|map)[ \t]*$/.exec(line);
     if (!notice && !opener) {
       // Source positions are optional for nested Markdown, but never guessed.
@@ -598,7 +598,7 @@ export const renderNotebookBook = (
     const blockLines = remaining.slice(0, extent).replace(/\n$/, "").split("\n");
     const closed = notice ? notice.closed : blockLines.length > 1 && /^ {0,3}:::[ \t]*$/.test(blockLines.at(-1)!);
     index = closed ? start + blockLines.length - 1 : lines.length;
-    const body = blockLines.slice(1, closed ? -1 : undefined).join("\n");
+    const body = notice?.closed ? notice.body : blockLines.slice(1, closed ? -1 : undefined).join("\n");
     prepared.push(
       "",
       slot(() => {
@@ -672,7 +672,10 @@ export const renderNotebookBook = (
         }
         if (!notice) return "";
         // The body starts on the line after its opener; its own headings keep their source line.
-        const bodyTokens = marked.lexer(body);
+        // A link of the notice may name an address that stands elsewhere in the note; one of the notice itself counts first.
+        const lexer = new marked.Lexer(marked.defaults);
+        Object.assign(lexer.tokens.links, tokens.links, body.includes("]:") ? marked.lexer(body).links : undefined);
+        const bodyTokens = lexer.lex(body);
         marked.walkTokens(bodyTokens, markTokens);
         let bodyLine = start + 2;
         for (const token of bodyTokens) {
@@ -680,13 +683,32 @@ export const renderNotebookBook = (
           bodyLine += token.raw.split("\n").length - 1;
         }
         // Callouts share the type icon, tone colour, and optional title of every Markdown view.
-        return renderMarkdownInfoBlock({ type: notice.type, title: notice.title, bodyHtml: marked.parser(bodyTokens), locale });
+        return renderMarkdownInfoBlock({
+          type: notice.type,
+          word: notice.word,
+          title: notice.title,
+          bodyHtml: marked.parser(bodyTokens),
+          locale,
+        });
       }),
       "",
     );
   }
   const tokens = marked.lexer(prepared.join("\n"));
   marked.walkTokens(tokens, markTokens);
+  // A chart reads the cells of a table as Book draws them, so that both show the same text for a formula.
+  const cellTokens = new Map(
+    tokens
+      .filter((token): token is Tokens.Table => token.type === "table")
+      .flatMap(({ header, rows }) => [...header, ...rows.flat()].map((cell) => [cell.text, cell.tokens] as const)),
+  );
+  const chartResult = parseNotebookChartBlocks(markdown, {
+    ...notebookChartOptions,
+    locale,
+    renderInline: (value) => marked.Parser.parseInline(cellTokens.get(value) ?? [], marked.defaults),
+    textOf: shownText,
+  });
+  const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const frontMatter = frontMatterLength(markdown);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {
@@ -711,11 +733,30 @@ export const renderNotebookBook = (
   for (const anchor of printAnchors) if (!headingIds.has(anchor)) html = html.replaceAll(`href="${anchorHash(anchor)}"`, 'href="#top"');
   const omissions: NotePdfOmission[] = [];
   const images: BookImagePlacement[] = [];
+  const links = new Set<string>();
+  const files = new Set<string>();
+  const tasks: NoteParts["tasks"] = [];
+  const addPart = (part: (typeof drawnParts)[number]) => {
+    if (part.kind === "link") {
+      const note = parseNoteLink(part.url)?.noteId;
+      const file = /^attach:\/\/([A-Za-z0-9]{6})$/.exec(part.url)?.[1];
+      if (note) links.add(note);
+      if (file) files.add(file);
+      return;
+    }
+    // The page knows the lines of headings alone. The line below its heading puts a task into the right section.
+    const heading = headings.slice(0, part.heading + 1).findLast(({ line }) => line !== undefined);
+    tasks.push({ line: (heading?.line ?? 0) + 1, text: part.text, done: part.done });
+  };
   const seenOmissions = new Set<number>();
   const seenImages = new Set<number>();
   html = html.replace(
-    new RegExp(`<!--${prefix}OMISSION(\\d+)-->|${prefix}IMAGE(\\d+)END`, "g"),
-    (raw, omissionId: string | undefined, imageId: string | undefined) => {
+    new RegExp(`<!--${prefix}OMISSION(\\d+)-->|${prefix}IMAGE(\\d+)END|<!--${prefix}PART(\\d+)-->`, "g"),
+    (raw, omissionId: string | undefined, imageId: string | undefined, partId: string | undefined) => {
+      if (partId !== undefined) {
+        addPart(drawnParts[Number(partId)]!);
+        return "";
+      }
       if (imageId !== undefined) {
         const key = Number(imageId);
         if (!seenImages.has(key)) {
@@ -758,6 +799,7 @@ export const renderNotebookBook = (
     html: restoreCharts(html),
     omissions,
     images,
+    parts: { links: [...links], files: [...files], tasks },
     diagnostics: [
       ...queryResult.diagnostics,
       ...tocResult.diagnostics,

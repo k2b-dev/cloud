@@ -109,7 +109,15 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
 
   onMount(() => {
     props.ref({ lean });
-    calendar.endPull = end;
+    // A step that the pull itself opens does not end it.
+    onCleanup(calendar.moves(() => opening || end()));
+    // A press can also be let go beside the slider, before that holds the pointer.
+    for (const type of ["pointerup", "pointercancel"] as const) {
+      window.addEventListener(type, up, true);
+      onCleanup(() => window.removeEventListener(type, up, true));
+    }
+    // Only once all of it is gone: what is read in the middle of that would take the same parts away a second time.
+    onCleanup(() => queueMicrotask(end));
     const watch = new ResizeObserver(() => root.clientWidth > 0 && measure());
     watch.observe(root);
     onCleanup(() => watch.disconnect());
@@ -148,20 +156,26 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     | { id: number; x: number; left: number; moving: boolean; release?: () => void; stretching?: boolean; step?: ScaleStep }
     | undefined;
   let swallow = false;
+  let opening = false;
   const down = (event: PointerEvent) => {
+    // One pointer at a time. The same one presses again only when nobody told us that it was let go.
+    if (drag && event.pointerId !== drag.id) return;
+    up(event);
     swallow = false;
     if (event.button || !event.isPrimary || calendar.phone() || calendar.kept() || !widths()) return;
     drag = { id: event.pointerId, x: event.clientX, left: root.getBoundingClientRect().left, moving: false };
   };
   const move = (event: PointerEvent) => {
     if (!drag || event.pointerId !== drag.id) return;
+    // Let go outside of the window, where nobody told us.
+    if (event.pointerType !== "touch" && !(event.buttons & 1)) return up(event);
     if (!drag.moving) {
       if (Math.abs(event.clientX - drag.x) < DRAG) return;
+      calendar.begin();
       drag.moving = true;
       drag.release = calendar.hold();
       swallow = true;
       root.setPointerCapture(drag.id);
-      calendar.begin();
     }
     const place = sliderPlace(event.clientX - drag.left - rim, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
@@ -181,7 +195,9 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       stretch.to(calendar.bandRoom() / weeks);
     } else if (step !== calendar.step() || drag.stretching) {
       drag.stretching = false;
+      opening = true;
       calendar.open(step);
+      opening = false;
     }
     lean(place);
   };
@@ -189,7 +205,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     if (!drag?.moving) return;
     const ended = drag;
     drag = undefined;
-    if (ended.stretching && ended.step) calendar.restBand(ended.step);
+    // The application can take the step away, and the slider with it.
+    if (ended.stretching && ended.step) calendar.restBand(steps().includes(ended.step) ? ended.step : (calendar.step() as ScaleStep));
     lean(undefined);
     ended.release?.();
   };
@@ -271,8 +288,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       data-alone-low={aloneWhenLow() ? "" : undefined}
       onPointerDown={down}
       onPointerMove={move}
-      onPointerUp={up}
-      onPointerCancel={up}
+      onLostPointerCapture={(event) => event.target === root && up(event)}
       onKeyDown={keydown}
     >
       <i class="k2-tcal-face" aria-hidden="true">

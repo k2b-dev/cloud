@@ -38,7 +38,8 @@ const tools = () => {
       names: key(cal.from()),
       shows: rows[0]?.row.dataset.week,
       weeks: rows.length,
-      off: Math.round((rows[0]?.box.top ?? 0) - edge.top),
+      // `+ 0`: a hair above its place rounds to -0, which is not equal to 0.
+      off: Math.round((rows[0]?.box.top ?? 0) - edge.top) + 0,
     };
   };
   /** The range that the application heard of before `ranges` was emptied. */
@@ -78,13 +79,32 @@ const tools = () => {
     places: window.calendarPage.places.map(([place]) => ({ ...place })),
     ranges: [...window.calendarPage.ranges],
   });
+  /** The week that the band stands closest to. Exactly between two it is the later one, as the calendar rounds. */
+  const nearest = () => {
+    const edge = band().getBoundingClientRect().top;
+    const rows = [...band().querySelectorAll<HTMLElement>(".k2-tcal-week")];
+    const away = (row: HTMLElement) => Math.abs(row.getBoundingClientRect().top - edge);
+    return rows.reduce((best, row) => (away(row) <= away(best) ? row : best)).dataset.week!;
+  };
+  /** The week at the last position that the page told of, and the one at which the calendar was hidden. */
+  let [told, gone] = ["", ""];
+  const follow = () => {
+    told = gone = nearest();
+    band().onscroll = () => {
+      told = nearest();
+    };
+  };
   const hide = () => {
+    gone = nearest();
+    // What the calendar scrolls after showing again says nothing about where it was.
+    band().onscroll = null;
     root.style.display = "none";
   };
+  const reached = () => [told, gone] as const;
   const show = () => {
     root.style.display = "";
   };
-  Reflect.set(window, "tools", { begin, rest, heard, hide, show, stand, wait, frame, setPlace });
+  Reflect.set(window, "tools", { begin, rest, heard, hide, show, stand, wait, frame, setPlace, follow, reached });
   return undefined;
 };
 type Stand = {
@@ -105,6 +125,8 @@ type Tools = {
   wait: (ms: number) => Promise<unknown>;
   frame: () => Promise<unknown>;
   setPlace: (place: TimeCalendarPlace) => void;
+  follow: () => void;
+  reached: () => readonly [string, string];
 };
 declare global {
   interface Window {
@@ -185,8 +207,14 @@ test("a movement that hiding cuts off ends where it leads to, and the applicatio
       const play = async (hidden: number | undefined) => {
         const start = await page.evaluate(({ step, start }) => window.tools.begin(step, start), { step, start: START });
         if (move === "wheel") {
+          await page.evaluate(() => {
+            window.tools.follow();
+            Reflect.get(window, "wheelSteps").length = 0;
+          });
           await page.mouse.move(500, 400);
           for (let turn = 0; turn < 6; turn++) await page.mouse.wheel(0, 100);
+          // All of them come before it is hidden. One that came after it showed again would be a new movement.
+          await page.waitForFunction(() => Reflect.get(window, "wheelSteps").length === 6);
         }
         // settled: the calendar gets hidden in the middle of its movement, and `rest` waits for the end
         const end = await page.evaluate(
@@ -212,22 +240,30 @@ test("a movement that hiding cuts off ends where it leads to, and the applicatio
         );
         return { start, end, heard: await page.evaluate(() => window.tools.heard()) };
       };
-      const right = await play(undefined);
       const day = (key: string | undefined) => Date.parse(key ?? "") / 86_400_000;
-      const [least, most] = [day(right.start.shows), day(right.end.shows)].sort((a, b) => a - b) as [number, number];
+      // How far a wheel gets is up to the browser and the time between its steps, so no second run says where it leads.
+      const right = move === "wheel" ? undefined : await play(undefined);
       for (const hidden of [0, 60, 200]) {
         const seen = await play(hidden);
         const name = `${step}, ${move}, hidden after ${hidden} ms`;
+        const got = JSON.stringify(seen.end);
         const at = day(seen.end.shows);
-        // The browser decides how far a wheel has come by then. It ends on a whole week on its way.
-        const same =
-          move === "wheel"
-            ? at >= least && at <= most + 7 && seen.end.off === 0 && seen.end.names === seen.end.shows && !("never" in seen.end)
-            : Bun.deepEquals(seen.end, right.end);
-        if (!same) out.push(`${name}: ${JSON.stringify(seen.end)} instead of ${JSON.stringify(right.end)}`);
+        let [least, most] = [at, at];
+        if (right) {
+          [least, most] = [day(right.start.shows), day(right.end.shows)].sort((a, b) => a - b) as [number, number];
+          if (!Bun.deepEquals(seen.end, right.end)) out.push(`${name}: ${got} instead of ${JSON.stringify(right.end)}`);
+        } else {
+          // A wheel leads to the week it had reached when it was hidden. The calendar can know it from the last position
+          // that the page told of, or from the one at which it was hidden.
+          const [told, gone] = await page.evaluate(() => window.tools.reached());
+          const whole = seen.end.off === 0 && seen.end.names === seen.end.shows && !("never" in seen.end);
+          if (!whole || !(at >= day(told) && at <= day(gone))) out.push(`${name}: ${got}, but it was hidden at ${told} to ${gone}`);
+          [least, most] = [day(seen.start.shows), at];
+        }
         for (const range of seen.heard.ranges) {
           const from = day(range.slice(0, 10));
-          if (!(from >= least - 7 && from <= most + 7)) out.push(`${name}: the application heard of ${range}`);
+          const slack = right ? 7 : 0;
+          if (!(from >= least - slack && from <= most + slack)) out.push(`${name}: the application heard of ${range}`);
         }
       }
     }

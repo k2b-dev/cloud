@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { soon } from "../../../test/time-calendar-hand";
 import { axeFaults, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
@@ -16,6 +17,8 @@ afterAll(() => pages?.close());
 const WIDE = { width: 1126, height: 820 };
 const scene = (rest: CalendarScene = {}): CalendarScene => ({
   views: "real",
+  // the band and what it opens, so that zooming out ends at the month
+  steps: ["day", "week", "2weeks", "3weeks", "4weeks", "month"],
   step: "month",
   date: "2027-03-10",
   events: shopEvents(),
@@ -38,7 +41,9 @@ const top = (page: Page) =>
     const { top, bottom } = band.getBoundingClientRect();
     const rows = [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].map((row) => ({ row, box: row.getBoundingClientRect() }));
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
-    return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
+    // `+ 0`: a hair above its place rounds to -0, which is not equal to 0.
+    const off = Math.round((inside[0]!.box.top - top) * 64) / 64 + 0;
+    return { week: inside[0]!.row.dataset.week, off, weeks: inside.length };
   });
 /**
  * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
@@ -78,7 +83,8 @@ const rested = async (page: Page) => {
 
 /** What someone sees in the band: numbers, entries and "+n more", with their places. */
 const picture = () => {
-  const band = document.querySelector(".k2-tcal-band")!.getBoundingClientRect();
+  // The first picture brings the band of a phone and the wide one, and the style sheet shows one of them.
+  const band = [...document.querySelectorAll(".k2-tcal-band")].find((one) => one.clientHeight > 0)!.getBoundingClientRect();
   const seen = ".k2-tcal-head :is(h2, button, .k2-tcal-slider), .k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-entry, .k2-tcal-more";
   return [...document.querySelectorAll<HTMLElement>(seen)].flatMap((element) => {
     const box = element.getBoundingClientRect();
@@ -448,10 +454,6 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
     await rested(page);
     expect(await step(page)).toBe("2weeks");
     expect(await under(page, at)).toBe("2027-03-17");
-    // there is no picture for less than two weeks yet, so the end holds
-    await pinch(page, at, 2);
-    await rested(page);
-    expect(await step(page)).toBe("2weeks");
     await day(page, "2027-03-17").focus();
     await page.keyboard.press("-");
     await rested(page);
@@ -509,7 +511,7 @@ test("+ and - go to the chosen day while the pointer rests on the title, a butto
 test("the slider offers only what can be drawn, and dragging it stretches the band until it rests on a step", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const offered = await page.locator(".k2-tcal-step").evaluateAll((steps) => steps.map((step) => (step as HTMLElement).dataset.step));
-    expect(offered).toEqual(["2weeks", "3weeks", "4weeks", "month"]);
+    expect(offered).toEqual(["day", "week", "2weeks", "3weeks", "4weeks", "month"]);
     expect(await page.locator(".k2-tcal-list-button").count()).toBe(0);
     const month = (await page.locator('.k2-tcal-step[data-step="month"]').boundingBox())!;
     const few = (await page.locator('.k2-tcal-step[data-step="2weeks"]').boundingBox())!;
@@ -1546,8 +1548,9 @@ test("the open card follows its event at every change, also at the first one sin
             const { left, top } = card.getBoundingClientRect();
             return { words: card.innerText.split("\n").filter(Boolean).slice(0, 2), at: [left, top].map(Math.round) };
           });
-          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, words[what]]);
-          places.push(card?.at);
+          // a card closes when the page hides the calendar
+          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, hidden ? undefined : words[what]]);
+          if (!hidden) places.push(card?.at);
           // the focus does not get lost with the card
           const held = await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area, .k2-tcal-window") !== null);
           expect([step, what, earlier, hidden, held]).toEqual([step, what, earlier, hidden, true]);
@@ -1775,9 +1778,11 @@ test("the focus goes along with every jump of the keyboard, however far, and rol
   });
 }, 40_000);
 
-test("a week number opens its week only where there is a picture of a week, and days know what they are", async () => {
-  await pages.open(scene({ open: "fair", weekStart: 0 }), WIDE, async (page) => {
+test("a week number opens its week where the application offers one, and days know what they are", async () => {
+  await pages.open(scene({ steps: ["2weeks", "month"] }), WIDE, async (page) => {
     expect(await page.locator(".k2-tcal-week-number button").count()).toBe(0);
+  });
+  await pages.open(scene({ open: "fair", weekStart: 0 }), WIDE, async (page) => {
     expect(await page.locator('[data-week="2027-03-07"] .k2-tcal-week-number').innerText()).toBe("10");
     expect(await page.locator(".k2-tcal-weekdays > span").allInnerTexts()).toEqual(["KW", "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]);
     expect(await day(page, "2027-04-01").innerText()).toStartWith("1. April");
@@ -1796,6 +1801,9 @@ test("a week number opens its week only where there is a picture of a week, and 
     const [box, band] = [await entry(page, "fair").boundingBox(), await page.locator(".k2-tcal-band").boundingBox()];
     expect(box!.y).toBeGreaterThanOrEqual(band!.y);
     expect(box!.y + box!.height).toBeLessThanOrEqual(band!.y + band!.height + 1);
+    await page.locator('[data-open-week="2027-03-21"]').click();
+    expect(await step(page)).toBe("week");
+    expect(await title(page)).toBe("21.–27. März 2027");
   });
 }, 20_000);
 
@@ -1885,7 +1893,7 @@ test("a long and random series of input always ends on whole weeks that show and
     state = (state * 48271) % 2147483647;
     return state % most;
   };
-  await pages.open(scene({ events }), WIDE, async (page) => {
+  await pages.open(scene({ events, steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
     const wheel = async (down: number, ctrl: boolean) => {
       await page.mouse.move(200 + next(800), 200 + next(500));
       if (ctrl) await page.keyboard.down("Control");
@@ -1914,6 +1922,13 @@ test("a long and random series of input always ends on whole weeks that show and
         await page.waitForTimeout(next(120));
       }
       await rested(page);
+      // A notch of the wheel holds back what the application hears for up to 320 ms, longer than the picture needs to rest.
+      const told = () =>
+        page.evaluate(() => {
+          const { calendar, places } = window.calendarPage;
+          return (places.at(-1)?.[0].step ?? "month") === calendar!.step();
+        });
+      expect(await soon(told, true)).toBe(true);
       const seen = await top(page);
       const found = await page.evaluate(counted);
       const state = await page.evaluate(() => {

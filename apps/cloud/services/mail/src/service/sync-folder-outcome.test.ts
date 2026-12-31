@@ -5,6 +5,8 @@ const idle = {
   hasMore: false,
   syncPending: false,
   imported: 0,
+  withoutText: 0,
+  attachmentsFollow: 0,
   uidValidityReset: false,
   draftImportsQueued: 0,
   draftExportsQueued: 0,

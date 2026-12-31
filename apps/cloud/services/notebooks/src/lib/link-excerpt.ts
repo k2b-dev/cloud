@@ -1,7 +1,7 @@
 import { headingAnchor } from "@k2b/editor/markdown/lib/heading-anchors";
 import { literalMarkdownLines } from "@k2b/editor/markdown/lib/markdown-context";
 import { extractHeadingLines } from "./note-insights";
-import { normalizeNoteTitle } from "./note-title";
+import { NOTE_TITLE_MAX_LENGTH, normalizeNoteTitle } from "./note-title";
 
 /** The first two prose lines in a saved note or section. Never render HTML or execute blocks. */
 export function linkExcerpt(title: string, markdown: string | null, anchor?: string) {
@@ -30,7 +30,8 @@ export function linkExcerpt(title: string, markdown: string | null, anchor?: str
   for (let i = start; i < lines.length && parts.length < 2; i++) {
     if (literal.has(i)) continue;
     const line = lines[i]!.trim();
-    if (!line || /^(?:```|~~~|:::|---$)/.test(line)) continue;
+    // A quote is literal, so a ">" here opens a notice.
+    if (!line || /^(?:```|~~~|:::|>|(?:-+|=+)$)/.test(line)) continue;
     const heading = byLine.get(i + 1);
     if (heading) {
       if (parts.length || (target && heading.level <= target.level)) break;
@@ -42,7 +43,7 @@ export function linkExcerpt(title: string, markdown: string | null, anchor?: str
   }
   return {
     title,
-    section: section && (anchor || section.text !== title) ? normalizeNoteTitle(section.text, "") : null,
+    section: section && (anchor || section.text !== title) ? Array.from(section.text).slice(0, NOTE_TITLE_MAX_LENGTH).join("") : null,
     text: parts.join(" "),
   };
 }

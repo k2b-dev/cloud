@@ -7,7 +7,7 @@ import type { ItemTemplateKind, SpaceItemTemplate, SpaceTag } from "@/contracts"
 import { openDialog } from "../../../lib/open-dialog";
 import { spaceMessages } from "../../messages";
 import { browserTimeZone } from "../shared/item-form/templates";
-import { TemplateForm, type TemplateSuggestions, type TemplateValue } from "./TemplatesSection";
+import { sameTemplateName, TemplateForm, type TemplateSuggestions, type TemplateValue } from "./TemplatesSection";
 import { readErrorMessage } from "./utils";
 
 export type TemplateDialogOptions = {
@@ -22,9 +22,6 @@ export type TemplateDialogOptions = {
   draft?: Parameters<typeof TemplateForm>[0]["draft"];
   suggestions?: TemplateSuggestions;
 };
-
-const sameName = (template: Pick<SpaceItemTemplate, "kind" | "name">, kind: ItemTemplateKind, name: string) =>
-  template.kind === kind && template.name.trim().toLowerCase() === name.trim().toLowerCase();
 
 /**
  * The template form as a dialog, where a "+" or an item's "…" opens it. Every failure keeps the input: a taken name
@@ -54,7 +51,7 @@ export const openTemplateDialog = (options: TemplateDialogOptions): Promise<Spac
       mutation: async (value: TemplateValue, { abortSignal }): Promise<SpaceItemTemplate> => {
         if (unsure) {
           // A lost answer may have saved: update that template instead of creating it again.
-          const saved = (await list(abortSignal))?.find((template) => sameName(template, value.kind, value.name));
+          const saved = (await list(abortSignal))?.find((template) => sameTemplateName(template, value.kind, value.name));
           if (saved) {
             const { kind: _kind, ...changes } = value;
             const updated = await apiClient[":id"].templates[":templateId"]
@@ -70,7 +67,7 @@ export const openTemplateDialog = (options: TemplateDialogOptions): Promise<Spac
         if (response?.ok) return response.json();
         unsure = false;
         if (response?.status === 409) {
-          const taken = (await list(abortSignal))?.some((template) => sameName(template, value.kind, value.name));
+          const taken = (await list(abortSignal))?.some((template) => sameTemplateName(template, value.kind, value.name));
           if (taken) setNameTaken(true);
           throw new Error(taken ? t.templateNameTaken : await readErrorMessage(response, t.templateSaveFailed));
         }
@@ -87,7 +84,7 @@ export const openTemplateDialog = (options: TemplateDialogOptions): Promise<Spac
     const save = async (value: TemplateValue) => {
       if (saveMutation.loading()) return;
       setSaveError(undefined);
-      if (!unsure && options.templates.some((template) => sameName(template, value.kind, value.name))) {
+      if (!unsure && options.templates.some((template) => sameTemplateName(template, value.kind, value.name))) {
         setNameTaken(true);
         return;
       }

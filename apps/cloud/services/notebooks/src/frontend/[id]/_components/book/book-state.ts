@@ -1,5 +1,5 @@
-import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { BookPager } from "../../../../lib/book-pager";
+import type { NoteHeadData } from "../../../../service/note-head";
 
 export type BookSnapshot = {
   href: string;
@@ -14,10 +14,8 @@ export type BookSnapshot = {
   locked: boolean;
   historyIncomplete: boolean;
   cursor: string | null;
-  /** Who wrote the selected note and who changed it last (one bounded query per note), when it is known. */
-  authors?: NoteAuthors | null;
-  /** When the selected note last changed. */
-  updatedAt?: string | null;
+  /** What stands under the selected note's title, with its panels. */
+  head: NoteHeadData | null;
   /** Open inline comments of the selected note; Book shows only their number. */
   openComments?: number;
 };

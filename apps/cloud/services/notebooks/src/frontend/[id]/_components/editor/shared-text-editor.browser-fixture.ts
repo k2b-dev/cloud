@@ -65,7 +65,9 @@ export const startNotebookEditorFixture = async (port = 0) => {
   const css =
     (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
-    (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text());
+    (await Bun.file(resolve(import.meta.dir, "../../../../../../../../../packages/ui/src/styles/text-editor.css")).text()) +
+    // Formulas take the room they have on the note page; their fonts are not served here.
+    (await Bun.file(fileURLToPath(import.meta.resolve("katex/dist/katex.min.css"))).text()).replace(/@font-face\{[^}]*\}/g, "");
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -77,6 +79,13 @@ export const startNotebookEditorFixture = async (port = 0) => {
       if (path.startsWith("/fonts/") && basename(path) === path.slice("/fonts/".length))
         return new Response(Bun.file(resolve(fonts, "fonts", basename(path))));
       if (path === "/fixture-table-action" && request.method === "POST") return tableServer.handle(request);
+      if (path.startsWith("/api/notebooks/Book01/attachments/"))
+        return new Response(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="#9ca3af"/></svg>',
+          {
+            headers: { "content-type": "image/svg+xml" },
+          },
+        );
       const script = scripts.get(path);
       if (script) return new Response(script);
       if (path === "/styles.css") return new Response(css, { headers: { "content-type": "text/css; charset=utf-8" } });

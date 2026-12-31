@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # Write and share notes
@@ -108,15 +108,16 @@ A view in the URL takes precedence.
 
 The bar at the bottom of the page switches between them. While you write,
 **Edit** is pressed. Press it again, or choose the book next to it, to read
-the page in Book. There, **Back to note** returns you to writing. The line
-under the title shows who changed the note last and when.
+the page in Book. There, **Back to note** returns you to writing.
 
 A locked page or a link to a comment can open the editor with the text
 protected. You can read the page and its comments there.
 
 Book search, tags, query pagination, Back, and Forward keep your reading route.
-Saved changes refresh Book content automatically. Without JavaScript, ordinary
-links still work and queries show their first page.
+Book shows what others write as soon as Notebooks has saved it, usually about
+ten seconds later. The text you are reading stays where it is, in Book and
+while you write. Without JavaScript, ordinary links still work and queries show
+their first page.
 
 At the end of a page in Book, the forward link opens its first subpage or the
 next page in the reading order. The back link follows the same order in
@@ -130,23 +131,104 @@ also when you have scrolled on by then, and the note stays where you read. If
 someone changed that line in the meantime, a message asks you to press again.
 If you leave the note before that, Notebooks or your browser asks first.
 
+When you go to another note, the open one stays until the next is complete. If
+that takes longer than a second, the link you pressed slowly fades in and out.
+You can go on reading until then. If you write in the open note meanwhile, also
+in a comment, a reply or another field, it stays open. If you have words in such
+a field and open another note, Notebooks asks first. Back, Forward and a reload
+return to the place where you were reading, also when the address names a
+heading. If the next note cannot load, a message offers **Retry**, and the open
+note stays as it is.
+
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 
 Use **⋯** in the bar to switch between **Formatted** and **Markdown** in the
 editor, add the note to your favorites, copy its link or text, print, export
-or delete it. On wide screens, **Full width** gives text more room in the
-editor and Book. The setting applies to all notebooks in this browser.
+or delete it.
 
-On wide screens, **Contents** in the margin takes you to a heading.
-In the editor, comments use the same space. The outline stays available
-in **Details**. Hover over a heading or use **Tab** to reveal its arrow.
-On a touchscreen the arrow stays visible. Collapsing a section affects only
-your view.
+Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
+screen. Covers, tables and charts use the whole width of the note. While
+comments stand beside the text, tables and charts end where the text ends.
+
+Hover over a heading or use **Tab** to reveal its arrow. On a touchscreen the
+arrow stays visible. Collapsing a section affects only your view.
 
 On a phone, the bar shows **Edit**, the book, details and **⋯**, which also
 holds the note's symbol, cover and comments. Tap the text to get the writing
 tools above the keyboard, and **Done** to close them.
+
+### See what belongs to the note
+
+The line under the title shows who changed the note last and when, how many
+links and files it has, and how many of its tasks are done. A note without
+files shows no files, and the same holds for links and tasks. Choose a part to
+open its panel. **Esc** closes it.
+
+| Part | What the panel shows |
+| --- | --- |
+| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
+| Links | The notes that link here, each with the words around the link, then the notes this one links to. A very long note that names this one many times without a link can stand there without the words. |
+| Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
+| Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
+
+The line counts what the note shows as a link, a file or a box to check. A link
+in code, in a comment or in a formula is text and does not count, and the other
+note does not list it. The same holds for a `note://` address on its own: write
+it as `[Name](note://…)`. Links from and to notes you cannot open are not counted
+and not listed. Deleted files and files of other notebooks do not count.
+
+A picture in a link counts as a file, and the link counts too. In Book, the
+picture is the link. In the text, the signs of the link stand as text above and
+below the picture. In a notice and in a table cell, the text shows such a link
+and its picture as they are written.
+
+The text and Book show some notes differently, and each counts what it shows:
+
+- A task in a quote or in a notice has a box in Book. In the text it has none.
+  The same holds for a task behind a second list mark, as in `- - [ ] Tents`,
+  and for the tasks below such a line.
+- A task without words has a box in the text and none in Book.
+- A formula block in a list or in a quote is a formula in Book. The text shows
+  its source, with the links in it.
+- A table cell and a notice show the source of a formula, with the links in it.
+  Book draws the formula. Two prices are enough for that: in Book, the cell
+  `$5 [Price list](note://…) to $7` is a formula without a link. A table in a
+  list or in a quote shows its source in the text. There, two prices in one row
+  are a formula too, even in different cells.
+- In a line, the text draws a formula between `\(` and `\)` only if it holds no
+  closing round bracket, and a formula block only if it holds no `$`. Otherwise
+  it shows the source, with the links in it. Book draws both.
+- If one `$` stands in bold words and the next one behind them, the text draws a
+  formula. Book draws none, and shows the links between them.
+- A cell to the right of the last column title shows only in the text, with its
+  links.
+- An address for a word, such as `[plan]: note://…`, works in the whole note. If
+  it stands in a notice, Book uses it only in that notice.
+- A notice without its closing `:::` shows its source in Book. The text shows
+  it as normal text, with its links.
+- Leave an empty line above and below tables, notices, formula blocks and
+  indented code. Without it, the text and Book can read the lines beside them
+  differently.
+
+A note with three or more headings shows its **Contents** below that line.
+Choose a heading to go there, or choose **Contents** to close the list. A dot
+marks a heading whose text changed since yesterday, a face shows who is writing
+there, and a number shows its finished tasks. If the text has a table of
+contents of its own, the note shows only that one.
+
+When you scroll past the contents, short lines at the right edge take their
+place, one for each heading. Point at them, tap them, or reach them with
+**Tab** to see the list. In a window that leaves the note 880 pixels or less,
+the first button of the bar opens the contents instead.
+
+A note's title is its first line, if that is a heading of the highest level. In
+a note that begins with anything else, the line and the contents stand above the
+text. While you write in the first line they keep their place, and move once you
+go on to another line.
+
+Book and notes you can only read show the same line and contents. You cannot
+check tasks there.
 
 ### Write and format text
 
@@ -163,11 +245,33 @@ offers **+ Tag**. Choose a suggestion or enter a new name and press **Enter**.
 Press **Esc** to cancel. Tags also work in callouts and table cells. An open
 cell shows its Markdown. Code examples keep their literal text.
 
+To write a callout yourself, start a quote with a word in brackets:
+
+```md
+> [!recipe] Pancakes
+> Mix flour, milk, and eggs.
+```
+
+Any word works, and the text behind it is the title. `note`, `info`,
+`success`, `warning`, `danger`, `tip`, `important`, and `caution` have their
+own icon and color; every other word is gray with a bookmark. A callout that
+starts with `:::note` looks the same as before.
+
 Type `/` on a blank line, filter the choices with text and press **Enter**
 to insert the highlighted item. **Esc** closes the menu.
 
-Type `:::` for a query, table of
-contents, or chart; choose **Show source** to edit a preview's settings.
+Type `:::` for a query, table of contents, or chart. Queries, tables of
+contents, charts, maps, data blocks, diagrams, and formulas on lines of
+their own appear in place of their source. You can click on them, next to
+them, and move past them with the arrow keys without changing the page.
+To edit one, choose **Show source** (`</>`) in its corner. To reach that
+button with the keyboard, put the caret in the line right above the block and
+press **Esc**, then **Tab**. From the line right below the block, press
+**Esc**, then **Shift+Tab**. If you can only read the note, click on that line
+instead of placing the caret. **Esc** or the same button closes the source
+again. The source also opens when a search or an edit takes the caret into the
+block, when a selection reaches into it, or when the note has no text on that
+side of it.
 Invalid settings are marked at their source lines. Previewing a draft does
 not save it or change the saved data returned by queries.
 
@@ -176,6 +280,7 @@ On macOS, use the style menu for H3 because ⌘+Shift+3 takes a screenshot.
 **Ctrl/⌘+Shift+H** toggles highlight.
 
 Tab indents lists or moves between table cells. Press **Esc**, then **Tab** to
+leave the text for the next button or link, or **Esc**, then **Shift+Tab** to
 leave the editor. To keep Tab for focus movement, enable **Tab moves focus
 instead of indenting** under **Settings → Notebook → View & behavior**.
 **Indent**, **Outdent**, **Ctrl/⌘+]**, and **Ctrl/⌘+[** still work.
@@ -189,7 +294,8 @@ undo preserves other people's concurrent text.
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
 column **Price**. While you type, the editor suggests functions and column
-names and shows the result below the cell.
+names, explains each function with a short example and shows the result below
+the cell.
 
 A formula can also name cells as in a spreadsheet:
 
@@ -207,13 +313,29 @@ their cells. A formula shows `#REF!` when you delete a cell that it uses; undo
 brings the cell and the formula back. When you rename a column, the formulas
 that name it change as soon as you leave the header cell.
 
-Compare with `=` and `<>`, and write a power with `^`. A decimal comma works
-outside the parentheses of a function, for example `=Price * 0,05`. Inside the
-parentheses, `,` and `;` separate the values.
+Compare with `=` and `<>`, join text with `&` and write a power with `^`. A
+decimal comma works outside the parentheses of a function, for example
+`=Price * 0,05`. Inside the parentheses, `,` and `;` separate the values.
+
+`&` and `JOIN` write a value as its cell shows it, for example `98,34 EUR` for
+`=C2 & " EUR"`. A link becomes its words and a progress bar its label, such as
+`50%`. To compare with a cell in `SUMIFS` or `COUNTIFS`, join it to the sign:
+`">" & C2`. If that cell is empty, the formula shows an error. The sign can
+stand in a cell too: with `>=` in B2, write `B2 & C2`. Conditions know the
+signs `=`, `<>` or `!=`, `<`, `<=`, `>` and `>=`.
+
+Conditions and `LOOKUP` read a cell as it was typed, with its formatting:
+`"Oak"` does not match a bold name or a link. Name a cell with the same
+content instead, such as `=LOOKUP(A2, Item, Price)`.
 
 | To | Use | Example |
 | --- | --- | --- |
 | Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |
+| Find the place in a ranking | `RANK` | `=RANK(Points, Points)` |
+| Add up rows that meet several conditions | `SUMIFS` | `=SUMIFS(Price, Status, "open", Price, ">10")` |
+| Count rows that meet several conditions | `COUNTIFS` | `=COUNTIFS(Status, "open", Due, "<2026-11-01")` |
+| Find a value in another column | `LOOKUP` | `=LOOKUP("Ada", Name, Phone)` |
+| Write the cells of a column as one text | `JOIN` | `=JOIN(Name, ", ")` |
 | Choose between several cases | `IFS` | `=IFS(Points > 90, "A", Points > 75, "B", "C")` |
 | Round up or down | `ROUNDUP`, `ROUNDDOWN` | `=ROUNDUP(Price, 1)` |
 | Move a date | `DATEADD` | `=DATEADD(Start, 2, "weeks")` |
@@ -234,16 +356,16 @@ read which column and row to correct.
 
 ## Use the note side panel
 
-Choose **Details** in the bar to open the panel. Its header shows the last
-editor, the edit time and any locked or offline state. **Here now** shows who
-is present. Select a writer's avatar to jump to their cursor.
+Choose **Details** in the bar to open the panel. Its header shows any locked
+or offline state. **Here now** shows who is present. Select a writer's avatar
+to jump to their cursor.
 
 Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
 as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
 or **Duplicate**, depending on your permissions.
 
-The panel shows tasks, contents, links, attachments, and references when
-available. Hover over a timestamp or focus it to see the exact date.
+The panel also shows the note's tags, its named tables and lists under
+**References**, and its size.
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment

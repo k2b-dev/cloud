@@ -35,7 +35,7 @@ The first `# Heading` is the note title. Use `##` and deeper levels for sections
 | `> quoted text` | a quote |
 | `---` after a blank line | a horizontal rule |
 
-Two `$` signs on one line become math. Write an amount as `\$5`, which Book and the PDF show as `$5`; the editor ignores the backslash, so write `5 USD` when a line holds two amounts. Raw HTML is shown as text. Footnotes and GitHub alerts (`> [!WARNING]`) are not supported; use a [callout](#callouts) instead. The reader shows `->` as `→` and `!=` as `≠` without changing the source; write `\->` to keep the characters.
+Two `$` signs on one line become math. Write an amount as `\$5`, which Book and the PDF show as `$5`; the editor ignores the backslash, so write `5 USD` when a line holds two amounts. Raw HTML is shown as text. Footnotes are not supported. The reader shows `->` as `→` and `!=` as `≠` without changing the source; write `\->` to keep the characters.
 
 ## Links, tags, and attachments
 
@@ -85,18 +85,23 @@ Indent a nested item to the text of its parent item: two spaces below `- `, thre
 ## Callouts
 
 ```markdown
-:::warning
-**Budget open:** approve it before the kickoff, or we move the date.
-:::
+> [!warning]
+> **Budget open:** approve it before the kickoff, or we move the date.
 ```
 
 ```markdown
-:::danger Before deleting
-Export the notebook first. Deleting it cannot be undone.
-:::
+> [!danger] Before deleting
+> Export the notebook first. Deleting it cannot be undone.
 ```
 
-The types are `note`, `info`, `success`, `warning`, and `danger`. The opening line holds `:::`, the type, and an optional plain-text title, such as `:::danger Before deleting`; the title is the visible heading. Callouts show a type icon and a light tint. The icon and title use the tone color; body text stays neutral. Without a title, sighted readers see the icon and tint only. Screen readers hear the localized type name. Add a title when the type matters. Close it with `:::` on its own line, indented no more than the opening line; without that line, Book marks the callout as an invalid block and shows the rest of the note as source. Callouts follow the same rules in every Cloud app that renders Markdown, such as Spaces descriptions and comments, where an unclosed callout stays plain text.
+```markdown
+> [!recipe] Pancakes
+> Mix flour, milk, and eggs.
+```
+
+A callout is a quote whose first line holds `[!word]` and an optional plain-text title after a space; the title is the visible heading. Start every line of it with `>`, and leave a blank line before the next callout. Any word works: up to 60 letters, digits, spaces, `-`, and `_`, starting with a letter or a digit, in any letter case. `note`, `info`, `success`, `warning`, `danger`, `tip`, `important`, and `caution` each have their own icon and color; every other word is gray with a bookmark. Without a title, `note`, `info`, `success`, `warning`, and `danger` show only the icon and tint, and screen readers hear the localized name; every other callout shows its word as the heading. Add a title when the word matters. Write callouts at the top level: inside a list or another quote they stay a quote. They follow the same rules in every Cloud app that renders Markdown, such as Spaces descriptions and comments.
+
+Existing notes may hold the older form: `:::warning Before deleting`, the text, and a line with only `:::`. It knows only `note`, `info`, `success`, `warning`, and `danger`, looks the same, and stays readable, so do not rewrite it. Without its closing line, Book marks it as an invalid block and shows the rest of the note as source.
 
 Book renders full Markdown inside a callout, but the editor preview shows only bold, italic, inline code, and line breaks. Keep callouts to short text and put lists or tables after them.
 
@@ -127,7 +132,7 @@ A language name after the opening fence highlights code. A `mermaid` fence rende
 - [ ] Goals
 ```
 
-Put `@name` on its own line directly above a table, a list, a `:::data` block, or a heading. A name starts with an ASCII letter and has at most 64 letters, digits, `_`, or `-`. A named heading covers its section up to the next heading of the same or a higher level. Above anything else, such as a callout or a paragraph, the handle has the type `unknown`, appears as text, and covers only the next line: `cat --block` returns nothing, and `--replace-block` replaces just that line, which breaks a callout. Do not edit such a block; name the surrounding section instead. Use names with `cat --block` and `edit --replace-block`; see [Named blocks](index.md#named-blocks) in the CLI reference.
+Put `@name` on its own line directly above a table, a list, a `:::data` block, or a heading. A name starts with an ASCII letter and has at most 64 letters, digits, `_`, or `-`. A named heading covers its section up to the next heading of the same or a higher level. Above anything else, such as a callout or a paragraph, the handle has the type `unknown`, appears as text, and covers only the next line: `cat --block` prints just that line, not the whole callout or paragraph, and `--replace-block` replaces just that line, which breaks a callout. Do not edit such a block; name the surrounding section instead. Use names with `cat --block` and `edit --replace-block`; see [Named blocks](index.md#named-blocks) in the CLI reference.
 
 ## Data blocks
 
@@ -247,9 +252,8 @@ owner: Ada
 date: 2026-10-12
 :::
 
-:::warning
-**Budget open:** approve budget and scope before the kickoff, or we move the date.
-:::
+> [!warning]
+> **Budget open:** approve budget and scope before the kickoff, or we move the date.
 
 ## Dates
 

@@ -15,6 +15,8 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  /* Fingers scroll here, but two of them never zoom the page. */
+  touch-action: pan-x pan-y;
 }
 /* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
 .k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
@@ -409,6 +411,8 @@
 }
 .k2-ui .k2-tcal-step[data-point][aria-checked="true"] > span {
   opacity: 1;
+  /* its own color: while the one of the step fades and is handed down, Safari begins the fade of the word again and again */
+  color: var(--k2-seg-chosen-ink);
   transition: opacity 0.1s 0.03s;
 }
 .k2-ui .k2-tcal-step[data-point]::before {
@@ -618,24 +622,31 @@
 .k2-ui .k2-tcal-band[data-free] {
   scroll-snap-type: none;
 }
-.k2-ui .k2-tcal-snaps {
-  display: contents;
+/* A jump holds what the browser still scrolls or snaps (`brake.ts`). None of these places shows a scrollbar that could go with it. */
+.k2-ui :is(.k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-year)[data-held] {
+  overflow: hidden;
+  scroll-snap-type: none;
 }
-/* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
-.k2-ui .k2-tcal-band[data-free] > .k2-tcal-snaps {
-  display: none;
-}
-/* A row for every week the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-snaps > div {
+/* A row for every week the browser can snap to. The few weeks that are drawn stand alone in theirs, so one that comes or
+   goes changes nothing beside it. */
+.k2-ui .k2-tcal-slot {
+  contain: size layout style;
   grid-column: 1;
+  display: grid;
+  grid-template: 100% / 100%;
   min-height: 0;
-  border-top: 1px solid var(--k2-line);
   scroll-snap-align: start;
+}
+.k2-ui .k2-tcal-slot[data-empty] {
+  border-top: 1px solid var(--k2-line);
+}
+/* The weeks beside the picture while the rows stretch. One with the focus stays, because it would lose it. */
+.k2-ui .k2-tcal-slot[data-far]:not(:focus-within) {
+  content-visibility: hidden;
 }
 .k2-ui .k2-tcal-week {
   position: relative;
   isolation: isolate;
-  grid-column: 1;
   display: grid;
   grid-template-columns: var(--tcal-columns);
   min-height: 0;
@@ -931,8 +942,10 @@
   white-space: nowrap;
   color: var(--k2-muted);
 }
-/* Both have a short form for narrow days. */
-.k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
+/* Both have a short form for narrow days. Two selectors, not one `:is()`: only a class that stands alone above a `+`
+   lets the browser skip the rule elsewhere. */
+.k2-ui .k2-tcal-more > span + span,
+.k2-ui .k2-tcal-number > span + span {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -971,6 +984,7 @@
     display: block;
   }
 }
+.k2-ui .k2-tcal-hours[data-days="1"] .k2-tcal-until,
 .k2-ui .k2-tcal-entry:is([data-days="4"], [data-days="5"], [data-days="6"], [data-days="7"]) > .k2-tcal-until {
   display: block;
 }
@@ -984,7 +998,8 @@
   .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
+  .k2-ui .k2-tcal-more > span + span,
+  .k2-ui .k2-tcal-number > span + span {
     display: inline;
   }
 }
@@ -1103,6 +1118,1086 @@
   height: clamp(0px, calc((var(--row) - var(--placed) + 1px) * 9999), 16px);
 }
 
+/* ---- Day and week with their hours: heads and times stick to the edges of the one scroller that holds all pages ---- */
+.k2-ui .k2-tcal-hours {
+  flex: 1;
+  min-height: 0;
+  --tcal-page: calc(var(--tcal-days) * var(--tcal-column));
+  --tcal-gap: 2px;
+  --tcal-least: 16px;
+  --tcal-now: #d5372d;
+}
+.k2-ui .k2-tcal-hours[data-scale="low"] {
+  --tcal-gap: 1px;
+  --tcal-least: 13px;
+}
+.k2-ui .k2-tcal-hours-scroll {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* Two fingers stretch the hours (`fingers.ts`), and never the page. */
+  touch-action: pan-x pan-y;
+  scroll-padding-left: var(--tcal-left);
+  scrollbar-width: none;
+}
+.k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
+  display: none;
+}
+/* The heads of the week before stand to the left of the picture and can be higher than those in it. So the column with the
+   times lies above all heads, and only the corner above the column. */
+.k2-ui .k2-tcal-hours-pages {
+  position: relative;
+  isolation: isolate;
+  width: calc(var(--tcal-left) + 61 * var(--tcal-page));
+}
+.k2-ui .k2-tcal-hours-head {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+}
+.k2-ui .k2-tcal-corner {
+  position: sticky;
+  z-index: 7;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--tcal-left);
+  padding: 38px 8px 0 0;
+  border-bottom: 1px solid var(--k2-line);
+  background: linear-gradient(var(--k2-line) 0 0) 0 34px / 100% 1px no-repeat var(--k2-surface);
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-heads {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  background: var(--k2-surface);
+}
+.k2-ui :is(.k2-tcal-names, .k2-tcal-whole-days, .k2-tcal-hour-page) {
+  display: grid;
+  grid-template-columns: repeat(var(--tcal-days), var(--tcal-column));
+}
+.k2-ui .k2-tcal-names {
+  height: 34px;
+}
+.k2-ui .k2-tcal-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 4px 0 0 4px;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.k2-ui .k2-tcal-name > span:first-child {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-name > .k2-tcal-number {
+  font-size: 15px;
+  font-weight: 600;
+}
+.k2-ui [data-weekend] > .k2-tcal-name > .k2-tcal-number {
+  color: var(--k2-subtle);
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
+  margin-left: 5px;
+  color: #fff;
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--k2-blue);
+  transform: translate(-50%, -50%);
+}
+.k2-ui .k2-tcal-whole-days {
+  box-sizing: border-box;
+  border: solid var(--k2-line);
+  border-width: 1px 0;
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day) {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--k2-line);
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day):first-child {
+  border-left-color: transparent;
+}
+.k2-ui .k2-tcal-net {
+  position: relative;
+}
+.k2-ui .k2-tcal-times {
+  position: sticky;
+  z-index: 6;
+  left: 0;
+  width: var(--tcal-left);
+  height: 100%;
+  background: var(--k2-surface);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.k2-ui .k2-tcal-times > span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-8px);
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-hours:not([data-scale="halves"]) :is(.k2-tcal-times, .k2-tcal-lines) > [data-half],
+.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-times > [data-odd] {
+  display: none;
+}
+.k2-ui .k2-tcal-times > span[data-yields] {
+  opacity: 0;
+}
+.k2-ui .k2-tcal-times > b {
+  position: absolute;
+  right: 3px;
+  height: 16px;
+  margin-top: -7px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--tcal-now);
+  font-weight: 600;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-times > b[data-shown] {
+  opacity: 1;
+}
+.k2-ui .k2-tcal-hours[data-lifting],
+.k2-ui .k2-tcal-hours[data-lifting] * {
+  cursor: ns-resize;
+}
+.k2-ui .k2-tcal-lines > i {
+  position: absolute;
+  left: var(--tcal-left);
+  right: 0;
+  height: 1px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-tcal-lines > i[data-half] {
+  opacity: 0.55;
+}
+.k2-ui :is(.k2-tcal-page-snaps > div, .k2-tcal-hour-page) {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  height: 100%;
+}
+/* As high as the day, because the browser does not snap to one that is rolled out of the picture. */
+.k2-ui .k2-tcal-page-snaps > div {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+/* A finger: the browser itself rolls and snaps the pages. */
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-hours-scroll {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .k2-ui .k2-tcal-hours-scroll[data-free] {
+    scroll-snap-type: none;
+  }
+}
+.k2-ui .k2-tcal-cursor-row {
+  display: contents;
+}
+.k2-ui .k2-tcal-cursor {
+  position: absolute;
+  z-index: 3;
+  width: var(--tcal-column);
+  height: calc(100% / 24);
+  border-radius: 6px;
+  outline: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-cursor:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-tcal-clock-change {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-clock-change[data-kind="missing"] {
+  background: repeating-linear-gradient(135deg, var(--k2-surface) 0 5px, var(--k2-secondary) 5px 6px);
+}
+.k2-ui .k2-tcal-clock-change > span {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--k2-surface);
+  line-height: 18px;
+}
+.k2-ui .k2-tcal-now {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--tcal-now);
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tcal-now);
+}
+.k2-ui .k2-tcal-hour-day:first-child > .k2-tcal-now::before {
+  left: 0;
+}
+.k2-ui .k2-tcal-now-week {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--tcal-now) 38%, var(--k2-surface));
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-hours :is(.k2-tcal-entry, .k2-tcal-check) {
+  touch-action: pan-x pan-y;
+}
+/* A block: title, time and place below each other, or in one row where it is low. Only what fits shows. */
+.k2-ui .k2-tcal-entry[data-look="block"] {
+  container: k2-tcal-block / inline-size;
+  display: block;
+  overflow: hidden;
+  padding: 4px clamp(2.5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-breadth) - 69.5px) * 99), 7px);
+  border-radius: 6px;
+  background: var(--tcal-fill);
+  line-height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before] {
+  border-radius: 0 0 6px 6px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-after] {
+  border-radius: 6px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before][data-after] {
+  border-radius: 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--tcal-lines);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title:is([data-lines="0"], [data-lines="1"]) {
+  display: block;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-time, .k2-tcal-place) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+  float: right;
+  height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-ring, .k2-icon) {
+  float: left;
+  margin: 2px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-flat] {
+  display: flex;
+  /* In the middle of an odd height the text goes down to the next whole px, and not up. */
+  padding-top: 0.2px;
+}
+.k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+  overflow: visible;
+}
+.k2-ui .k2-tcal-entry[data-flat] > :is(.k2-tcal-ring, .k2-icon) {
+  margin: 0;
+}
+.k2-ui .k2-tcal-entry[data-tiny] {
+  font-size: 11px;
+}
+.k2-ui .k2-tcal-short {
+  display: none;
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 96.5px) {
+  .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 77.5px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-place,
+  .k2-ui .k2-tcal-long {
+    display: none;
+  }
+  .k2-ui .k2-tcal-short {
+    display: inline;
+  }
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+    -webkit-line-clamp: var(--tcal-narrow-lines);
+  }
+}
+.k2-ui .k2-tcal-hour-more {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  overflow: hidden;
+  padding: 4px 2px 0;
+  border-radius: 6px;
+  background: var(--k2-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--k2-muted);
+}
+/* Its number stands where the title of an entry of the same height does. */
+.k2-ui .k2-tcal-hour-more[data-flat] {
+  align-items: center;
+  padding-top: 0.2px;
+}
+/* A task takes no time: a fine line exactly at its hour, with its ring and title below, or above it when the day ends. */
+.k2-ui .k2-tcal-entry[data-look="due"] {
+  container: k2-tcal-block / inline-size;
+  padding: 0 4px;
+  border: 0 solid var(--tcal-dot);
+  border-top-width: 1px;
+  border-radius: 0 0 5px 5px;
+  background: var(--k2-surface);
+  line-height: 18px;
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-above] {
+  border-width: 0 0 1px;
+  border-radius: 5px 5px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-overdue] {
+  border-color: var(--k2-bad);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-done] > .k2-tcal-title {
+  color: var(--k2-subtle);
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="due"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+.k2-ui .k2-tcal-entry[data-look="block"]:is(:focus-visible, [data-open]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-entry[data-look="due"]:is(:focus-visible, [data-open]) {
+  background: var(--k2-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry[data-look="block"]:hover {
+    background: var(--tcal-hover);
+  }
+  .k2-ui button.k2-tcal-name:hover > span:first-child {
+    color: var(--k2-muted);
+  }
+  .k2-ui button.k2-tcal-name:hover,
+  .k2-ui .k2-tcal-entry[data-look="due"]:hover {
+    background: var(--k2-secondary);
+  }
+  .k2-ui .k2-tcal-hour-more:hover {
+    background: var(--k2-secondary-hover);
+  }
+}
+
+/* The first picture of the hours: the same whole px as later, and pushed up instead of scrolled to where they open. */
+.k2-ui .k2-tcal-hours[data-first] {
+  container: k2-tcal-hours / size;
+  --tcal-column: round(down, calc((100cqw - 80px) / var(--tcal-days)), 1px);
+  --tcal-left: calc(100cqw - var(--tcal-days) * var(--tcal-column));
+}
+.k2-ui .k2-tcal-hours[data-first] > .k2-tcal-hours-scroll {
+  overflow: hidden;
+  --tcal-room: calc(100cqh - var(--tcal-head));
+  --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
+  --tcal-gap: clamp(1px, var(--tcal-hour) - 28px, 2px);
+  --tcal-least: clamp(13px, 13px + (var(--tcal-hour) - 29px) * 99, 16px);
+}
+/* The height that was asked for can be less than the whole day needs here, and then more labels and lines have room. */
+.k2-ui .k2-tcal-hours[data-first][data-scale="low"] .k2-tcal-times > [data-odd]:not([data-half]) {
+  display: block;
+  overflow: hidden;
+  height: clamp(0px, (var(--tcal-hour) - 29px) * 99, 16px);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-entry[data-look="due"] {
+  border-width: calc(1px - var(--tcal-over)) 0 var(--tcal-over);
+  border-radius: calc(5 * var(--tcal-over)) calc(5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over)) calc(5px - 5 * var(--tcal-over));
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
+  height: var(--tcal-head);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-net {
+  height: calc(24 * var(--tcal-hour));
+  transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
+}
+/* A day with more beside each other than there is room for is drawn for every room, and the width chooses (`fitsStyle`). */
+.k2-ui .k2-tcal-hours[data-first] [data-fits] {
+  translate: calc((1px - var(--tcal-fits)) * 99999);
+}
+
+/* ---- The phone: a small month with dots, and the chosen day below it ---- */
+.k2-ui .k2-tcal-phone {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --tcal-column: round(down, calc((100cqw - 16px) / 7 + 0.01px), 1px);
+  --tcal-columns: repeat(7, var(--tcal-column));
+}
+.k2-ui .k2-tcal-small {
+  flex: none;
+}
+.k2-ui .k2-tcal-phone :is(.k2-tcal-weekdays, .k2-tcal-week) {
+  padding-left: round(calc((100cqw - 7 * var(--tcal-column)) / 2), 1px);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-weekdays {
+  height: 26px;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-weekdays > span {
+  padding: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-slot) {
+  border-top-color: transparent;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day {
+  padding: 4px 0 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-number {
+  font-size: 15px;
+  line-height: 24px;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day:is([data-today], [aria-selected="true"]) > .k2-tcal-number::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"]:not([data-today]) > .k2-tcal-number {
+  font-weight: 600;
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"]:not([data-today]) > .k2-tcal-number::before {
+  background: color-mix(in srgb, var(--k2-blue) 15%, var(--k2-surface));
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"][data-today] > .k2-tcal-number::before {
+  outline: 1.5px solid color-mix(in srgb, var(--k2-blue) 45%, var(--k2-surface));
+  outline-offset: 2px;
+}
+.k2-ui .k2-tcal-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  height: 5px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+.k2-ui .k2-tcal-dots > .k2-tcal-dot {
+  width: 5px;
+  height: 5px;
+}
+.k2-ui .k2-tcal-chosen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--k2-line);
+}
+.k2-ui .k2-tcal-chosen > h3 {
+  flex: none;
+  margin: 0;
+  padding: 16px 16px 12px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.k2-ui .k2-tcal-chosen-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 16px 20px;
+}
+.k2-ui .k2-tcal-chosen-list > p {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-chosen-list > p > button {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.k2-ui .k2-tcal-rest {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--k2-muted);
+}
+/* An entry of a list, as high as its title needs */
+.k2-ui .k2-tcal-row {
+  position: relative;
+  margin-bottom: 4px;
+}
+.k2-ui .k2-tcal-entry[data-look="row"] {
+  position: relative;
+  align-items: baseline;
+  gap: 10px;
+  height: auto;
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: normal;
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-title {
+  flex: 1;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-time {
+  min-width: 78px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+  font-variant-numeric: tabular-nums;
+}
+/* Nobody sees or hears it: a wide time gives every one its width, so that all titles begin at the same place. */
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+  content: var(--tcal-widest-time, "");
+  display: block;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  visibility: hidden;
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+    width: min-content;
+    white-space: normal;
+  }
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+    content: var(--tcal-usual-time, "");
+  }
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > :is(.k2-tcal-dot, .k2-tcal-ring, .k2-tcal-signs) {
+  align-self: center;
+}
+/* It takes the place of a dot, which is smaller, so that the time beside it stands below the others. */
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-ring {
+  margin-inline: -2.5px;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] {
+  background: var(--tcal-fill);
+  color: var(--tcal-ink);
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] > .k2-tcal-title {
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] > .k2-tcal-time {
+  min-width: 0;
+  color: inherit;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-done]:not([data-bar]) > .k2-tcal-title {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-entry[data-look="row"]:is(:focus-visible, [data-open]) {
+  background: var(--k2-secondary);
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar]:is(:focus-visible, [data-open]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-row > .k2-tcal-check {
+  inset: 0 auto 0 0;
+  width: 44px;
+  height: auto;
+}
+.k2-ui .k2-tcal-row > .k2-tcal-check::after {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry[data-look="row"]:hover {
+    background: var(--k2-secondary);
+  }
+  .k2-ui .k2-tcal-entry[data-look="row"][data-bar]:hover {
+    background: var(--tcal-hover);
+  }
+  .k2-ui .k2-tcal-rest:hover {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
+}
+/* The first picture of a phone, whose height nobody knows yet: the same rows as later. */
+.k2-ui .k2-tcal-phone[data-first] {
+  container: k2-tcal-phone / size;
+}
+.k2-ui .k2-tcal-phone[data-first] > * {
+  --row: 46px;
+}
+@container k2-tcal-phone (height <= 496px) {
+  .k2-ui .k2-tcal-phone[data-first] > * {
+    --row: 40px;
+  }
+}
+.k2-ui .k2-tcal-phone[data-first] .k2-tcal-band {
+  height: calc(6 * var(--row));
+  grid-auto-rows: var(--row);
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-phone[data-first][data-weeks="1"] .k2-tcal-band {
+  height: var(--row);
+}
+
+/* ---- The year: twelve months that fill the height, or years that roll freely where they do not fit ---- */
+.k2-ui .k2-tcal-year-frame {
+  flex: 1;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-year {
+  display: grid;
+  grid-template-columns: 100%;
+  grid-auto-rows: var(--tcal-page);
+  align-content: start;
+  min-height: 0;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.k2-ui .k2-tcal-year::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tcal-year > * {
+  grid-column: 1;
+  min-height: 0;
+}
+/* A place for every year the browser can snap to. The few that are drawn stand on top of theirs. */
+.k2-ui .k2-tcal-year > :not(.k2-tcal-year-page) {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-year:not([data-free], [data-held], [data-loose]) {
+    scroll-snap-type: y mandatory;
+  }
+}
+.k2-ui .k2-tcal-year-page {
+  contain: size layout;
+  display: grid;
+  grid-template-columns: repeat(var(--tcal-months), minmax(0, 1fr));
+  align-content: space-between;
+  gap: 12px 32px;
+  box-sizing: border-box;
+  padding: 4px 20px 16px;
+}
+.k2-ui .k2-tcal-year[data-loose] > .k2-tcal-year-page {
+  row-gap: 22px;
+  padding-bottom: 22px;
+}
+.k2-ui .k2-tcal-year-month > h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.k2-ui .k2-tcal-year-month > h3 > button {
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-year-name {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  white-space: pre;
+}
+.k2-ui .k2-tcal-year:not([data-loose]) .k2-tcal-year-name {
+  max-width: 0;
+}
+.k2-ui .k2-tcal-dates {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 18px repeat(6, var(--tcal-row));
+  font-size: 12px;
+  text-align: center;
+}
+.k2-ui .k2-tcal-dates > span {
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--k2-subtle);
+}
+/* Gone where a day is narrower than 28 px, for all seven at once. */
+.k2-ui .k2-tcal-dates > span > i {
+  display: inline-block;
+  overflow: hidden;
+  max-width: clamp(0px, calc((100% - 28px) * 999), 100%);
+  vertical-align: top;
+  font-style: normal;
+}
+.k2-ui .k2-tcal-date {
+  position: relative;
+  z-index: 0;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  line-height: 16px;
+}
+.k2-ui .k2-tcal-date[data-weekend] {
+  color: var(--k2-subtle);
+}
+/* The mark and the dot stand around the number and never move it. */
+.k2-ui .k2-tcal-date::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: calc(50% - var(--tcal-mark) / 2);
+  top: calc(50% - var(--tcal-mark) / 2);
+  width: var(--tcal-mark);
+  height: var(--tcal-mark);
+  border-radius: 7px;
+}
+.k2-ui .k2-tcal-date[data-busy]::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 2px);
+  top: calc(50% + min(8px, var(--tcal-mark) / 2 - 5px));
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--tcal-dot);
+}
+.k2-ui .k2-tcal-date[aria-current="date"] {
+  font-weight: 600;
+  color: #fff;
+}
+.k2-ui .k2-tcal-date[aria-current="date"]::before {
+  border-radius: 50%;
+  background: var(--k2-blue);
+}
+.k2-ui .k2-tcal-date[aria-current="date"]::after {
+  background: #fff;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-date:hover:not([aria-current="date"])::before,
+  .k2-ui .k2-tcal-year-month > h3 > button:hover {
+    background: var(--k2-secondary);
+  }
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-year-page {
+    padding-inline: 16px;
+  }
+}
+@property --tcal-g2 {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-g3 {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-g4 {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-g6 {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-width {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-height {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-rolls {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --tcal-mark {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+/* The first picture, whose size nobody knows yet: the style sheet finds the same arrangement as `yearSize`. For each number
+   of months beside each other there are the width of a month (w), the height of a week (h) and the smaller side of a day (g),
+   which is not above 0 where the days would be too small. The largest g wins: only its t is above 0. The lengths that others
+   build on are registered, so that the browser works each of them out once instead of copying its whole sum. */
+.k2-ui .k2-tcal-year-frame[data-first] {
+  container: k2-tcal-year / size;
+}
+.k2-ui .k2-tcal-year-frame[data-first] > .k2-tcal-year {
+  --edge: 20px;
+  --loose-width: calc((100cqw - 2 * var(--edge) - 32px) / 2);
+  --loose-page: 1408px;
+  --w2: calc((100cqw - 2 * var(--edge) - 32px) / 2);
+  --h2: round(down, calc((round(down, calc((100cqh - 80px) / 6 + 0.01px), 1px) - 44px) / 6 + 0.01px), 1px);
+  --tcal-g2: min(calc(var(--w2) / 7), var(--h2), calc((var(--w2) / 7 - 22.999px) * 9999), calc((var(--h2) - 18.999px) * 9999), var(--pages, 9999px));
+  --w3: calc((100cqw - 2 * var(--edge) - 64px) / 3);
+  --h3: round(down, calc((round(down, calc((100cqh - 56px) / 4 + 0.01px), 1px) - 44px) / 6 + 0.01px), 1px);
+  --tcal-g3: min(calc(var(--w3) / 7), var(--h3), calc((var(--w3) / 7 - 22.999px) * 9999), calc((var(--h3) - 18.999px) * 9999), var(--pages, 9999px));
+  --w4: calc((100cqw - 2 * var(--edge) - 96px) / 4);
+  --h4: round(down, calc((round(down, calc((100cqh - 44px) / 3 + 0.01px), 1px) - 44px) / 6 + 0.01px), 1px);
+  --tcal-g4: min(calc(var(--w4) / 7), var(--h4), calc((var(--w4) / 7 - 22.999px) * 9999), calc((var(--h4) - 18.999px) * 9999), var(--pages, 9999px));
+  --w6: calc((100cqw - 2 * var(--edge) - 160px) / 6);
+  --h6: round(down, calc((round(down, calc((100cqh - 32px) / 2 + 0.01px), 1px) - 44px) / 6 + 0.01px), 1px);
+  --tcal-g6: min(calc(var(--w6) / 7), var(--h6), calc((var(--w6) / 7 - 22.999px) * 9999), calc((var(--h6) - 18.999px) * 9999), var(--pages, 9999px));
+  --t2: max(0px, min(calc(var(--tcal-g2) * 999999), calc((var(--tcal-g2) - var(--tcal-g3) + 0.001px) * 999999), calc((var(--tcal-g2) - var(--tcal-g4) + 0.001px) * 999999), calc((var(--tcal-g2) - var(--tcal-g6) + 0.001px) * 999999)));
+  --t3: max(0px, min(calc(var(--tcal-g3) * 999999), calc((var(--tcal-g3) - var(--tcal-g4) + 0.001px) * 999999), calc((var(--tcal-g3) - var(--tcal-g6) + 0.001px) * 999999), calc((var(--tcal-g3) - var(--tcal-g2) - 0.001px) * 999999)));
+  --t4: max(0px, min(calc(var(--tcal-g4) * 999999), calc((var(--tcal-g4) - var(--tcal-g6) + 0.001px) * 999999), calc((var(--tcal-g4) - var(--tcal-g2) - 0.001px) * 999999), calc((var(--tcal-g4) - var(--tcal-g3) - 0.001px) * 999999)));
+  --t6: max(0px, min(calc(var(--tcal-g6) * 999999), calc((var(--tcal-g6) - var(--tcal-g2) - 0.001px) * 999999), calc((var(--tcal-g6) - var(--tcal-g3) - 0.001px) * 999999), calc((var(--tcal-g6) - var(--tcal-g4) - 0.001px) * 999999)));
+  --tcal-width: calc(min(var(--w2), var(--t2)) + min(var(--w3), var(--t3)) + min(var(--w4), var(--t4)) + min(var(--w6), var(--t6)));
+  --tcal-height: calc(min(var(--h2), var(--t2)) + min(var(--h3), var(--t3)) + min(var(--h4), var(--t4)) + min(var(--h6), var(--t6)));
+  /* No arrangement fits: 0 px, or more than anything is wide. */
+  --tcal-rolls: clamp(0px, calc((1px - var(--tcal-width)) * 9999), 9999px);
+  --month: calc(var(--tcal-width) + min(var(--loose-width), var(--tcal-rolls)));
+  --tcal-page: calc(min(100cqh, var(--tcal-width) * 9999) + min(var(--loose-page), var(--tcal-rolls)));
+  --tcal-row: calc(min(var(--tcal-height), 56px) + min(28px, var(--tcal-rolls)));
+  --tcal-mark: round(down, min(calc(var(--month) / 7), calc(var(--tcal-height) + min(28px, var(--tcal-rolls))), 32px), 2px);
+}
+.k2-ui .k2-tcal-year-frame[data-first] .k2-tcal-year-page {
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--month) - 0.5px), 1fr));
+  row-gap: calc(12px + min(10px, var(--tcal-rolls)));
+  padding-bottom: calc(16px + min(6px, var(--tcal-rolls)));
+}
+.k2-ui .k2-tcal-year-frame[data-first] .k2-tcal-year-name {
+  max-width: min(100px, var(--tcal-rolls));
+}
+@container k2-tcal-year (width < 560px) {
+  .k2-ui .k2-tcal-year-frame[data-first] > .k2-tcal-year {
+    --edge: 16px;
+    --pages: 0px;
+  }
+}
+@container k2-tcal-year (width < 330px) {
+  .k2-ui .k2-tcal-year-frame[data-first] > .k2-tcal-year {
+    --loose-width: calc(100cqw - 2 * var(--edge));
+    --loose-page: 2812px;
+  }
+}
+@container k2-tcal-year (width >= 620px) {
+  .k2-ui .k2-tcal-year-frame[data-first] > .k2-tcal-year {
+    --loose-width: calc((100cqw - 2 * var(--edge) - 64px) / 3);
+    --loose-page: 940px;
+  }
+}
+@container k2-tcal-year (width >= 1040px) {
+  .k2-ui .k2-tcal-year-frame[data-first] > .k2-tcal-year {
+    --loose-width: calc((100cqw - 2 * var(--edge) - 96px) / 4);
+    --loose-page: 706px;
+  }
+}
+
+/* ---- The list: the day at the left, its entries at the right ---- */
+.k2-ui .k2-tcal-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--k2-line);
+  padding: 0 20px 24px;
+}
+/* A jump holds it as it does the band. A scrollbar that goes with that keeps its room. */
+.k2-ui .k2-tcal-list[data-held] {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.k2-ui .k2-tcal-list-day {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.k2-ui .k2-tcal-list-day > h3 {
+  margin: 0;
+  font: inherit;
+}
+.k2-ui .k2-tcal-list-day > h3 > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.k2-ui .k2-tcal-list-date {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-size: 22px;
+  line-height: 34px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: -0.4px;
+}
+.k2-ui [data-today] > .k2-tcal-list-date {
+  border-radius: 50%;
+  background: var(--k2-blue);
+  font-size: 17px;
+  color: #fff;
+}
+.k2-ui .k2-tcal-list-day > h3 :is(b, small) {
+  display: block;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-list-day > h3 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list-day > div {
+  align-self: center;
+  min-width: 0;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row {
+  margin-bottom: 3px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row:last-child {
+  margin-bottom: 0;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row > .k2-tcal-check {
+  width: 32px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry:not([data-bar]) {
+  padding-left: 12px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-title {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-time {
+  min-width: 88px;
+}
+/* It only takes the room that the title leaves, so no title breaks because of a long place. */
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-place {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry[data-bar] > :is(.k2-tcal-time, .k2-tcal-place) {
+  color: inherit;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry[data-bar] > .k2-tcal-time {
+  min-width: 0;
+  margin-left: auto;
+}
+.k2-ui .k2-tcal-list > p {
+  margin: 0;
+  padding: 22px 0;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list > p > button {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-list-day > h3 > button:hover {
+    background: var(--k2-secondary);
+  }
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-list .k2-tcal-entry {
+    min-height: 44px;
+    padding-block: 11px;
+  }
+  .k2-ui .k2-tcal-list .k2-tcal-row > .k2-tcal-check {
+    width: 44px;
+  }
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-list {
+    padding-inline: 16px;
+  }
+  .k2-ui .k2-tcal-list-day {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
 .k2-ui .k2-tcal-window {
   position: fixed;
@@ -1210,7 +2305,284 @@
   .k2-ui .k2-tcal-window {
     animation: none;
   }
-  .k2-ui .k2-tcal-day {
+  .k2-ui .k2-tcal-day,
+  .k2-ui .k2-tcal-times > * {
     transition: none;
   }
+}
+
+/* ---- Moving, pulling and creating: where something lands, what hangs at the pointer, and the window for a new one ---- */
+.k2-ui .k2-tcal-entry[data-carried="move"] {
+  opacity: 0.35;
+}
+/* A new one that the application has not given yet. Only a slow answer shows it, so that a quick one does not flicker. */
+.k2-ui .k2-tcal-entry[data-saving] {
+  cursor: progress;
+}
+.k2-ui .k2-tcal-entry[data-saving]:not(:focus-visible) {
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+  animation: k2-tcal-saving 1ms 0.4s forwards;
+}
+@keyframes k2-tcal-saving {
+  to {
+    outline-color: var(--tcal-dot);
+  }
+}
+.k2-ui .k2-tcal-entry[data-carried="size"] {
+  visibility: hidden;
+}
+.k2-ui .k2-tcal-mark {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tcal-dot) 11%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tcal-dot) 62%, transparent);
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-hour-day > .k2-tcal-mark {
+  z-index: 4;
+  border-radius: 6px;
+}
+/* A piece that goes on in another row has no edge there: its frame lies outside of what shows. */
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-before] {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  clip-path: inset(0 0 0 2px);
+}
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-after] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  clip-path: inset(0 2px 0 0);
+}
+.k2-ui :is(.k2-tcal-week, .k2-tcal-heads) > .k2-tcal-mark[data-before][data-after] {
+  clip-path: inset(0 2px);
+}
+.k2-ui .k2-tcal-entry[data-drawn] {
+  z-index: 3;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-entry[data-look="bar"][data-drawn] {
+  background: var(--tcal-hover);
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-drawn] {
+  z-index: 4;
+  background: var(--tcal-hover);
+  box-shadow:
+    0 0 0 1px var(--k2-surface),
+    var(--k2-float);
+}
+/* Above everything on the page, so that no edge cuts it off. */
+.k2-ui .k2-tcal-float {
+  position: fixed;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  overflow: hidden;
+  pointer-events: none;
+  will-change: transform;
+}
+.k2-ui .k2-tcal-ghost[data-card] {
+  min-width: 92px;
+  max-width: 250px;
+  padding: 5px 10px 6px 9px;
+  border-radius: 7px;
+  background: var(--tcal-fill);
+  box-shadow: var(--k2-float);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--tcal-ink);
+}
+.k2-ui .k2-tcal-ghost[data-card] > * {
+  display: block;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-ghost[data-card] > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-ghost[data-look="block"] {
+  position: fixed;
+  box-shadow: var(--k2-float);
+}
+.k2-ui .k2-tcal-note {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #1b1e24;
+  font-size: 12px;
+  line-height: 24px;
+  white-space: nowrap;
+  color: #fff;
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-tcal-note,
+  .k2-ui:is(.dark, [data-theme="dark"]) .k2-tcal-note {
+    background: var(--k2-text);
+    color: var(--k2-surface);
+  }
+}
+
+/* The ends of an entry that can be pulled, and the only parts of it that a press begins at. */
+.k2-ui .k2-tcal-entry > .k2-tcal-grip {
+  pointer-events: auto;
+}
+.k2-ui .k2-tcal-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  cursor: ew-resize;
+}
+.k2-ui .k2-tcal-grip[data-grip="start"] {
+  left: 0;
+}
+.k2-ui .k2-tcal-grip[data-grip="end"] {
+  right: 0;
+}
+.k2-ui .k2-tcal-grip::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 3px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--tcal-ink);
+  opacity: 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip {
+  /* Together at most a third of the height, so that taking hold of an entry moves it. Below 30 px there is only the end.
+     Whole px, and one less than the share: an entry lies between them, and the browser counts a px that is only touched. */
+  --tcal-start: clamp(0px, calc((100% - 29.99px) * 999), min(7px, round(down, calc(100% / 6 - 1px), 1px)));
+  inset: 0 0 auto;
+  overflow: hidden;
+  width: auto;
+  height: var(--tcal-start);
+  cursor: ns-resize;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"] {
+  inset: auto 0 0;
+  /* The lowest entries have no end to pull either, because nobody could hit it. */
+  height: max(
+    var(--tcal-start),
+    clamp(0px, calc((29.99px - 100%) * 999), clamp(0px, calc((100% - 14.99px) * 999), min(7px, round(down, calc(100% / 3 - 1px), 1px))))
+  );
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip::after {
+  /* The lowest grip still shows its whole mark. */
+  --tcal-in: min(2px, calc(100% - 3px));
+  inset: var(--tcal-in) auto auto 50%;
+  width: 22px;
+  height: 3px;
+  margin-left: -11px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"]::after {
+  inset: auto auto var(--tcal-in) 50%;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry:hover > .k2-tcal-grip::after {
+    opacity: 0.5;
+  }
+  .k2-ui .k2-tcal-entry > .k2-tcal-grip:hover::after {
+    opacity: 0.95;
+  }
+}
+/* Who works with the keyboard sees them at the focus. */
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-entry[data-look="bar"]:focus-visible > .k2-tcal-grip::after {
+  opacity: 0.5;
+}
+
+.k2-ui .k2-tcal .k2-tcal-plus {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--k2-grip);
+}
+/* It only passes below a pointer that rests, which means the day or the hour there. */
+.k2-ui .k2-tcal-plus[data-passing] {
+  pointer-events: none;
+}
+/* Drawn here and not as an icon of the font, so that it is there with the first movement of the pointer. */
+.k2-ui .k2-tcal-plus::before,
+.k2-ui .k2-tcal-plus::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 11px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+}
+.k2-ui .k2-tcal-plus::after {
+  transform: rotate(90deg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal .k2-tcal-plus:hover {
+    color: var(--k2-blue);
+  }
+}
+
+.k2-ui .k2-tcal-entry[data-menu-open]:not([data-look="line"], [data-look="due"]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-entry[data-menu-open]:is([data-look="line"], [data-look="due"]) {
+  background: var(--k2-secondary);
+}
+
+.k2-ui .k2-tcal-window[data-kind="new"] {
+  width: 340px;
+  padding: 14px;
+}
+.k2-ui .k2-tcal-new-title {
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  outline: 0;
+  background: var(--k2-secondary);
+  font: 400 14px / 20px var(--k2-font);
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-new-title::placeholder {
+  color: var(--k2-subtle);
+  opacity: 1;
+}
+.k2-ui .k2-tcal-new-title:focus {
+  background: var(--k2-surface);
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-new-title {
+    font-size: 16px;
+  }
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-seg {
+  margin-top: 10px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > p {
+  margin: 12px 0 0 2px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > p[data-bad] {
+  color: var(--k2-bad);
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot {
+  align-items: center;
+  gap: 12px;
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > span {
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
+  margin-right: auto;
 }

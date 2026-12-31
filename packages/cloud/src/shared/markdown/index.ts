@@ -35,7 +35,7 @@ const createMarked = (links: LinkStyle, infoBlocks: MarkedExtension, locale?: st
   // Note: katexExtension must come before codeExtension to handle ```math blocks
   marked.use(infoBlocks);
   marked.use(taskListExtension());
-  marked.use(tablesExtension(output === "email"));
+  marked.use(tablesExtension(output === "email", (html) => sanitizeRenderedHtml(html, output)));
   // Plain output keeps marked's own link renderer and renders code blocks as a bare `pre`.
   // Cloud links are calm reference pills and quiet web links from `@k2b/ui`.
   if (links === "widget") marked.use(linksExtension({ internalTarget: "_blank", locale }));
@@ -165,8 +165,8 @@ const sanitizeRenderedHtml = (html: string, output: MarkdownOutput = "cloud"): s
  *
  * Supported features:
  * - GFM (GitHub Flavored Markdown)
- * - Info blocks (:::note, :::info, :::success, :::warning, :::danger), shared
- *   with `MarkdownView` from `@k2b/ui`
+ * - Info blocks (`> [!recipe] Title` with any word, and the older :::note, :::info,
+ *   :::success, :::warning, :::danger), shared with `MarkdownView` from `@k2b/ui`
  * - Task lists with checkboxes
  * - Tables with cell formatting
  * - Styled links and images

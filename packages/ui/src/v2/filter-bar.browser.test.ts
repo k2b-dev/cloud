@@ -271,8 +271,16 @@ test("lookup: a failed load says so, keeps the choice, and “Erneut versuchen�
     await page.getByRole("option", { name: /Antik Weber KG/ }).click();
     expect(new URL(page.url()).searchParams.get("consignor")).toBe("c-1005,c-1004");
     expect(await statements(page)).toEqual(["Einlieferer ist Nachlass Kessler oder Antik Weber KG"]);
+    // the value chosen just now stays in sight as well while the next search is slow, and after it failed
+    const both = [expect.stringContaining("Nachlass Kessler"), expect.stringContaining("Antik Weber KG")];
+    await page.getByRole("searchbox", { name: "Einlieferer suchen" }).fill("berg");
+    await page.locator(".k2-lookup-skel[data-shown]").waitFor();
+    expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(both);
+    await page.evaluate(() => window.__lookup?.fail());
+    await page.getByText("Laden fehlgeschlagen. Die Auswahl bleibt erhalten.").waitFor();
+    expect(await page.locator(".k2-lookup [role=option]").allTextContents()).toEqual(both);
   });
-});
+}, 20_000);
 
 test("keys: Enter opens the editor in its values, Space ticks, Escape returns to the statement, × moves on", async () => {
   await withPage(articles, async (page) => {
@@ -809,7 +817,7 @@ test("a view that fails to update says so and offers to try again", async () => 
     });
     await page.getByRole("button", { name: "Ansicht" }).click();
     await page.getByRole("menuitem", { name: /„Teure Möbel“ aktualisieren/ }).click();
-    await page.getByText("Ansicht nicht gespeichert").waitFor();
+    await page.locator('[data-k2-part="Toast"]').getByText("Ansicht nicht gespeichert").waitFor();
     await page.evaluate(() => {
       window.__failStore = false;
     });
@@ -845,10 +853,9 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
     await page.getByRole("option", { name: /Haus Bergmann/ }).waitFor();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    const focused = () => page.evaluate(() => document.activeElement?.textContent ?? "");
-    expect(await focused()).toContain("Haus Bergmann");
+    await page.locator('[role="option"]:focus', { hasText: "Haus Bergmann" }).waitFor();
     await page.keyboard.press("ArrowUp");
-    expect(await focused()).toContain("Nachlass Kessler");
+    await page.locator('[role="option"]:focus', { hasText: "Nachlass Kessler" }).waitFor();
     await page.keyboard.press("ArrowUp");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("type"))).toBe("search");
   });
@@ -859,11 +866,13 @@ test("lookup: Arrow up from the second entry goes to the first, and from the fir
 /**
  * Opens the calendar of "Von" (0) or "Bis" (1) of the open editor with the keys of a submenu. Keys, not clicks: in
  * WebKit each pointer action right after a popover opened or closed waits up to 1.7 s for Playwright's stable check.
+ * The calendar moves the focus to its chosen day only after the popup has opened, so the helper waits for it: a key
+ * pressed earlier elsewhere in the popup would lose its place to that late focus.
  */
 const openBound = async (page: Page, index: number) => {
   await page.locator(".k2-fpop .k2-fed-bounds .k2-mi").nth(index).focus();
   await page.keyboard.press("ArrowRight");
-  await page.locator(".k2-dpop").waitFor();
+  await page.locator(".k2-dpop .k2-cal-day[data-selected]:focus").waitFor();
 };
 
 /** The time a bound's calendar shows, as `HH:MM` from its hour and minute segments. */

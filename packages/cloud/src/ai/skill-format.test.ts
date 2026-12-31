@@ -3,11 +3,10 @@ import {
   aiSkillLoadTools,
   isAiSkillManualOnly,
   mountAiSkillInstructionLinks,
-  parseAiSkillMarkdown,
-  serializeAiSkillMarkdown,
   validateAiSkillExtraFrontmatter,
   validateAiSkillReferences,
 } from "./skill-format";
+import { parseAiSkillMarkdown, serializeAiSkillMarkdown } from "./skill-markdown";
 
 describe("Agent Skill format", () => {
   test("round-trips required and optional SKILL.md frontmatter", () => {

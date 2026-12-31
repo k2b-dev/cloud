@@ -14,6 +14,9 @@ export const elementFrom = (document: Document, html: string): HTMLElement => {
 /** The widget that drew an element. An equal one takes its place after an edit, and the editor hands that to `destroy`. */
 const drawnBy = new WeakMap<HTMLElement, HtmlWidget>();
 
+/** What a text shows a person beyond words: a link, a file or picture by its address, or a task's box ("[ ]" at `from`). */
+export type DrawnPart = { kind: "link"; url: string; from: number } | { kind: "task"; done: boolean; from: number };
+
 /**
  * A widget that draws itself as a string. The browser turns the string into its element and `connect` adds what the
  * person can do with it; a server writes the same string into the page (`static-view.ts`), so both draw one thing.
@@ -21,6 +24,11 @@ const drawnBy = new WeakMap<HTMLElement, HtmlWidget>();
 export abstract class HtmlWidget extends WidgetType {
   /** One element, beginning with its tag. */
   abstract html(state: EditorState): string;
+
+  /** The links, files and boxes in that element; the widget stands for the source between `from` and `to`. */
+  drawn(_state: EditorState, _from: number, _to: number): DrawnPart[] {
+    return [];
+  }
 
   /** Handlers and state the string cannot carry. */
   protected connect(_element: HTMLElement, _view: EditorView): void {}
@@ -39,23 +47,4 @@ export abstract class HtmlWidget extends WidgetType {
   }
 }
 
-const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'" };
-const VOID = new Set(["br", "hr", "img", "input", "wbr"]);
-
-/**
- * Rewrites the text of HTML this editor wrote itself. `change` gets each run of text as the browser would read it and
- * returns HTML, or `null` to leave it. Text inside an element whose start tag matches `skip` stays as it is.
- */
-export const mapHtmlText = (html: string, skip: RegExp, change: (text: string) => string | null): string => {
-  const open: boolean[] = [];
-  return html.replace(/<(?:"[^"]*"|'[^']*'|[^"'>])*>|[^<]+/g, (token) => {
-    if (token[0] !== "<") {
-      if (open.at(-1)) return token;
-      return change(token.replace(/&(?:amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity]!)) ?? token;
-    }
-    if (token[1] === "/") open.pop();
-    else if (!token.endsWith("/>") && !VOID.has(/^<([a-z\d]*)/i.exec(token)![1]!.toLowerCase()))
-      open.push(open.at(-1) === true || skip.test(token));
-    return token;
-  });
-};
+export { mapHtmlText } from "../../html-text";

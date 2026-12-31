@@ -141,6 +141,7 @@ const INFO_BLOCK_PRINT_CSS = `
 .k2b-notice-card[data-tone="success"] { --notice-tint: #e6f6ee; --notice-ink: #15803d; }
 .k2b-notice-card[data-tone="warning"] { --notice-tint: #fcf2da; --notice-ink: #92400e; }
 .k2b-notice-card[data-tone="danger"] { --notice-tint: #fcebeb; --notice-ink: #b91c1c; }
+.k2b-notice-card[data-tone="important"] { --notice-tint: #f1ecfe; --notice-ink: #6d28d9; }
 .k2b-callout { display: grid; grid-template-columns: 1.25em minmax(0, 1fr); column-gap: .7em; }
 .k2b-callout > * { grid-column: 2; }
 .k2b-callout > .k2b-callout__icon { grid-column: 1; grid-row: 1 / span 2; width: 1.25em; height: 1lh; color: var(--notice-ink); }

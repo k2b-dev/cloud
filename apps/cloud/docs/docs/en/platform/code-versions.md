@@ -179,8 +179,8 @@ Typing filters the loaded rows. Submit the search to look beyond the current
 page by title, author, owner, application ID or version. Open a row to see
 what each access allows and where it applies. When the source location is
 known, the file and line open the corresponding code. Under **Code**, **Changes** compares
-the submission with its review baseline. A reviewer can send the
-version back, reject it or approve it. Sending it back records `changes_requested`. Revocation is a separate action on an
+the submission with its review baseline. A reviewer can request changes,
+reject the version or approve it. Revocation is a separate action on an
 approved version.
 
 `core.code.version.approve`, `core.code.version.reject` and

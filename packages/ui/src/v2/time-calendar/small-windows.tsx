@@ -1,11 +1,13 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
+import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
+import { isInFront, isShown, onceHidden, showInFront } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 import { type DayAnswer, NO_ANSWER } from "./windows";
 
@@ -33,8 +35,20 @@ const GAP = 6;
 /** Something higher than this gets its card at its side. */
 const TALL = 150;
 
-const placeOf = (shown: SmallWindow, anchor: DOMRect, own: { width: number; height: number }) => {
-  const [right, bottom] = [document.documentElement.clientWidth - EDGE, window.innerHeight - EDGE];
+type Own = { width: number; height: number };
+const pageEnd = () => ({ right: document.documentElement.clientWidth - EDGE, bottom: window.innerHeight - EDGE });
+/** The nearest place inside of the page. */
+export const insidePage = ({ left, top }: { left: number; top: number }, own: Own) => {
+  const { right, bottom } = pageEnd();
+  return {
+    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
+    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
+  };
+};
+
+/** Below what it belongs to, else above it, and at the side of something high; always inside of the page. */
+export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x?: number }, anchor: DOMRect, own: Own) => {
+  const { right, bottom } = pageEnd();
   const beside = () => (anchor.right + GAP + own.width <= right ? anchor.right + GAP : anchor.left - GAP - own.width);
   let left = anchor.left;
   let top: number;
@@ -54,33 +68,48 @@ const placeOf = (shown: SmallWindow, anchor: DOMRect, own: { width: number; heig
       left = beside();
     }
   }
-  return {
-    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
-    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
-  };
+  return insidePage({ left, top }, own);
 };
+
+/**
+ * Whether an Escape is for a small window of the calendar. What opened in front of it, such as a question of the page,
+ * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
+ */
+export const isEscapeFor = (event: KeyboardEvent, root: Element): boolean =>
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && isShown(root) && isInFront(root);
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
   const calendar = useCalendar();
   let root!: HTMLDivElement;
   onMount(() => {
-    root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    onCleanup(
+      showInFront(root, () => {
+        enter();
+        place();
+      }),
+    );
     let placed = false;
     const place = () => {
       const anchor = props.shown.anchor() ?? (placed ? undefined : props.shown.pressed);
-      // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
-      if (!anchor) return placed ? undefined : calendar.closeWindow();
+      if (!anchor && !placed) return calendar.closeWindow();
       placed = true;
-      const at = placeOf(props.shown, anchor, { width: root.offsetWidth, height: root.offsetHeight });
+      const own = { width: root.offsetWidth, height: root.offsetHeight };
+      const { left, top } = root.style;
+      // What it belongs to is not drawn any more, because it rolled away or new data took it: the window stays where it was,
+      // but still inside of a page that got smaller.
+      const at = anchor
+        ? placeOf(props.shown, anchor, own)
+        : insidePage({ left: Number.parseFloat(left), top: Number.parseFloat(top) }, own);
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
+    const enter = () => (props.focus?.() ?? root).focus({ preventScroll: true });
     // First, so that a window that finds no place gives it back like any other.
-    (props.focus?.() ?? root).focus({ preventScroll: true });
+    enter();
+    // Before it is placed, so that one that finds no place counts as open when it closes.
+    onCleanup(calendar.followWindow(root, place));
     place();
-    calendar.followWindow(place);
     const grown = new ResizeObserver(place);
     grown.observe(root);
     const stop = new AbortController();
@@ -91,7 +120,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!isEscapeFor(event, root)) return;
       event.preventDefault();
       calendar.closeWindow();
     };
@@ -106,9 +135,9 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
       },
       { capture: true, passive: true, signal: stop.signal },
     );
+    onCleanup(onceHidden(calendar.clock, root, () => calendar.closeWindow()));
     const uncover = calendar.cover(root);
     onCleanup(() => {
-      calendar.followWindow(undefined);
       grown.disconnect();
       stop.abort();
       uncover();
@@ -133,10 +162,11 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
   const calendar = useCalendar();
   let button: HTMLDivElement | undefined;
   // New data can change the entry while its card is open, or take it away.
-  const entry = createMemo((last: Entry) => calendar.index().get(props.shown.entry.id) ?? last, props.shown.entry);
+  const entry = createMemo((last: Entry) => calendar.entry(props.shown.entry.id) ?? last, props.shown.entry);
   const event = () => entry().event;
   const title = () => entry().title || calendar.words().messages.untitled;
-  const opens = () => !event().busy && (calendar.props.onOpen !== undefined || event().href !== undefined);
+  const saving = () => calendar.isMade(entry().id);
+  const opens = () => !event().busy && !saving() && (calendar.props.onOpen !== undefined || event().href !== undefined);
   return (
     <Surface shown={props.shown} label={title()} focus={() => button?.querySelector<HTMLElement>("a, button") ?? undefined}>
       <h4>
@@ -145,6 +175,9 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
       </h4>
       <p>{calendar.words().when(entry())}</p>
       <Show when={event().busy ? entryMessages(calendar.words().locale).onlyBusy : event().lines?.[0]}>{(line) => <p>{line()}</p>}</Show>
+      <Show when={saving()}>
+        <p role="status">{entryMessages(calendar.words().locale).saving}</p>
+      </Show>
       <Show when={opens()}>
         <div ref={button} class="k2-tcal-window-foot" data-opens={entry().id}>
           <Button href={event().href}>{calendar.words().messages.open}</Button>
@@ -211,7 +244,7 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
       .then(
         (events) => {
           if (mine.signal.aborted) return;
-          setSaid({ call, events: new Map(events.map((event) => [event.id, event])) });
+          setSaid({ call, day, events: new Map(events.map((event) => [event.id, event])) });
           setState("ready");
         },
         () => !mine.signal.aborted && setState("failed"),
@@ -232,7 +265,8 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const rest = createMemo(() => {
     const more = new Map<string, Entry>();
     for (const [id, event] of said().events) {
-      if (given().has(id) || taken().has(id)) continue;
+      // One that was moved out of a list stands in the calendar already.
+      if (given().has(id) || taken().has(id) || calendar.changed().has(id)) continue;
       const entry = readEntry(calendar.changedRest().get(id) ?? event, calendar.zone());
       if (entry && isHere(entry)) more.set(id, entry);
     }
@@ -242,7 +276,10 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const entries = createMemo(() => {
     const known = calendar.index().day(day);
     const more = [...rest().values()];
-    return more.length > 0 ? [...known, ...more].sort(entryOrder(calendar.words().locale)) : known;
+    if (more.length === 0) return known;
+    // A new entry gives way to the application's own event for it, which the answer can hold before `events` does.
+    const isThere = (entry: Entry) => calendar.isMade(entry.id) && more.some((one) => isSameEntry(entry, one));
+    return [...known.filter((entry) => !isThere(entry)), ...more].sort(entryOrder(calendar.words().locale));
   });
   onMount(() => calendar.lend({ said, rest }));
   onCleanup(() => calendar.lend(undefined));
@@ -280,8 +317,18 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
             );
           }}
         </For>
-        <Show when={state() === "ready" && entries().length === 0 && !missing()}>
-          <p>{entryMessages(calendar.words().locale).noEvents}</p>
+        <Show
+          when={omitted() > 0 && said() === NO_ANSWER}
+          fallback={
+            <Show when={state() === "ready" && entries().length === 0 && !missing()}>
+              <p>{entryMessages(calendar.words().locale).noEvents}</p>
+            </Show>
+          }
+        >
+          {/* Without `loadDay` nobody can say which ones they are, only that they are there. */}
+          <Show when={!calendar.props.loadDay}>
+            <p>{t().more({ count: omitted() })}</p>
+          </Show>
         </Show>
       </div>
       <Show when={state() === "loading" || (missing() && calendar.loading() === "loading")}>
@@ -303,8 +350,25 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 export const SmallWindows = () => {
   const calendar = useCalendar();
   const close = () => calendar.closeWindow();
-  // Another picture or another step: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step], close, { defer: true }));
+  // Someone chose another step: what it belonged to is gone. Another size, other hours or another first day of the week can
+  // lead to another picture as well, but its event and its day are still there, so it stays and finds them in that one.
+  createEffect(on(calendar.chosen, close, { defer: true }));
+  let cancel = () => {};
+  createEffect(
+    on(
+      [calendar.handle, calendar.picture, calendar.from, calendar.size],
+      () => {
+        calendar.placeWindow();
+        cancel();
+        // The view may draw what comes into the picture a frame later.
+        cancel = calendar.clock.frame(() => {
+          cancel = calendar.clock.frame(calendar.placeWindow);
+        });
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => cancel());
   // One that opened while the picture still rolls goes along; a new movement closes it.
   createEffect(() => {
     if (calendar.window()) onCleanup(calendar.closeOnRoll(close));
@@ -312,9 +376,9 @@ export const SmallWindows = () => {
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
   // Not deferred: `on` would then not know at the first change what stood there before.
   createEffect(
-    on(calendar.index, (index, before) => {
+    on(calendar.index, (_index, before) => {
       const shown = untrack(calendar.window);
-      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) close();
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) close();
       else calendar.placeWindow();
     }),
   );

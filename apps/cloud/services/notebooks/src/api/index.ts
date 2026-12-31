@@ -52,10 +52,12 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
+import { AnnotationProjectionSchema } from "@/lib/annotation-contracts";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "@/lib/document-session";
 import { linkExcerpt } from "@/lib/link-excerpt";
 import { isNoteCover, isSingleEmoji, NOTE_ICON_MAX_LENGTH, parseNoteIcon } from "@/lib/note-appearance";
 import { NOTE_DELETE_ADMIN_ONLY, NOTE_DELETE_PERMISSIONS, NOTE_LOCK_ADMIN_ONLY } from "@/lib/note-delete-permission";
+import { LINKED_NOTES_MAX } from "@/lib/note-insights";
 import { NOTE_PATH_MAX_LENGTH, NOTE_PATH_MAX_SEGMENTS } from "@/lib/note-path";
 import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "@/lib/notes-list";
 import { PAGE_TEMPLATE_LIMIT, PAGE_TEMPLATE_NAME_MAX_LENGTH } from "@/lib/page-templates";
@@ -72,12 +74,15 @@ import {
 } from "@/lib/table-actions";
 import { isTablerName } from "@/lib/tabler-signs";
 import { readAdminActivity } from "../admin-activity";
+import { editorText } from "../frontend/[id]/_components/editor/note-preview";
 import { type NotebookMinimum, notebookPermissionMiddleware } from "../permissions";
 import { notebooksService, reindexRuntime } from "../service";
 import { NOTEBOOK_RESOURCE_TYPE, NOTEBOOKS_APP_ID } from "../service/access";
 import { InvalidActivityCursorError, NOTEBOOK_ACTIVITY_ACTIONS } from "../service/activity";
+import * as annotations from "../service/annotations";
 import { loadBookBlockPreview } from "../service/book";
 import { loadBookRoute } from "../service/book-route";
+import { readEarlyBlocks } from "../service/first-view";
 import { localizeNotebookSnapshotField, notebookServiceMessages } from "../service/messages";
 import type { NotePathCandidate, NotePathProblem } from "../service/note-paths";
 import { notePdfPhaseMs, renderNotePdf } from "../service/note-pdf";
@@ -543,6 +548,8 @@ const BacklinkSchema = z.object({
   notebookId: ResourceShortIdSchema,
   notebookName: z.string(),
   updatedAt: z.string(),
+  icon: z.string().nullable().optional().describe("The note's symbol"),
+  sentence: z.string().nullable().optional().describe("In a page of backlinks: the words around the link, or null where it stands alone"),
   notebookTotal: z.number().int().nonnegative().optional().describe("In a page of backlinks: the backlinks from this notebook"),
 });
 
@@ -663,12 +670,54 @@ const TocItemSchema = z.object({
   tasks: TaskProgressSchema.optional(),
   /** A fingerprint of the text directly under the heading: equal text, equal digest. */
   digest: z.string().optional(),
+  title: z.boolean().optional().describe("This heading is the note's title: its first line, a heading of the highest level"),
+  /** The heading's place in Book's page. */
+  anchor: z.string().optional(),
 });
 
 const NamedBlockSummarySchema = z.object({
   name: z.string(),
   type: z.enum(["table", "list", "data", "section", "unknown"]),
   line: z.number().int(),
+});
+
+const NoteHeadActorSchema = NotebookActivitySchema.shape.actor.nullable();
+const NoteHeadSchema = z.object({
+  noteId: ResourceShortIdSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  noteAuthors: z.object({ createdBy: NoteHeadActorSchema, lastEditedBy: NoteHeadActorSchema }),
+  initialActivity: z
+    .object({
+      data: z.array(
+        NotebookActivitySchema.pick({ id: true, actor: true, action: true, metadata: true, occurrenceCount: true, lastOccurredAt: true }),
+      ),
+      nextCursor: z.string().nullable(),
+    })
+    .nullable(),
+  tocItems: z.array(TocItemSchema),
+  titled: z.boolean().describe("The note begins with its title"),
+  ownContents: z.boolean().describe("The text draws its own contents"),
+  tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
+  words: z.number().int().nonnegative(),
+  fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
+  attachments: z.array(AttachmentSchema),
+  backlinks: z.array(BacklinkSchema),
+  /** All readable backlinks; `backlinks` holds the first page of them. */
+  backlinksTotal: z.number().int().nonnegative(),
+  linkedIds: z.array(ResourceShortIdSchema).describe("The notes the text names, also those the reader cannot open"),
+  outgoing: z.array(BacklinkSchema),
+  versions: z
+    .object({
+      items: z.array(NoteVersionSchema.pick({ id: true, createdAt: true, contributors: true })),
+      total: z.number().int().nonnegative(),
+    })
+    .nullable()
+    .describe("The newest versions, for those who may write"),
+  yesterday: z
+    .union([z.array(z.object({ id: z.string(), digest: z.string() })), z.literal("failed")])
+    .nullable()
+    .describe("The sections of the newest version older than a day"),
 });
 
 const EditableNoteRouteStateSchema = z.object({
@@ -684,15 +733,6 @@ const EditableNoteRouteStateSchema = z.object({
     parentId: ResourceShortIdSchema.nullable(),
   }),
   detail: z.object({
-    initialActivity: z
-      .object({
-        data: z.array(
-          NotebookActivitySchema.pick({ id: true, actor: true, action: true, metadata: true, occurrenceCount: true, lastOccurredAt: true }),
-        ),
-        nextCursor: z.string().nullable(),
-      })
-      .nullable()
-      .optional(),
     noteId: ResourceShortIdSchema,
     noteTitle: z.string(),
     contentMd: z.string().nullable(),
@@ -701,19 +741,23 @@ const EditableNoteRouteStateSchema = z.object({
     lockedAt: z.string().nullable(),
     historyIncomplete: z.boolean(),
     isLocked: z.boolean(),
-    tocItems: z.array(TocItemSchema),
-    taskProgress: TaskProgressSchema,
-    attachments: z.array(AttachmentSchema),
-    backlinks: z.array(BacklinkSchema),
-    /** All readable backlinks; `backlinks` holds the first page of them. */
-    backlinksTotal: z.number().int().nonnegative(),
+    tags: z.array(z.string()),
     namedBlocks: z.array(NamedBlockSummarySchema),
+    head: NoteHeadSchema.describe("What stands under the title: last change, links, files, tasks and contents"),
   }),
 });
 
 const RouteStateQuerySchema = z.object({
   href: z.string().min(1).max(500),
+  draw: z
+    .enum(["top", "whole", "headings"])
+    .optional()
+    .describe(
+      "Draws the blocks of the note's first screen, or of the whole note when it opens further down, with the places of its headings when it opens at one; omitted, it draws none",
+    ),
 });
+/** The open note stays until the next one is complete, so its blocks may take longer than those of a page that is still empty. */
+const NEXT_NOTE_BLOCKS_WAIT_MS = 3_000;
 
 const BookSnapshotSchema = z.object({
   href: z.string(),
@@ -727,6 +771,7 @@ const BookSnapshotSchema = z.object({
   locked: z.boolean(),
   historyIncomplete: z.boolean(),
   cursor: z.string().nullable(),
+  head: NoteHeadSchema.nullable().describe("What stands under the title of the open note"),
 });
 // Same request envelope budget as a collaboration sync payload. Preview never
 // persists the draft; query block/row work is further bounded by its parser.
@@ -751,7 +796,18 @@ const BlockPreviewSchema = z.object({
 const RouteStateResponseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("ok"),
-    state: EditableNoteRouteStateSchema,
+    state: EditableNoteRouteStateSchema.extend({
+      firstView: z.object({
+        early: z
+          .object({
+            blocks: BlockPreviewSchema.nullable(),
+            complete: z.boolean(),
+            imageSizes: z.record(z.string(), z.object({ width: z.number(), height: z.number() })),
+          })
+          .nullable(),
+        annotations: AnnotationProjectionSchema.extend({ text: z.string().optional() }).nullable(),
+      }),
+    }),
   }),
   z.object({
     kind: z.literal("fallback"),
@@ -795,6 +851,15 @@ const ListNotesQuerySchema = z.object({
 const BacklinksQuerySchema = z.object({
   ...PaginationQuerySchema.shape,
   q: z.string().max(200).optional().describe("Part of a title: only the linking notes whose title contains it, in any case"),
+});
+
+const LinkedNotesQuerySchema = z.object({
+  ids: z
+    .string()
+    .max(LINKED_NOTES_MAX * 7)
+    .transform((ids) => ids.split(","))
+    .pipe(z.array(ResourceShortIdSchema).max(LINKED_NOTES_MAX))
+    .describe("Comma-separated note ids, as the text names them in `note://<id>`"),
 });
 
 const VersionBeforeQuerySchema = z.object({
@@ -1824,6 +1889,7 @@ const app = new Hono<AuthContext>()
         permissions: c.get("notebookPermissions"),
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
+        requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
         userId: actor.data.id,
         bypassAccess: hasRole(actor.data, "admin"),
         locale: getLocale(c),
@@ -1912,16 +1978,57 @@ const app = new Hono<AuthContext>()
       const { notebook, permission, error } = await checkNotebookAccess(c, c.req.param("id")!);
       if (error) return error;
 
+      const requestId = c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID();
+      const { href, draw } = c.req.valid("query");
+      const bypassAccess = hasRole(user, "admin");
+      const locale = getLocale(c);
+      const permissions = c.get("notebookPermissions");
+      const signal = c.req.raw.signal;
       const data = await loadEditableNoteRouteData({
-        requestId: c.req.header("x-request-id")?.slice(0, 200) ?? crypto.randomUUID(),
+        requestId,
         notebookId: notebook!.id,
         notebookShortId: notebook!.shortId,
-        href: c.req.valid("query").href,
+        href,
         origin: new URL(c.req.url).origin,
         canWrite: permission === "write" || permission === "admin",
         defaultPresentationMode: notebook!.defaultPresentationMode,
         userId: user.id,
-        bypassAccess: hasRole(user, "admin"),
+        bypassAccess,
+        readFirstView: async (note) => {
+          const admitted = await permissions.context.require(permissions.rule, notebook!.id, "read");
+          if (!admitted.ok) return { early: null, annotations: null };
+          const [early, comments] = await Promise.all([
+            draw
+              ? readEarlyBlocks({
+                  proof: admitted.data,
+                  rule: permissions.rule,
+                  notebookId: notebook!.id,
+                  notebookShortId: notebook!.shortId,
+                  noteId: note.id,
+                  noteShortId: note.shortId,
+                  userId: user.id,
+                  locale,
+                  text: editorText(note.contentMd ?? "", false),
+                  part: draw,
+                  waitMs: NEXT_NOTE_BLOCKS_WAIT_MS,
+                  linkMode: "write",
+                  bypassAccess,
+                  geoCaller: { cookie: c.req.header("Cookie"), authorization: c.req.header("Authorization"), locale, signal },
+                })
+              : null,
+            // Comments that cannot be read now are read by the editor, which says so if it fails.
+            annotations
+              .list(
+                note.shortId,
+                {},
+                { permissions, actor: c.get("actor"), accessSubject: c.get("accessSubject"), locale, requestId, signal },
+              )
+              .catch(() => null),
+          ]);
+          if (!comments?.ok) return { early, annotations: null };
+          const { text, ...projection } = comments.data;
+          return { early, annotations: { ...projection, text: text === note.contentMd ? undefined : text } };
+        },
       });
 
       return respond(c, ok(data));
@@ -3559,6 +3666,45 @@ const app = new Hono<AuthContext>()
       });
 
       return respond(c, ok({ data: page.items, pagination: createPagination(pagination, page.total) }));
+    },
+  )
+
+  // The notes a text names while it is written, for the links under its title
+  .get(
+    "/:id/notes/:noteId/links",
+    describeRoute({
+      tags: ["Notebooks"],
+      summary: "Look up linked notes",
+      description:
+        "The notes among `ids` that the reader can open, newest change first, without this note itself. The open note asks when its text names a note it did not name before. Filtered by access on the linked note's notebook.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(z.array(BacklinkSchema), "Linked notes"),
+        400: jsonResponse(ErrorResponseSchema, "Invalid ids"),
+        403: jsonResponse(ErrorResponseSchema, "Access denied"),
+        404: jsonResponse(ErrorResponseSchema, "Note or notebook not found"),
+      },
+    }),
+    v("query", LinkedNotesQuerySchema),
+    async (c) => {
+      const { notebook, error } = await checkNotebookAccess(c, c.req.param("id")!);
+      if (error) return error;
+      const noteCheck = await requireNoteInNotebook(notebook!.id, c.req.param("noteId")!, getLocale(c));
+      if (!noteCheck.ok) return respond(c, noteCheck);
+
+      const subject = getNotebookAccessSubject(c);
+      const binding = getCollectionNotebookBinding(subject, getLocale(c));
+      if (!binding.ok) return respond(c, binding);
+      const linked = await notebooksService.note.outgoingLinks.list({
+        noteId: noteCheck.data.id,
+        shortIds: c.req.valid("query").ids,
+        userId: subject.userId,
+        serviceAccountId: subject.serviceAccountId,
+        boundNotebookId: binding.data,
+        bypassAccess: Boolean(subject.user && hasRole(subject.user, "admin")),
+        limit: LINKED_NOTES_MAX,
+      });
+      return respond(c, ok(linked));
     },
   )
 

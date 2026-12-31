@@ -17,16 +17,18 @@ test("each failure has a sentence of its own, in both languages", () => {
     "cannot-encode",
     "invalid-state",
     "font-missing",
+    "not-loaded",
     "unknown",
   ];
   const texts = ["en", "de"].flatMap((locale) => codes.map((code) => openingText(messagesFor(locale), code)));
-  expect(new Set(texts).size).toBe(18);
+  expect(new Set(texts).size).toBe(20);
   for (const text of texts) {
     expect(text).toMatch(/^\p{Lu}.* .*\.$/u);
     for (const code of codes) if (code.includes("-")) expect(text).not.toContain(code);
   }
-  const { saveTooLarge } = messagesFor("en");
-  expect(savingText(messagesFor("en"), "too-large")).toBe(saveTooLarge);
+  const t = messagesFor("en");
+  expect(savingText(t, "too-large", true)).toBe(t.saveTooLarge);
+  expect([true, false].map((isSave) => savingText(t, "cannot-encode", isSave))).toEqual([t.cannotEncode, t.cannotExport]);
 });
 
 test("a shape always keeps a color: when a person takes away the last one, it goes over to the other part", () => {

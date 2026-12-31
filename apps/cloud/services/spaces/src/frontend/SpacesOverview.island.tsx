@@ -36,6 +36,7 @@ import { type GroupKey, groupWork, nowIndex, type WorkEntry } from "./my-work-gr
 import { overviewMessages } from "./overview-messages";
 import { avatarOf, toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
 import { createSpaceCommands } from "./space-commands";
+import { workMessages } from "./work-messages";
 
 type ActivityItem = {
   id: string;
@@ -82,6 +83,7 @@ export default function SpacesOverview(props: Props) {
   createSpaceCommands({ dateConfig: props.dateConfig });
   const locale = useLocale();
   const t = () => overviewMessages.resolve([locale()]).t;
+  const words = () => workMessages.resolve([locale()]).t;
   const toast = useToast();
   const [view, setView] = createSignal<OverviewView>(props.initialView);
   const [initialActivityError, setInitialActivityError] = createSignal(props.initialActivityError);
@@ -100,7 +102,7 @@ export default function SpacesOverview(props: Props) {
           ? { view: next, kinds: "work" as const, day: "true" as const }
           : { view: next, kinds: "work" as const, offset: String(cursor) };
       const response = await apiClient.overview.work.$get({ query }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(await readResponseError(response, t().workLoadFailed));
+      if (!response.ok) throw new Error(await readResponseError(response, words().workLoadFailed));
       return toWorkPage(await response.json());
     },
     getNextCursor: (page) => page.nextOffset,
@@ -255,8 +257,9 @@ export default function SpacesOverview(props: Props) {
     );
   });
 
-  const viewLabel = (id: OverviewView) => (id === "mine" ? t().forMe : id === "today" ? t().today : t().upcomingView);
-  const emptyText = () => (view() === "mine" ? t().nothingAssigned : view() === "today" ? t().nothingToday : t().nothingUpcoming);
+  const viewLabel = (id: OverviewView) => (id === "mine" ? words().forMe : id === "today" ? words().today : t().upcomingView);
+  const emptyText = () =>
+    view() === "mine" ? words().nothingAssigned : view() === "today" ? words().nothingToday : words().nothingUpcoming;
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
 
   // ── the list ──
@@ -398,7 +401,7 @@ export default function SpacesOverview(props: Props) {
     return [holder ? taskText.onIt({ name: holder }) : "", item.status, (item.tags ?? []).join(", ")].filter(Boolean).join(" · ");
   };
   const groupLabel = (key: GroupKey) =>
-    key === "overdue" ? t().overdueGroup : key === "today" ? t().today : key === "week" ? t().thisWeek : t().later;
+    key === "overdue" ? t().overdueGroup : key === "today" ? words().today : key === "week" ? t().thisWeek : t().later;
   const people = (item: WorkRow) => {
     const known = item.people ?? [];
     // Avatar.Stack counts "+n" from the list it gets: the people the server did not send stand in by count only.
@@ -448,7 +451,10 @@ export default function SpacesOverview(props: Props) {
     const { actor, item, space, metadata } = entry;
     const labels: Record<string, string> = actionLabels();
     // an entry of a kind this version no longer records still says what it is about
-    const label = Object.hasOwn(labels, entry.action) ? labels[entry.action]! : t().activityUpdatedTask;
+    const removed: Record<string, string> = { series: t().activityDeletedSeries, following: t().activityDeletedFollowing };
+    const label =
+      (entry.action === "event.deleted" && removed[String(metadata.removed)]) ||
+      (Object.hasOwn(labels, entry.action) ? labels[entry.action]! : t().activityUpdatedTask);
     const title = entry.action.startsWith("space.") ? space.name : (item?.title ?? String(metadata.itemTitle ?? space.name));
     const from = typeof metadata.fromName === "string" ? metadata.fromName : t().activityFormerHolder;
     // Split only the catalog template. Names can contain any of its words or placeholders.
@@ -479,7 +485,7 @@ export default function SpacesOverview(props: Props) {
         <Bar
           start={
             <Tabs
-              label={t().workView}
+              label={words().workView}
               items={VIEWS.map((id) => ({
                 label: viewLabel(id),
                 count: number(counts()[id]),
@@ -527,13 +533,13 @@ export default function SpacesOverview(props: Props) {
                         </For>
                       }
                     >
-                      <Failed text={`${t().workLoadFailed}.`} onRetry={retryWork} />
+                      <Failed text={`${words().workLoadFailed}.`} onRetry={retryWork} />
                     </Show>
                   }
                 >
                   <Show when={workReadFailed()}>
-                    <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: retryWork }]}>
-                      {t().workLoadFailed}
+                    <Notice tone="bad" actions={[{ label: words().retry, icon: "refresh", onClick: retryWork }]}>
+                      {words().workLoadFailed}
                     </Notice>
                   </Show>
                   <Show
@@ -690,8 +696,8 @@ export default function SpacesOverview(props: Props) {
                     </For>
                     {/* the work's end: how much of the count it shows, and the next page */}
                     <Show when={workPageFailed()}>
-                      <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}>
-                        {t().workLoadFailed}
+                      <Notice tone="bad" actions={[{ label: words().retry, icon: "refresh", onClick: () => void loadMoreWork() }]}>
+                        {words().workLoadFailed}
                       </Notice>
                     </Show>
                     <Show when={work.loadingMore()}>
@@ -743,7 +749,7 @@ export default function SpacesOverview(props: Props) {
                   >
                     <Show when={activityReadError()}>
                       {(message) => (
-                        <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: reloadActivity }]}>
+                        <Notice tone="bad" actions={[{ label: words().retry, icon: "refresh", onClick: reloadActivity }]}>
                           {`${t().couldNotLoadActivity}: ${message()}`}
                         </Notice>
                       )}
@@ -752,7 +758,7 @@ export default function SpacesOverview(props: Props) {
                       <Digest timeline label={t().activity} activity={activityItems().map(activityEntry)} />
                     </div>
                     <Show when={activityPageFailed()}>
-                      <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
+                      <Notice tone="bad" actions={[{ label: words().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
                         {t().couldNotLoadActivity}
                       </Notice>
                     </Show>

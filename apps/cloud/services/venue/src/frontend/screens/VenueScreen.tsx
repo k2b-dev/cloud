@@ -220,7 +220,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
     const shown = selection();
     if (shown?.kind === "slot" && selectedShiftId() !== shown.eventId) selectShift(shown.eventId);
     await actions.run([assignmentActionKey(assignment)], async (signal) => {
-      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, failure);
+      await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, failure, t().changeUnclear);
       await reconcileDashboard(success);
     });
     if (!disposed && shown && !selection()) clearSelection();
@@ -505,7 +505,7 @@ export default function VenueScreen(props: VenueWorkspaceProps) {
                     title: words().shiftColumn,
                     width: { min: 180, default: 240 },
                     mark: mineMark,
-                    cell: (shift) => <Text weight="strong">{assignmentTitle(shift)}</Text>,
+                    cell: (shift) => assignmentTitle(shift),
                   },
                   {
                     title: words().whenColumn,

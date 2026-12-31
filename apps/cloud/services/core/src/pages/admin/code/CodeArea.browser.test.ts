@@ -302,19 +302,20 @@ test("a failed reply keeps its text with Try again, and only the author deletes"
 test("requesting changes asks for a text that names who gets it, keeps the draft, and sends the outcome", async () => {
   await goto(review);
   await settled(page);
-  await button("Zurückgeben …").click();
+  await button("Änderungen anfordern …").click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText("Lea Muster kann nachbessern und eine neue Version einreichen.", { exact: false }).waitFor();
+  await dialog.getByText("Lea Muster bekommt deine Nachricht.", { exact: false }).waitFor();
   await dialog.getByText("3 Kommentare am Code gehen mit.").waitFor();
-  for (const name of ["Ablehnen", "Zurückgeben"]) expect(await dialog.getByRole("radio", { name, exact: true }).count()).toBe(1);
-  await dialog.getByRole("button", { name: "Zurückgeben" }).click();
-  await dialog.getByText("Gib eine Nachricht ein.").waitFor();
+  for (const name of ["Ablehnen …", "Änderungen anfordern …"])
+    expect(await dialog.getByRole("radio", { name, exact: true }).count()).toBe(1);
+  await dialog.getByRole("button", { name: "Änderungen anfordern" }).click();
+  await dialog.getByText("Schreib kurz, was sich ändern soll.").waitFor();
   expect(fixture.requests).toEqual([]);
   await dialog.getByRole("textbox").fill("Bitte nur Rückrufwünsche.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
-  await button("Zurückgeben …").click();
+  await button("Änderungen anfordern …").click();
   expect(await page.getByRole("dialog").getByRole("textbox").inputValue()).toBe("Bitte nur Rückrufwünsche.");
-  await page.getByRole("dialog").getByRole("button", { name: "Zurückgeben" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Änderungen anfordern" }).click();
   await reload();
   await main().getByText("Jana Probe hat Änderungen an Version 3 angefordert.").waitFor();
   expect(fixture.requests).toEqual([
@@ -337,9 +338,9 @@ test("a refused decision keeps the dialog with its text; approving sends the bin
   await goto(`${review}&state=dialogfail`);
   await button("Ablehnen …").click();
   const dialog = page.getByRole("dialog");
-  expect(await dialog.getByRole("radio", { name: "Ablehnen", exact: true }).isChecked()).toBe(true);
+  expect(await dialog.getByRole("radio", { name: "Ablehnen …", exact: true }).isChecked()).toBe(true);
   await dialog.getByRole("textbox").fill("Nicht bei uns.");
-  await dialog.getByRole("button", { name: "Ablehnen" }).click();
+  await dialog.getByRole("button", { name: "Version 3 ablehnen" }).click();
   await dialog.getByText("Nicht entschieden. Dein Text bleibt hier.", { exact: false }).waitFor();
   expect(await dialog.getByRole("textbox").inputValue()).toBe("Nicht bei uns.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
@@ -414,7 +415,7 @@ test("a review opens as its own page on the phone, with the way back to the list
   expect(await back.getAttribute("href")).toBe("/admin/code?sec=approvals");
   // The decisions stand at the review's foot on the phone too (mockup code-admin v13): both, the approve once on the page.
   const deck = main().locator(".ca-deck");
-  await deck.getByRole("button", { name: "Zurückgeben …", exact: true }).waitFor();
+  await deck.getByRole("button", { name: "Änderungen anfordern …", exact: true }).waitFor();
   expect(await main().getByRole("button", { name: "Version 3 freigeben" }).filter({ visible: true }).count()).toBe(1);
   await deck.getByRole("button", { name: "Version 3 freigeben" }).waitFor();
   await back.click();
@@ -479,7 +480,7 @@ test("a policy change names what changes and what pauses before saving, and save
   await main().getByText("3 Automationen werden pausiert, bis du ihre Version freigibst:", { exact: false }).waitFor();
   await main().getByText("vorher Admin gibt frei", { exact: true }).waitFor();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const update = fixture.requests.find((request) => request.path === "policy/update");
   expect(update?.body).toMatchObject({ revision: 7, definition: { preset: "custom" } });
   expect(JSON.stringify(update?.body)).toContain('{"groupId":null,"row":"silent_shared","value":"automatic"}');
@@ -491,7 +492,7 @@ test("a concurrent policy change keeps my change and rechecks it on the newer re
   await main().getByText("Ein anderer Admin hat die Richtlinie inzwischen geändert.").waitFor();
   await button("Meine Änderung neu prüfen").click();
   await button("Speichern und 3 pausieren").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   const saved = JSON.stringify(fixture.requests.find((request) => request.path === "policy/update")?.body);
   expect(saved).toContain('"revision":9');
   expect(saved).toContain('{"groupId":null,"row":"internet","value":"automatic"}');
@@ -503,7 +504,7 @@ test("a refused policy save keeps the change; a lost answer only offers Check st
   await button("Speichern und 3 pausieren").click();
   await main().getByText("Cloud hat die Änderung abgelehnt.").waitFor();
   await button("Erneut speichern").click();
-  await page.getByText("Gespeichert.").waitFor();
+  await page.locator('[data-k2-part="Toast"]').getByText("Gespeichert.").waitFor();
   await goto("sec=policy&state=lost");
   await allowSharedWithoutAsking();
   await button("Speichern und 3 pausieren").click();

@@ -88,6 +88,21 @@ test("Filesv2 integration shards cover each gated file once and leave ordinary s
   const ordinary = (await listTestFiles(cwd)).filter((file) => file.startsWith("src/") && !listed.includes(file));
   expect(ordinary.length).toBeGreaterThan(0);
   expect(ordinary).toContain("src/frontend/Search.browser.test.ts");
+  // CI runs the parts instead of `test`: together they pick each file of its two commands exactly once.
+  const { scripts } = z.object({ scripts: z.record(z.string(), z.string()) }).parse(await Bun.file(join(cwd, "package.json")).json());
+  const files = await listTestFiles(cwd);
+  const picked = (script: string): string[] =>
+    script.split(" && ").flatMap((part) => {
+      const args = [...part.replaceAll("=", " ").matchAll(/'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2]!);
+      const ignores = args.flatMap((arg, i) => (arg === "--path-ignore-patterns" ? [new Bun.Glob(args[i + 1]!)] : []));
+      const folder = args.at(-1)!.slice(2);
+      // Bun prunes a folder that matches an ignore pattern, with everything in it.
+      const ignored = (file: string) =>
+        file.split("/").some((_, i, names) => ignores.some((glob) => glob.match(names.slice(0, i + 1).join("/"))));
+      return files.filter((file) => file.startsWith(`${folder}/`) && !ignored(file));
+    });
+  const parts = Object.keys(scripts).filter((script) => script.startsWith("test:part:"));
+  expect(parts.flatMap((part) => picked(scripts[part]!)).toSorted()).toEqual(picked(scripts.test!).toSorted());
 });
 
 describe("root test orchestration", () => {
@@ -678,7 +693,9 @@ for (const mode of ["unit", "webkit", "integration"] as const) {
       // WebKit's measured p95 slowdown is 1.61x; reserve its full 2-minute warm-up:
       // 11 min * 1.61 + 2 min < the unchanged 20-minute execution budget (#1998).
       const targetMinutes = mode === "webkit" ? options.maxMinutes! * 0.55 : 15;
-      expect(shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights, rank), 0)).toBeLessThanOrEqual(targetMinutes * 60);
+      const seconds = shard.reduce((sum, suite) => sum + suiteWeight(suite.name, weights, rank), 0);
+      // Weights have tenths. Their sum in file order can end a last digit above a plan of exactly the limit.
+      expect(Math.round(seconds * 10) / 10).toBeLessThanOrEqual(targetMinutes * 60);
     }
     if (mode === "unit") {
       // One suite as large as the target fills a shard alone and leaves no room for a slow night: @k2b/ui rest was

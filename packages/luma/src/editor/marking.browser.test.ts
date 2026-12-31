@@ -414,16 +414,16 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("s");
     await drag(page, [0.1, 0.1], [0.3, 0.3]);
     await drag(page, [0.6, 0.6], [0.9, 0.9]);
-    const notice = page.getByText("Hidden marks are not saved.");
+    const notice = page.getByText("Hidden marks are not exported.");
     expect(await notice.count()).toBe(0);
     await button(page, "Hide Rectangle 1").click();
     await shows(page, [60, 60, 90, 90]);
-    // It stands above the button that saves, and in short beside the name in every other area.
+    // It stands in short beside the name, where "Save" is, and above the button that exports as well.
     const note = page.locator(".luma-facts").getByText("Without hidden marks");
     for (const key of ["1", "2", "3", "4"]) {
       await page.keyboard.press(key);
-      await (key === "4" ? notice : note).waitFor();
-      expect(await page.getByText(/hidden marks/i).count()).toBe(1);
+      await note.waitFor();
+      expect([key, await notice.count()]).toEqual([key, key === "4" ? 1 : 0]);
     }
     await page.keyboard.press("3");
     await save(page);
@@ -1056,7 +1056,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("Enter");
     await page.getByRole("menuitemradio", { name: "Rectangle", exact: true }).waitFor();
     for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowDown");
-    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Star");
+    await page.locator('[role="menuitemradio"]:focus', { hasText: "Star" }).waitFor();
     await page.keyboard.press("Enter");
     await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
     expect(await tool.textContent()).toContain("Star, chosen");
@@ -1476,7 +1476,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
     const { page, errors } = await open({}, { place: "dialog" });
     const editor = page.locator(".luma-editor");
-    const question = page.getByRole("alertdialog");
+    const question = page.getByRole("dialog", { name: "Save changes?" });
     const field = page.getByRole("textbox", { name: "Text on the picture" });
     await page.keyboard.press("s");
     await drag(page, [0.2, 0.2], [0.6, 0.6]);

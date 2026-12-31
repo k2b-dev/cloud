@@ -92,6 +92,11 @@ type ButtonBase = {
   flush?: boolean;
   /** Digits of one width, where the words name a day or a number that changes while the button shows: it keeps its width. */
   evenDigits?: boolean;
+  /**
+   * The other words the button can show, such as "Create channel" and "Try again" on a dialog's "Start chat": the button
+   * is as wide as the longest from the first paint, so new words move nothing beside it.
+   */
+  reserve?: readonly string[];
   /** The deed cannot be taken now: dimmed, and pressed no time; say why in the sentence beside it, or in `reason`. */
   disabled?: boolean;
   /**
@@ -109,12 +114,6 @@ type ButtonBase = {
    * app says what came of the deed (a toast, a notice, the next page).
    */
   busy?: boolean;
-  /**
-   * The other words the button can show, such as "Reject" while it says "Send back" because it names what a choice above
-   * does: it is as wide as the longer of the two from the first paint, so new words move nothing beside it. Of more than
-   * two, pass the longest. Only the words shown are its name.
-   */
-  reserve?: string;
   /**
    * A toggle and whether it is on, such as a favourite star or "reply to all": `true` shows its symbol and words in
    * the colour of pressed and says "pressed" to assistive technology; `false` is a toggle that is off. Without it the
@@ -406,7 +405,11 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`} data-other={props.reserve}>
+          <span
+            class={props.tile ? "k2-tile-button-body" : `k2-btn-label${props.evenDigits ? " k2-even" : ""}`}
+            // drawn by the stylesheet, a line each, so a name or a test reads the shown words alone
+            data-words={props.reserve?.join("\n")}
+          >
             {label()}
           </span>
         </Show>

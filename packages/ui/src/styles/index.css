@@ -202,6 +202,9 @@
   --k2b-warning-text: #92400e;
   --k2b-danger-surface: #fef2f2;
   --k2b-danger-text: #b91c1c;
+  /* A callout for what a reader must know. Text 6.4:1 on its surface, 8.2:1 in the dark. */
+  --k2b-important-surface: #f5f3ff;
+  --k2b-important-text: #6d28d9;
   --k2b-radius-control: 0.5rem;
   /* One reading column for long text beside wide space: conversation history and its composer, the mail reader. */
   --k2b-reading-column: 47.5rem;
@@ -518,6 +521,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   --k2b-warning-text: #fcd34d;
   --k2b-danger-surface: #450a0a;
   --k2b-danger-text: #fca5a5;
+  --k2b-important-surface: #2e1065;
+  --k2b-important-text: #c4b5fd;
   /* Accent 10.1:1 on the surface and 9.0:1 on the AI surface, on-solid 9.0:1, border 7.9:1. */
   --k2b-ai-accent: #f0abdc;
   --k2b-ai-accent-hover: #f7cdea;
@@ -655,12 +660,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    lists and boards do: `k2b-divided` puts a hairline above every shown child
    after the first; `k2b-divided-inline` does the same for a row, at the start
    of each child. A hidden child (`[hidden]`) neither draws a line nor counts
-   as the first. */
-.k2b-ui :where(.k2b-divided) > :not([hidden]) ~ :not([hidden]) {
+   as the first. The rule asks each child for its place among the shown ones:
+   with `~` between two unnamed children, every element that comes or goes on
+   a page would style all elements after it again. */
+.k2b-ui :where(.k2b-ui .k2b-divided > :not([hidden])):not(:nth-child(1 of :not([hidden]))) {
   border-block-start: 1px solid var(--k2b-border);
 }
 
-.k2b-ui :where(.k2b-divided-inline) > :not([hidden]) ~ :not([hidden]) {
+.k2b-ui :where(.k2b-ui .k2b-divided-inline > :not([hidden])):not(:nth-child(1 of :not([hidden]))) {
   border-inline-start: 1px solid var(--k2b-border);
 }
 
@@ -5884,13 +5891,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    fields sit directly on the dialog surface. A form or wrapper that is the
    body's only child counts as the body. Inline guidance and notices beside
    the section do not count, so an error that appears after a failed save does
-   not turn the section into a group and move its fields. */
+   not turn the section into a group and move its fields. First and last of the
+   rest is the same as alone, without a `~` that depends on every element. */
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   > .k2b-panel-dialog__section-body {
   padding: 0;
@@ -5985,18 +5991,14 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   > header,
 .k2b-ui
   :is(.k2b-panel-dialog__body, .k2b-panel-dialog__body > :only-child)
-  > .k2b-panel-dialog__section:not(
-    [data-surface="floating"],
-    :has(~ :not(.k2b-inline-guidance, .k2b-notice-card)),
-    :not(.k2b-inline-guidance, .k2b-notice-card) ~ *
+  > .k2b-panel-dialog__section:not([data-surface="floating"]):where(
+    :nth-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card)):nth-last-child(1 of :not(.k2b-inline-guidance, .k2b-notice-card))
   )
   .k2b-panel-dialog__section-summary,
 .k2b-ui .k2b-panel-dialog__section-body .k2b-panel-dialog__section:not([data-surface="floating"]) > header,
@@ -8027,8 +8029,9 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   padding: 0;
 }
 
-/* Buttons that moved to their own line stay at its end. */
-.k2b-ui .k2b-command-outcome__text + button {
+/* Buttons that moved to their own line stay at its end. The list above is named, so the browser tries the rule only
+   there and not on every button that follows something. */
+.k2b-ui .k2b-command-outcome > :where(.k2b-command-outcome__text) + button {
   margin-left: auto;
 }
 
@@ -20280,71 +20283,85 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   font-size: inherit;
 }
 /* A pill or a control of v1 that floats over what it serves, such as a viewer's actions, its zoom and pages or its
-   paging arrows, marks itself `k2-floatbar`. On a v2 page (`.k2-ui`) it wears the one look of the floating bars, whose
-   colours v2.css sets on it: solid in the bar's colour with its edge and the float shadow, never glass. Its controls take
-   the bar's ink, quiet symbols and hover; a primary button and a pressed one stand in the ink with the bar's colour as
-   their words. Concentric: its controls have the control radius and the pill that radius, its room and its edge. Off a
-   v2 page, and in a browser without `@scope`, it keeps its own look. Popovers and menus from it keep theirs. Like all of v1, it holds only below `.k2b-ui`. */
+   paging arrows, marks itself `k2-floatbar`. On a v2 page (`.k2-ui`) it is the floating bars' small white pill, never
+   glass: the surface with its edge and the float shadow (v2.css), its controls its own, round, in the bars' sizes.
+   Off a v2 page, and in a browser without `@scope`, it keeps its own look. Popovers and menus from it keep theirs.
+   Like all of v1, it holds only below `.k2b-ui`. */
 @scope (.k2-ui .k2-floatbar) to (:is([popover], [role="menu"], [role="listbox"], [role="dialog"])) {
-  /* v1's glass gives way to the bar's surface (v2.css draws the rest, also where the bar docks); the class three times:
-     over a document v1 makes the glass solid with a rule of that weight */
+  /* v1's glass gives way to the bar's surface; the class three times: over a document v1 makes the glass solid with a
+     rule of that weight */
   :where(.k2b-ui) :scope.k2b-overlay-surface.k2-floatbar.k2-floatbar.k2-floatbar {
     border-color: transparent;
-    background: var(--k2-bar-bg);
-    color: var(--k2-bar-ink);
+    background: var(--k2-surface);
+    color: var(--k2-text);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     box-shadow:
-      0 0 0 1px var(--k2-bar-edge),
+      0 0 0 1px var(--k2-line-control),
       var(--k2-float);
   }
   :where(.k2b-ui) :scope.k2b-pill.k2b-pill {
     border-color: transparent;
-    border-radius: calc(var(--k2-r-control) + var(--k2b-pill-inset) + 1px);
+    border-radius: var(--k2-r-round);
+  }
+  /* as high as the other floating bars: the control, the room around it and the pill's 1 px edge. A plain or docked
+     toolbar keeps its own size. */
+  :where(.k2b-ui) :scope.k2b-pill.k2b-pill:not(.k2-floatbar-plain, .k2-floatbar-dock) {
+    --k2b-pill-control: var(--k2-bars-control);
+    --k2b-pill-inset: calc((var(--k2-bars-height) - var(--k2-bars-control)) / 2 - 1px);
   }
   :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a) i,
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
-    color: var(--k2-bar-ink);
+    color: var(--k2-text);
   }
-  /* the control radius over the pill's round controls, whose rule weighs 0,6,0 with its `:not()` */
+  /* the pill's round controls, whose rule weighs 0,6,0 with its `:not()` */
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button.k2b-button.k2b-button.k2b-button {
-    border-radius: var(--k2-r-control);
+    border-radius: var(--k2-r-round);
   }
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"]) i {
-    color: var(--k2-bar-quiet);
+    color: var(--k2-muted);
   }
   :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):hover,
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:not([data-variant="primary"], [aria-pressed="true"], :disabled):hover {
-    background: var(--k2-bar-hover);
+    background: color-mix(in srgb, var(--k2-text) 8%, var(--k2-surface));
   }
+  /* a main action is blue words and sign, a pressed toggle the pressed ink, neither with a fill */
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]),
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]) i {
-    border-color: var(--k2-bar-ink);
-    background: var(--k2-bar-ink);
-    color: var(--k2-bar-bg);
+    border-color: transparent;
+    background: transparent;
+    color: var(--k2-bars-words);
+  }
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[aria-pressed="true"],
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[aria-pressed="true"] i {
+    color: var(--k2-pressed);
+  }
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button[data-variant="primary"]:not(:disabled, [aria-disabled="true"]):hover {
+    background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  }
+  /* pressed, after the hover and as specific as the main action's */
+  :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):active,
+  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button.k2b-button:not([aria-pressed="true"], :disabled, [aria-disabled="true"]):active {
+    background: color-mix(in srgb, currentColor 16%, var(--k2-surface));
   }
   :where(.k2b-ui) :scope :is(.k2b-toolbar__label, .k2b-toolbar__text) {
-    color: var(--k2-bar-ink);
+    color: var(--k2-text);
   }
-  /* a 1 px line in the ink, as on v2's bars, in place of v1's wider mark */
+  /* a 1 px line, in place of v1's wider mark */
   :where(.k2b-ui) :scope .k2b-toolbar__separator {
     width: 1px;
     min-width: 1px;
     height: 16px;
     margin-inline: 6px;
     border: 0;
-    background: color-mix(in srgb, var(--k2-bar-ink) 30%, transparent);
+    background: color-mix(in srgb, var(--k2-text) 30%, transparent);
   }
   :where(.k2b-ui) :scope.k2-floatbar.k2-floatbar.k2-floatbar.k2-floatbar:is(button, a):focus-visible,
   :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:focus-visible {
-    outline: var(--k2b-focus-width) solid var(--k2-bar-ink);
+    outline: var(--k2b-focus-width) solid var(--k2-blue);
     outline-offset: var(--k2b-focus-offset);
-  }
-  /* a filled control draws its ring on its fill where a container moves rings inside (`--k2b-focus-on-fill`) */
-  :where(.k2b-ui) :scope .k2b-button.k2b-button.k2b-button:is([data-variant="primary"], [aria-pressed="true"]):focus-visible {
-    outline-color: var(--k2b-focus-on-fill, var(--k2-bar-ink));
   }
 }
 /* A toolbar at a text selection (SelectionToolbar): in the top layer, so no scroll container clips it. */

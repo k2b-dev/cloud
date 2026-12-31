@@ -19,10 +19,11 @@ export type Extent = { readonly day: Day; readonly days?: number; readonly from?
 export type ViewHandle = {
   /**
    * Brings `calendar.from()` to its place, which is set already. `glide` only when it is near; a view that cannot glide
-   * jumps. In the hours `minute` is the time to scroll to as well. A motion under way is taken over from where it is.
+   * jumps. In the hours `minute` is the time to scroll to as well, and "now" the place where they open today. A motion
+   * under way is taken over from where it is.
    * With `jump` the view also takes the height of its rows or hours anew: a movement that ended just now can have left another.
    */
-  show: (how: "glide" | "jump", minute?: number) => void;
+  show: (how: "glide" | "jump", minute?: number | "now") => void;
   /**
    * The place under a point of the window. Outside of the days this is the closest one, or nothing with `exact`, which a
    * click and the "+" under the pointer need.
@@ -31,12 +32,20 @@ export type ViewHandle = {
   /** Where an extent is drawn, in px of the window: its first piece when it goes over several rows, nothing outside. */
   rectOf: (extent: Extent) => DOMRect | undefined;
   /**
-   * Something is held at this point: rolls on when it is close to an edge (`edge.ts`). Called in every frame; true when
-   * the picture moved, so that the target is worked out again.
+   * The element that a mark on an extent belongs into, so that it goes along with the picture and lies below the entries:
+   * the day for a time, and for days the row that `rectOf` answers with. Without it nothing is marked in this view.
    */
-  rollAt: (at: Point, frame: { time: number; ms: number }) => boolean;
+  layerOf?: (extent: Extent) => HTMLElement | undefined;
+  /**
+   * Something is held at this point: rolls on when it is close to an edge (`edge.ts`). Called in every frame; true when
+   * the picture moved, so that the target is worked out again. Without a point no edge counts, and the next one begins
+   * with its wait: before every drag, and while the pointer is beside the calendar.
+   */
+  rollAt: (at: Point | undefined, frame: { time: number; ms: number }) => boolean;
   /** Moves as little as possible until a place is in the picture, such as the day the keyboard went to. */
   reveal: (spot: Spot) => void;
+  /** The keyboard goes to this time of the chosen day, which was clicked. Only the hours have times. */
+  stand?: (minute: number) => void;
   /**
    * Brings a change of height to its end at once, so that a click in the middle of it counts for the final picture. A
    * glide to another page goes on: `show` takes it over from where it is. With `there` it ends as well, and the picture

@@ -323,6 +323,17 @@ export const MAX_PUBLIC_SECTIONS = 12;
 /** Menu items one Venue stores in all its menus together, drafts included; see {@link MAX_PUBLIC_SECTIONS}. */
 export const MAX_PUBLIC_MENU_ITEMS = 60;
 
+/**
+ * The stable error codes (400) of a sign-up the server refuses for a reason a screen can name in its own words. Every
+ * other refusal has only its message.
+ */
+export const SHIFT_ENDED = "SHIFT_ENDED";
+export const SHIFT_FULL = "SHIFT_FULL";
+/** The person already has a sign-up for exactly this time. */
+export const ALREADY_SIGNED_UP = "ALREADY_SIGNED_UP";
+/** The venue takes only shifts from its plan (`signupMode` "templates"). */
+export const FREE_SIGNUP_DISABLED = "FREE_SIGNUP_DISABLED";
+
 /** The stable error codes (422) of a save that would take a public page past one of its limits. */
 export const PUBLIC_SECTION_LIMIT = "PUBLIC_SECTION_LIMIT";
 export const MENU_ITEM_LIMIT = "MENU_ITEM_LIMIT";

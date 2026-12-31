@@ -5,7 +5,7 @@ section: Operations
 order: 1256
 description: Approve Code versions, edit the Code policy, see all Code, waiting cleanup, limits and runner capacity.
 tags: [operations, code, policy, approvals, administration]
-updated: 2026-12-27
+updated: 2026-12-18
 ---
 
 # Administration › Code
@@ -77,14 +77,11 @@ whether approval replaces that exact version. Clear it to approve only.
 The decision is bound to the exact version, source hash, bundle hash and
 comparison under review. Cloud rechecks all of them when you decide. A
 newer submission, a moved comparison or a Code difference that could not be
-loaded disables **Approve** and names the reason. **Send back …** and
-**Reject …** open the same dialog with two answers. **Send back** lets the
-author improve the version and submit a new one; for a version from a chat with
-Gustav, Gustav revises it once by itself. After **Reject**, this version never
-runs. Neither answer can be taken back for this version, and the button names
-the answer you chose. A message is required for both. The dialog names who
-receives it, which version stays switched on and how many comments go along. A
-refused decision keeps the dialog and its text open. When the answer is lost, the review shows
+loaded disables **Approve** and names the reason. **Request changes …** and
+**Reject …** open a dialog with a required message; it names who receives it,
+which version stays switched on, how many comments go along, and for a version
+from Gustav that Gustav revises it once by itself. A refused decision keeps the
+dialog and its text open. When the answer is lost, the review shows
 **Outcome unclear** with the unconfirmed message and only **Check state**; no
 decision is possible until the saved state is read. When another administrator
 decided first or the version was withdrawn meanwhile, the reloaded review says

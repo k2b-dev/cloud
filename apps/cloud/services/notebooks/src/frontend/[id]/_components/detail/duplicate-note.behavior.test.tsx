@@ -37,7 +37,6 @@ describe("duplicate a note", () => {
           copies.push({ path, body: JSON.parse(String(init?.body)) });
           return failCopy ? Response.json({}, { status: 403 }) : Response.json({ id: "copied", notebookId: "target" });
         }
-        if (path.includes("/overview/activity")) return Response.json({ data: [], nextCursor: null });
         if (failList) return Response.json({ message: "Cannot load notebooks" }, { status: 503 });
         return Response.json({
           data: [
@@ -56,29 +55,20 @@ describe("duplicate a note", () => {
       standalone = useDuplicateNote("book01");
       return createComponent(Panel, {
         mode: "edit",
-        fullWidth: false,
         initiallyOpen: true,
-        tocItems: [],
-        taskProgress: { done: 0, total: 0 },
         attachments: [],
-        backlinks: [],
-        backlinksTotal: 0,
-        relations: { outgoing: [], tags: [] },
+        tags: [],
         namedBlocks: [],
-        currentNotebookId: "book01",
         notebookId: "book01",
         noteId: "note01",
         noteTitle: "Plan",
         contentMd: "# Plan",
-        createdAt: "2026-10-13T19:30:00.000Z",
-        updatedAt: "2026-10-16T19:18:00.000Z",
         lockedAt: null,
         historyIncomplete: false,
         isLocked: false,
         canWrite,
         currentUserId: "me",
-        dateConfig: { locale: "de", timeZone: "UTC", ...{ base: "2026-10-16T19:30:00.000Z" } },
-        now: "2026-10-16T19:30:00.000Z",
+        dateConfig: { locale: "de", timeZone: "UTC" },
       });
     }
     const dispose = render(

@@ -32,7 +32,13 @@ const load = async () => {
     const { markdownExtension } = await import("@k2b/editor/markdown");
     mock.module("@/api/client", () => ({
       apiClient: {
-        ":id": { "route-state": { $get: routeGet }, notes: { ":noteId": { "table-action": { $post: tablePost } } } },
+        ":id": {
+          "route-state": { $get: routeGet },
+          // The next note asks for its document ahead; the providers of these tests need none.
+          notes: {
+            ":noteId": { "table-action": { $post: tablePost }, document: { $get: async () => new Response(null, { status: 503 }) } },
+          },
+        },
         notes: {
           ":noteId": {
             annotations: {
@@ -57,7 +63,9 @@ const load = async () => {
     const ui = await import("@k2b/ui");
     const { tableHost, runMenuAction } = await import("@k2b/ui/text-editor");
     const { clipboard } = await import("@k2b/stdlib/browser");
+    const { noteHeadOf } = await import("../head/note-head.fixture");
     return {
+      noteHeadOf,
       ...sync,
       ...ui,
       ...softNavigation,
@@ -75,7 +83,6 @@ const load = async () => {
   }
 };
 const detail = (id: string) => ({
-  noteAuthors: { createdBy: null, lastEditedBy: null },
   noteId: id,
   noteTitle: id,
   contentMd: null,
@@ -84,12 +91,8 @@ const detail = (id: string) => ({
   lockedAt: null,
   historyIncomplete: false,
   isLocked: false,
-  tocItems: [],
-  taskProgress: { total: 0, done: 0 },
-  attachments: [],
-  backlinks: [],
-  backlinksTotal: 0,
-  relations: { outgoing: [], tags: [] },
+  tags: [],
+  head: loaded!.noteHeadOf("", { noteId: id }),
   namedBlocks: [],
 });
 /** The saved text the route state answers for each note; tests set it to model a save by someone else. */
@@ -102,6 +105,7 @@ const routeGet = mock(async ({ query: { href } }: { query: { href: string } }) =
       href,
       note: { id, title: id, lockedAt: null, historyIncomplete: false, contentMd: savedTexts.get(id) ?? null },
       detail: detail(id),
+      firstView: { early: null, annotations: null },
     },
   });
 });
@@ -349,7 +353,6 @@ const mountNoteEditor = async ({
           userId="User01"
           displayName="Reader"
           initialContent={initialContent}
-          initialPanelOpen={false}
           initialRichMode={initialRichMode}
           initialHref={editorHref.split("#")[0]!}
           initialDetail={detail("Note01")}
@@ -1066,7 +1069,7 @@ describe("sync ended editor recovery", () => {
     expect(routeGet).toHaveBeenCalledTimes(1);
     expect(editor.providers[0]!.dispose).toHaveBeenCalledTimes(1);
     expect(window.location.pathname + window.location.search).toBe(otherHref);
-    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.state).toMatchObject({ back: true });
     expect(window.history.length).toBe(length);
   });
 
@@ -1086,7 +1089,7 @@ describe("sync ended editor recovery", () => {
     retry()!.click();
     await waitFor(() => window.location.pathname + window.location.search === otherHref, 3000);
     expect(window.location.pathname + window.location.search).toBe(otherHref);
-    expect(window.history.state).toEqual({ back: true });
+    expect(window.history.state).toMatchObject({ back: true });
     expect(window.history.length).toBe(length);
   });
 

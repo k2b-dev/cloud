@@ -8,12 +8,15 @@ import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { browserName, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
-import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { bookLookHtml } from "../../../../service/book";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
+import { headState, noteHeadHtml } from "../head/note-head";
+import { noteHeadOf } from "../head/note-head.fixture";
+import { atRest, READ_NOTE, readRowPlaces, WRITTEN_BY_OTHERS, watchReadRow } from "../head/read-row.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
-import { titleMetaHtml } from "../title-meta";
+import { WORKSPACE_EVENT } from "../sidebar/workspace-events";
+import { bookNote } from "./book-head.fixture";
 import "../detail/ssr-test-plugin";
 
 // Book as Cloud serves it: the server renders the page with its islands' wrappers (`@k2b/ssr`), the browser mounts
@@ -47,9 +50,11 @@ const OVERVIEW_MD = [
   "## Ablauf",
   ...Array.from({ length: 24 }, (_, index) => `Schritt ${index + 1}: ${sentence.repeat(index === 12 ? 30 : 4)}`),
 ].join("\n\n");
-const OVERVIEW = renderNotebookBook({ markdown: OVERVIEW_MD, notebookId: "book01", noteId: "note01", locale: "de" }).html;
 const ADA = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
 const LENA = { kind: "user" as const, id: "u-lena", displayName: "Lena Hartwig", avatarHash: null };
+// who wrote the note and who changed it last, four minutes before the server's time
+const lastChange = { noteAuthors: { createdBy: ADA, lastEditedBy: LENA }, updatedAt: "2026-10-16T17:26:00.000Z" };
+const OVERVIEW = bookNote(OVERVIEW_MD, lastChange);
 const second = {
   href: "/app/notebooks/book01/notes/note02?mode=book",
   html: '<h1 id="wareneingang">Wareneingang</h1><p>Annahme an Rampe 2.</p>',
@@ -63,8 +68,11 @@ const second = {
   historyIncomplete: false,
   cursor: null,
   openComments: 2,
-  authors: { createdBy: ADA, lastEditedBy: ADA },
-  updatedAt: "2026-10-15T09:00:00.000Z",
+  head: noteHeadOf("# Wareneingang", {
+    noteId: "note02",
+    noteAuthors: { createdBy: ADA, lastEditedBy: ADA },
+    updatedAt: "2026-10-15T09:00:00.000Z",
+  }),
 };
 
 // break-ui samples (`?data=`), invented: the worst notebook, non-Latin text, one letter everywhere, and no notes
@@ -74,8 +82,8 @@ const LONG_TITLE =
     200,
   );
 const ADDRESS = "https://wiki.northwind-industries-holdings.example.com/logistik/wareneingang/annahme-pruefen/checkliste-kuehlware";
-const bookHtml = (markdown: string[]) =>
-  renderNotebookBook({ markdown: markdown.join("\n\n"), notebookId: "book01", noteId: "note01", locale: "de" }).html;
+const samplePage = (markdown: string[], editor = LENA) =>
+  bookNote(markdown.join("\n\n"), { ...lastChange, noteAuthors: { createdBy: editor, lastEditedBy: editor } });
 const worstTitles = [
   LONG_TITLE,
   ADDRESS,
@@ -104,25 +112,19 @@ const SAMPLES: Record<string, Sample> = {
       "note01",
     ),
     tags: Array.from({ length: 40 }, (_, index) => ({ tag: `qualitätssicherung-wareneingang-${index}`, count: 10_000 + index })),
-    html: bookHtml([
-      `# ${LONG_TITLE}`,
-      `Die Checkliste liegt unter ${ADDRESS}?version=2026-11-27&abschnitt=kuehlware-annahme-und-pruefung-vor-einlagerung.`,
-      "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaftsfortbildungsverordnungsentwurf",
-      "🚚🚚🚚 Touren KW 47 ✅ – 倉庫内のフォークリフト安全講習 – تعليمات السلامة للرافعات الشوكية – Hướng dẫn sử dụng máy quét mã vạch",
-      `| ${Array.from({ length: 12 }, (_, index) => `Spalte ${index + 1}`).join(" | ")} |\n| ${Array(12).fill("---").join(" | ")} |\n| ${Array.from({ length: 12 }, () => "Kühlware Halle 7").join(" | ")} |`,
-      `\`\`\`\n${"const annahme = pruefeLieferung(lieferschein, chargennummer, temperaturprotokoll); ".repeat(4)}\n\`\`\``,
-    ]),
+    ...samplePage(
+      [
+        `# ${LONG_TITLE}`,
+        `Die Checkliste liegt unter ${ADDRESS}?version=2026-11-27&abschnitt=kuehlware-annahme-und-pruefung-vor-einlagerung.`,
+        "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaftsfortbildungsverordnungsentwurf",
+        "🚚🚚🚚 Touren KW 47 ✅ – 倉庫内のフォークリフト安全講習 – تعليمات السلامة للرافعات الشوكية – Hướng dẫn sử dụng máy quét mã vạch",
+        `| ${Array.from({ length: 12 }, (_, index) => `Spalte ${index + 1}`).join(" | ")} |\n| ${Array(12).fill("---").join(" | ")} |\n| ${Array.from({ length: 12 }, () => "Kühlware Halle 7").join(" | ")} |`,
+        `\`\`\`\n${"const annahme = pruefeLieferung(lieferschein, chargennummer, temperaturprotokoll); ".repeat(4)}\n\`\`\``,
+      ],
+      { kind: "user", id: "u-max", displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels", avatarHash: null },
+    ),
     noteTitle: LONG_TITLE,
     openComments: 1048,
-    authors: {
-      createdBy: { kind: "user", id: "u-max", displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels", avatarHash: null },
-      lastEditedBy: {
-        kind: "user",
-        id: "u-max",
-        displayName: "Maximiliane Konstanze Freifrau von Hohenberg-Schwarzenfels",
-        avatarHash: null,
-      },
-    },
   },
   // Japanese, Arabic (right to left), Vietnamese and Chinese in the names, the article and the people
   "non-latin": {
@@ -138,33 +140,28 @@ const SAMPLES: Record<string, Sample> = {
       "note01",
     ),
     tags: [{ tag: "倉庫", count: 3 }],
-    html: bookHtml([
-      "# دليل المستودع",
-      "يتم فحص كل شحنة عند الوصول وتسجيلها في النظام، ويتم إبلاغ الإدارة بأي انحرافات قبل التخزين.",
-      "倉庫に届いた荷物はすべて検品し、システムに登録してから保管します。異常があれば責任者に報告します。",
-      "Mỗi lô hàng được kiểm tra khi đến, ghi nhận vào hệ thống và báo cáo sai lệch cho quản lý.",
-    ]),
+    ...samplePage(
+      [
+        "# دليل المستودع",
+        "يتم فحص كل شحنة عند الوصول وتسجيلها في النظام، ويتم إبلاغ الإدارة بأي انحرافات قبل التخزين.",
+        "倉庫に届いた荷物はすべて検品し、システムに登録してから保管します。異常があれば責任者に報告します。",
+        "Mỗi lô hàng được kiểm tra khi đến, ghi nhận vào hệ thống và báo cáo sai lệch cho quản lý.",
+      ],
+      { kind: "user", id: "u-ngu", displayName: "Nguyễn Thị Phương Thảo", avatarHash: null },
+    ),
     noteTitle: "دليل المستودع",
-    authors: {
-      createdBy: { kind: "user", id: "u-abd", displayName: "عبد الرحمن بن محمد الهاشمي", avatarHash: null },
-      lastEditedBy: { kind: "user", id: "u-ngu", displayName: "Nguyễn Thị Phương Thảo", avatarHash: null },
-    },
   },
   // one letter everywhere, one page
   short: {
     notebookName: "Q",
     navigation: bookNavigationState([{ id: "note01", title: "Q" }], "note01"),
     tags: [],
-    html: bookHtml(["# Q", "A"]),
+    ...samplePage(["# Q", "A"], { kind: "user", id: "u-q", displayName: "Q", avatarHash: null }),
     noteTitle: "Q",
-    authors: {
-      createdBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
-      lastEditedBy: { kind: "user", id: "u-q", displayName: "Q", avatarHash: null },
-    },
   },
   // the blocks the mockup draws or names: the info box and its other types, tasks, code and the heading steps
   blocks: {
-    html: bookHtml([
+    ...samplePage([
       "# Blöcke",
       ":::info\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
       ":::info Gut zu wissen\nLieferungen nach 14 Uhr buchen wir am nächsten Morgen ein.\n:::",
@@ -183,7 +180,70 @@ const SAMPLES: Record<string, Sample> = {
     ]),
     noteTitle: "Blöcke",
   },
-  cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW },
+  cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW.html },
+  // tasks, a link and three headings: everything a note can have under its title
+  belongs: {
+    ...bookNote(
+      [
+        "# Fest",
+        "- [x] Bühne buchen\n- [ ] Lampions bestellen",
+        ...["Ort", "Ablauf", "Regen"].map((title) => `## ${title}\n\n${sentence.repeat(60)}`),
+      ].join("\n\n"),
+      {
+        ...lastChange,
+        backlinks: [
+          {
+            noteId: "note02",
+            title: "Besprechung",
+            sentence: "Das Fest beginnt um 12 Uhr.",
+            notebookId: "book01",
+            notebookName: "Handbuch Lager",
+            updatedAt: lastChange.updatedAt,
+          },
+        ],
+        backlinksTotal: 1,
+        versions: null,
+      },
+    ),
+    noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=belongs&reader=1",
+  },
+  // the text draws its own contents
+  contents: {
+    ...bookNote(
+      ["# Fest", ":::toc\n:::", ...["Ort", "Ablauf", "Regen"].map((title) => `## ${title}\n\n${sentence.repeat(60)}`)].join("\n\n"),
+    ),
+    noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=contents",
+  },
+  // the text shows how to write contents and draws none
+  example: {
+    ...bookNote(
+      ["# Fest", "```md\n:::toc\n:::\n```", ...["Ort", "Ablauf", "Regen"].map((title) => `## ${title}\n\n${sentence.repeat(60)}`)].join(
+        "\n\n",
+      ),
+    ),
+    noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=example",
+  },
+  // somebody reads in the middle while others write
+  read: {
+    ...bookNote(READ_NOTE, lastChange),
+    noteTitle: "Plan",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=read",
+  },
+  // names that differ only in the number at their end
+  days: {
+    ...bookNote(
+      [
+        "# Woche",
+        ...["Tag", "Tag", "Tag 1", "Abend"].map((name, index) => `## ${name}\n\nTeil ${index + 1}.\n\n${sentence.repeat(60)}`),
+      ].join("\n\n"),
+      lastChange,
+    ),
+    noteTitle: "Woche",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=days",
+  },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -193,13 +253,12 @@ const SAMPLES: Record<string, Sample> = {
     currentHref: "/app/notebooks/book01?mode=book",
     html: null,
     noteTitle: null,
-    authors: null,
-    updatedAt: null,
+    head: null,
   },
 };
 
-/** The page as the server renders it; the cookies say whether a person once hid the sidebar, and who reads in full width. */
-const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boolean, sample: Sample = {}) =>
+/** The page as the server renders it; the cookie says whether a person once hid the sidebar. */
+const pageMarkup = (sidebarCollapsed: boolean, reader: boolean, sample: Sample = {}) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale: "de",
@@ -216,8 +275,7 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
               tags: [{ tag: "lager", count: 3 }],
               currentHref: "/app/notebooks/book01/notes/note01?mode=book",
               navigationHidden: false,
-              fullWidth,
-              html: OVERVIEW,
+              ...OVERVIEW,
               noteTitle: "Überblick",
               canWrite: !reader,
               // a reader of a note with open comments
@@ -226,10 +284,8 @@ const pageMarkup = (sidebarCollapsed: boolean, fullWidth: boolean, reader: boole
               historyIncomplete: false,
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
-              timeZone: "Europe/Berlin",
-              // who wrote the note and who changed it last, four minutes before the server's time
-              authors: { createdBy: ADA, lastEditedBy: LENA },
-              updatedAt: "2026-10-16T17:26:00.000Z",
+              dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
+              userId: "user01",
               ...sample,
             });
           },
@@ -252,14 +308,17 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
               canEdit: !reader,
               emptyText: "",
               note: {
+                head: noteHeadOf(OVERVIEW_MD, lastChange),
+                now: "2026-10-16T17:30:00.000Z",
                 text: OVERVIEW_MD,
                 early: earlyViewOf(OVERVIEW_MD, {
                   locale: "de",
                   editable: mode === "edit",
-                  titleMeta: titleMetaHtml(
-                    { by: LENA, at: "2026-10-16T17:26:00.000Z" },
-                    { now: "2026-10-16T17:30:00.000Z", timeZone: notesContext(sampleNotes()).dateConfig.timeZone ?? "UTC", locale: "de" },
-                  ),
+                  head: noteHeadHtml(headState(noteHeadOf(OVERVIEW_MD, lastChange)), {
+                    now: "2026-10-16T17:30:00.000Z",
+                    timeZone: notesContext(sampleNotes()).dateConfig.timeZone ?? "UTC",
+                    locale: "de",
+                  }),
                 }),
                 editor: {
                   noteId: "note01",
@@ -271,16 +330,12 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                   appUrl: "http://127.0.0.1",
                   userId: "user01",
                   displayName: "Jana Berger",
-                  initialPanelOpen: false,
                   initialRichMode: "rich",
                   readOnly: mode === "read",
                   canWrite: !reader,
                   initialAnnotations: null,
-                  lastChange: { by: LENA, at: "2026-10-16T17:26:00.000Z" },
-                  now: "2026-10-16T17:30:00.000Z",
                   initialHref: "/app/notebooks/book01/notes/note01",
                   initialDetail: {
-                    noteAuthors: { createdBy: ADA, lastEditedBy: LENA },
                     noteId: "note01",
                     noteTitle: "Überblick",
                     createdAt: "2026-10-01T09:00:00.000Z",
@@ -288,12 +343,7 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                     lockedAt: null,
                     historyIncomplete: false,
                     isLocked: false,
-                    tocItems: [],
-                    taskProgress: { done: 0, total: 0 },
-                    attachments: [],
-                    backlinks: [],
-                    backlinksTotal: 0,
-                    relations: { outgoing: [], tags: [] },
+                    tags: [],
                     namedBlocks: [],
                   },
                 },
@@ -313,6 +363,8 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
  * takes a connection and the page's script needs one too.
  */
 let fontsHeld: Promise<void> | undefined;
+/** The text of the open note as others have written it since the page was opened. */
+let written = "";
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
 beforeAll(async () => {
@@ -375,6 +427,14 @@ beforeAll(async () => {
       // the next note arrives as a snapshot, without a new page
       if (url.pathname === "/api/notebooks/book01/book" && url.searchParams.get("href")?.includes("/notes/note02"))
         return Response.json(second);
+      if (url.pathname === "/api/notebooks/book01/book" && written)
+        return Response.json({
+          ...second,
+          href: url.searchParams.get("href"),
+          title: "Plan",
+          selectedNoteId: "note01",
+          ...bookNote(written, lastChange),
+        });
       if (url.pathname.endsWith("/attachments/Att001/content"))
         return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220"/>', {
           headers: { "Content-Type": "image/svg+xml" },
@@ -382,13 +442,12 @@ beforeAll(async () => {
       if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
       const cookie = request.headers.get("cookie") ?? "";
       const collapsed = cookie.includes("book-sidebar=hidden");
-      const fullWidth = decodeURIComponent(cookie).includes('"fullWidth":true');
       const reader = url.searchParams.has("reader");
       const mode = url.searchParams.get("mode");
       const markup =
         mode === "write" || mode === "readonly"
           ? noteMarkup(mode === "write" ? "edit" : "read", reader)
-          : pageMarkup(collapsed, fullWidth, reader, SAMPLES[url.searchParams.get("data") ?? ""]);
+          : pageMarkup(collapsed, reader, SAMPLES[url.searchParams.get("data") ?? ""]);
       return new Response(
         `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
           `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex">${markup}</div>` +
@@ -422,24 +481,13 @@ const ready = async (page: Page) => {
   await page.evaluate(() => document.fonts.ready);
   await settled(page);
 };
-const open = async (
-  width: number,
-  path = "/app/notebooks/book01/notes/note01?mode=book",
-  javaScriptEnabled = true,
-  fullWidth = false,
-  hidden = false,
-) => {
+const open = async (width: number, path = "/app/notebooks/book01/notes/note01?mode=book", javaScriptEnabled = true, hidden = false) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
     isMobile: width < 600,
     hasTouch: width < 1024,
     javaScriptEnabled,
   });
-  // the person's full-width preference, as the settings cookie keeps it
-  if (fullWidth)
-    await context.addCookies([
-      { name: "settings-app-notebooks", value: encodeURIComponent(JSON.stringify({ fullWidth: true })), url: server.url.href },
-    ]);
   // the state an earlier Book saved, when its sidebar could be hidden
   if (hidden) await context.addCookies([{ name: "book-sidebar", value: "hidden", url: server.url.href }]);
   const page = await context.newPage();
@@ -524,7 +572,7 @@ for (const width of [1440, 1280, 390])
               title: words(title),
               type: [Math.round(Number.parseFloat(getComputedStyle(titleWords).fontSize)), getComputedStyle(titleWords).fontWeight],
               meta: words(meta),
-              text: meta.querySelector(":scope > span:last-child")?.textContent?.trim(),
+              text: meta.querySelector('[data-nb-part="change"] > span:last-child')?.textContent?.trim(),
               bar: [Math.round(pill.height), Math.round(canvas.bottom - pill.bottom)],
               // from the quiet line to the text's first words: the note's blank line under its title is that gap, as
               // high as Book's
@@ -553,7 +601,7 @@ for (const width of [1440, 390]) {
       // no head row (cloud-dev/notebooks-lesen v3, variant C): the title is the first line, its last change below it
       expect(await page.locator('[data-k2-workspace] [data-slot="head"]:not([data-toggle-only])').count()).toBe(0);
       expect(await page.locator('[data-k2-part="Tabs"]').count()).toBe(0);
-      const meta = page.locator("#notebook-book-content > h1 + .nb-title-meta");
+      const meta = page.locator("#notebook-book-content > h1 + .nb-head > .nb-title-meta");
       expect(await meta.textContent()).toContain("Lena Hartwig · zuletzt");
       expect((await page.locator(main).boundingBox())!.height).toBeGreaterThan(400);
     } finally {
@@ -570,8 +618,9 @@ for (const width of [1440, 390]) {
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // a table stands where the editor draws its grid, with the room of its handles: on the desktop its first words stand
-      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"); on the phone the row
-      // handles take 30 px of which the page margin gives 16, and the lines reach the edge
+      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"), and a wider table goes
+      // on to the note's own edge; on the phone the row handles take 30 px of which the page margin gives 20, and the lines
+      // reach the edge
       const table = await page.evaluate(() => {
         const round = (value: number) => Math.round(value * 10) / 10 + 0;
         const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
@@ -581,14 +630,22 @@ for (const width of [1440, 390]) {
         return {
           lines: [round(row.getBoundingClientRect().left - prose.left), round(prose.right - row.getBoundingClientRect().right)],
           box: round(prose.right - wrap.getBoundingClientRect().right),
+          room: round(
+            document.querySelector(".notebook-book-main")!.getBoundingClientRect().left +
+              document.querySelector(".notebook-book-main")!.clientWidth -
+              wrap.getBoundingClientRect().right,
+          ),
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
         };
       });
-      if (width === 1440) expect(table).toEqual({ lines: [-12, 32], box: 0, words: 0 });
-      else {
+      if (width === 1440) {
+        expect(table).toMatchObject({ lines: [-12, 32], words: 0 });
+        expect(table.box).toBeLessThan(-200);
+        expect(table.room).toBe(48);
+      } else {
         // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
         expect(table.lines[1]).toBeLessThanOrEqual(0);
-        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 14, box: 0, words: 26 });
+        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 10, box: 0, room: 20, words: 22 });
       }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
@@ -601,16 +658,9 @@ for (const width of [1440, 390]) {
       expect(await back.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
 
       if (width === 1440) {
-        const jump = page.locator(".nb-margin-contents").getByRole("link", { name: "Ablauf" });
+        const jump = page.locator(".nb-contents").getByRole("link", { name: "Ablauf" });
         await jump.waitFor({ state: "visible" });
         expect(await jump.getAttribute("href")).toBe("#heading-ablauf");
-        // where the editor has it: 40 px beside the text and 12 px inside the margin, 80 px below the top
-        const place = await page.evaluate((main) => {
-          const contents = document.querySelector(".nb-margin-contents")!.getBoundingClientRect();
-          const text = document.querySelector("#notebook-book-content")!.getBoundingClientRect();
-          return [contents.left - text.right, contents.top - document.querySelector(main)!.getBoundingClientRect().top];
-        }, main);
-        expect(place.map(Math.round)).toEqual([52, 80]);
       }
       const nextLink = page.getByRole("link", { name: "Weiter zum Wareneingang" });
       await page.route("**/book01/notes/note02/excerpt*", (route) =>
@@ -629,7 +679,7 @@ for (const width of [1440, 390]) {
         () => document.querySelector(".nb-pill a.nb-back")?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
       );
       // the line under the title names who last changed the note it now shows
-      expect(await page.locator("#notebook-book-content > h1 + .nb-title-meta").textContent()).toContain("Ada Renz");
+      expect(await page.locator("#notebook-book-content > h1 + .nb-head > .nb-title-meta").textContent()).toContain("Ada Renz");
       // the note's open comments: their sign and number in the bar, named in words, leading into the note at the first one
       const comments = page.locator(`${bar} a.nb-comments`);
       await comments.waitFor({ state: "visible" });
@@ -663,11 +713,11 @@ for (const width of [1440, 390]) {
         };
       });
       expect(measured.height).toBe(44);
-      expect(measured.radius).toBe("14px");
+      expect(measured.radius).toBe("999px");
       expect(measured.padding).toBe("6px");
       expect(measured.ground).toBe("rgb(255, 255, 255)");
       expect(measured.controls.length).toBeGreaterThanOrEqual(2);
-      for (const control of measured.controls) expect(control).toEqual([32, "8px"]);
+      for (const control of measured.controls) expect(control).toEqual([32, "999px"]);
       expect(measured.inside).toBe(true);
       // the way on stands clear above it: at the end of a long page, and where the page just fits and never scrolls
       const clearance = async () => {
@@ -803,7 +853,7 @@ for (const width of [1440, 390])
           [...(entry.querySelector(":scope > p:first-child") ?? entry).childNodes].find(
             (node) => node.nodeType === 3 && node.textContent!.trim(),
           )!;
-        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
+        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>(":scope > :not(.nb-head) li")[index]!;
         return {
           boxes,
           tones: new Set(grounds).size,
@@ -812,7 +862,7 @@ for (const width of [1440, 390])
           headings: ["h1", "h2", "h3", "h4", "h5", "h6"].map(size),
           task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
           // each entry's own words: struck and quiet by its own state, never by the entry above it
-          states: [...article.querySelectorAll<HTMLElement>("li")]
+          states: [...article.querySelectorAll<HTMLElement>(":scope > :not(.nb-head) li")]
             .filter((entry) => entry.querySelector(":scope > input, :scope > p:first-child > input"))
             .map((entry) => {
               const list = entry.parentElement!;
@@ -976,7 +1026,7 @@ for (const [who, query] of [
       // the rights hold after the move: the line under the title names the new note's person, and only a writer gets
       // the way back to where the note is written
       await page.waitForFunction(() =>
-        document.querySelector("#notebook-book-content > .nb-title-meta")?.textContent?.includes("Ada Renz"),
+        document.querySelector("#notebook-book-content > .nb-head > .nb-title-meta")?.textContent?.includes("Ada Renz"),
       );
       const back = page.locator(".nb-pill a.nb-back");
       expect(await back.count()).toBe(query ? 0 : 1);
@@ -1029,7 +1079,7 @@ test("scrolling keeps the reading position in the entry at most every 150 ms, an
 test("a sidebar hidden before Book kept it stands again, and nothing hides it", async () => {
   // 1024: the narrowest window that shows the sidebar as a column
   for (const width of [1440, 1024]) {
-    const page = await open(width, undefined, true, false, true);
+    const page = await open(width, undefined, true, true);
     try {
       const workspace = page.locator("[data-k2-workspace]");
       const side = page.locator("[data-k2-workspace] > .k2-ws-side");
@@ -1127,7 +1177,7 @@ test.skipIf(browserName === "webkit")(
       });
       await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       expect(Math.abs((await offset(line)) - held)).toBeLessThanOrEqual(1);
-      const control = page.locator("#notebook-book-content button");
+      const control = page.getByRole("button", { name: "Außer Sicht" });
       await page.evaluate((port) => {
         const scroller = document.querySelector<HTMLElement>(port)!;
         const article = document.getElementById("notebook-book-content")!;
@@ -1161,10 +1211,83 @@ test.skipIf(browserName === "webkit")(
   60_000,
 );
 
+for (const width of [1440, 390])
+  test(`${width}: a reader opens the last change and a heading from what stands under the title, without the versions`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=belongs&reader=1");
+    try {
+      const line = page.locator("#notebook-book-content .nb-title-meta");
+      const panel = page.locator(".nb-panel");
+      expect((await line.locator(".nb-part").allTextContents()).slice(1).map((text) => text.trim())).toEqual([
+        "1 Link",
+        "1 von 2 erledigt",
+      ]);
+      await line.locator('[data-nb-part="tasks"]').click();
+      const boxes = panel.getByRole("checkbox");
+      expect(await boxes.count()).toBe(2);
+      for (const box of await boxes.all()) expect(await box.isDisabled()).toBe(true);
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "detached" });
+      await line.locator('[data-nb-part="links"]').focus();
+      await page.keyboard.press("Enter");
+      expect(await panel.getByRole("link", { name: /Besprechung/ }).getAttribute("href")).toBe(
+        "/app/notebooks/book01/notes/note02?mode=book",
+      );
+      expect(await panel.innerText()).toContain("Das Fest beginnt um 12 Uhr.");
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "detached" });
+      // the way to a heading: the lines at the edge, on a narrow page the button in the bar
+      if (width === 1440) {
+        await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+        await page.locator(".nb-strokes-lines").focus();
+        await page.keyboard.press("ArrowDown");
+        await page.locator('.nb-strokes button[data-nb-stroke-to="regen"]').click();
+      } else {
+        await page.locator(".nb-bar-contents button").first().click();
+        await page.locator(".nb-panel-contents button", { hasText: "Regen" }).click();
+      }
+      await page.waitForFunction((port) => {
+        const top =
+          document.getElementById("heading-regen")!.getBoundingClientRect().top - document.querySelector(port)!.getBoundingClientRect().top;
+        return top >= 0 && top < 80;
+      }, main);
+    } finally {
+      await close(page);
+    }
+  }, 60_000);
+
+test("contents in the text count as the contents: the lines at the edge come once they are out of view", async () => {
+  const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book&data=contents");
+  try {
+    await page.locator("#notebook-book-content .notebook-book-toc").waitFor();
+    await settled(page);
+    expect(await page.locator(".nb-strokes").count()).toBe(0);
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+    await page.locator(".nb-strokes").waitFor();
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+    await page.locator(".nb-strokes").waitFor({ state: "detached" });
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
+test("contents shown as an example in a code block leave the contents under the title", async () => {
+  const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book&data=example");
+  try {
+    await page.locator(".nb-contents").waitFor();
+    await settled(page);
+    expect(await page.locator(".nb-contents [data-nb-heading]").count()).toBe(3);
+    expect(await page.locator(".notebook-book-toc").count()).toBe(0);
+    expect(await page.locator(".nb-strokes").count()).toBe(0);
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+    await page.locator(".nb-strokes").waitFor();
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
 test("the text being read stays in place when the sidebar's seam moves", async () => {
-  // in full width the column bounds the article, so a wider sidebar rewraps it; 160 px, since the column gives up the
-  // room of the comments' dots below 48 rem as the editor does, which alone would keep 80 px of it
-  const page = await open(1024, undefined, true, true);
+  // the page is narrower than the text's widest line, so a wider sidebar rewraps it
+  const page = await open(1024);
   try {
     const article = page.locator("#notebook-book-content");
     // the reader is near the end of a long step, where a rewrap moves the text furthest; the browser's own scroll
@@ -1244,3 +1367,101 @@ test("the reading order in the sidebar opens a note in place", async () => {
     await close(page);
   }
 }, 60_000);
+
+/** Book draws the open note with the text that others have written meanwhile. */
+const drawWritten = async (page: Page, text: string) => {
+  written = text;
+  await page.evaluate(async (type) => {
+    const covers: Promise<unknown>[] = [];
+    const event = { type: "note.updated", notebookId: "book01", note: { id: "note01" } };
+    window.dispatchEvent(
+      new CustomEvent(type, { detail: { cursor: null, event, cover: (cover: Promise<unknown>) => covers.push(cover) } }),
+    );
+    // The list of notes beside the note reads itself anew, too, and this server has none.
+    await Promise.allSettled(covers);
+  }, WORKSPACE_EVENT);
+  await settled(page);
+};
+for (const width of [1440, 390])
+  test(`${width}: the row being read in Book stays while somebody else writes headings`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=read");
+    try {
+      const row = page.locator("#notebook-book-content > p", { hasText: "Here is what I read." });
+      await row.evaluate((element, port) => {
+        const scroller = document.querySelector(port)!;
+        scroller.scrollTop += element.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
+      }, main);
+      await atRest(page);
+      await watchReadRow(page, "#notebook-book-content > p");
+      await settled(page);
+      const [place] = await readRowPlaces(page);
+      const places: Record<string, number[]> = {};
+      let text = READ_NOTE;
+      for (const { does, old, now, shows } of WRITTEN_BY_OTHERS) {
+        text = text.replace(old, () => now);
+        await drawWritten(page, text);
+        if (shows) await page.locator(".nb-contents li", { hasText: shows }).waitFor({ state: "attached" });
+        places[does] = await readRowPlaces(page);
+        expect(places[does]!.length).toBeGreaterThan(0);
+      }
+      // a drawing above gets its height a moment later
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#notebook-book-content > h2")!.style.paddingBottom = "120px";
+      });
+      await settled(page);
+      places["a drawing above"] = await readRowPlaces(page);
+      const moved = Object.entries(places).filter(([, tops]) => tops.some((top) => !(Math.abs(top - place!) <= 1)));
+      expect({ place, moved }).toEqual({ place, moved: [] });
+      // the person goes somewhere else: nothing brings them back
+      await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+      await page.evaluate(() => {
+        document.querySelector<HTMLElement>("#notebook-book-content > h2")!.style.paddingBottom = "0";
+      });
+      await settled(page);
+      expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(0);
+    } finally {
+      written = "";
+      await close(page);
+    }
+  }, 60_000);
+
+test("of headings with nearly the same words, every list in Book leads to the right one", async () => {
+  for (const [width, list] of [
+    [1440, "#notebook-book-content .nb-contents"],
+    [1440, ".nb-strokes"],
+    [390, ".nb-panel-contents"],
+  ] as const) {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=days");
+    try {
+      for (const part of [1, 2, 3, 4]) {
+        // a link that comes under a resting pointer opens its preview
+        await page.mouse.move(0, 0);
+        if (list === ".nb-strokes") {
+          await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+          await page.locator(".nb-strokes-lines").focus();
+          await page.keyboard.press("ArrowDown");
+        } else if (width === 390) await page.locator(".nb-bar-contents button").first().click();
+        else await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+        await settled(page);
+        await page
+          .locator(`${list} li`)
+          .nth(part - 1)
+          .locator("a, button")
+          .first()
+          .click();
+        await page.waitForFunction(
+          ({ port, part }) => {
+            const row = [...document.querySelectorAll("#notebook-book-content > p")].find((block) => block.textContent === `Teil ${part}.`);
+            const { top, bottom } = document.querySelector(port)!.getBoundingClientRect();
+            const place = row!.getBoundingClientRect().top;
+            // the last part is too short to reach the top
+            return place > top && place < (part === 4 ? bottom : top + 160);
+          },
+          { port: main, part },
+        );
+      }
+    } finally {
+      await close(page);
+    }
+  }
+}, 90_000);

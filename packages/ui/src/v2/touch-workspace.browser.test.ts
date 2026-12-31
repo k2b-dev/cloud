@@ -113,7 +113,7 @@ for (const width of [320, 820, 1180]) {
 }
 
 test(
-  "touch selection shows tinted buttons with concentric corners and no keyboard hints, even with a trackpad",
+  "touch selection shows round 44 px controls without fill, concentric, and no keyboard hints, even with a trackpad",
   () =>
     withPage(
       1180,
@@ -131,8 +131,11 @@ test(
             const last = buttons[buttons.length - 1]!;
             const inner = last.getBoundingClientRect();
             return {
-              hints: Array.from(el.querySelectorAll("kbd, .k2-selbar-sep")).some((node) => node.getClientRects().length),
-              corner: parseFloat(getComputedStyle(el).borderTopRightRadius) - parseFloat(getComputedStyle(last).borderTopRightRadius),
+              hints: Array.from(el.querySelectorAll("kbd")).some((node) => node.getClientRects().length),
+              // a radius past half a box draws as half: the bar's and the round control's ends share one centre
+              corner:
+                Math.min(parseFloat(getComputedStyle(el).borderTopRightRadius), outer.height / 2) -
+                Math.min(parseFloat(getComputedStyle(last).borderTopRightRadius), inner.height / 2),
               inset: [inner.top - outer.top, outer.right - inner.right, outer.bottom - inner.bottom],
               fills: buttons.map((node) => getComputedStyle(node).backgroundColor),
               heights: buttons.map((node) => node.getBoundingClientRect().height),
@@ -140,10 +143,9 @@ test(
           });
           expect(layout.hints).toBe(false);
           expect(layout.inset).toEqual([layout.corner, layout.corner, layout.corner]);
-          expect(layout.heights).toEqual([48, 48, 48]);
-          expect(new Set(layout.fills).size).toBe(1);
-          expect(layout.fills[0]).not.toBe("rgb(255, 255, 255)");
-          expect(layout.fills[0]).not.toBe("rgba(0, 0, 0, 0)");
+          expect(layout.heights).toEqual([44, 44, 44]);
+          // the bar has no filled button (#7009): only the number is a blue area
+          expect(layout.fills).toEqual(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
         }
         await bar.getByRole("button", { name: "Review" }).press("Escape");
         await bar.waitFor({ state: "hidden" });
@@ -178,7 +180,7 @@ test(
 );
 
 test(
-  "the wrapped rows of a virtual phone table lose both lines on hover, press and selection",
+  "the wrapped rows of a virtual phone table keep both lines on hover, press and selection",
   () =>
     withPage(
       390,
@@ -191,35 +193,21 @@ test(
             const current = input.closest(".k2-row");
             const previous = current?.closest(".k2-virtual-item")?.previousElementSibling?.querySelector(".k2-row");
             if (!current || !previous) throw new Error("Missing neighbouring virtual rows");
-            // in a long list the row covers the line above it in the colour the list stands on
-            const cover = getComputedStyle(current, "::before");
-            const ground = document.createElement("i");
-            ground.style.background = "var(--k2-row-ground)";
-            current.append(ground);
-            const covered =
-              cover.content === '""' &&
-              Number.parseFloat(cover.height) >= 1 &&
-              cover.top === `-${cover.height}` &&
-              cover.backgroundColor === getComputedStyle(ground).backgroundColor;
-            ground.remove();
             const edge = (el: Element) => getComputedStyle(el).borderBottomColor;
-            return [covered ? "rgba(0, 0, 0, 0)" : edge(previous), edge(current)];
+            // nothing covers the line above, as in a list
+            return { cover: getComputedStyle(current, "::before").content, edges: [edge(previous), edge(current)] };
           });
         };
-        const clear = ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"];
         const initial = await borders();
-        expect(initial).not.toEqual(clear);
+        expect(initial.cover).toBe("none");
+        expect(initial.edges).not.toContain("rgba(0, 0, 0, 0)");
         await hoverInPlace(row);
-        expect(await borders()).toEqual(clear);
-        await page.mouse.move(0, 0);
         expect(await borders()).toEqual(initial);
+        await page.mouse.move(0, 0);
         const press = { pointerType: "touch", pointerId: 7, isPrimary: true };
         await box.dispatchEvent("pointerdown", press);
-        expect(await borders()).toEqual(clear);
-        await box.dispatchEvent("pointercancel", press);
         expect(await borders()).toEqual(initial);
-        await box.press("Space");
-        expect(await borders()).toEqual(clear);
+        await box.dispatchEvent("pointercancel", press);
         await box.press("Space");
         expect(await borders()).toEqual(initial);
       },

@@ -20,6 +20,8 @@ import {
 
 if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
   await import("./browser-recovery.browser-suite");
+} else if (process.env.UI_BROWSER_RECOVERY_CHILD === "network") {
+  await import("./browser-network-change.browser-suite");
 } else if (process.env.UI_BROWSER_RECOVERY_CHILD === "replacement") {
   await import("./browser-replacement-recovery.browser-suite");
 } else {
@@ -86,6 +88,35 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       await page.evaluate(reconnectingStream, hang);
       await page.evaluate(() => setTimeout(() => location.assign("/next?again")));
       await page.waitForURL(new URL("/next?again", server.url).href);
+      expect(errors).toEqual(browserName === "webkit" ? [refused] : []);
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
+  test("pageErrors() ignores WebKit's refused read of a Blob during a test's navigation, not during one of the page", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      const reported: string[] = [];
+      page.on("pageerror", (error) => reported.push(error.name));
+      // The navigation cancels the request, so the page reads what it holds while it waits for its next document.
+      const readWhenCancelled = (url: string) => {
+        void fetch(url).catch(() => new Blob(["picture"]).text().catch(() => {}));
+      };
+      const hang = new URL("/hang", server.url).href;
+      await page.goto(new URL("/start", server.url).href);
+      await page.evaluate(readWhenCancelled, hang);
+      await page.goto(new URL("/next", server.url).href);
+      expect(errors).toEqual([]);
+      // WebKit did report the refused read.
+      expect(reported).toEqual(browserName === "webkit" ? ["Cannot load blob"] : []);
+
+      await page.evaluate(readWhenCancelled, hang);
+      await page.evaluate(() => setTimeout(() => location.assign("/next?again")));
+      await page.waitForURL(new URL("/next?again", server.url).href);
+      const refused = expect.stringMatching(/^Cannot load blob:http:\/\/\S+ due to access control checks\.$/);
       expect(errors).toEqual(browserName === "webkit" ? [refused] : []);
     } finally {
       await context.close();
@@ -1187,6 +1218,28 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(output).not.toContain("close: Target page, context or browser has been closed");
     }
   }, 60_000);
+
+  test(`a ${browserName} test says that a change of the machine's network took a file from its page`, async () => {
+    const child = Bun.spawn([process.execPath, "test", import.meta.path], {
+      env: { ...process.env, UI_BROWSER_RECOVERY_CHILD: "network" },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [stdout, stderr, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const output = `${stdout}\n${stderr}`;
+    const failed = Array.from(output.matchAll(/^\(fail\) (.*?) \[[^\]\r\n]*\]\r?$/gm), (match) => match[1]);
+    const passed = Number(/^ (\d+) pass\r?$/m.exec(output)?.[1] ?? 0);
+    expect({ code, failed, passed }, output).toEqual({
+      code: 1,
+      failed: ["a page that lost its stylesheet to a network change", "a context that lost its stylesheet to a network change"],
+      passed: 2,
+    });
+    const sentence =
+      /http:\/\/page\.test\/(app|more)\.css did not arrive \(net::ERR_NETWORK_CHANGED\): the network of this machine changed while the test ran\. The machine is the cause, not the change under test\./;
+    // The sentence is the first thing that each failed test reports.
+    expect(output.slice(0, output.indexOf("(fail) "))).toMatch(sentence);
+    expect(output.slice(0, output.indexOf("(fail) "))).not.toContain("expect(received)");
+  }, 30_000);
 
   test.skipIf(Boolean(process.env.TEST_BROWSER_ENDPOINT?.trim()))(
     `the shared ${browserName} browser recovers when a test timeout kills its replacement launch`,

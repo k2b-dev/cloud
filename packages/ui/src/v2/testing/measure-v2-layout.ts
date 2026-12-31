@@ -588,7 +588,7 @@ function measureInPage(options: InPage): DomResult {
       .map((column) => column.getBoundingClientRect());
     // A non-overlay scrollbar occupies part of the column. Use the actual track
     // on either side, never a fixed allowance that would hide a short divider.
-    for (const scroll of root.querySelectorAll<HTMLElement>(".k2-scroll")) {
+    for (const scroll of root.querySelectorAll<HTMLElement>(".k2-scroll, .k2-fswap-version[data-scroll]")) {
       if (scroll.offsetWidth === scroll.clientWidth || !visible(scroll)) continue;
       const style = getComputedStyle(scroll);
       const left = parseFloat(style.borderLeftWidth);

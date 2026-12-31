@@ -213,6 +213,8 @@ for (const island of ["ChatWorkspace.island.tsx", "ChatWorkspaceV2.island.tsx", 
         "LeaveChatDialog",
         "ThreadDialog",
         "MessageMutationDialog",
+        // The dialog that edits a message brings the only Markdown field; the message field needs no editor.
+        "/markdown/MarkdownEditor.",
         "ChatInfoPanel",
         "ChatNotificationSettings",
         "ChatThreadsPage",

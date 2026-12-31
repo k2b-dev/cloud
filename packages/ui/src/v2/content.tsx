@@ -1028,8 +1028,14 @@ export type RowProps = {
    * cut, on the phone too; the row grows only when they are there (40, 52 and 72 px stay as they are without them).
    */
   states?: JSX.Element;
-  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text. */
+  /** The one deed of this entry. Two-line rows with a time and three-line rows keep its own column; other phone rows put it under the text (see `actionBeside`). */
   action?: Action;
+  /**
+   * The deed of a two-line row stands beside both lines at every width, in a column of its own, as in a row with a time;
+   * without it the phone puts the deed under the text. For a list whose every row has a deed of one short word, such as
+   * "Take": more rows fit, and a long text wraps beside the button.
+   */
+  actionBeside?: boolean;
   /** At the end: a few icon buttons, such as "Reply" and "More". The row keeps its height with them (52 or 72 px). */
   end?: JSX.Element;
   /** The id of the row's title, so a control in `end` can take the row's name with it (`aria-labelledby`). */
@@ -1292,6 +1298,7 @@ export const Row = (incoming: RowProps) => {
       data-end-hover={props.endOnHover ? "" : undefined}
       data-time={time() !== undefined ? "" : undefined}
       data-action={props.action ? (props.action.items ? "menu" : "direct") : undefined}
+      data-beside={props.action && props.actionBeside ? "" : undefined}
       data-marks={marks() !== undefined ? "" : undefined}
       data-states={states() !== undefined ? "" : undefined}
       // a deed or an end beside the time: on one line both stand at the end, the time first
@@ -1675,6 +1682,7 @@ type TableBase<T> = {
    * The rows start the table, the first without a line over it, and the column names stay for assistive technology.
    * Without a head nothing sorts, sizes or selects all rows: a sortable column shows no control, a column keeps its
    * `width` without a grip, and `select` keeps the boxes of the rows only. A table to sort or select in keeps its head.
+   * The head stands on the grey ground, and in a table with groups on white, so that the groups lead.
    */
   head?: boolean;
   /** The rows. */
@@ -1781,7 +1789,7 @@ type KeyedTable<T> = {
   };
   /** The key of the open row, in the tint of the app. */
   current?: string;
-  /** Rows of a group follow one another under a tinted group row of 36 px (no frame: it would cut the columns). */
+  /** Rows of a group follow one another under a head of 36 px, the same in every table (no frame: it would cut the columns). */
   group?: (row: T) => TableGroup;
   /**
    * `false`: the groups are only headings, such as the days of a list, and never fold. Their heads show the name, count,
@@ -2017,10 +2025,11 @@ const DetailChevron = (props: {
 };
 
 /**
- * Many like things in columns: head 36, a line under every row, none between columns. Long text stays on one line
- * with "…" and a fixed row height (variant a, decided 22.11.); a column with `wrap` breaks between words and is never
- * cut, and its row grows with it (#5767). With `select` or `sticky` it is the large table of Grids: one scroller for
- * head and rows, a sticky head and first column, rows and cells under the pointer, groups as tinted rows.
+ * Many like things in columns: head and group heads 36, one line between rows and between columns, the row under the
+ * pointer one step stronger. It looks the same in every form (#7367). Long text stays on one line with "…" and a fixed
+ * row height (variant a, decided 22.11.); a column with `wrap` breaks between words and is never cut, and its row grows
+ * with it (#5767). With `select` or `sticky` it is the large table of Grids: one scroller for head and rows, and a sticky
+ * first column.
  */
 export const Table = <T,>(incoming: TableProps<T>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
@@ -3140,14 +3149,13 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (index < 0 || index >= list.length) return;
     event.preventDefault();
     const at = () => (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${index}"]`);
-    // Let the row's scroll margin clear the headings. Only a jump outside the window needs the virtualizer
-    // first. It restores its offset in a microtask, before we reveal the newly mounted row.
+    // Let the row's scroll margin clear the headings. Only a jump outside the window needs the virtualizer first.
     let target = at();
+    const jumped = !target;
     if (target) target.scrollIntoView({ block: "nearest" });
     else {
       (phone ? phoneWindow : windowed).scrollToIndex(index);
       target = at();
-      if (target) queueMicrotask(() => target?.isConnected && target.scrollIntoView({ block: "nearest" }));
     }
     if (extend) {
       const current = row.querySelector(".k2-row");
@@ -3161,6 +3169,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     (target && (rowFocus(target) ?? target.querySelector<HTMLElement>("button:not([tabindex='-1']), a[href], input")))?.focus({
       preventScroll: true,
     });
+    // The window restores its own offset in a microtask, after the jump and again after the focus. Only then can the
+    // new row move out from under the headings.
+    if (jumped && target) queueMicrotask(() => target?.isConnected && target.scrollIntoView({ block: "nearest" }));
   };
   const treeKey = (event: KeyboardEvent & { currentTarget: HTMLTableRowElement }, rowKey: string) => {
     if (event.target !== event.currentTarget) return;
@@ -3257,8 +3268,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   };
   const selectionWidth = () => (!selection() ? 0 : selectRow() ? 56 : 44);
   const reserved = () => selectionWidth() + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
-  const span = () =>
-    (layout() ? personal.count() : columns().length) + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (actions().length > 0 ? 1 : 0);
+  const span = () => columns().length + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (actions().length > 0 ? 1 : 0);
+  // The columns the width can hide, in the words of the rule that hides them: `from` or `drop`. `span` counts every
+  // column on both sides of the wire, so a column of no width takes the place of one that is gone (`data-spare`).
+  const spares = createMemo(() =>
+    columns().flatMap((column) => {
+      const from = personal.from(column);
+      return [...(from ? [String(from)] : []), ...(!layout() && column.drop ? ["drop"] : [])];
+    }),
+  );
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
@@ -3302,7 +3320,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         const width = least ? `${scope} { min-width:max(100%, ${least}); }` : "";
         const phone =
           narrow && narrow !== least ? `@container k2-pane (width < 480px) { ${scope} { min-width:max(100%, ${narrow}); } }` : "";
-        return `@container k2-pane (width < ${px}px) { ${scope} > colgroup > ${cell}, ${scope} > :is(thead,tbody) > tr > ${cell} { display:none; } ${width}${phone} }`;
+        const spare = `${scope} > colgroup > [data-spare="${px}"] { display:table-column; }`;
+        return `@container k2-pane (width < ${px}px) { ${scope} > colgroup > ${cell}, ${scope} > :is(thead,tbody) > tr > ${cell} { display:none; } ${spare} ${width}${phone} }`;
       })
       .join(" ");
   const fitPx = () => {
@@ -3378,6 +3397,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           id={second ? undefined : nameId?.()}
           data-wrap={!second && column.wrap ? "" : undefined}
           data-second={second ? "" : undefined}
+          // the first column names the row, in every table and whatever its rows do
+          data-name={!second && column === columns()[0] ? "" : undefined}
         >
           {content()}
         </span>
@@ -3624,7 +3645,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             else focusRow(stop);
           }}
         >
-          <Show when={sized()}>
+          <Show when={sized() || spares().length > 0}>
             <colgroup>
               <Show when={selection()}>
                 <col style={sizeOf(selectionWidth())} />
@@ -3659,6 +3680,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show when={props.menu}>
                 <col data-row-menu="" />
               </Show>
+              <For each={spares()}>{(spare) => <col data-spare={spare} />}</For>
             </colgroup>
           </Show>
           <thead
@@ -3793,8 +3815,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             <For each={loading() && !retainingRows() ? [] : visibleItems()}>
               {(item) => (
                 <>
-                  {/* Empty spacers need only height. A colspan over a hidden column would create an
-                      anonymous column and take part of the flexible column's width. */}
+                  {/* Empty spacers need only height. */}
                   <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
                     <tr class="k2-virtual-gap" aria-hidden="true">
                       <td style={{ height: `${windowed.gap(itemPositions().get(item) ?? 0)}px` }} />
@@ -4239,7 +4260,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         </>
                                       ) : undefined
                                     }
-                                    strong
                                     href={target()?.href}
                                     onNavigate={target()?.onNavigate}
                                     onOpen={target()?.onOpen}
