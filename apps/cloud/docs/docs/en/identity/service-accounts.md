@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -1061,6 +1061,39 @@ An API key at a resource keeps its binding to that resource. In Notebooks it
 also reaches the notebooks that were shared with its account. In another
 application it cannot create a resource at the top level and has no personal
 views.
+
+### What belongs to a person in Dashboard, Weather, Tools and Accounts
+
+These things belong to a person:
+
+- the settings of the Dashboard
+- saved places in Weather
+- webhooks in Tools
+- the search in Accounts
+
+The person reaches them in the browser. A program with all rights of that
+person, such as one with a personal API key, reads and changes the same ones.
+The scopes still count, so a key with only `read` changes nothing.
+
+An account with rights of its own is refused, also when a person owns it. The
+answer says that this needs a person. An HTTP API answers `403`. A capability
+answers `400` with the code `ONLY_FOR_PEOPLE`.
+
+Whatever needs no person stays open to every account that may use the
+application. Examples are the search for a place and the forecast in Weather,
+and the tools that store nothing.
+
+The search in Accounts finds groups, and guests cannot use it. An administrator
+also finds people and service accounts. Nobody finds a service account of
+another person.
+
+Below `/pwa/` only the paired phone of a person is signed in. API keys do not
+count there.
+
+The administration in Accounts, the IPA hosts, and the settings of Weather and
+Tools need the role `admin`. Only a person has this role. A program acts with
+it when it has all rights of an administrator and its sign-in allows `read`,
+`write`, or `admin`. With only `read` it changes nothing.
 
 ## Use a service account from the CLI
 

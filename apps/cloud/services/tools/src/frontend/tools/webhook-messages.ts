@@ -59,7 +59,7 @@ export const webhookMessages = i18n.define({
       loadFailed: "The requests could not be loaded.",
       endpointsLoadFailed: "The endpoints could not be loaded.",
       bothLoadFailed: "Endpoints and requests could not be loaded.",
-      needsPerson: "The webhook tester is for people, not for service accounts.",
+      needsPerson: "Webhooks belong to a person. Sign in as a person, or use an API key with all rights of a person.",
       newestRequests: ({ count }: { count: number }) => `The newest ${count.toLocaleString("en")} requests`,
       refreshing: "Refreshing",
       emptyIncoming: "No request has arrived yet.",
@@ -187,7 +187,8 @@ export const webhookMessages = i18n.define({
       loadFailed: "Die Anfragen konnten nicht geladen werden.",
       endpointsLoadFailed: "Die Endpunkte konnten nicht geladen werden.",
       bothLoadFailed: "Endpunkte und Anfragen konnten nicht geladen werden.",
-      needsPerson: "Den Webhook-Tester gibt es für Personen, nicht für Dienstkonten.",
+      needsPerson:
+        "Webhooks gehören einer Person. Melde dich als Person an oder benutze einen API-Schlüssel mit allen Rechten einer Person.",
       newestRequests: ({ count }) => `Die neuesten ${count.toLocaleString("de")} Anfragen`,
       refreshing: "Wird aktualisiert",
       emptyIncoming: "Noch keine Anfrage eingegangen.",
