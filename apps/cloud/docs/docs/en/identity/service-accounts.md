@@ -5,7 +5,7 @@ section: Identity and access
 order: 352
 description: Give a program its own account with an OAuth client or API keys, grant it access like a person, and stop it when needed.
 tags: [identity, service-accounts, oauth, client-credentials]
-updated: 2026-12-30
+updated: 2026-12-31
 ---
 
 # Service accounts
@@ -1057,9 +1057,9 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin service-accounts create` include
 that scope; existing clients keep their previous limits.
-An API key at a resource keeps its binding to that resource. In Notebooks and
-Mail it also reaches the notebooks and mailboxes that were shared with its
-account. In another application it cannot create a resource at the top level.
+An API key at a resource keeps its binding to that resource. In Contacts,
+Notebooks and Mail it also reaches the books, notebooks and mailboxes that were
+shared with its account. In another application it cannot create a resource at the top level.
 Only in Mail does its account have personal views of its own.
 
 Mail asks only for access entries, also for the account of a mailbox and for an

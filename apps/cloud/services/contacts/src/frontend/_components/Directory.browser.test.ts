@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { robotAvatarFromSeed } from "@k2b/cloud/contracts/avatar";
+import { renderAvatarSvg } from "@k2b/cloud/shared";
 import type { Locator, Page, Route } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
@@ -954,9 +956,10 @@ for (const width of [1440, 390])
     };
     try {
       if (shots) mkdirSync(shots, { recursive: true });
-      await page.route("**/api/accounts/users/*/avatar*", (route) =>
-        route.fulfill({ contentType: "image/png", body: Buffer.from(tinyPng()) }),
-      );
+      await page.route(/\/api\/accounts\/users\/[^/]+\/avatar/, (route) => {
+        const seed = new URL(route.request().url()).pathname.split("/").at(-2) ?? "";
+        return route.fulfill({ contentType: "image/svg+xml", body: renderAvatarSvg(robotAvatarFromSeed(seed)) });
+      });
       await page.route("**/api/resources/types/contacts.book/service-accounts", (route) =>
         route.fulfill({ json: { path: "/api/contacts/_cloud/service-accounts/book", levels: ["read", "write", "admin"] } }),
       );

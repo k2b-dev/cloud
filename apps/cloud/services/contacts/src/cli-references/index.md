@@ -76,9 +76,19 @@ cld contacts access grant Customers --service-account "Release bot" --permission
 cld contacts access set Customers --user ada.lovelace --permission admin
 ```
 
-`access set` is idempotent. Read `cld contacts access revoke --help` before revoking access. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants; `--include-service-accounts` also shows the grants behind resource-bound API keys.
+`access set` is idempotent. Read `cld contacts access revoke --help` before revoking access. `--service-account` takes a service account ID or exact name; `search-principals --kind service_account` finds service accounts of the organization by name. `access list` shows their grants. It leaves out every service account that belongs to an object; `--include-service-accounts` shows them all, and `--json` always returns every entry. A paused entry belongs to the service account of a person whose own entry no longer allows `admin`. It gives no access now, but the account can still read what is public. It counts again if that entry allows `admin` again. If the person manages the book in another way, for example through a group, they grant the access once more.
 
-A service account of the organization works like a person with the same grant: it lists, searches, and shows the books and contacts it was granted, and adds, changes, or removes contacts with a `write` grant. Its token's scopes cap the grant, so a `read`-only token cannot write even with a `write` grant. With an `admin` grant and a token with the `admin` scope it also renames, deletes, imports, or exports the book. Creating books, managing access and API keys, favorites, and writing notes stay limited to people.
+A program gets a service account of the book, with its own API key and its own level:
+
+```bash
+cld plugins install service-accounts
+cld service-accounts ls contacts.book <book-id>
+cld service-accounts add contacts.book <book-id> --name "Website form" --level write --out form.key
+```
+
+These commands need the ID of the book from `cld contacts ls --json`. Only a person who manages the book can use them, signed in with the `admin` scope: `cld login <profile> --scope 'openid profile email offline_access read write admin'`. The key of `add` ends after 90 days unless you pass `--expires` with a date or `never`. `cld service-accounts rm … --yes` deletes the account with its key and all its access. `cld service-accounts --help` lists the commands.
+
+A service account with a grant works like a person with the same grant, whoever it belongs to: it lists, searches, and shows the books and contacts it was granted, and adds, changes, or removes contacts with a `write` grant. With an `admin` grant it also renames, deletes, imports, or exports the book and manages its access. Through a public grant, the account of an object, the account of a person with rights of its own, and Code only read, also if the grant allows `write`. A grant to the account with which an application itself signs in gives it nothing. A sign-in that carries scopes, such as one with an OAuth client or `cld login`, has them as an upper limit on top: without the `admin` scope it gets `403` for what needs an `admin` grant. Creating books, favorites, and writing notes stay limited to people and to API keys that act for a person. Deleting a book ends its service accounts everywhere.
 
 ## Destructive operations
 
