@@ -1,10 +1,10 @@
-// Recipe: filter invoices by their issue date. The panel owns the draft. Only an applied period changes the figures.
+// Recipe: filter invoices by their issue date. The panel owns the draft. Only an applied period changes the rows.
 import { addDays, formatDateKey } from "@k2b/stdlib";
 import {
   Bar,
   Button,
+  type Column,
   Dot,
-  Figures,
   FilterBar,
   Illustration,
   Inline,
@@ -65,7 +65,27 @@ const within = (value?: Value) => {
   const range = resolvePeriod(value, invoiceDate);
   return invoices.filter((row) => (!range?.from || row.date >= range.from) && (!range?.to || row.date <= range.to));
 };
-const total = (rows: typeof invoices) => amount(rows.reduce((sum, row) => sum + row.cents, 0));
+
+// Both screens show the same invoices. The date column stands between these, because only one of them can filter by it.
+type Invoice = (typeof invoices)[number];
+const phone = (row: Invoice) => ({
+  lines: [row.customer, `${row.id} · ${issued(row.date)} · ${row.paid ? "Paid" : "Open"}`] as [string, string],
+  time: amount(row.cents),
+});
+const invoiceNumber: Column<Invoice> = { title: "Invoice", cell: (row) => row.id, width: { fixed: 120 } };
+const details: Column<Invoice>[] = [
+  { title: "Customer", cell: (row) => row.customer, rest: true },
+  { title: "Amount", cell: (row) => amount(row.cents), align: "end", width: { fixed: 130 } },
+  {
+    title: "Status",
+    width: { fixed: 120 },
+    cell: (row) => (
+      <Text>
+        <Dot status="neutral" /> {row.paid ? "Paid" : "Open"}
+      </Text>
+    ),
+  },
+];
 
 const searchLabel = "Search invoice or customer";
 const query = defineListQuery({
@@ -168,12 +188,9 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
           }
           rowKey={(row) => row.id}
           filters={props.column ? filters : undefined}
-          phone={(row) => ({
-            lines: [row.customer, `${row.id} · ${issued(row.date)} · ${row.paid ? "Paid" : "Open"}`],
-            time: amount(row.cents),
-          })}
+          phone={phone}
           columns={[
-            { title: "Invoice", cell: (row) => row.id, width: { fixed: 120 } },
+            invoiceNumber,
             {
               id: "date",
               title: invoiceDate.label,
@@ -182,17 +199,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
               cell: (row) => issued(row.date),
               width: { fixed: 200 },
             },
-            { title: "Customer", cell: (row) => row.customer, rest: true },
-            { title: "Amount", cell: (row) => amount(row.cents), align: "end", width: { fixed: 130 } },
-            {
-              title: "Status",
-              width: { fixed: 120 },
-              cell: (row) => (
-                <Text>
-                  <Dot status="neutral" /> {row.paid ? "Paid" : "Open"}
-                </Text>
-              ),
-            },
+            ...details,
           ]}
         />
       </Pane>
@@ -200,7 +207,8 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
   );
 }
 
-// A report always needs both dates. Keep the supplied Trigger for placement, keyboard activation and focus return.
+// A report of invoices always needs both dates. Its content is the list, so no total stands above it.
+// Keep the supplied Trigger for placement, keyboard activation and focus return.
 const report = () => {
   const [value, setValue] = createSignal<Value>({ kind: "range", from: "2026-10-01", to: "2026-11-30" });
   const [open, setOpen] = createSignal(false);
@@ -216,49 +224,52 @@ const report = () => {
   const rows = createMemo(() => within(value()));
   return (
     <Workspace>
-      <Pane label="Revenue">
-        <Bar
-          start={
-            <Inline>
-              <Button
-                icon="chevron-left"
-                variant="ghost"
-                label={`Previous period, ${label(previous())}`}
-                disabled={!previous()}
-                onClick={() => move(previous())}
-              />
-              <PeriodPanel
-                {...reportDate}
-                value={value()}
-                onChange={setValue}
-                open={open()}
-                onOpenChange={setOpen}
-                trigger={(Trigger) => (
-                  <Trigger aria-label={`Change period, ${label(value())}`}>
-                    <Text type="row" icon="calendar">
-                      {label(value())}
-                    </Text>
-                  </Trigger>
-                )}
-              />
-              <Button
-                icon="chevron-right"
-                variant="ghost"
-                label={next() ? `Next period, ${label(next())}` : "No later period"}
-                disabled={!next()}
-                onClick={() => move(next())}
-              />
-            </Inline>
-          }
-        />
-        <Figures
-          value={total(rows())}
-          label="Invoice amount"
-          meta={rows().length === 1 ? "1 invoice" : `${rows().length} invoices`}
-          figures={[
-            { label: "Paid", value: total(rows().filter((row) => row.paid)) },
-            { label: "Open", value: total(rows().filter((row) => !row.paid)) },
-          ]}
+      <Pane
+        label="Invoice report"
+        status={
+          <Bar
+            start={
+              <Inline>
+                <Button
+                  icon="chevron-left"
+                  variant="ghost"
+                  label={`Previous period, ${label(previous())}`}
+                  disabled={!previous()}
+                  onClick={() => move(previous())}
+                />
+                <PeriodPanel
+                  {...reportDate}
+                  value={value()}
+                  onChange={setValue}
+                  open={open()}
+                  onOpenChange={setOpen}
+                  trigger={(Trigger) => (
+                    <Trigger aria-label={`Change period, ${label(value())}`}>
+                      <Text type="row" icon="calendar">
+                        {label(value())}
+                      </Text>
+                    </Trigger>
+                  )}
+                />
+                <Button
+                  icon="chevron-right"
+                  variant="ghost"
+                  label={next() ? `Next period, ${label(next())}` : "No later period"}
+                  disabled={!next()}
+                  onClick={() => move(next())}
+                />
+              </Inline>
+            }
+          />
+        }
+      >
+        <Table
+          label="Invoices"
+          rows={rows()}
+          empty={{ fill: true, illustration: <Illustration name="filter" />, text: "There are no invoices in this period." }}
+          rowKey={(row) => row.id}
+          phone={phone}
+          columns={[invoiceNumber, { title: invoiceDate.label, cell: (row) => issued(row.date), width: { fixed: 200 } }, ...details]}
         />
       </Pane>
     </Workspace>
