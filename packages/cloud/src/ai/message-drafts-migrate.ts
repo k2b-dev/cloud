@@ -114,7 +114,8 @@ export const migrateFormerChatDrafts = async (db: SQL): Promise<void> => {
       WHERE conversation_id = NEW.id AND user_id = NEW.created_by_user_id;
       RETURN NULL;
     END
-    $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp`.simple();
+    $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION ai.carry_former_chat_draft() FROM PUBLIC`.simple();
   await replaceTrigger(
     db,
     "ai.conversations",

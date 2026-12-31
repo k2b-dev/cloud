@@ -42,6 +42,11 @@ const MESSAGE_TABLES = ["ai.message_drafts", "ai.message_sends"];
  * toReleaseSchema() fails as long as a new table counts as one of the release.
  */
 const ONLY_CORE = [...AGENT_TABLES, ...MESSAGE_TABLES];
+/** Functions that run with the rights of Core and that every role may call, with the reason. Every other one is for Core alone. */
+const OPEN_TO_EVERY_ROLE = {
+  "ai.entry_manages_agent(uuid)": "The condition of a trigger runs with the rights of whoever writes",
+  "auth.lock_chats_before_end(uuid,uuid)": "An application that removes a person calls it with its own role",
+};
 const changed = z.strictObject({ by: z.string().max(40) });
 const events = defineCapabilities({
   protocolVersion: 2,
@@ -186,6 +191,17 @@ databaseSuite()("an application with a database role of its own", () => {
     expect(added).toContain("auth.changeover_disabled_accounts");
     const granted = [...grants, ...assistantGrants].flatMap((grant) => / ON (\w+\.\w+) TO /.exec(grant)?.[1] ?? []);
     expect([...granted.filter((name) => added.includes(name)), ...ONLY_CORE].sort()).toEqual(added);
+  });
+
+  test("no function with the rights of Core is open to every role, except the ones that are named here", async () => {
+    const open = await sql<{ name: string }[]>`SELECT p.oid::regprocedure::text AS name
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE p.prosecdef AND has_function_privilege('public', p.oid, 'EXECUTE')
+        AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+      ORDER BY 1`;
+    // An exception that is gone or closed has to leave the list, too.
+    expect(open.map(({ name }) => name)).toEqual(Object.keys(OPEN_TO_EVERY_ROLE));
   });
 
   test("without the grants the account of an object can neither be found nor created", async () => {
