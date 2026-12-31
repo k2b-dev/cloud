@@ -180,6 +180,9 @@ export const watchRoom = (bar: HTMLElement): (() => void) => {
   const hold = () => {
     ends = endsOf(column);
     for (const end of ends) keep(end, plenty);
+    // Laid out while the bar still stands: WebKit styles what a pane holds only after it has laid the pane out (it is a size
+    // container), so a page that scrolls outside the pane would be shorter for a moment and be pulled down.
+    bar.getBoundingClientRect();
   };
   const paint = () => {
     for (const end of ends) {
