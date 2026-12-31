@@ -185,7 +185,7 @@ See [rule 8](rules.md#the-rules) and [line weights](look.md#6-two-line-weights).
 
 - A grey band of your own behind a column head, a hint line or a row of
   stage tiles, or framed tiles with dividers for counts: heads stand on the
-  surface, counts stand in a frameless strip, a hint is one line
+  surface (a `Table` grounds its own), counts stand in a frameless strip, a hint is one line
   ([calm surfaces](look.md#13-calm-surfaces-light-lines-no-grey-bands)).
 - A state written in green or blue in every row of a column: grey words,
   the colour on the sign.
