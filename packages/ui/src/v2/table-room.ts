@@ -57,28 +57,14 @@ const areaOf = (place: HTMLElement) => {
 // One observer for every table: all are read before the first one changes.
 const watched = new Map<Element, HTMLElement>();
 let sizes: ResizeObserver | undefined;
-/** The tables to measure in the next frame. */
-const due = new Set<HTMLElement>();
 
 /** Follows the size of a table and its place. `rows` measures once more, after the rows changed. */
 export const watchTableRoom = (place: HTMLElement) => {
   const parts = [place, ...place.querySelectorAll(":scope > .k2-table")];
   let frame = 0;
   if (typeof ResizeObserver !== "undefined") {
-    // in the next frame: a table that gives up its area inside this delivery changes sizes that then stay undelivered
-    sizes ??= new ResizeObserver((entries) => {
-      const waiting = due.size > 0;
-      for (const { target } of entries) {
-        const resized = watched.get(target);
-        if (resized) due.add(resized);
-      }
-      if (waiting) return;
-      requestAnimationFrame(() => {
-        const places = [...due];
-        due.clear();
-        measure(places);
-      });
-    });
+    // at once and not a frame later: a virtual list looks for what scrolls it in the same delivery
+    sizes ??= new ResizeObserver((entries) => measure(new Set(entries.flatMap(({ target }) => watched.get(target) ?? []))));
     // after the first delivery: another table of the page puts its phone rows in there, which moves this one, and a box that
     // is seen for the first time in the same delivery stays undelivered
     frame = requestAnimationFrame(() => {
