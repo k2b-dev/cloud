@@ -475,7 +475,9 @@ Apply the email sanitizer and your email styling before delivery. The Mail
 application uses this rendering mode for previews, signatures, provider draft
 copies, and outgoing messages. Its mailbox CSS may override column alignment. Omitting
 `output` keeps the existing Cloud rendering, including computed table
-formulas; `links: "plain"` alone does not disable formula evaluation.
+formulas; `links: "plain"` alone does not disable formula evaluation. Without
+`output: "email"`, a text that cannot be read as Markdown is shown as it was
+written.
 
 ### Render math in the browser
 
