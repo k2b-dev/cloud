@@ -95,6 +95,12 @@ for (const { name, width, scene } of columns)
       await withRows(`${locale}${scene}`, width, async (page) => {
         const rest = await places(page);
         expect(rest.length).toBe(9);
+        // an empty text of several lines starts with the three lines of every Input
+        expect(
+          await row(page, "About")
+            .locator("textarea")
+            .evaluate((text) => text.offsetHeight),
+        ).toBe(60);
         const still = async (step: string) => {
           await settled(page);
           expect({ step, places: await places(page) }).toEqual({ step, places: rest });

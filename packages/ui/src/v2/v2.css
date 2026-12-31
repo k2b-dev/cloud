@@ -11722,8 +11722,8 @@
 /* Typing never makes a row taller: a text of several lines keeps the height it starts with (setting-room.ts), then it
    scrolls. */
 .k2-ui .k2-field[data-setting] .k2-input[data-multiline] > textarea {
-  min-height: var(--k2-text, calc(var(--k2-rows) * 20px));
-  max-height: var(--k2-text, 200px);
+  min-height: var(--k2-text-height, calc(var(--k2-rows) * 20px));
+  max-height: var(--k2-text-height, 200px);
 }
 /* so do tags: two lines of them, then they scroll */
 .k2-ui .k2-field[data-setting] > .k2-input[data-tags] {
