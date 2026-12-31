@@ -2,11 +2,13 @@ import type { JSX } from "solid-js";
 import {
   Bar,
   Button,
+  Chip,
   type Column,
   ColumnMenu,
   createTableLayout,
   Dot,
   Group,
+  Icon,
   Pane,
   Table,
   type TableGroup,
@@ -18,7 +20,8 @@ import {
 // Every form of the shared Table with the same made-up orders (src/v2/table-look.browser.test.ts): plain, with groups,
 // as a window over many rows, with personal columns, with boxes, with a "…" and every kind of control in its cells, as a
 // tree, inside a card, with rows that do nothing and as whole rows to choose. In each of them "b" is chosen and "d" is
-// open where the form can.
+// open where the form can. "amounts" holds money in two columns with sums in its group heads, "runs" many short groups
+// that scroll with the page.
 
 export type TableLook =
   | "plain"
@@ -34,7 +37,9 @@ export type TableLook =
   | "values"
   | "long-values"
   | "touch"
-  | "frozen";
+  | "frozen"
+  | "amounts"
+  | "runs";
 
 type Order = { id: string; name: string; customer: string; state: string; amount: string; late: boolean };
 const orders: Order[] = [
@@ -103,6 +108,26 @@ const withControls: Column<Order>[] = [
   columns[3]!,
 ];
 
+/** Money in (a badge elsewhere), money out (the quiet variant) and a plain number, in turn. */
+const money = (row: Order) => {
+  const at = orders.findIndex((order) => order.id === row.id) % 3;
+  if (at === 0) return <Chip amount="in">+ 1,250.00 €</Chip>;
+  if (at === 1)
+    return (
+      <Chip amount="out" variant="mark">
+        − 532.30 €
+      </Chip>
+    );
+  return "80.00 €";
+};
+const amounts: Column<Order>[] = [
+  { title: "Order", cell: (row) => row.name, width: { min: 120, default: 200 }, rest: true },
+  { title: "Balance", cell: money, align: "end", width: { fixed: 160 } },
+  { title: "Customer", cell: (row) => row.customer, width: { fixed: 200 }, filter: "customer" },
+  { title: "Amount", cell: money, align: "end", width: { fixed: 160 } },
+];
+const summed = (row: Order): TableGroup => ({ ...group(row), meta: "1,200.00 €" });
+
 const Personal = (props: { initial?: TableLayoutValue }) => {
   const layout = createTableLayout<Order>({
     initial: props.initial,
@@ -168,6 +193,25 @@ const Controls = (props: { long?: boolean }) => (
 );
 
 const scenes: Record<Exclude<TableLook, "personal">, () => JSX.Element> = {
+  amounts: () => (
+    <Table
+      label="Orders"
+      rows={orders}
+      rowKey={key}
+      columns={amounts}
+      open={open}
+      current="d"
+      group={summed}
+      sort={{ column: 1, direction: "ascending" }}
+      filters={() => (
+        <button type="button" class="k2-th-filter" aria-label="Filter">
+          <Icon name="filter" />
+        </button>
+      )}
+      phone={(row) => ({ lines: [row.name, row.customer], time: money(row) })}
+    />
+  ),
+  runs: () => <Table label="Orders" rows={many.slice(0, 60)} rowKey={key} columns={columns} group={run} phone={phone} />,
   plain: () => <Table label="Orders" rows={orders} rowKey={key} columns={columns} open={open} current="d" phone={phone} />,
   groups: () => (
     <Table
