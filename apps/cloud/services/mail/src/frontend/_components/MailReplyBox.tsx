@@ -233,6 +233,10 @@ export default function MailReplyBox(props: {
   let loading = false;
   /** The conversation's earlier box still saves its reply; what is asked of this one follows once that draft is here. */
   let waitsForClosing = false;
+  /** Drafts the server was asked to give back: Undo after sending, or a cancelled schedule. */
+  let draftsAsked = 0;
+  /** Counts what the person chose here, so a late answer can tell that it is about an older choice. */
+  let choices = 0;
   let disposed = false;
   let frame: HTMLDivElement | undefined;
   let noteField: HTMLTextAreaElement | undefined;
@@ -355,7 +359,8 @@ export default function MailReplyBox(props: {
     batch(() => {
       setWaiting(false);
       if (target.kind === "draft") {
-        if (firstField() && wantsToWrite()) options = { ...options, autofocus: true };
+        // Whoever is in the middle of a reply must not write on in the draft, which can go to other people.
+        if (firstField()) options = { ...options, autofocus: !firstWords() && wantsToWrite() };
         setFirstWordsAside();
       } else {
         setMailMode(target.intent);
@@ -457,8 +462,13 @@ export default function MailReplyBox(props: {
     waitsForClosing = true;
     void closing.then((saved) => {
       if (disposed) return;
-      loading = false;
       waitsForClosing = false;
+      // A draft that was opened here meanwhile stays.
+      if (loadGeneration > 0) {
+        if (mount() && afterLoad) api.open(...afterLoad);
+        return;
+      }
+      loading = false;
       settle({ saved });
     });
   });
@@ -494,13 +504,17 @@ export default function MailReplyBox(props: {
       ([existingId]) => {
         const current = untrack(mount);
         // A reply that is scheduled now takes the whole place, the first field too.
-        if (untrack(scheduled)) untrack(setFirstWordsAside);
+        if (untrack(scheduled)) {
+          untrack(setFirstWordsAside);
+          if (!draftsAsked) afterLoad = undefined;
+        }
         if (untrack(switching) || untrack(detachedId) !== null) return;
         if (!current) return void untrack(() => (loading || loadError() || noSender() ? undefined : settle()));
         if (untrack(scheduled)) return;
         if (current.kind === "seed" && existingId && !gone.has(existingId) && existingId !== untrack(draftId)) {
           // Typing here goes on; its first save meets the occupied place and offers the colleague's draft.
-          if (!untrack(controls)?.changed()) settle();
+          // The open first field is a started reply too.
+          if (!untrack(controls)?.changed() && !untrack(firstField)) settle();
         }
       },
       { defer: true },
@@ -625,11 +639,18 @@ export default function MailReplyBox(props: {
     return text || null;
   };
 
-  /** A request that came before the draft it has to be compared with. A later choice of the person replaces it. */
+  /**
+   * A choice that waits: for the draft it has to be compared with, or for the change of the same reply that is still on
+   * its way. A later choice of the person replaces it.
+   */
   let afterLoad: Parameters<MailReplyBoxApi["open"]> | undefined;
+  /** A draft is on its way into the box. What someone writes before it stands could end up in it, so no field opens. */
+  const draftComing = () => waitsForClosing || draftsAsked > 0 || (loading && !mount() && asked?.kind === "draft");
 
   const openDraft = (id: string, selection?: DraftTextSelection) => {
+    choices++;
     afterLoad = undefined;
+    setSwitching(false);
     gone.delete(id);
     // Text typed while the last reply waited to send becomes a copy to restore, never mixed in by itself.
     const typed = takeTypedText();
@@ -642,18 +663,28 @@ export default function MailReplyBox(props: {
     void load({ kind: "draft", id }, { autofocus: true, selection });
   };
 
-  /** Switches between Reply, Reply all, and Forward; the text stays. */
-  const switchMailMode = async (next: MailReplyMailMode, focus = true): Promise<void> => {
+  /**
+   * Switches between Reply, Reply all, and Forward; the text stays. When another reply takes the box before the server
+   * has answered, the answer changes nothing, and this returns `false`.
+   */
+  const switchMailMode = async (next: MailReplyMailMode, focus = true): Promise<boolean> => {
     const current = mount();
     if (!current || next === mailMode() || switching()) {
       if (focus) setPending({ kind: "focus" });
-      return;
+      return true;
     }
+    let generation = loadGeneration;
+    const replaced = () => disposed || generation !== loadGeneration;
+    const show = (target: LoadTarget) => {
+      const shown = load(target, { autofocus: focus });
+      generation = loadGeneration;
+      return shown;
+    };
     setSwitching(true);
     setSwitchError(null);
     // The mode on display goes back to the draft's; a reason, when there is one, shows as one quiet line.
     const stop = (error?: unknown) => {
-      if (disposed) return;
+      if (replaced()) return;
       if (mode() !== "note") setMode(mailMode());
       if (error !== undefined)
         setSwitchError(error instanceof Error && !(error instanceof NoVerifiedSender) ? error.message : t().modeSwitchFailed);
@@ -662,7 +693,7 @@ export default function MailReplyBox(props: {
     const settled = async (): Promise<boolean> => {
       try {
         await controls()?.settleMaterialization();
-        return !disposed;
+        return !replaced();
       } catch (error) {
         stop(error);
         return false;
@@ -670,11 +701,11 @@ export default function MailReplyBox(props: {
     };
     try {
       // Wait for a first save on its way, so a draft it creates switches on the server instead of a second seed.
-      if (current.kind === "seed" && !(await settled())) return;
+      if (current.kind === "seed" && !(await settled())) return !replaced();
       // A seed whose first save created the draft is that draft now: it switches on the server like any draft.
       if (current.kind === "seed" && !draftId()) {
         const message = mountedSource() ?? sourceMessage();
-        if (!message) return;
+        if (!message) return true;
         // The seed and its text stay until the new mode's seed exists; a failure leaves both as they were.
         const typedNow = controls()?.changed() ? (controls()?.text().trim() ?? "") : firstWords()?.text;
         let seed: MailDraftSeed;
@@ -682,53 +713,60 @@ export default function MailReplyBox(props: {
           seed = await prepareSeed(next, message, Boolean(typedNow));
         } catch (error) {
           stop(error);
-          return;
+          return !replaced();
         }
         // Typing went on meanwhile; a save it started may have created the draft after all.
-        if (!(await settled())) return;
+        if (!(await settled())) return !replaced();
         if (!draftId()) {
           const typed = takeTypedText();
-          const loaded = await load(
-            { kind: "seed", intent: next, message, withText: Boolean(typed), prepared: seed },
-            { autofocus: focus },
-          );
+          const loaded = await show({ kind: "seed", intent: next, message, withText: Boolean(typed), prepared: seed });
           // Without a mounted seed, the text waits in the box's buffer; the next seed brings it back.
           if (typed && loaded) setPending({ kind: "append", text: typed });
           else if (typed) storeText("pending", typed);
-          return;
+          return !replaced();
         }
       }
       // A mode is a structural edit: save and give back the lease first, then switch on the server and show the result.
       const id = draftId() ?? (current.kind === "draft" ? current.draft.id : null);
-      if (!id) return;
+      if (!id) return true;
       // Another step that owns the draft right now (a discard, a send) wins: the switch stops and changes nothing.
       releasedForSwitch = false;
       await controls()?.collapse({ preserveDraft: true });
-      if (disposed) return;
-      if (!releasedForSwitch) return stop();
+      if (replaced()) return false;
+      if (!releasedForSwitch) {
+        stop();
+        return true;
+      }
       const param = { mailboxId: props.mailboxId, draftId: id };
       try {
         const latest = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"].$get({ param });
         if (!latest.ok) throw new Error(await readApiError(latest, t().modeSwitchFailed));
         const draft = await latest.json();
+        if (replaced()) return false;
         const changed = await apiClient.mailboxes[":mailboxId"].drafts[":draftId"].intent.$post({
           param,
           json: { intent: next, expectedRevision: draft.revision },
         });
         if (!changed.ok) throw new Error(await readApiError(changed, t().modeSwitchFailed));
-        if (disposed) return;
-        await load({ kind: "draft", id, known: await changed.json() }, { autofocus: focus });
+        const known = await changed.json();
+        if (replaced()) return false;
+        await show({ kind: "draft", id, known });
       } catch (error) {
-        if (disposed) return;
+        if (replaced()) return false;
         // The draft comes back as it was, and so does the mode on display; one quiet line names the reason.
-        await load({ kind: "draft", id }, { autofocus: focus });
-        if (!disposed && mode() !== "note") setMode(mailMode());
+        await show({ kind: "draft", id });
+        if (replaced()) return false;
+        if (mode() !== "note") setMode(mailMode());
         setSwitchError(error instanceof Error ? error.message : t().modeSwitchFailed);
       }
+      return !replaced();
     } finally {
-      setSwitching(false);
-      // A discard that won while the switch waited left the box empty; it fills again like after any discard.
-      if (!disposed && !mount() && !loading && !loadError() && !noSender()) settle();
+      if (!replaced()) {
+        setSwitching(false);
+        // A discard that won while the switch waited left the box empty; it fills again like after any discard.
+        if (!mount() && !loading && !loadError() && !noSender()) settle();
+        if (mount() && afterLoad) api.open(...afterLoad);
+      }
     }
   };
 
@@ -851,6 +889,7 @@ export default function MailReplyBox(props: {
           if (!disposed && !detachedId() && requested === "note") enterNote();
         });
       if (requested === "note") return enterNote();
+      choices++;
       const intent = requested === "reply_all" && !canReplyAll(options.message) ? "reply" : requested;
       // A quote goes into the reply as typed text; a forward brings its own forwarded text.
       const quote = intent !== "forward" ? options.quote : undefined;
@@ -864,10 +903,11 @@ export default function MailReplyBox(props: {
         setSwitchError(t().differentSource);
         return;
       }
-      // The list of drafts does not say which message a draft answers: compare once the draft itself is here.
-      if (!current && (waitsForClosing || (message && (replyDraft() || draftId())))) {
+      // The list of drafts does not say which message a draft answers: compare once the draft itself is here. Until the
+      // sent message shows, the box is empty and takes nothing.
+      if (draftComing() || (!current && (justSent() || (message && (replyDraft() || draftId()))))) {
         afterLoad = [requested, options];
-        if (!loading) settle({ autofocus: !options.window });
+        if (!current && !loading && !draftsAsked) settle({ autofocus: !options.window });
         return;
       }
       // Resolve the source before opening the window. An existing draft keeps its recipients.
@@ -877,6 +917,11 @@ export default function MailReplyBox(props: {
       if (message && current && !replaceSeed && message.id !== mountedSourceId()) {
         setMode(mailMode());
         setSwitchError(t().differentSource);
+        return;
+      }
+      // The same reply is changing already: this choice follows it, so the last one counts.
+      if (current && switching() && !replaceSeed) {
+        afterLoad = [requested, options];
         return;
       }
       // Only the box's own choice turns a draft into another kind. An action beside a message must not: a reply that is
@@ -892,6 +937,7 @@ export default function MailReplyBox(props: {
         writeAtOnce();
       const changeWhileLoading = !current && !replyDraft() && !scheduled() && !justSent() && (message || intent !== mailMode());
       if (source && (replaceSeed || changeWhileLoading)) {
+        setSwitching(false);
         void load({ kind: "seed", intent, message: source, withText: Boolean(quote || words), quote }, { autofocus: !options.window }).then(
           (loaded) => {
             if (loaded && quote) setPending({ kind: "quote", text: quote });
@@ -901,8 +947,8 @@ export default function MailReplyBox(props: {
         return;
       }
       if (intent !== mailMode()) {
-        void switchMailMode(intent, !options.window).then(() => {
-          if (quote) setPending({ kind: "quote", text: quote });
+        void switchMailMode(intent, !options.window).then((stands) => {
+          if (stands && quote) setPending({ kind: "quote", text: quote });
         });
         if (options.window) setWindowIntent(intent);
         return;
@@ -922,7 +968,7 @@ export default function MailReplyBox(props: {
   createEffect(
     on(mount, (current) => {
       // The draft can be gone by now. Then a new reply to the newest message stands here, and the request still counts.
-      if (current && afterLoad) api.open(...afterLoad);
+      if (current && afterLoad && !untrack(switching)) api.open(...afterLoad);
     }),
   );
   props.register(api);
@@ -1000,11 +1046,24 @@ export default function MailReplyBox(props: {
     setConsolidated(0);
   };
 
+  /** The draft that was asked for is here: it opens, and what the person chose since then is compared with it. */
+  const openReturned = (id: string) => {
+    const chosen = afterLoad;
+    openDraft(id);
+    afterLoad = chosen;
+  };
+  /** The server has answered. Without a draft, a choice that waited for it counts now. */
+  const draftAnswered = () => {
+    draftsAsked--;
+    if (!disposed && !draftsAsked && !loading && afterLoad) api.open(...afterLoad);
+  };
+
   /** Cancels the scheduled send; the draft comes back into the box, optionally to be scheduled again at a new time. */
   const cancelScheduled = async (then?: { at: string }) => {
     const current = scheduled();
     if (!current || scheduledBusy()) return;
     setScheduledBusy(true);
+    draftsAsked++;
     try {
       const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"].cancel.$post({
         param: { mailboxId: props.mailboxId, scheduledSendId: current.submissionId },
@@ -1013,18 +1072,22 @@ export default function MailReplyBox(props: {
       if (!response.ok) throw new Error(await readApiError(response, t().cancelScheduledFailed));
       const result = await response.json();
       if (disposed) return;
-      if (then) setPending({ kind: "sendAt", at: then.at });
-      openDraft(result.draftId);
+      if (then) {
+        setPending({ kind: "sendAt", at: then.at });
+        openDraft(result.draftId);
+      } else openReturned(result.draftId);
       void props.onReconcile().catch(() => undefined);
     } catch (error) {
       if (!disposed) void prompts.error(error instanceof Error ? error.message : t().cancelScheduledFailed);
     } finally {
       if (!disposed) setScheduledBusy(false);
+      draftAnswered();
     }
   };
   /** Undo of a send, or Change of a scheduled one, from its toast: the draft comes back into this box. */
   const reopenDelivery = async (submissionId: string) => {
     const wt = mailComposeWindowMessages.resolve([locale()]).t;
+    draftsAsked++;
     try {
       const response = await apiClient.mailboxes[":mailboxId"]["scheduled-sends"][":scheduledSendId"].cancel.$post({
         param: { mailboxId: props.mailboxId, scheduledSendId: submissionId },
@@ -1033,10 +1096,12 @@ export default function MailReplyBox(props: {
       if (!response.ok) throw new Error(await readApiError(response, wt.reopenFailed));
       const result = await response.json();
       if (disposed) return;
-      openDraft(result.draftId);
+      openReturned(result.draftId);
       void props.onReconcile().catch(() => undefined);
     } catch (error) {
       if (!disposed) toast.error(error instanceof Error ? error.message : wt.reopenFailed, { title: wt.reopenFailedTitle });
+    } finally {
+      draftAnswered();
     }
   };
   const changeScheduledTime = async () => {
@@ -1212,13 +1277,15 @@ export default function MailReplyBox(props: {
         if (outcome === "sent") setJustSent(true);
       });
       // The sent message or the removed draft shows from the server's state; the empty box follows it.
+      const left = choices;
       void props
         .onReconcile()
         .catch(() => undefined)
         .finally(() => {
           if (disposed) return;
           setJustSent(false);
-          settle({ autofocus: outcome !== "closed" });
+          // The reply that the person has chosen since then stays.
+          if (left === choices || (!mount() && !loading)) settle({ autofocus: outcome !== "closed" });
         });
     },
     openDraft,
@@ -1241,7 +1308,8 @@ export default function MailReplyBox(props: {
       materialized: (draft) => {
         // The buffered text is in the draft now. This also runs when the draft is created on the way out.
         storeText("pending", "");
-        if (!disposed) setDraftId(draft.id);
+        // A reply that has left the box can still finish its first save.
+        if (!disposed && current.key === untrack(mount)?.key) setDraftId(draft.id);
       },
       closing: (saved) =>
         keepClosingReply(

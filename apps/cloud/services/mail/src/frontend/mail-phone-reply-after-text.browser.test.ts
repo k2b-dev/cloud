@@ -772,6 +772,79 @@ describe("the first words of a reply on a phone", () => {
     }
   }, 60_000);
 
+  test("a Reply all that is answered late leaves the words for another person where they are", async () => {
+    const { page, room, release } = await openPhone({ path: `${TWO_PEOPLE}&oldestCopy=1` });
+    const team = Promise.withResolvers<void>();
+    const all = { asked: Promise.withResolvers<void>(), answer: Promise.withResolvers<void>() };
+    try {
+      await replyTo(page, "DemoMsg1");
+      await editorHasFocus(page);
+      await page.route("**/draft-seeds", async (route) => {
+        if (route.request().postDataJSON().origin.input.intent === "reply_all") {
+          all.asked.resolve();
+          await all.answer.promise;
+        } else await team.promise;
+        await route.fallback();
+      });
+      await letter(page, "DemoMsg1").getByRole("button", { name: "Nachrichtenaktionen" }).click();
+      await page.getByRole("menuitem", { name: "Allen antworten", exact: true }).click();
+      await all.asked.promise;
+      await replyTo(page, "DemoMsg3");
+      await replyTo(page, "DemoMsg3");
+      await page.locator(FIRST).waitFor();
+      await page.keyboard.type("Nur fürs Team");
+      const answer = page.waitForResponse((response) => response.request().postData()?.includes('"reply_all"') ?? false);
+      all.answer.resolve();
+      await answer;
+      await settled(page);
+      expect(await page.locator(FIRST).inputValue()).toBe("Nur fürs Team");
+      expect(await page.locator(".reply .mail-first-words .mail-target").textContent()).toBe("An Team");
+      team.resolve();
+      await editorStands(page);
+      await untilStored(room, "Nur fürs Team");
+      expect(recipients(room)).toEqual(["team@solberg-kramer.example"]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      release();
+      team.resolve();
+      all.answer.resolve();
+      await page.close();
+    }
+  }, 60_000);
+
+  test("while the saved reply to one person loads, the key R opens no field for another", async () => {
+    const { page, room } = await openPhone({ path: "?forwarded=1" });
+    const save = room.hold("POST /draft-seeds/materialize");
+    const draft = room.hold("GET /");
+    try {
+      await rowLink(page, "Holzwerk Brandt").click();
+      await replyTo(page, "DemoMsg1");
+      await editorHasFocus(page);
+      await page.keyboard.type("Nur für Brandt");
+      await save.reached;
+      await page.goBack();
+      await page.locator(".mail-start").waitFor({ state: "detached" });
+      await rowLink(page, "Holzwerk Brandt").click();
+      await letter(page, "DemoMsg3").waitFor();
+      save.release();
+      await draft.reached;
+      await page.keyboard.press("r");
+      await settled(page);
+      expect(await page.locator(FIRST).count()).toBe(0);
+      await page.keyboard.type("Hallo Team");
+      draft.release();
+      await editorHasFocus(page);
+      expect(await written(page)).toBe("Nur für Brandt");
+      await toCustomer(page, room);
+      expect(await page.locator("[data-mail-reply-meanwhile]").count()).toBe(0);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      save.release();
+      draft.release();
+      await page.close();
+    }
+  }, 60_000);
+
   /** Two tabs on the conversation: words for the customer stand in the first, words for the team in the second. */
   const twoTabs = async (first: { fail: number }) => {
     const a = await openPhone({ path: TWO_PEOPLE, hold: true, fail: first.fail });
