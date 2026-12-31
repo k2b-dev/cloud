@@ -373,17 +373,17 @@ for (const moment of ["in the early view", "while the document opens"] as const)
         const { view, open, takeOver } = await openGiven(page, SECTION, moment);
         const clicked = await keepClicked(page, selector);
         await view.locator(selector).first().click();
-        const pressedAt = Date.now();
+        const pressedAt = performance.now();
         await view.locator('[data-line]:has-text("Teil"), .cm-line:has-text("Teil")').locator(".note-section-arrow").click();
         await takeOver();
         open();
         await writable(page);
-        const writableAt = Date.now();
+        const writableAt = performance.now();
         await settle(page);
         if (await page.getByText("Not carried out").count()) {
-          const seenAt = Date.now();
+          const seenAt = performance.now();
           const seen = await atMessage(page, clicked);
-          const ms = { pressToWritable: writableAt - pressedAt, writableToMessageSeen: seenAt - writableAt };
+          const ms = { pressToWritable: Math.round(writableAt - pressedAt), writableToMessageSeen: Math.round(seenAt - writableAt) };
           found.push(`${name}: a message ${JSON.stringify({ ...seen, ms }, null, 2)}`);
         }
         if (await page.locator('.cm-content input[type="checkbox"]').count()) found.push(`${name}: the section is open`);
