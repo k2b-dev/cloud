@@ -7,6 +7,7 @@
  * the control shows no words, so a page never mixes two kinds of tips.
  */
 import { isServer } from "solid-js/web";
+import { hintPair } from "./pair-hint";
 
 type TipLayer = typeof import("./tip-layer");
 
@@ -20,6 +21,8 @@ let waiting: HTMLElement | undefined;
 const reach = (event: Event) => {
   // a touch never opens a tip: the name stays with assistive technology
   if (event instanceof PointerEvent && event.pointerType === "touch") return;
+  const pair = event.target instanceof Element && event.target.closest<HTMLElement>(".k2-cell-lines[data-pair]");
+  if (pair) hintPair(pair);
   const element = event.target instanceof Element ? event.target.closest<HTMLElement>(CONTROLS) : null;
   if (layer) {
     if (element) layer.aimTip(element);

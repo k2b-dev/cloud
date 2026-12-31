@@ -436,7 +436,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 #### Details
 
-**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two lines. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
+**Columns.** Text is cut at the column's edge. With `wrap` a column of text breaks into several lines instead. A cell with `{ lines: [first, second] }` shows two texts. Show a state as `<Chip status="warn" quiet>Waiting</Chip>`. Hide a column in a narrow table with `drop` or `from`. In a short table whose values explain themselves, `head={false}` hides the headings. Such a table cannot be sorted, resized or selected as a whole.
 
 **The free width.** The column that opens the row takes the free width. All other columns keep the width you declare. These rules decide in every table, already in the first picture from the server:
 
@@ -451,6 +451,16 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - A column without a `width` is 184 px wide. Where the table has less room, these columns share it equally, down to 52 px each.
 - The last column is at least 52 px wide, also when you declare less, so its button can be pressed.
 - When all declared widths together need more room than the table has, the table scrolls sideways. With `createTableLayout`, columns without a saved width first shrink to their `min`.
+
+**Two texts in a cell.** `{ lines: [first, second] }` shows a text and a quiet second one, such as a person and their team. They stand beside each other when the table is at least 80 px wider than its columns. In a narrower table the second text stands under the first. All rows change together, and the first picture from the server is already right.
+
+- Rows are 40 px high with the texts beside each other, or 44 px with a `mark`. With the texts under each other they are 52 px high.
+- The table adds up the widths you declare. A column without a `width` counts 160 px, the checkboxes 44 px and the "…" menu 44 px. Hidden columns and widths that people dragged do not count.
+- Where the room ends, the second text is cut first. The pointer then shows both texts in full.
+- With `align: "end"` the second text stands before the first, so the numbers still end at one edge.
+- A column with two texts gets up to 160 px of the free room, unless its width is `{ fixed }`.
+- Put at most two facts into a cell. Give a third one, such as the time of the last run, a column of its own.
+- The texts always stand under each other in a table with a `wrap` column, with no declared `width`, with `tree` or with `select={{ mode: "row" }}`. The phone rows keep their form too.
 
 **Width of the columns.** People drag the line between two headings. It reacts 13 px wide and turns blue. The column before it gains what the next one gives, down to the `min` of the next one, and no other column moves. While they drag, the line runs down the whole table, and Escape puts both columns back. A double click gives both their default width again.
 
@@ -479,7 +489,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 
 **Long tables.** `virtual={{ restoreKey }}` draws only the rows in view. `restoreKey`, `initialKey`, `paging` and `ref` work as in [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list).
 
-- Add `lines: 2` to `virtual` when the cells have two lines, and `initialKey` to open at one row.
+- Add `lines: 2` to `virtual` when cells have two texts, and `initialKey` to open at one row.
 - On the phone every row is 56 px high, and a longer line is cut. With `phoneRowHeight: "auto"` in `virtual` the lines wrap, and each row is as high as its text. A number, such as `phoneRowHeight: 76` for a third line, is the exact height of every row.
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
 - Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.

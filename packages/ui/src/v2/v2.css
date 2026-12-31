@@ -27096,3 +27096,104 @@
     }
   }
 }
+
+/* ── Two texts of a cell (Table `{ lines: [first, second] }`, #7371) ─────────────────────────────────────────
+   A table with column widths stands them beside each other as soon as it is 80 px wider than its columns, else under each
+   other. It asks its own width by a rule of its own (table-pairs.ts), which switches these properties for all rows at
+   once; here stand their values for the texts under each other. A table without that rule keeps the form it has above. */
+.k2-ui .k2-table-scroll[data-pairs] {
+  container: k2-columns / inline-size;
+  contain-intrinsic-inline-size: var(--k2-table-own);
+}
+.k2-ui .k2-table[data-pairs] {
+  --k2-pair-on: 0;
+  --k2-pair: block;
+  --k2-pair-row: var(--k2-h-row2);
+  --k2-pair-top: 8px;
+  --k2-pair-end: 7px;
+  --k2-pair-align: top;
+  --k2-pair-high: auto;
+  --k2-pair-clip: visible;
+  --k2-pair-most: 100%;
+  /* what a row is higher than with the texts beside each other */
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row));
+  --k2-pair-under: block;
+  /* where the first text has its middle */
+  --k2-pair-middle: 18px;
+}
+.k2-ui .k2-table[data-pairs][data-marks] {
+  --k2-pair-more: calc(var(--k2-h-row2) - var(--k2-h-row-mark));
+}
+.k2-ui :where(.k2-group) .k2-table[data-pairs] {
+  --k2-pair-top: 6px;
+  --k2-pair-end: 6px;
+}
+.k2-ui .k2-table-scroll[data-virtual] .k2-table[data-pairs][data-lines] {
+  --k2-virtual-row: var(--k2-pair-row);
+}
+.k2-ui .k2-table[data-pairs][data-lines] > tbody > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap) > td {
+  height: var(--k2-pair-row);
+}
+.k2-ui
+  .k2-table[data-pairs][data-lines]
+  > tbody
+  > tr:not([data-group], [data-more], [data-detail], .k2-virtual-gap)
+  > td:not([data-select], [data-row-action], [data-row-menu]) {
+  padding-block: var(--k2-pair-top) var(--k2-pair-end);
+  vertical-align: var(--k2-pair-align);
+}
+.k2-ui .k2-table[data-pairs] tr[data-loading] .k2-cell-line[data-under],
+.k2-ui .k2-table[data-pairs] tr[data-more] .k2-row-l2 {
+  display: var(--k2-pair-under);
+}
+.k2-ui .k2-table[data-pairs][data-lines] td[data-expand-cell] > .k2-row-expand {
+  top: var(--k2-pair-middle);
+}
+/* Beside each other they share one baseline, and the second text gives way first: it ends with "…" where the room ends,
+   and where less than 48 px are left it falls to the next line, out of sight, so no single letter stays. The first text is
+   cut only then. The box clips 6 px above and below its line, which leaves the marks and rings of the texts whole. */
+.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] {
+  display: var(--k2-pair);
+  flex-flow: row wrap;
+  align-items: baseline;
+  gap: 12px 8px;
+  height: var(--k2-pair-high);
+  overflow: var(--k2-pair-clip);
+  contain: inline-size;
+  padding: 6px 4px;
+  margin: -6px -4px;
+}
+/* a column of numbers keeps them at its edge, so they line up; the second text stands before them */
+.k2-ui .k2-table[data-pairs] td[data-align="end"] .k2-cell-lines[data-pair] {
+  flex-direction: row-reverse;
+}
+.k2-ui .k2-table[data-pairs]:dir(rtl) td[data-align="end"] .k2-cell-lines[data-pair] {
+  flex-direction: row;
+}
+.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line {
+  contain: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line[data-second] {
+  flex: 1 1 48px;
+  max-width: var(--k2-pair-most);
+}
+/* a name that opens its row without an address is a button, which a line cuts without "…": it cuts its own words */
+.k2-ui .k2-table[data-pairs] td .k2-cell-lines[data-pair] > .k2-cell-line > button.k2-row-open {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  overflow-x: clip;
+  text-overflow: ellipsis;
+}
+/* the name gives way to the marks beside it, as in a cell with one text */
+.k2-ui .k2-table .k2-cell-lines[data-pair] > .k2-cell-line .k2-inline > .k2-text {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.k2-ui .k2-table[data-sized] .k2-cell-lines[data-pair] > .k2-cell-line:not([data-wrap]) .k2-inline > .k2-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
