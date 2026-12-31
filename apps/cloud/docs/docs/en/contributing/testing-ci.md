@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-29
+updated: 2026-12-31
 ---
 
 # Continuous integration checks
@@ -28,8 +28,8 @@ even without a new commit. A pull request enters the merge queue only
 after the **new full gate run** passed: its `gate` job appears only after its
 dependencies finish, and the previous draft gate remains red until then.
 Opening, reopening, or pushing to a non-draft PR
-also runs the full gate. Every `merge_group` and manual workflow run uses
-the full gate, regardless of draft state. New PR runs cancel older runs of
+also runs the full gate. Which tests that gate runs depends on the event, see
+[Which tests run when](#which-tests-run-when). New PR runs cancel older runs of
 the same PR; merge queue runs each have a unique concurrency group and are
 never cancelled by this concurrency policy.
 This reduces draft runner demand but does not give merge queue jobs a
@@ -43,6 +43,77 @@ only jobs whose token may write actions; they check out nothing and run one
 command. Pull requests keep running every job, because their run shows every
 failure. A job that runs into its `timeout-minutes` ends as cancelled and
 does not start a stop job. The `ci-gate` check enforces these rules.
+
+### Which tests run when
+
+A pull request runs the tests of what it changes. The merge queue runs all
+tests on the result that lands, so no commit reaches `main` without them.
+
+| Run | Unit, WebKit and integration tests | Grids certification, `mail-bm25`, `runner-attacks` |
+| --- | --- | --- |
+| Pull request | The packages and applications with a changed file, the [suites kept for them](#suites-kept-for-a-shared-package), and the suites under `tests/` and `scripts/` | When Grids, Mail, or Runner itself changed |
+| Pull request that [needs everything](#when-a-pull-request-runs-everything) | All | All three |
+| Draft pull request | None | None |
+| Merge queue | All | When the application or a shared input changed |
+| Workflow started by hand | All | All three |
+| Nightly run | All | Grids certification |
+
+A pull request to a branch `line/<name>` and the merge queue of that branch
+follow the same rows. The release pull request changes files outside every
+package, so it runs everything. Type checks, repository checks, production
+bundles, packed packages, images, and the documentation build do not follow
+this selection. They still run for everything that depends on a changed shared
+package.
+
+A pull request does not run the tests of a package only because it uses a
+changed one. A change to a component in `packages/ui` runs the tests of
+`packages/ui`, but not the browser tests of every application that shows the
+component. The same is true for a test that reads a file of another package.
+The merge queue finds such a failure.
+
+#### When a pull request runs everything
+
+- It changes a path that [`factory.json`](https://github.com/k2b-dev/cloud/blob/main/factory.json)
+  lists under `critical`.
+- It changes a file outside every package and application, such as `bun.lock`,
+  the root configuration, `patches/`, `.github/`, `scripts/`, `tests/`, or
+  `skills/`. An entry in `.changeset/` does not count.
+- It changes a file in `packages/ui/test/` that runs the tests of every
+  package.
+- It has the label `full-tests`.
+- The selection fails or finds no changed file.
+
+Set the label `full-tests` when a change is likely to break other packages, for
+example a new default of a shared component. The label counts from the next push.
+Set it before the last push, or push an empty commit after it:
+
+```bash
+git commit --allow-empty -m "ci: run all tests"
+```
+
+Setting the label starts no run of its own, because that run would cancel one
+that may already do everything. Removing it also counts from the next push.
+
+#### When the merge queue rejects your pull request
+
+The queue may run a test that your pull request did not run. If it fails there:
+
+1. Open the failed run of the merge queue and read which suite failed.
+2. Run the suite on your branch, after you merged `main` into it. `bun run test`
+   takes a part of the suite name as its filter.
+3. If your change caused the failure, fix the code or the test. Set the label
+   `full-tests` before you push, so the pull request runs all tests this time.
+4. If your change did not cause it, do not start the run again to get a green
+   one. A red test is never repeated, see
+   [When a job may be started again](#when-a-job-may-be-started-again).
+
+#### Suites kept for a shared package
+
+Some suites often fail because of a change in another package. `keptSuites` in
+`scripts/run-tests.ts` names them for each shared package, and a pull request
+that changes the package runs them too. A suite belongs there after it found
+real faults in at least three pull requests that had not changed its own
+package.
 
 ### Job limits
 
@@ -190,16 +261,15 @@ The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
 certification, the WebKit browser tests, the documentation checks, and the image
-boot smoke, run when
-their inputs changed. The gate runs on the pull request and again in the merge
-queue, and its result is authoritative.
+boot smoke, run when their inputs changed. See
+[Which tests run when](#which-tests-run-when).
 
 The path-filtered `mail-bm25` job runs Mail's migration and startup-index
 integration suites again on PostgreSQL 17 with checksum-pinned `pg_textsearch`
 1.5.1 preloaded. It covers BM25 builds, concurrent-build exclusion, interrupted
-index repair, and the shared Mail startup lease. It runs for Mail and shared
-input changes, including its Dockerfile. The ordinary integration shards keep
-covering native search without the optional extension. Development Compose
+index repair, and the shared Mail startup lease. In the merge queue it runs for
+Mail and shared input changes, including its Dockerfile. The ordinary integration
+shards keep covering native search without the optional extension. Development Compose
 uses PostgreSQL 15 without it; production Compose leaves Postgres to the
 operator, so this job builds its own test image. Extension creation must
 succeed before tests start. When the package is available, the BM25 build test
@@ -216,44 +286,24 @@ rule scans every workflow and prevents direct Docker or Compose SQL commands
 and readiness probes, including quoted scripts that span lines, from
 bypassing the helper.
 
-On a pull request, the unit (including Chromium), WebKit, and integration
-shards test only the affected workspaces: the changed ones, every workspace
-that depends on them transitively through its `package.json` dependencies,
-and every workspace whose source names a path in them. A workspace whose tests
-walk every workspace (through `packageIds()`,
-`appIds()`, `workspacePackages()` or a `packages/*` or `services/*` glob), such as Cloud's
-capability catalog test, runs with every application selection. Changes are compared
-against the merge base of the PR head and base, so changes that landed on the
-base branch alone do not select tests. A moved file counts at its old and
-its new path. WebKit also runs when the selection holds a workspace with
-browser tests. The workspace root unit suites under `tests/` and `scripts/`
-always run; application selections also include the root browser and
-integration suites.
-The full set runs when a change touches a shared workspace (`packages/cloud`,
-`apps/cloud/services/core`, `packages/editor`, `apps/cloud/services/gateway`, `packages/ssr`,
-`packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
-root configuration, `bun.lock`, `scripts/` (including rules),
-`.github/`, patches, or shared test fixtures. Selection or test discovery
-errors also run the full set. Documentation can be an input to application
-tests: changes under `apps/cloud/docs/docs/` select the documentation workspace and
-the packages whose tests read it. Skill files and Markdown outside a workspace
-select the full set. The existing documentation path filter still applies.
-The `check` job always runs every rule over the whole repository. The merge
-queue, `workflow_dispatch`, and nightly keep their full test sets.
-`scripts/affected-workspaces.ts` prints the selection and shard counts:
+Changes are compared against the merge base of the PR head and base, so changes
+that landed on the base branch alone do not select tests. A moved file counts at
+its old and its new path. The `check` job always runs every rule over the whole
+repository. `scripts/affected-workspaces.ts` prints the selection and the shard
+counts:
 
 ```bash
-git diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
+git -c core.quotePath=false diff --name-only --no-renames origin/main...HEAD | bun scripts/affected-workspaces.ts --event pull_request
 bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
 ```
 
 `gate` runs with `always()` and rejects draft PR events before aggregation,
 so a light result for the same head SHA cannot authorize a PR after it becomes
 ready. Ready runs aggregate every job and require `mirror` and `unit` to
-succeed. Integration may skip only on a pull request whose selection contains
-no integration tests; merge groups and manual runs always require it. WebKit
-may skip when its selection contains no browser tests. Existing path filters
-still control the other optional jobs; failed or cancelled jobs fail the gate.
+succeed. A path-filtered job may skip only when `changes` reported that it is not
+needed. Integration may skip only on a pull request whose selection contains
+no integration tests; merge groups and manual runs always require it. Outside a
+pull request, `gate` also fails when `changes` selected only a part of the tests.
 The `ci-gate` rule and its tests check the job list, exact draft and path conditions,
 the red draft gate, skip allowances, event triggers, and concurrency policy.
 
@@ -298,7 +348,8 @@ installation; immediately before the tests, CI waits up to 90 seconds for
 of reserve). Nightly uses the same server and readiness check in each Postgres
 matrix entry.
 
-Changes to Grids or shared platform inputs trigger Grids certification.
+A pull request runs Grids certification when it changes Grids or needs
+everything; the merge queue also runs it for shared platform inputs.
 Its three jobs distribute whole phases. The first two share the browser tests
 so that they can run alongside the long database tests in the third job.
 Each Grids file runs exactly once in certification. A skipped test fails the job.
@@ -945,15 +996,16 @@ docker rm --force mirror-registry
 
 `gate` is the only required status check. It needs every other job in
 `ci.yml` and passes only when each one reports `success`, or `skipped` for a
-path-filtered job listed in its `MAY_SKIP` variable. Any other result fails it
-and names the job: `failure`, `cancelled`, `timed_out`, a job skipped behind a
-failed `setup`, and `abandoned` from a GitHub Actions outage. A path-filtered
+path-filtered job listed in its `MAY_SKIP` variable. The variable names the
+outputs of `changes` that decide about the job, and a skip counts only when they
+say that the job is not needed. Any other result fails it and names the job:
+`failure`, `cancelled`, `timed_out`, a job skipped behind a failed `setup`, and `abandoned` from a GitHub Actions outage. A path-filtered
 job skipped because `changes` did not succeed fails through the result of
 `changes`. The gate fails as well when it receives no job results.
 
-The `ci-gate` check keeps `needs` and `MAY_SKIP` in line with the jobs. A job
-may have an `if:` only as a path filter: it needs `changes`, and its condition
-reads `needs.changes.outputs`. `scripts/checks/ci-gate.test.ts` runs the gate
+The `ci-gate` check keeps `needs` and `MAY_SKIP`, including the outputs, in line
+with the jobs. A job may have an `if:` only as a path filter: it needs `changes`,
+and its condition reads `needs.changes.outputs`. `scripts/checks/ci-gate.test.ts` runs the gate
 step from `ci.yml` against these results. Like the runner, it needs `jq` on
 `PATH`.
 
@@ -970,8 +1022,8 @@ NODE_ENV=production APP_ID=grids bun run packages/cloud/scripts/build.ts
 `bun run test` runs the browser tests in Chromium. The gate's `webkit` job runs
 them again in WebKit with `bun run test --browser`, against
 the Playwright image as in [Run WebKit locally](/en/docs/contributing/testing#run-webkit-locally). It runs
-when the selection contains browser tests, including consumer tests, and with
-every full selection, such as a change to `packages/cloud` or `scripts/`. At its end, it lists every process that crashed on the
+when the selection contains browser tests, and with every full selection, such as
+a change to `scripts/`. At its end, it lists every process that crashed on the
 runner; see
 [When WebKit reports an internal error](/en/docs/contributing/testing#when-webkit-reports-an-internal-error).
 

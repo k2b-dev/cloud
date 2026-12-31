@@ -37,6 +37,8 @@ const draftCondition = "github.event_name == 'pull_request' && github.event.pull
 const fullCiCondition = "github.event_name != 'pull_request' || github.event.pull_request.draft != true";
 const fullCiPrefix = `(${fullCiCondition}) && (`;
 const prIntegrationFilter = "github.event_name != 'pull_request' || needs.changes.outputs.integrationtests == 'true'";
+const wholeRunCheck = `if [[ "$EVENT" != pull_request ]]; then
+  jq -e '.changes.result != "success" or .changes.outputs.workspaces == "all"' <<<"$RESULTS" >/dev/null ||`;
 const prSkipStatement = 'if [[ "$EVENT" == pull_request ]]; then MAY_SKIP="$MAY_SKIP $PR_MAY_SKIP"; fi';
 const lightJobs = ["changes", "setup", "check"];
 const pathFilter =
@@ -88,6 +90,11 @@ const lockFindings = (id: string, command: string, job: Job | undefined): string
     : [`${id} must run \`${command}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`];
 };
 
+/** `docs=docs,ui,cloud`: the job that may be skipped, and the outputs of `changes` that decide it. */
+const skipEntries = (value = "") => new Map(value.split(" ").flatMap((entry) => (entry ? [entry.split("=") as [string, string?]] : [])));
+/** The outputs of `changes` that a job's `if:` reads, as `MAY_SKIP` lists them. */
+const readOutputs = (job: Job) => [...String(job.if).matchAll(/needs\.changes\.outputs\.([a-z]+)/g)].map(([, name]) => name).join(",");
+
 const differences = (subject: string, expected: string[], actual: string[]): string[] => [
   ...expected.filter((id) => !actual.includes(id)).map((id) => `${subject} is missing ${id}`),
   ...actual.filter((id) => !expected.includes(id)).map((id) => `${subject} lists ${id}, which it must not`),
@@ -99,7 +106,9 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
 /**
  * `gate` is the only required status check, so it must see every job and
  * accept a skip only where the job's own path filter caused it. Draft gates
- * always fail so a light result cannot authorize a PR after it becomes ready. A skip that
+ * always fail so a light result cannot authorize a PR after it becomes ready. The gate
+ * compares each skip with the outputs of `changes`, so a job that should have run cannot
+ * hide as skipped, and outside a pull request it demands the full test selection. A skip that
  * cascades from a failed or abandoned upstream job is then always visible as
  * that upstream job's result. The stop jobs are not gate inputs; see
  * `stoppedJobs`.
@@ -118,9 +127,10 @@ export const rule: Rule = {
     const step = gateStep(workflow);
     if (!gate || !step?.env?.MAY_SKIP) return [{ file, message: "jobs.gate needs a step with a MAY_SKIP environment variable" }];
 
-    const alwaysMaySkip = step.env.MAY_SKIP.split(" ").filter(Boolean);
-    const prMaySkip = (step.env.PR_MAY_SKIP ?? "").split(" ").filter(Boolean);
+    const alwaysMaySkip = [...skipEntries(step.env.MAY_SKIP).keys()];
+    const prMaySkip = [...skipEntries(step.env.PR_MAY_SKIP).keys()];
     const maySkip = [...alwaysMaySkip, ...prMaySkip];
+    const deciding = new Map([...skipEntries(step.env.MAY_SKIP), ...skipEntries(step.env.PR_MAY_SKIP)]);
     const messages = [
       ...(workflow.jobs.integration
         ? [
@@ -158,6 +168,12 @@ export const rule: Rule = {
         jobs.filter(([, job]) => isPathFiltered(job)).map(([id]) => id),
         maySkip,
       ),
+      ...jobs
+        .filter(([id, job]) => isPathFiltered(job) && maySkip.includes(id) && deciding.get(id) !== readOutputs(job))
+        .map(([id, job]) => `the gate must decide a skip of ${id} by the outputs its \`if:\` reads: ${id}=${readOutputs(job)}`),
+      ...(step.run?.replace(/\n +/g, "\n  ").includes(wholeRunCheck)
+        ? []
+        : ["the gate must fail outside pull_request events when the tests were selected partially"]),
       ...jobs
         .filter(([id]) => maySkip.includes(id))
         .flatMap(([id, job]) =>

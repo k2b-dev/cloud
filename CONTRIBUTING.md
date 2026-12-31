@@ -146,8 +146,10 @@ A change reaches `main` through a pull request:
 3. A change to a path in [`factory.json`](factory.json), such as sign-in,
    permissions, or a migration, also needs a second, separate approval of that
    commit. The maintainers take care of it.
-4. The maintainers put the pull request into the merge queue. The queue tests the
-   result once more and squash-merges it. Nobody pushes to `main` or merges by hand.
+4. The maintainers put the pull request into the merge queue. The queue runs all
+   tests on the result, also those that the pull request
+   [did not need](apps/cloud/docs/docs/en/contributing/testing-ci.md#which-tests-run-when),
+   and squash-merges it. Nobody pushes to `main` or merges by hand.
 
 The one exception is a fix for a vulnerability that is not public yet. It is
 reviewed in its private advisory, and the maintainer merges it there, see
