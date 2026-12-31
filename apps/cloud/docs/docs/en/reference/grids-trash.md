@@ -75,6 +75,24 @@ the list when no matching control remains. An interrupted base purge
 returns `PURGE_PENDING` (409): continue with the same deletion UUID; once
 purging has started the base cannot be restored.
 
+## Why a route answers 403 or 404
+
+The routes for trash, [retention](./grids-retention.md),
+[transfers](./grids-transfers.md) and [SQL](./grids-v2-sql.md) check a request in
+this order:
+
+1. **The sign-in.** Without one, the answer is 401. A sign-in that may not write
+   gets 403 for every request that changes something, before Grids looks for the
+   base. So the 403 says nothing about the base: it can be missing, in the trash
+   or not shared. Running a query is reading, although it is a `POST`.
+2. **The base.** If it is missing, or the caller cannot read it, the answer is 404.
+3. **The rest.** If the caller can read the base, but the access or the sign-in does
+   not allow this request, the answer is 403. If something in the base is missing,
+   such as an entry or a table, it is 404.
+
+After a 403, first check whether the sign-in may do this. After a 404, check the ID
+and the access to the base.
+
 ## Delete and recover
 
 Only drafts can enter the record trash. A finalized record remains immutable:
@@ -85,8 +103,16 @@ with its finalized records intact.
 Ordinary reads, lists, search, counts, references, views and SQL see active
 records and bases. Explicit trash reads require Read. Deleting and restoring
 a draft require Write; deleting or restoring a base and every removal from trash
-require Manage. Credential scopes and resource bindings still apply. The
+require Manage. The lower of access and credential scopes counts. The
 request actor supplies audit stamps; the access subject supplies grants.
+
+A base in the trash is out of reach for the service accounts that cannot create
+a base: those of a base or another object, those of Code, those of a person
+with rights of their own, and those with which an app itself signs in. They get
+`404` and an empty list, whatever their access is, once
+[the sign-in may do what they ask](#why-a-route-answers-403-or-404). After a restore
+their access is back. People, accounts that act with all rights of a person, and accounts of the
+organization see and restore a base as their access allows.
 Deleting a finalized record returns `FINAL_RECORD` (409), replacing the
 earlier `LOCKED` (400) refusal. The client directs the person to a reversal
 or counter-entry.

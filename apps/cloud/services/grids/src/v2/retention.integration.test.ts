@@ -3122,7 +3122,7 @@ describe("Grids v2 retention foundations", () => {
     });
   });
 
-  retentionTest("credential scopes and resource binding cap even an administrator's base grant", async () => {
+  retentionTest("credential scopes cap even an administrator's base grant", async () => {
     const id = await fixture(),
       accountId = testUuid();
     await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${accountId}::uuid,'Scoped retention fixture','standalone')`;
@@ -3154,21 +3154,6 @@ describe("Grids v2 retention foundations", () => {
     });
     expect((await listHolds(id, {}, scoped)).ok).toBe(true);
     expect(await createHold(id, holdInput(), scoped)).toMatchObject({ ok: false, error: { status: 403 } });
-    const boundAccount = ServiceAccountSchema.parse({
-      ...account,
-      kind: "resource_bound",
-      appId: "grids",
-      resourceType: "base",
-      resourceId: testUuid(),
-    });
-    await sql`UPDATE auth.service_accounts SET kind='resource_bound',app_id='grids',resource_type='base',resource_id=${boundAccount.resourceId}
-      WHERE id=${accountId}::uuid`;
-    const bound: BaseCaller = testCaller({
-      ...scoped,
-      actor: { kind: "service_account", serviceAccount: boundAccount, delegatedUser: null, scopes: ["grids:admin"] },
-    });
-    expect(await listHolds(id, {}, bound)).toMatchObject({ ok: false, error: { status: 404 } });
-    expect(await createHold(id, holdInput(), bound)).toMatchObject({ ok: false, error: { status: 404 } });
   });
 
   retentionTest("history survives a physical directory deletion and schema setup is repeatable", async () => {

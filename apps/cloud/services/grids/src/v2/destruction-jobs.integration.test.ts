@@ -3,7 +3,7 @@ import { bindProcessSync, getProcessSync, sql, unbindProcessSync } from "@k2b/cl
 import type { User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
 import type { AuthContext } from "@k2b/cloud/server";
-import { serviceAccounts } from "@k2b/cloud/services";
+import { type ServiceAccount, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { invalidateSettingsCache, writeKey } from "@k2b/cloud/services/settings/store";
 import { Hono } from "hono";
 import { asCore, bindProcessApplicationId, clearProcessApplicationId } from "../../../../../../scripts/fixtures/platform";
@@ -23,6 +23,7 @@ import { testUuid } from "../integration-test-utils";
 import { startGridsTestSync } from "../sync-test-utils";
 import { type BaseCaller, grantBaseAccess } from "./access";
 import { testCaller, testIdentity } from "./access.test-fixture";
+import * as auditErasure from "./audit-erasure";
 import { cleanBaseBackups, createBase, deleteBase, openBase, restoreBackup } from "./bases";
 import * as contentDestruction from "./content-destruction";
 import { reconcileCopyDestruction, reviewAuditImages, reviewRetainedCopies } from "./content-destruction";
@@ -40,6 +41,7 @@ import {
   stopV2Destructions,
   submitDestruction,
 } from "./destruction-jobs";
+import * as destructionState from "./destruction-state";
 import { beginAuditDestruction, checkDestructionRestore, prepareAuditDestruction, resetUnstartedContent } from "./destruction-state";
 import { PlatformHost } from "./platform-store";
 import * as records from "./records";
@@ -118,7 +120,7 @@ describe("Grids durable destruction jobs", () => {
     await stopSync?.();
     clearProcessApplicationId();
     await database?.drop();
-  });
+  }, 120_000);
 
   const fixture = async (count = 2) => {
     setSystemTime(new Date("2026-12-10T12:00:00Z"));
@@ -190,6 +192,25 @@ describe("Grids durable destruction jobs", () => {
     if (!reviewed.ok) throw new Error(reviewed.error.message);
     const entry = reviewed.data.entries.find((item) => item.object === copy.name)!;
     return { kind: "copy" as const, jobId: testUuid(), object: copy.name, createdAt: entry.createdAt! };
+  };
+  /** A key without scopes, as Core creates it. */
+  const keyOf = async (account: ServiceAccount) => {
+    const made = await asCore(() => serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Key", scopes: null }));
+    if (!made.ok) throw new Error(made.error.message);
+    return made.data.credential.id;
+  };
+  /** A program with all rights of Anna, signed in with a real key. */
+  const annasProgram = async () => {
+    const made = await asCore(() => serviceAccounts.createUserDelegated({ name: "Night script", delegatedUserId: anna.id }));
+    if (!made.ok) throw new Error(made.error.message);
+    const account = made.data;
+    const key = await keyOf(account);
+    const program: BaseCaller = testIdentity({
+      actor: { kind: "service_account", serviceAccount: account, delegatedUser: anna, scopes: [], unscoped: true, credentialId: key },
+      // What the sign-in with an API key sets: the person alone.
+      accessSubject: { type: "user", userId: anna.id },
+    });
+    return { account, key, program };
   };
   const finishSteps = async (id: string, attempt = 1) => {
     for (let n = 0; n < 10; n++) {
@@ -285,7 +306,7 @@ describe("Grids durable destruction jobs", () => {
       try {
         const statements = await meter.during(async () => runDestruction(selection.id, 1, context()));
         expect(statements.filter((statement) => statement.includes("INSERT INTO grids.copy_audit_metadata"))).toHaveLength(1);
-        expect(statements).toHaveLength(27);
+        expect(statements).toHaveLength(28);
       } finally {
         await meter.close();
       }
@@ -1461,7 +1482,7 @@ describe("Grids durable destruction jobs", () => {
     expect((await createDestruction(f.id, f.input, delegated)).ok).toBe(true);
     await sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${account.data.id}::uuid`;
     await runDestruction(f.input.id, 1, context());
-    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed", error: "FORBIDDEN" });
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed", error: "DESTRUCTION_CONFIRMER_GONE" });
     expect(await f.base.getTrashed("entry", 1)).not.toBeNull();
     await sql`UPDATE auth.service_accounts SET status='active' WHERE id=${account.data.id}::uuid`;
     await retryDestruction(f.id, f.input.id, delegated);
@@ -1474,9 +1495,10 @@ describe("Grids durable destruction jobs", () => {
     const created = await serviceAccounts.createStandalone({ name: "Fixture agent", kind: "agent" });
     if (!created.ok) throw new Error(created.error.message);
     const agent = created.data;
+    const credentialId = await keyOf(agent);
     const keyed = (limit: { scopes: string[]; unscoped?: true }): BaseCaller =>
       testCaller({
-        actor: { kind: "service_account", serviceAccount: agent, delegatedUser: null, ...limit, credentialId: testUuid() },
+        actor: { kind: "service_account", serviceAccount: agent, delegatedUser: null, ...limit, credentialId },
         accessSubject: { type: "service_account", serviceAccountId: agent.id },
       });
     const unscoped = keyed({ scopes: [], unscoped: true });
@@ -1501,6 +1523,278 @@ describe("Grids durable destruction jobs", () => {
     await runDestruction(f.input.id, 2, context());
     expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });
     expect(await f.base.getTrashed("entry", 1)).toBeNull();
+  });
+
+  const endings: [string, (at: { account: ServiceAccount; key: string }) => Promise<unknown>][] = [
+    [
+      "the key was revoked",
+      ({ key }) => sql`UPDATE auth.service_account_credentials SET status='revoked',revoked_at=now() WHERE id=${key}::uuid`,
+    ],
+    [
+      "the key expired",
+      ({ key }) => sql`UPDATE auth.service_account_credentials SET expires_at=now()-interval '1 day' WHERE id=${key}::uuid`,
+    ],
+    [
+      "the key may only read by now",
+      ({ key }) => sql`UPDATE auth.service_account_credentials SET scopes=ARRAY['read'] WHERE id=${key}::uuid`,
+    ],
+    ["the key is gone", ({ key }) => sql`DELETE FROM auth.service_account_credentials WHERE id=${key}::uuid`],
+    ["the account is switched off", ({ account }) => sql`UPDATE auth.service_accounts SET status='disabled' WHERE id=${account.id}::uuid`],
+    ["the account was deleted", ({ account }) => sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`],
+  ];
+  for (const [ending, end] of endings)
+    jobTest(`between two items ${ending}: the removal stops, and only its person goes on with it`, async () => {
+      const f = await fixture(2);
+      await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+      const by = await annasProgram();
+      expect(await createDestruction(f.id, f.input, by.program)).toMatchObject({ ok: true });
+      const original = records.purgeRecord;
+      const purge = spyOn(records, "purgeRecord").mockImplementation(async (...args) => {
+        const purged = await original(...args);
+        await end(by);
+        return purged;
+      });
+      try {
+        await runDestruction(f.input.id, 1, context());
+        expect(purge).toHaveBeenCalledTimes(1);
+      } finally {
+        purge.mockRestore();
+      }
+      const stopped = await getDestruction(f.id, f.input.id, other);
+      expect(stopped).toMatchObject({
+        ok: true,
+        data: {
+          status: "failed",
+          error: "DESTRUCTION_CONFIRMER_GONE",
+          items: [{ state: "done" }, { state: "failed", error: { status: 403 } }],
+        },
+      });
+      expect(stopped.ok && stopped.data.items[1]!.error!.message).toContain("can start it again");
+      expect(await f.base.getTrashed("entry", 2)).not.toBeNull();
+      // Another manager may not finish what Anna's program confirmed.
+      expect(await retryDestruction(f.id, f.input.id, other)).toMatchObject({ ok: false, error: { status: 403 } });
+      // Anna goes on in the browser with the same ID, and her sign-in counts from here on.
+      expect(await createDestruction(f.id, f.input, caller)).toMatchObject({ ok: true, data: { status: "failed" } });
+      expect(await retryDestruction(f.id, f.input.id, caller)).toMatchObject({ ok: true });
+      await runDestruction(f.input.id, 2, context());
+      expect(await loadDestruction(f.input.id)).toMatchObject({
+        status: "done",
+        created_by: `service_account:${by.account.id}`,
+        authority: { actor: { type: "user", id: anna.id } },
+      });
+      expect(await f.base.getTrashed("entry", 2)).toBeNull();
+    });
+
+  const lostAnswer = () => new GridsDbError("The answer was lost", "unavailable");
+  /** Where a removal of audit images or of a copy ends early, and what its confirmation says then. */
+  const cuts: {
+    at: string;
+    kind: "audit_images" | "copy";
+    steps?: number;
+    left: string | null;
+    schemaChanges?: true;
+    cut: () => { mockRestore: () => void };
+  }[] = [
+    {
+      at: "the images are confirmed and not begun",
+      kind: "audit_images",
+      left: "pending",
+      cut: () => spyOn(destructionState, "beginAuditDestruction").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are begun and nothing says how it went",
+      kind: "audit_images",
+      left: "unknown",
+      cut: () => spyOn(auditErasure, "eraseConfirmedAuditImages").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are cleared and the storage did not answer",
+      kind: "audit_images",
+      left: "unknown",
+      cut: () => spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the images are cleared, the storage did not answer, and the schema changes",
+      kind: "audit_images",
+      left: "unknown",
+      schemaChanges: true,
+      cut: () => spyOn(PlatformHost.prototype, "finishErasure").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is confirmed and not archived",
+      kind: "copy",
+      steps: 1,
+      left: "pending",
+      cut: () => spyOn(PlatformHost.prototype, "exists").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is archived and still there",
+      kind: "copy",
+      left: "unknown",
+      cut: () => spyOn(PlatformHost.prototype, "remove").mockRejectedValue(lostAnswer()),
+    },
+    {
+      at: "the copy is gone and the storage did not answer",
+      kind: "copy",
+      left: "unknown",
+      cut: () => {
+        const remove = PlatformHost.prototype.remove;
+        return spyOn(PlatformHost.prototype, "remove").mockImplementation(async function (this: PlatformHost, ...args) {
+          await remove.apply(this, args);
+          throw lostAnswer();
+        });
+      },
+    },
+    ...(["audit_images", "copy"] as const).map((kind) => ({
+      at: `nothing is confirmed yet for the ${kind === "copy" ? "copy" : "images"}`,
+      kind,
+      left: null,
+      cut: () => spyOn(contentDestruction, "destroyContentTarget").mockRejectedValue(lostAnswer()),
+    })),
+    ...(["audit_images", "copy"] as const).map((kind) => ({
+      at: `the ${kind === "copy" ? "copy is" : "images are"} removed and the job did not hear of it`,
+      kind,
+      left: "destroyed",
+      cut: () => {
+        const destroy = contentDestruction.destroyContentTarget;
+        return spyOn(contentDestruction, "destroyContentTarget").mockImplementation(async (...args) => {
+          const result = await destroy(...args);
+          if (result.ok && result.data) throw lostAnswer();
+          return result;
+        });
+      },
+    })),
+  ];
+  for (const { at, kind, steps = 0, left, schemaChanges, cut } of cuts)
+    for (const from of ["program", "browser"] as const)
+      jobTest(`${at}: Anna began in the ${from} and finishes in the other place`, async () => {
+        const f = await fixture(1);
+        const target = kind === "copy" ? await copyTarget(f) : await imageTarget(f);
+        const input = { ...f.input, items: [target] };
+        setSystemTime(new Date("2026-12-12T12:00:00Z"));
+        const { account, program } = await annasProgram();
+        const [begins, finishes] = from === "program" ? [program, caller] : [caller, program];
+        const confirmedBy = from === "program" ? `service_account:${account.id}` : `account:${anna.id}`;
+        const confirmations = async () => [
+          ...(await sql`SELECT state,created_by FROM grids.content_destructions WHERE base_id=${f.id}::uuid`),
+        ];
+        const hold = () => createHold(f.id, { id: testUuid(), scope: { type: "base" }, reason: "Fictional review" }, caller);
+        expect(await createDestruction(f.id, input, begins)).toMatchObject({ ok: true });
+        for (let step = 0; step < steps; step++) await runDestruction(input.id, 1, context());
+        const lost = cut();
+        try {
+          expect(await finishSteps(input.id)).toMatchObject({ status: "failed" });
+        } finally {
+          lost.mockRestore();
+        }
+        expect(await confirmations()).toEqual(left ? [{ state: left, created_by: confirmedBy }] : []);
+        if (left === "unknown") expect(await hold()).toMatchObject({ ok: false, error: { code: "PURGE_IN_PROGRESS" } });
+        if (from === "program") await sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
+        // The old selection cannot run again after this. Only its receipts prove what was done.
+        if (schemaChanges)
+          await applySchema(
+            f.base,
+            { id: `account:${anna.id}` },
+            { version: 3, tables: f.base.schema.tables.map((table) => ({ ...table, label: "Renamed entries" })) },
+            { expectVersion: 2, backupName: "metadata-only" },
+          );
+
+        expect(await retryDestruction(f.id, input.id, finishes)).toMatchObject({ ok: true });
+        expect(await finishSteps(input.id, 2)).toMatchObject({ status: "done", created_by: confirmedBy, results: [{ state: "done" }] });
+        expect(await confirmations()).toEqual([{ state: "destroyed", created_by: confirmedBy }]);
+        if (target.kind === "copy") expect(await new PlatformHost(async () => 1_048_576).exists(target.object)).toBe(false);
+        else expect(await f.base.store.query("SELECT DISTINCT actor FROM grids_audit_erasures")).toEqual([{ actor: confirmedBy }]);
+        // Nothing stays locked behind the finished removal.
+        expect(await hold()).toMatchObject({ ok: true });
+      });
+
+  jobTest("a person loses Manage between two items, for the browser and for the program", async () => {
+    for (const by of [caller, (await annasProgram()).program]) {
+      const f = await fixture(2);
+      await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+      expect(await createDestruction(f.id, f.input, by)).toMatchObject({ ok: true });
+      const original = records.purgeRecord;
+      const purge = spyOn(records, "purgeRecord").mockImplementation(async (...args) => {
+        const purged = await original(...args);
+        await sql`UPDATE auth.access SET permission='write' WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id=${f.id}::uuid)
+          AND user_id=${anna.id}::uuid`;
+        return purged;
+      });
+      try {
+        await runDestruction(f.input.id, 1, context());
+      } finally {
+        purge.mockRestore();
+      }
+      expect(await getDestruction(f.id, f.input.id, other)).toMatchObject({
+        ok: true,
+        data: { status: "failed", items: [{ state: "done" }, { state: "failed", error: { status: 403 } }] },
+      });
+      expect(await f.base.getTrashed("entry", 2)).not.toBeNull();
+      expect(await retryDestruction(f.id, f.input.id, by)).toMatchObject({ ok: false });
+      expect((await loadDestruction(f.input.id))!.attempt).toBe(1);
+    }
+  });
+
+  jobTest("another manager cancels a removal that nobody can run any more and confirms a new one", async () => {
+    const f = await fixture(1);
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    const { account, program } = await annasProgram();
+    expect(await createDestruction(f.id, f.input, program)).toMatchObject({ ok: true });
+    // As a key from before the changeover stored it: an empty list, which stood for everything then.
+    await sql`UPDATE grids.destruction_jobs SET authority=jsonb_set(authority,'{actor,scopes}','[]'::jsonb) WHERE id=${f.input.id}::uuid`;
+    await sql`DELETE FROM auth.service_accounts WHERE id=${account.id}::uuid`;
+    await runDestruction(f.input.id, 1, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed", error: "DESTRUCTION_CONFIRMER_GONE" });
+    expect(await cancelDestruction(f.id, f.input.id, other)).toMatchObject({ ok: true, data: { status: "cancelled" } });
+    const again = { ...f.input, id: testUuid() };
+    expect(await createDestruction(f.id, again, other)).toMatchObject({ ok: true });
+    await runDestruction(again.id, 1, context());
+    expect(await loadDestruction(again.id)).toMatchObject({ status: "done", created_by: `account:${ben.id}` });
+    expect(await f.base.getTrashed("entry", 1)).toBeNull();
+  });
+
+  jobTest("a stored removal that does not say which key confirmed it fails until somebody starts it again", async () => {
+    const f = await fixture(1);
+    const { program } = await annasProgram();
+    expect(await createDestruction(f.id, f.input, program)).toMatchObject({ ok: true });
+    await sql`UPDATE grids.destruction_jobs SET authority=authority #- '{actor,credentialId}' WHERE id=${f.input.id}::uuid`;
+    await runDestruction(f.input.id, 1, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed", error: "DESTRUCTION_CONFIRMER_GONE" });
+    expect(await retryDestruction(f.id, f.input.id, program)).toMatchObject({ ok: true });
+    await runDestruction(f.input.id, 2, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });
+  });
+
+  jobTest("Anna starts again in two places while another manager cancels: the removal ends once", async () => {
+    const f = await fixture(1);
+    await grantBaseAccess({ baseId: f.id, principal: { type: "user", userId: ben.id }, permission: "admin", caller });
+    const { program } = await annasProgram();
+    expect(await createDestruction(f.id, f.input, program)).toMatchObject({ ok: true });
+    await sql`UPDATE grids.destruction_jobs SET status='failed',error='queue_unavailable' WHERE id=${f.input.id}::uuid`;
+    const [browser, script, cancelled] = await Promise.all([
+      retryDestruction(f.id, f.input.id, caller),
+      retryDestruction(f.id, f.input.id, program),
+      cancelDestruction(f.id, f.input.id, other),
+    ]);
+    expect(cancelled).toMatchObject({ ok: true });
+    const row = (await loadDestruction(f.input.id))!;
+    // Two retries that both came before the cancellation are one attempt. One that came after it starts one more.
+    expect([browser, script].filter((result) => result.ok).length + 1).toBeGreaterThanOrEqual(row.attempt);
+    for (let attempt = 1; attempt <= 3; attempt++) await runDestruction(f.input.id, attempt, context());
+    const ended = (await loadDestruction(f.input.id))!;
+    expect(ended.status).toBe(row.status === "cancelled" ? "cancelled" : "done");
+    expect((await f.base.getTrashed("entry", 1)) === null).toBe(ended.status === "done");
+  });
+
+  jobTest("a removal that a program confirmed does not reach a base restored from an older state", async () => {
+    const f = await fixture(1);
+    const { program } = await annasProgram();
+    expect(await createDestruction(f.id, f.input, program)).toMatchObject({ ok: true });
+    await sql`UPDATE grids.bases SET generation=generation+1 WHERE id=${f.id}::uuid`;
+    await runDestruction(f.input.id, 1, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed" });
+    expect(await retryDestruction(f.id, f.input.id, caller)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await f.base.getTrashed("entry", 1)).not.toBeNull();
   });
 
   jobTest("cancellation waits for an accepted step, then prevents later items and settles an external fence", async () => {
