@@ -9,6 +9,7 @@ import { cloudShellSheets } from "../../../../../../../scripts/fixtures/cloud-sh
 import { NAV_BASES, NAV_DELETING_BASES, SOURCE_HOURS_MAX_SOURCES } from "../../contracts";
 import { fixtureAdminBases, fixtureTargets } from "../admin/admin-fixtures";
 import { SOURCES_PAGE } from "../workspace/source-page";
+import { sqlCellText } from "../workspace/sql-result-columns";
 import { sqlTestLimits, sqlTestResult } from "../workspace/sql-test-fixtures";
 import {
   FIXTURE_NOW,
@@ -1033,6 +1034,75 @@ describe("Pulse on v2", () => {
         .first()
         .waitFor();
       expect(await tab.locator('[data-k2-part="Table"] tbody tr').count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a SQL result shows its times, names and dimensions whole", async () => {
+    const results = [
+      {
+        columns: [
+          { name: "state_key", type: "String" },
+          { name: "value", type: "String" },
+          { name: "updated_at", type: "DateTime('UTC')" },
+        ],
+        row: ["door.hall-1", "closed", "2026-11-25 09:00:00"],
+      },
+      {
+        columns: [
+          { name: "ts", type: "DateTime('UTC')" },
+          { name: "metric", type: "String" },
+          { name: "dimensions", type: "JSON" },
+          { name: "value", type: "Float64" },
+        ],
+        row: ["2026-11-25 09:00:00", "node_hwmon_temp_celsius", { host: "node-1" }, 41.5],
+      },
+      {
+        columns: [
+          { name: "time", type: "DateTime('UTC')" },
+          { name: "dimensions", type: "JSON" },
+        ],
+        row: ["2026-11-25 09:00:00", { host: "node-1", device: "nvme0n1", region: "south", rack: "rack-12" }],
+      },
+      {
+        columns: [
+          { name: "a", type: "UInt64" },
+          { name: "b", type: "UInt64" },
+          { name: "c", type: "UInt64" },
+          { name: "d", type: "UInt64" },
+          { name: "e", type: "UInt64" },
+          { name: "last_seen", type: "DateTime('UTC')" },
+        ],
+        row: [1, 22, 3, 4, 5, "2026-11-25 09:00:00"],
+      },
+    ];
+    let shown = results[0]!;
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}/sql?sql=SELECT%201`, {
+      override: (call) =>
+        call.path.endsWith("/sql") && call.method === "POST"
+          ? { status: 200, json: { ...sqlTestResult, columns: shown.columns, rows: [shown.row] } }
+          : undefined,
+    });
+    try {
+      for (const result of results) {
+        shown = result;
+        await tab.getByRole("button", { name: "Ausführen" }).click();
+        const row = tab.locator('[data-k2-part="Table"] tbody tr').filter({ hasText: sqlCellText(result.row[1]) });
+        await row.waitFor();
+        await settled(tab);
+        const cells = await row.evaluate((line) =>
+          [...line.querySelectorAll("td")].map((cell) => ({
+            text: cell.textContent,
+            cut: [cell, ...cell.querySelectorAll("*")].some(
+              (part) => getComputedStyle(part).overflowX !== "visible" && part.scrollWidth > part.clientWidth,
+            ),
+          })),
+        );
+        expect(cells).toEqual(result.row.map((value) => ({ text: sqlCellText(value), cut: false })));
+        await shoot(tab, `sql-values-${result.columns.length}-1440`);
+      }
       expect(errors).toEqual([]);
     } finally {
       await context.close();

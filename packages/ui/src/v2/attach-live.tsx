@@ -4,13 +4,12 @@ import { watchGone } from "../internal/watch-gone";
 import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
-import { measureColumnGrip } from "./behavior/table-grip";
 import { custom, Icon } from "./marks";
 import { ConfirmDialog, type ConfirmOptions, usePhone } from "./overlays";
 import { resolveRailWords } from "./rail-messages";
 import { pairable, seamPane } from "./seam-pane";
 import { attachedPair } from "./table-attach";
-import { pairOptions } from "./table-columns";
+import { columnGrip } from "./table-columns";
 import { tipText } from "./tips";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
@@ -25,7 +24,13 @@ const toasterKey = Symbol.for("k2b.ui.v2.toaster");
 const collapseKey = Symbol.for("k2b.ui.v2.collapseSidebar");
 
 /** A grip the server rendered, alive: what a press or a key that came before it was do now, and its end. */
-export type GripHandle = { press: (event: PointerEvent) => void; key: (event: KeyboardEvent) => void; stop: () => void };
+export type GripHandle = {
+  press: (event: PointerEvent) => void;
+  key: (event: KeyboardEvent) => void;
+  /** A click that a line between two column heads hands on to the heading under it. */
+  click?: (event: MouseEvent) => void;
+  stop: () => void;
+};
 
 export type Live = {
   /** Brings a grip of the server's workspace alive; nothing when the page holds no column for it. */
@@ -347,25 +352,6 @@ const pairPlace = (left: HTMLElement, right: HTMLElement, observe: () => Element
 };
 
 const placeOf = (grip: HTMLElement): GripPlace | undefined => {
-  // The same edge as ColumnGrip. A basic table keeps ephemeral widths in its <col> elements.
-  if (grip.classList.contains("k2-cgrip")) {
-    const cell = grip.parentElement;
-    const start = grip.hasAttribute("data-start");
-    const head = start ? cell : cell?.previousElementSibling;
-    const index = head && cell?.parentElement ? [...cell.parentElement.children].indexOf(head) : -1;
-    const col = grip.closest("table")?.querySelector(":scope > colgroup")?.children[index];
-    const scroller = grip.closest(".k2-table-scroll");
-    if (!(col instanceof HTMLElement) || !head || !scroller) return undefined;
-    return {
-      value: () => pixels(col.style.width),
-      write: (px) => {
-        col.style.width = `${px}px`;
-      },
-      direction: start ? -1 : 1,
-      measure: () => measureColumnGrip(head, scroller),
-      observe: () => [scroller, ...(cell?.parentElement?.children ?? [])],
-    };
-  }
   const seam = grip.parentElement;
   const row = seam?.parentElement;
   if (!seam || !row) return undefined;
@@ -424,10 +410,15 @@ const placeOf = (grip: HTMLElement): GripPlace | undefined => {
 
 /** A grip of the server's markup with the behaviour of an island's (`useGrip`): its values follow on the element. */
 const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
-  const source = grip.hasAttribute("data-pair") ? attachedPair(grip) : placeOf(grip);
-  if (!source) return undefined;
+  const line = grip.classList.contains("k2-cgrip");
+  const pair = line ? attachedPair(grip) : undefined;
+  const place = line ? undefined : placeOf(grip);
+  if (!pair && !place) return undefined;
   return createRoot((dispose) => {
-    const handle = useGrip("left" in source ? pairOptions(() => source) : placeOptions(grip, source));
+    const column = pair && columnGrip(() => pair);
+    const handle = column ?? (place && useGrip(placeOptions(grip, place)));
+    if (!handle) return undefined;
+    const click = column?.onClick;
     handle.ref(grip);
     const attribute = (name: string, read: () => string | number | undefined) =>
       createRenderEffect(() => {
@@ -444,12 +435,14 @@ const bindGrip = (grip: HTMLElement): GripHandle | undefined => {
     grip.addEventListener("pointerdown", handle.onPointerDown);
     grip.addEventListener("keydown", handle.onKeyDown);
     grip.addEventListener("dblclick", handle.onDblClick);
+    if (click) grip.addEventListener("click", click);
     onCleanup(() => {
+      if (click) grip.removeEventListener("click", click);
       grip.removeEventListener("pointerdown", handle.onPointerDown);
       grip.removeEventListener("keydown", handle.onKeyDown);
       grip.removeEventListener("dblclick", handle.onDblClick);
     });
-    return { press: handle.onPointerDown, key: handle.onKeyDown, stop: dispose };
+    return { press: handle.onPointerDown, key: handle.onKeyDown, click, stop: dispose };
   });
 };
 
