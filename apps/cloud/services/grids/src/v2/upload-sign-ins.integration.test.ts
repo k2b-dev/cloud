@@ -77,6 +77,7 @@ describe("A Grids upload and the sign-ins of a person", () => {
       key: bearer(await newKey()),
       reads: bearer(await newKey(shared.id, ["read"])),
       writes: bearer(await newKey(shared.id, ["read", "write"])),
+      manages: bearer(await newKey(shared.id, ["admin"])),
       alone: bearer(await newKey(alone.id)),
       /** A key, and what replaces it. The first one stops to work. */
       replaced: async () => {
@@ -418,18 +419,26 @@ describe("A Grids upload and the sign-ins of a person", () => {
     60_000,
   );
 
-  /** The account of another base, with Read at `base` and a key for each of the limits. */
-  const visitor = async (base: string, ...limits: (string[] | null)[]) => {
+  /** The account of another base, with a key for each of the limits. */
+  const outsider = async (...limits: (string[] | null)[]) => {
     const account = must(
       await serviceAccounts.createResourceBound({ name: "Scale", appId: "grids", resourceType: "base", resourceId: await newBase() }),
     );
-    const principal = { type: "service_account" as const, serviceAccountId: account.id };
-    must(await grantBaseAccess({ baseId: base, principal, permission: "read", caller: anna.identity }));
     const signIns: SignIn[] = [];
     for (const scopes of limits) {
       const { token } = must(await serviceAccountCredentials.createApiToken({ serviceAccountId: account.id, name: "Scale", scopes }));
       signIns.push({ authorization: `Bearer ${token}` });
     }
+    const readsIn = async (baseId: string) => {
+      const principal = { type: "service_account" as const, serviceAccountId: account.id };
+      must(await grantBaseAccess({ baseId, principal, permission: "read", caller: anna.identity }));
+    };
+    return { signIns, readsIn };
+  };
+  /** An {@link outsider} with Read at `base`. */
+  const visitor = async (base: string, ...limits: (string[] | null)[]) => {
+    const { signIns, readsIn } = await outsider(...limits);
+    await readsIn(base);
     return signIns;
   };
 
@@ -488,6 +497,54 @@ describe("A Grids upload and the sign-ins of a person", () => {
         }
         const hold = { id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" };
         expect((await call(by, "POST", `/bases/${base}/retention/holds`, hold)).status).toBe(403);
+      }
+    },
+    60_000,
+  );
+
+  uploadTest(
+    "at a base that is only public, a sign-in runs queries and reads holds, and its runs and saved queries need an entry that is not public",
+    async () => {
+      const base = await newBase();
+      must(await grantBaseAccess({ baseId: base, principal: { type: "public" }, permission: "read", caller: anna.identity }));
+      const { signIns, readsIn } = await outsider(["read"], ["read", "write"]);
+      const [reads, writes] = signIns as [SignIn, SignIn];
+      const query = { name: "Mine", sql: "SELECT 42" };
+      const asks = async (found: number) => {
+        for (const by of [reads, writes]) {
+          expect(await call(by, "POST", `/bases/${base}/sql`, { sql: "SELECT 42" })).toMatchObject({ status: 200, body: { rows: [[42]] } });
+          for (const list of ["runs", "saved"]) expect((await call(by, "GET", `/bases/${base}/sql/${list}`)).status).toBe(found);
+          expect((await call(by, "GET", `/bases/${base}/retention/holds`)).status).toBe(200);
+        }
+        expect((await call(reads, "POST", `/bases/${base}/sql/saved`, query)).status).toBe(403);
+        expect((await call(writes, "POST", `/bases/${base}/sql/saved`, query)).status).toBe(found);
+      };
+      await asks(404);
+      await readsIn(base);
+      // The runs from before the entry were kept.
+      expect(await call(reads, "GET", `/bases/${base}/sql/runs`)).toMatchObject({ status: 200, body: { total: 2 } });
+      await asks(200);
+    },
+    60_000,
+  );
+
+  uploadTest(
+    "a sign-in that only reads reads holds with GET and HEAD, and only one that allows Manage sets and releases them",
+    async () => {
+      const base = await newBase();
+      const holds = `/bases/${base}/retention/holds`;
+      for (const [by, allowed] of [
+        [anna.reads, 403],
+        [anna.writes, 403],
+        [anna.manages, 200],
+        [anna.key, 200],
+        [anna.browser, 200],
+      ] as const) {
+        expect((await call(by, "GET", holds)).status).toBe(200);
+        expect(await call(by, "HEAD", holds)).toEqual({ status: 200, body: null });
+        const hold = { id: crypto.randomUUID(), scope: { type: "base" }, reason: "Fictional review" };
+        expect((await call(by, "POST", holds, hold)).status).toBe(allowed);
+        if (allowed === 200) expect((await call(by, "DELETE", `${holds}/${hold.id}`, { reason: "Review complete" })).status).toBe(200);
       }
     },
     60_000,

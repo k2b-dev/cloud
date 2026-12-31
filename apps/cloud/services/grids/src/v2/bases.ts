@@ -278,7 +278,7 @@ const creatorPrincipal = (caller: BaseCaller): Principal | null =>
 export const listBases = async (caller: BaseCaller, opts: { limit?: number; after?: string } = {}): Promise<Result<V2BaseListItem[]>> => {
   if (opts.after !== undefined && !UUID.test(opts.after)) return fail(err.badInput("after is not a base id"));
   const limit = Math.min(Math.max(1, Math.trunc(Number.isFinite(opts.limit) ? opts.limit! : PAGE)), PAGE_MAX);
-  // A service account without a read scope reads nothing; scopes never grant.
+  // A sign-in that may not even read gets nothing; scopes never grant.
   if (scopeCap(caller.actor) === "none") return ok([]);
   const after = opts.after
     ? sql`AND (b.created_at, b.id) > (SELECT created_at, id FROM grids.bases WHERE id = ${opts.after}::uuid)`

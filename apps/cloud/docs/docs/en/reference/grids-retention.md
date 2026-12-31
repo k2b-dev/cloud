@@ -135,10 +135,15 @@ permission-aware services that SSR and CLI code can call directly.
 
 Manage on the base permits setting and releasing holds; Cloud administrator
 status is not a separate requirement. Readers and writers cannot change holds
-or destroy drafts. A caller without Read gets 404. That also counts for the
-account of another base: it reads the holds of every base that is shared with
-it. The lower of access and credential scopes counts, and every request other
-than `GET` needs a sign-in that may write. A table hold's scope is
+or destroy drafts. A caller without Read gets 404.
+
+Reading holds needs Read on the base, and a sign-in that only reads is enough.
+The account of another base reads the holds of every base that is shared with it
+or public. Setting or releasing a hold and destroying drafts need Manage twice:
+on the base and in the sign-in. The browser, an API key without scopes and one
+with the scope `admin` allow it. The scope `write` is not enough.
+
+A table hold's scope is
 `{ type: "table", table, tableId }`; a base hold uses `{ type: "base" }`.
 The client chooses the hold UUID. Creation and release preserve the repeatable
 behavior and reasons described above.

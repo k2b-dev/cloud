@@ -16,7 +16,7 @@ snapshot as a new base. These routes require authentication.
 An export requires current Read access to its source. Only its requesting
 principal can read its status or download it. Source access is checked again
 while processing and before each download chunk. An import requires a
-credential with write scope and a principal allowed to create a base: a person,
+sign-in that may write and a principal allowed to create a base: a person,
 an account that acts with all rights of a person, or an account of the
 organization. Every other service account can export each base it may read, but
 an import answers `403` before a byte is stored. The same is checked again
