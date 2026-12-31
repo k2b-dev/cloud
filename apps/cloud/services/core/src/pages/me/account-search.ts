@@ -88,7 +88,8 @@ export const searchAccountSettings = async (
       title: setting.name(words),
       context: `${words.account.account} · ${accountPages[setting.page].label(words.account)}`,
       icon: `ti ti-${setting.icon}`,
-      priority: 1,
+      // Below what every app found: a person who types a word mostly looks for a thing of their own.
+      priority: 0,
       links: [{ rel: "open" as const, href: accountSettingHref(setting) }],
     }));
 };

@@ -483,9 +483,10 @@ describe("account deeds on v2", () => {
       await search.rows.first().waitFor();
       await tab.keyboard.press("Backspace");
       await search.scope.waitFor({ state: "detached" });
-      // without the filter the setting stands beside what the other apps found
+      // without the filter the setting stands below what the other apps found, although Core answers first
       await tab.keyboard.type("passkey");
-      await holds(async () => (await search.titles()).join() === "Passkeys,Note about passkey");
+      await holds(async () => (await search.titles()).join() === "Note about passkey,Passkeys");
+      expect(await search.dialog.locator("[role=option][aria-selected=true]").textContent()).toContain("Note about passkey");
       for (const typed of ["#profile ", "#profil "]) {
         await search.input.fill("");
         await tab.keyboard.type(typed);

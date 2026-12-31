@@ -31,9 +31,9 @@ word such as "dark" or "quiet", and open the result: the page opens at that
 setting.
 
 You can do the same from any page. Open the Cloud search and type `#profile`
-and a space, then your word. Without the filter, the search shows matching
-settings beside the results of your apps. To remove the filter, select its
-**×** or press Backspace in the empty field.
+and a space, then your word. Without the filter, matching settings stand below
+the results of your apps, and they appear once all apps have answered. To
+remove the filter, select its **×** or press Backspace in the empty field.
 
 The list holds only what your account has. For example, your password is there
 only with a FreeIPA account.

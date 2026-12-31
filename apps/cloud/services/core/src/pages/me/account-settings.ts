@@ -138,7 +138,7 @@ export const ACCOUNT_SETTINGS: readonly AccountSetting[] = [
     id: "shared-computer",
     icon: "device-desktop",
     name: (w) => w.account.sharedPC,
-    words: "shared workstation counter kiosk screen automatic sign out logout Arbeitsplatz Theke Rechner Bildschirm automatisch abmelden",
+    words: "shared workstation counter kiosk screen automatic sign out Arbeitsplatz Theke Rechner Bildschirm automatisch abmelden",
     page: "profile",
     place: "screen",
     only: "shared-computer",

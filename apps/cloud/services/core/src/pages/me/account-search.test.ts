@@ -3,7 +3,7 @@ import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { person as anna } from "./account-pages.test-fixture";
 import { searchAccountSettings } from "./account-search";
 import { type Installation, mockInstallation } from "./account-search.test-fixture";
-import { ACCOUNT_SETTINGS, accountSettingHref, accountWords } from "./account-settings";
+import { ACCOUNT_SETTINGS, accountSettingHref, accountWords, matchAccountSettings } from "./account-settings";
 
 const session = { kind: "invocation", callingAppId: "core", credentialKind: "session", invocationId: "test" } as const;
 type Caller = Pick<CapabilityExecutionContext, "actor" | "origin" | "via" | "locale">;
@@ -71,6 +71,47 @@ describe("the list of settings", () => {
     expect(await titles("quiet", browser({}, "en"))).toEqual(["Quiet hours"]);
   });
 
+  // Words with one clear meaning, the name first. A new entry that takes one of them over has to change this table.
+  const clear: Record<string, string> = {
+    picture: "Profile picture|Profilbild|photo|avatar|initials|foto|bild|initialen",
+    name: "Name|first name|last name|display name|Vorname|Nachname|Anzeigename|umbenennen",
+    email: "Email|E-Mail|mail|Mailadresse",
+    username: "Username|Benutzername|user id|Kennung|Anmeldename|Nutzername",
+    "account-type": "Account type|Accounttyp|Kontotyp|role|rights|Rolle|Rechte",
+    expiry: "Account valid until|Konto gültig bis|expires|extend|renew|Ablauf|verlängern",
+    visibility: "Who can see this?|Wer sieht das?|visibility|visible|Sichtbarkeit|Privatsphäre",
+    contact: "Contact information|Kontaktdaten|phone number|street|city|Telefon|Anschrift",
+    appearance: "Appearance|Darstellung|dark|dark mode|light|theme|colors|dunkel|hell|Dunkelmodus|Nachtmodus|Design|Farben",
+    "hide-screen": "Hide screen|Bildschirm verdecken|cover|lock|blank|sperren|Sichtschutz|Bildschirmsperre",
+    "shared-computer": "Shared computer|Gemeinsam genutzter PC|workstation|kiosk|automatic sign out|Arbeitsplatz|automatisch abmelden",
+    groups: "My groups|Meine Gruppen|membership|team|Mitgliedschaft",
+    "freeipa-request": "FreeIPA account|FreeIPA-Konto|apply|beantragen|Antrag",
+    passkeys: "Passkeys|passkey|sign in|fingerprint|face|security key|anmelden|einloggen|Fingerabdruck|Gesicht|Sicherheitsschlüssel",
+    devices: "Paired devices|Gekoppelte Geräte|confirm|bestätigen",
+    phones: "Phones with the app|Telefone mit der App|smartphone|connect|verbinden",
+    password: "Password|Passwort|change password|Passwort ändern|Kennwort",
+    "ssh-keys": "SSH keys|SSH-Schlüssel|ssh|public key|terminal",
+    session: "Sign out here|Hier abmelden|sign out|log out|logout|session|abmelden|ausloggen|Sitzung",
+    "delete-account": "Delete account|Konto löschen|remove|close|leave|entfernen|kündigen|auflösen",
+    topics: "Notifications|Benachrichtigungen|channels|topics|Kanäle|Themen|Meldungen",
+    "browser-notifications": "Allow notifications|Hinweise erlauben|push|desktop|Browserhinweise",
+    pause: "Do not disturb|Nicht stören|pause|mute|dnd|pausieren|stumm",
+    "quiet-hours": "Quiet hours|Ruhezeit|quiet|weekend|schedule|Ruhe|Nachtruhe|Wochenende|Feierabend",
+    "time-zone": "Time zone|Zeitzone|timezone|clock|Uhrzeit",
+    approvals: "Open approvals|Offene Freigaben|requests|waiting|freigeben|Anfragen|Genehmigung",
+    history: "History|Verlauf|sign-ins|deliveries|Protokoll|Anmeldungen|Zustellung",
+    "api-keys": "API keys|API-Schlüssel|token|developer|cli|mcp|Zugang|Entwickler|Skript",
+  };
+  test.each(ACCOUNT_SETTINGS.map((setting) => setting.id))("a word that clearly means %s puts it first", (id) => {
+    const words = clear[id]?.split("|") ?? [];
+    expect(words.length, "a setting without its clear words").toBeGreaterThan(2);
+    const elsewhere = words.flatMap((word) => {
+      const first = matchAccountSettings(word)[0]?.id;
+      return first === id ? [] : [`${word} → ${first}`];
+    });
+    expect(elsewhere).toEqual([]);
+  });
+
   test("every word of the window before still finds its page", async () => {
     installation = { freeIpa: true, requests: false, approval: true, mobileApp: true };
     const before = {
@@ -107,6 +148,8 @@ describe("what a search answers", () => {
       ref: { type: "core.account.setting", id: "quiet-hours" },
       title: "Ruhezeit",
       context: "Mein Konto · Benachrichtigungen",
+      // below what the other apps found
+      priority: 0,
       links: [{ rel: "open", href: "/me/notifications#quiet-hours" }],
     });
     const everything = await searchAccountSettings(browser({ accountExpires: "2027-03-31T00:00:00.000Z" }), {
