@@ -112,6 +112,13 @@ test.each(["users", "models"])("every German heading of the %s comparison is who
   expect(errors).toEqual([]);
 });
 
+test.each(["users", "models"])("the %s comparison stands as a table in a window of 1280 px, not as the phone's rows", async (compare) => {
+  await goto(`sec=usage&view=comparisons&compare=${compare}`, 1280);
+  expect(await main().locator("thead th").allInnerTexts()).toContain("Tokens");
+  expect(await main().getByRole("table").isVisible()).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test("filters from the address read as statements with names, and Reset returns to the period alone", async () => {
   await goto(`sec=usage&view=runs&userId=${ADA}&range=7d`);
   const bar = main().locator('[data-k2-part="FilterBar"]');
