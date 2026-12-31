@@ -1,5 +1,23 @@
 import { render } from "solid-js/web";
-import { Bar, Canvas, Inline, List, Menu, Notice, Pane, Prose, Row, Table, Tabs, Text, Workspace } from "../src/v2";
+import {
+  Bar,
+  Canvas,
+  FilterBar,
+  Inline,
+  Input,
+  List,
+  Menu,
+  Notice,
+  Pane,
+  Prose,
+  Row,
+  StatusRow,
+  Table,
+  Tabs,
+  Text,
+  Workspace,
+} from "../src/v2";
+import { defineListQuery, field } from "../src/v2/list-query";
 
 // A pane whose head holds tabs and whose status is a bar of its own (src/v2/status-row-line.browser.test.ts), as the
 // Grids trash draws it: a menu of tables and a count under the tabs, a hint, then the list. The toolbar draws no line
@@ -8,7 +26,8 @@ import { Bar, Canvas, Inline, List, Menu, Notice, Pane, Prose, Row, Table, Tabs,
 // bar of its own above a table with a phone form (Files shares with links that end soon), no line on the phone either.
 // `#notice`: a notice first under the head (an open bucket whose test failed): the head draws no line above its tint.
 // `#above`: the same notice in `Pane above`, over the list; `#above-later`: a line of text stands before it there, so
-// the head keeps its line.
+// the head keeps its line. `#search`: the search of a list under the tabs, its filters in its own line; `#search-summary`:
+// the same under a summary.
 
 declare global {
   interface Window {
@@ -27,6 +46,13 @@ const tabs = (label: string) => (
     ]}
   />
 );
+
+const query = defineListQuery({
+  key: "shares",
+  sort: { fixed: { field: "name", direction: "asc", label: "Name" } },
+  search: { label: "Freigaben suchen" },
+  fields: { kind: field.choice({ label: "Art", multiple: false, options: [{ value: "link", label: "Link" }] }) },
+});
 
 const root = document.getElementById("root");
 if (!root) throw new Error("status-row-line: #root is missing");
@@ -68,6 +94,29 @@ render(
               <Row lines={[name]} />
             ))}
           </List>
+        </Pane>
+      ) : location.hash.startsWith("#search") ? (
+        <Pane
+          label="Freigaben"
+          head={<Bar start={tabs("Freigaben")} />}
+          status={
+            <>
+              {location.hash === "#search-summary" && <StatusRow lead="3 Freigaben" />}
+              <FilterBar
+                query={query}
+                state={query.reset()}
+                onChange={() => {}}
+                search={<Input type="search" label="Freigaben suchen" value="" onInput={() => {}} />}
+              />
+            </>
+          }
+        >
+          <Table
+            label="Freigaben"
+            rows={drafts}
+            columns={[{ title: "Name", cell: (name: string) => name }]}
+            phone={(name) => ({ lines: [name, "läuft am 8.12. ab"] })}
+          />
         </Pane>
       ) : location.hash === "#shares" ? (
         <Pane

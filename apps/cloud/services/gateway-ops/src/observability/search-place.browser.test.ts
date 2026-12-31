@@ -48,6 +48,7 @@ const node = (index: number) => ({
   consumers: 0,
   meta: null,
   expectedNodes: 3,
+  metadataStatus: "unknown" as const,
 });
 const inventory: NatsInventorySummary = {
   status: "available",
