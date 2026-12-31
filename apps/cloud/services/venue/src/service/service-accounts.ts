@@ -53,16 +53,20 @@ export const venueServiceAccounts: ObjectServiceAccountsDeclaration = {
   },
 };
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** An internal ID in capitals is the same ID. In a public ID they make another one. */
+const asInTable = (id: string) => (UUID.test(id) ? id.toLowerCase() : id);
+
 /** Gives every API key that Venue created itself an account of its own. Those accounts carry the internal ID of the venue. */
 export const takeOverVenueAccounts = (capabilities: CapabilityDefinitions): Promise<void> =>
   takeOverServiceAccounts(capabilities, "venue", {
     type: "venue",
     objects: async (tx, ids) => {
+      const known = toPgTextArray(ids.map(asInTable));
       const venues = await tx<{ id: string; short_id: string }[]>`
-        SELECT id, short_id FROM venue.venues
-        WHERE id::text = ANY(${toPgTextArray([...ids])}::text[]) OR short_id = ANY(${toPgTextArray([...ids])}::text[])
+        SELECT id, short_id FROM venue.venues WHERE id::text = ANY(${known}::text[]) OR short_id = ANY(${known}::text[])
         ORDER BY id FOR SHARE`;
       const today = new Map(venues.flatMap((venue) => [[venue.id, venue.short_id] as const, [venue.short_id, venue.short_id] as const]));
-      return ids.map((before) => ({ before, id: today.get(before) ?? null }));
+      return ids.map((before) => ({ before, id: today.get(asInTable(before)) ?? null }));
     },
   });

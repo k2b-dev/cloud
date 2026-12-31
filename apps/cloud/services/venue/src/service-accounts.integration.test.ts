@@ -43,6 +43,7 @@ suiteFor(
       const query = async (id: string, input: unknown) => (await capability(headers, "queries", id, input)).status;
       const search = await capability(headers, "queries", "venue.search", { query: at.name, tags: [], limit: 5 });
       const found = search.ok ? ((await search.json()) as { data: unknown[] }).data.length : search.status;
+      const read = await capability(headers, "queries", "venue.read", { id: at.shortId });
       const signup = (path: string, startsAt: string, endsAt: string) => api(headers, "POST", path, { startsAt, endsAt });
       return {
         list: listed ? (listed.find((entry) => entry.id === at.shortId)?.permission ?? "-") : list.status,
@@ -51,7 +52,7 @@ suiteFor(
         settings: people === null ? settings.status : people ? "with access" : "without access",
         change: (await api(headers, "PATCH", `/venues/${at.shortId}/sections/${menus.get(at.shortId)}`, { title: "Menu" })).status,
         search: found,
-        read: await query("venue.read", { id: at.shortId }),
+        read: read.ok ? levelRead(((await read.json()) as { data: unknown }).data) : read.status,
         status: await query("venue.status", { venueId: at.shortId }),
         shifts: await query("shift.list", { venueId: at.shortId }),
         today: await query("today", {}),
@@ -59,6 +60,8 @@ suiteFor(
         signup: (await signup(`/venues/${at.shortId}/free-signup`, "2099-01-05T09:00:00Z", "2099-01-05T10:00:00Z")).status,
       };
     };
+    /** The level that `venue.read` names, or that the venue only has a public page. */
+    const levelRead = (data: unknown) => (data as { permission: string | null }).permission ?? "public";
     const menus = new Map<string, string>();
     const venues: Record<string, Venue> = {};
     beforeAll(async () => {
@@ -94,11 +97,11 @@ suiteFor(
     /** The answers as `answers()` lists them, without the last three, which are about the shifts of a person. */
     const seen = {
       none: "- | 403 | 403 | 403 | 403 | 0 | 404 | 404 | 404",
-      read: "read | read | 0 | without access | 403 | 1 | 200 | 200 | 200",
-      write: "write | write | 2 | without access | 403 | 1 | 200 | 200 | 200",
-      admin: "admin | admin | 2 | with access | 200 | 1 | 200 | 200 | 200",
+      read: "read | read | 0 | without access | 403 | 1 | read | 200 | 200",
+      write: "write | write | 2 | without access | 403 | 1 | write | 200 | 200",
+      admin: "admin | admin | 2 | with access | 200 | 1 | admin | 200 | 200",
       // The public page is a setting of the venue: it shows its opening status to every program that may read.
-      "public page": "- | 403 | 403 | 403 | 403 | 1 | 200 | 200 | 404",
+      "public page": "- | 403 | 403 | 403 | 403 | 1 | public | 200 | 404",
     };
     type Seen = Partial<typeof seen>;
     /** `signup` is what somebody gets who may take a shift. */
@@ -165,16 +168,16 @@ suiteFor(
       for (const level of ["none", "read", "write", "public page", "public entry"]) {
         const at = venues[level]!;
         const { queries } = venueCapabilities;
-        const seen = async (result: unknown) => {
+        const seen = async (result: unknown, show: (data: unknown) => unknown = () => 200) => {
           const answer = (await result) as { ok: boolean; data?: { data: unknown }; error?: { status: number } };
-          return answer.ok ? 200 : answer.error?.status;
+          return answer.ok ? show(answer.data?.data) : answer.error?.status;
         };
         const search = (await queries["venue.search"].run({ query: at.name, tags: [], limit: 5 }, code.context())) as {
           data: { data: unknown[] };
         };
         rows[level] = [
           search.data.data.length,
-          await seen(queries["venue.read"].run({ id: at.shortId }, code.context())),
+          await seen(queries["venue.read"].run({ id: at.shortId }, code.context()), levelRead),
           await seen(queries["venue.status"].run({ venueId: at.shortId }, code.context())),
           await seen(queries["shift.list"].run({ venueId: at.shortId, days: 1, limit: 5 }, code.context())),
           await seen(queries.today.run({}, code.context())),
@@ -183,10 +186,10 @@ suiteFor(
       }
       expect(rows).toEqual({
         none: "0 | 404 | 404 | 404 | 403 | 403",
-        read: "1 | 200 | 200 | 200 | 403 | 403",
-        write: "1 | 200 | 200 | 200 | 403 | 403",
-        "public page": "1 | 200 | 200 | 404 | 403 | 403",
-        "public entry": "1 | 200 | 200 | 200 | 403 | 403",
+        read: "1 | read | 200 | 200 | 403 | 403",
+        write: "1 | write | 200 | 200 | 403 | 403",
+        "public page": "1 | public | 200 | 404 | 403 | 403",
+        "public entry": "1 | read | 200 | 200 | 403 | 403",
       });
     });
   });
@@ -451,10 +454,10 @@ suiteFor(
     });
 
     test("with an ID in other letters is no deletion of this venue", async () => {
-      const { at, manager } = await staff("Corner shop");
+      const manager = await person("Mia Muster");
+      const at = await venue("Corner shop", { manager, shortId: "kAfe27" });
       const { id, headers } = await createVenueAccount(manager.headers, at.shortId, "Till", "read");
-      const capitals = at.shortId.toUpperCase() === at.shortId ? at.shortId.toLowerCase() : at.shortId.toUpperCase();
-      expect((await api(manager.headers, "DELETE", `/venues/${capitals}`)).ok).toBe(false);
+      for (const other of ["KAFE27", "kafe27"]) expect((await api(manager.headers, "DELETE", `/venues/${other}`)).ok).toBe(false);
       expect(await shown({ headers }, at)).toBe("read");
       const [stored] = await sql<{ owner: string }[]>`SELECT owned_by_id AS owner FROM auth.service_accounts WHERE id = ${id}::uuid`;
       expect(stored?.owner).toBe(at.shortId);

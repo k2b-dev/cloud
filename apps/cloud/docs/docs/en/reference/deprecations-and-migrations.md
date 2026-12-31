@@ -20,13 +20,20 @@ of a venue show them under **Service accounts**. `cld venue api-keys` and the ro
 | Before | Now |
 | --- | --- |
 | `cld venue api-keys list <venue>` | `cld service-accounts ls venue.venue <venue-id>` |
-| `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level>` |
-| `cld venue api-keys revoke <venue> <key>` | `cld service-accounts rm venue.venue <venue-id> <account-id>` |
-| `GET`, `POST`, and `DELETE` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
+| `cld venue api-keys create <venue> --name <name> --permission <level>` | `cld service-accounts add venue.venue <venue-id> --name <name> --level <level> --expires never` |
+| `cld venue api-keys revoke <venue> <key-id> --yes` | `cld service-accounts rm venue.venue <venue-id> <account-id> --yes` |
+| `GET` and `POST` at `/api/venue/venues/<id>/api-keys` | The [routes for the service accounts of an object](/en/docs/identity/resource-api-keys#the-routes) at `/api/venue/_cloud/service-accounts/venue/<id>` |
+| `DELETE /api/venue/venues/<id>/api-keys/<key-id>` | `DELETE /api/venue/_cloud/service-accounts/venue/<id>/<account-id>/key/<key-id>` |
 
 The new commands need the ID of the venue from `cld venue list`, not its name, and a sign-in
 with the `admin` scope.
 
+- **A new key ends after 90 days** if you leave out `--expires`. Before, a key without
+  `--expires-at` never ended. With `--expires never` this stays so, and a date such as
+  `--expires 2027-06-30` sets another end.
+- **`cld service-accounts rm --yes` deletes the whole account,** with its key and all its
+  access. To end only the key and keep the account, use the route in the last row of the
+  table. `cld service-accounts ls --json` shows the ID of the key in `key.id`.
 - **Every key from before works on.** Venue
   [takes over its accounts](/en/docs/operations/deployment-upgrades#when-an-application-takes-over-its-accounts)
   when it starts. A key keeps the lower of its two levels, the one of its access and the one of
@@ -179,7 +186,9 @@ says what an administrator does.
   the application has taken over.
 - **You created keys for objects with `createResourceApiToken()`.** Their accounts wait
   until your application calls `takeOverServiceAccounts()` from `@k2b/cloud` in its setup.
-  Without this call the keys never work again. See
+  Without this call the keys never work again. A converted key never allows more than its
+  application allowed before. If your application accepted scopes with its own name in front,
+  name them in `scopes`. See
   [Take over the accounts from before](/en/docs/identity/resource-api-keys#take-over-the-accounts-from-before).
 
 ## Accounts and keys of a person are created in Core

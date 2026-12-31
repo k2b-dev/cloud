@@ -58,11 +58,11 @@ export const person = async (name: string, admin = false) => {
 };
 export type Person = Awaited<ReturnType<typeof person>>;
 
-export const venue = async (name: string, values: { public?: boolean; manager?: Person } = {}) => {
-  const shortId = newShortId();
-  const [row] = await sql<{ id: string }[]>`INSERT INTO venue.venues (short_id, slug, name, public_enabled, open_mode, signup_mode)
-    VALUES (${shortId}, ${`venue-${crypto.randomUUID()}`}, ${name}, ${values.public ?? false}, 'regular', 'both') RETURNING id`;
-  const made = { id: row!.id, shortId, name };
+export const venue = async (name: string, values: { public?: boolean; manager?: Person; id?: string; shortId?: string } = {}) => {
+  const { id = crypto.randomUUID(), shortId = newShortId() } = values;
+  await sql`INSERT INTO venue.venues (id, short_id, slug, name, public_enabled, open_mode, signup_mode)
+    VALUES (${id}::uuid, ${shortId}, ${`venue-${crypto.randomUUID()}`}, ${name}, ${values.public ?? false}, 'regular', 'both')`;
+  const made = { id, shortId, name };
   if (values.manager) await share(made, { type: "user", userId: values.manager.user.id }, "admin");
   return made;
 };
