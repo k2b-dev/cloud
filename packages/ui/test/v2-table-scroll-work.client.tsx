@@ -1,4 +1,4 @@
-import { createSignal, DEV } from "solid-js";
+import { createSignal, DEV, type Owner } from "solid-js";
 import { render } from "solid-js/web";
 import { type Column, Pane, Table, Workspace } from "../src/v2";
 
@@ -23,7 +23,11 @@ declare global {
 // Solid's development build hands out every memo and effect before it runs first, so the library needs no counter.
 let step = 0;
 let work: Work | undefined;
-type Counted = { fn?: (value: unknown) => unknown; sources?: readonly unknown[] | null; pure?: boolean };
+interface Counted extends Owner {
+  fn?: (value: unknown) => unknown;
+  sources?: readonly unknown[] | null;
+  pure?: boolean;
+}
 if (!DEV) throw new Error("scroll work: needs the development build of Solid");
 DEV.hooks.afterCreateOwner = (owner) => {
   const counted: Counted = owner;
