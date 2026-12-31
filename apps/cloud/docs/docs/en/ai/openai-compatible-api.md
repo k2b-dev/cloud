@@ -87,9 +87,10 @@ EOF
 | `POST /api/ai/gateway/access` | `201` with the new entry in `access`, or `200` with the entry that was there already |
 | `DELETE /api/ai/gateway/access/{accessId}` | `200`, or `404` if you have no such entry |
 
-Only you can see and change this list: signed in yourself, with a key that may do everything
-you may do, or through a program that you signed in to with the scope `admin`. Everybody else
-who is signed in gets `403`. `read` is the only level.
+Only you can see and change this list: signed in yourself, which includes your paired Cloud
+app on the phone, with a key that may do everything you may do, or through a program that you
+signed in to with the scope `admin`. Everybody else who is signed in gets `403`. `read` is the
+only level.
 
 You can add only your own service accounts with **Only where I add it**. For every account
 that does not exist, is disabled, or belongs to somebody else, the answer is `403` with
