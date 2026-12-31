@@ -439,7 +439,9 @@ export const stopReminder = (itemId: string, reminderId: string) => removeManage
 for. Both must be types of your application. Take the ID in `owner` from your table too, or
 the account does not end with its object. The account has no access at first. Give
 it what it needs with `createAccess()`, `write` at most. It never gets an API
-key, and it ends with its object. An administrator can
+key, and it ends with its object. Never share something with
+[the account with which your application signs in](/en/docs/identity/service-accounts#the-account-with-which-an-app-signs-in):
+Cloud refuses that. An administrator can
 [disable it](/en/docs/identity/service-accounts#disable-and-enable), so check the `status` that
 `ensureManagedServiceAccount()` returns before you start the work.
 

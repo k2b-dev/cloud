@@ -626,7 +626,10 @@ export const AccessEntrySchema = z.object({
   principal: PrincipalSchema,
   permission: PermissionLevelSchema,
   createdAt: z.string(),
-  /** The grant does not count now: its account belongs to a person who does not manage the resource any more. */
+  /**
+   * The grant does not count now: its account belongs to a person who does not manage the resource any more, or an app
+   * itself signs in with it.
+   */
   atRest: z.literal(true).optional(),
   displayName: z.string().optional(),
   /** Explicit group label, kept verbatim in every locale. */

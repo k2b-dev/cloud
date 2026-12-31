@@ -155,7 +155,6 @@ apps/cloud/services/gateway-ops/src/observability/capabilities/_components/Capab
 apps/cloud/services/gateway-ops/src/observability/capabilities/_components/CapabilitiesScreen.tsx | icon | empty icon
 apps/cloud/services/gateway-ops/src/observability/gateway/_components/RoutesScreen.tsx | state | gw-ro-none
 apps/cloud/services/gateway-ops/src/observability/logs/_components/LogsScreen.tsx | icon | empty icon
-apps/cloud/services/gateway-ops/src/observability/metrics/_components/MetricsScreen.tsx | icon | empty icon
 apps/cloud/services/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | icon | empty icon
 apps/cloud/services/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | icon | empty icon
 apps/cloud/services/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | line | fallback Text
