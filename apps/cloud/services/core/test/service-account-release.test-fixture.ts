@@ -1,9 +1,10 @@
 import { sql } from "@k2b/cloud";
 
-/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys and the names of both. */
+/** Every table of cloud-v0.102.0 in the schemas that hold accounts, their keys, the names of both and the events. */
 const RELEASE_TABLES: Record<string, string> = {
   audit: "events",
   auth: "access account_lifecycle_reminders account_requests app_access app_access_state app_device_changes app_device_proofs app_devices app_logins app_migration_legacy app_migration_observation app_migration_probes app_pairings app_proof_replays app_start_rejections app_workload_instances capability_revisions deleted_accounts device_trust_state directory_shares file_chooser_places group_groups_v2 group_manager_groups_v2 group_manager_service_accounts group_manager_users_v2 groups handle_reservations installation ipa_reactivations ipa_user_effective_groups known_browsers legal_acceptances mandates panel_context_consent personal_group_review personal_groups posix_allocations pwa_devices pwa_pairings rail_preferences rail_shortcut_access rail_shortcuts rail_state room_access_deadlines_initialized screen_preferences search_recent service_account_credentials service_account_groups service_accounts session_families sign_in_countries signing_keys source_id_ranges source_names sources user_groups_v2 user_ipa_data user_posix users webauthn_credentials",
+  events: "app_broker_status app_declarations app_deliveries app_events app_manifests app_subscriptions outbox",
   outgoing_mail: "app_access app_log_access app_profiles messages profiles",
 };
 
@@ -129,5 +130,11 @@ export const toReleaseSchema = async () => {
     END $$;
     DROP FUNCTION auth.enqueue_own_accounts_changed(), auth.enqueue_own_account_deadline(),
       auth.schedule_own_account_deadline(uuid, timestamptz)`.simple();
+  // The account beside an event.
+  await sql`DROP TRIGGER forget_account ON events.outbox;
+    DROP TRIGGER forget_all_accounts ON events.outbox;
+    DROP FUNCTION events.forget_outbox_account();
+    DROP TABLE events.outbox_accounts;
+    ALTER TABLE events.app_events DROP COLUMN service_account_id`.simple();
   await refuseNewerTables();
 };

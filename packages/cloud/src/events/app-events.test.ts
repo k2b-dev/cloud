@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { SQL } from "bun";
 import { z } from "zod";
-import { appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-schemas";
+import { APP_EVENT_TOO_LARGE, appEventJsonbBytes, assertAppEventSize } from "../_internal/app-event-size";
 import {
   capabilityHash,
   compileCapabilities,
@@ -444,4 +444,23 @@ test("the size limit counts the group", () => {
   const text = "x".repeat(4096 - appEventJsonbBytes(empty));
   expect(() => assertAppEventSize({ ...empty, data: { text } })).not.toThrow();
   expect(() => assertAppEventSize({ ...empty, data: { text: `${text}x` } })).toThrow("4096");
+});
+
+test("the account stays beside the event, and nobody can write it into an event", async () => {
+  const account = "00000000-0000-4000-8000-000000000003";
+  const payload = AppEventEnvelopeSchema.parse({ ...envelope(), cause: { requestId: "req-1" }, data: { text: "" } });
+  const full = { ...payload, data: { text: "x".repeat(4096 - appEventJsonbBytes(payload)) } };
+  const row = { id: payload.id, app_id: "core", created_at: payload.time, attempts: 0, ordering_key: "one", payload: full };
+  // The account takes nothing of the size that an application has for its event.
+  expect(appEventFromOutbox(row)).toEqual(full);
+  expect(appEventFromOutbox({ ...row, service_account_id: null })).toEqual(full);
+  expect(appEventFromOutbox({ ...row, service_account_id: account })).toEqual({ ...full, serviceAccountId: account });
+  expect(() => appEventFromOutbox({ ...row, payload: { ...full, data: { text: `${full.data.text}x` } } })).toThrow(APP_EVENT_TOO_LARGE);
+  // The public form of an event has no place for it.
+  for (const extra of [{ serviceAccountId: account }, { cause: { requestId: "req-1", serviceAccountId: account } }]) {
+    expect(AppEventEnvelopeSchema.safeParse({ ...payload, ...extra }).success).toBe(false);
+    const input = { subject: userId, data: { userId, provider: "password" as const }, requestId: "req-1", ...extra };
+    // @ts-expect-error The input has no field for the account.
+    expect(() => appEventFixture(fixtureCapabilities, "user.created", input)).toThrow("cannot name an account");
+  }
 });

@@ -23,6 +23,7 @@
       "@k2b/cloud/start": ["../packages/cloud/src/start.ts"],
       "@k2b/cloud/blocks": ["../packages/cloud/src/blocks/index.ts"],
       "@k2b/cloud/capabilities": ["../packages/cloud/src/capabilities/client.ts"],
+      "@k2b/cloud/capabilities/server": ["../packages/cloud/src/capabilities/server.ts"],
       "@k2b/cloud/code": ["../packages/cloud/src/code/index.ts"],
       "@k2b/cloud/events": ["../packages/cloud/src/events/index.ts"]
     }

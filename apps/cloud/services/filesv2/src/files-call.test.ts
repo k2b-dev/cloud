@@ -46,7 +46,10 @@ test("web sessions preserve actor, grant subject, and request id", async () => {
   });
 });
 test("request IDs are bounded and take precedence over delegated IDs", async () => {
-  expect(await request({ actor: { ...actor, delegation }, requestId: "x".repeat(80) })).toMatchObject({ requestId: "x".repeat(64) });
+  expect(await request({ actor: { ...actor, delegation }, requestId: "x".repeat(210) })).toMatchObject({ requestId: "x".repeat(200) });
+  // A long ID of a service account keeps its whole ending, so the audit log can take it off, also in a later request.
+  const marked = `${"x".repeat(60)}~sa-Vq3x0ZkP1aE`;
+  expect(await request({ requestId: marked })).toMatchObject({ requestId: marked });
   expect(await request({ actor: { ...actor, delegation } })).toMatchObject({
     requestId: "delegated-request",
     via: "app:notebooks",

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
+import { APP_EVENT_TOO_LARGE, appEventJsonbBytes } from "../_internal/app-event-size";
 import events from "./events";
 import type { CloudCliContext, CloudCliFlags, CloudCliOutputMode } from "./index";
 
@@ -267,7 +268,22 @@ test("record decodes UTF-8 across stream chunks and rejects jsonb-size overflow"
   const oversized = { ...fixture, data: { values: Array.from({ length: 1400 }, () => 0) } };
   expect(new TextEncoder().encode(JSON.stringify(oversized)).byteLength).toBeLessThan(4096);
   const invalid = context(["record", fixture.type], { "shape-only": true }, "json", () => new Response(JSON.stringify(oversized)));
-  await expect(events.run(invalid.ctx)).rejects.toThrow("Invalid event fixture");
+  await expect(events.run(invalid.ctx)).rejects.toThrow(APP_EVENT_TOO_LARGE);
+});
+
+test("a fixture at the size limit is read, and one byte more is refused with the message of publish()", async () => {
+  const sized = (more = 0) => {
+    const empty = { ...fixture, cause: { requestId: "req-1" }, data: { userId: "fixture-user", provider: "" } };
+    return { ...empty, data: { ...empty.data, provider: "x".repeat(4096 - appEventJsonbBytes(empty) + more) } };
+  };
+  const record = (event: unknown, limit = "1") =>
+    context(["record", fixture.type], { "shape-only": true, limit }, "json", () => new Response(`${JSON.stringify(event)}\n`));
+  const recording = record(sized());
+  await events.run(recording.ctx);
+  expect(recording.printed).toEqual([[sized()]]);
+  await expect(events.run(record(sized(1)).ctx)).rejects.toThrow(`line 1: ${APP_EVENT_TOO_LARGE}`);
+  // Without an end of line too, so the command never keeps more than one event.
+  await expect(events.run(record({ ...sized(), data: "x".repeat(9000) }, "5").ctx)).rejects.toThrow(`line 1: ${APP_EVENT_TOO_LARGE}`);
 });
 
 test("acknowledge-gap calls the audited administrator endpoint only after confirmation", async () => {

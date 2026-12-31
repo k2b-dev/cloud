@@ -12,7 +12,7 @@ import {
   testSyncNamespace,
   useFreshDatabase,
 } from "../../../../scripts/fixtures/test-infra";
-import { appEventJsonbBytes } from "../_internal/app-event-schemas";
+import { appEventJsonbBytes } from "../_internal/app-event-size";
 import type { AppEventEnvelope } from "../contracts/app-events";
 import { type CapabilityDefinitions, defineCapabilities } from "../contracts/capabilities";
 import { sql } from "../runtime/clients";

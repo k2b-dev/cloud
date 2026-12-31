@@ -389,6 +389,25 @@ Use **0.3 events/s aggregate** (25,920/day) as the thin-envelope planning rate,
 with roughly 4% of stream space left beyond that allowance. At the full
 4096-byte envelope limit plus the allowance, only 52,428 events fit: about
 two days at 0.3 events/s. Byte pressure can shorten history before seven days.
+
+When a service account caused the event, Cloud keeps its ID beside the event. In
+the stream this takes at most **58 bytes** more: `,"serviceAccountId":"<UUID>"`.
+It does not count toward the 4096 bytes, so the largest message has 4154 bytes.
+The measured notebook message has 692 retained bytes, of which 428 bytes are
+transport. With the account these become 486 bytes, less than half of the
+1024-byte allowance. All numbers on this page that use the allowance stay valid:
+52,428 events at the limit, 0.3 events/s, and 524 due tasks in one tick. In
+PostgreSQL the account has a UUID column of 16 bytes in `events.app_events`.
+While the event waits in the outbox, the account has a row in
+`events.outbox_accounts`, which goes away together with the row of the event.
+
+You can update Core and the applications in any order. An application that keeps
+running while Core is updated sends its events without a pause. An application
+that is newer than Core publishes its events without the account and logs one
+warning. So does an application with a database role of its own until you
+[grant it access](/en/docs/operations/deployment-upgrades#grant-access-to-separate-database-roles)
+to `events.outbox_accounts`. No event waits or fails for this right.
+
 JetStream reserves the byte limit on every replica; replication multiplies
 physical storage. The stream buffers events until Core stores them, so this
 outage budget matters when Core cannot ingest.
@@ -572,7 +591,10 @@ The status endpoint also lists up to 100 ingestion dead letters, with message
 and event IDs, consumer, attempts, failure time, and reason. Inspect and recover
 these through Core's existing Sync administration for `cloud:app-events` and
 the durable consumer `core-app-events-v1`. Recovery uses the same idempotent
-broker handler. No event payload is included in the status response.
+broker handler. No event payload is included in the status response. The raw
+data of such a message in the Sync administration can contain the
+[service account](/en/docs/platform/app-events#name-the-request-of-a-change)
+that caused the event. Only administrators see it.
 
 At four matching subscribers and handlers averaging at most 500 ms, four
 worker slots provide about eight attempts/s against 1.2 new deliveries/s at
@@ -582,7 +604,7 @@ remain visible. There is no global publisher rate limiter for app events.
 
 At 0.3 events/s, 30 days of Core history contain 777,600 envelopes: about
 0.21 GiB at 285 bytes or up to 2.97 GiB at the 4096-byte limit, before table
-and index overhead. At four subscribers and a conservative 4 KiB per delivery,
+and index overhead. The accounts add 16 bytes to an event, at most 13 MB. At four subscribers and a conservative 4 KiB per delivery,
 allow 2.77 GiB for seven days of completed rows, or 11.87 GiB for 30 days of
 unresolved deliveries. Provision indexes and operational headroom separately.
 The bounded cleanup removes at most 1000 rows from each retention class per
