@@ -22,7 +22,6 @@ import {
   createAiChatTimeline,
   readAiComposerFiles,
 } from "@k2b/cloud/ai/ui";
-import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { AiModelRequest, AiPeopleModels } from "@k2b/cloud/shared";
 import { Link, type LinkNavigateEvent, listenPopState, navigate } from "@k2b/ssr/nav";
@@ -72,7 +71,7 @@ import { waitingQuestionsView } from "../frontend/waiting-questions";
 import type { SecretTitles } from "../secret-titles";
 import type { AssistantSidebarChat } from "../sidebar";
 import { AllChats, type AllChatsSnapshot } from "./AllChats";
-import { createChatDraft, NEW_DRAFT } from "./chat-draft";
+import { createChatDraft, createDeviceStore, NEW_DRAFT } from "./chat-draft";
 import { pwaMessages } from "./messages";
 import { createOnline } from "./online";
 import { addressHref, allChatsHref, newChatHref, type PwaAddress, pwaAddress, startHref } from "./paths";
@@ -147,15 +146,14 @@ const KeptMessagesSchema = z.string().pipe(
 );
 /**
  * A message that did not reach its chat stays in the timeline with "Send again" instead of in the field. Every attempt
- * goes out with the same `key`, so it arrives once. `fromField`: it is what the field held. `open`: an attempt runs, or
- * its answer is missing. `lost`: the names of its attachments, which this device does not keep over a restart.
+ * goes out with the same `key`, so it arrives once. `open`: an attempt runs, or its answer is missing. `lost`: the names of
+ * its attachments, which this device does not keep over a restart.
  */
 type FailedSend = {
   key: string;
   conversationId: string;
   input: ChatSubmitInput;
   quotes: AiQuoteDraft[];
-  fromField?: boolean;
   open?: boolean;
   lost?: string[];
 };
@@ -347,9 +345,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   /** What the hint line says about one field; another field that is open by then does not show it. */
   const [noticeOf, setNoticeOf] = createSignal<{ key: string; text: string } | null>(null);
   const notice = () => (noticeOf()?.key === draftKey() ? noticeOf()?.text : null);
+  const device = createDeviceStore(props.userId);
   const draft = createChatDraft({
     chat,
-    userId: props.userId,
+    device,
     key: draftKey,
     online,
     saveFailed: () => audio().saveFailed,
@@ -364,14 +363,17 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     },
     unsent: (key, { text, attachments }) =>
       keptMessages(key).some(
-        (kept) => kept.text.trim() === text.trim() && (text.trim() || attachments.every(({ name }) => kept.lost.includes(name))),
+        (kept) =>
+          kept.text.trim() === text.trim() &&
+          (text.trim() || (attachments.length && attachments.every(({ name }) => kept.lost.includes(name)))),
       ),
   });
   const attachments = () => draft.field().attachments;
   const setAttachments = (key: string, next: AiComposerAttachment[]) => draft.edit(key, { attachments: next });
   const setText = (value: string, reason?: "submit" | "restore") => {
     const { text, mentions } = draft.field();
-    draft.edit(draftKey(), { text: value, mentions: reconcileChatMentions(text, value, mentions) }, reason);
+    // A message on its way may still come back: until then this device keeps what it kept.
+    draft.edit(draftKey(), { text: value, mentions: reconcileChatMentions(text, value, mentions) }, reason !== "submit");
   };
 
   const liveDictation = createLiveDictationSource({ app: "assistant" });
@@ -397,14 +399,10 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const [failed, setFailed] = createSignal<readonly FailedSend[]>([]);
   /** Kept on this device as well, because the text is nowhere else any more: a reload shows them again. */
   const failedId = (conversationId: string) => `assistant.unsent:${conversationId}`;
-  const keptMessages = (conversationId: string) =>
-    KeptMessagesSchema.safeParse(pwaDrafts.read(props.userId, failedId(conversationId))).data ?? [];
+  const keptMessages = (conversationId: string) => KeptMessagesSchema.safeParse(device.read(failedId(conversationId))).data ?? [];
   /** False once another window of the app discarded the message, or saw it arrive. */
   const isKept = ({ conversationId, key }: FailedSend) => keptMessages(conversationId).some((kept) => kept.key === key);
-  /**
-   * Changes only the entry of `key`: another page of the app may have kept its own message here meanwhile. False: the
-   * storage is full, and only this page has the message.
-   */
+  /** Changes only the entry of `key`: another page of the app may have kept its own message here meanwhile. */
   const keepMessage = (conversationId: string, key: string, message?: ReturnType<typeof keptMessages>[number]) => {
     const all = keptMessages(conversationId);
     const known = all.some((kept) => kept.key === key);
@@ -412,40 +410,24 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       ...all.flatMap((other) => (other.key !== key ? [other] : message ? [message] : [])),
       ...(message && !known ? [message] : []),
     ];
-    if (kept.length) return pwaDrafts.write(props.userId, failedId(conversationId), JSON.stringify(kept));
-    pwaDrafts.remove(props.userId, failedId(conversationId));
-    return true;
+    if (kept.length) device.write(failedId(conversationId), JSON.stringify(kept));
+    else device.remove(failedId(conversationId));
   };
   const failedOf = (key: string) => failed().find((entry) => entry.key === key);
-  /**
-   * A new failure stands at the end of the chat as its own entry; one that is known keeps its place. True: this device keeps
-   * it, also over a restart.
-   */
+  /** A new failure stands at the end of the chat as its own entry; one that is known keeps its place. */
   const putFailed = (entry: FailedSend) => {
     setFailed((all) => (failedOf(entry.key) ? all.map((other) => (other.key === entry.key ? entry : other)) : [...all, entry]));
     const { key, conversationId, input, quotes, lost = [] } = entry;
     const attached = [...input.attachments, ...(input.mentions ?? []).map((mention) => mention.attachment)];
-    const kept = keepMessage(conversationId, key, { key, text: input.text, quotes, lost: [...lost, ...attached.map(({ name }) => name)] });
-    if (kept) draft.release(conversationId);
-    return kept;
+    keepMessage(conversationId, key, { key, text: input.text, quotes, lost: [...lost, ...attached.map(({ name }) => name)] });
   };
   /** The only place that removes a message from this device: the server has it, or the person discards it. */
   const dropFailed = ({ key, conversationId }: FailedSend) => {
     setFailed((current) => current.filter((entry) => entry.key !== key));
     keepMessage(conversationId, key);
   };
-  /** A message that did not go out waits in its chat. One that this device cannot keep goes back into its field. */
-  const notSent = (message: FailedSend) => {
-    if (!isKept(message)) return dropFailed(message);
-    if (putFailed({ ...message, open: false }) || !message.fromField) return;
-    dropFailed(message);
-    returnToField(message.conversationId, message);
-  };
-  const returnToField = (key: string, { input, quotes }: Pick<FailedSend, "input" | "quotes">) => {
-    const { text, mentions = [] } = input;
-    const returned = { text, mentions: [...mentions], attachments: aiComposerAttachmentRecords(input.attachments), quotes };
-    draft.edit(key, restoreIntoDraft(draft.fieldOf(key), returned), "restore");
-  };
+  /** A message that did not go out waits in its chat. */
+  const notSent = (message: FailedSend) => (isKept(message) ? putFailed({ ...message, open: false }) : dropFailed(message));
   const restoreFailed = (conversationId: string) => {
     if (failed().some((entry) => entry.conversationId === conversationId)) return;
     const messages = keptMessages(conversationId).map(({ text, ...entry }) => ({
@@ -477,9 +459,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     unconfirmedSends.delete(target);
     if (!message) return;
     // Another device changed the text since, so this message was never sent: it waits in the chat with "Send again".
-    if (result === "refused") return notSent(message);
-    dropFailed(message);
-    if (message.fromField) draft.taken(target);
+    if (result === "refused") notSent(message);
+    else dropFailed(message);
   };
   /** The chat for what the start's field holds. It opens by itself, unless the person has opened something else meanwhile. */
   const startChat = async () => {
@@ -515,25 +496,19 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         draft.starting("");
         if (draftKey() === NEW_DRAFT) return false;
         // Another field is open by now, and the composer would put the text back into that one.
-        returnToField(NEW_DRAFT, { input, quotes });
+        const { text, mentions = [] } = input;
+        const returned = { text, mentions: [...mentions], attachments: aiComposerAttachmentRecords(input.attachments), quotes };
+        draft.edit(NEW_DRAFT, restoreIntoDraft(draft.fieldOf(NEW_DRAFT), returned));
         return true;
       }
       target = created.id;
     }
     const conversationId = target;
     const shown = () => chat.activeConversationId() === conversationId;
-    const attempt: FailedSend = {
-      key: besideField?.key ?? crypto.randomUUID(),
-      conversationId,
-      input,
-      quotes,
-      fromField: !besideField,
-      lost: besideField?.lost,
-    };
-    // If the storage is full, what this device kept of the field stays until the server has the words.
-    const kept = putFailed({ ...attempt, open: true });
+    const attempt: FailedSend = { key: besideField?.key ?? crypto.randomUUID(), conversationId, input, quotes, lost: besideField?.lost };
+    putFailed({ ...attempt, open: true });
     if (starts) {
-      if (kept) draft.taken(NEW_DRAFT);
+      draft.taken(NEW_DRAFT);
       if (shown()) go({ level: "chat", id: conversationId });
     }
     if (besideField?.key && (await chat.hasArrived(conversationId, attempt.key))) {
@@ -563,7 +538,6 @@ export default function AssistantPwa(props: AssistantPwaProps) {
     else if (sent) {
       dropFailed(attempt);
       if (!besideField) draft.taken(conversationId);
-      if (starts && !kept) draft.taken(NEW_DRAFT);
     } else notSent(attempt);
     if (sent || !shown()) void reloadList(true).catch(() => undefined);
     return true;
@@ -846,7 +820,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
           </Show>
         </span>
       </Match>
-      <Match when={!online()}>
+      <Match when={!online() && !device.full()}>
         <span class="assistant-pwa-hint">
           <i class="ti ti-wifi-off" aria-hidden="true" /> {t().offline}
         </span>
@@ -892,6 +866,11 @@ export default function AssistantPwa(props: AssistantPwaProps) {
             <i class="ti ti-alert-circle" aria-hidden="true" /> {text()}
           </span>
         )}
+      </Match>
+      <Match when={device.full()}>
+        <span class="assistant-pwa-hint assistant-pwa-hint--warning" role="alert">
+          <i class="ti ti-alert-triangle" aria-hidden="true" /> {t().storageFull}
+        </span>
       </Match>
     </Switch>
   );

@@ -29,6 +29,22 @@ const isEmpty = (field: ChatField) => !field.text.trim() && !field.attachments.l
 const shows = (field: ChatField, saved: ChatField) =>
   JSON.stringify({ ...field, text: field.text.trim() }) === JSON.stringify({ ...saved, text: saved.text.trim() });
 
+/** What this device keeps over a restart. While it cannot keep something, only the open page has that. */
+export const createDeviceStore = (userId: string) => {
+  const [unkept, setUnkept] = createSignal<readonly string[]>([]);
+  const note = (id: string, kept: boolean) =>
+    setUnkept((all) => (all.includes(id) !== kept ? all : kept ? all.filter((other) => other !== id) : [...all, id]));
+  return {
+    read: (id: string) => pwaDrafts.read(userId, id),
+    write: (id: string, text: string) => note(id, pwaDrafts.write(userId, id, text)),
+    remove: (id: string) => {
+      pwaDrafts.remove(userId, id);
+      note(id, true);
+    },
+    full: () => unkept().length > 0,
+  };
+};
+
 /**
  * The person's text in the chats of the phone. The server stores it for all of their devices, as on the computer; this
  * device keeps only what is not stored yet, together with the version it is based on. When another device stored a newer
@@ -36,7 +52,7 @@ const shows = (field: ChatField, saved: ChatField) =>
  */
 export const createChatDraft = (input: {
   chat: Chat;
-  userId: string;
+  device: ReturnType<typeof createDeviceStore>;
   key: Accessor<string>;
   online: Accessor<boolean>;
   /** Reads the files' upload states, so that a finished upload is stored too. */
@@ -45,7 +61,7 @@ export const createChatDraft = (input: {
   unsent: (key: string, saved: ChatField) => boolean;
   saveFailed: () => string;
 }) => {
-  const { chat } = input;
+  const { chat, device } = input;
   const opened = untrack(chat.draft);
   const openedKey = untrack(input.key);
   const [fields, setFields] = createSignal<Record<string, ChatField>>(opened ? { [openedKey]: aiComposerDraft(opened.content) } : {});
@@ -68,26 +84,23 @@ export const createChatDraft = (input: {
   const emptied = new Set<string>();
   /** What the start sent while its chat does not exist yet. The field is empty already. */
   let starting = "";
-  /** Fields that the composer emptied for a message that is not kept yet. What this device kept of them stays. */
-  const held = new Set<string>();
   /** What this window wrote or read there. Another window of the app may keep its own text there since. */
   const known = new Map<string, string>();
-  const ours = (key: string) => pwaDrafts.read(input.userId, storeId(key)) === known.get(key);
+  const ours = (key: string) => device.read(storeId(key)) === known.get(key);
   const keep = (key: string) => {
-    if (held.has(key)) return;
     const { text } = untrack(() => field(key));
     const value =
       key === NEW_DRAFT
         ? [starting, text].filter(Boolean).join("\n")
         : JSON.stringify({ text, base: session(key).baseRevision, emptied: emptied.has(key) });
     known.set(key, value);
-    pwaDrafts.write(input.userId, storeId(key), value);
+    device.write(storeId(key), value);
   };
   const forget = (key: string) => {
     emptied.delete(key);
-    if (held.has(key) || !ours(key)) return;
+    if (!ours(key)) return;
     known.delete(key);
-    pwaDrafts.remove(input.userId, storeId(key));
+    device.remove(storeId(key));
   };
   /** Texts that came from the device alone: their files and quotes are still to come from the version they are based on. */
   const textOnly = new Set<string>();
@@ -97,7 +110,7 @@ export const createChatDraft = (input: {
   const restore = (key: string) => {
     if (restored.has(key)) return;
     restored.add(key);
-    const kept = pwaDrafts.read(input.userId, storeId(key));
+    const kept = device.read(storeId(key));
     if (kept !== undefined) known.set(key, kept);
     if (key === NEW_DRAFT) {
       if (kept !== undefined) setField(key, { ...EMPTY, text: kept });
@@ -109,11 +122,14 @@ export const createChatDraft = (input: {
     } catch {
       value = undefined;
     }
-    const former = pwaDrafts.read(input.userId, `assistant.composer:${key}`);
+    const former = device.read(`assistant.composer:${key}`);
     if (!value && former?.trim()) {
       value = { text: former, base: 0 };
       unknownBase.add(key);
     }
+    // These words are a message that this device keeps already: the field starts empty and takes the place of the stored text.
+    if (input.unsent(key, value ? { ...EMPTY, text: value.text } : field(key)))
+      value = { text: "", base: value?.base ?? session(key).baseRevision, emptied: true };
     if (value) {
       setField(key, { ...EMPTY, text: value.text });
       const local = session(key);
@@ -122,7 +138,7 @@ export const createChatDraft = (input: {
       (value.emptied ? emptied : textOnly).add(key);
       keep(key);
     }
-    if (former !== undefined) pwaDrafts.remove(input.userId, `assistant.composer:${key}`);
+    if (former !== undefined) device.remove(`assistant.composer:${key}`);
     follow(key);
   };
 
@@ -146,12 +162,19 @@ export const createChatDraft = (input: {
     // The field continues from what this page stored or sent itself.
     local.baseRevision = Math.max(local.baseRevision, chat.ownDraftRevision(key));
     const saved = aiComposerDraft(draft.content);
+    // The stored text is a message that this device still keeps: the field takes its place, empty or with what was written since.
+    const isMessage = input.unsent(key, saved);
+    if (isMessage) emptied.add(key);
+    if (isMessage && !local.dirty && draft.revision > local.baseRevision) {
+      setField(key, EMPTY);
+      editComposerSession(local);
+    }
     const now = field(key);
-    const fromDevice = textOnly.delete(key);
+    const fromDevice = textOnly.delete(key) && !isMessage;
     if (fromDevice && draft.revision === local.baseRevision) setField(key, { ...saved, text: now.text, mentions: [] });
     if (unknownBase.delete(key) && isEmpty(saved)) local.baseRevision = draft.revision;
-    // The message arrived and took the stored text along, or that text is the message, which this device still keeps.
-    if (emptied.has(key) && (isEmpty(saved) || input.unsent(key, saved))) {
+    // Or the message arrived and took the stored text along.
+    if (isMessage || (emptied.has(key) && isEmpty(saved))) {
       local.baseRevision = draft.revision;
       local.conflict = false;
     }
@@ -212,16 +235,11 @@ export const createChatDraft = (input: {
 
   const afterSaves = <T>(key: string, action: (base: number) => Promise<T>) => exclusively(key, (local) => action(local.baseRevision));
 
-  /** `submit`: the composer empties the field for a message. `restore`: that message comes back into the field. */
-  const edit = (key: string, next: Partial<ChatField>, reason?: "submit" | "restore") => {
-    if (reason)
-      for (const fields of [held, emptied]) {
-        if (reason === "submit") fields.add(key);
-        else fields.delete(key);
-      }
+  /** `keepIt`: this device keeps only the text of a field, so nothing else has to be written. */
+  const edit = (key: string, next: Partial<ChatField>, keepIt = next.text !== undefined) => {
     setField(key, { ...untrack(() => field(key)), ...next });
     editComposerSession(session(key));
-    keep(key);
+    if (keepIt) keep(key);
     touch();
   };
 
@@ -259,16 +277,12 @@ export const createChatDraft = (input: {
     afterSaves,
     /**
      * Sends what this chat's field held, as `afterSaves` does. However long that waits, the stored text stays until the
-     * message takes it.
+     * message takes it. The caller keeps the message on this device before.
      */
     sending: <T>(key: string, send: (base: number) => Promise<T>) => {
       emptied.add(key);
-      edit(key, { quotes: [] });
+      edit(key, { quotes: [] }, true);
       return afterSaves(key, send);
-    },
-    /** This device keeps the message of an emptied field now, so it no longer needs what it kept of the field. */
-    release: (key: string) => {
-      if (held.delete(key)) keep(key);
     },
     /**
      * Takes a message that this device still keeps out of the stored draft, by saving the field as it is now. A text that
@@ -283,13 +297,11 @@ export const createChatDraft = (input: {
     },
     /** The start's words are on their way into a new chat. This device keeps them until `taken`, or until the field has them back. */
     starting: (text: string) => {
-      held.delete(NEW_DRAFT);
       starting = text;
       if (text) keep(NEW_DRAFT);
     },
     /** The field's content is somewhere else for good. What the person wrote since then stays. */
     taken: (key: string) => {
-      held.delete(key);
       if (key === NEW_DRAFT) starting = "";
       if (!isEmpty(field(key))) return keep(key);
       session(key).dirty = false;

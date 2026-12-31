@@ -16,13 +16,7 @@ let harness: Awaited<ReturnType<typeof startAssistantPwaHarness>>;
 let phones: Page[];
 beforeAll(async () => {
   [browser, harness] = await Promise.all([launchBrowser(), startAssistantPwaHarness()]);
-  phones = await Promise.all(
-    Array.from({ length: 4 }, async () => {
-      const page = await (await newContext()).newPage();
-      await page.route("**/empty", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
-      return page;
-    }),
-  );
+  phones = await Promise.all(Array.from({ length: 4 }, async () => (await newContext()).newPage()));
 }, 120_000);
 afterAll(async () => {
   await browser?.close();
@@ -54,14 +48,17 @@ const attach = (page: Page) =>
     .locator("input[type=file]")
     .first()
     .setInputFiles([{ name: "Etikett.png", mimeType: "image/png", buffer: PNG }]);
-const newContext = () =>
-  browser.newContext({
+const newContext = async () => {
+  const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
     locale: "de-DE",
     reducedMotion: "reduce",
   });
+  await context.route("**/empty", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html>" }));
+  return context;
+};
 const show = async (page: Page, query: string): Promise<Page> => {
   await page.goto(`${harness.url}?${query}`);
   await page.waitForSelector("body[data-ready]", { state: "attached" });
@@ -137,6 +134,24 @@ const WALKS: readonly Walk[] = [
     tap: (page: Page) => sendAgain(page).click(),
     chat: "pflege",
   })),
+  {
+    name: "Send again after a restart while the draft still holds the words",
+    query: CHAT,
+    before: async (page) => {
+      await field(page).fill(WORDS);
+      await passTime(page);
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe(WORDS);
+      await inHarness(page, (harness) => harness.left.splice(0));
+      await tapSend(page);
+      await waitInPage(page, "the message arrives", arrived);
+      // The app ended right after the tap: the phone keeps the message, and the server knows nothing of it.
+      const left = await inHarness(page, (harness) => harness.left);
+      await restart(page, CHAT, left.find(({ at }) => at.includes("assistant.unsent"))!);
+      await sendAgain(page).waitFor();
+    },
+    tap: (page) => sendAgain(page).click(),
+    chat: "pflege",
+  },
   // A recording leaves the words in the field and puts its own behind them.
   ...[
     { name: "a recording in an open chat", query: "screen=chat-x&chat=pflege&record=1", chat: "pflege" },
@@ -151,8 +166,8 @@ const WALKS: readonly Walk[] = [
   })),
 ];
 
-/** Where the words are after a restart: in the field, or once for each message that the chat says was not sent. */
-const seenIn = async (page: Page, query: string, { phone, server }: Left): Promise<string[]> => {
+/** Opens the app with what another one left behind. */
+const restart = async (page: Page, query: string, { phone, server }: Left) => {
   await page.goto(new URL("/empty", harness.url).href);
   await page.evaluate(
     ([phone, server]) => {
@@ -167,10 +182,14 @@ const seenIn = async (page: Page, query: string, { phone, server }: Left): Promi
     [phone, server] as const,
   );
   await show(page, query);
+};
+/** Where the words are after a restart: in the field, or once for each message that the chat says was not sent. */
+const seenIn = async (page: Page, query: string, state: Left): Promise<string[]> => {
+  await restart(page, query, state);
   // The app asks the server about each message that it kept.
   await waitInPage(page, "every kept message has its answer", () => !document.querySelector(".k2b-chat-message[data-status='pending']"));
   // Opening the app sends nothing by itself.
-  expect(await inHarness(page, (harness) => harness.sent())).toEqual(JSON.parse(JSON.parse(server)["harness-sent"] ?? "[]"));
+  expect(await inHarness(page, (harness) => harness.sent())).toEqual(JSON.parse(JSON.parse(state.server)["harness-sent"] ?? "[]"));
   const inField = (await field(page).count()) > 0 && (await field(page).inputValue()).includes(WORDS);
   return [...(inField ? [`field of ${query}`] : []), ...Array(await message(page).count()).fill(`not sent in ${query}`)];
 };
@@ -256,7 +275,7 @@ describe("The words of a message on the phone, wherever the app ends", () => {
       }
     }, 120_000);
 
-  // Three at a time: each has its own phone.
+  // A few at a time: each has its own phone.
   test.concurrent("while a photo uploads the message stands in its chat, also after coming back, and no save empties the draft", async () => {
     const context = await newContext();
     const page = await open(context, "screen=start&upload=wait");
@@ -386,49 +405,88 @@ describe("The words of a message on the phone, wherever the app ends", () => {
     }
   }, 30_000);
 
-  for (const refused of [false, true])
-    test.concurrent(`a phone whose storage is full keeps the words until the server has them${refused ? ", also when it refuses them" : ""}`, async () => {
-      const context = await newContext();
-      const page = await open(context, `${CHAT}&upload=wait`);
-      try {
-        await field(page).fill(WORDS);
-        await attach(page);
-        await page.locator(".k2b-chat-composer__attachment").waitFor();
-        await page.evaluate(() => {
-          const setItem = Storage.prototype.setItem;
-          Storage.prototype.setItem = function (key, value) {
-            if (key.includes("assistant.unsent")) throw new DOMException("Full", "QuotaExceededError");
-            setItem.call(this, key, value);
-          };
-        });
-        await tapSend(page);
-        await message(page).waitFor();
-        const state = await page.evaluate(() => ({
-          at: "the photo uploads",
-          phone: JSON.stringify({ ...localStorage }),
-          server: JSON.stringify({ ...sessionStorage }),
-        }));
-        expect(await seenIn(phones[refused ? 1 : 0]!, CHAT, state)).toEqual([`field of ${CHAT}`]);
-        if (refused) await inHarness(page, (harness) => harness.fail.add("/turns:422"));
-        await inHarness(page, (harness) => harness.release());
-        if (refused) {
-          await waitInPage(page, "the words are in the field again", () =>
-            document.querySelector<HTMLTextAreaElement>("textarea[aria-label]")?.value.includes("Etikett"),
-          );
-          expect(await message(page).count()).toBe(0);
-          expect(await page.locator(".k2b-chat-composer__attachment").count()).toBe(1);
-          await passTime(page);
-          expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe(WORDS);
-        } else {
-          await waitInPage(page, "the message arrives", () => (window as unknown as { harness: Harness }).harness.sent().length === 1);
-          await passTime(page);
-          expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(WORDS);
-          expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("");
-        }
-      } finally {
-        await context.close();
-      }
-    }, 30_000);
+  test.concurrent("a phone whose storage is full says so while the person types and after a refused message", async () => {
+    const context = await newContext();
+    const page = await open(context, "screen=start&fail=/turns:422");
+    const hint = page.locator(".assistant-pwa-hint:visible", { hasText: "Gerätespeicher voll. Text bleibt nur bis zum Schließen." });
+    const shot = async (name: string) => {
+      const shots = process.env.GUSTAV_SCREENSHOTS?.trim();
+      if (!shots) return;
+      mkdirSync(shots, { recursive: true });
+      await page.screenshot({ path: resolve(shots, name) });
+    };
+    try {
+      await page.evaluate(() => {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (this === localStorage && !document.body.dataset.space) throw new DOMException("Full", "QuotaExceededError");
+          setItem.call(this, key, value);
+        };
+      });
+      await field(page).fill(WORDS);
+      await hint.waitFor();
+      // The line has one row and cuts off what does not fit.
+      expect(await hint.evaluate((line) => line.parentElement!.scrollWidth - line.parentElement!.clientWidth)).toBe(0);
+      await shot("390-phone-storage-full-start.png");
+      await tapSend(page);
+      await sendAgain(page).waitFor();
+      await passTime(page);
+      expect(await hint.count()).toBe(1);
+      await shot("390-phone-storage-full-not-sent.png");
+      await page.evaluate(() => document.body.setAttribute("data-space", "1"));
+      await inHarness(page, (harness) => harness.fail.clear());
+      await sendAgain(page).click();
+      await waitInPage(page, "the message arrives", arrived);
+      await hint.waitFor({ state: "detached" });
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test.concurrent("Send again takes its words out of the draft, also after a restart with another text in the field", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&fail=/turns:net`);
+    try {
+      // The send stores the words itself, so the field does not know their version.
+      await field(page).fill(WORDS);
+      await tapSend(page);
+      await page.getByText("Deine Nachricht ist nicht bestätigt.").waitFor();
+      await field(page).fill("Und wie alt ist es?");
+      // The second message waits for the first one, so its words come back into the field.
+      await tapSend(page);
+      await settled(page);
+      expect(await field(page).inputValue()).toBe("Und wie alt ist es?");
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe(WORDS);
+      await page.reload();
+      await page.waitForSelector("body[data-ready]", { state: "attached" });
+      await sendAgain(page).waitFor();
+      await inHarness(page, (harness) => harness.fail.clear());
+      await sendAgain(page).click();
+      await waitInPage(page, "the message arrives", arrived);
+      await passTime(page);
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe("Und wie alt ist es?");
+      expect(await field(page).inputValue()).toBe("Und wie alt ist es?");
+      expect(await page.getByText("Der gespeicherte Entwurf wurde geändert.").count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test.concurrent("the words of a refused message that the person types again stay in the field", async () => {
+    const context = await newContext();
+    const page = await open(context, `${CHAT}&fail=/turns:422`);
+    try {
+      await field(page).fill(WORDS);
+      await tapSend(page);
+      await sendAgain(page).waitFor();
+      await field(page).fill(WORDS);
+      await passTime(page);
+      expect(await inHarness(page, (harness) => harness.stored("pflege"))).toBe(WORDS);
+      expect(await field(page).inputValue()).toBe(WORDS);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
 
   test.concurrent("the end of a send in one window leaves the text of another one on the phone", async () => {
     const context = await newContext();
