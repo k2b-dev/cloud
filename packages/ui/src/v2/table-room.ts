@@ -4,7 +4,7 @@ const drawing = ".k2-canvas:not([data-fill], [data-height])";
 /**
  * Whether a table fits its place (`data-k2-fits`, "true" or "false"), for the two ways v2.css keeps the headings in view: a
  * table that fits gives up its own scroll area, so its headings stick in the column; a wider one keeps it, and there each
- * heading of a group also needs to know how far down the table it stands. Measured when a size changes or other rows come:
+ * heading of a group also needs to know how far down the table it and the next one stand. Measured when a size changes or other rows come:
  * nothing here moves a heading.
  */
 const measure = (places: Iterable<HTMLElement>) => {
@@ -19,8 +19,8 @@ const measure = (places: Iterable<HTMLElement>) => {
   const found = sized.map(({ place }) => {
     const style = getComputedStyle(place);
     const offset = style.getPropertyValue("--k2-table-offset").trim();
-    // the headings follow the way of the area, instead of sticking ("" directly in a column)
-    const follows = !["", "none"].includes(style.getPropertyValue("--k2-table-names").trim());
+    // the headings follow the way of the area, instead of sticking
+    const follows = style.getPropertyValue("--k2-table-heads").trim() !== "";
     const top = place.getBoundingClientRect().top;
     const groups =
       follows && place.hasAttribute("data-grouped")
@@ -39,11 +39,19 @@ const measure = (places: Iterable<HTMLElement>) => {
   for (const { place, follows, groups, canvas, area } of found) {
     // the drawing cuts the same without being a scroll area, which would take the headings along
     if (canvas) Object.assign(canvas.style, { display: "flow-root", overflow: "clip" });
-    // the column's bars do not stick in an application's own scroll area, so the headings start at its top
-    if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main")) place.style.setProperty("--k2-table-offset", "0px");
+    // the column's bars do not stick in an application's own scroll area, so the headings start at its top, inside its padding
+    if (area && !area.matches(".k2-scroll, .k2-split, .k2-ws-main, .k2-table-scroll")) {
+      place.style.setProperty("--k2-table-offset", "0px");
+      place.style.setProperty("--k2-table-pad", getComputedStyle(area).paddingTop);
+    }
     // unless it is told, Chromium scrolls an area without a ground of its own a frame ahead of what follows its way
     if (follows && area) area.style.willChange = "scroll-position";
-    for (const [row, at] of groups) row.style.setProperty("--k2-table-group-at", `${at}px`);
+    for (const [index, [row, at]] of groups.entries()) {
+      row.style.setProperty("--k2-table-group-at", `${at}px`);
+      const next = groups[index + 1];
+      if (next) row.style.setProperty("--k2-table-group-next", `${next[1]}px`);
+      else row.style.removeProperty("--k2-table-group-next");
+    }
   }
 };
 

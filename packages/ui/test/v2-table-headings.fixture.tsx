@@ -38,6 +38,10 @@ export type HeadingsPlace =
   | "dialog"
   | "card"
   | "area"
+  | "padded area"
+  | "center"
+  | "away"
+  | "away detail"
   | "head area";
 export type HeadingsKind = "plain" | "long" | "groups" | "long groups" | "tree" | "sticky" | "details" | "phone groups";
 export type HeadingsScene = { place: HeadingsPlace; kind?: HeadingsKind; wide?: boolean; two?: boolean; rows?: number };
@@ -99,7 +103,15 @@ const Orders = (props: { scene: HeadingsScene; label: string }) => {
           ? {
               open: "A-102",
               onOpenChange: () => {},
-              content: () => <Table label="Parts" rows={orders(30)} rowKey={(row) => row.id} columns={columns(false)} />,
+              content: () => (
+                <Table
+                  label="Parts"
+                  rows={orders(30)}
+                  rowKey={(row) => row.id}
+                  open={(row) => ({ href: `#part-${row.id}` })}
+                  columns={columns(false)}
+                />
+              ),
             }
           : undefined
       }
@@ -153,6 +165,27 @@ const RecordPage = (props: { children: JSX.Element }) => (
       {props.children}
     </Pane>
   </Workspace>
+);
+
+/** A record whose head scrolls away with the rows on the phone, as its column begins with a large table. */
+const AwayPane = (props: { children: JSX.Element }) => (
+  <Pane
+    detail
+    label="Customer"
+    back={{ label: "Customers", href: "#customers" }}
+    head={<RecordHead name="Northwind Studio" meta="Customer since 2021" facts={[{ label: "Open", value: "3 orders" }]} tabs={tabs()} />}
+  >
+    <Table
+      label="Parts"
+      sticky
+      phone={(row) => ({ lines: [row.customer, row.id] })}
+      rows={orders(12)}
+      rowKey={(row) => row.id}
+      columns={columns(false)}
+    />
+    <Section title="Open orders">{props.children}</Section>
+    <Below />
+  </Pane>
 );
 
 export function HeadingsFixture(scene: HeadingsScene) {
@@ -285,6 +318,29 @@ export function HeadingsFixture(scene: HeadingsScene) {
           <Below />
         </RecordPage>
       </Match>
+      <Match when={scene.place === "center"}>
+        <Workspace>
+          <Pane label="Orders" center>
+            <Section title="Open orders">{tables()}</Section>
+            <Below />
+          </Pane>
+        </Workspace>
+      </Match>
+      <Match when={scene.place === "away"}>
+        <Workspace>
+          <AwayPane>{tables()}</AwayPane>
+        </Workspace>
+      </Match>
+      <Match when={scene.place === "away detail"}>
+        <Workspace>
+          <Pane.Split>
+            <Pane label="Customers">
+              <Below />
+            </Pane>
+            <AwayPane>{tables()}</AwayPane>
+          </Pane.Split>
+        </Workspace>
+      </Match>
       <Match when={scene.place === "bar"}>
         {page(() => (
           <>
@@ -309,6 +365,16 @@ export function HeadingsFixture(scene: HeadingsScene) {
         {page(() => (
           <>
             <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto" }}>
+              {tables()}
+            </Wrapped>
+            <Below />
+          </>
+        ))}
+      </Match>
+      <Match when={scene.place === "padded area"}>
+        {page(() => (
+          <>
+            <Wrapped depth={1} style={{ height: "300px", "overflow-y": "auto", padding: "12px" }}>
               {tables()}
             </Wrapped>
             <Below />

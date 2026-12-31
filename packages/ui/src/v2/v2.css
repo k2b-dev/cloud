@@ -1097,16 +1097,20 @@
 }
 /* What a column says to the tables in it, however deep they stand (the rule itself: "The headings stay in view").
    `--k2-table-offset` is the one value for their place: how much of the column's top is taken by what sticks there. A bar
-   that stays only for a while sets it on its column while it stays. */
+   that stays only for a while sets it on its column while it stays. It counts as `top` of what sticks does: from inside
+   the column's own padding. A scroll timeline counts from the column's edge, so a column with a padding at its top says
+   how much in `--k2-table-pad`. */
 .k2-ui .k2-scroll {
   --k2-table-offset: 0px;
+  --k2-table-pad: 0px;
   --k2-table-fits: clip;
-  --k2-table-follow: k2-table-follow, k2-table-leave;
+  --k2-table-follow: ;
   --k2-column-flows: initial;
 }
 /* A dialog, a popup and a card are no column: a table in there keeps its own scroll area. */
 .k2-ui :is(.k2-dialog, .k2-pop, .k2-group) {
   --k2-table-offset: 0px;
+  --k2-table-pad: 0px;
   --k2-table-fits: initial;
   --k2-table-follow: initial;
 }
@@ -1211,6 +1215,7 @@
   align-items: center;
   gap: 12px;
   padding-block: var(--k2-edge);
+  --k2-table-pad: var(--k2-edge);
 }
 .k2-ui .k2-pane[data-center] > .k2-scroll > * {
   width: min(100%, calc(4 * 240px + 3 * 12px + 2 * var(--k2-edge)));
@@ -1284,6 +1289,7 @@
 .k2-ui .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane:not([data-phone="sheet"]) > .k2-scroll {
   overflow: visible;
   --k2-table-offset: inherit;
+  --k2-table-pad: inherit;
   --k2-column-flows: ;
 }
 /* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
@@ -4926,23 +4932,23 @@
    split around it cuts what is wider (`--k2-column-flows`). */
 .k2-ui .k2-table-scroll {
   --k2-table-clip: initial;
-  --k2-table-names: var(--k2-table-follow, none);
-  --k2-table-top: 0px;
+  /* empty while the headings follow the timeline, unset while they stick */
+  --k2-table-follows: var(--k2-table-follow);
+  --k2-table-heads: var(--k2-table-follows) k2-table-follow, k2-table-leave;
+  --k2-table-words: var(--k2-table-follows) k2-table-push;
+  --k2-table-top: var(--k2-table-follows) 0px;
 }
 .k2-ui .k2-table-scroll[data-k2-fits="true"] {
   --k2-table-clip: var(--k2-table-fits);
-  --k2-table-names: none;
-  --k2-table-top: initial;
+  --k2-table-follows: initial;
 }
 .k2-ui .k2-scroll > .k2-table-scroll {
   --k2-table-clip: var(--k2-column-flows) auto;
-  --k2-table-names: var(--k2-column-flows) var(--k2-table-follow, none);
-  --k2-table-top: var(--k2-column-flows) 0px;
+  --k2-table-follows: var(--k2-column-flows) var(--k2-table-follow);
 }
 .k2-ui .k2-scroll > .k2-table-scroll[data-k2-fits="true"] {
   --k2-table-clip: var(--k2-column-flows) clip;
-  --k2-table-names: none;
-  --k2-table-top: initial;
+  --k2-table-follows: initial;
 }
 /* a table in the details of a row keeps its headings below those of the table around it */
 .k2-ui .k2-table > tbody > tr[data-detail] {
@@ -4950,6 +4956,9 @@
 }
 .k2-ui .k2-table > tbody > tr[data-detail] > td {
   --k2-table-offset: var(--k2-table-below);
+  --k2-table-around: var(--k2-table-cover);
+  --k2-table-head: initial;
+  --k2-table-group: 0px;
 }
 /* The way is longer than any table, so one keyframe moves a pixel for each pixel scrolled whatever the table's height;
    the second takes the headings along with the end of the last row. */
@@ -4963,6 +4972,14 @@
     translate: 0 -10000000px;
   }
 }
+@keyframes k2-table-push {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 calc(-1 * var(--k2-h-columns));
+  }
+}
 /* without scroll timelines the animations would run by the clock and carry the headings off */
 @supports (animation-timeline: --k2-table) {
   @media screen {
@@ -4973,13 +4990,13 @@
     /* the column's bars count only once it is known that the table scrolls in the column and not in an area of an
        application, so the first picture is right in both */
     .k2-ui .k2-table-scroll[data-k2-fits] {
-      view-timeline-inset: var(--k2-table-offset, 0px) 0px;
+      view-timeline-inset: calc(var(--k2-table-offset, 0px) + var(--k2-table-pad, 0px)) 0px;
     }
     .k2-ui .k2-table-scroll > .k2-table > thead:not([data-hidden]),
     .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td {
       --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)));
       animation: none linear both;
-      animation-name: var(--k2-table-names, none);
+      animation-name: var(--k2-table-heads, none);
       animation-timeline: --k2-table;
       animation-range-start: exit-crossing 0px, exit-crossing var(--k2-table-end);
       animation-range-end: exit-crossing 10000000px, exit-crossing calc(var(--k2-table-end) + 10000000px);
@@ -4989,6 +5006,15 @@
       --k2-table-end: calc(100% - var(--k2-table-tail, 0px) - var(--k2-table-head, var(--k2-h-columns)) - var(--k2-h-columns));
       animation-range-start: exit-crossing var(--k2-table-from), exit-crossing var(--k2-table-end);
       animation-range-end: exit-crossing calc(var(--k2-table-from) + 10000000px), exit-crossing calc(var(--k2-table-end) + 10000000px);
+    }
+    /* the next heading pushes the words of this one out, on the same timeline as both headings: a script (table-group.tsx,
+       for headings that stick) would read where they stood before the scroll */
+    .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr[data-group] > td > .k2-group-row {
+      --k2-table-push: calc(var(--k2-table-group-next, 10000000px) - var(--k2-table-head, var(--k2-h-columns)));
+      animation: k2-table-push linear both;
+      animation-name: var(--k2-table-words, none);
+      animation-timeline: --k2-table;
+      animation-range: exit-crossing calc(var(--k2-table-push) - var(--k2-h-columns)) exit-crossing var(--k2-table-push);
     }
   }
 }
@@ -5412,13 +5438,24 @@
   --k2-table-head: 0px;
 }
 .k2-ui .k2-table-scroll > .k2-table > tbody > tr {
-  scroll-margin-top: calc(var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+  /* what covers a row at the top: the headings and the group, and those of the table around the details of a row */
+  --k2-table-cover: calc(var(--k2-table-around, 0px) + var(--k2-table-head, var(--k2-h-columns)) + var(--k2-table-group, 0px));
+  scroll-margin-top: var(--k2-table-cover);
+}
+/* The Tab key brings a control in a row into view, not the row: the control keeps the same room, and its ring. The link
+   that opens a row draws its ring around the whole row. */
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr > td :is(a, button, input, select, textarea, [tabindex]) {
+  scroll-margin-top: calc(var(--k2-table-cover) + 4px);
+}
+.k2-ui .k2-table-scroll > .k2-table > tbody > tr > td .k2-row-open {
+  scroll-margin-top: calc(var(--k2-table-cover) + 12px);
 }
 .k2-ui .k2-table-scroll[data-grouped] > .k2-table > tbody > tr:not([data-group]) {
   --k2-table-group: var(--k2-h-columns);
 }
 .k2-ui .k2-table > tbody > tr > td[data-edit-column],
-.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row {
+.k2-ui .k2-table-phone[data-grouped] > .k2-list > .k2-virtual-item > .k2-row,
+.k2-ui .k2-table-phone[data-grouped] > .k2-list .k2-row > .k2-row-open {
   scroll-margin-top: inherit;
 }
 .k2-ui .k2-table-phone[data-grouped] > .k2-list > :is(.k2-virtual-item, .k2-row) {
@@ -16153,11 +16190,15 @@
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll {
   margin-top: calc(var(--k2-shrink-c) - var(--k2-shrink-stack));
+  /* where the column scrolls, as other content stands in it too, the head covers its top */
+  --k2-table-offset: calc(var(--k2-shrink-stack) - var(--k2-shrink-c));
+  scroll-padding-top: var(--k2-table-offset);
 }
 .k2-ui .k2-pane[data-head-shrinks] > .k2-scroll > .k2-table-scroll {
   padding-top: var(--k2-shrink-stack);
   /* The whole column head and its groups stand within the scroller's padding. Move both by the same amount. */
   --k2-table-offset: calc(var(--k2-shrink-top) - var(--k2-shrink-stack));
+  --k2-table-pad: var(--k2-shrink-stack);
   scroll-padding-top: var(--k2-shrink-top);
 }
 /* as it gives way: the room above the name and the sign grow smaller (20 to 11 px, 40 to 32 px), the name a step
@@ -16221,6 +16262,7 @@
   padding-top: var(--k2-away-stack);
   /* The column head reaches the pane's top once the whole record has scrolled away. */
   --k2-table-offset: calc(-1 * var(--k2-away-stack));
+  --k2-table-pad: var(--k2-away-stack);
 }
 
 /* Record: the identity in a head. Its name takes focus from a script once a detail opens; as no control it draws no
@@ -21897,7 +21939,11 @@
   }
   .k2-ui .k2-split > .k2-pane > .k2-scroll {
     overflow: visible;
+  }
+  /* an open detail scrolls on its own (below) and keeps its own values */
+  .k2-ui .k2-split > .k2-pane:not(:where([data-detail]:not([data-detail-default]))) > .k2-scroll {
     --k2-table-offset: inherit;
+    --k2-table-pad: inherit;
     --k2-column-flows: ;
   }
   /* the place of a detail that is not open: the list is the page (with no line after it) */
@@ -21921,8 +21967,6 @@
   }
   .k2-ui .k2-split > .k2-pane[data-detail]:not([data-detail-default]) > .k2-scroll {
     overflow-y: auto;
-    --k2-table-offset: 0px;
-    --k2-column-flows: initial;
   }
   /* a pane whose drawing is the whole pane (a board, a calendar) is the page too: it takes the height that is left, so
      the drawing fills it as it does beside other panes (W3 #4197) */
