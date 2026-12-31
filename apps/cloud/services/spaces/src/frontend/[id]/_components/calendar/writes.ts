@@ -280,27 +280,45 @@ export const createCalendarWrites = (params: {
 
   /**
    * How the series of an event repeats when only events that were changed on their own are in view, so the calendar does
-   * not know it. It is read before the question opens. Nothing when the calendar knows it.
+   * not know it. The read starts here, when the person takes the event, and the question opens meanwhile. After a failure
+   * the next call reads again. Nothing when the calendar knows it.
    */
-  const unseenRepetition = async (entry: Held): Promise<Repetition | undefined> => {
+  const unseenRepetition = (entry: Held): (() => Promise<Repetition | undefined>) => {
     const seriesId = rootOf(entry.item);
-    if (held.repeats(entry, seriesId) !== undefined) return undefined;
-    const read = repetitionOf(await readItem(seriesId, t.eventLoadFailed));
-    if (!read) throw changedMeanwhile();
+    const load = async (): Promise<Repetition | undefined> => {
+      if (held.repeats(entry, seriesId) !== undefined) return undefined;
+      const read = repetitionOf(await readItem(seriesId, t.eventLoadFailed));
+      const { itemId, recurrenceId } = held.current(entry);
+      const own = await readItem(itemId, t.eventLoadFailed);
+      // The date that the event stands for goes along with its series, so another one says that the series was moved.
+      if (!read || Date.parse(own.recurrenceId ?? "") !== Date.parse(recurrenceId ?? "")) throw changedMeanwhile();
+      return read;
+    };
+    let reading: Promise<Repetition | undefined> | undefined;
+    const read = () => {
+      reading ??= load().catch((error: unknown) => {
+        reading = undefined;
+        throw error;
+      });
+      return reading;
+    };
+    // Who asks for it says what became of it.
+    void read().catch(() => {});
     return read;
   };
 
   const changeSeries = async (id: string, entry: Held, next: TimeCalendarTimes): Promise<boolean> => {
     const { item } = entry;
     const shownId = rootOf(item);
-    const read = await unseenRepetition(entry).catch(refused);
+    const unseen = unseenRepetition(entry);
     const scope = await params.askScope();
     if (!scope) return false;
     if (scope !== "occurrence") params.settleRemovals(shownId);
     const send = async (isLate: () => boolean) => {
       const now = held.current(entry);
       const seriesId = now.seriesId ?? shownId;
-      const repeats = held.repeats(entry, seriesId) ?? read;
+      // Only this one: an event that the calendar has without its series has an item of its own.
+      const repeats = held.repeats(entry, seriesId) ?? (scope === "occurrence" ? undefined : await unseen());
       if (scope === "occurrence") await changeOccurrence(id, now, seriesId, next, isLate, repeats);
       else {
         if (scope === "future") await changeFollowing(id, now, seriesId, next, repeats, isLate);
@@ -391,16 +409,16 @@ export const createCalendarWrites = (params: {
   /** What was sent to be deleted before. Its answer can be lost, and then it is gone at the next try. */
   const tried = new WeakSet<Held>();
   /**
-   * Deletes an entry, of a series only what the person chose. The page may be closing, so the request outlives it. `read`
-   * is how the series repeats when the calendar does not know it.
+   * Deletes an entry, of a series only what the person chose. The page may be closing, so the request outlives it.
+   * `unseen` says how the series repeats when the calendar does not know it.
    */
-  const remove = (entry: Held, scope: RecurringScope | null, read?: Repetition): Promise<void> =>
+  const remove = (entry: Held, scope: RecurringScope | null, unseen?: () => Promise<Repetition | undefined>): Promise<void> =>
     inTurn(rootOf(entry.item), async () => {
       const now = held.current(entry);
       if (scope !== "series" && held.isMoved(entry)) throw changedMeanwhile();
       // An event with an item of its own goes by that, whatever became of its date.
       const seriesId = scope === "occurrence" && !now.follows ? null : scope && now.seriesId;
-      const seen = seriesId ? (held.repeats(entry, seriesId) ?? read) : undefined;
+      const seen = seriesId && scope !== "series" ? (held.repeats(entry, seriesId) ?? (await unseen?.())) : undefined;
       if (seriesId && scope !== "series" && !seen) throw changedMeanwhile();
       const isRetry = tried.has(entry);
       tried.add(entry);

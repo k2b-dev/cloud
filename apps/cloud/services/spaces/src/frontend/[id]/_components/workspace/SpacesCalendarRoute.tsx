@@ -16,7 +16,6 @@ import {
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
-import type { Repetition } from "@/presentation/recurrence";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
@@ -340,13 +339,8 @@ export default function SpacesCalendarRoute(props: Props) {
     const entry = held.find(event);
     if (!entry) return void toast(t.entryNotFound, { status: "bad" });
     let scope: RecurringScope | null = null;
-    let read: Repetition | undefined;
-    if (isOccurrence(item)) {
-      try {
-        read = await writes.unseenRepetition(entry);
-      } catch (error) {
-        return retryToast(error instanceof Error ? error.message : t.eventLoadFailed, () => removeItem(item, startsAt));
-      }
+    const unseen = isOccurrence(item) ? writes.unseenRepetition(entry) : undefined;
+    if (unseen) {
       scope = await askRemovalScope(locale(), { title: item.title, startsAt, dateConfig: props.dateConfig });
       if (!scope) return;
       if (scope !== "series" && (!itemsById().has(event) || held.isMoved(entry)))
@@ -362,7 +356,7 @@ export default function SpacesCalendarRoute(props: Props) {
       return scope === "future" ? one >= chosen : one === chosen;
     };
     closeDetailOf(takes, scope === "series" ? rootOf(item) : undefined);
-    removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope, read) });
+    removals.start({ rootId: rootOf(item), takes, remove: () => writes.remove(entry, scope, unseen) });
   };
   const eventMenu = (event: TimeCalendarEvent): MenuEntry[] => {
     const item = itemsById().get(event.id);
@@ -380,7 +374,12 @@ export default function SpacesCalendarRoute(props: Props) {
         icon: "copy",
         onClick: () => void writes.copy(event.id),
       },
-      { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item, new Date(event.start).toISOString()) },
+      {
+        label: t.delete,
+        icon: "trash",
+        danger: true,
+        onClick: () => void ownChange(removeItem(item, new Date(event.start).toISOString())),
+      },
     ];
   };
 

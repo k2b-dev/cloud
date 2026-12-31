@@ -563,6 +563,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   onCleanup(() => {
     isGone = true;
   });
+  /** What was pressed and waits until this person's last change is saved. It says so where it was pressed. */
+  const [waits, setWaits] = createSignal<string>();
+  const waitWords = (pressed: string) => (waits() === pressed ? t.savesLastChange : undefined);
   /**
    * Waits until the detail shows what this person changed before, here or in the calendar: only then does it name an event
    * of a series by what the series is now. `false` when that closed the detail or brought another event into it.
@@ -574,6 +577,25 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (!series) return true;
     await ownChangesRead(series);
     return !isGone && before === shown();
+  };
+  /** The question or the form that this person opened here; it resolves when the wait before it is over. */
+  let opened: Promise<void> | undefined;
+  /**
+   * Opens a question or the form once the detail is up to date. One at a time: until it is closed, no other press opens
+   * one, whatever it is pressed with. Resolves when the wait is over, so an entry of a menu stays in view until then.
+   */
+  const openUpToDate = (pressed: string, open: () => Promise<void>): Promise<void> => {
+    if (opened) return opened;
+    const closed = () => {
+      opened = undefined;
+    };
+    setWaits(pressed);
+    opened = isUpToDate().then((isReady) => {
+      setWaits(undefined);
+      if (isReady) void open().finally(closed);
+      else closed();
+    });
+    return opened;
   };
   /** How the series repeats that the shown event belongs to. */
   const seenRepetition = (): Repetition => {
@@ -600,8 +622,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         ? failed(readChanged(err))
         : retryToast(err.message, () => context && deleteMutation.mutate({ ...context.intent, isRetry: true })),
   });
-  const handleDelete = async () => {
-    if (deleteMutation.loading() || !(await isUpToDate())) return;
+  const handleDelete = async (): Promise<void> => {
+    if (!deleteMutation.loading()) await openUpToDate(t.deleteItem, askToDelete);
+  };
+  const askToDelete = async () => {
     const from = shownNow();
     const { id: itemId, title } = item();
     const seriesId = recurring()?.seriesItemId ?? item().recurringEventId;
@@ -649,12 +673,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
 
   // The dialog stays open until the save answers, so a failure shows in it with the input still there.
-  let editing = false;
-  const handleEdit = async () => {
-    if (editing) return;
-    editing = true;
-    try {
-      if (!(await isUpToDate())) return;
+  const handleEdit = (pressed: string = t.when) =>
+    openUpToDate(pressed, async () => {
       const saved = await openEditItemDialog({
         space: props.space,
         item: item(),
@@ -664,17 +684,11 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         currentUserId: props.currentUserId,
       });
       if (saved) reconcileAfterWrite();
-    } finally {
-      editing = false;
-    }
-  };
+    });
 
   /** One generated event of the series, changed on its own: the dialog stores it as an override of this event. */
-  const editOccurrence = async () => {
-    if (editing) return;
-    editing = true;
-    try {
-      if (!(await isUpToDate())) return;
+  const editOccurrence = () =>
+    openUpToDate(t.onlyThisEvent, async () => {
       const occurrence = recurring();
       if (!occurrence) return;
       const saved = await openEditItemDialog({
@@ -687,16 +701,18 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         occurrence: { seriesItemId: occurrence.seriesItemId, recurrenceId: occurrence.recurrenceId, seen: seenRepetition() },
       });
       if (saved) reconcileAfterWrite();
-    } finally {
-      editing = false;
-    }
-  };
+    });
   /** Whether a writer may change what is shown: the item, or for a generated event this one or its whole series. */
   const canEditShown = () => canEditItem() || (props.canWrite && isGeneratedOccurrence());
   /** For a generated event of a series: only this event changes, or every event of the series. */
   const seriesChoice = (): MenuEntry[] => [
-    { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
-    { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
+    { label: t.onlyThisEvent, icon: "calendar-event", description: waitWords(t.onlyThisEvent), onClick: editOccurrence },
+    {
+      label: t.allEventsInSeries,
+      icon: "repeat",
+      description: waitWords(t.allEventsInSeries),
+      onClick: () => handleEdit(t.allEventsInSeries),
+    },
   ];
 
   /** Which assignees can still reach the Space; a template keeps only those. Unknown when the check fails. */
@@ -834,7 +850,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       : []),
     ...(canEditItem()
       ? [
-          { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
+          {
+            label: t.editItem,
+            icon: "pencil",
+            keys: menuKeys("e"),
+            description: waitWords(t.editItem),
+            onClick: () => handleEdit(t.editItem),
+          },
           { label: t.duplicateItem, icon: "copy", onClick: () => void duplicate() },
           { label: t.saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate() },
         ]
@@ -861,7 +883,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(canEditShown() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
+    ...(canEditShown()
+      ? [{ label: t.deleteItem, icon: "trash", danger: true, description: waitWords(t.deleteItem), onClick: handleDelete }]
+      : []),
   ];
 
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.
@@ -1085,13 +1109,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       {fact.children}
     </Show>
   );
-  /** What the form changes (when, where, how often): a press opens it, for one event of a series after its choice. */
-  const InForm = (fact: { children: JSXElement }) => (
+  /**
+   * What the form changes (when, where, how often): a press opens it, for one event of a series after its choice. The
+   * key "e" has no place of its own, so its wait shows at the time.
+   */
+  const InForm = (fact: { label: string; children: JSXElement }) => (
     <Show when={canEditShown()} fallback={<span class="it-plain">{fact.children}</span>}>
       <Show
         when={isGeneratedOccurrence()}
         fallback={
-          <Button variant="text" onClick={() => void handleEdit()}>
+          <Button variant="text" busy={waits() === fact.label} onClick={() => void handleEdit(fact.label)}>
             {fact.children}
           </Button>
         }
@@ -1326,12 +1353,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 </Editable>
               </Fact>
               <Fact label={t.when} start when={isEvent()}>
-                <InForm>
+                <InForm label={t.when}>
                   <Face sign={sign("calendar-event")}>{eventWhen()}</Face>
                 </InForm>
               </Fact>
               <Fact label={t.location} when={isEvent() && item().location}>
-                <InForm>
+                <InForm label={t.location}>
                   <Face sign={sign("map-pin")}>{item().location}</Face>
                 </InForm>
               </Fact>
@@ -1343,7 +1370,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 </span>
               </Fact>
               <Fact label={t.repeatTerm} wide when={isEvent() && recurrenceSummary()}>
-                <InForm>
+                <InForm label={t.repeatTerm}>
                   <Face sign={sign("repeat")}>{recurrenceSummary()}</Face>
                 </InForm>
               </Fact>

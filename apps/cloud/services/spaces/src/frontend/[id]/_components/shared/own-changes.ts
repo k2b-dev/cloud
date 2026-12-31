@@ -21,6 +21,10 @@ export const onOwnChangesNeeded = (send: (rootId: string) => void): (() => void)
 
 /** Resolves once everything this person did before is saved and read again. */
 export const ownChangesRead = async (rootId: string): Promise<void> => {
-  for (const send of waiting) send(rootId);
-  while (running.size > 0) await Promise.allSettled(running);
+  while (true) {
+    // What the person deletes during the wait also waits for "Undo" to go.
+    for (const send of waiting) send(rootId);
+    if (running.size === 0) return;
+    await Promise.allSettled(running);
+  }
 };

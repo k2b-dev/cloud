@@ -296,6 +296,179 @@ suite("a series that several changes meet in", () => {
     });
   });
 
+  const questions = (tab: Page) => tab.locator('[role="dialog"], [role="alertdialog"]').filter({ visible: true });
+  const more = (tab: Page) => tab.getByRole("button", { name: "More item actions" });
+  const pressDelete = async (tab: Page) => {
+    if ((await tab.getByRole("menuitem", { name: /^Delete item/ }).count()) === 0) await more(tab).click();
+    await tab.getByRole("menuitem", { name: /^Delete item/ }).click({ force: true });
+  };
+  const pressKeys = async (tab: Page) => {
+    if ((await tab.getByRole("menuitem").count()) === 0) {
+      await more(tab).focus();
+      await tab.keyboard.press("Enter");
+      await tab.getByRole("menuitem", { name: /^Delete item/ }).waitFor();
+      await tab.keyboard.press("End");
+    }
+    await tab.keyboard.press("Enter");
+  };
+  const pressForm = async (tab: Page) => {
+    const entry = tab.getByRole("menuitem", { name: words("en").onlyThisEvent });
+    if ((await entry.count()) === 0) await tab.getByRole("button", { name: words("en").editItem, exact: true }).click();
+    await entry.click({ force: true });
+  };
+  test("the details wait for a move of the calendar: they say so at once, and however often somebody presses, one question opens", async () => {
+    const presses = { "with the mouse": pressDelete, "with the keyboard": pressKeys, "for the form": pressForm };
+    await inPairs(Object.entries(presses), async ([way, press]) => {
+      const { tab, context, errors, control, space } = await opened();
+      try {
+        await openDetails(tab, standup()[1]!);
+        const move = gate();
+        control.hold = move.held;
+        await drop(tab, standup()[3]!, { day: 3, hour: 14 });
+        await answer(tab, MOVE, FOLLOWING);
+        await press(tab);
+        const sign = tab.getByRole("menuitem", { name: words("en").savesLastChange });
+        await sign.waitFor();
+        expect([way, await sign.getAttribute("aria-busy")]).toEqual([way, "true"]);
+        await press(tab);
+        // Somebody closes the menu and starts over, also with another action.
+        await tab.keyboard.press("Escape");
+        await sign.waitFor({ state: "hidden" });
+        for (const again of [press, pressDelete]) {
+          await again(tab);
+          await tab.keyboard.press("Escape");
+        }
+        expect([way, await questions(tab).count()]).toEqual([way, 0]);
+        control.hold = undefined;
+        move.release();
+        await questions(tab).first().waitFor();
+        await saved(tab, control);
+        expect([way, await questions(tab).count(), await tab.getByRole("menu").count()]).toEqual([way, 1, 0]);
+        if (press === pressForm) await tab.keyboard.press("Escape");
+        else await answer(tab, DELETE, ONE);
+        await saved(tab, control);
+        expect([way, await questions(tab).count()]).toEqual([way, 0]);
+        const left = [...standup(press === pressForm ? [0, 1, 2] : [0, 2]), ...[3, 4].map((day) => ({ title: "Standup", day, hour: 14 }))];
+        expect([way, await space.events(), control.refused]).toEqual([way, stored(left), []]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
+  test("the time of an event with an item of its own waits as well, and its button shows that", async () => {
+    const { tab, context, errors, control, space, id } = await opened();
+    try {
+      const own = { title: "Standup", startsAt: at(1, 11), endsAt: at(1, 12), recurringEventId: id, recurrenceId: at(1, 9) };
+      const kim = await space.person();
+      const created = await kim.ask(`/${space.shortId}/items`, {
+        method: "POST",
+        body: JSON.stringify({ ...own, columnId: space.columnId }),
+      });
+      expect(created.status).toBe(200);
+      await changedElsewhere(tab);
+      const alone = { title: "Standup", day: 1, hour: 11 };
+      await shows(tab, [...standup([0, 2, 3, 4]), alone]);
+      await openDetails(tab, alone);
+      const move = gate();
+      control.hold = move.held;
+      await drop(tab, standup()[3]!, { day: 3, hour: 14 });
+      await answer(tab, MOVE, FOLLOWING);
+      const time = tab.locator(".it-dfacts").getByRole("button", { name: /11:00/ });
+      await time.click();
+      expect(await time.getAttribute("aria-busy")).toBe("true");
+      await time.click({ force: true });
+      expect(await questions(tab).count()).toBe(0);
+      control.hold = undefined;
+      move.release();
+      await questions(tab).first().waitFor();
+      await saved(tab, control);
+      expect([await questions(tab).count(), await time.getAttribute("aria-busy")]).toEqual([1, null]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("the event of the details goes elsewhere while they wait: no question opens for it", async () => {
+    await inPairs([pressDelete, pressForm], async (press) => {
+      const { tab, context, errors, control, space } = await opened();
+      try {
+        await openDetails(tab, standup()[3]!);
+        const move = gate();
+        control.hold = move.held;
+        await drop(tab, standup()[2]!, { day: 2, hour: 14 });
+        await answer(tab, MOVE, FOLLOWING);
+        await press(tab);
+        await tab.getByRole("menuitem", { name: words("en").savesLastChange }).waitFor();
+        control.hold = undefined;
+        move.release();
+        await saved(tab, control);
+        const left = [...standup([0, 1]), ...[2, 3, 4].map((day) => ({ title: "Standup", day, hour: 14 }))];
+        await shows(tab, left);
+        // Only the move was sent.
+        expect([await questions(tab).count(), await space.events(), control.writes.length]).toEqual([0, stored(left), 1]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
+  test("only an event changed on its own is in view: the question opens at once, and the series is read meanwhile", async () => {
+    await inPairs(["deletes it", "moves it", "deletes it after the read failed"] as const, async (way) => {
+      const space = await spaces.createSpace();
+      const id = await space.publicId(await space.add("Standup", at(0, 9), 1, "FREQ=WEEKLY;COUNT=2"));
+      const kim = await space.person();
+      // The second date, October 19, goes to Friday the 16th, and the first one to the week before.
+      for (const [recurrenceId, day] of [
+        [at(7, 9), 4],
+        [at(0, 9), -3],
+      ] as const) {
+        const own = { title: "Standup", columnId: space.columnId, startsAt: at(day, 9), endsAt: at(day, 10) };
+        const body = JSON.stringify({ ...own, recurringEventId: id, recurrenceId });
+        expect((await kim.ask(`/${space.shortId}/items`, { method: "POST", body })).status).toBe(200);
+      }
+      const { tab, context, errors, control } = await (await space.person()).open();
+      try {
+        const alone = { title: "Standup", day: 4, hour: 9 };
+        await shows(tab, [alone]);
+        const read = gate();
+        let fails = way === "deletes it after the read failed";
+        await tab.route(new RegExp(`/items/${id}$`), async (route) => {
+          await read.held;
+          if (!fails) return route.fallback();
+          fails = false;
+          return route.fulfill({ status: 502, json: { message: "The connection was lost" } });
+        });
+        if (way === "moves it") {
+          await drop(tab, alone, { day: 4, hour: 12 });
+          await answer(tab, MOVE, FOLLOWING);
+        } else {
+          await askToDelete(tab, alone, FOLLOWING);
+          // It is gone at once and can be taken back, so nobody presses again.
+          await shows(tab, []);
+          await undoGone(tab);
+        }
+        expect([way, await questions(tab).count(), control.writes]).toEqual([way, 0, []]);
+        read.release();
+        if (way === "deletes it after the read failed") {
+          await tab.locator(TOAST).getByText("The connection was lost").waitFor();
+          await shows(tab, [alone]);
+          await tryAgain(tab);
+          await gone(tab, control);
+        }
+        await saved(tab, control);
+        const left = way === "moves it" ? [at(-3, 9), at(4, 12)] : [at(-3, 9)];
+        expect([way, await space.events(), control.refused]).toEqual([way, left.map((start) => `Standup ${start}`).sort(), []]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+  });
+
   test("a deletion in the calendar still offers Undo, and the details change the same series: neither is refused", async () => {
     await inPairs([FOLLOWING, "form"] as const, async (way) => {
       const { tab, context, errors, control, space } = await opened();
