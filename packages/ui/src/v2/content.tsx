@@ -1731,9 +1731,8 @@ type TableBase<T> = {
   rowAction?: RowActionOf<T> | readonly RowActionOf<T>[];
   /**
    * The deeds of a row, such as "Rename" and "Move to trash". A "…" always stands at the end of a row that has some;
-   * while its menu is open the row keeps the pointer's tint. A table whose rows have none leaves the column out; once
-   * a row brought it, it stays as long as one of those rows does, so no column moves when the last such row goes.
-   * A right-click or a long press on the row, and Shift+F10 or the menu key on the
+   * while its menu is open the row keeps the pointer's tint. With `menu` its column keeps its room on every row, so
+   * nothing moves; leave `menu` out where no row has deeds, and the table has no such column. A right-click or a long press on the row, and Shift+F10 or the menu key on the
    * row's focus, open the same menu; an entry's `key` (such as "F2" or "Delete") runs it there. The row's focus is its
    * link, or the row itself where it opens nothing. A field in a cell keeps the browser's menu and its keys, and a
    * control or an overlay in a cell keeps its keys. On the phone the rows work the same (`Row endOnHover`), and no
@@ -3208,7 +3207,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (count === 0) return 0;
     if (selectRow()) return 52 * count + 16;
     // at the row's end the last symbol stands on the table's edge, so the column holds that room too
-    return 28 * count + (menuColumn() ? 8 : 16);
+    return 28 * count + (props.menu ? 8 : 16);
   };
   /** The phone row is the link to its own target: a shortcut there would say it twice. */
   const phoneActions = (row: T) => {
@@ -3218,21 +3217,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       return one && !(one.href !== undefined && one.href === target?.href) ? [one] : [];
     });
   };
-  // The column of the rows' "…": there while a row has deeds, and as long as no row says that none has. It stays
-  // while a row from before stays, so that no column moves under the pointer when the last row with deeds goes.
-  let listed = new Set<unknown>();
-  const menuColumn = createMemo((before: boolean) => {
-    const menu = props.menu;
-    if (!menu) return false;
-    const rows = shownRows();
-    if (!rows.length) return before;
-    const stays = before && rows.some(({ row }) => listed.has(props.rowKey?.(row) ?? row));
-    listed = new Set(rows.map(({ row }) => props.rowKey?.(row) ?? row));
-    return stays || rows.some(({ row }) => menu(row).length > 0);
-  }, true);
   const selectionWidth = () => (!selection() ? 0 : selectRow() ? 56 : 44);
-  const reserved = () => selectionWidth() + actionWidth() + (menuColumn() ? ROW_MENU_PX : 0);
-  const span = () => columns().length + (selection() ? 1 : 0) + (menuColumn() ? 1 : 0) + (actions().length > 0 ? 1 : 0);
+  const reserved = () => selectionWidth() + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
+  const span = () => columns().length + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (actions().length > 0 ? 1 : 0);
   // The columns the width can hide, in the words of the rule that hides them: `from` or `drop`. `span` counts every
   // column on both sides of the wire, so a column of no width takes the place of one that is gone (`data-spare`).
   const spares = createMemo(() =>
@@ -3253,7 +3240,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!props.phone || grid() || !sized()) return undefined;
     const px = columns().reduce(
       (sum, column) => sum + (column.width && !column.from ? columnPx(column.width) : 0),
-      actionWidth() + (menuColumn() ? ROW_MENU_PX : 0),
+      actionWidth() + (props.menu ? ROW_MENU_PX : 0),
     );
     return px > 480 ? px : undefined;
   };
@@ -3398,7 +3385,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       <Show when={actions().length > 0}>
         <td data-row-action="" />
       </Show>
-      <Show when={menuColumn()}>
+      <Show when={props.menu}>
         <td data-row-menu="" />
       </Show>
     </tr>
@@ -3592,7 +3579,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             <Show when={actions().length > 0}>
               <col data-row-action="" style={{ width: `${actionWidth()}px` }} />
             </Show>
-            <Show when={menuColumn()}>
+            <Show when={props.menu}>
               <col data-row-menu="" />
             </Show>
             <For each={spares()}>{(spare) => <col data-spare={spare} />}</For>
@@ -3671,7 +3658,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   <span class="k2-hidden-text">{ui().actions}</span>
                 </th>
               </Show>
-              <Show when={menuColumn()}>
+              <Show when={props.menu}>
                 <td data-row-menu="" />
               </Show>
             </tr>
@@ -3927,7 +3914,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   </span>
                                 </td>
                               </Show>
-                              <Show when={menuColumn()}>
+                              <Show when={props.menu}>
                                 <td data-row-menu="">
                                   <Show when={deeds()}>
                                     <RowDeedsButton />
