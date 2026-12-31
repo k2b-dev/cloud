@@ -733,7 +733,7 @@ const grantMailboxAccessWithAuthority = async (params: {
         if (existing && !existing.at_rest) unwrap(fail(err.conflict("Mailbox access already exists")));
         const resourceAccess = mailboxResourceAccess(params.mailboxId);
         if (existing) {
-          // The person manages the mailbox another way now, so the entry at rest counts again.
+          // The entry of an account with rights of its own counts again if its person manages the mailbox another way now.
           unwrap(await renewAccess({ id: existing.id, permission: params.permission, resourceAccess }, tx));
           if (existing.scope !== scope) await deleteGrantLinks(tx, params.mailboxId, existing.id);
         }

@@ -12,6 +12,7 @@ import {
 } from "./access";
 import { accountSorts, type Caller, type Scopes, SORTS, type Sort } from "./account-sorts.test-fixture";
 import type { MailRequestContext } from "./auth";
+import { listEligibleAssignees } from "./collaborators";
 import { listFocusConversations, listMailboxCounts } from "./focus";
 import { mailLiveChannels } from "./live-channels";
 import { deleteMailbox, listDeletedMailboxes, listMailboxes, writableMailboxForNewMail } from "./mailboxes";
@@ -192,4 +193,38 @@ suiteFor(
     test(`${sort}: list, search, one message, live changes and deleted mailboxes`, async () => {
       expect(await table(sort)).toEqual(BY_SORT[sort]);
     });
+
+  test("the account with which an app itself signs in sees nothing that is not public", async () => {
+    const manager = await addPerson();
+    const open = await addMailbox("Open app", SUBJECTS);
+    const gone = await addMailbox("Gone app", []);
+    await startWith(manager, [open, gone]);
+    /** Written past `createAccess()`: the question is what an entry gives, not whether it can be made. */
+    const addWithEntry = async (sort: "app" | "organization", { permission, scope }: (typeof GRANTS)[keyof typeof GRANTS]) => {
+      const caller = await addCaller(sort, open);
+      await assign(open.conversations[0]!.id, caller);
+      for (const mailbox of [open, gone]) {
+        const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access (service_account_id, permission)
+          VALUES (${caller.id}::uuid, ${permission}) RETURNING id`;
+        await (scope === "assigned"
+          ? sql`INSERT INTO mail.mailbox_assigned_access (mailbox_id, access_id) VALUES (${mailbox.id}::uuid, ${row!.id}::uuid)`
+          : sql`INSERT INTO mail.mailbox_access (mailbox_id, access_id) VALUES (${mailbox.id}::uuid, ${row!.id}::uuid)`);
+      }
+      return caller;
+    };
+    const callers: [keyof typeof GRANTS, Caller, Caller][] = [];
+    for (const level of ["assigned", "edit", "manage"] as const)
+      callers.push([level, await addWithEntry("app", GRANTS[level]), await addWithEntry("organization", GRANTS[level])]);
+    unwrap(await deleteMailbox(manager.context, gone.id));
+
+    for (const [level, app, organization] of callers) {
+      // The same entries count for an account of the organization.
+      expect(await answers(organization.signIn(), open, gone)).toBe(EXPECTED[level][0]!);
+      // No event of the mailbox reaches the app, and nobody can assign a conversation to its account.
+      expect(await readableMailboxPrincipals(open.id, [app.principal, organization.principal])).toEqual([organization.principal]);
+      const eligible = await listEligibleAssignees({ mailboxId: open.id, userIds: [app.id, organization.id] });
+      expect(eligible.map((one) => one.id)).toEqual([organization.id]);
+      for (const scopes of SIGN_INS) expect(await answers(app.signIn(scopes), open, gone)).toBe(NOTHING);
+    }
+  });
 });

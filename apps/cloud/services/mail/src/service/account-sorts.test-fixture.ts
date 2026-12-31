@@ -12,6 +12,8 @@ import { seedSummary } from "./summary-fixture";
 /** Everybody who can sign in: a person, and one account of each sort. */
 export const SORTS = ["person", "owner", "own", "object", "other object", "organization", "agent", "code"] as const;
 export type Sort = (typeof SORTS)[number];
+/** Also the account with which an app itself signs in. No entry of access counts for it. */
+type CallerSort = Sort | "app";
 
 /** The scopes of the sign-in; `null` is an API key without scopes, and for a person their browser. */
 export type Scopes = readonly string[] | null;
@@ -51,7 +53,11 @@ export const accountSorts = (prefix: string) => {
     return { id: user.id, context: { actor: { kind: "user", user }, accessSubject: { type: "user", userId: user.id } } };
   };
 
-  const addAccount = async (sort: Exclude<Sort, "person">, personId: string, mailbox: { shortId: string }): Promise<ServiceAccount> => {
+  const addAccount = async (
+    sort: Exclude<CallerSort, "person">,
+    personId: string,
+    mailbox: { shortId: string },
+  ): Promise<ServiceAccount> => {
     const name = `${sort} ${suffix} ${++count}`;
     const id = await (async () => {
       if (sort === "code") return (await insertCodeAccount(`mail.mailbox:${mailbox.shortId}`)).id;
@@ -64,13 +70,12 @@ export const accountSorts = (prefix: string) => {
           VALUES (${name}, NULL, ${personId}::uuid, 'own') RETURNING id`;
         return row!.id;
       }
-      const resource = sort === "object" ? { appId: "mail", resourceType: "mailbox", resourceId: mailbox.shortId } : null;
-      return unwrap(
-        await serviceAccounts.createResourceBound({
-          name,
-          ...(resource ?? { appId: "demo", resourceType: "item", resourceId: crypto.randomUUID() }),
-        }),
-      ).id;
+      const resource = {
+        object: { appId: "mail", resourceType: "mailbox", resourceId: mailbox.shortId },
+        "other object": { appId: "demo", resourceType: "item", resourceId: crypto.randomUUID() },
+        app: { appId: "demo", resourceType: "cloud.app", resourceId: "demo" },
+      }[sort];
+      return unwrap(await serviceAccounts.createResourceBound({ name, ...resource })).id;
     })();
     accounts.push(id);
     const account = await serviceAccounts.get({ id });
@@ -79,7 +84,7 @@ export const accountSorts = (prefix: string) => {
   };
 
   /** What Cloud hands on for the sign-in of this account. Code acts only through the mandate of its version. */
-  const contextOf = (sort: Sort, account: ServiceAccount, person: Person, scopes: Scopes): MailRequestContext => {
+  const contextOf = (sort: CallerSort, account: ServiceAccount, person: Person, scopes: Scopes): MailRequestContext => {
     const actor = { kind: "service_account" as const, serviceAccount: account, scopes: [...(scopes ?? [])] };
     const key = { credentialId: crypto.randomUUID(), ...(scopes === null ? { unscoped: true as const } : {}) };
     if (sort === "owner") {
@@ -112,7 +117,7 @@ export const accountSorts = (prefix: string) => {
 
   /** A new caller of this sort. The account of an object belongs to `mailbox`, that of another object to one of a different app. */
   const addCaller = async (
-    sort: Sort,
+    sort: CallerSort,
     mailbox: { shortId: string },
     options: { admin?: boolean; person?: Person } = {},
   ): Promise<Caller> => {

@@ -110,7 +110,8 @@ export const hasCurrentMailboxUserPermission = async (params: {
 
 /**
  * Whether conversations can be assigned to account `account`: it has rights of its own. An account with all rights of its
- * person never does, because the person is assigned. Code reads through its triggers and is no recipient of work.
+ * person never does, because the person is assigned. Code reads through its triggers and is no recipient of work. Whether
+ * an entry of access counts for the account is a question of its own, which `listEligibleAssignees` asks.
  */
 export const assignableAccount = () => sql`(account.account_access = 'own'
   AND (account.managed_by_app = 'core' AND account.managed_for_type = 'core.code') IS NOT TRUE)`;

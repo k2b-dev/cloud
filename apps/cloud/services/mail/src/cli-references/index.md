@@ -285,7 +285,8 @@ and viewing presence on those conversations. Composing presence requires `write`
 A service account that a person owns and that has rights of its own can get `read`
 or `write` while this person manages the whole mailbox through a grant. Otherwise
 its entry has `atRest: true` in the JSON list and gives nothing. Granting again
-renews an entry at rest.
+renews it. The account with which an app itself signs in gets nothing through a
+grant.
 
 Assigned access cannot change assignees, create new conversations or edit-as-new
 or resend drafts, manage mailbox resources, or browse recipient suggestions.
